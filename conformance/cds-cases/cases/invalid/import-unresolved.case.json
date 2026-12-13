@@ -18,8 +18,8 @@
             "alias": "lib",
             "input_bindings": [
               {
-                "_type": "INPUT_BINDING",
-                "input": "age_years",
+                "_type": "VALUE_BINDING",
+                "target": "age_years",
                 "expression": "70"
               }
             ]
@@ -28,16 +28,12 @@
       },
       {
         "op": "add",
-        "path": "/dependencies/modules",
-        "value": [
-          {
-            "_type": "MODULE_PIN",
-            "module": {
-              "_type": "MODULE_ID",
-              "value": "org.example::risk_library.v1.0.0-rc.1"
-            }
-          }
-        ]
+        "path": "/dependencies/artefacts/-",
+        "value": {
+          "_type": "ARTEFACT_PIN",
+          "kind": "module",
+          "id": "org.example::risk_library.v1.0.0-rc.1"
+        }
       }
     ]
   },

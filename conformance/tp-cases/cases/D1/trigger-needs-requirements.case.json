@@ -37,9 +37,8 @@
               {
                 "_type": "STATE_TRIGGER",
                 "condition": {
-                  "_type": "BOOLEAN_CONTEXT_EXPRESSION",
-                  "expression": "lactate",
-                  "type": "Boolean"
+                  "_type": "CONTEXT_EXPRESSION",
+                  "expression": "lactate"
                 },
                 "edge": "becomes_true"
               }

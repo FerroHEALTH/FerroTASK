@@ -9,7 +9,7 @@
         "op": "add",
         "path": "/authentication",
         "value": {
-          "_type": "MODULE_AUTHENTICATION",
+          "_type": "ARTEFACT_AUTHENTICATION",
           "digest": {
             "_type": "CONTENT_DIGEST",
             "algorithm": "sha-256",

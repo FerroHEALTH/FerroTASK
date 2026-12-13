@@ -156,7 +156,7 @@ fn without_its_template_the_paths_do_not_resolve() {
         LoadCode::DataPath,
         "/data_requirements/0/template_id",
     );
-    assert_refused(&found, LoadCode::DataPath, "/outputs/0/target/path");
+    assert_refused(&found, LoadCode::DataPath, "/outputs/0/target_path");
     assert_refused(&found, LoadCode::Manifest, "/dependencies/artefacts/2");
 }
 

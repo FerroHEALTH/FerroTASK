@@ -54,6 +54,11 @@ async fn evaluate(change: impl FnOnce(&mut Value)) -> EvaluationResult {
     evaluate_case(&module, 0).await
 }
 
+/// The RFC 8785 text of an output value's canonical JSON (master12).
+fn written(value: &Value) -> String {
+    String::from_utf8(ferrotask_cds::canonical::jcs_data(value).expect("canonical")).expect("UTF-8")
+}
+
 /// Evaluates `outputs` and returns each output's state and written value.
 async fn outputs(outputs: &[(&str, &str, &str)]) -> BTreeMap<String, (String, Option<String>)> {
     let result = evaluate(|module| with_outputs(module, outputs)).await;
@@ -62,7 +67,12 @@ async fn outputs(outputs: &[(&str, &str, &str)]) -> BTreeMap<String, (String, Op
         .outputs
         .into_iter()
         .flatten()
-        .map(|o| (o.name, (o.state.as_str().to_owned(), o.value)))
+        .map(|o| {
+            (
+                o.name,
+                (o.state.as_str().to_owned(), o.value.as_deref().map(written)),
+            )
+        })
         .collect()
 }
 
@@ -98,10 +108,10 @@ async fn presence_functions_read_absent_and_unknown_apart() {
     assert_outputs(
         &found,
         &[
-            ("p_present", "present", Some("False")),
-            ("p_absent", "present", Some("True")),
-            ("p_known", "present", Some("True")),
-            ("p_known_sum", "present", Some("False")),
+            ("p_present", "present", Some("false")),
+            ("p_absent", "present", Some("true")),
+            ("p_known", "present", Some("true")),
+            ("p_known_sum", "present", Some("false")),
             ("p_present_sum", "unknown", None),
             ("p_sum", "unknown", None),
             ("p_equal", "unknown", None),
@@ -130,12 +140,12 @@ async fn logical_operators_follow_kleene() {
     assert_outputs(
         &found,
         &[
-            ("k_false_and", "present", Some("False")),
-            ("k_true_or", "present", Some("True")),
+            ("k_false_and", "present", Some("false")),
+            ("k_true_or", "present", Some("true")),
             ("k_true_and", "unknown", None),
             ("k_false_or", "unknown", None),
             ("k_not", "unknown", None),
-            ("k_false_implies", "present", Some("True")),
+            ("k_false_implies", "present", Some("true")),
             ("k_unknown_implies", "unknown", None),
             ("k_xor", "unknown", None),
             ("k_choice", "unknown", None),
@@ -163,8 +173,8 @@ async fn quantifiers_and_count_over_a_requirement() {
     assert_outputs(
         &found,
         &[
-            ("q_all", "present", Some("False")),
-            ("q_any", "present", Some("True")),
+            ("q_all", "present", Some("false")),
+            ("q_any", "present", Some("true")),
             ("q_count", "present", Some("2")),
         ],
     );
@@ -192,13 +202,21 @@ async fn numbers_follow_master04() {
         .outputs
         .iter()
         .flatten()
-        .map(|o| (o.name.as_str(), (o.state.as_str(), o.value.as_deref())))
+        .map(|o| {
+            (
+                o.name.as_str(),
+                (o.state.as_str(), o.value.as_deref().map(written)),
+            )
+        })
         .collect();
-    assert_eq!(found["n_divide"], ("present", Some("3.5")));
+    assert_eq!(found["n_divide"], ("present", Some("3.5".to_owned())));
     assert_eq!(found["n_zero"], ("unknown", None));
     assert_eq!(found["n_overflow"], ("unknown", None));
-    assert_eq!(found["n_round"], ("present", Some("3")));
-    assert_eq!(found["n_round_negative"], ("present", Some("-3")));
+    assert_eq!(found["n_round"], ("present", Some("3".to_owned())));
+    assert_eq!(
+        found["n_round_negative"],
+        ("present", Some("-3".to_owned()))
+    );
     assert!(
         result
             .messages
@@ -248,16 +266,32 @@ async fn temporal_functions_follow_master05() {
     assert_outputs(
         &found,
         &[
-            ("t_plus", "present", Some("2025-02-28")),
-            ("t_minus", "present", Some("2025-01-28")),
+            (
+                "t_plus",
+                "present",
+                Some(r#"{"_type":"Iso8601_date","value":"2025-02-28"}"#),
+            ),
+            (
+                "t_minus",
+                "present",
+                Some(r#"{"_type":"Iso8601_date","value":"2025-01-28"}"#),
+            ),
             ("t_years", "present", Some("65")),
             ("t_days", "present", Some("0")),
             ("t_hours", "present", Some("22")),
-            ("t_today", "present", Some("2026-03-31")),
+            (
+                "t_today",
+                "present",
+                Some(r#"{"_type":"Iso8601_date","value":"2026-03-31"}"#),
+            ),
             ("t_zone", "present", Some("\"Europe/Amsterdam\"")),
-            ("t_date_of", "present", Some("2026-03-31")),
-            ("t_within", "present", Some("True")),
-            ("t_before_within", "present", Some("False")),
+            (
+                "t_date_of",
+                "present",
+                Some(r#"{"_type":"Iso8601_date","value":"2026-03-31"}"#),
+            ),
+            ("t_within", "present", Some("true")),
+            ("t_before_within", "present", Some("false")),
             ("t_age", "present", Some("76")),
         ],
     );
@@ -475,7 +509,7 @@ async fn each_rule_set_policy_records_every_outcome() {
 #[tokio::test]
 async fn data_required_and_not_applicable_end_the_evaluation() {
     let result = evaluate(|module| {
-        module["test_suites"][0]["cases"][0]["inputs"]
+        module["test_cases"][0]["inputs"]
             .as_array_mut()
             .expect("inputs")
             .retain(|input| input["name"] != "sex");
@@ -505,7 +539,7 @@ async fn data_required_and_not_applicable_end_the_evaluation() {
 #[tokio::test]
 async fn a_failed_terminology_call_fails_the_evaluation() {
     let result = evaluate(|module| {
-        module["test_suites"][0]["cases"][0]["terminology"][0]["answer"] = "failure".into();
+        module["test_cases"][0]["terminology"][0]["answer"] = "failure".into();
     })
     .await;
     assert_eq!(result.status.as_str(), "failed");
@@ -524,9 +558,7 @@ async fn a_failed_terminology_call_fails_the_evaluation() {
 // `unit_not_convertible`.
 #[tokio::test]
 async fn quantities_convert_by_ucum() {
-    let quantity = |magnitude: f64, units: &str| {
-        json!({"_type": "DV_QUANTITY", "magnitude": magnitude, "units": units}).to_string()
-    };
+    let quantity = |magnitude: f64, units: &str| json!({"_type": "DV_QUANTITY", "magnitude": magnitude, "units": units});
     let result = evaluate(|module| {
         for name in ["mass_a", "mass_b", "amount"] {
             push(
@@ -545,7 +577,7 @@ async fn quantities_convert_by_ucum() {
                 ("u_not_convertible", "Boolean", "mass_a > amount"),
             ],
         );
-        let inputs = module["test_suites"][0]["cases"][0]["inputs"]
+        let inputs = module["test_cases"][0]["inputs"]
             .as_array_mut()
             .expect("inputs");
         inputs.push(json!({"_type": "NAMED_VALUE", "name": "mass_a", "value": quantity(1.0, "g")}));
@@ -562,9 +594,14 @@ async fn quantities_convert_by_ucum() {
         .outputs
         .iter()
         .flatten()
-        .map(|o| (o.name.as_str(), (o.state.as_str(), o.value.clone())))
+        .map(|o| {
+            (
+                o.name.as_str(),
+                (o.state.as_str(), o.value.as_deref().map(written)),
+            )
+        })
         .collect();
-    assert_eq!(found["u_greater"], ("present", Some("True".to_owned())));
+    assert_eq!(found["u_greater"], ("present", Some("true".to_owned())));
     assert_eq!(found["u_in_grams"], ("present", Some("0.5".to_owned())));
     assert_eq!(
         found["u_sum"],

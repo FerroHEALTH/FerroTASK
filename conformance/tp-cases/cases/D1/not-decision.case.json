@@ -28,11 +28,6 @@
               "blocking": false,
               "call": {
                 "_type": "DECISION_CALL",
-                "service": {
-                  "_type": "DV_URI",
-                  "value": "urn:example:decision-service"
-                },
-                "operation": "evaluate",
                 "module": {
                   "_type": "MODULE_ID",
                   "value": "org.example::sepsis_screen.v1.2.0"

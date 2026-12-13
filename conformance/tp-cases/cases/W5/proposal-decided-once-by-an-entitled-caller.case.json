@@ -64,9 +64,8 @@
                   "confirmation": "required",
                   "preconditions": [
                     {
-                      "_type": "BOOLEAN_CONTEXT_EXPRESSION",
-                      "expression": "$lactate > 2.0",
-                      "type": "Boolean"
+                      "_type": "CONTEXT_EXPRESSION",
+                      "expression": "$lactate > 2.0"
                     }
                   ]
                 }

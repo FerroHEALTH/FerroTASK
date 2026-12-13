@@ -64,9 +64,8 @@
                     {
                       "_type": "STATE_TRIGGER",
                       "condition": {
-                        "_type": "BOOLEAN_CONTEXT_EXPRESSION",
-                        "expression": "$lactate > 4.0",
-                        "type": "Boolean"
+                        "_type": "CONTEXT_EXPRESSION",
+                        "expression": "$lactate > 4.0"
                       },
                       "edge": "becomes_true"
                     }

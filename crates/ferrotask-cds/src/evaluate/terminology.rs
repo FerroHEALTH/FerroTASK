@@ -154,10 +154,11 @@ pub(crate) fn code(module: &DecisionModule, value: &ElValue) -> Option<Code> {
         ElValue::Object(_) => {
             let (terminology, code) = code_phrase(value)?;
             Some(
-                match systems
-                    .iter()
-                    .find(|s| items(&s.openehr_ids).iter().any(|id| id == terminology))
-                {
+                // NOTE: a CODE_PHRASE names its system by an `openehr_ids` value or, for a system with none, by its canonical URI, the form a value is written in (FerroTASK's own design).
+                match systems.iter().find(|s| {
+                    items(&s.openehr_ids).iter().any(|id| id == terminology)
+                        || (items(&s.openehr_ids).is_empty() && s.system == terminology)
+                }) {
                     Some(system) => Code::Coded(coding(system, code)),
                     None => Code::Unmatched(terminology.to_owned()),
                 },

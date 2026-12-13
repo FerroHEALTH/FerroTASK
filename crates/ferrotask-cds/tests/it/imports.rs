@@ -31,7 +31,6 @@ fn library() -> Value {
         "_type": "DECISION_MODULE",
         "id": {"_type": "MODULE_ID", "value": LIBRARY},
         "kind": "library",
-        "lifecycle_state": "release_candidate",
         "language_version": "3.0.0-draft",
         "rm_release": "1.2.0",
         "original_language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"},
@@ -45,11 +44,10 @@ fn library() -> Value {
                 "purpose": "Shared risk definitions."
             }]
         },
-        "intended_use": {"_type": "INTENDED_USE", "automation_ceiling": "proposal"},
         "inputs": [{"_type": "INPUT_DEFINITION", "name": "age_years", "type": "Integer", "min": 1}],
         "definitions": [
-            {"_type": "DEFINITION", "name": "elderly", "type": "Boolean", "expression": "age_years >= 75", "visibility": "public"},
-            {"_type": "DEFINITION", "name": "secret", "type": "Boolean", "expression": "age_years >= 65", "visibility": "private"}
+            {"_type": "DEFINITION", "name": "elderly", "type": "Boolean", "expression": "age_years >= 75", "public": true},
+            {"_type": "DEFINITION", "name": "secret", "type": "Boolean", "expression": "age_years >= 65"}
         ],
         "terminology": {
             "_type": "MODULE_TERMINOLOGY",
@@ -70,15 +68,14 @@ fn importer(expression: &str, digest: Option<&str>) -> Value {
             "_type": "MODULE_IMPORT",
             "module": {"_type": "MODULE_ID", "value": LIBRARY},
             "alias": "lib",
-            "input_bindings": [{"_type": "INPUT_BINDING", "input": "age_years", "expression": expression}]
+            "input_bindings": [{"_type": "VALUE_BINDING", "target": "age_years", "expression": expression}]
         }),
     );
-    let mut pin =
-        json!({"_type": "MODULE_PIN", "module": {"_type": "MODULE_ID", "value": LIBRARY}});
+    let mut pin = json!({"_type": "ARTEFACT_PIN", "kind": "module", "id": LIBRARY});
     if let Some(digest) = digest {
         pin["digest"] = json!({"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": digest});
     }
-    push(&mut module["dependencies"], "modules", pin);
+    push(&mut module["dependencies"], "artefacts", pin);
     module
 }
 
@@ -140,13 +137,13 @@ fn an_import_not_loaded_or_not_at_its_pinned_digest_is_unresolved() {
 fn an_import_the_manifest_does_not_pin_is_refused() {
     let (mut set, _digest) = with_library();
     let mut module = importer("70", None);
-    module["dependencies"]
-        .as_object_mut()
-        .expect("object")
-        .remove("modules");
+    module["dependencies"]["artefacts"]
+        .as_array_mut()
+        .expect("a list")
+        .retain(|pin| pin["kind"] != "module");
     let found = refused(&mut set, &module);
     assert!(
-        has(&found, LoadCode::Manifest, "/dependencies/modules"),
+        has(&found, LoadCode::Manifest, "/dependencies/artefacts"),
         "{found:#?}"
     );
 }
@@ -208,13 +205,13 @@ fn bindings_name_exactly_the_imported_inputs_with_their_types() {
         "{found:#?}"
     );
     let mut module = importer("70", Some(&digest));
-    module["imports"][0]["input_bindings"][0]["input"] = "years".into();
+    module["imports"][0]["input_bindings"][0]["target"] = "years".into();
     let found = refused(&mut set, &module);
     assert!(
         has(
             &found,
             LoadCode::ImportBinding,
-            "/imports/0/input_bindings/0/input"
+            "/imports/0/input_bindings/0/target"
         ),
         "{found:#?}"
     );
