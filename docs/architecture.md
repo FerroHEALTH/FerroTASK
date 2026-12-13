@@ -1462,7 +1462,15 @@ claim; when one effect of a batch fails, the batch is fired again with each
 timer under a savepoint of its own, so the failing timer stays unclaimed and
 the others fire. A timer therefore takes effect exactly once, whichever replica claims
 it, and a replica that dies mid-transaction leaves the timer unclaimed for the
-next loop. After a restart, overdue timers fire in due order with their
+next loop. No CDR call runs while a claim's transaction is open: an effect
+reads the CDR through the answers fetched before (`scheduler::answers`), and
+a call it has no answer for defers the timer, which rolls its effect back to
+its savepoint and releases its claim at the commit; the scheduler then makes
+the calls with no transaction open and claims the timer again. The subject
+keys of a batch are opened in one statement. A tick fires at most 256 timers
+and ends the holds whose `hold_until` passed; while a tick stops at that
+limit, `run` starts the next at once, and it waits for the next tick only
+once a tick drains. FerroTASK's own design. After a restart, overdue timers fire in due order with their
 original due instant in the history. The clock is a port (`jiff`), so tests
 drive time explicitly. In production the port reads PostgreSQL's clock. A
 timer is due when its instant is not after the database's

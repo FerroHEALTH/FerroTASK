@@ -558,6 +558,10 @@ pub async fn postgres() -> Result<Postgres, HarnessError> {
     let image = store_postgres()?;
     let material = TlsMaterial::generate(&["localhost", "127.0.0.1"]).map_err(HarnessError::Tls)?;
     let request = tls_postgres_request(image, &material, POSTGRES_ROLE, POSTGRES_DB)
+        .with_cmd([
+            "-c".to_owned(),
+            tls_entrypoint_with(image, TLS_HBA, "", STATEMENT_COUNTS),
+        ])
         .with_env_var("POSTGRES_USER", POSTGRES_ROLE)
         .with_env_var("POSTGRES_PASSWORD", POSTGRES_ROLE)
         .with_env_var("POSTGRES_DB", POSTGRES_DB);
@@ -1322,6 +1326,10 @@ const TLS_SERVER: &str = "exec docker-entrypoint.sh postgres -c ssl=on \
 /// 26.3). EHRbase's PostgreSQL 16 has no `ssl_groups`, so it keeps its
 /// OpenSSL defaults.
 const HYBRID_GROUPS: &str = " -c ssl_groups=X25519MLKEM768:X25519:prime256v1";
+
+/// The setting that loads `pg_stat_statements` into the store's
+/// PostgreSQL, so a suite counts the statements an operation runs.
+const STATEMENT_COUNTS: &str = " -c shared_preload_libraries=pg_stat_statements";
 
 /// Returns the shell line `image` starts with as a TLS-only PostgreSQL.
 fn tls_entrypoint(image: PinnedImage) -> String {

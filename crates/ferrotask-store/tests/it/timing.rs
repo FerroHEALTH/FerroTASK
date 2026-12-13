@@ -81,14 +81,15 @@ pub(crate) async fn activated(plan: &WorkPlan) -> (Store, Store, SubjectKey, Pos
 fn effect(
     key: Arc<SubjectKey>,
     at: Timestamp,
-) -> impl for<'a> Fn(&'a mut PgConnection, &'a DueTimer) -> BatchEffect<'a, ExecutorError> {
-    move |tx, due| {
+) -> impl for<'a> Fn(&'a mut PgConnection, &'a DueTimer, &'a [DueTimer]) -> BatchEffect<'a, ExecutorError>
+{
+    move |tx, due, _batch| {
         let key = Arc::clone(&key);
         Box::pin(async move {
             let now = at.to_zoned_datetime(TimeZone::UTC);
             let fired =
                 timing::fire(tx, &FixtureCdr::default(), due, recording(&key), &now).await?;
-            Ok(serde_json::value::to_raw_value(&fired).unwrap())
+            Ok(Some(serde_json::value::to_raw_value(&fired).unwrap()))
         })
     }
 }

@@ -422,16 +422,18 @@ where
     Ok(Some(timer))
 }
 
-/// The future of one timer's effect in [`fire_batch`], which returns the
-/// firing record.
+/// The future of one timer's effect in [`fire_batch`]: the firing record,
+/// or `None` when the effect defers the timer.
 pub type BatchEffect<'a, E> =
-    std::pin::Pin<Box<dyn Future<Output = Result<Box<RawValue>, E>> + Send + 'a>>;
+    std::pin::Pin<Box<dyn Future<Output = Result<Option<Box<RawValue>>, E>> + Send + 'a>>;
 
 /// What [`fire_batch`] committed.
 #[derive(Debug)]
 pub struct Batch<E: std::error::Error + 'static> {
     /// The timers fired and committed, in firing order.
     pub fired: Vec<DueTimer>,
+    /// The timers whose effect deferred them, released for a later claim.
+    pub deferred: Vec<DueTimer>,
     /// The failure that ended the batch before it ran out of due timers or
     /// reached its limit, if one did; the timer it names stays unclaimed.
     pub stopped: Option<FireError<E>>,
@@ -441,14 +443,19 @@ pub struct Batch<E: std::error::Error + 'static> {
 /// transaction, writes each one's effect, marks them all fired with their
 /// firing records in one statement, and commits them together.
 ///
-/// The halts are read once, at the batch's start. When an effect fails,
-/// the whole batch is rolled back and fired again with each timer's effect
-/// and mark under a savepoint of its own: the failing timer is rolled back
-/// to its savepoint and ends the batch, its claim and the claims of the
-/// timers after it are released, and the timers fired before it commit. Every claim is held
-/// under `FOR UPDATE SKIP LOCKED` until the commit, so replicas firing
-/// batches side by side never claim one timer twice, and a replica that
-/// dies mid-batch leaves the whole batch unclaimed for the next loop.
+/// Each effect is given the timer and every timer the batch claimed. An
+/// effect that answers `None` defers its timer: what it wrote is rolled
+/// back, its claim is released at the commit and the batch goes on, so the
+/// caller can do outside the transaction what the effect waits for and
+/// claim the timer again. The halts are read once, at the batch's start.
+/// When an effect fails or defers, the whole batch is rolled back and fired
+/// again with each timer's effect and mark under a savepoint of its own: a
+/// failing timer is rolled back to its savepoint and ends the batch, its
+/// claim and the claims of the timers after it are released, and the
+/// timers fired before it commit. Every claim is held under
+/// `FOR UPDATE SKIP LOCKED` until the commit, so replicas firing batches
+/// side by side never claim one timer twice, and a replica that dies
+/// mid-batch leaves the whole batch unclaimed for the next loop.
 ///
 /// # Errors
 ///
@@ -464,12 +471,13 @@ pub async fn fire_batch<E, F>(
 ) -> Result<Batch<E>, FireError<E>>
 where
     E: std::error::Error + 'static,
-    F: for<'a> Fn(&'a mut PgConnection, &'a DueTimer) -> BatchEffect<'a, E>,
+    F: for<'a> Fn(&'a mut PgConnection, &'a DueTimer, &'a [DueTimer]) -> BatchEffect<'a, E>,
 {
     let limit = i64::try_from(limit).unwrap_or(i64::MAX);
     if let Some(fired) = fire_whole(pool, claimant, at, limit, &effect).await? {
         return Ok(Batch {
             fired,
+            deferred: Vec::new(),
             stopped: None,
         });
     }
@@ -477,8 +485,8 @@ where
 }
 
 /// Fires a batch with no savepoints and one mark for all its timers, and
-/// commits it; `None` when an effect failed, after rolling the whole batch
-/// back, so the caller fires it again timer by timer.
+/// commits it; `None` when an effect failed or deferred, after rolling the
+/// whole batch back, so the caller fires it again timer by timer.
 async fn fire_whole<E, F>(
     pool: &PgPool,
     claimant: &str,
@@ -488,7 +496,7 @@ async fn fire_whole<E, F>(
 ) -> Result<Option<Vec<DueTimer>>, FireError<E>>
 where
     E: std::error::Error + 'static,
-    F: for<'a> Fn(&'a mut PgConnection, &'a DueTimer) -> BatchEffect<'a, E>,
+    F: for<'a> Fn(&'a mut PgConnection, &'a DueTimer, &'a [DueTimer]) -> BatchEffect<'a, E>,
 {
     let store = |error| FireError::Timer(TimerError::Store(error));
     let mut tx = pool.begin().await.map_err(store)?;
@@ -500,7 +508,7 @@ where
         .map_err(FireError::Timer)?;
     let mut records = Vec::with_capacity(claimed.len());
     for timer in &claimed {
-        let Ok(firing) = effect(&mut tx, timer).await else {
+        let Ok(Some(firing)) = effect(&mut tx, timer, &claimed).await else {
             // NOTE: no specification governs this: our own design; the
             // guarded pass names the failing timer and fires the others.
             tx.rollback().await.map_err(store)?;
@@ -545,7 +553,8 @@ async fn mark_all(
 }
 
 /// Fires a batch with each timer's effect and mark under a savepoint of
-/// its own, stopping at the first that fails.
+/// its own, passing over each one its effect defers and stopping at the
+/// first that fails.
 async fn fire_guarded<E, F>(
     pool: &PgPool,
     claimant: &str,
@@ -555,38 +564,52 @@ async fn fire_guarded<E, F>(
 ) -> Result<Batch<E>, FireError<E>>
 where
     E: std::error::Error + 'static,
-    F: for<'a> Fn(&'a mut PgConnection, &'a DueTimer) -> BatchEffect<'a, E>,
+    F: for<'a> Fn(&'a mut PgConnection, &'a DueTimer, &'a [DueTimer]) -> BatchEffect<'a, E>,
 {
     let store = |error| FireError::Timer(TimerError::Store(error));
     let mut tx = pool.begin().await.map_err(store)?;
     let mut batch = Batch {
         fired: Vec::new(),
+        deferred: Vec::new(),
         stopped: None,
     };
     let Some(halted) = halted(&mut tx).await.map_err(FireError::Timer)? else {
         return Ok(batch);
     };
-    let mut claimed = claim_up_to(&mut tx, claimant, at, &halted, limit)
+    let claimed = claim_up_to(&mut tx, claimant, at, &halted, limit)
         .await
-        .map_err(FireError::Timer)?
-        .into_iter();
-    while let Some(timer) = claimed.next() {
+        .map_err(FireError::Timer)?;
+    let mut left = claimed.iter();
+    while let Some(timer) = left.next() {
         let mut savepoint = sqlx::Acquire::begin(&mut *tx).await.map_err(store)?;
-        let marked = match effect(&mut savepoint, &timer).await {
-            Ok(firing) => mark_fired(&mut savepoint, &timer, &firing)
+        let marked = match effect(&mut savepoint, timer, &claimed).await {
+            Ok(Some(firing)) => mark_fired(&mut savepoint, timer, &firing)
                 .await
+                .map(|()| true)
                 .map_err(FireError::Timer),
+            Ok(None) => Ok(false),
             Err(error) => Err(FireError::Effect(error)),
         };
-        if let Err(error) = marked {
-            savepoint.rollback().await.map_err(store)?;
-            let left: Vec<DueTimer> = std::iter::once(timer).chain(claimed).collect();
-            unclaim(&mut tx, &left).await.map_err(FireError::Timer)?;
-            batch.stopped = Some(error);
-            break;
+        match marked {
+            Ok(true) => {
+                savepoint.commit().await.map_err(store)?;
+                batch.fired.push(timer.clone());
+            }
+            Ok(false) => {
+                savepoint.rollback().await.map_err(store)?;
+                unclaim(&mut tx, std::slice::from_ref(timer))
+                    .await
+                    .map_err(FireError::Timer)?;
+                batch.deferred.push(timer.clone());
+            }
+            Err(error) => {
+                savepoint.rollback().await.map_err(store)?;
+                let rest: Vec<DueTimer> = std::iter::once(timer).chain(left).cloned().collect();
+                unclaim(&mut tx, &rest).await.map_err(FireError::Timer)?;
+                batch.stopped = Some(error);
+                break;
+            }
         }
-        savepoint.commit().await.map_err(store)?;
-        batch.fired.push(timer);
     }
     tx.commit().await.map_err(store)?;
     Ok(batch)

@@ -1057,8 +1057,12 @@ async fn a_choice_read_at_a_stale_row_version_is_refused() {
 /// Logs each firing of `due` by `claimant` in `fired_effect`.
 fn logged(
     claimant: &'static str,
-) -> impl for<'a> Fn(&'a mut PgConnection, &'a DueTimer) -> timer::BatchEffect<'a, EffectFailed> {
-    move |tx, due| {
+) -> impl for<'a> Fn(
+    &'a mut PgConnection,
+    &'a DueTimer,
+    &'a [DueTimer],
+) -> timer::BatchEffect<'a, EffectFailed> {
+    move |tx, due, _batch| {
         Box::pin(async move {
             sqlx::query("INSERT INTO fired_effect (timer_id, claimant) VALUES ($1, $2)")
                 .bind(due.id.0)
@@ -1066,7 +1070,7 @@ fn logged(
                 .execute(&mut *tx)
                 .await
                 .map_err(|_effect| EffectFailed)?;
-            Ok(firing(due))
+            Ok(Some(firing(due)))
         })
     }
 }
@@ -1140,10 +1144,16 @@ async fn a_failing_effect_ends_its_batch_and_frees_only_its_timer() {
         "replica-1",
         ClaimInstant::At(noon()),
         10,
-        |_tx, due: &DueTimer| -> timer::BatchEffect<'_, EffectFailed> {
+        |_tx, due: &DueTimer, _batch: &[DueTimer]| -> timer::BatchEffect<'_, EffectFailed> {
             let fails = due.idempotency_key == "third";
             let record = firing(due);
-            Box::pin(async move { if fails { Err(EffectFailed) } else { Ok(record) } })
+            Box::pin(async move {
+                if fails {
+                    Err(EffectFailed)
+                } else {
+                    Ok(Some(record))
+                }
+            })
         },
     )
     .await
@@ -1196,9 +1206,9 @@ async fn a_batch_in_safe_mode_fires_nothing() {
         "replica-1",
         ClaimInstant::At(noon()),
         10,
-        |_tx, due: &DueTimer| -> timer::BatchEffect<'_, EffectFailed> {
+        |_tx, due: &DueTimer, _batch: &[DueTimer]| -> timer::BatchEffect<'_, EffectFailed> {
             let record = firing(due);
-            Box::pin(async move { Ok(record) })
+            Box::pin(async move { Ok(Some(record)) })
         },
     )
     .await
