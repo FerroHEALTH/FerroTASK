@@ -22,8 +22,10 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::journal::{JournalError, SafeMode, safe_mode};
+use crate::keys::Keys;
 use crate::rearm::{self, RearmError};
 use crate::seal::Kek;
+use crate::subject::Keyring;
 use crate::subject::{self, SubjectError};
 
 /// A recovery read or write that failed.
@@ -141,7 +143,10 @@ pub struct Rearmed {
 /// Returns [`RecoveryError`] when a read or write fails, a subject key does
 /// not open, or the timers of an execution cannot be recomputed; nothing
 /// is recorded, so the next call runs again.
-pub async fn rearm(pool: &PgPool, kek: &Kek) -> Result<Option<Rearmed>, RecoveryError> {
+pub async fn rearm(
+    pool: &PgPool,
+    kek: &std::sync::Arc<Kek>,
+) -> Result<Option<Rearmed>, RecoveryError> {
     let mut connection = pool.acquire().await?;
     let Some(mode) = safe_mode(&mut connection).await? else {
         return Ok(None);
@@ -164,6 +169,8 @@ pub async fn rearm(pool: &PgPool, kek: &Kek) -> Result<Option<Rearmed>, Recovery
     .fetch_all(&mut *connection)
     .await?;
     drop(connection);
+    // NOTE: docs/architecture.md section 8.5: a group execution's records are sealed under each patient's key, which the keyring opens.
+    let ring = Keyring::opening(pool.clone(), std::sync::Arc::clone(kek));
     let mut timers = 0_usize;
     for (execution_id, key_id) in &executions {
         let key = match key_id {
@@ -177,7 +184,7 @@ pub async fn rearm(pool: &PgPool, kek: &Kek) -> Result<Option<Rearmed>, Recovery
                 .map_err(RearmError::from)?
                 .len(),
             Some(Some(key)) => rearm::execution(&mut tx, *execution_id, Some(key)).await?,
-            None => rearm::execution(&mut tx, *execution_id, None).await?,
+            None => rearm::execution(&mut tx, *execution_id, Keys::new(None, Some(&ring))).await?,
         };
         tx.commit().await?;
         timers = timers.saturating_add(armed);

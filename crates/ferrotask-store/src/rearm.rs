@@ -35,8 +35,9 @@ use uuid::Uuid;
 use crate::artefact::ArtefactError;
 use crate::execution::{self, ExecutionError};
 use crate::history::{self, BODY_COLUMN};
+use crate::keys::Keys;
 use crate::scope::{self, ScopeError, ScopeId, ScopeKind};
-use crate::seal::{SealError, SubjectKey};
+use crate::seal::SealError;
 use crate::timer::{self, NewTimer, TimerError};
 use crate::unit::Unit;
 
@@ -101,10 +102,11 @@ pub enum RearmError {
 pub async fn execution(
     tx: &mut PgConnection,
     execution_id: Uuid,
-    key: Option<&SubjectKey>,
+    keys: impl Into<Keys<'_>>,
 ) -> Result<usize, RearmError> {
+    let keys = keys.into();
     let live = live_scopes(tx, execution_id).await?;
-    let deferrals = crate::timing::deferral_timers(&mut Unit::new(tx), execution_id, key)
+    let deferrals = crate::timing::deferral_timers(&mut Unit::new(tx), execution_id, keys)
         .await
         .map_err(|error| RearmError::Deferral(execution_id, Box::new(error)))?;
     let mut rows: Vec<(ScopeId, String, jiff::Timestamp, String)> = deferrals
@@ -121,7 +123,7 @@ pub async fn execution(
     }
     let mut items = Vec::new();
     let mut claimed = Vec::new();
-    for stored in execution::items(tx, execution_id, key).await? {
+    for stored in execution::items(tx, execution_id, keys).await? {
         let uid = execution::uuid(item_uid(&stored.record))?;
         if live.contains_key(&uid) {
             if let ItemExecution::TaskExecution(task) = &stored.record
@@ -145,9 +147,9 @@ pub async fn execution(
                 .len(),
         );
     }
-    let stored = execution::work_plan(tx, execution_id, key).await?;
+    let stored = execution::work_plan(tx, execution_id, keys.subject()).await?;
     let definition = definition(tx, execution_id).await?;
-    let reached = reached(tx, execution_id, key).await?;
+    let reached = reached(tx, execution_id, keys).await?;
     let live_items = items
         .iter()
         .map(|record| {
@@ -245,7 +247,7 @@ pub(crate) async fn definition(
 pub(crate) async fn reached(
     tx: &mut PgConnection,
     execution_id: Uuid,
-    key: Option<&SubjectKey>,
+    keys: impl Into<Keys<'_>>,
 ) -> Result<BTreeMap<Uuid, jiff::Timestamp>, RearmError> {
     let rows: Vec<(Option<Uuid>, Option<String>, Vec<u8>)> = sqlx::query_as(
         "SELECT key_id, seal_algorithm, body FROM history \
@@ -255,12 +257,19 @@ pub(crate) async fn reached(
     .bind(CREATED)
     .fetch_all(&mut *tx)
     .await?;
+    let sealed: Vec<Uuid> = rows.iter().filter_map(|(key_id, _, _)| *key_id).collect();
+    let opened = keys.into().open(tx, sealed.iter().copied()).await?;
+    let erased = crate::subject::erased(&mut *tx, &sealed)
+        .await
+        .map_err(ExecutionError::from)?;
     let mut reached = BTreeMap::new();
     for (key_id, algorithm, body) in rows {
         let event = match (key_id, algorithm) {
+            // NOTE: docs/architecture.md section 8.5: an erased subject's item is a tombstone, which is never live, so its reach is not needed.
+            (Some(key_id), Some(_)) if erased.contains(&key_id) => continue,
             (Some(key_id), Some(algorithm)) => {
-                let key = key
-                    .filter(|key| key.key_id() == key_id)
+                let key = opened
+                    .get(Some(key_id))
                     .ok_or(RearmError::Unsealed(execution_id))?;
                 history::decode(CREATED, &key.open(BODY_COLUMN, &algorithm, &body)?)
             }

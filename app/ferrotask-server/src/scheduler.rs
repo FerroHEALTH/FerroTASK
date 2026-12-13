@@ -25,12 +25,13 @@ use std::time::Duration;
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::credentials::ServiceCdr;
 use ferrotask_store::acknowledge::{self, AcknowledgeError};
+use ferrotask_store::erasure::settle;
 use ferrotask_store::execution::Stored;
 use ferrotask_store::executor::ExecutorError;
 use ferrotask_store::moves::{self, MoveError};
-use ferrotask_store::seal::{Kek, SubjectKey};
+use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
-use ferrotask_store::subject::{self, SubjectError};
+use ferrotask_store::subject::{self, Keyring, SubjectError};
 use ferrotask_store::timer::{self, ClaimInstant, DueTimer, FireError};
 use ferrotask_store::timing::{self, Fired};
 use ferrotask_store::transition::Recording;
@@ -92,6 +93,19 @@ pub trait TimerEffect: Send + Sync {
     ) -> ExpiryFuture<'a> {
         Box::pin(async { Err(EffectError(Box::new(AppliedError::NoServiceIdentity))) })
     }
+
+    /// Runs the step after an erasure ended the group member `erased`, in
+    /// `tx` at `at`, so its group's aggregate state follows
+    /// (`docs/architecture.md` section 8.5). An effect that applies nothing
+    /// leaves the member queued.
+    fn settle<'a>(
+        &'a self,
+        _tx: &'a mut PgConnection,
+        _erased: settle::Erased,
+        _at: ClaimInstant,
+    ) -> ExpiryFuture<'a> {
+        Box::pin(async { Err(EffectError(Box::new(AppliedError::NoServiceIdentity))) })
+    }
 }
 
 /// The effect that records the firing (the claimant, the timer's kind and
@@ -137,7 +151,7 @@ impl TimerEffect for Recorded {
 /// identity.
 pub struct Applied {
     claimant: String,
-    kek: Option<Arc<Kek>>,
+    keyring: Option<Keyring>,
     service: Option<Service>,
 }
 
@@ -145,7 +159,7 @@ impl std::fmt::Debug for Applied {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Applied")
             .field("claimant", &self.claimant)
-            .field("kek", &self.kek.is_some())
+            .field("keyring", &self.keyring.is_some())
             .field("service", &self.service)
             .finish()
     }
@@ -190,14 +204,14 @@ impl Service {
 }
 
 impl Applied {
-    /// The effect that applies each timer as `claimant`, opening sealed
-    /// records with subject keys wrapped under `kek` and acting as
+    /// The effect that applies each timer as `claimant`, opening and
+    /// making sealed records' subject keys through `keyring` and acting as
     /// `service`; without one every timer is refused.
     #[must_use]
-    pub fn new(claimant: &str, kek: Option<Arc<Kek>>, service: Option<Service>) -> Self {
+    pub fn new(claimant: &str, keyring: Option<Keyring>, service: Option<Service>) -> Self {
         Self {
             claimant: claimant.to_owned(),
-            kek,
+            keyring,
             service,
         }
     }
@@ -261,7 +275,11 @@ impl Applied {
         let Some(key_id) = key_id else {
             return Ok(None);
         };
-        let kek = self.kek.as_deref().ok_or(AppliedError::NoKek)?;
+        let kek = self
+            .keyring
+            .as_ref()
+            .map(Keyring::kek)
+            .ok_or(AppliedError::NoKek)?;
         Ok(Some(
             subject::key_by_id(&mut *tx, key_id, kek)
                 .await?
@@ -286,6 +304,7 @@ impl Applied {
                 data_category: DATA_CATEGORY,
                 subject: key.as_ref(),
                 service: Some(&service.client_id),
+                keyring: self.keyring.as_ref(),
             },
             &now,
         )
@@ -317,9 +336,29 @@ impl Applied {
                 data_category: DATA_CATEGORY,
                 subject: key.as_ref(),
                 service: Some(&service.client_id),
+                keyring: self.keyring.as_ref(),
             },
         )
         .await?;
+        Ok(())
+    }
+
+    async fn step_after(
+        &self,
+        tx: &mut PgConnection,
+        erased: settle::Erased,
+        at: ClaimInstant,
+    ) -> Result<(), AppliedError> {
+        let service = self.service()?;
+        let key = self.key(tx, erased.execution_id).await?;
+        let now = claim_now(tx, at).await?;
+        let recording = Recording {
+            data_category: DATA_CATEGORY,
+            subject: key.as_ref(),
+            service: Some(&service.client_id),
+            keyring: self.keyring.as_ref(),
+        };
+        settle::member(tx, &service.cdr, erased, &now, recording).await?;
         Ok(())
     }
 }
@@ -367,6 +406,19 @@ impl TimerEffect for Applied {
     ) -> ExpiryFuture<'a> {
         Box::pin(async move {
             self.end(tx, hold, at)
+                .await
+                .map_err(|error| EffectError(Box::new(error)))
+        })
+    }
+
+    fn settle<'a>(
+        &'a self,
+        tx: &'a mut PgConnection,
+        erased: settle::Erased,
+        at: ClaimInstant,
+    ) -> ExpiryFuture<'a> {
+        Box::pin(async move {
+            self.step_after(tx, erased, at)
                 .await
                 .map_err(|error| EffectError(Box::new(error)))
         })
@@ -515,18 +567,18 @@ impl Scheduler {
     }
 
     /// A scheduler whose timers apply their effect through the store, as
-    /// `serve` runs it, opening sealed records under `kek` and acting as the
+    /// `serve` runs it, opening sealed records through `keyring` and acting as the
     /// service identity `service`.
     #[must_use]
     pub fn applying(
         store: Store,
         settings: Arc<SettingsCache>,
         lane: Arc<Lane>,
-        kek: Option<Arc<Kek>>,
+        keyring: Option<Keyring>,
         service: Option<Service>,
     ) -> Self {
         let claimant = claimant();
-        let effect = Arc::new(Applied::new(&claimant, kek, service));
+        let effect = Arc::new(Applied::new(&claimant, keyring, service));
         Self::new(store, settings, lane, claimant, effect)
     }
 
@@ -577,6 +629,7 @@ impl Scheduler {
             }
         }
         let (expired, expiry_stopped) = self.expire(at, stop).await;
+        self.settle_erased(at, stop).await;
         if self.priorities.is_some() || self.reevaluator.is_some() || self.rereader.is_some() {
             match database_now(&self.store).await {
                 Ok(now) => self.a2b(&now).await,
@@ -623,6 +676,40 @@ impl Scheduler {
             }
         }
         (expired, None)
+    }
+
+    /// Runs the step after each group member an erasure ended, one
+    /// transaction each, until none is queued, [`BATCH`] have run, one
+    /// fails or `stop` is set; a member whose step fails stays queued.
+    async fn settle_erased(&self, at: ClaimInstant, stop: &watch::Receiver<bool>) {
+        for _ in 0..BATCH {
+            if *stop.borrow() {
+                return;
+            }
+            match self.settle_one(at).await {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(error) => {
+                    tracing::warn!(error = %error, "an erased member's step failed; it stays for the next tick");
+                    return;
+                }
+            }
+        }
+    }
+
+    /// One transaction of [`Self::settle_erased`]; `false` when none is
+    /// queued.
+    async fn settle_one(
+        &self,
+        at: ClaimInstant,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        let mut tx = self.store.pool().begin().await?;
+        let Some(erased) = settle::due(&mut tx, 1).await?.pop() else {
+            return Ok(false);
+        };
+        self.effect.settle(&mut tx, erased, at).await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     /// One transaction of [`Self::expire`]: the holds it ended, and the
