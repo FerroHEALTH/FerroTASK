@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! A record change as the history carries it: [`Delta::of`] compares a
-//! record's canonical JSON before and after a move and gives the attributes
-//! set and cleared, for every record class of the draft's rule 5.
+//! A record change as the history carries it.
+//!
+//! [`Delta::of`] compares a record's canonical JSON before and after a move
+//! and gives the attributes set and cleared, for every record class of the
+//! draft's rule 5.
 
 #![expect(
     clippy::disallowed_types,

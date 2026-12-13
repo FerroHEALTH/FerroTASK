@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The invariants of each `EXECUTION_EVENT` class, checked before an event
-//! is admitted to the history.
+//! The invariants of each `EXECUTION_EVENT` class.
+//!
+//! They are checked before an event is admitted to the history.
 
 #![expect(
     clippy::disallowed_types,

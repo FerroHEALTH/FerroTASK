@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! An event as a reader takes it: [`apply`] folds its change into the
-//! target's canonical JSON, the one way a record is rebuilt from the
-//! history, and the accessors read the attributes every event class shares.
+//! An event as a reader takes it.
+//!
+//! [`apply`] folds its change into the target's canonical JSON, the one way
+//! a record is rebuilt from the history, and the accessors read the
+//! attributes every event class shares.
 
 #![expect(
     clippy::disallowed_types,
