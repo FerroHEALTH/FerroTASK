@@ -150,7 +150,7 @@ impl State {
         let definition = crate::rearm::definition(tx, execution_id)
             .await
             .map_err(|error| ExecutorError::Read(Box::new(error)))?;
-        let task_definitions = task_definitions(tx, &definition).await?;
+        let task_definitions = task_definitions(tx, &[&definition]).await?;
         let timeline = timeline_of(&work_plan.record)?;
         Ok(Self {
             work_plan,

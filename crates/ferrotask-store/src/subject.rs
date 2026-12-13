@@ -137,7 +137,7 @@ pub async fn key_for(
         }
         kek.unwrap_key(key_id, &algorithm, &wrapped)?
     } else {
-        let key = SubjectKey::generate()?;
+        let key = kek.generate_key()?;
         sqlx::query(
             "INSERT INTO subject_key (key_id, ehr_index, ehr_index_algorithm, lookup_key_id, \
              ehr_id_sealed, seal_algorithm, wrapped_key, wrap_algorithm, kek_id) \
@@ -213,6 +213,75 @@ pub async fn key_by_id<'e>(
     Ok(Some(kek.unwrap_key(key_id, &algorithm, &wrapped)?))
 }
 
+/// How the subject key of one work plan execution reads.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum ExecutionKey {
+    /// The execution seals nothing.
+    Unsealed,
+    /// The execution's key, opened under the key-encryption key.
+    Open(std::sync::Arc<SubjectKey>),
+    /// The execution is sealed and no key-encryption key was given.
+    Locked,
+    /// The execution's key was erased.
+    Erased,
+}
+
+/// The columns of an execution's key read: the execution, its key id, and
+/// the key's wrapped bytes, algorithm and key-encryption key.
+type ExecutionKeyRow = (
+    Uuid,
+    Option<Uuid>,
+    Option<Vec<u8>>,
+    Option<String>,
+    Option<String>,
+);
+
+/// Opens, in one statement, the subject key of each execution of
+/// `executions` under `kek`; an execution the store does not hold is left
+/// out.
+///
+/// # Errors
+///
+/// Returns [`SubjectError::KekMissing`] for a key wrapped under another
+/// key-encryption key, and another [`SubjectError`] when the statement fails
+/// or a key does not open.
+pub async fn keys_of_executions<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    executions: &[Uuid],
+    kek: Option<&Kek>,
+) -> Result<std::collections::BTreeMap<Uuid, ExecutionKey>, SubjectError> {
+    let rows: Vec<ExecutionKeyRow> = sqlx::query_as(
+        "SELECT p.execution_id, p.key_id, s.wrapped_key, s.wrap_algorithm, s.kek_id \
+             FROM work_plan_execution p LEFT JOIN subject_key s ON s.key_id = p.key_id \
+             WHERE p.execution_id = ANY($1)",
+    )
+    .bind(executions)
+    .fetch_all(executor)
+    .await?;
+    let mut keys = std::collections::BTreeMap::new();
+    for (execution, key_id, wrapped, algorithm, wrapped_under) in rows {
+        let key = match (key_id, wrapped, algorithm, wrapped_under, kek) {
+            (None, ..) => ExecutionKey::Unsealed,
+            (Some(_), _, _, _, None) => ExecutionKey::Locked,
+            (Some(key_id), Some(wrapped), Some(algorithm), Some(wrapped_under), Some(kek)) => {
+                if wrapped_under != kek.id() {
+                    return Err(SubjectError::KekMissing {
+                        key_id,
+                        kek_id: wrapped_under,
+                    });
+                }
+                ExecutionKey::Open(std::sync::Arc::new(
+                    kek.unwrap_key(key_id, &algorithm, &wrapped)?,
+                ))
+            }
+            (Some(_), ..) => ExecutionKey::Erased,
+        };
+        keys.insert(execution, key);
+    }
+    Ok(keys)
+}
+
 /// The columns of a `subject_key` row a rotation reads: the key id, the
 /// wrapped key with its algorithm and key-encryption key, and the sealed
 /// EHR id with its algorithm.
@@ -283,6 +352,62 @@ pub async fn rotate_lookup(
 /// its algorithm.
 type KeyWithEhr = (Vec<u8>, String, String, Vec<u8>, String);
 
+/// A `subject_key` row read with its key id and its EHR.
+type KeyRowWithEhr = (Uuid, Vec<u8>, String, String, Vec<u8>, String);
+
+/// Returns each of the subject keys `key_ids` an erasure has not deleted,
+/// with the EHR id it is the key of, read in one statement.
+///
+/// # Errors
+///
+/// Returns [`SubjectError::KekMissing`] for a row wrapped under another
+/// key-encryption key, [`SubjectError::Malformed`] for an EHR id that is
+/// no text, and another [`SubjectError`] when the statement fails or a key
+/// does not open.
+pub async fn with_ehrs<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    key_ids: &[Uuid],
+    kek: &Kek,
+) -> Result<Vec<(SubjectKey, String)>, SubjectError> {
+    let rows: Vec<KeyRowWithEhr> = sqlx::query_as(
+        "SELECT key_id, wrapped_key, wrap_algorithm, kek_id, ehr_id_sealed, seal_algorithm \
+         FROM subject_key WHERE key_id = ANY($1) ORDER BY key_id",
+    )
+    .bind(key_ids)
+    .fetch_all(executor)
+    .await?;
+    rows.into_iter()
+        .map(
+            |(key_id, wrapped, algorithm, wrapped_under, sealed, seal_algorithm)| {
+                opened(
+                    key_id,
+                    (wrapped, algorithm, wrapped_under, sealed, seal_algorithm),
+                    kek,
+                )
+            },
+        )
+        .collect()
+}
+
+/// Opens the key `key_id` of the row `found` and its EHR id under `kek`.
+fn opened(
+    key_id: Uuid,
+    found: KeyWithEhr,
+    kek: &Kek,
+) -> Result<(SubjectKey, String), SubjectError> {
+    let (wrapped, algorithm, wrapped_under, sealed, seal_algorithm) = found;
+    if wrapped_under != kek.id() {
+        return Err(SubjectError::KekMissing {
+            key_id,
+            kek_id: wrapped_under,
+        });
+    }
+    let key = kek.unwrap_key(key_id, &algorithm, &wrapped)?;
+    let ehr_id = key.open(EHR_ID_COLUMN, &seal_algorithm, &sealed)?;
+    let ehr_id = String::from_utf8(ehr_id.to_vec()).map_err(|_not_text| SubjectError::Malformed)?;
+    Ok((key, ehr_id))
+}
+
 /// Returns the subject key `key_id` with the EHR id it is the key of,
 /// `None` once an erasure deleted it.
 ///
@@ -307,19 +432,7 @@ pub async fn with_ehr<'e>(
     .bind(key_id)
     .fetch_optional(executor)
     .await?;
-    let Some((wrapped, algorithm, wrapped_under, sealed, seal_algorithm)) = found else {
-        return Ok(None);
-    };
-    if wrapped_under != kek.id() {
-        return Err(SubjectError::KekMissing {
-            key_id,
-            kek_id: wrapped_under,
-        });
-    }
-    let key = kek.unwrap_key(key_id, &algorithm, &wrapped)?;
-    let ehr_id = key.open(EHR_ID_COLUMN, &seal_algorithm, &sealed)?;
-    let ehr_id = String::from_utf8(ehr_id.to_vec()).map_err(|_not_text| SubjectError::Malformed)?;
-    Ok(Some((key, ehr_id)))
+    found.map(|found| opened(key_id, found, kek)).transpose()
 }
 
 /// What a party-keyed subject's index is made of: a prefix no EHR id

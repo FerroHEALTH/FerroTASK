@@ -211,6 +211,7 @@ async fn an_approval_a_grant_withdrawal_and_a_user_mapping_retirement_hold_again
             reason: "reviewed",
             risk_reference: "risk-3",
             action_classes: &classes,
+            operation_signatures: &BTreeMap::new(),
         },
     )
     .await

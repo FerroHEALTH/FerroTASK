@@ -55,7 +55,7 @@ The transitions follow the BASE text: `development` to `release_candidate` or `p
 
 == Intended use
 
-The intended use states for whom the module is written and how far it may run without a person. The purpose, use and misuse stay where BASE puts them, as translated prose in the inherited `description.details` (`RESOURCE_DESCRIPTION_ITEM.purpose`, `use`, `misuse`). GDL2 had only that prose, which no engine can read; the automation ceiling is the part an engine enforces.
+The intended use states for whom the module is written and how far it may run without a person. The purpose, use and misuse stay where BASE puts them, as translated prose in the inherited `description.details` (`RESOURCE_DESCRIPTION_ITEM.purpose`, `use`, `misuse`). A module's title in a language is the entry `title` of that language's `RESOURCE_DESCRIPTION_ITEM.other_details`, since BASE gives an authored resource no title of its own; a module without one is named by the concept part of its identifier. GDL2 had only that prose, which no engine can read; the automation ceiling is the part an engine enforces.
 
 == Automation ceiling and action classes
 

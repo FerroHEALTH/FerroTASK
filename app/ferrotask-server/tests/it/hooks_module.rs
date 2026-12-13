@@ -64,7 +64,8 @@ fn unsigned(served: &[u8]) -> Value {
                 "_type": "RESOURCE_DESCRIPTION_ITEM",
                 "language": language,
                 "purpose": "Show a card when the end-to-end seed's EHR holds a note, for tests only.",
-                "misuse": "Not for any patient."
+                "misuse": "Not for any patient.",
+                "other_details": {"title": "Notes"}
             }]
         },
         "lifecycle": {

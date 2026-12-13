@@ -171,7 +171,7 @@ async fn fire_one<E, F>(
 ) -> Result<Option<DueTimer>, FireError<E>>
 where
     E: std::error::Error + 'static,
-    F: for<'a> Fn(&'a mut PgConnection, &'a DueTimer) -> BatchEffect<'a, E>,
+    F: timer::BatchFn<E>,
 {
     let batch = timer::fire_batch(pool, claimant, at, 1, effect).await?;
     match batch.stopped {
@@ -181,8 +181,12 @@ where
 }
 
 /// The effect that records the timer's firing and writes nothing else.
-fn recorded<'a>(_: &'a mut PgConnection, due: &'a DueTimer) -> BatchEffect<'a, EffectFailed> {
-    Box::pin(async move { Ok(firing(due)) })
+fn recorded<'a>(
+    _: &'a mut PgConnection,
+    due: &'a DueTimer,
+    _batch: &'a [DueTimer],
+) -> BatchEffect<'a, EffectFailed> {
+    Box::pin(async move { Ok(Some(firing(due))) })
 }
 
 #[tokio::test]
@@ -207,17 +211,22 @@ async fn two_schedulers_on_one_store_fire_each_timer_exactly_once() {
     }
     let scheduler = |claimant: &'static str, pool: PgPool| async move {
         let mut fired = 0_u32;
-        while fire_one(&pool, claimant, ClaimInstant::At(noon()), |tx, due| {
-            Box::pin(async move {
-                sqlx::query("INSERT INTO fired_effect (timer_id, claimant) VALUES ($1, $2)")
-                    .bind(due.id.0)
-                    .bind(claimant)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(|_effect| EffectFailed)?;
-                Ok::<_, EffectFailed>(firing(due))
-            })
-        })
+        while fire_one(
+            &pool,
+            claimant,
+            ClaimInstant::At(noon()),
+            |tx, due, _batch| {
+                Box::pin(async move {
+                    sqlx::query("INSERT INTO fired_effect (timer_id, claimant) VALUES ($1, $2)")
+                        .bind(due.id.0)
+                        .bind(claimant)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|_effect| EffectFailed)?;
+                    Ok::<_, EffectFailed>(Some(firing(due)))
+                })
+            },
+        )
         .await
         .unwrap()
         .is_some()
@@ -283,8 +292,8 @@ async fn a_kill_mid_transaction_leaves_the_timer_for_the_next_loop() {
         .unwrap();
     probe.rollback().await.unwrap();
 
-    let failed = fire_one(&pool, "replica-2", ClaimInstant::At(noon()), |_, _| {
-        Box::pin(async { Err::<Box<RawValue>, _>(EffectFailed) })
+    let failed = fire_one(&pool, "replica-2", ClaimInstant::At(noon()), |_, _, _| {
+        Box::pin(async { Err::<Option<Box<RawValue>>, _>(EffectFailed) })
     })
     .await;
     assert!(
@@ -1040,10 +1049,8 @@ async fn a_choice_read_at_a_stale_row_version_is_refused() {
 }
 
 /// Logs each firing of `due` by `claimant` in `fired_effect`.
-fn logged(
-    claimant: &'static str,
-) -> impl for<'a> Fn(&'a mut PgConnection, &'a DueTimer) -> BatchEffect<'a, EffectFailed> {
-    move |tx, due| {
+fn logged(claimant: &'static str) -> impl timer::BatchFn<EffectFailed> {
+    move |tx, due, _batch| {
         Box::pin(async move {
             sqlx::query("INSERT INTO fired_effect (timer_id, claimant) VALUES ($1, $2)")
                 .bind(due.id.0)
@@ -1051,7 +1058,7 @@ fn logged(
                 .execute(&mut *tx)
                 .await
                 .map_err(|_effect| EffectFailed)?;
-            Ok(firing(due))
+            Ok(Some(firing(due)))
         })
     }
 }
@@ -1125,10 +1132,10 @@ async fn a_failing_effect_ends_its_batch_and_frees_only_its_timer() {
         "replica-1",
         ClaimInstant::At(noon()),
         10,
-        |_tx, due: &DueTimer| -> BatchEffect<'_, EffectFailed> {
+        |_tx, due: &DueTimer, _batch: &[DueTimer]| -> BatchEffect<'_, EffectFailed> {
             let fails = due.idempotency_key == "third";
             let record = firing(due);
-            Box::pin(async move { if fails { Err(EffectFailed) } else { Ok(record) } })
+            Box::pin(async move { (!fails).then_some(Some(record)).ok_or(EffectFailed) })
         },
     )
     .await
@@ -1181,9 +1188,9 @@ async fn a_batch_in_safe_mode_fires_nothing() {
         "replica-1",
         ClaimInstant::At(noon()),
         10,
-        |_tx, due: &DueTimer| -> BatchEffect<'_, EffectFailed> {
+        |_tx, due: &DueTimer, _batch: &[DueTimer]| -> BatchEffect<'_, EffectFailed> {
             let record = firing(due);
-            Box::pin(async move { Ok(record) })
+            Box::pin(async move { Ok(Some(record)) })
         },
     )
     .await

@@ -134,7 +134,7 @@ async fn a_suspension_holds_the_timers_and_the_resumption_resumes_what_it_suspen
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     started(&store, &key).await;
     armed_scope(&store).await;
     assert!(claimable(&store).await, "an active execution's timer fires");
@@ -195,7 +195,7 @@ async fn mark_in_error_moves_every_open_record_and_disarms_the_timers() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     started(&store, &key).await;
     armed_scope(&store).await;
     assert!(
@@ -314,7 +314,7 @@ async fn a_notification_from_a_party_its_from_admits_enables_the_waiting_task() 
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = work_plan(&group("body", "sequential", &[waiting_for_arrival()]));
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();

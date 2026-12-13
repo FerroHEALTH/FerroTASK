@@ -141,6 +141,7 @@ async fn page(
             offset,
             limit: fetch,
             subject: principal.person.subject(),
+            kek: &api.kek,
         },
     )
     .await

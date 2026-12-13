@@ -201,6 +201,25 @@ pub fn stored_classes(confirmation: &Confirmation) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// The signature `systems` declares for each operation `confirmation`
+/// confirms, by `service/operation`, as an approval row stores it; an
+/// operation the setting no longer declares has none.
+#[must_use]
+pub fn stored_signatures(
+    confirmation: &Confirmation,
+    systems: &impl ferrotask_engine::automation::load::Systems,
+) -> BTreeMap<String, String> {
+    confirmation
+        .operations
+        .keys()
+        .filter_map(|name| {
+            systems
+                .operation(&name.0, &name.1)
+                .map(|operation| (operation_key(name), operation.signature))
+        })
+        .collect()
+}
+
 /// The confirmation an approval stored as `classes`, for `decl`: each
 /// output by its name and each called operation by `service/operation`.
 #[must_use]

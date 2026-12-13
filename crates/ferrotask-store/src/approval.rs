@@ -41,6 +41,9 @@ pub struct Approval<'a> {
     /// The confirmed action class of every output by its name, and of every
     /// called operation by `service/operation`.
     pub action_classes: &'a BTreeMap<String, String>,
+    /// The signature of every called operation by `service/operation`, as
+    /// the `systems` setting declared it when it was confirmed.
+    pub operation_signatures: &'a BTreeMap<String, String>,
 }
 
 /// The `approval` entry of the control-plane journal.
@@ -54,6 +57,7 @@ struct ApprovalEntry<'a> {
     reason: &'a str,
     risk_reference: &'a str,
     action_classes: BTreeMap<String, String>,
+    operation_signatures: BTreeMap<String, String>,
     templates: Vec<String>,
 }
 
@@ -143,6 +147,7 @@ pub async fn approve(
             reason: approval.reason,
             risk_reference: approval.risk_reference,
             action_classes: approval.action_classes.clone(),
+            operation_signatures: approval.operation_signatures.clone(),
             templates: templates.iter().map(hex::encode).collect(),
         },
     )
@@ -159,11 +164,13 @@ async fn insert_approval(
     entry_hash: &[u8; 32],
 ) -> Result<(), ArtefactError> {
     let classes = serde_json::to_value(approval.action_classes).map_err(ArtefactError::Entry)?;
+    let signatures =
+        serde_json::to_value(approval.operation_signatures).map_err(ArtefactError::Entry)?;
     let templates: Vec<&[u8]> = templates.iter().map(<[u8; 32]>::as_slice).collect();
     sqlx::query(
         "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, \
-         risk_reference, action_classes, template_hashes, journal_entry) \
-         VALUES ($1, 'approved', $2, $3, $4, $5, $6, $7, $8)",
+         risk_reference, action_classes, operation_signatures, template_hashes, journal_entry) \
+         VALUES ($1, 'approved', $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(approval.artefact.as_slice())
     .bind(approval.approver)
@@ -171,6 +178,7 @@ async fn insert_approval(
     .bind(approval.reason)
     .bind(approval.risk_reference)
     .bind(classes)
+    .bind(signatures)
     .bind(templates)
     .bind(entry_hash.as_slice())
     .execute(conn)
@@ -219,6 +227,7 @@ pub async fn replay_approval(
             reason: read.reason,
             risk_reference: read.risk_reference,
             action_classes: &read.action_classes,
+            operation_signatures: &read.operation_signatures,
         },
         &templates,
         entry_hash,

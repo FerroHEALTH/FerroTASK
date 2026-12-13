@@ -220,7 +220,8 @@ pub fn party_ref(proxy: &PartyProxy) -> Option<&PartyRef> {
 }
 
 /// The namespace and id of a focus that names a party.
-fn focus_party(focus: &ObjectRef) -> Option<(&str, &ObjectId)> {
+#[must_use]
+pub fn focus_party(focus: &ObjectRef) -> Option<(&str, &ObjectId)> {
     match focus {
         ObjectRef::PartyRef(reference) => Some((reference.namespace.as_str(), &reference.id)),
         ObjectRef::ObjectRef(reference) => Some((reference.namespace.as_str(), &reference.id)),
@@ -277,8 +278,7 @@ impl<'a> Offered<'a> {
     /// to an EHR (`TASK.is_coordination ()`).
     #[must_use]
     pub fn is_coordination(&self) -> bool {
-        perform::work(self.item, self.refined)
-            .is_some_and(|work| work.task.commits == Commits::NotToEhr)
+        coordination(self.item, self.refined)
     }
 
     fn name(&self) -> DvText {
@@ -337,6 +337,13 @@ pub fn performer<'a>(
         PlanItem::TaskGroup(_) | PlanItem::ChoiceGroup(_) => return None,
     };
     own.or_else(|| refined.and_then(|definition| definition.performer.as_ref()))
+}
+
+/// Returns whether bulk operations admit the task `item`, refining
+/// `refined`: it commits nothing to an EHR (`TASK.is_coordination ()`).
+#[must_use]
+pub fn coordination(item: &PlanItem, refined: Option<&TaskDefinition>) -> bool {
+    perform::work(item, refined).is_some_and(|work| work.task.commits == Commits::NotToEhr)
 }
 
 /// Whether `viewer` sees `offered`: they own the task, or its
