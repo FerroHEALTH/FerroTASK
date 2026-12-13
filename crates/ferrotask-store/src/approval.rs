@@ -23,6 +23,7 @@ use sqlx::{PgConnection, Postgres, Transaction};
 
 use crate::artefact::{ApprovalState, ArtefactError, lock, state};
 use crate::journal::{Appended, EntryType, JournalSigner, SinkView, append};
+use crate::page::Window;
 
 /// An approval of a draft artefact.
 #[derive(Debug, Clone, Copy)]
@@ -624,8 +625,8 @@ pub struct ApprovalRow {
     pub templates: Vec<Vec<u8>>,
 }
 
-/// Returns every approval row, of `artefact` when one is named, newest
-/// first.
+/// Returns the approval rows `window` selects, of `artefact` when one is
+/// named, newest first.
 ///
 /// # Errors
 ///
@@ -633,6 +634,7 @@ pub struct ApprovalRow {
 pub async fn approvals(
     conn: &mut PgConnection,
     artefact: Option<&[u8; 32]>,
+    window: Window,
 ) -> Result<Vec<ApprovalRow>, ArtefactError> {
     type Row = (
         i64,
@@ -650,9 +652,12 @@ pub async fn approvals(
         "SELECT approval_id, artefact_hash, state, approver, approver_role, \
          (extract(epoch FROM approved_at) * 1000000)::bigint, reason, risk_reference, \
          action_classes::text, template_hashes FROM approval \
-         WHERE $1::bytea IS NULL OR artefact_hash = $1 ORDER BY approval_id DESC",
+         WHERE $1::bytea IS NULL OR artefact_hash = $1 ORDER BY approval_id DESC \
+         OFFSET $2 LIMIT $3",
     )
     .bind(artefact.map(<[u8; 32]>::as_slice))
+    .bind(window.offset())
+    .bind(window.limit())
     .fetch_all(conn)
     .await?;
     Ok(rows
@@ -718,8 +723,8 @@ pub struct GrantRow {
     pub templates: Vec<Vec<u8>>,
 }
 
-/// Returns every grant and withdrawal row, of `artefact` when one is
-/// named, newest first.
+/// Returns the grant and withdrawal rows `window` selects, of `artefact`
+/// when one is named, newest first.
 ///
 /// # Errors
 ///
@@ -727,15 +732,18 @@ pub struct GrantRow {
 pub async fn grants(
     conn: &mut PgConnection,
     artefact: Option<&[u8; 32]>,
+    window: Window,
 ) -> Result<Vec<GrantRow>, ArtefactError> {
     let rows = sqlx::query_as::<_, GrantTuple>(
         "SELECT grant_id, artefact_hash, state, withdraws, actions, approver, \
          (extract(epoch FROM granted_at) * 1000000)::bigint, reason, risk_reference, \
          art22_ground, art9_ground, measures_reference, dpia_reference, template_hashes \
          FROM automation_grant WHERE $1::bytea IS NULL OR artefact_hash = $1 \
-         ORDER BY grant_id DESC",
+         ORDER BY grant_id DESC OFFSET $2 LIMIT $3",
     )
     .bind(artefact.map(<[u8; 32]>::as_slice))
+    .bind(window.offset())
+    .bind(window.limit())
     .fetch_all(conn)
     .await?;
     Ok(rows.into_iter().map(GrantRow::from).collect())

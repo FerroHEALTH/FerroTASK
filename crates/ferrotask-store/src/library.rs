@@ -16,6 +16,7 @@ use sqlx::PgConnection;
 
 use crate::artefact::{ApprovalState, ArtefactError, state};
 use crate::history::ArtefactKind;
+use crate::page::Window;
 
 /// An artefact as its upload stored it, with its approval state.
 #[derive(Clone, PartialEq, Eq)]
@@ -115,15 +116,24 @@ pub async fn read(
     }
 }
 
-/// Returns every stored artefact, in upload order.
+/// Returns the stored artefacts of `kind` that `window` selects, in upload
+/// order.
 ///
 /// # Errors
 ///
 /// As [`read`].
-pub async fn list(conn: &mut PgConnection) -> Result<Vec<StoredArtefact>, ArtefactError> {
+pub async fn list(
+    conn: &mut PgConnection,
+    kind: ArtefactKind,
+    window: Window,
+) -> Result<Vec<StoredArtefact>, ArtefactError> {
     let rows: Vec<ArtefactRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM artefact ORDER BY uploaded_at, content_hash"
+        "SELECT {COLUMNS} FROM artefact WHERE kind = $1 \
+         ORDER BY uploaded_at, content_hash OFFSET $2 LIMIT $3"
     )))
+    .bind(kind.name())
+    .bind(window.offset())
+    .bind(window.limit())
     .fetch_all(&mut *conn)
     .await?;
     let mut listed = Vec::with_capacity(rows.len());

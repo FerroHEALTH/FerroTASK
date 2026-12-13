@@ -180,7 +180,7 @@ impl SettingsCache {
 
     /// Reads the current rows and replaces the snapshot.
     pub async fn refresh(&self) {
-        let next = match current(self.store.pool()).await {
+        let next = match current(self.store.pool(), ferrotask_store::page::Window::ALL).await {
             Ok(rows) => from_rows(&rows).map(Arc::new),
             Err(_unread) => Err(Unavailable::Store),
         };

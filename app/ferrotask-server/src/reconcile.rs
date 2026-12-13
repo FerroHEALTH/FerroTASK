@@ -193,9 +193,10 @@ pub async fn erasure_reconcile(settings: Settings) -> Result<ExitCode, Failure> 
     let accessor = crate::audit::system(&identity.grant.client_id);
     let store = connect(stores.privacy.as_ref(), "store.privacy_url").await?;
     let ran = async {
-        let rows = ferrotask_store::settings::current(store.pool())
-            .await
-            .map_err(|error| Failure::from(error).with_context("the settings do not read"))?;
+        let rows =
+            ferrotask_store::settings::current(store.pool(), ferrotask_store::page::Window::ALL)
+                .await
+                .map_err(|error| Failure::from(error).with_context("the settings do not read"))?;
         let snapshot = settings::snapshot::from_rows(&rows)
             .map_err(|error| Failure::from(error).with_context("the settings do not read"))?;
         let Some(base) = cdr::base_url(&snapshot) else {

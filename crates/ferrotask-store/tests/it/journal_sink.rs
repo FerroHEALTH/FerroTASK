@@ -687,7 +687,7 @@ async fn a_fork_stops_the_publisher_until_the_signer_resolves_it() {
         );
     }
     assert!(
-        current(store.pool())
+        current(store.pool(), ferrotask_store::page::Window::ALL)
             .await
             .unwrap()
             .iter()
@@ -718,7 +718,7 @@ async fn a_fork_stops_the_publisher_until_the_signer_resolves_it() {
         "the fork record publishes"
     );
     assert!(
-        !current(store.pool())
+        !current(store.pool(), ferrotask_store::page::Window::ALL)
             .await
             .unwrap()
             .iter()

@@ -17,6 +17,8 @@
 //! `404`, and an item or event of another patient the caller may not read
 //! is absent from the answer.
 
+use std::ops::RangeInclusive;
+
 use axum::body::Bytes;
 use axum::extract::{Path, RawQuery};
 use axum::http::HeaderMap;
@@ -1061,11 +1063,12 @@ pub(crate) async fn events(
     api: &Api,
     principal: &Principal,
     execution_id: Uuid,
+    sequences: RangeInclusive<i64>,
 ) -> Result<Vec<ExecutionEvent>, ApiError> {
     let key = api.execution_key(principal, execution_id).await?;
     let stored = api.work_plan_of(execution_id, key.as_ref()).await?;
     authorised(principal, &stored.record)?;
-    let rows = history::rows(api.store.pool(), execution_id)
+    let rows = history::rows_in(api.store.pool(), execution_id, sequences)
         .await
         .map_err(|error| ApiError::store(&error))?;
     let key_ids: std::collections::BTreeSet<Uuid> =
@@ -1131,11 +1134,8 @@ pub async fn history(
             }
         }
     }
-    let events = events(&api, &principal, execution_id)
-        .await?
-        .into_iter()
-        .filter(|event| (from..=to).contains(&history::sequence(event)))
-        .collect();
+    // NOTE: docs/architecture.md section 11.1: the caller's CDR decides which events of the range they read, so the page applies after it.
+    let events = events(&api, &principal, execution_id, from..=to).await?;
     Ok(binding::read(&page.apply(events), None))
 }
 
@@ -1153,7 +1153,7 @@ pub async fn event(
     let sequence: i64 = sequence
         .parse()
         .map_err(|_not_a_number| ApiError::new(proc::REQUEST, "the sequence is no integer"))?;
-    let events = events(&api, &principal, uid(&text)?).await?;
+    let events = events(&api, &principal, uid(&text)?, i64::MIN..=i64::MAX).await?;
     let event = events
         .into_iter()
         .find(|event| history::sequence(event) == sequence)

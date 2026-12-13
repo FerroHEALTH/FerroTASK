@@ -35,6 +35,7 @@ use ferrotask_engine::automation::class::A2bAction;
 use ferrotask_store::approval::{self, Enabling, GrantRow, Withdrawal};
 use ferrotask_store::artefact::ApprovalState;
 use ferrotask_store::library;
+use ferrotask_store::page::Window;
 use openehr_cds::draft::cds_3_0::module::art9_ground::Art9Ground;
 use openehr_cds::draft::cds_3_0::module::art22_ground::Art22Ground;
 use serde::{Deserialize, Serialize};
@@ -150,7 +151,7 @@ async fn checked(
             "only an approved artefact is granted",
         ));
     }
-    let approved_row = approval::approvals(&mut conn, Some(hash))
+    let approved_row = approval::approvals(&mut conn, Some(hash), Window::new(0, 1))
         .await
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
@@ -287,7 +288,7 @@ pub async fn enable(
     )
     .await
     .map_err(refusal)?;
-    let row = approval::grants(&mut tx, Some(&hash))
+    let row = approval::grants(&mut tx, Some(&hash), Window::ALL)
         .await
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
@@ -305,7 +306,7 @@ pub async fn enable(
 }
 
 /// The grant rows of the module `id`, newest first.
-async fn rows(api: &Shared, id: &str) -> Result<Vec<GrantRow>, ApiError> {
+async fn rows(api: &Shared, id: &str, window: Window) -> Result<Vec<GrantRow>, ApiError> {
     let hash = artefact::<Cds>(api, id).await?.content_hash;
     let mut conn = api
         .store
@@ -313,7 +314,7 @@ async fn rows(api: &Shared, id: &str) -> Result<Vec<GrantRow>, ApiError> {
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    approval::grants(&mut conn, Some(&hash))
+    approval::grants(&mut conn, Some(&hash), window)
         .await
         .map_err(|error| ApiError::store(&error))
 }
@@ -351,7 +352,7 @@ pub async fn withdraw(
     )?;
     let grant_id = grant_id(&text)?;
     let reason = binding::audit_description(&headers)?;
-    let current = rows(&api, &id)
+    let current = rows(&api, &id, Window::ALL)
         .await?
         .into_iter()
         .find(|row| row.id == grant_id)
@@ -395,12 +396,12 @@ pub async fn list(
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
-    let grants = rows(&api, &id)
+    let grants = rows(&api, &id, page.window())
         .await?
         .into_iter()
         .map(Described::of)
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(binding::read(&page.apply(grants), None))
+    Ok(binding::read(&grants, None))
 }
 
 /// `GET /definition/cds/{id}/automation_grant/{grant}`: one grant or
@@ -415,7 +416,7 @@ pub async fn get(
     Path((id, text)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     let grant_id = grant_id(&text)?;
-    let row = rows(&api, &id)
+    let row = rows(&api, &id, Window::ALL)
         .await?
         .into_iter()
         .find(|row| row.id == grant_id)

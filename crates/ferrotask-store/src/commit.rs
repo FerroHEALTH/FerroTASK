@@ -29,6 +29,7 @@ use sqlx::{Postgres, Transaction};
 use crate::halt::{HaltError, Halts, in_force};
 use crate::history::{self, ArtefactKind, BODY_COLUMN, Body, HistoryError, Record};
 use crate::journal::{Appended, EntryType, JournalError, JournalSigner, SinkView, append};
+use crate::page::Window;
 use crate::seal::{Kek, SEAL_ALGORITHM, SealError, SubjectKey, random_id};
 
 /// The event kind of a commit attempt in the point's history chain.
@@ -871,12 +872,13 @@ pub struct HeldPoint {
     pub request_id: Option<String>,
 }
 
-/// Returns every held point, by id (`docs/architecture.md` section 25.10).
+/// Returns the held points `window` selects, by id (`docs/architecture.md`
+/// section 25.10).
 ///
 /// # Errors
 ///
 /// Returns [`CommitPointError::Store`] when the read fails.
-pub async fn held(pool: &PgPool) -> Result<Vec<HeldPoint>, CommitPointError> {
+pub async fn held(pool: &PgPool, window: Window) -> Result<Vec<HeldPoint>, CommitPointError> {
     type HeldRow = (
         Uuid,
         Vec<u8>,
@@ -887,8 +889,10 @@ pub async fn held(pool: &PgPool) -> Result<Vec<HeldPoint>, CommitPointError> {
     );
     let rows: Vec<HeldRow> = sqlx::query_as(
         "SELECT commit_id, artefact_hash, template_id, cdr_status, refusal_class, request_id \
-         FROM commit_point WHERE commit_state = 'held' ORDER BY commit_id",
+         FROM commit_point WHERE commit_state = 'held' ORDER BY commit_id OFFSET $1 LIMIT $2",
     )
+    .bind(window.offset())
+    .bind(window.limit())
     .fetch_all(pool)
     .await?;
     Ok(rows

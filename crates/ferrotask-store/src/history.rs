@@ -15,6 +15,8 @@
 //! instance's chain and checks it from its origin or from the newest anchor.
 //! No specification governs the row and its chain: our own design.
 
+use std::ops::RangeInclusive;
+
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
@@ -745,13 +747,29 @@ fn hash_of(bytes: &[u8], seq: i64) -> Result<[u8; HASH_LEN], HistoryError> {
 ///
 /// Returns [`HistoryError`] when the read fails or a column is malformed.
 pub async fn rows(pool: &PgPool, instance_id: Uuid) -> Result<Vec<Row>, HistoryError> {
+    rows_in(pool, instance_id, i64::MIN..=i64::MAX).await
+}
+
+/// Returns the rows of the chain of `instance_id` whose sequence number
+/// is in `sequences`, in sequence order.
+///
+/// # Errors
+///
+/// Returns [`HistoryError`] when the read fails or a column is malformed.
+pub async fn rows_in(
+    pool: &PgPool,
+    instance_id: Uuid,
+    sequences: RangeInclusive<i64>,
+) -> Result<Vec<Row>, HistoryError> {
     let raw: Vec<RawRow> = sqlx::query_as(
         "SELECT instance_id, seq, event_kind, \
          (extract(epoch FROM recorded_at) * 1000000)::bigint, artefact_kind, data_category, \
          key_id, seal_algorithm, body, prev_hash, chain_hash, hash_algorithm \
-         FROM history WHERE instance_id = $1 ORDER BY seq",
+         FROM history WHERE instance_id = $1 AND seq BETWEEN $2 AND $3 ORDER BY seq",
     )
     .bind(instance_id)
+    .bind(*sequences.start())
+    .bind(*sequences.end())
     .fetch_all(pool)
     .await?;
     raw.into_iter()

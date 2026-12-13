@@ -14,6 +14,7 @@ use serde_json::value::RawValue;
 use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Transaction};
 
 use crate::journal::{Appended, EntryType, JournalError, JournalSigner, SinkView, append};
+use crate::page::Window;
 
 /// The channel a committed settings change notifies.
 pub const CHANNEL: &str = "ferrotask_settings";
@@ -191,32 +192,39 @@ fn row(raw: RawRow) -> Result<Row, SettingsError> {
 }
 
 /// Returns each group's current row, the latest approved one, by group
-/// name.
+/// name, as many as `window` selects.
 ///
 /// # Errors
 ///
 /// Returns [`SettingsError`] when the read fails.
-pub async fn current(pool: &PgPool) -> Result<Vec<Row>, SettingsError> {
+pub async fn current(pool: &PgPool, window: Window) -> Result<Vec<Row>, SettingsError> {
     let raw: Vec<RawRow> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT DISTINCT ON (setting_group) {COLUMNS} FROM setting \
-         WHERE state = 'approved' AND {LIVE} ORDER BY setting_group, id DESC"
+         WHERE state = 'approved' AND {LIVE} ORDER BY setting_group, id DESC \
+         OFFSET $1 LIMIT $2"
     )))
+    .bind(window.offset())
+    .bind(window.limit())
     .fetch_all(pool)
     .await?;
     raw.into_iter().map(row).collect()
 }
 
-/// Returns every proposal no later row decided, oldest first.
+/// Returns the proposals no later row decided that `window` selects,
+/// oldest first.
 ///
 /// # Errors
 ///
 /// Returns [`SettingsError`] when the read fails.
-pub async fn pending(pool: &PgPool) -> Result<Vec<Row>, SettingsError> {
+pub async fn pending(pool: &PgPool, window: Window) -> Result<Vec<Row>, SettingsError> {
     let raw: Vec<RawRow> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM setting WHERE state = 'proposed' AND {LIVE} \
          AND NOT EXISTS (SELECT 1 FROM setting decided WHERE decided.proposal = setting.id \
-         AND NOT journal_entry_superseded(decided.journal_entry)) ORDER BY id"
+         AND NOT journal_entry_superseded(decided.journal_entry)) ORDER BY id \
+         OFFSET $1 LIMIT $2"
     )))
+    .bind(window.offset())
+    .bind(window.limit())
     .fetch_all(pool)
     .await?;
     raw.into_iter().map(row).collect()

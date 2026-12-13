@@ -394,7 +394,8 @@ async fn stored_settings(loaded: &Loaded<Config>) -> Result<settings::schema::Gr
     let store = ferrotask_store::store::Store::connect(&resolved.store.application, 1)
         .await
         .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
-    let rows = ferrotask_store::settings::current(store.pool()).await;
+    let rows =
+        ferrotask_store::settings::current(store.pool(), ferrotask_store::page::Window::ALL).await;
     store.close().await;
     let rows = rows.map_err(|error| {
         Failure::from(error).with_context("the settings could not be read from the store")
@@ -615,7 +616,7 @@ fn journal_parts(
 async fn store_policy(
     store: &ferrotask_store::store::Store,
 ) -> Result<ferrotask_store::journal::publish::SegmentPolicy, Failure> {
-    let rows = ferrotask_store::settings::current(store.pool())
+    let rows = ferrotask_store::settings::current(store.pool(), ferrotask_store::page::Window::ALL)
         .await
         .map_err(|error| Failure::from(error).with_context("the settings do not read"))?;
     let snapshot = settings::snapshot::from_rows(&rows)

@@ -19,6 +19,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, RawQuery};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use ferrotask_store::page::Window;
 use ferrotask_store::settings::{self as stored, Row, State};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -93,13 +94,13 @@ pub async fn list(
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
-    let groups = stored::current(api.store.pool())
+    let groups = stored::current(api.store.pool(), page.window())
         .await
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
         .map(Current::of)
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(binding::read(&page.apply(groups), None))
+    Ok(binding::read(&groups, None))
 }
 
 /// The current row of `group`.
@@ -216,7 +217,7 @@ pub async fn propose(
 
 /// The open change request `id`.
 async fn pending(api: &Shared, id: i64) -> Result<ChangeRequest, ApiError> {
-    let row = stored::pending(api.store.pool())
+    let row = stored::pending(api.store.pool(), Window::ALL)
         .await
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
@@ -238,14 +239,13 @@ pub async fn requests(
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
-    let requests = stored::pending(api.store.pool())
+    let requests = stored::pending(api.store.pool(), page.window())
         .await
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
-        .filter(|row| row.state == State::Proposed)
         .map(ChangeRequest::of)
         .collect::<Result<Vec<_>, ApiError>>()?;
-    Ok(binding::read(&page.apply(requests), None))
+    Ok(binding::read(&requests, None))
 }
 
 /// The change request id a path names.
