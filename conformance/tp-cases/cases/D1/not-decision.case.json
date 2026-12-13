@@ -1,6 +1,6 @@
 {
   "rule": "D1",
-  "title": "A system request that makes a decision call",
+  "title": "A system request task whose call is a decision call: SYSTEM_REQUEST_TASK.call is a SYSTEM_CALL",
   "modules": [
     {
       "id": "org.example::sepsis_screen.v1.2.0",
@@ -38,13 +38,7 @@
         ]
       },
       "expect": {
-        "refused": [
-          {
-            "rule": "D1",
-            "path": "/plans/0/body/members/1/branches/0/body/members/2/call",
-            "invariant": "Inv_not_decision"
-          }
-        ]
+        "unread": "/plans/0/body/members/1/branches/0/body/members/2/call/_type"
       }
     }
   ]

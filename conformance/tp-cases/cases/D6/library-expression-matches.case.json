@@ -8,9 +8,9 @@
       "source": "sepsis_screen",
       "edits": [
         {
-          "op": "replace",
-          "path": "/definitions/0/visibility",
-          "value": "public"
+          "op": "add",
+          "path": "/definitions/0/public",
+          "value": true
         }
       ]
     }

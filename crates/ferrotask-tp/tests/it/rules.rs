@@ -15,6 +15,8 @@ use ferrotask_tp::refusal::Rule;
 use openehr_cds::draft::cds_3_0::module::module_kind::ModuleKind;
 use serde_json::{Value, json};
 
+use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
+
 use crate::support::{Modules, assert_refused, at, example, refusals, validate, validate_in};
 
 const SCREEN_TASK: &str = "/plans/0/body/members/0";
@@ -242,14 +244,38 @@ fn d1_a_duration_that_is_no_iso_8601_duration_is_refused() {
 }
 
 #[test]
-fn d1_a_decision_call_of_another_operation_is_refused() {
+fn a_decision_call_names_no_operation_and_one_that_states_one_does_not_read() {
+    // NOTE: PROC 2.0.0 draft, DECISION_CALL: a CALL of its own with no service and no operation.
     let document = edited(|d| at(d, &format!("{SCREEN_TASK}/call"))["operation"] = "run".into());
-    assert_refused(
-        &document,
-        Rule::D1,
-        &format!("{SCREEN_TASK}/call/operation"),
-        Some("Inv_evaluate_operation"),
+    let error = ferrotask_tp::read::read(&serde_json::to_vec(&document).unwrap())
+        .expect_err("refused");
+    assert!(
+        matches!(error.kind(), ferrotask_tp::read::ReadErrorKind::Model(_)),
+        "{error}"
     );
+    assert_eq!(error.pointer(), format!("{SCREEN_TASK}/call/operation"));
+}
+
+#[test]
+fn a_variable_with_data_requirements_is_patient_derived_whatever_it_declares() {
+    let variable: ContextVariable = serde_json::from_value(serde_json::json!({
+        "_type": "EXTERNAL_VARIABLE",
+        "name": "lactate",
+        "type": "DV_QUANTITY",
+        "patient_derived": false,
+        "populating_call": {"_type": "QUERY_CALL",
+            "query_name": "org.example::latest_lactate", "query_version": "1.0.0"},
+        "output": "lactate",
+        "refresh": "on_change",
+        "data_requirements": [{"_type": "DATA_REQUIREMENT", "name": "diagnoses",
+            "archetype_id": "openEHR-EHR-EVALUATION.problem_diagnosis.v1",
+            "elements": [{"_type": "ELEMENT_BINDING", "name": "diagnosis",
+                "path": "/data[at0001]/items[at0002]/value", "rm_type": "DV_CODED_TEXT"}],
+            "cardinality": "many"}]
+    }))
+    .unwrap();
+    // NOTE: PROC 2.0.0 draft, "Plan data context": a variable is never made less patient-derived than the derivation gives.
+    assert!(ferrotask_tp::rules::patient_derived(&variable));
 }
 
 #[test]
