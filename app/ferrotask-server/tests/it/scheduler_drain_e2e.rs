@@ -25,11 +25,10 @@ use ferrotask_cdr::adapter::{Config, client_tls};
 use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::phase::{Create, Supplied};
-use ferrotask_server::scheduler::{FIRINGS_PER_TICK, Scheduler, Service};
+use ferrotask_server::scheduler::{FIRINGS_PER_TICK, PARALLEL_BATCHES, Scheduler, Service};
 use ferrotask_server::settings::migrate::run as seed_settings;
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::executor;
-use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use ferrotask_store::subject;
 use ferrotask_store::timer::ClaimInstant;
@@ -172,7 +171,12 @@ async fn fleet(
         let key = subject::key_for(stores.application.pool(), &ehr, &lookup(), &kek())
             .await
             .unwrap();
-        let recording = recording(&key);
+        // NOTE: docs/architecture.md section 8.5: a group execution seals nothing, as the API creates it with no subject key.
+        let recording = Recording {
+            data_category: "default",
+            subject: (plan.subject_kind == SubjectKind::Individual).then_some(&key),
+            service: Some(SERVICE),
+        };
         executor::create(
             stores.application.pool(),
             &Create {
@@ -220,14 +224,6 @@ async fn fleet(
         ids.push(id);
     }
     ids
-}
-
-fn recording(key: &SubjectKey) -> Recording<'_> {
-    Recording {
-        data_category: "default",
-        subject: Some(key),
-        service: Some(SERVICE),
-    }
 }
 
 /// A replica's scheduler as `serve` builds it, applying through the store
@@ -347,8 +343,15 @@ async fn a_firing_s_statements_stay_flat_and_a_batch_opens_its_keys_once() {
     )
     .await;
     println!("statements per firing: {few:.1} at 8 timers, {many:.1} at 64 timers");
-    assert_eq!(1, few_keys, "one key read for the batch of 8");
-    assert_eq!(1, many_keys, "one key read for the batch of 64");
+    // NOTE: no specification governs this: our own design; batches side by side split a fleet, each opening its keys once.
+    assert!(
+        (1..=PARALLEL_BATCHES).contains(&usize::try_from(few_keys).unwrap()),
+        "one key read per batch for 8 timers: {few_keys}"
+    );
+    assert!(
+        (1..=PARALLEL_BATCHES).contains(&usize::try_from(many_keys).unwrap()),
+        "one key read per batch for 64 timers: {many_keys}"
+    );
     assert!(
         many <= few * 1.1,
         "the statements of a firing do not grow with the batch: {few:.1} at 8, {many:.1} at 64"
