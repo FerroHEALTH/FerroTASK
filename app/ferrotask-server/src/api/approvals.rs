@@ -32,6 +32,7 @@ use ferrotask_store::approval::{self, Approval, ApprovalRow};
 use ferrotask_store::artefact::{self, ArtefactError, Retirement};
 use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::library::{self, StoredArtefact};
+use ferrotask_store::page::Window;
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 use serde::{Deserialize, Serialize};
 
@@ -310,18 +311,17 @@ fn created<K: Kinded, R: Serialize>(
     .answer(Prefer::of(headers))
 }
 
-/// The newest approval row of the artefact `hash`, read in `conn`.
-async fn newest(
+/// The newest approval row of the artefact `hash`, read in `conn`, `None`
+/// for an artefact with none.
+pub(crate) async fn newest(
     conn: &mut sqlx::PgConnection,
     hash: &[u8; 32],
-    missing: &str,
-) -> Result<ApprovalRow, ApiError> {
-    approval::approvals(conn, Some(hash))
+) -> Result<Option<ApprovalRow>, ApiError> {
+    Ok(approval::approvals(conn, Some(hash), Window::new(0, 1))
         .await
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
-        .next()
-        .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, missing.to_owned()))
+        .next())
 }
 
 /// `POST /definition/{proc,cds}/{id}/approval`: confirms the classes of the
@@ -397,7 +397,9 @@ pub async fn approve<K: Kinded>(
     )
     .await
     .map_err(refusal)?;
-    let row = newest(&mut tx, &hash, "the approval did not store").await?;
+    let row = newest(&mut tx, &hash)
+        .await?
+        .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the approval did not store"))?;
     tx.commit().await.map_err(|error| ApiError::store(&error))?;
     api.lane.committed();
     let answer = created::<K, _>(
@@ -467,7 +469,9 @@ pub async fn retire<K: Kinded>(
     )
     .await
     .map_err(refusal)?;
-    let row = newest(&mut tx, &hash, "the retirement did not store").await?;
+    let row = newest(&mut tx, &hash)
+        .await?
+        .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the retirement did not store"))?;
     tx.commit().await.map_err(|error| ApiError::store(&error))?;
     api.lane.committed();
     api.after_change().await;
@@ -489,16 +493,20 @@ pub async fn list<K: Kinded>(
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
-    let rows = rows::<K>(&api, &id).await?;
+    let rows = rows::<K>(&api, &id, page.window()).await?;
     let approvals = rows
         .into_iter()
         .map(Described::of)
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(binding::read(&page.apply(approvals), None))
+    Ok(binding::read(&approvals, None))
 }
 
 /// The approval rows of the artefact `id`, newest first.
-async fn rows<K: Kinded>(api: &Shared, id: &str) -> Result<Vec<ApprovalRow>, ApiError> {
+async fn rows<K: Kinded>(
+    api: &Shared,
+    id: &str,
+    window: Window,
+) -> Result<Vec<ApprovalRow>, ApiError> {
     let hash = artefact::<K>(api, id).await?.content_hash;
     let mut conn = api
         .store
@@ -506,7 +514,7 @@ async fn rows<K: Kinded>(api: &Shared, id: &str) -> Result<Vec<ApprovalRow>, Api
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    approval::approvals(&mut conn, Some(&hash))
+    approval::approvals(&mut conn, Some(&hash), window)
         .await
         .map_err(|error| ApiError::store(&error))
 }
@@ -526,7 +534,7 @@ pub async fn get<K: Kinded>(
     let row: i64 = row
         .parse()
         .map_err(|_not_a_number| ApiError::new(proc::REQUEST, "the row id is no integer"))?;
-    let found = rows::<K>(&api, &id)
+    let found = rows::<K>(&api, &id, Window::ALL)
         .await?
         .into_iter()
         .find(|approval| approval.id == row)

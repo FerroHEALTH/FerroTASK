@@ -23,7 +23,6 @@ use ferrotask_engine::worklist::Priority;
 use ferrotask_server::halt::HaltService;
 use ferrotask_server::journal::Lane;
 use ferrotask_server::recovery::replay_window;
-use ferrotask_server::settings::migrate::run;
 use ferrotask_store::approval::{Approval, Enabling, Withdrawal, approve, enable, withdraw};
 use ferrotask_store::artefact::{ApprovalState, state, withdrawn};
 use ferrotask_store::contest::{self, Contesting, Outcome, Output, Reverts, Reviewing};
@@ -50,7 +49,7 @@ use crate::restore_drill_e2e::{
     lookup, privacy_key, signer,
 };
 use crate::restored::{copy, maintenance, restore};
-use crate::settings_e2e::{Stores, admin, admitted, stores};
+use crate::settings_e2e::{Stores, admin, admitted, seeded};
 
 /// The draft artefact the window approves.
 const DRAFT: [u8; 32] = [0xd7; 32];
@@ -79,10 +78,7 @@ async fn copied<F>(before: F) -> (Stores, Arc<Lane>, Store)
 where
     F: AsyncFnOnce(&Stores, &Lane),
 {
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     let lane = stores.lane(&stores.application);
     before(&stores, &lane).await;
     lane.pass(POLICY).await.unwrap();

@@ -5,6 +5,22 @@
 
 use super::*;
 
+/// The performer's rejection, at 12:05, of a pending `data_absent`
+/// proposal on `target`.
+fn absent_rejected(target: &Target) -> proposal::Decided {
+    let absent = pending(ProposalKind::DataAbsent, None, target);
+    let now = at("2027-01-04T12:05:00Z");
+    proposal::reject(
+        &absent,
+        Decider::Performer,
+        person(),
+        None,
+        target,
+        stamp(5, &now),
+    )
+    .unwrap()
+}
+
 #[test]
 fn a_rejected_proposal_leaves_its_target_unchanged() {
     let now = at("2027-01-04T12:05:00Z");
@@ -30,17 +46,7 @@ fn a_rejected_proposal_leaves_its_target_unchanged() {
 #[test]
 fn a_rejected_data_absent_proposal_cancels_an_optional_task() {
     let target = task(PERSON, TaskState::Planned, None);
-    let absent = pending(ProposalKind::DataAbsent, None, &target);
-    let now = at("2027-01-04T12:05:00Z");
-    let decided = proposal::reject(
-        &absent,
-        Decider::Performer,
-        person(),
-        None,
-        &target,
-        stamp(5, &now),
-    )
-    .unwrap();
+    let decided = absent_rejected(&target);
     assert_eq!(
         Some(Act::Task(Move {
             verb: TaskTransition::Cancel,
@@ -59,17 +65,7 @@ fn a_rejected_data_absent_proposal_abandons_a_required_task() {
         engine: None,
         necessity: Necessity::Required,
     };
-    let absent = pending(ProposalKind::DataAbsent, None, &target);
-    let now = at("2027-01-04T12:05:00Z");
-    let decided = proposal::reject(
-        &absent,
-        Decider::Performer,
-        person(),
-        None,
-        &target,
-        stamp(5, &now),
-    )
-    .unwrap();
+    let decided = absent_rejected(&target);
     assert_eq!(
         Some(Act::Task(Move {
             verb: TaskTransition::Abandon,

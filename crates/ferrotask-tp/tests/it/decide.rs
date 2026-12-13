@@ -143,6 +143,7 @@ fn stated(call: &DecisionCall, spec: &Value) -> Result<EvaluationResult, String>
         terminology: None,
         messages,
         status,
+        context: None,
     })
 }
 

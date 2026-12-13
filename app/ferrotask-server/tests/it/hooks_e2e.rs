@@ -223,7 +223,7 @@ pub(crate) async fn prepared(cdr: &ItsRestCdr) -> (Stores, Vec<u8>) {
 pub(crate) fn binding() -> Box<serde_json::value::RawValue> {
     serde_json::value::RawValue::from_string(
         json!({
-            "hooks": [{"id": SERVICE, "hook": "patient-view", "title": "Notes", "description": "A card when the record holds notes."}],
+            "triggers": [{"_type": "TRIGGER_BINDING", "kind": "cds_hook", "hook": "patient-view", "service_id": SERVICE}],
             "data_category": "notes"
         })
         .to_string(),
@@ -544,7 +544,7 @@ async fn a_hook_call_answers_its_card_kept_with_the_client_the_hook_instance_and
             .await
             .unwrap();
         assert_eq!(
-            json!({"services": [{"hook": "patient-view", "title": "Notes", "description": "A card when the record holds notes.", "id": SERVICE}]}),
+            json!({"services": [{"hook": "patient-view", "title": "e2e_note_card", "description": "Show a card when the end-to-end seed's EHR holds a note, for tests only.", "id": SERVICE}]}),
             listed
         );
         let patient = seed.ehrs[0].subject.id().to_owned();

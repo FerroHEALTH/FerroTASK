@@ -1,0 +1,57 @@
+{
+  "suite": "service",
+  "rule": "R-DRAFT",
+  "title": "master13 R-DRAFT: a composition being edited, valid against its template, whose uid names no composition of the subject's EHR is refused",
+  "module": {
+    "base": "cha2ds2_vasc"
+  },
+  "drafts": [
+    [
+      {
+        "op": "add",
+        "path": "/archetype_details/template_id",
+        "value": {
+          "_type": "TEMPLATE_ID",
+          "value": "Problem list"
+        }
+      },
+      {
+        "op": "add",
+        "path": "/uid",
+        "value": {
+          "_type": "OBJECT_VERSION_ID",
+          "value": "0f7d3a6e-2b1c-4d5e-8f90-a1b2c3d4e5f6::example.org::1"
+        }
+      },
+      {
+        "op": "replace",
+        "path": "/category/value",
+        "value": "event"
+      },
+      {
+        "op": "replace",
+        "path": "/category/defining_code/code_string",
+        "value": "433"
+      },
+      {
+        "op": "remove",
+        "path": "/content/1"
+      },
+      {
+        "op": "add",
+        "path": "/content/0/archetype_details",
+        "value": {
+          "_type": "ARCHETYPED",
+          "archetype_id": {
+            "_type": "ARCHETYPE_ID",
+            "value": "openEHR-EHR-EVALUATION.problem_diagnosis.v1"
+          },
+          "rm_version": "1.2.0"
+        }
+      }
+    ]
+  ],
+  "expect": {
+    "refused": "R-DRAFT"
+  }
+}

@@ -155,11 +155,14 @@ struct Acting<'a> {
     declaration: &'a CdrDeclaration,
     /// The keys a `published` decision module's signature verifies under.
     module_trust: &'a ferrotask_cds::trust::Keyring,
+    /// `[auth] public_url`, under which a dispatch names its callback.
+    public_url: Option<&'a str>,
 }
 
 /// Starts the lanes that open subject keys under the service identity, the
-/// recovery lane first and then the commit lane, each with its name, in the
-/// order `serve` finishes them.
+/// recovery lane first and then the commit lane, and the lane that delivers
+/// owed dispatch cancellations, naming callbacks under `public_url`, each
+/// with its name, in the order `serve` finishes them.
 fn cdr_lanes(
     store: &Store,
     cache: &Arc<SettingsCache>,
@@ -167,6 +170,7 @@ fn cdr_lanes(
         credentials,
         access,
         declaration,
+        public_url,
         ..
     }: Acting<'_>,
     kek: Option<Arc<Kek>>,
@@ -197,9 +201,16 @@ fn cdr_lanes(
         kek_for_deliveries,
         stop.subscribe(),
     );
+    let cancellations = crate::dispatch::start(
+        (store, cache),
+        &credentials.systems,
+        public_url,
+        stop.subscribe(),
+    );
     [
         recovering.map(|task| (task, "the recovery lane")),
         commits.map(|task| (task, "the commit lane")),
+        cancellations.map(|task| (task, "the cancellation lane")),
         deliveries.map(|task| (task, "the subscription delivery lane")),
     ]
     .into_iter()
@@ -221,6 +232,7 @@ fn scheduler(
         access,
         declaration,
         module_trust,
+        ..
     }: Acting<'_>,
     stop: &tokio::sync::watch::Sender<bool>,
 ) -> tokio::task::JoinHandle<()> {
@@ -738,12 +750,12 @@ pub async fn serve(
     let lane = Lane::new(store.clone(), sink, journal);
     let publisher = tokio::spawn(Arc::clone(&lane).follow(Arc::clone(&cache)));
     let stop = tokio::sync::watch::Sender::new(false);
-    let declaration = CdrDeclaration::default();
     let acting = Acting {
         credentials: &credentials,
         access: access.as_ref(),
-        declaration: &declaration,
+        declaration: &CdrDeclaration::default(),
         module_trust: &keys.module_trust,
+        public_url: auth.public_url.as_deref(),
     };
     let scheduler = scheduler(&store, &cache, &lane, keys.kek.clone(), acting, &stop);
     let callbacks = callbacks(&store, &cache, keys.kek.clone(), acting);

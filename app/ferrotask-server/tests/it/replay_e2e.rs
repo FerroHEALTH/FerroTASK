@@ -12,7 +12,6 @@ use ferrohealth_openpgp_pq::key::Key;
 use ferrotask_server::config::keys::journal_user_id;
 use ferrotask_server::halt::{HaltService, Refusal};
 use ferrotask_server::recovery::replay_window;
-use ferrotask_server::settings::migrate::run;
 use ferrotask_server::settings::rights::{Person, Role};
 use ferrotask_store::halt::Scope;
 use ferrotask_store::journal::SigningRole;
@@ -26,7 +25,7 @@ use wiremock::MockServer;
 use crate::halt_e2e::SignerKey;
 use crate::recovery_e2e::adapter;
 use crate::restored::{copy, maintenance, restore};
-use crate::settings_e2e::{admin, admitted, key, stores};
+use crate::settings_e2e::{admin, admitted, key, seeded};
 
 const POLICY: SegmentPolicy = SegmentPolicy {
     interval_months: 1,
@@ -38,10 +37,7 @@ async fn a_halt_of_the_lost_window_is_replayed_from_the_sink_and_holds_after_the
     if !admitted("a_halt_of_the_lost_window_is_replayed_from_the_sink_and_holds_after_the_lift") {
         return;
     }
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     let lane = stores.lane(&stores.application);
     lane.pass(POLICY).await.unwrap();
     let maintenance = maintenance(&stores.postgres).await;

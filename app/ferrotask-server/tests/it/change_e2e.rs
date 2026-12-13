@@ -92,6 +92,20 @@ pub(crate) fn page(seqs: &[u64]) -> String {
     )
 }
 
+/// The CDR's store of the change poll's query, to be answered.
+fn stores_query() -> wiremock::MockBuilder {
+    Mock::given(method("PUT")).and(path(
+        "/openehr/v1/definition/query/eu.ferrotask::changes_since/1.0.0",
+    ))
+}
+
+/// A run of the stored query, answered with the result set of `row`.
+fn runs(row: &str) -> Mock {
+    Mock::given(method("POST"))
+        .and(path(RUN))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(result_set(row), "application/json"))
+}
+
 /// What a mocked read asks of its `after` parameter.
 #[derive(Clone, Copy)]
 enum After {
@@ -365,10 +379,7 @@ async fn a_poll_registers_its_query_runs_it_from_the_position_and_moves_it() {
     }
     let stores = stores().await;
     let server = MockServer::start().await;
-    Mock::given(method("PUT"))
-        .and(path(
-            "/openehr/v1/definition/query/eu.ferrotask::changes_since/1.0.0",
-        ))
+    stores_query()
         .and(query_param("query_type", "AQL"))
         .and(wiremock::matchers::body_string(
             ferrotask_engine::change::poll::AQL,
@@ -377,14 +388,7 @@ async fn a_poll_registers_its_query_runs_it_from_the_position_and_moves_it() {
         .expect(1)
         .mount(&server)
         .await;
-    Mock::given(method("POST"))
-        .and(path(RUN))
-        .respond_with(ResponseTemplate::new(200).set_body_raw(
-            result_set(
-                r#"["8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b","c1","2099-01-01T00:00:00Z","v1::sys::1","249","vital_signs.v1"]"#,
-            ),
-            "application/json",
-        ))
+    runs(r#"["8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b","c1","2099-01-01T00:00:00Z","v1::sys::1","249","vital_signs.v1"]"#)
         .mount(&server)
         .await;
     let (lane, _source) = lane(&stores, &server).await;
@@ -411,21 +415,11 @@ async fn a_poll_never_runs_a_query_beyond_the_deployment_s_in_flight_bound() {
     }
     let stores = stores().await;
     let server = MockServer::start().await;
-    Mock::given(method("PUT"))
-        .and(path(
-            "/openehr/v1/definition/query/eu.ferrotask::changes_since/1.0.0",
-        ))
+    stores_query()
         .respond_with(ResponseTemplate::new(200))
         .mount(&server)
         .await;
-    Mock::given(method("POST"))
-        .and(path(RUN))
-        .respond_with(ResponseTemplate::new(200).set_body_raw(
-            result_set(
-                r#"["8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b","c1","2099-01-01T00:00:00Z","v1::sys::1","249","vital_signs.v1"]"#,
-            ),
-            "application/json",
-        ))
+    runs(r#"["8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b","c1","2099-01-01T00:00:00Z","v1::sys::1","249","vital_signs.v1"]"#)
         .mount(&server)
         .await;
     let (lane, _source) = lane(&stores, &server).await;
@@ -489,10 +483,7 @@ async fn an_assurance_refusal_applies_nothing_and_is_reported_until_a_round_pass
     );
     server.reset().await;
     token_endpoint(&server).await;
-    Mock::given(method("PUT"))
-        .and(path(
-            "/openehr/v1/definition/query/eu.ferrotask::changes_since/1.0.0",
-        ))
+    stores_query()
         .respond_with(ResponseTemplate::new(200))
         .mount(&server)
         .await;

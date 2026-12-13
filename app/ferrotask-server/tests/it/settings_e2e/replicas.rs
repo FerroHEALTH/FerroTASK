@@ -18,10 +18,7 @@ async fn two_replicas_follow_one_change_and_an_acting_transaction_reads_the_row(
     if !admitted("two_replicas_follow_one_change_and_an_acting_transaction_reads_the_row") {
         return;
     }
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     let service = service(&stores, true);
     let replicas = [
         SettingsCache::new(stores.application.clone()),

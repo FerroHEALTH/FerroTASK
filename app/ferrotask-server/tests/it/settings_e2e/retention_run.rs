@@ -89,10 +89,7 @@ async fn retention_run_reads_its_periods_from_the_setting_at_each_run() {
     if !admitted("retention_run_reads_its_periods_from_the_setting_at_each_run") {
         return;
     }
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     sqlx::raw_sql(AssertSqlSafe(
         "CREATE ROLE task_retention LOGIN PASSWORD 'task_retention' IN ROLE ferrotask_retention"
             .to_owned(),
@@ -153,10 +150,7 @@ async fn each_settings_step_taken_or_refused_writes_one_access_record() {
     if !admitted("each_settings_step_taken_or_refused_writes_one_access_record") {
         return;
     }
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     let (log, sink) = crate::access::memory();
     let service = recording(&stores, false, log);
     let seeded = version(&stores.application, Group::Cdr).await;
@@ -235,10 +229,7 @@ async fn a_settings_step_whose_record_has_no_place_is_refused_before_it_commits(
     if !admitted("a_settings_step_whose_record_has_no_place_is_refused_before_it_commits") {
         return;
     }
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     let current = version(&stores.application, Group::Journal).await;
     let unrecorded = recording(&stores, false, crate::access::full())
         .propose(
