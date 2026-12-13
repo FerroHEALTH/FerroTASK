@@ -230,7 +230,7 @@ each route for every resource:
 | `POST` | `/evaluation` | `user/evaluation-*.c` | the record or body | any caller the scope admits |
 | `GET` | `/evaluation/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
 | `POST` | `/decision_record/{uid}/feedback` | `user/evaluation-*.c` | the record or body | any caller the scope admits |
-| `GET` | `/decision_service` | `user/evaluation-*.s` | every resource | any caller the scope admits |
+| `GET` | `/deployment` | `user/evaluation-*.s` | every resource | any caller the scope admits |
 | `GET` | `/unattended_act` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
 | `GET` | `/unattended_act/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
 | `POST` | `/unattended_act/{uid}/contest` | `user/evaluation-*.u` | the record or body | the privacy officer |

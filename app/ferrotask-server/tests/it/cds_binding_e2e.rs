@@ -239,14 +239,7 @@ async fn evaluated() {
 async fn triggered(case: &Case, officer: &str) {
     let none = (None, None);
     let ehr = &case.ehr_id;
-    let (status, _, listed) = send(
-        case,
-        officer,
-        (Method::GET, "/decision_service"),
-        none,
-        None,
-    )
-    .await;
+    let (status, _, listed) = send(case, officer, (Method::GET, "/deployment"), none, None).await;
     assert_eq!(StatusCode::OK, status, "{listed}");
     assert_eq!(MODULE_ID, listed[0]["module"]["value"], "{listed}");
     assert_eq!("Notes", listed[0]["title"], "{listed}");

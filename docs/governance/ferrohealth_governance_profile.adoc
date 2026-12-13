@@ -101,7 +101,7 @@ These load refusals apply when a deployment is written:
 |`L-DEPLOYMENT-MEMBER` |a deployment states a member that does not apply to the kind of definition it names: `automation_ceiling`, `triggers` or `language` for a work plan, `assignment_rules` or `confirming_role` for a decision module.
 |===
 
-`GET /decision_service` lists one `DECISION_SERVICE_DESCRIPTOR` per deployment that binds a trigger, the openEHR counterpart of CDS Hooks discovery, keyed by trigger and template where a hook is keyed by its FHIR context; FerroTASK's CDS Hooks discovery is a view of it.
+`GET /deployment` lists one `DECISION_SERVICE_DESCRIPTOR` per deployment that binds a trigger, the openEHR counterpart of CDS Hooks discovery, keyed by trigger and template where a hook is keyed by its FHIR context; FerroTASK's CDS Hooks discovery is a view of it.
 
 == Approvals, halts and settings
 
@@ -184,7 +184,7 @@ h|Attribute h|Type h|Card. h|Meaning
 [cols="2,3,1,5"]
 |===
 4+h|*DECISION_SERVICE_DESCRIPTOR*
-4+|One deployment as `GET /decision_service` lists it.
+4+|One deployment as `GET /deployment` lists it.
 h|Attribute h|Type h|Card. h|Meaning
 |`id` |`String` |1..1 |The deployment's `versioned_object_uid`.
 |`module` |`MODULE_ID` |1..1 |The module deployed; only a module's deployment is listed.
@@ -236,7 +236,7 @@ FerroTASK serves these routes beside the CDS REST binding, under the same base U
 |`GET /deployment/{uid_based_id}` |read |none |`200`
 |`GET /deployment/{versioned_object_uid}/history` |history |none |`200`
 |`DELETE /deployment/{version_uid}` |withdraw |none |`204`
-|`GET /decision_service` |discovery |none |`200`, `List<DECISION_SERVICE_DESCRIPTOR>`
+|`GET /deployment` |discovery |none |`200`, `List<DECISION_SERVICE_DESCRIPTOR>`
 |`POST /unattended_act/{uid}/contest` |contest an act |`CONTEST` |`201`
 |`POST /unattended_act/{uid}/contest/{cid}/review` |review a contest |`CONTEST_REVIEW`; IM |`201`
 |===
