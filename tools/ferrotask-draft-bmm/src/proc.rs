@@ -5,9 +5,10 @@
 //! the enumeration table of `docs/drafts/proc/openehr_proc.adoc`.
 
 use crate::Error;
-use crate::bmm::{self, ClassParts, Generics, ListLower, upsert};
+use crate::bmm::{self, Generics, upsert};
 use crate::json::{Json, Obj, render};
-use crate::text::{backticked, first_sentence, is_lower_name, without_backticks};
+use crate::table::{self, Flavour};
+use crate::text::{backticked, first_sentence, is_lower_name};
 
 /// The text, relative to the repository root.
 pub(crate) const TEXT: &str = "docs/drafts/proc/openehr_proc.adoc";
@@ -49,6 +50,12 @@ const ENUM_PACKAGES: &[(&str, &str)] = &[
     ("CONTEXT_EVENT_KIND", HISTORY),
     ("STRUCTURE_EVENT_KIND", HISTORY),
 ];
+
+/// The PROC schema writes no generic function parameter or result.
+const FLAVOUR: Flavour = Flavour {
+    generics: Generics(&["Interval"]),
+    generic_functions: false,
+};
 
 const DESCRIPTION: &str = "openEHR Task Planning 2.0.0, a FerroHEALTH-authored draft (Cadasto B.V.); unofficial, no openEHR publication. Structure only; the specification text is docs/drafts/proc/openehr_proc.adoc, from whose class tables this schema is derived. Licence: CC BY-SA 3.0, copyright Cadasto B.V.";
 
@@ -132,7 +139,7 @@ pub(crate) fn generate(text: &str) -> Result<String, Error> {
     let mut classes: Vec<(String, Json)> = Vec::new();
     let mut packages = Packages::new();
     for (at, line) in lines.iter().enumerate() {
-        let Some((name, rest)) = class_header(line) else {
+        let Some((name, rest)) = table::class_header(line) else {
             continue;
         };
         let package = package_at(&marks, at).ok_or_else(|| Error::Outside {
@@ -145,7 +152,7 @@ pub(crate) fn generate(text: &str) -> Result<String, Error> {
             .position(|l| l.starts_with("|==="))
             .map_or(lines.len(), |k| at.saturating_add(1).saturating_add(k));
         let block = trim_empty(lines.get(at.saturating_add(1)..end).unwrap_or_default());
-        upsert(&mut classes, name, class(name, rest, block));
+        upsert(&mut classes, name, table::class(name, rest, block, FLAVOUR));
         packages.add(package, name);
     }
     let start = line_of(&lines, "[#_enumerations]")?;
@@ -197,17 +204,6 @@ fn trim_empty<'a>(lines: &'a [&'a str]) -> &'a [&'a str] {
     lines.get(first..last.max(first)).unwrap_or_default()
 }
 
-/// A class table's header line, `4+h|*NAME*` and what follows it.
-fn class_header(line: &str) -> Option<(&str, &str)> {
-    let rest = line.strip_prefix("4+h|*")?;
-    let (name, after) = rest.split_once('*')?;
-    let ok = !name.is_empty()
-        && name
-            .chars()
-            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
-    ok.then_some((name, after))
-}
-
 /// One row of the enumeration table: its name, its items and its meaning.
 fn enumeration_row(line: &str) -> Option<(String, Vec<String>, String)> {
     let rest = line.strip_prefix("|`")?;
@@ -226,152 +222,4 @@ fn enumeration_row(line: &str) -> Option<(String, Vec<String>, String)> {
         backticked(items, is_lower_name),
         doc.to_owned(),
     ))
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Section {
-    Attributes,
-    Functions,
-    Invariants,
-}
-
-/// One class definition from its header remainder and its table lines.
-fn class(name: &str, header_rest: &str, block: &[&str]) -> Json {
-    let mut parts = ClassParts {
-        name: name.to_owned(),
-        ..ClassParts::default()
-    };
-    parts.is_abstract = header_rest.contains("(abstract)");
-    if let Some((_, after)) = header_rest.split_once("inherits") {
-        parts.ancestors = backticked(after, |c| {
-            c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'
-        });
-    }
-    if let Some(desc) = block.first().and_then(|l| l.strip_prefix("4+|")) {
-        parts.documentation = first_sentence(desc);
-    }
-    let mut section = Section::Attributes;
-    for line in block.iter().skip(1) {
-        if line.starts_with("4+h|Functions") {
-            section = Section::Functions;
-            continue;
-        }
-        if line.starts_with("4+h|Invariants") {
-            section = Section::Invariants;
-            continue;
-        }
-        if section == Section::Invariants {
-            if let Some((inv, text)) = invariant(line) {
-                upsert(&mut parts.invariants, &inv, Json::str(text));
-            }
-            continue;
-        }
-        let cells: Vec<&str> = line.split(" |").collect();
-        let (Some(head), Some(ty), Some(card), Some(_)) =
-            (cells.first(), cells.get(1), cells.get(2), cells.get(3))
-        else {
-            continue;
-        };
-        if !line.starts_with("|`") {
-            continue;
-        }
-        let head = head.get(1..).unwrap_or_default();
-        let ty = ty.trim().trim_matches('`');
-        let card = card.trim();
-        let doc = first_sentence(&cells.get(3..).unwrap_or_default().join(" |"));
-        match section {
-            Section::Attributes => {
-                if let Some(attr) = attribute_name(head) {
-                    let p = bmm::property(
-                        attr,
-                        ty,
-                        card,
-                        doc,
-                        ListLower::AlwaysOne,
-                        Generics(&["Interval"]),
-                    );
-                    upsert(&mut parts.properties, attr, p);
-                }
-            }
-            Section::Functions => {
-                if let Some((f, params)) = function_head(head) {
-                    upsert(&mut parts.functions, f, function(f, params, ty, card, doc));
-                }
-            }
-            Section::Invariants => {}
-        }
-    }
-    parts.into_json()
-}
-
-/// The name in an attribute cell `` `name` ``; `None` for an inherited row.
-fn attribute_name(head: &str) -> Option<&str> {
-    let name = head.strip_prefix('`')?.strip_suffix('`')?;
-    (!name.is_empty() && name.chars().all(is_lower_name)).then_some(name)
-}
-
-/// The name and the parameter text of a function cell `` `name` (params) ``.
-fn function_head(head: &str) -> Option<(&str, &str)> {
-    let rest = head.strip_prefix('`')?;
-    let (name, rest) = rest.split_once('`')?;
-    let params = rest.strip_prefix(" (")?.strip_suffix(')')?;
-    (!name.is_empty() && name.chars().all(is_lower_name)).then_some((name, params))
-}
-
-/// The parameters ``name: `Type` `` of a function cell, in order.
-fn parameters(params: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    let mut rest = params;
-    while let Some(colon) = rest.find(": `") {
-        let before = rest.get(..colon).unwrap_or_default();
-        let name: String = before
-            .chars()
-            .rev()
-            .take_while(|c| is_lower_name(*c))
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
-        let after = rest.get(colon.saturating_add(3)..).unwrap_or_default();
-        let ty: String = after
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '<' | '>'))
-            .collect();
-        let tail = after.get(ty.len()..).unwrap_or_default();
-        if !name.is_empty() && !ty.is_empty() && tail.starts_with('`') {
-            out.push((name, ty));
-            rest = tail.get(1..).unwrap_or_default();
-        } else {
-            rest = after;
-        }
-    }
-    out
-}
-
-/// One function definition.
-fn function(name: &str, params: &str, ty: &str, card: &str, doc: String) -> Json {
-    let ps = parameters(params);
-    let params_json = (!ps.is_empty()).then(|| {
-        Json::Obj(
-            ps.iter()
-                .map(|(n, t)| (n.clone(), bmm::parameter(n, t, false)))
-                .collect(),
-        )
-    });
-    Obj::default()
-        .put("name", Json::str(name))
-        .put("documentation", Json::str(doc))
-        .put_some("parameters", params_json)
-        .put("result", bmm::result_type(ty, false))
-        .put_some("is_nullable", (card == "0..1").then_some(Json::Bool(true)))
-        .done()
-}
-
-/// An invariant row `` 4+|`Inv_name`: text ``.
-fn invariant(line: &str) -> Option<(String, String)> {
-    let rest = line.strip_prefix("4+|`")?;
-    let (name, text) = rest.split_once("`: ")?;
-    let suffix = name.strip_prefix("Inv_")?;
-    (!suffix.is_empty() && suffix.chars().all(is_lower_name))
-        .then(|| (name.to_owned(), without_backticks(text).trim().to_owned()))
 }

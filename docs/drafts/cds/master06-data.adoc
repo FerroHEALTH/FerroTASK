@@ -66,12 +66,20 @@ WHERE c/archetype_details/template_id/value = '<template_id>'
 
 The `WHERE` clause is present only when a template is named. Selecting `COMPOSITION` reads the latest version of each composition, under AQL Release-1.1.0 and under the development line's statement that a version expression without a predicate selects the latest version (SPECQUERY-38).
 
-The engine reads elements, anchors and events from the returned entry object by path, so the meaning of a requirement does not depend on how a CDR evaluates AQL paths. An engine MAY add predicates to the `WHERE` clause, and MAY add an `ORDER BY` or a `LIMIT`, only where they can remove nothing that the retrieve steps would keep. The predicates that satisfy this, and that an engine MAY compile, are:
+The engine reads elements, anchors and events from the returned entry object by path, so the meaning of a requirement does not depend on how a CDR evaluates AQL paths. An engine MAY add predicates to the `WHERE` clause only where they can remove nothing that the retrieve steps would keep. The predicates that satisfy this, and that an engine MAY compile, are:
 
 * a conjunction of comparisons `=`, `!=`, `<`, `<=`, `>`, `>=` between an element attribute path of type `String`, `Boolean` or `Integer`, or the `code_string` or `terminology_id/value` of a `CODE_PHRASE`, and a literal or a parameter;
 * `matches` of such a path with a literal set, compiled to AQL `matches` (AQL Release-1.1.0, §3.8.1.2);
+* the *time predicate* below.
 
-A comparison of a quantity magnitude, a date or a date-time is never compiled, since AQL compares neither by UCUM nor by this draft's temporal rules; the window and the currency are always applied by the engine. The compiled query therefore reads every candidate entry of the archetype for one subject, which is bounded by one EHR. A terminology function is never compiled into `TERMINOLOGY()`, since the module's version pins would not reach the CDR's terminology service. The engine applies the whole selection itself in every case, so a compiled predicate only narrows what the CDR returns.
+A comparison of a quantity magnitude is never compiled, since AQL does not compare by UCUM, and a terminology function is never compiled into `TERMINOLOGY()`, since the module's version pins would not reach the CDR's terminology service. The engine applies the whole selection, the window and the currency itself in every case, so a compiled predicate only narrows what the CDR returns.
+
+*The time predicate.* For a requirement with a window or a currency, an engine SHOULD compile a predicate on the anchor's `value` that keeps every row whose anchor can lie in the window and is not stale, and removes the rest of the subject's history of the archetype. Let `L` be the later of the window's lower bound and `minus(now(), currency)`, and `U` the window's upper bound, each at the request's instant. The predicate compares the anchor's ISO 8601 text with two literals:
+
+* `>= 'l'`, where `l` is `minus(L, P2D)` written in UTC to the precision of a date, `YYYY-MM-DD`, when the archetype or operational template constrains the anchor to at least a full date, and to the year, `YYYY`, otherwise; absent when the requirement has no lower bound;
+* `< 'u'`, where `u` is `plus(U, P2D)` written in UTC as a date, `YYYY-MM-DD`; absent when the window has no upper bound before `now()`.
+
+Two days of margin cover every UTC offset (from -12:00 to +14:00) and the whole day of a `DV_DATE` anchor, and ISO 8601 text of the same or finer precision than the literal sorts in date order to the day, so the predicate removes only rows the window and the currency would leave out. The anchor path is the window's `anchor_path` or the default of <<_time_window_and_anchor>>; for an `OBSERVATION` with rows per event the engine adds `CONTAINS EVENT v` below the entry, compares `v/time/value`, and reads each entry once whatever the number of events that match. An engine compiles no `ORDER BY` and no `LIMIT`, since AQL orders date-time text by its characters and an offset changes that order. Ground: a subject with a measurement every 15 minutes has about 35,000 a year, and a module asking for the last 6 hours would otherwise read all of them on every evaluation. FerroHEALTH's own design.
 
 An engine SHALL make the compiled query of each requirement, with its parameters, available to the deployer, and SHALL return for a module and an instant the list of its requirements with their compiled queries and window bounds: the analogue of FHIR's `$data-requirements` operation (R4 §14.11). A CDS Hooks client cannot prefetch with it, since CDS Hooks prefetch templates are FHIR queries (CDS Hooks 2.0.1, Prefetch Template); an engine reads the CDR itself.
 
@@ -79,230 +87,88 @@ An engine SHALL make the compiled query of each requirement, with its parameters
 
 === DATA_REQUIREMENT class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*DATA_REQUIREMENT*
-
-h|*Description*
-2+a|A typed retrieve over entries of one archetype, optionally within one template, for the subject of an evaluation.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*1..1*
-|*name*: `String`
-a|The feature name by which expressions read the requirement's value.
-
-h|*1..1*
-|*archetype_id*: `String`
-a|The archetype identifier of the entries, of an RM `ENTRY` class.
-
-h|*0..1*
-|*template_id*: `String`
-a|The template the compositions SHALL conform to.
-
-h|*1..1*
-|*elements*: `List<ELEMENT_BINDING>`
-a|The elements each row reads.
-
-h|*0..1*
-|*selection*: `List<String>`
-a|EL `Boolean` expressions over the row's elements; all SHALL be `True` for a row to stay.
-
-h|*0..1*
-|*window*: `TIME_WINDOW`
-a|The period the anchor time SHALL lie in.
-
-h|*0..1*
-|*currency*: `Iso8601_duration`
-a|The greatest age of a row's anchor time; older rows are stale.
-
-h|*0..1*
-|*order*: `List<ORDER_KEY>`
-a|Sort keys, applied before the fixed tie-breaks.
-
-h|*1..1*
-|*cardinality*: `CARDINALITY_KIND`
-a|Whether the value is one row or a list.
-
-h|*0..1*
-|*reduction*: `REDUCTION_KIND`
-a|How a row is chosen when several remain.
-
-h|*Functions*
-^h|*Signature*
-^h|*Meaning*
-
-h|
-|*rm_class*: `String`
-a|The RM class name the archetype identifier names.
-
-h|*Invariants*
-2+a|
-* *Entry_class*: `rm_class()` is one of `OBSERVATION`, `EVALUATION`, `INSTRUCTION`, `ACTION`, `ADMIN_ENTRY`.
-* *First_needs_order*: `reduction = first` implies `order` is not empty.
-* *Elements_unique*: element names are unique within the requirement and none is `anchor_time`.
-* *Currency_positive*: `currency`, when present, is not negative.
+4+h|*DATA_REQUIREMENT*
+4+|A typed retrieve over entries of one archetype, optionally within one template, for the subject of an evaluation.
+h|Attribute h|Type h|Card. h|Meaning
+|`name` |`String` |1..1 |The feature name by which expressions read the requirement's value.
+|`archetype_id` |`String` |1..1 |The archetype identifier of the entries, of an RM `ENTRY` class.
+|`template_id` |`String` |0..1 |The template the compositions SHALL conform to.
+|`elements` |`List<ELEMENT_BINDING>` |1..1 |The elements each row reads.
+|`selection` |`List<String>` |0..1 |EL `Boolean` expressions over the row's elements; all SHALL be `True` for a row to stay.
+|`window` |`TIME_WINDOW` |0..1 |The period the anchor time SHALL lie in.
+|`currency` |`Iso8601_duration` |0..1 |The greatest age of a row's anchor time; older rows are stale.
+|`order` |`List<ORDER_KEY>` |0..1 |Sort keys, applied before the fixed tie-breaks.
+|`cardinality` |`CARDINALITY_KIND` |1..1 |Whether the value is one row or a list.
+|`reduction` |`REDUCTION_KIND` |0..1 |How a row is chosen when several remain.
+4+h|Functions
+|`rm_class` () |`String` |1..1 |The RM class name the archetype identifier names.
+4+h|Invariants
+4+|`Inv_entry_class`: `rm_class()` is one of `OBSERVATION`, `EVALUATION`, `INSTRUCTION`, `ACTION`, `ADMIN_ENTRY`.
+4+|`Inv_first_needs_order`: `reduction = first` implies `order` is not empty.
+4+|`Inv_elements_unique`: element names are unique within the requirement and none is `anchor_time`.
+4+|`Inv_currency_positive`: `currency`, when present, is not negative.
 |===
 
 The value of a requirement of cardinality `one` is a record with one feature per element, of the element's `rm_type`, and the feature `anchor_time`, of type `Iso8601_date_time`, or `Iso8601_date` for a `DV_DATE` anchor. With cardinality `many` it is a `List` of such records. An expression reads `hba1c.result.magnitude` or `count(readings)`.
 
 === ELEMENT_BINDING class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*ELEMENT_BINDING*
-
-h|*Description*
-2+a|One element a row reads.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*1..1*
-|*name*: `String`
-a|The feature name of the element in the row's record.
-
-h|*1..1*
-|*path*: `String`
-a|An archetype path from the entry root, matching the `entry-path` rule of <<_grammar>>, ending at a node whose value is a `DATA_VALUE`.
-
-h|*1..1*
-|*rm_type*: `String`
-a|The RM type of the value at the path. At load it SHALL equal, or be an ancestor of, the type the archetype or operational template constrains there.
+4+h|*ELEMENT_BINDING*
+4+|One element a row reads.
+h|Attribute h|Type h|Card. h|Meaning
+|`name` |`String` |1..1 |The feature name of the element in the row's record.
+|`path` |`String` |1..1 |An archetype path from the entry root, matching the `entry-path` rule of <<_grammar>>, ending at a node whose value is a `DATA_VALUE`.
+|`rm_type` |`String` |1..1 |The RM type of the value at the path. At load it SHALL equal, or be an ancestor of, the type the archetype or operational template constrains there.
 |===
 
 === TIME_WINDOW class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*TIME_WINDOW*
-
-h|*Description*
-2+a|A closed period relative to the evaluation instant, measured on the anchor time.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*0..1*
-|*anchor_path*: `String`
-a|A path within the entry to a `DV_DATE_TIME` or `DV_DATE` that replaces the default anchor.
-
-h|*0..1*
-|*start_offset*: `Iso8601_duration`
-a|The lower bound as `plus(now(), start_offset)`; absent means unbounded.
-
-h|*0..1*
-|*end_offset*: `Iso8601_duration`
-a|The upper bound as `plus(now(), end_offset)`; absent means `now()`.
-
-h|*Invariants*
-2+a|
-* *Ordered*: when both are present, the window is never empty. The check: subtract `start_offset` from `end_offset` component by component, with a year as 12 months and a week as 7 days, and take the least length the difference can have, counting a positive month as 28 days and a negative one as 31, a positive day as 23 hours and a negative one as 25, and hours, minutes and seconds as they are; that least length is not negative. So `-P1M` to `-P20D` is admitted (at least 8 days) and `-P1M` to `-P30D` is refused (at least -2 days).
+4+h|*TIME_WINDOW*
+4+|A closed period relative to the evaluation instant, measured on the anchor time.
+h|Attribute h|Type h|Card. h|Meaning
+|`anchor_path` |`String` |0..1 |A path within the entry to a `DV_DATE_TIME` or `DV_DATE` that replaces the default anchor.
+|`start_offset` |`Iso8601_duration` |0..1 |The lower bound as `plus(now(), start_offset)`; absent means unbounded.
+|`end_offset` |`Iso8601_duration` |0..1 |The upper bound as `plus(now(), end_offset)`; absent means `now()`.
+4+h|Invariants
+4+|`Inv_ordered`: when both are present, the window is never empty. The check: subtract `start_offset` from `end_offset` component by component, with a year as 12 months and a week as 7 days, and take the least length the difference can have, counting a positive month as 28 days and a negative one as 31, a positive day as 23 hours and a negative one as 25, and hours, minutes and seconds as they are; that least length is not negative. So `-P1M` to `-P20D` is admitted (at least 8 days) and `-P1M` to `-P30D` is refused (at least -2 days).
 |===
 
 === ORDER_KEY class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*ORDER_KEY*
-
-h|*Description*
-2+a|One sort key over a row.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*1..1*
-|*element*: `String`
-a|The name of an element of the requirement, or `anchor_time`.
-
-h|*1..1*
-|*direction*: `ORDER_DIRECTION`
-a|Ascending or descending.
-
-h|*Invariants*
-2+a|
-* *Ordered_type*: the element's type is ordered. A row whose key is absent or unknown sorts after every row with a present key, in either direction.
-|===
-
-=== ORDER_DIRECTION enumeration
-
-[cols="^1,3,5"]
-|===
-h|*Enumeration*
-2+^h|*ORDER_DIRECTION*
-
-h|*Description*
-2+a|Sort direction.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|
-|*ascending*
-a|Least first.
-
-h|
-|*descending*
-a|Greatest first.
+4+h|*ORDER_KEY*
+4+|One sort key over a row.
+h|Attribute h|Type h|Card. h|Meaning
+|`element` |`String` |1..1 |The name of an element of the requirement, or `anchor_time`.
+|`descending` |`Boolean` |0..1 |True to sort greatest first; absent: False, least first.
+4+h|Invariants
+4+|`Inv_ordered_type`: the element's type is ordered. A row whose key is absent or unknown sorts after every row with a present key, in either direction.
 |===
 
 === CARDINALITY_KIND enumeration
 
-[cols="^1,3,5"]
+[cols="2,5"]
 |===
-h|*Enumeration*
-2+^h|*CARDINALITY_KIND*
-
-h|*Description*
-2+a|How many rows a requirement's value holds.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|
-|*one*
-a|One row, absent for none, unknown and `ambiguous` for more than one.
-
-h|
-|*many*
-a|A list of rows.
+2+h|*CARDINALITY_KIND* enumeration
+2+|How many rows a requirement's value holds.
+|`one` |One row, absent for none, unknown and `ambiguous` for more than one.
+|`many` |A list of rows.
 |===
 
 === REDUCTION_KIND enumeration
 
-[cols="^1,3,5"]
+[cols="2,5"]
 |===
-h|*Enumeration*
-2+^h|*REDUCTION_KIND*
-
-h|*Description*
-2+a|How one row is chosen from several.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|
-|*latest*
-a|The row with the greatest anchor time.
-
-h|
-|*earliest*
-a|The row with the least anchor time.
-
-h|
-|*first*
-a|The first row in order.
+2+h|*REDUCTION_KIND* enumeration
+2+|How one row is chosen from several.
+|`latest` |The row with the greatest anchor time.
+|`earliest` |The row with the least anchor time.
+|`first` |The first row in order.
 |===

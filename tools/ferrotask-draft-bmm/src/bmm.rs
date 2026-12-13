@@ -7,37 +7,18 @@
 use crate::json::{Json, Obj};
 use crate::text::type_argument;
 
-/// Whether a `List` property's cardinality lower bound follows the row's
-/// cardinality (`1..1` gives 1, otherwise 0) or is always 1.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ListLower {
-    /// The lower bound is 1 whatever the row says.
-    AlwaysOne,
-    /// The lower bound is 1 for `1..1` and 0 otherwise.
-    FromCardinality,
-}
-
 /// The generic roots a single property may have besides `List`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Generics(pub(crate) &'static [&'static str]);
 
 /// One property of a class from its name, type, cardinality and
 /// documentation.
-pub(crate) fn property(
-    name: &str,
-    ty: &str,
-    card: &str,
-    doc: String,
-    lower: ListLower,
-    generics: Generics,
-) -> Json {
+pub(crate) fn property(name: &str, ty: &str, card: &str, doc: String, generics: Generics) -> Json {
     let mandatory = card == "1..1";
     let mut o = Obj::default();
     if let Some(item) = type_argument(ty, "List") {
-        let lo = match lower {
-            ListLower::AlwaysOne => 1,
-            ListLower::FromCardinality => u32::from(mandatory),
-        };
+        // NOTE: both drafts' conventions; a list, when present, holds at least one item.
+        let lo = 1;
         o = o
             .put("_type", Json::str("P_BMM_CONTAINER_PROPERTY"))
             .put("name", Json::str(name))

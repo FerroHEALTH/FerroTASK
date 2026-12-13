@@ -20,6 +20,7 @@ mod bmm;
 mod cds;
 mod json;
 mod proc;
+mod table;
 mod text;
 
 use std::path::{Path, PathBuf};
@@ -50,12 +51,6 @@ pub(crate) enum Error {
     Outside {
         /// The text.
         file: &'static str,
-        /// The class.
-        class: String,
-    },
-    /// A class table is not closed by `|===`.
-    #[error("docs/drafts/cds: the table of {class} is not closed")]
-    Unclosed {
         /// The class.
         class: String,
     },

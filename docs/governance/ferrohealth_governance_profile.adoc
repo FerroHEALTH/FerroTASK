@@ -1,0 +1,217 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+= FerroHEALTH governance profile
+:toc: left
+:toclevels: 3
+:sectnums:
+
+[preface]
+== About this profile
+
+The two drafts under `docs/drafts/`, openEHR Task Planning 2.0.0 and openEHR Decision Modules 3.0.0, are written so that the openEHR community can adopt them: each states its model and its semantics, with the clinical safety mechanisms that belong to them, and leaves local policy to the implementation through named hooks. This profile is FerroHEALTH's policy over those hooks, as FerroTASK implements it. It is product text under the Business Source License 1.1, and no part of it is normative for another implementation of the drafts.
+
+The line between the drafts and this profile is mechanism against policy. A draft states what an approval, an authorisation, an unattended act and its record are, and what may never run without a person. This profile states who may approve and authorise, on which legal ground, how a module is deployed and halted, how a data subject contests an act, how long records are kept, and the codes and routes of those operations. `docs/architecture.md` records how FerroTASK builds each rule, by the section this profile names.
+
+The drafts are cited as "CDS" (the Decision Modules draft, by chapter) and "PROC" (the Task Planning draft, by section).
+
+== The automation policy
+
+FerroTASK sorts every act into the classes of `docs/architecture.md` section 10.1: A0 bookkeeping, A1 logistics and A2a proposals are on by default, and A2b, the acts the drafts let run without a person, is off by default. A2b fills the CDS hook "an authorisation of the implementation covers the output" (CDS, "Automation ceiling and action classes") with an `AUTOMATION_GRANT`, and runs only when the deployment-wide switch `[automation] unattended_clinical` is on (`docs/architecture.md` section 10.2). The never-list of the drafts holds whatever this policy says.
+
+=== Grants
+
+A grant is held by the deployment, never carried in a module, and no module ships with one. It is approved by a person who holds the customer's clinical-approver role, who is neither an author the module's `description` names, nor the person who deployed it, nor the person who uploaded it. It records the GDPR Art 22(2) ground, the Art 9(2) ground that Art 22(4) requires, and references to the controller's suitable measures and impact assessment. A grant is bound to the module's complete identifier, its content digest and the digest of every operational template pin of its manifest, so any change lapses it, and a re-approval never revives a lapsed grant.
+
+==== AUTOMATION_GRANT class
+
+[cols="2,3,1,5"]
+|===
+4+h|*AUTOMATION_GRANT*
+4+|A deployment's recorded permission for named outputs of one module version to act without a person. It is held by the deployment, never carried in a module, and no module ships with one.
+h|Attribute h|Type h|Card. h|Meaning
+|`uid` |`HIER_OBJECT_ID` |1..1 |The grant's identifier.
+|`module` |`MODULE_ID` |1..1 |The complete identifier of the module version.
+|`module_digest` |`CONTENT_DIGEST` |1..1 |The module's content digest.
+|`template_digests` |`List<CONTENT_DIGEST>` |0..1 |The digest of every operational template pin of the module's manifest.
+|`outputs` |`List<String>` |1..1 |Names of the outputs covered, each of class `score`.
+|`approver` |`String` |1..1 |The identity of the approving person.
+|`approved` |`Iso8601_date_time` |1..1 |When the grant was approved.
+|`reason` |`String` |1..1 |The approver's reason.
+|`art22_ground` |`ART22_GROUND` |1..1 |The GDPR Art 22(2) ground.
+|`art9_ground` |`ART9_GROUND` |1..1 |The GDPR Art 9(2) ground that Art 22(4) requires.
+|`measures_reference` |`String` |1..1 |A reference to the controller's suitable measures.
+|`impact_assessment_reference` |`String` |1..1 |A reference to the controller's Art 35 assessment.
+|`withdrawn` |`Iso8601_date_time` |0..1 |When the grant was withdrawn; absent while it holds.
+4+h|Invariants
+4+|`Inv_outputs_class`: every named output is of class `score` in the module.
+4+|`Inv_approver_independent`: the approver is no author named in the module's `description` and not the person who deployed the module.
+|===
+
+==== ART22_GROUND enumeration
+
+[cols="2,5"]
+|===
+2+h|*ART22_GROUND* enumeration
+2+|The grounds of GDPR Art 22(2).
+|`contract` |Art 22(2)(a), necessary for a contract between the data subject and the controller.
+|`law` |Art 22(2)(b), authorised by Union or Member State law that lays down suitable measures.
+|`explicit_consent` |Art 22(2)(c), the data subject's explicit consent.
+|===
+
+==== ART9_GROUND enumeration
+
+[cols="2,5"]
+|===
+2+h|*ART9_GROUND* enumeration
+2+|The GDPR Art 9(2) grounds Art 22(4) admits.
+|`explicit_consent` |Art 9(2)(a).
+|`substantial_public_interest` |Art 9(2)(g).
+|===
+
+=== Automation refusal codes
+
+These codes refine the CDS core code `A-NOT-AUTHORISED` (CDS, "Automation refusals"): FerroTASK records the most specific one that applies.
+
+[cols="2,5",options="header"]
+|===
+|Code |The unattended act is refused when
+
+|`A-NO-GRANT` |no grant held by the deployment names the output.
+|`A-GRANT-BINDING` |the grant's module identifier, module digest or template digests differ from the module as loaded.
+|`A-GRANT-WITHDRAWN` |the grant is withdrawn.
+|`A-GRANT-BASIS` |the grant lacks an approver, a GDPR ground or a reference it requires, or its approver is an author or the deployer.
+|===
+
+== Deployments
+
+A module is used through a deployment: its parameter values, its automation ceiling, the triggers it serves, its default card language and the EHDS data category its results are retained as. The implementation's ceiling and trigger binding of CDS are the deployment's. A deployment is versioned as an ITS-REST `COMPOSITION` is: its first version by `POST /deployment`, a new version by `PUT /deployment/{versioned_object_uid}` under `If-Match` with the preceding `version_uid`, and a `DELETE` of the latest `version_uid` withdraws it. A deployment names a module only while an approval is in force for it and no halt holds it (`docs/architecture.md` sections 6.8 and 25.10). A deprecated module keeps its existing deployments until the deployer withdraws them and takes no new one.
+
+These load refusals apply when a deployment is written:
+
+[cols="2,5",options="header"]
+|===
+|Code |The deployment is refused when
+
+|`L-CEILING` |a deployment sets a ceiling above the module's `automation_ceiling` (deployment).
+|`L-DEPRECATED` |a new deployment names a `deprecated` module (deployment).
+|===
+
+`GET /decision_service` lists one `DECISION_SERVICE_DESCRIPTOR` per deployment that binds a trigger, the openEHR counterpart of CDS Hooks discovery, keyed by trigger and template where a hook is keyed by its FHIR context; FerroTASK's CDS Hooks discovery is a view of it.
+
+== Contests
+
+A data subject's point of view on an unattended act (GDPR Art 22(3)) is a `CONTEST` on the act's record, reviewed by a person who did not approve the grant the act ran under (`docs/architecture.md` section 10.5).
+
+== Records and retention
+
+FerroTASK keeps the decision records and unattended-act records of CDS under the EHDS data category of the deployment that produced them, for the retention that category's setting gives (`docs/architecture.md` section 8.5).
+
+== Classes
+
+=== DEPLOYMENT class
+
+[cols="2,3,1,5"]
+|===
+4+h|*DEPLOYMENT*
+4+|A module bound for use: its parameter values, its ceiling and the triggers it serves. Versioned by the engine.
+h|Attribute h|Type h|Card. h|Meaning
+|`module` |`MODULE_ID` |1..1 |The complete identifier of the module deployed.
+|`parameters` |`List<NAMED_VALUE>` |0..1 |Parameter values for every evaluation of the deployment.
+|`automation_ceiling` |`AUTOMATION_CEILING` |0..1 |The deployment's ceiling, at most the module's; absent: `proposal`.
+|`triggers` |`List<TRIGGER_BINDING>` |0..1 |The triggers the deployment serves.
+|`language` |`String` |0..1 |The default language of card text, an ISO 639-1 code.
+|`data_category` |`Terminology_code` |1..1 |The category of electronic health data the deployment's results are retained as: one of the six categories of EHDS Regulation (EU) 2025/327 Art 14(1), as HL7 Europe's `EEHRxFDocumentPriorityCategoryCS` codes them (`terminology_id` its canonical URL), or a category national law adds, by the system and code that law names.
+|`deployed_by` |`String` |0..1 |The identity of the person who deployed; assigned by the engine.
+|`deployed_time` |`Iso8601_date_time` |0..1 |When the version was written; assigned by the engine.
+|===
+
+=== TRIGGER_BINDING class
+
+[cols="2,3,1,5"]
+|===
+4+h|*TRIGGER_BINDING*
+4+|One trigger a deployment serves.
+h|Attribute h|Type h|Card. h|Meaning
+|`kind` |`TRIGGER_KIND` |1..1 |The kind of trigger.
+|`template_ids` |`List<String>` |0..1 |For a composition trigger, the templates it serves; absent, any template.
+|`hook` |`String` |0..1 |For `cds_hook`, the CDS Hooks hook name.
+|`service_id` |`String` |0..1 |For `cds_hook`, the id CDS Hooks discovery lists.
+|===
+
+=== DECISION_SERVICE_DESCRIPTOR class
+
+[cols="2,3,1,5"]
+|===
+4+h|*DECISION_SERVICE_DESCRIPTOR*
+4+|One deployment as `GET /decision_service` lists it.
+h|Attribute h|Type h|Card. h|Meaning
+|`id` |`String` |1..1 |The deployment's `versioned_object_uid`.
+|`module` |`MODULE_ID` |1..1 |The module deployed.
+|`title` |`String` |1..1 |The module's title in the rendering language (CDS, "Intended use"), or the concept part of its identifier when it carries none.
+|`description` |`String` |0..1 |The module's purpose in the rendering language.
+|`triggers` |`List<TRIGGER_BINDING>` |1..1 |The triggers it serves.
+|`data_requirements` |`List<String>` |0..1 |The names of the module's data requirements, for a reader.
+|===
+
+=== CONTEST class
+
+[cols="2,3,1,5"]
+|===
+4+h|*CONTEST*
+4+|A data subject's point of view on an unattended act (GDPR Art 22(3)).
+h|Attribute h|Type h|Card. h|Meaning
+|`uid` |`HIER_OBJECT_ID` |0..1 |The contest; assigned by the engine.
+|`point_of_view` |`String` |1..1 |The data subject's point of view, as recorded.
+|`recorded_by` |`String` |0..1 |The identity of the person who recorded it; assigned by the engine.
+|`recorded_time` |`Iso8601_date_time` |0..1 |When it was recorded; assigned by the engine.
+|`review` |`CONTEST_REVIEW` |0..1 |The reviewer's outcome, once given.
+|===
+
+=== CONTEST_REVIEW class
+
+[cols="2,3,1,5"]
+|===
+4+h|*CONTEST_REVIEW*
+4+|The outcome of a contest's review by a person who did not approve the act's grant.
+h|Attribute h|Type h|Card. h|Meaning
+|`outcome` |`DV_CODED_TEXT` |1..1 |The outcome, such as upheld or reversed.
+|`comment` |`String` |0..1 |The reviewer's comment.
+|`reviewer` |`String` |0..1 |The reviewer's identity; assigned by the engine.
+|`review_time` |`Iso8601_date_time` |0..1 |When it was given; assigned by the engine.
+|===
+
+== Routes and codes
+
+FerroTASK serves these routes beside the CDS REST binding, under the same base URL and the same header, error and authorisation rules (CDS, "REST binding (ITS)"):
+
+[cols="3,2,3,2",options="header"]
+|===
+|Method and path |Operation |Body |Success
+
+|`POST /definition/cds/{module_id}/automation_grant` |grant |`AUTOMATION_GRANT` without what the service assigns |`201`, `Location: /definition/cds/{module_id}/automation_grant/{uid}`
+|`GET /definition/cds/{module_id}/automation_grant`, `GET .../automation_grant/{uid}`, `DELETE .../automation_grant/{uid}` |list, read, withdraw |none; IM and the reason in `openehr-audit-details` on `DELETE` |`200`, `200`, `204`
+|`POST /deployment` |deploy |`DEPLOYMENT` |`201`, `Location: /deployment/{version_uid}`
+|`PUT /deployment/{versioned_object_uid}` |redeploy |`DEPLOYMENT`; IM with the preceding version |`200` or `204`
+|`GET /deployment/{uid_based_id}` |read |none |`200`
+|`GET /versioned_deployment/{versioned_object_uid}/revision_history` |history |none |`200`
+|`DELETE /deployment/{version_uid}` |withdraw |none |`204`
+|`GET /decision_service` |discovery |none |`200`, `List<DECISION_SERVICE_DESCRIPTOR>`
+|`POST {ehr}/unattended_act/{uid}/contest` |contest an act |`CONTEST` |`201`
+|`POST {ehr}/unattended_act/{uid}/contest/{cid}/review` |review a contest |`CONTEST_REVIEW`; IM |`201`
+|===
+
+The engine assigns a grant's `uid`, `approver` (the caller) and `approved`; withdrawing a grant sets `withdrawn` and keeps it, so a grant is reached under its module's `module-` scope, whose `u` permission covers approval, grant and deployment and whose `d` permission covers withdrawing a grant or a deployment. An `evaluation-` scope's `u` permission covers a contest and its review.
+
+FerroTASK adds these codes to the terminology `openehr_cds`:
+
+[cols="2,1,5",options="header"]
+|===
+|Code |Status |Meaning
+
+|`B-LOST-IN-RESTORE` |410 |The decision record was lost in a point-in-time restore of the engine's store; the extension member `restore_point` names the restore.
+|`B-NOT-DEPLOYABLE` |409 |The module may not be deployed: it has no approval in force, or a halt holds it.
+|===
+
+== Signature algorithms
+
+FerroHEALTH signs its own artefacts post-quantum: an OpenPGP signature with the composite ML-DSA-65 and Ed25519 algorithm of RFC 9980, or a JWS with an ML-DSA algorithm of RFC 9964 (`docs/architecture.md` section 26). FerroTASK accepts these and the classical algorithms a deployment's trust settings name.

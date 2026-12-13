@@ -8,7 +8,7 @@ GDL2 defines nothing an evaluation returns besides output values and renderings,
 
 == Inputs are references
 
-An input record names the EHR data it stands for and does not copy it: the EHR, the composition version, the entry's position, the requirement it served, and a digest of the entry's canonical form. Ground: the CDR keeps every version, so a reference reproduces the value. The result still holds clinical values, in the caller's supplied inputs and in the output values, so it is clinical data, kept and shown under the same access rules as the EHR it was computed from. FerroHEALTH's own design, after FerroTASK's decision record.
+An input record names the EHR data it stands for and does not copy it: the EHR, the composition version, the entry's position, the requirement it served, and a digest of the entry's canonical form. Ground: the CDR keeps every version, so a reference reproduces the value. The result still holds clinical values, in the caller's supplied inputs and in the output values, so it is clinical data, kept and shown under the same access rules as the EHR it was computed from. FerroHEALTH's own design.
 
 == Status
 
@@ -37,958 +37,431 @@ GuidanceResponse's `data-requested` and `data-required` collapse into `data_requ
 [[cds-evaluation-service]]
 An engine offers three operations, defined by the interface class `DECISION_SERVICE`. This specification fixes what each takes and returns; <<_rest_binding_its>> binds them to HTTP in the style of openEHR ITS-REST.
 
-* `evaluate(request: EVALUATION_REQUEST): HIER_OBJECT_ID` admits the request by the checks of <<_request_refusals>>, runs the evaluation and returns the result's `uid`. A refused request returns its refusal code and creates no result.
-* `get_result(uid: HIER_OBJECT_ID): EVALUATION_RESULT` returns a result by its `uid` to a caller allowed to read the subject's EHR. An unknown `uid`, or one the caller may not read, is refused with `R-RESULT-UNKNOWN`, the same code for both so the refusal reveals nothing.
+* `evaluate(request: EVALUATION_REQUEST): List<EVALUATION_ANSWER>` admits the request by the checks of <<_request_refusals>> and runs the evaluation. A request that names its `module` evaluates that module and gets one answer. A request that names no module and carries a `context.trigger` evaluates each module the implementation binds to that trigger, and gets one answer per module in the order of the binding; which modules a trigger evaluates is the implementation's configuration. An answer holds the result, or the refusal code of a request that was refused and created no result.
+* `get_result(uid: HIER_OBJECT_ID): EVALUATION_RESULT` returns a kept result by its `uid` to a caller allowed to read the subject's EHR. An unknown `uid`, or one the caller may not read, is refused with `R-RESULT-UNKNOWN`, the same code for both so the refusal reveals nothing.
 * `data_requirements(module: MODULE_ID, instant: Iso8601_date_time, time_zone: String): List<DATA_REQUIREMENT_READOUT>` returns, for every data requirement in the module's import closure, its compiled query and its window bounds at that instant.
 
-An engine keeps every result it created for as long as the deployment keeps decision records, and at least as long as any task plan that holds its `uid` runs. Task Planning keeps the `uid` a `DECISION_CALL` returns and reads the result with `get_result`.
+*Kept results and decision records.* An engine keeps a result, with a `DECISION_RECORD` that names it, when the request sets `record`, when the result emits a card or an action, or when an output of it is acted on without a person. It keeps them for as long as its retention of decision records allows, and at least as long as any caller that holds the result's `uid` needs it. Any other result MAY be discarded once answered. A caller that keeps a result's `uid`, such as a task plan's `DECISION_CALL` with a `result_variable`, sets `record`. Ground: a plan that re-reads a value on every change of the record, or an application that asks on every chart open, would otherwise make storage grow with the count of evaluations, while only a result someone acted on or refers to needs keeping. FerroHEALTH's own design.
+
+The decision record is the result's companion: the result never changes once made, and the record gathers what happens after it, the feedback on its cards and the unattended acts on its outputs, under the subject's EHR.
 
 == Classes
 
 === EVALUATION_RESULT class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*EVALUATION_RESULT*
-
-h|*Description*
-2+a|The result of one evaluation of one module for one subject at one instant.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*1..1*
-|*uid*: `HIER_OBJECT_ID`
-a|The result's identifier, a UUID.
-
-h|*1..1*
-|*module*: `MODULE_ID`
-a|The module evaluated.
-
-h|*1..1*
-|*module_digest*: `CONTENT_DIGEST`
-a|The digest of the module as loaded.
-
-h|*0..1*
-|*request_id*: `String`
-a|The caller's identifier for the request, such as a CDS Hooks `hookInstance`.
-
-h|*1..1*
-|*requested_by*: `String`
-a|The identity of the person or system that made the request.
-
-h|*1..1*
-|*clinical_use*: `Boolean`
-a|Whether the request was for clinical use.
-
-h|*1..1*
-|*subject*: `HIER_OBJECT_ID`
-a|The EHR identifier of the subject.
-
-h|*1..1*
-|*instant*: `Iso8601_date_time`
-a|The evaluation instant.
-
-h|*1..1*
-|*time_zone*: `String`
-a|The IANA time zone name.
-
-h|*1..1*
-|*tzdb_version*: `String`
-a|The IANA time zone database version, such as `2026a`.
-
-h|*1..1*
-|*engine*: `String`
-a|The name and version of the evaluating engine.
-
-h|*1..1*
-|*status*: `EVALUATION_STATUS`
-a|The outcome.
-
-h|*0..1*
-|*parameters*: `List<NAMED_VALUE>`
-a|Every parameter value in force.
-
-h|*0..1*
-|*supplied_inputs*: `List<NAMED_VALUE>`
-a|The inputs the caller supplied, as references where the value is an RM object in the EHR and as literals otherwise.
-
-h|*0..1*
-|*inputs*: `List<INPUT_RECORD>`
-a|Every row a data requirement kept.
-
-h|*0..1*
-|*exclusions*: `List<EXCLUSION_RECORD>`
-a|Rows left out, counted by requirement and reason.
-
-h|*0..1*
-|*requirement_states*: `List<REQUIREMENT_STATE>`
-a|The state of each data requirement's value.
-
-h|*0..1*
-|*unmet_requirements*: `List<String>`
-a|Names of required inputs that were not filled.
-
-h|*0..1*
-|*applicability*: `List<CONDITION_OUTCOME>`
-a|The state of each applicability condition.
-
-h|*0..1*
-|*rule_outcomes*: `List<RULE_OUTCOME>`
-a|One per rule of every rule set.
-
-h|*0..1*
-|*table_outcomes*: `List<TABLE_OUTCOME>`
-a|One per decision table read.
-
-h|*0..1*
-|*outputs*: `List<OUTPUT_VALUE>`
-a|One per output.
-
-h|*0..1*
-|*actions*: `List<EMITTED_ITEM>`
-a|The actions emitted, with the rules that emitted them.
-
-h|*0..1*
-|*cards*: `List<EMITTED_ITEM>`
-a|The cards emitted, with the rules that emitted them.
-
-h|*0..1*
-|*terminology*: `List<TERMINOLOGY_ANSWER>`
-a|The code systems and value sets that answered, with the versions that answered.
-
-h|*0..1*
-|*messages*: `List<EVALUATION_MESSAGE>`
-a|Coded messages: overflow, undefined arithmetic, review date passed, failures.
-
-h|*0..1*
-|*context*: `EVALUATION_CONTEXT`
-a|The request's context without its `draft_compositions`: the inputs' digests stand for them.
-
-h|*Invariants*
-2+a|
-* *No_output_unless_completed*: `status != completed` implies no output with state `present`, no action and no card.
-* *Unmet_iff_data_required*: `unmet_requirements` is not empty exactly when `status = data_required`.
+4+h|*EVALUATION_RESULT*
+4+|The result of one evaluation of one module for one subject at one instant.
+h|Attribute h|Type h|Card. h|Meaning
+|`uid` |`HIER_OBJECT_ID` |1..1 |The result's identifier, a UUID.
+|`module` |`MODULE_ID` |1..1 |The module evaluated.
+|`module_digest` |`CONTENT_DIGEST` |1..1 |The digest of the module as loaded.
+|`request_id` |`String` |0..1 |The caller's identifier for the request, such as a CDS Hooks `hookInstance`.
+|`requested_by` |`String` |1..1 |The identity of the person or system that made the request.
+|`clinical_use` |`Boolean` |1..1 |Whether the request was for clinical use.
+|`subject` |`HIER_OBJECT_ID` |1..1 |The EHR identifier of the subject.
+|`instant` |`Iso8601_date_time` |1..1 |The evaluation instant.
+|`time_zone` |`String` |1..1 |The IANA time zone name.
+|`tzdb_version` |`String` |1..1 |The IANA time zone database version, such as `2026a`.
+|`engine` |`String` |1..1 |The name and version of the evaluating engine.
+|`status` |`EVALUATION_STATUS` |1..1 |The outcome.
+|`parameters` |`List<NAMED_VALUE>` |0..1 |Every parameter value in force.
+|`supplied_inputs` |`List<NAMED_VALUE>` |0..1 |The inputs the caller supplied, as references where the value is an RM object in the EHR and as literals otherwise.
+|`inputs` |`List<INPUT_RECORD>` |0..1 |Every row a data requirement kept.
+|`exclusions` |`List<EXCLUSION_RECORD>` |0..1 |Rows left out, counted by requirement and reason.
+|`requirement_states` |`List<REQUIREMENT_STATE>` |0..1 |The state of each data requirement's value.
+|`unmet_requirements` |`List<String>` |0..1 |Names of required inputs that were not filled.
+|`applicability` |`List<CONDITION_OUTCOME>` |0..1 |The state of each applicability condition.
+|`rule_outcomes` |`List<RULE_OUTCOME>` |0..1 |One per rule of every rule set.
+|`table_outcomes` |`List<TABLE_OUTCOME>` |0..1 |One per decision table read.
+|`outputs` |`List<OUTPUT_VALUE>` |0..1 |One per output.
+|`actions` |`List<EMITTED_ITEM>` |0..1 |The actions emitted, with the rules that emitted them.
+|`cards` |`List<EMITTED_ITEM>` |0..1 |The cards emitted, with the rules that emitted them.
+|`terminology` |`List<TERMINOLOGY_ANSWER>` |0..1 |The code systems and value sets that answered, with the versions that answered.
+|`messages` |`List<EVALUATION_MESSAGE>` |0..1 |Coded messages: overflow, undefined arithmetic, review date passed, failures.
+|`context` |`EVALUATION_CONTEXT` |0..1 |The request's context without its `draft_compositions`: the inputs' digests stand for them.
+4+h|Invariants
+4+|`Inv_no_output_unless_completed`: `status != completed` implies no output with state `present`, no action and no card.
+4+|`Inv_unmet_iff_data_required`: `unmet_requirements` is not empty exactly when `status = data_required`.
 |===
 
 === EVALUATION_STATUS enumeration
 
-[cols="^1,3,5"]
+[cols="2,5"]
 |===
-h|*Enumeration*
-2+^h|*EVALUATION_STATUS*
-
-h|*Description*
-2+a|Evaluation outcomes.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|
-|*completed*
-a|Evaluated.
-
-h|
-|*not_applicable*
-a|An applicability condition was not `True`.
-
-h|
-|*data_required*
-a|A required input was missing.
-
-h|
-|*failed*
-a|The evaluation could not finish.
+2+h|*EVALUATION_STATUS* enumeration
+2+|Evaluation outcomes.
+|`completed` |Evaluated.
+|`not_applicable` |An applicability condition was not `True`.
+|`data_required` |A required input was missing.
+|`failed` |The evaluation could not finish.
 |===
 
 === NAMED_VALUE class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*NAMED_VALUE*
-
-h|*Description*
-2+a|A named value written as an EL literal or as the ITS-JSON of an RM data value.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*1..1*
-|*name*: `String`
-a|The input or parameter name.
-
-h|*1..1*
-|*value*: `String`
-a|An EL literal, or the canonical JSON of an RM data value.
+4+h|*NAMED_VALUE*
+4+|A named value with its type.
+h|Attribute h|Type h|Card. h|Meaning
+|`name` |`String` |1..1 |The input or parameter name.
+|`value` |`Any` |1..1 |The value in the canonical JSON of its type, with `_type` (<<_serialisation>>).
 |===
 
 === INPUT_RECORD class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*INPUT_RECORD*
-
-h|*Description*
-2+a|A reference to one row a data requirement kept.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*1..1*
-|*requirement*: `String`
-a|The data requirement's name.
-
-h|*0..1*
-|*version_uid*: `OBJECT_VERSION_ID`
-a|The composition version the row came from.
-
-h|*0..1*
-|*draft_index*: `Integer`
-a|For a row of a composition being edited, its position in the request's `context.draft_compositions`, from 1 (<<_the_composition_being_edited>>).
-
-h|*1..1*
-|*entry_position*: `Integer`
-a|The entry's position among the composition's entries in depth-first order, from 1.
-
-h|*0..1*
-|*event_position*: `Integer`
-a|For a row per event, the event's position in the history, from 1.
-
-h|*0..1*
-|*anchor_time*: `String`
-a|The row's anchor time, as the ISO 8601 date-time or date the entry records.
-
-h|*1..1*
-|*digest*: `CONTENT_DIGEST`
-a|The digest of the entry's canonical JSON (<<_canonical_form>>).
-
-h|*Invariants*
-2+a|
-* *Source_known*: exactly one of `version_uid` and `draft_index` is present.
+4+h|*INPUT_RECORD*
+4+|A reference to one row a data requirement kept.
+h|Attribute h|Type h|Card. h|Meaning
+|`requirement` |`String` |1..1 |The data requirement's name.
+|`version_uid` |`OBJECT_VERSION_ID` |0..1 |The composition version the row came from.
+|`draft_index` |`Integer` |0..1 |For a row of a composition being edited, its position in the request's `context.draft_compositions`, from 1 (<<_the_composition_being_edited>>).
+|`entry_position` |`Integer` |1..1 |The entry's position among the composition's entries in depth-first order, from 1.
+|`event_position` |`Integer` |0..1 |For a row per event, the event's position in the history, from 1.
+|`anchor_time` |`String` |0..1 |The row's anchor time, as the ISO 8601 date-time or date the entry records.
+|`digest` |`CONTENT_DIGEST` |1..1 |The digest of the entry's canonical JSON (<<_canonical_form>>).
+4+h|Invariants
+4+|`Inv_source_known`: exactly one of `version_uid` and `draft_index` is present.
 |===
 
 === EXCLUSION_RECORD class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*EXCLUSION_RECORD*
-
-h|*Description*
-2+a|How many rows of one requirement were left out for one reason.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*1..1*
-|*requirement*: `String`
-a|The data requirement's name.
-
-h|*1..1*
-|*reason*: `EXCLUSION_REASON`
-a|Why.
-
-h|*1..1*
-|*count*: `Integer`
-a|How many rows.
+4+h|*EXCLUSION_RECORD*
+4+|How many rows of one requirement were left out for one reason.
+h|Attribute h|Type h|Card. h|Meaning
+|`requirement` |`String` |1..1 |The data requirement's name.
+|`reason` |`EXCLUSION_REASON` |1..1 |Why.
+|`count` |`Integer` |1..1 |How many rows.
 |===
 
 === EXCLUSION_REASON enumeration
 
-[cols="^1,3,5"]
+[cols="2,5"]
 |===
-h|*Enumeration*
-2+^h|*EXCLUSION_REASON*
-
-h|*Description*
-2+a|Why the retrieve left a row out (<<_the_retrieve>>).
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|
-|*anchor_absent*
-a|The row has no anchor time and the requirement needs one.
-
-h|
-|*outside_window*
-a|The anchor time is outside the window.
-
-h|
-|*stale*
-a|The anchor time is older than the currency.
-
-h|
-|*selection_element_absent*
-a|An element the selection reads is absent.
-
-h|
-|*not_selected*
-a|A selection expression is `False`.
+2+h|*EXCLUSION_REASON* enumeration
+2+|Why the retrieve left a row out (<<_the_retrieve>>).
+|`anchor_absent` |The row has no anchor time and the requirement needs one.
+|`outside_window` |The anchor time is outside the window.
+|`stale` |The anchor time is older than the currency.
+|`selection_element_absent` |An element the selection reads is absent.
+|`not_selected` |A selection expression is `False`.
 |===
 
 === REQUIREMENT_STATE class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*REQUIREMENT_STATE*
-
-h|*Description*
-2+a|The state of one data requirement's value.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*1..1*
-|*requirement*: `String`
-a|The data requirement's name.
-
-h|*1..1*
-|*state*: `VALUE_STATE`
-a|Present, absent or unknown.
-
-h|*0..1*
-|*reason*: `UNKNOWN_REASON`
-a|For an unknown value, why.
+4+h|*REQUIREMENT_STATE*
+4+|The state of one data requirement's value.
+h|Attribute h|Type h|Card. h|Meaning
+|`requirement` |`String` |1..1 |The data requirement's name.
+|`state` |`VALUE_STATE` |1..1 |Present, absent or unknown.
+|`reason` |`UNKNOWN_REASON` |0..1 |For an unknown value, why.
 |===
 
 === UNKNOWN_REASON enumeration
 
-[cols="^1,3,5"]
+[cols="2,5"]
 |===
-h|*Enumeration*
-2+^h|*UNKNOWN_REASON*
-
-h|*Description*
-2+a|Why a requirement's value is unknown.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|
-|*ambiguous*
-a|Cardinality `one` with more than one row left.
-
-h|
-|*uncertain_window*
-a|A partial anchor time straddles the window.
-
-h|
-|*uncertain_selection*
-a|A selection expression was unknown for a row.
-h|
-|*uncertain_currency*
-a|A date anchor's day contains the currency limit, so the row may or may not be stale.
+2+h|*UNKNOWN_REASON* enumeration
+2+|Why a requirement's value is unknown.
+|`ambiguous` |Cardinality `one` with more than one row left.
+|`uncertain_window` |A partial anchor time straddles the window.
+|`uncertain_selection` |A selection expression was unknown for a row.
+|`uncertain_currency` |A date anchor's day contains the currency limit, so the row may or may not be stale.
 |===
 
 === VALUE_STATE enumeration
 
-[cols="^1,3,5"]
+[cols="2,5"]
 |===
-h|*Enumeration*
-2+^h|*VALUE_STATE*
-
-h|*Description*
-2+a|The three states of <<_absent_and_unknown_values>>.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|
-|*present*
-a|A value.
-
-h|
-|*absent*
-a|Known to be missing.
-
-h|
-|*unknown*
-a|Not determinable.
+2+h|*VALUE_STATE* enumeration
+2+|The three states of <<_absent_and_unknown_values>>.
+|`present` |A value.
+|`absent` |Known to be missing.
+|`unknown` |Not determinable.
 |===
 
 === CONDITION_OUTCOME class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*CONDITION_OUTCOME*
-
-h|*Description*
-2+a|The value of one applicability condition.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*1..1*
-|*position*: `Integer`
-a|The condition's position in `applicability`, from 1.
-
-h|*1..1*
-|*outcome*: `CONDITION_STATE`
-a|`True`, `False`, absent or unknown.
-
-h|*0..1*
-|*reasons*: `List<String>`
-a|For absent or unknown, the names of the features whose absent or unknown values it read.
+4+h|*CONDITION_OUTCOME*
+4+|The value of one applicability condition.
+h|Attribute h|Type h|Card. h|Meaning
+|`position` |`Integer` |1..1 |The condition's position in `applicability`, from 1.
+|`outcome` |`CONDITION_STATE` |1..1 |`True`, `False`, absent or unknown.
+|`reasons` |`List<String>` |0..1 |For absent or unknown, the names of the features whose absent or unknown values it read.
 |===
 
 === CONDITION_STATE enumeration
 
-[cols="^1,3,5"]
+[cols="2,5"]
 |===
-h|*Enumeration*
-2+^h|*CONDITION_STATE*
-
-h|*Description*
-2+a|The value of a `Boolean` condition.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|
-|*true*
-a|`True`.
-
-h|
-|*false*
-a|`False`.
-
-h|
-|*absent*
-a|Absent.
-
-h|
-|*unknown*
-a|Unknown.
+2+h|*CONDITION_STATE* enumeration
+2+|The value of a `Boolean` condition.
+|`true` |`True`.
+|`false` |`False`.
+|`absent` |Absent.
+|`unknown` |Unknown.
 |===
 
 === RULE_OUTCOME class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*RULE_OUTCOME*
-
-h|*Description*
-2+a|What one rule decided.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*1..1*
-|*rule_set*: `String`
-a|The rule set's name.
-
-h|*1..1*
-|*rule*: `String`
-a|The rule's name.
-
-h|*1..1*
-|*outcome*: `RULE_OUTCOME_KIND`
-a|Fired, not fired, unknown or not reached.
-
-h|*0..1*
-|*reasons*: `List<String>`
-a|For `unknown`, the names of the inputs, data requirements and terminology calls whose absent or unknown values the condition read.
+4+h|*RULE_OUTCOME*
+4+|What one rule decided.
+h|Attribute h|Type h|Card. h|Meaning
+|`rule_set` |`String` |1..1 |The rule set's name.
+|`rule` |`String` |1..1 |The rule's name.
+|`outcome` |`RULE_OUTCOME_KIND` |1..1 |Fired, not fired, unknown or not reached.
+|`reasons` |`List<String>` |0..1 |For `unknown`, the names of the inputs, data requirements and terminology calls whose absent or unknown values the condition read.
 |===
 
 === RULE_OUTCOME_KIND enumeration
 
-[cols="^1,3,5"]
+[cols="2,5"]
 |===
-h|*Enumeration*
-2+^h|*RULE_OUTCOME_KIND*
-
-h|*Description*
-2+a|Rule outcomes.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|
-|*fired*
-a|The condition was `True`.
-
-h|
-|*not_fired*
-a|The condition was `False`.
-
-h|
-|*unknown*
-a|The condition was absent or unknown.
-
-h|
-|*not_reached*
-a|Under the `first` policy, an earlier rule decided the set.
+2+h|*RULE_OUTCOME_KIND* enumeration
+2+|Rule outcomes.
+|`fired` |The condition was `True`.
+|`not_fired` |The condition was `False`.
+|`unknown` |The condition was absent or unknown.
+|`not_reached` |Under the `first` policy, an earlier rule decided the set.
 |===
 
 === TABLE_OUTCOME class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*TABLE_OUTCOME*
-
-h|*Description*
-2+a|What one decision table decided.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*1..1*
-|*table*: `String`
-a|The table's name.
-
-h|*0..1*
-|*rows*: `List<String>`
-a|The names of the rows that gave the outputs.
-
-h|*0..1*
-|*unknown_rows*: `List<String>`
-a|The names of rows whose state was unknown.
-
-h|*1..1*
-|*state*: `VALUE_STATE`
-a|The state of the table's outputs.
+4+h|*TABLE_OUTCOME*
+4+|What one decision table decided.
+h|Attribute h|Type h|Card. h|Meaning
+|`table` |`String` |1..1 |The table's name.
+|`rows` |`List<String>` |0..1 |The names of the rows that gave the outputs.
+|`unknown_rows` |`List<String>` |0..1 |The names of rows whose state was unknown.
+|`state` |`VALUE_STATE` |1..1 |The state of the table's outputs.
 |===
 
 === OUTPUT_VALUE class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*OUTPUT_VALUE*
-
-h|*Description*
-2+a|The value of one output.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*1..1*
-|*name*: `String`
-a|The output's name.
-
-h|*1..1*
-|*state*: `VALUE_STATE`
-a|Present, absent or unknown.
-
-h|*0..1*
-|*value*: `String`
-a|For a present value, the canonical JSON of an RM data value or an EL literal of a primitive, after rounding to the output's precision.
-
-h|*0..1*
-|*reasons*: `List<String>`
-a|For absent or unknown, the names of the features whose absent or unknown values it read.
+4+h|*OUTPUT_VALUE*
+4+|The value of one output.
+h|Attribute h|Type h|Card. h|Meaning
+|`name` |`String` |1..1 |The output's name.
+|`state` |`VALUE_STATE` |1..1 |Present, absent or unknown.
+|`value` |`Any` |0..1 |For a present value, the value in the canonical JSON of its type, after rounding to the output's precision.
+|`reasons` |`List<String>` |0..1 |For absent or unknown, the names of the features whose absent or unknown values it read.
 |===
 
 === EMITTED_ITEM class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*EMITTED_ITEM*
-
-h|*Description*
-2+a|An action or card a module emitted.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*1..1*
-|*name*: `String`
-a|The action's or card's name.
-
-h|*1..1*
-|*uuid*: `String`
-a|A version 5 UUID (RFC 9562) whose namespace is the result's `uid` and whose name is the item's name, as <<_card_rendering_to_cds_hooks>> uses for cards.
-
-h|*1..1*
-|*rules*: `List<String>`
-a|The rules that emitted it.
-
-h|*0..1*
-|*unset_targets*: `List<String>`
-a|For an action, the dynamic value targets left unset because their expression was absent or unknown.
+4+h|*EMITTED_ITEM*
+4+|An action or card a module emitted.
+h|Attribute h|Type h|Card. h|Meaning
+|`name` |`String` |1..1 |The action's or card's name.
+|`uuid` |`String` |1..1 |A version 5 UUID (RFC 9562) whose namespace is the result's `uid` and whose name is the item's name, as <<_card_rendering_to_cds_hooks>> uses for cards.
+|`rules` |`List<String>` |1..1 |The rules that emitted it.
+|`unset_targets` |`List<String>` |0..1 |For an action, the dynamic value targets left unset because their expression was absent or unknown.
 |===
 
 === TERMINOLOGY_ANSWER class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*TERMINOLOGY_ANSWER*
-
-h|*Description*
-2+a|One code system or value set version that answered a terminology function in the evaluation.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*1..1*
-|*reference*: `String`
-a|The name of the code system or value set reference.
-
-h|*1..1*
-|*version*: `String`
-a|The version the server reported answering with. Where the server's answer names none, as FHIR R4 `CodeSystem/$subsumes` does not, and as `ValueSet/$validate-code` does not for the value set, it is the version the module pins, since a server that does not hold that version fails the call (<<_the_terminology_functions>>); empty when the module pins none.
-
-h|*1..1*
-|*calls*: `Integer`
-a|How many calls it answered.
+4+h|*TERMINOLOGY_ANSWER*
+4+|One code system or value set version that answered a terminology function in the evaluation.
+h|Attribute h|Type h|Card. h|Meaning
+|`reference` |`String` |1..1 |The name of the code system or value set reference.
+|`version` |`String` |1..1 |The version the server reported answering with. Where the server's answer names none, as FHIR R4 `CodeSystem/$subsumes` does not, and as `ValueSet/$validate-code` does not for the value set, it is the version the module pins, since a server that does not hold that version fails the call (<<_the_terminology_functions>>); empty when the module pins none.
+|`calls` |`Integer` |1..1 |How many calls it answered.
 |===
 
 === EVALUATION_MESSAGE class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*EVALUATION_MESSAGE*
-
-h|*Description*
-2+a|A coded message about the evaluation.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*1..1*
-|*severity*: `MESSAGE_SEVERITY`
-a|How serious.
-
-h|*1..1*
-|*code*: `String`
-a|A code from <<_evaluation_message_codes>>.
-
-h|*0..1*
-|*subject*: `String`
-a|The name of the feature, function or requirement the message is about.
-
-h|*0..1*
-|*detail*: `String`
-a|Text for an operator, which SHALL hold no clinical value.
+4+h|*EVALUATION_MESSAGE*
+4+|A coded message about the evaluation.
+h|Attribute h|Type h|Card. h|Meaning
+|`severity` |`MESSAGE_SEVERITY` |1..1 |How serious.
+|`code` |`String` |1..1 |A code from <<_evaluation_message_codes>>.
+|`subject` |`String` |0..1 |The name of the feature, function or requirement the message is about.
+|`detail` |`String` |0..1 |Text for an operator, which SHALL hold no clinical value.
 |===
 
 === MESSAGE_SEVERITY enumeration
 
-[cols="^1,3,5"]
+[cols="2,5"]
 |===
-h|*Enumeration*
-2+^h|*MESSAGE_SEVERITY*
-
-h|*Description*
-2+a|Message severities.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|
-|*information*
-a|For the record.
-
-h|
-|*warning*
-a|A reader should know.
-
-h|
-|*failure*
-a|The evaluation failed.
+2+h|*MESSAGE_SEVERITY* enumeration
+2+|Message severities.
+|`information` |For the record.
+|`warning` |A reader should know.
+|`failure` |The evaluation failed.
 |===
 
 === EVALUATION_REQUEST class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*EVALUATION_REQUEST*
-
-h|*Description*
-2+a|A request to evaluate one module version for one subject at one instant.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*1..1*
-|*module*: `MODULE_ID`
-a|The complete identifier of the module version.
-
-h|*1..1*
-|*subject*: `HIER_OBJECT_ID`
-a|The EHR identifier of the subject.
-
-h|*1..1*
-|*instant*: `Iso8601_date_time`
-a|The evaluation instant, with offset.
-
-h|*1..1*
-|*time_zone*: `String`
-a|The IANA time zone name.
-
-h|*0..1*
-|*inputs*: `List<NAMED_VALUE>`
-a|Supplied input values.
-
-h|*0..1*
-|*parameters*: `List<NAMED_VALUE>`
-a|Parameter values other than the deployment's.
-
-h|*1..1*
-|*clinical_use*: `Boolean`
-a|Whether the result will reach clinical care; `R-NOT-CLINICAL` checks it.
-
-h|*1..1*
-|*requested_by*: `String`
-a|The identity of the person or system making the request.
-
-h|*1..1*
-|*requested_time*: `Iso8601_date_time`
-a|When the request was made, which may differ from `instant`.
-
-h|*0..1*
-|*request_id*: `String`
-a|The caller's own identifier for the request.
-
-h|*0..1*
-|*context*: `EVALUATION_CONTEXT`
-a|Why the call is made, and the compositions being edited.
+4+h|*EVALUATION_REQUEST*
+4+|A request to evaluate one module version, or the modules bound to a trigger, for one subject at one instant.
+h|Attribute h|Type h|Card. h|Meaning
+|`module` |`MODULE_ID` |0..1 |The complete identifier of the module version; absent: every module the implementation binds to `context.trigger`.
+|`subject` |`HIER_OBJECT_ID` |1..1 |The EHR identifier of the subject.
+|`instant` |`Iso8601_date_time` |1..1 |The evaluation instant, with offset.
+|`time_zone` |`String` |1..1 |The IANA time zone name.
+|`inputs` |`List<NAMED_VALUE>` |0..1 |Supplied input values.
+|`parameters` |`List<NAMED_VALUE>` |0..1 |Parameter values other than the deployment's.
+|`clinical_use` |`Boolean` |1..1 |Whether the result will reach clinical care; `R-NOT-CLINICAL` checks it.
+|`requested_by` |`String` |1..1 |The identity of the person or system making the request.
+|`requested_time` |`Iso8601_date_time` |1..1 |When the request was made, which may differ from `instant`.
+|`request_id` |`String` |0..1 |The caller's own identifier for the request, such as a CDS Hooks `hookInstance` or the identifier of the task execution that makes the call.
+|`record` |`Boolean` |0..1 |True when the caller needs the result kept (<<_the_evaluation_service>>). Absent: False.
+|`context` |`EVALUATION_CONTEXT` |0..1 |Why the call is made, and the compositions being edited.
+4+h|Invariants
+4+|`Inv_module_or_trigger`: `module` is present, or `context.trigger` is.
 |===
 
 === EVALUATION_CONTEXT class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*EVALUATION_CONTEXT*
-
-h|*Description*
-2+a|The openEHR context of a request: the trigger and the compositions the caller is editing.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*0..1*
-|*trigger*: `TRIGGER_KIND`
-a|What happened in the application.
-
-h|*0..1*
-|*template_id*: `String`
-a|The template of the composition concerned.
-
-h|*0..1*
-|*draft_compositions*: `List<COMPOSITION>`
-a|Compositions not yet committed (<<_the_composition_being_edited>>).
-
-h|*0..1*
-|*task_execution*: `HIER_OBJECT_ID`
-a|The Task Planning task execution the call is made for.
+4+h|*EVALUATION_CONTEXT*
+4+|The openEHR context of a request: the trigger and the compositions the caller is editing.
+h|Attribute h|Type h|Card. h|Meaning
+|`trigger` |`TRIGGER_KIND` |0..1 |What happened in the application.
+|`template_id` |`String` |0..1 |The template of the composition concerned.
+|`draft_compositions` |`List<COMPOSITION>` |0..1 |Compositions not yet committed (<<_the_composition_being_edited>>).
+|`version_uid` |`OBJECT_VERSION_ID` |0..1 |For `composition_committed`, the version committed.
+|`hook` |`String` |0..1 |For `cds_hook`, the CDS Hooks hook name.
+4+h|Invariants
+4+|`Inv_trigger_data`: `trigger = composition_edit` implies `draft_compositions` present; `trigger = composition_committed` implies `version_uid` present; `trigger = cds_hook` implies `hook` present.
 |===
 
 === TRIGGER_KIND enumeration
 
-[cols="^1,3,5"]
+[cols="2,5"]
 |===
-h|*Enumeration*
-2+^h|*TRIGGER_KIND*
-
-h|*Description*
-2+a|What happened in an application that asks for decision support.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|
-|*record_opened*
-a|The application opened the subject's record.
-
-h|
-|*composition_edit*
-a|A form changed a field of a composition not yet committed.
-
-h|
-|*composition_committed*
-a|A composition was committed to the CDR.
-
-h|
-|*task_reached*
-a|A Task Planning task was reached or offered.
-
-h|
-|*cds_hook*
-a|A CDS Hooks hook was called, through the adapter of <<_rest_binding_its>>.
+2+h|*TRIGGER_KIND* enumeration
+2+|What happened in an application that asks for decision support.
+|`record_opened` |The application opened the subject's record.
+|`composition_edit` |A form changed a field of a composition not yet committed.
+|`composition_committed` |A composition was committed to the CDR.
+|`task_reached` |A task of a plan was reached or offered; `request_id` names it.
+|`cds_hook` |A CDS Hooks hook was called, through the adapter of <<_the_cds_hooks_adapter>>.
 |===
 
 === DECISION_SERVICE class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*DECISION_SERVICE*
+4+h|*DECISION_SERVICE*
+4+|The operations an engine offers (<<_the_evaluation_service>>).
+4+h|Functions
+|`evaluate` (request: `EVALUATION_REQUEST`) |`List<EVALUATION_ANSWER>` |1..1 |Evaluate, and answer per module evaluated.
+|`get_result` (uid: `HIER_OBJECT_ID`) |`EVALUATION_RESULT` |1..1 |The result with that `uid`.
+|`data_requirements` (module: `MODULE_ID`, instant: `Iso8601_date_time`, time_zone: `String`) |`List<DATA_REQUIREMENT_READOUT>` |1..1 |The compiled queries and window bounds of the module's import closure.
+|===
 
-h|*Description*
-2+a|The operations an engine offers (<<_the_evaluation_service>>).
+=== EVALUATION_ANSWER class
 
-h|*Functions*
-^h|*Signature*
-^h|*Meaning*
-
-h|
-|*evaluate* (request: `EVALUATION_REQUEST`): `HIER_OBJECT_ID`
-a|Evaluate and return the result's `uid`.
-
-h|
-|*get_result* (uid: `HIER_OBJECT_ID`): `EVALUATION_RESULT`
-a|The result with that `uid`.
-
-h|
-|*data_requirements* (module: `MODULE_ID`, instant: `Iso8601_date_time`, time_zone: `String`): `List<DATA_REQUIREMENT_READOUT>`
-a|The compiled queries and window bounds of the module's import closure.
+[cols="2,3,1,5"]
+|===
+4+h|*EVALUATION_ANSWER*
+4+|The answer for one module of an `evaluate` request.
+h|Attribute h|Type h|Card. h|Meaning
+|`module` |`MODULE_ID` |1..1 |The module.
+|`result` |`EVALUATION_RESULT` |0..1 |The result, when the request was admitted.
+|`refusal` |`String` |0..1 |The request refusal code (<<_request_refusals>>), when it was refused.
+4+h|Invariants
+4+|`Inv_one_outcome`: exactly one of `result` and `refusal` is present.
 |===
 
 === DATA_REQUIREMENT_READOUT class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*DATA_REQUIREMENT_READOUT*
-
-h|*Description*
-2+a|One data requirement as an engine compiles it, for a deployer or a caller.
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*1..1*
-|*module*: `MODULE_ID`
-a|The module that declares the requirement.
-
-h|*1..1*
-|*requirement*: `String`
-a|The requirement's name.
-
-h|*1..1*
-|*query*: `String`
-a|The compiled AQL, with `$ehr_id` as its parameter.
-
-h|*0..1*
-|*window_lower*: `Iso8601_date_time`
-a|The window's lower bound at the instant asked.
-
-h|*0..1*
-|*window_upper*: `Iso8601_date_time`
-a|The window's upper bound at the instant asked.
+4+h|*DATA_REQUIREMENT_READOUT*
+4+|One data requirement as an engine compiles it, for a deployer or a caller.
+h|Attribute h|Type h|Card. h|Meaning
+|`module` |`MODULE_ID` |1..1 |The module that declares the requirement.
+|`requirement` |`String` |1..1 |The requirement's name.
+|`query` |`String` |1..1 |The compiled AQL, with `$ehr_id` as its parameter.
+|`window_lower` |`Iso8601_date_time` |0..1 |The window's lower bound at the instant asked.
+|`window_upper` |`Iso8601_date_time` |0..1 |The window's upper bound at the instant asked.
 |===
 
 === UNATTENDED_ACT_RECORD class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Class*
-2+^h|*UNATTENDED_ACT_RECORD*
-
-h|*Description*
-2+a|The record an engine keeps of each act it performed without a person (<<_automation_ceiling_and_action_classes>>).
-
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
-
-h|*1..1*
-|*result*: `HIER_OBJECT_ID`
-a|The evaluation result whose output was acted on; its inputs are the act's inputs.
-
-h|*1..1*
-|*output*: `String`
-a|The output's name.
-
-h|*1..1*
-|*kind*: `UNATTENDED_ACT_KIND`
-a|Commit or apply.
-
-h|*1..1*
-|*grant*: `HIER_OBJECT_ID`
-a|The grant that authorised it.
-
-h|*1..1*
-|*approver*: `String`
-a|The grant's approver, copied so the record stands alone.
-
-h|*1..1*
-|*module_digest*: `CONTENT_DIGEST`
-a|The digest of the module acted for.
-
-h|*1..1*
-|*value*: `String`
-a|The value written, as in `OUTPUT_VALUE.value`.
-
-h|*0..1*
-|*committed_version*: `OBJECT_VERSION_ID`
-a|For a commit, the composition version created.
-
-h|*0..1*
-|*worklist_items*: `List<String>`
-a|For an apply, the `uid` values of the Task Planning task executions whose priority it set.
-
-h|*1..1*
-|*time*: `Iso8601_date_time`
-a|When the act happened.
-
-h|*1..1*
-|*actor*: `String`
-a|The system identity that acted.
-
-h|*Invariants*
-2+a|
-* *Kind_target*: `kind = commit` implies `committed_version` present; `kind = apply` implies `worklist_items` present.
+4+h|*UNATTENDED_ACT_RECORD*
+4+|The record an engine keeps of each output it committed without a person (<<_automation_ceiling_and_action_classes>>).
+h|Attribute h|Type h|Card. h|Meaning
+|`uid` |`HIER_OBJECT_ID` |1..1 |The record's identifier.
+|`subject` |`HIER_OBJECT_ID` |1..1 |The EHR committed to.
+|`result` |`HIER_OBJECT_ID` |1..1 |The evaluation result whose output was committed; its inputs are the act's inputs.
+|`output` |`String` |1..1 |The output's name.
+|`authorisation` |`String` |1..1 |The identifier of the authorisation the implementation acted under.
+|`authorised_by` |`String` |1..1 |The identity of the person who gave that authorisation, copied so the record stands alone.
+|`module_digest` |`CONTENT_DIGEST` |1..1 |The digest of the module acted for.
+|`value` |`Any` |1..1 |The value committed, as in `OUTPUT_VALUE.value`.
+|`committed_version` |`OBJECT_VERSION_ID` |1..1 |The composition version the commit created.
+|`time` |`Iso8601_date_time` |1..1 |When the act happened.
+|`actor` |`String` |1..1 |The system identity that acted.
 |===
 
-=== UNATTENDED_ACT_KIND enumeration
+=== DECISION_RECORD class
 
-[cols="^1,3,5"]
+[cols="2,3,1,5"]
 |===
-h|*Enumeration*
-2+^h|*UNATTENDED_ACT_KIND*
+4+h|*DECISION_RECORD*
+4+|The record an engine keeps beside each kept result (<<_the_evaluation_service>>): what happened after the evaluation. It repeats nothing of the result, which it names.
+h|Attribute h|Type h|Card. h|Meaning
+|`result` |`HIER_OBJECT_ID` |1..1 |The `uid` of the `EVALUATION_RESULT`; the record is addressed by it.
+|`subject` |`HIER_OBJECT_ID` |1..1 |The EHR of the result's subject.
+|`module` |`MODULE_ID` |1..1 |The module evaluated.
+|`feedback` |`List<CARD_FEEDBACK>` |0..1 |What people did with the result's cards.
+|`unattended_acts` |`List<HIER_OBJECT_ID>` |0..1 |The `UNATTENDED_ACT_RECORD` of each output committed without a person.
+|===
 
-h|*Description*
-2+a|The two acts that may run without a person.
+=== CARD_FEEDBACK class
 
-h|*Attributes*
-^h|*Signature*
-^h|*Meaning*
+[cols="2,3,1,5"]
+|===
+4+h|*CARD_FEEDBACK*
+4+|What a person did with one card of a result.
+h|Attribute h|Type h|Card. h|Meaning
+|`card` |`String` |1..1 |The card's name in the module.
+|`outcome` |`FEEDBACK_OUTCOME` |1..1 |Accepted or overridden.
+|`accepted_suggestions` |`List<String>` |0..1 |The names of the suggestions accepted.
+|`override_reason` |`DV_CODED_TEXT` |0..1 |The reason given for an override.
+|`comment` |`String` |0..1 |The person's own words on the card, such as the comment a CDS Hooks override reason carries; kept with the result under the subject's protection.
+|`outcome_time` |`Iso8601_date_time` |1..1 |When the person acted.
+4+h|Invariants
+4+|`Inv_override_reason`: `override_reason` present implies `outcome = overridden`.
+|===
 
-h|
-|*commit*
-a|A `score` output committed as an entry.
+=== FEEDBACK_OUTCOME enumeration
 
-h|
-|*apply*
-a|A `worklist_priority` output applied to worklist items.
+[cols="2,5"]
+|===
+2+h|*FEEDBACK_OUTCOME* enumeration
+2+|What a person did with a card.
+|`accepted` |The person accepted the card or a suggestion.
+|`overridden` |The person dismissed the card.
 |===
 
 == Evaluation message codes
@@ -1010,4 +483,4 @@ a|A `worklist_priority` output applied to worklist items.
 == Reason codes
 
 [[cds-reason-codes]]
-The codes this specification defines form the terminology `openehr_cds`: the `EVALUATION_STATUS` values, the evaluation message codes above, the request and automation refusal codes of <<_conformance>>, and the binding codes of <<_rest_binding_its>>. A coded value that carries one of them, such as the reason a Task Planning decision task failed, is a `DV_CODED_TEXT` whose `defining_code` has `terminology_id` `openehr_cds` and the code as `code_string`, and whose `value` is the code.
+The codes this specification defines form the terminology `openehr_cds`: the `EVALUATION_STATUS` values, the evaluation message codes above, the load, request and automation refusal codes of <<_conformance>>, and the binding codes of <<_rest_binding_its>>. A coded value that carries one of them, such as the reason a Task Planning decision task failed, is a `DV_CODED_TEXT` whose `defining_code` has `terminology_id` `openehr_cds` and the code as `code_string`, and whose `value` is the code.

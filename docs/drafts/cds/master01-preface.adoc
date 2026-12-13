@@ -17,7 +17,7 @@ A decision module answers one question for one subject at one instant: is this g
 * decision tables with a declared hit policy;
 * outputs, proposals and cards that carry an action class, so an engine can enforce what may run without a person;
 * an evaluation result that records every input, rule outcome and exclusion;
-* test suites inside the module, with a pinned clock and terminology answers.
+* test cases inside the module, with a pinned clock and terminology answers.
 
 == Status
 

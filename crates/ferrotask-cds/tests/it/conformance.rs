@@ -81,12 +81,18 @@ fn literals(chapter: &str, from: &str) -> Vec<String> {
         .collect()
 }
 
-/// Every rule the corpus answers for: the refusal codes of master13, the
-/// statuses of master10, the hit policies of master08, and the allowed
-/// unattended act of master13, The conformance suite.
+/// Every rule the corpus answers for: the refusal codes of master13 and of
+/// the FerroHEALTH governance profile, which refines them, the statuses of
+/// master10, the hit policies of master08, and the allowed unattended act
+/// of master13, The conformance suite.
 fn draft_rules() -> BTreeSet<String> {
+    let profile = std::fs::read_to_string(
+        root().join("docs/governance/ferrohealth_governance_profile.adoc"),
+    )
+    .expect("the governance profile reads");
     let mut rules: BTreeSet<String> = draft("master13-conformance.adoc")
         .lines()
+        .chain(profile.lines())
         .filter_map(|line| {
             let rest = line.strip_prefix("|`")?;
             let (code, _) = rest.split_once('`')?;
@@ -162,7 +168,7 @@ fn module(spec: &Value, set: &ModuleSet) -> Result<Value, String> {
     let mut document = match (spec.get("base"), spec.get("document")) {
         (Some(base), None) => {
             let name = base.as_str().ok_or("base is no name")?;
-            let path = root().join(format!("docs/drafts/cds/examples/{name}.module.json"));
+            let path = root().join(format!("conformance/cds-cases/bases/{name}.module.json"));
             let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             serde_json::from_slice(&bytes).map_err(|e| e.to_string())?
         }
