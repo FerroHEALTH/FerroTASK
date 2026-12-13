@@ -8,9 +8,8 @@
 use ferrotask_engine::dispatch::exchange::{Dispatches, callback, send};
 use ferrotask_engine::dispatch::record::{called_back, sent};
 use ferrotask_engine::dispatch::resolve::resolve;
-use ferrotask_engine::dispatch::{
-    Arguments, Channel, CorrelationId, Dispatchable, Receipt, Request,
-};
+use ferrotask_engine::dispatch::{Channel, CorrelationId, Dispatchable, Receipt, Request, Values};
+use ferrotask_engine::execution::{Caller, Source};
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
@@ -26,6 +25,7 @@ use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde_json::json;
 
@@ -152,12 +152,18 @@ fn appended(
 /// Sends the blocking dispatch of an available task under `c-1` to `lab`,
 /// and returns the task and the events its record appends.
 async fn dispatched_to(lab: Lab) -> (TaskExecution, Vec<ExecutionEvent>) {
+    dispatched_by(lab, None).await
+}
+
+/// Sends the dispatch as [`dispatched_to`] does, inside the request of `by`
+/// when given.
+async fn dispatched_by(lab: Lab, by: Option<&Caller>) -> (TaskExecution, Vec<ExecutionEvent>) {
     let dispatchable = dispatchable(true);
     let request = Request {
         correlation_id: CorrelationId::new("c-1"),
         task_execution: uid(),
         target: dispatchable.target().clone(),
-        arguments: Arguments::default(),
+        arguments: Values::default(),
     };
     let available = task(&TaskState::Available);
     let made = send(
@@ -165,7 +171,7 @@ async fn dispatched_to(lab: Lab) -> (TaskExecution, Vec<ExecutionEvent>) {
         &mut Dispatches::default(),
         &dispatchable,
         &available.state,
-        &request,
+        (&request, by),
     )
     .await
     .unwrap();
@@ -193,6 +199,26 @@ async fn a_blocking_dispatch_commences_the_task_under_its_correlation_id() {
     ));
     assert_eq!(
         Some((TaskTransition::Commence, EventSource::System, false)),
+        transition(events)
+    );
+}
+
+#[tokio::test]
+async fn a_performer_s_dispatch_is_the_performer_s_move_and_its_failure_the_engine_s() {
+    let nurse = Caller {
+        source: Source::Performer,
+        actor: PartyProxy::PartySelf(PartySelf { external_ref: None }),
+    };
+    let (task, events) = dispatched_by(Lab { down: false }, Some(&nurse)).await;
+    assert_eq!(TaskState::Underway, task.state);
+    assert_eq!(
+        Some((TaskTransition::Commence, EventSource::Performer, false)),
+        transition(events)
+    );
+    let (task, events) = dispatched_by(Lab { down: true }, Some(&nurse)).await;
+    assert_eq!(TaskState::Failed, task.state);
+    assert_eq!(
+        Some((TaskTransition::Fail, EventSource::System, false)),
         transition(events)
     );
 }

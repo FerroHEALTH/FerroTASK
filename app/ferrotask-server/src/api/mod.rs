@@ -34,6 +34,7 @@ pub mod evaluations;
 pub mod execution_ops;
 pub mod executions;
 pub mod explanations;
+pub mod external;
 pub mod grant;
 pub mod grants;
 pub mod group_ops;
@@ -184,6 +185,7 @@ pub struct Api {
     catalog: Arc<crate::hooks::catalog::StoreCatalog>,
     terminologies: Arc<crate::hooks::terminology::Terminologies>,
     subscriptions: bool,
+    external: Option<Arc<external::ExternalRequests>>,
 }
 
 /// The held commit points a replica decides, through the CDR port acting
@@ -256,6 +258,7 @@ impl Api {
             module_trust: Arc::default(),
             terminologies: Arc::default(),
             subscriptions: false,
+            external: None,
         }
     }
 

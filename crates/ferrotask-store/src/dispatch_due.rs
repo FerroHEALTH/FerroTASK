@@ -96,7 +96,7 @@ pub async fn done(tx: &mut PgConnection, task: Uuid) -> Result<(), sqlx::Error> 
 }
 
 /// Holds the mark of `task` with `refusal`, refused under the settings
-/// version `settings`, inside `tx`.
+/// version `settings`, inside `tx`, marking the task when no mark stands.
 ///
 /// # Errors
 ///
@@ -108,7 +108,8 @@ pub async fn hold(
     refusal: &str,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE dispatch_due SET held_version = $2, refusal = $3 WHERE item_execution_id = $1",
+        "INSERT INTO dispatch_due (item_execution_id, held_version, refusal) VALUES ($1, $2, $3) \
+         ON CONFLICT (item_execution_id) DO UPDATE SET held_version = $2, refusal = $3",
     )
     .bind(task)
     .bind(settings)

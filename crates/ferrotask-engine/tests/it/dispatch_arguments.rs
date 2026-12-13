@@ -1,16 +1,23 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! A `SYSTEM_CALL`'s `input_map` evaluated over the stored context values
-//! (PROC 2.0.0 draft, `SYSTEM_CALL` and `PARAMETER_MAPPING`;
-//! `docs/architecture.md` section 7.6).
+//! A `SYSTEM_CALL`'s `input_map` evaluated over the stored context values,
+//! and its reported outputs bound through its `output_map` (PROC 2.0.0
+//! draft, `SYSTEM_CALL` and `PARAMETER_MAPPING`; `docs/architecture.md`
+//! section 7.6).
 
 #![expect(
     clippy::disallowed_types,
     reason = "a test writes the definition and the stored values as their canonical JSON"
 )]
 
+use ferrotask_engine::dispatch::Values;
 use ferrotask_engine::dispatch::arguments::{ArgumentError, evaluate};
+use ferrotask_engine::dispatch::outputs::{OutputError, bind};
+use ferrotask_engine::history::{Attribution, Header};
+use ferrotask_engine::system_call::Parameter;
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_proc::draft::proc_2_0::definition::system_call::SystemCallData;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
@@ -92,7 +99,7 @@ fn each_input_is_its_expression_over_the_stored_values_and_an_absent_one_is_left
         .collect();
     assert_eq!(vec![("free", "10"), ("ward", "\"4B\"")], written);
     assert_eq!(
-        "Arguments([\"free\", \"ward\"])",
+        "Values([\"free\", \"ward\"])",
         format!("{arguments:?}"),
         "the Debug rendering names no value"
     );
@@ -116,5 +123,75 @@ fn a_library_expression_or_one_that_does_not_compile_is_refused() {
     assert!(matches!(
         evaluate(&plan(), &call(&json!([mapping("ward", "nowhere", "String")])), &[]),
         Err(ArgumentError::Expression { parameter, .. }) if parameter == "ward"
+    ));
+}
+
+/// A call whose `output_map` binds `code` to `note` and `count` to `beds`.
+fn reporting() -> SystemCallData {
+    let mut call = call(&Value::Null);
+    call.output_map = Some(
+        serde_json::from_value(json!([
+            {"_type": "PARAMETER_MAPPING", "parameter": "code", "variable": "note"},
+            {"_type": "PARAMETER_MAPPING", "parameter": "count", "variable": "beds"}
+        ]))
+        .unwrap(),
+    );
+    call
+}
+
+fn declared() -> Vec<Parameter> {
+    serde_json::from_value(json!([
+        {"name": "code", "type": "String"}, {"name": "count", "type": "Integer"}
+    ]))
+    .unwrap()
+}
+
+fn bound(reported: &Value) -> Result<ferrotask_engine::dispatch::outputs::Bound, OutputError> {
+    let reported: Values = serde_json::from_value(reported.clone()).unwrap();
+    bind(
+        &plan(),
+        &reporting(),
+        (&reported, &declared()),
+        &HierObjectId::new("6f1c2d3e-0000-4000-8000-000000000001").unwrap(),
+        &Header::new(
+            &"2027-01-04T12:00:00+00:00[UTC]".parse().unwrap(),
+            Attribution::system(),
+        ),
+    )
+}
+
+#[test]
+fn a_reported_output_sets_its_variable_and_one_left_out_is_unknown() {
+    let bound = bound(&json!({"code": "A1"})).unwrap();
+    let states: Vec<(&str, &ValueState, Option<&Value>)> = bound
+        .values
+        .iter()
+        .map(|value| {
+            (
+                value.variable.as_str(),
+                &value.state,
+                value.value.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        vec![
+            ("note", &ValueState::Present, Some(&json!("A1"))),
+            ("beds", &ValueState::Unknown, None)
+        ],
+        states
+    );
+    assert_eq!(2, bound.events.len(), "one context event per variable");
+}
+
+#[test]
+fn an_undeclared_or_ill_typed_output_is_refused() {
+    assert!(matches!(
+        bound(&json!({"other": 1})),
+        Err(OutputError::Undeclared { output }) if output == "other"
+    ));
+    assert!(matches!(
+        bound(&json!({"count": "many"})),
+        Err(OutputError::Value { output, .. }) if output == "count"
     ));
 }
