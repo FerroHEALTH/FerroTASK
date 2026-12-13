@@ -119,6 +119,11 @@ async fn lift(stores: &Stores, lane: &Arc<Lane>) {
     .unwrap();
 }
 
+/// The content hash of the drill's plan, the SHA-256 of its canonical bytes.
+pub(crate) fn artefact() -> [u8; 32] {
+    crate::deploy_e2e::content_hash(&serde_json::to_vec(&crate::restore_drill_e2e::plan()).unwrap())
+}
+
 /// Stores [`DRAFT`] as an upload leaves it.
 async fn draft(stores: &Stores) {
     sql(
@@ -154,7 +159,7 @@ async fn an_approval_a_grant_withdrawal_and_a_user_mapping_retirement_hold_again
             lane.signer(),
             lane.view(),
             &Enabling {
-                artefact: &crate::restore_drill_e2e::artefact(),
+                artefact: &artefact(),
                 actions: &actions,
                 approver: "approver-2",
                 reason: "safe",
@@ -345,7 +350,7 @@ async fn a_reset_a_pin_clear_a_contest_and_its_outcome_hold_again() {
             &Applying {
                 subject: &key,
                 code: Priority::Urgent,
-                artefact_hash: &crate::restore_drill_e2e::artefact(),
+                artefact_hash: &artefact(),
                 grant_id: 7,
                 template_hashes: &[[0x0c; 32]],
                 decision_record: &decision,

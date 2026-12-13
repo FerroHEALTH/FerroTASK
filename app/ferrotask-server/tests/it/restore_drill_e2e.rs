@@ -100,14 +100,12 @@ use crate::deploy_e2e::run as sql;
 use crate::halt_e2e::SignerKey;
 use crate::recovery_e2e::adapter as stub_adapter;
 use crate::reference_cdr_e2e::{READER, adapter, reading, seeded as reference_seeded};
+use crate::restore_replay_e2e::artefact;
 use crate::restored::{copy, maintenance, restore};
 use crate::settings_e2e::{
     Stores, admin, admitted, journal, key as journal_key, offered, runs_against, stores,
 };
 
-pub(crate) fn artefact() -> [u8; 32] {
-    crate::deploy_e2e::content_hash(&serde_json::to_vec(&plan()).unwrap())
-}
 const TEMPLATE_HASH: [u8; 32] = [0xf7; 32];
 pub(crate) const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_d001);
 const LOST: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_d002);
@@ -169,7 +167,7 @@ fn timeout(after: &str) -> Value {
 /// A plan whose parallel body holds `dose`, due 30 minutes after it is
 /// reached, `review`, which times out after two hours, and `check`, which
 /// times out after one.
-fn plan() -> WorkPlan {
+pub(crate) fn plan() -> WorkPlan {
     let dose = task(
         "dose",
         Some((

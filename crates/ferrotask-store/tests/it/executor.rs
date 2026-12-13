@@ -568,14 +568,13 @@ async fn a_halted_definition_is_neither_created_nor_activated() {
     let key = crate::support::subject_key();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
-    let definition = records::definition(&store).await;
     let mut tx = store.pool().begin().await.unwrap();
     halt::set(
         &mut tx,
         application(),
         UNREAD,
         halt::Change {
-            scope: Scope::Artefact(definition),
+            scope: Scope::Artefact(records::definition(&store).await),
             halted: true,
             set_by: "approver-1",
             reason: "recall",
