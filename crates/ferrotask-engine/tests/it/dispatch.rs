@@ -815,14 +815,14 @@ fn a_record_becomes_the_dispatch_event_the_history_appends() {
         outcome: None,
         source: EventSource::System,
     };
-    let time = Iso8601DateTime {
-        value: "2026-12-11T09:00:00Z".to_owned(),
-    };
-    let event = record.event(7, time.clone());
-    assert_eq!(7, event.sequence);
-    assert_eq!(time, event.time);
-    assert_eq!("c-1", event.correlation_id);
-    assert_eq!(execution(), event.task_execution);
+    assert_eq!(
+        ferrotask_engine::history::Verb::Dispatch {
+            correlation_id: "c-1".to_owned(),
+            kind: DispatchKind::Sent,
+            outcome: None,
+        },
+        record.verb()
+    );
     assert!(dispatchable.blocking());
 }
 
