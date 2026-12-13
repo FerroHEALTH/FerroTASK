@@ -39,7 +39,6 @@ use ferrotask_cdr::commit::compose::{CommitTemplate, ComposeError, FlatDocument,
 use ferrotask_cdr::commit::key::{CommitKey, KeyError};
 use ferrotask_cdr::commit::point::{self, Attempt, AttemptError, Outcome};
 use ferrotask_cdr::error::CdrError;
-use ferrotask_engine::automation::class::A2bAction;
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, VersionUid};
 use ferrotask_store::commit::{
@@ -295,7 +294,7 @@ pub struct Committer<P> {
     backoff: Backoff,
     draw: fn() -> f64,
     registered: AtomicBool,
-    authority: Option<crate::priority::Priorities>,
+    authority: Option<crate::authority::Authority>,
     claimant: String,
     lease: Duration,
     in_flight: usize,
@@ -350,7 +349,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
     /// its decision record (`docs/architecture.md` section 10.3). Without
     /// it, such a point is held and never written.
     #[must_use]
-    pub fn with_authority(mut self, authority: crate::priority::Priorities) -> Self {
+    pub fn with_authority(mut self, authority: crate::authority::Authority) -> Self {
         self.authority = Some(authority);
         self
     }
@@ -391,7 +390,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             .await
             .map_err(|error| CommitError::Act(Box::new(error)))?;
         let standing = authority
-            .standing(tx, A2bAction::Score, (artefact, &templates), true)
+            .standing(tx, (artefact, &templates), true)
             .await
             .map_err(|error| CommitError::Act(Box::new(error)))?;
         Ok(standing.is_ok())
@@ -521,7 +520,7 @@ pub struct CommitLane {
     identity: PrivacyCdr,
     kek: Arc<Kek>,
     recorder: Recorder,
-    authority: crate::priority::Priorities,
+    authority: crate::authority::Authority,
     cached: tokio::sync::Mutex<Option<(ScopeSet, Arc<RecordedCommitter>)>>,
 }
 
@@ -571,12 +570,7 @@ impl CommitLane {
             crate::audit::system(&identity.grant.client_id),
             crate::cdr::location(Arc::clone(&settings)),
         );
-        let authority = crate::priority::Priorities::new(
-            store.clone(),
-            Arc::clone(&kek),
-            &identity.grant.client_id,
-            declaration,
-        );
+        let authority = crate::authority::Authority::new(declaration);
         Self {
             store,
             settings,

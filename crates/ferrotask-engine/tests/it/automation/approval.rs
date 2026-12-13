@@ -4,7 +4,7 @@
 //! The approval of classes and the enabling of an A2b grant
 //! (`docs/architecture.md` sections 10.2 and 10.3, section 10.4 item 5).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use ferrotask_engine::automation::approval::{
     ApprovalRefused, Approved, Author, BasisRequest, ClassProblem, Confirmation, Grant,
@@ -208,7 +208,6 @@ fn problems(request: GrantRequest) -> Vec<GrantProblem> {
 fn a_grant_with_every_check_passed_is_enabled() {
     let grant = Grant::enable(request(), &approved()).expect("the grant is enabled");
     assert!(grant.covers(&key("artefact-1", "opt-1"), A2bAction::Score));
-    assert!(!grant.covers(&key("artefact-1", "opt-1"), A2bAction::WorklistPriority));
     assert_eq!(grant.basis().art22, Art22Ground::Law);
     assert_eq!(serde_json::to_value(grant.basis()).unwrap()["art22"], "law");
     assert_eq!(grant.basis().assessment_reference, "DPIA-TEST-1");
@@ -333,13 +332,26 @@ fn only_a_clinical_approver_enables_a_grant() {
 
 #[test]
 fn a_grant_covers_only_actions_the_artefact_produces() {
-    let mut request = request();
-    request.actions = BTreeSet::from([A2bAction::Score, A2bAction::WorklistPriority]);
+    let note = approve(
+        &ArtefactDecl {
+            outputs: vec![unattended(
+                ActionClass::ObservationNote,
+                RmClass::Observation,
+            )],
+            ..ArtefactDecl::default()
+        },
+        &confirm(ActionClass::ObservationNote),
+        &FixedSystems::default(),
+    )
+    .expect("the approval holds");
     assert_eq!(
-        problems(request),
-        [GrantProblem::NotProduced(A2bAction::WorklistPriority)]
+        Grant::enable(request(), &note)
+            .map(|_| ())
+            .unwrap_err()
+            .problems,
+        [GrantProblem::NotProduced(A2bAction::Score)]
     );
-    let mut empty = self::request();
+    let mut empty = request();
     empty.actions.clear();
     assert_eq!(problems(empty), [GrantProblem::NoAction]);
 }

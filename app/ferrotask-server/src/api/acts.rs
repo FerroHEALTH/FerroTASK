@@ -143,18 +143,11 @@ pub async fn contest(
     let body: Contest = binding::json(&body).map_err(ApiError::in_cds)?;
     let act = one(&api, &principal, &uid).await?;
     let (decision, output) = owner(&act)?;
-    let now = crate::api::proposal_ops::now(&api).await?;
     let contested = api
         .operations()
         .map_err(ApiError::in_cds)?
         .contests
-        .contest(
-            &principal.person,
-            decision,
-            output,
-            &body.point_of_view,
-            &now,
-        )
+        .contest(&principal.person, decision, output, &body.point_of_view)
         .await
         .map_err(|refused| refusal(&refused))?;
     let cid = contested.contest.to_string();
@@ -181,8 +174,8 @@ pub async fn contest(
 /// `B-IF-MATCH` without `If-Match`, `B-STALE` for another tag, `B-REQUEST`
 /// for a body that does not read or an outcome of no known code,
 /// `B-FORBIDDEN` for a caller who does not hold the reviewing role,
-/// `B-NOT-FOUND`, `B-STATE` for a contest reviewed already or an outcome
-/// its output does not admit, and `B-UNAVAILABLE`.
+/// `B-NOT-FOUND`, `B-STATE` for a contest reviewed already, and
+/// `B-UNAVAILABLE`.
 pub async fn review(
     api: Shared,
     principal: Principal,
@@ -200,12 +193,11 @@ pub async fn review(
         .map_err(|_unread| ApiError::new(cds::NOT_FOUND, "no such contest is readable"))?;
     let outcome = match body.outcome.defining_code.code_string.as_str() {
         "upheld" => Outcome::Upheld,
-        "rejected" => Outcome::Rejected,
         "superseded" => Outcome::Superseded(body.comment.clone().unwrap_or_default()),
         _ => {
             return Err(ApiError::new(
                 cds::REQUEST,
-                "the outcome is upheld, rejected or superseded",
+                "the outcome is upheld or superseded",
             ));
         }
     };
@@ -321,9 +313,8 @@ fn owner(act: &Act) -> Result<(Uuid, Output), ApiError> {
         .and_then(|(decision, _)| Uuid::try_parse(decision).ok())
         .ok_or_else(|| ApiError::new(cds::NOT_FOUND, NOT_FOUND))?;
     let output = match act.record.kind {
-        UnattendedActKind::Apply => Output::WorklistPriority,
         UnattendedActKind::Commit => Output::Score,
-        UnattendedActKind::Other(_) => {
+        UnattendedActKind::Apply | UnattendedActKind::Other(_) => {
             return Err(
                 ApiError::new(proc::STATE, "the act is of no kind a contest names").in_cds(),
             );
@@ -344,12 +335,9 @@ fn refusal(refused: &Refusal) -> ApiError {
         Refusal::Store(
             ContestError::UnknownDecision | ContestError::UnknownContest | ContestError::Erased,
         ) => ApiError::new(cds::NOT_FOUND, NOT_FOUND),
-        Refusal::Store(
-            ContestError::NoPriority
-            | ContestError::Contested
-            | ContestError::Reviewed
-            | ContestError::Unfitting { .. },
-        ) => ApiError::new(proc::STATE, message).in_cds(),
+        Refusal::Store(ContestError::Contested | ContestError::Reviewed) => {
+            ApiError::new(proc::STATE, message).in_cds()
+        }
         Refusal::SafeMode
         | Refusal::SinkUnavailable
         | Refusal::Unrecorded(_)

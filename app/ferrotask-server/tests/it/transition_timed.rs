@@ -27,7 +27,7 @@ use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::priority_e2e::{approved, kek, lookup};
+use crate::executing::{approved, kek, lookup};
 use crate::settings_e2e::{Stores, admitted, stores};
 
 /// The content hash the plan is approved under.

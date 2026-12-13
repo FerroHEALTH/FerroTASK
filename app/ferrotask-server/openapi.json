@@ -1560,7 +1560,7 @@
       "delete": {
         "operationId": "withdraw_grant",
         "summary": "Withdraw an A2b grant",
-        "description": "Withdraws the grant in force; the grant and its withdrawal stay, and every A2b priority set under it reverts.",
+        "description": "Withdraws the grant in force; the grant and its withdrawal stay.",
         "tags": [
           "grants"
         ],
@@ -4106,7 +4106,7 @@
       "patch": {
         "operationId": "update_task",
         "summary": "Change a task's priority or business status",
-        "description": "A JSON merge patch (RFC 7396) of the TASK_EXECUTION naming one attribute: priority, the PROC 2.0.0 draft's set_priority with a DV_CODED_TEXT (on a task whose priority an unattended act set, a clinician's reset, which pins the task) or null to clear a clinician's pin; or business_status, set_business_status with a DV_CODED_TEXT.",
+        "description": "A JSON merge patch (RFC 7396) of the TASK_EXECUTION naming one attribute: priority, the PROC 2.0.0 draft's set_priority with a DV_CODED_TEXT; or business_status, set_business_status with a DV_CODED_TEXT.",
         "tags": [
           "tasks"
         ],
@@ -4149,7 +4149,7 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "The merge patch: {\"priority\": DV_CODED_TEXT | null} or {\"business_status\": DV_CODED_TEXT}.",
+          "description": "The merge patch: {\"priority\": DV_CODED_TEXT} or {\"business_status\": DV_CODED_TEXT}.",
           "content": {
             "application/merge-patch+json": {
               "schema": {
@@ -4735,7 +4735,7 @@
       "post": {
         "operationId": "review_contest",
         "summary": "Review a contest",
-        "description": "The reviewer's outcome on the contest (upheld, rejected or superseded) with the comment as its reason, under If-Match with the contest's tag.",
+        "description": "The reviewer's outcome on the contest (upheld or superseded) with the comment as its reason, under If-Match with the contest's tag.",
         "tags": [
           "evaluations"
         ],

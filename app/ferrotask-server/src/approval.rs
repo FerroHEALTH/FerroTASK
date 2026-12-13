@@ -7,8 +7,8 @@
 //!
 //! A decision module's outputs carry their action class, RM class and
 //! target (CDS 3.0.0 draft master03 and master09, `OUTPUT_DEFINITION`); an
-//! output of class `score` or `worklist_priority` in a module whose ceiling
-//! is `unattended_derived` can act unattended, and every other output is a
+//! output of class `score` in a module whose ceiling is
+//! `unattended_derived` can act unattended, and every other output is a
 //! card or a draft a person acts on. A Task Planning definition's dispatch
 //! tasks carry what they call (PROC 2.0.0 draft, `SYSTEM_REQUEST_TASK`,
 //! `EXTERNAL_REQUEST_TASK`, `HAND_OFF_TASK`). The approver's confirmed
@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use ferrotask_engine::automation::approval::{Confirmation, OperationName};
 use ferrotask_engine::automation::class::RmClass;
 use ferrotask_engine::automation::load::{
-    ArtefactDecl, Dispatch, DispatchDecl, Organisation, OutputDecl, Sink,
+    ArtefactDecl, Dispatch, DispatchDecl, Organisation, OutputDecl,
 };
 use ferrotask_engine::automation::trigger::{Attendance, Firing, Trigger};
 use ferrotask_store::history::ArtefactKind;
@@ -63,30 +63,15 @@ fn module_decl(module: &DecisionModule) -> ArtefactDecl {
         .iter()
         .enumerate()
         .map(|(index, output)| {
-            let unattended = derived
-                && matches!(
-                    output.action_class,
-                    ActionClass::Score | ActionClass::WorklistPriority
-                );
+            let unattended = derived && output.action_class == ActionClass::Score;
             OutputDecl {
                 id: output.name.clone(),
                 path: format!("/outputs/{index}"),
                 class: output.action_class.clone(),
-                // NOTE: CDS 3.0.0 draft master09, `Priority_class`: only a worklist_priority output with no RM class and no target goes to the worklist; any other output reaches the CDR or a person's card.
-                sink: if output.action_class == ActionClass::WorklistPriority
-                    && output.rm_class.is_none()
-                    && output.target.is_none()
-                {
-                    Sink::Worklist
-                } else {
-                    Sink::Cdr(
-                        output
-                            .rm_class
-                            .as_ref()
-                            .and_then(|class| RmClass::from_rm_name(class.as_str())),
-                    )
-                },
-                priority_code: output.r#type == "DV_CODED_TEXT",
+                rm_class: output
+                    .rm_class
+                    .as_ref()
+                    .and_then(|class| RmClass::from_rm_name(class.as_str())),
                 attendance: if unattended {
                     Attendance::Unattended
                 } else {
@@ -259,8 +244,7 @@ mod tests {
                 id: "risk".to_owned(),
                 path: "/outputs/0".to_owned(),
                 class: ActionClass::Score,
-                sink: Sink::Cdr(Some(RmClass::Observation)),
-                priority_code: false,
+                rm_class: Some(RmClass::Observation),
                 attendance: Attendance::Unattended,
                 trigger: Trigger::PatientData,
             }],

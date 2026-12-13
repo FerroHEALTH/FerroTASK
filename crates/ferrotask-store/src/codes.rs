@@ -7,10 +7,7 @@
 //! [`set_in`] writes the code on an open task execution under the row
 //! version its caller read, with the `STRUCTURE_EVENT` of kind
 //! `business_status_set` or `priority_set` that names it, inside the
-//! caller's transaction. A terminal task is refused. A performer's
-//! `set_priority` on a task whose priority an unattended act set is a
-//! clinician's reset instead ([`crate::priority::reset`]), which the caller
-//! chooses through [`crate::priority::automated`]. No specification
+//! caller's transaction. A terminal task is refused. No specification
 //! governs the store: our own design.
 
 use ferrotask_engine::history::{Attribution, Header, Pending};

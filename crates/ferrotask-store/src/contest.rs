@@ -10,20 +10,14 @@
 //! statement joins the decision record as a history row on its chain,
 //! sealed under the EHR's key, and the contest's journal entry carries the
 //! same ciphertext, so an erasure shreds it in the store and the journal
-//! alike. A contested `worklist_priority` pins every task the decision set
-//! a value on and reverts each value still in place to the priority before
-//! it ([`revert_contested`]). Each contest waits on the reviewing role's
-//! worklist ([`open_contests`]) until the reviewer records the outcome
-//! ([`review`]): a priority contest upheld or rejected, a score contest
-//! upheld or superseded by the entry the reviewer committed, with the
+//! alike. Each contest waits on the reviewing role's worklist
+//! ([`open_contests`]) until the reviewer records the outcome ([`review`]):
+//! a score contest upheld or superseded by the entry the reviewer committed, with the
 //! reason sealed beside the statement. A contest and an outcome are
 //! control-plane changes, each one transaction with its journal entry, and
 //! the journal replay applies them again ([`replay`]). No specification
 //! governs the store: our own design under GDPR Art 22(3).
 
-use ferrotask_engine::automation::run::RevertCause;
-use jiff::ZonedDateTime;
-use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use serde_json::value::RawValue;
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
@@ -33,7 +27,6 @@ use crate::history::{
     self, ArtefactKind, BODY_COLUMN, Body, DECISION_RECORD, HistoryError, Record,
 };
 use crate::journal::{Appended, EntryType, JournalError, JournalSigner, SinkView, append};
-use crate::priority::{self, PriorityError, Reverting};
 use crate::seal::{self, Kek, SEAL_ALGORITHM, SealError, SubjectKey};
 use crate::subject::{SubjectError, key_by_id};
 
@@ -44,15 +37,13 @@ pub const CONTEST_EVENT: &str = "contest";
 /// chain.
 pub const OUTCOME_EVENT: &str = "contest_outcome";
 
-/// The A2b output a contest names (CDS 3.0.0 draft master03, the two
-/// unattended acts).
+/// The A2b output a contest names (CDS 3.0.0 draft master03, the one
+/// unattended act).
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum Output {
-    /// A `worklist_priority` the decision set on the subject's tasks.
-    WorklistPriority,
     /// A `score` the decision committed.
     Score,
 }
@@ -62,14 +53,12 @@ impl Output {
     #[must_use]
     pub const fn code(self) -> &'static str {
         match self {
-            Self::WorklistPriority => "worklist_priority",
             Self::Score => "score",
         }
     }
 
     fn of(code: &str) -> Result<Self, ContestError> {
         match code {
-            "worklist_priority" => Ok(Self::WorklistPriority),
             "score" => Ok(Self::Score),
             _ => Err(ContestError::Stored),
         }
@@ -81,8 +70,6 @@ impl Output {
 pub enum Outcome {
     /// The contest is upheld.
     Upheld,
-    /// The contested priority stands.
-    Rejected,
     /// The contested score stands, superseded by the entry whose version
     /// uid this is, which the reviewer committed under their own identity.
     Superseded(String),
@@ -94,25 +81,14 @@ impl Outcome {
     pub const fn code(&self) -> &'static str {
         match self {
             Self::Upheld => "upheld",
-            Self::Rejected => "rejected",
             Self::Superseded(_) => "superseded",
         }
-    }
-
-    /// Whether a contest of `output` admits this outcome.
-    const fn fits(&self, output: Output) -> bool {
-        matches!(
-            (self, output),
-            (Self::Upheld, _)
-                | (Self::Rejected, Output::WorklistPriority)
-                | (Self::Superseded(_), Output::Score)
-        )
     }
 
     fn superseding(&self) -> Option<&str> {
         match self {
             Self::Superseded(entry) => Some(entry),
-            Self::Upheld | Self::Rejected => None,
+            Self::Upheld => None,
         }
     }
 }
@@ -128,9 +104,6 @@ pub enum ContestError {
     /// An erasure destroyed the key the decision record is sealed under.
     #[error("the decision record's subject is erased")]
     Erased,
-    /// The decision set no priority, so it has none to contest.
-    #[error("the decision set no worklist priority")]
-    NoPriority,
     /// The output of this decision is contested already.
     #[error("the output is contested already")]
     Contested,
@@ -140,17 +113,6 @@ pub enum ContestError {
     /// The contest has its outcome already.
     #[error("the contest has its outcome already")]
     Reviewed,
-    /// The outcome does not fit the contested output.
-    #[error("a {outcome} outcome does not fit a contest of {output:?}")]
-    Unfitting {
-        /// The outcome.
-        outcome: &'static str,
-        /// The contested output.
-        output: Output,
-    },
-    /// A priority revert or pin failed.
-    #[error(transparent)]
-    Priority(#[from] PriorityError),
     /// The statement or the reason could not be sealed or opened.
     #[error(transparent)]
     Seal(#[from] SealError),
@@ -307,12 +269,6 @@ pub struct Contesting<'a> {
     pub statement: &'a str,
     /// The token subject of the staff member who records it.
     pub by: &'a str,
-    /// The instant of the contest.
-    pub now: &'a ZonedDateTime,
-    /// FerroTASK's service identity, the actor of a priority revert.
-    pub service: &'a PartyProxy,
-    /// The data category a priority revert's events follow.
-    pub data_category: &'a str,
 }
 
 impl std::fmt::Debug for Contesting<'_> {
@@ -331,26 +287,19 @@ pub struct Contested {
     pub contest: Uuid,
     /// Its journal entry.
     pub appended: Appended,
-    /// The tasks it pinned, for a priority contest.
-    pub pinned: Vec<Uuid>,
-    /// The tasks whose contested value it set back.
-    pub set_back: Vec<Uuid>,
 }
 
 /// Records a contest inside `tx` (section 10.2).
 ///
 /// The statement is sealed under the key of the decision record's EHR,
 /// unwrapped under `kek`, and joins the decision record's chain; the
-/// journal entry carries the same ciphertext. A priority contest pins
-/// every task the decision set a value on and reverts each value still in
-/// place, with `source` `service` and the cause `contest`.
+/// journal entry carries the same ciphertext.
 ///
 /// # Errors
 ///
 /// Returns [`ContestError::UnknownDecision`] for an id no decision record
 /// holds, [`ContestError::Erased`] for an erased subject,
-/// [`ContestError::NoPriority`] for a priority contest of a decision that
-/// set none, [`ContestError::Contested`] for an output contested already,
+/// [`ContestError::Contested`] for an output contested already,
 /// [`ContestError::Journal`] when the journal refuses the change, and
 /// another [`ContestError`] when a read or write fails.
 pub async fn contest(
@@ -372,18 +321,6 @@ pub async fn contest(
     .await?;
     if contested {
         return Err(ContestError::Contested);
-    }
-    if contesting.output == Output::WorklistPriority {
-        let acted: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM worklist_priority \
-             WHERE decision_record = $1::text AND kind = 'value')",
-        )
-        .bind(uid)
-        .fetch_one(&mut **tx)
-        .await?;
-        if !acted {
-            return Err(ContestError::NoPriority);
-        }
     }
     let id = seal::random_id()?;
     let body = serde_json::to_vec(&ContestBody {
@@ -407,35 +344,22 @@ pub async fn contest(
         by: contesting.by.to_owned(),
     };
     let appended = journal(tx, signer, view, &entry).await?;
-    let pinned = apply_contest(tx, &entry, ciphertext, &appended.entry_hash).await?;
-    let set_back = revert_contested(
-        tx,
-        kek,
-        Some(uid),
-        &Reverts {
-            now: contesting.now,
-            service: contesting.service,
-            data_category: contesting.data_category,
-        },
-    )
-    .await?;
+    apply_contest(tx, &entry, ciphertext, &appended.entry_hash).await?;
     Ok(Contested {
         contest: id,
         appended,
-        pinned,
-        set_back,
     })
 }
 
 /// Stores the contest `entry` with its sealed `ciphertext` inside `tx`
 /// under its journal entry `entry_hash`: the row, the history row on the
-/// decision record's chain and, for a priority, the pins.
+/// decision record's chain.
 async fn apply_contest(
     tx: &mut PgConnection,
     entry: &ContestEntry,
     ciphertext: Vec<u8>,
     entry_hash: &[u8; 32],
-) -> Result<Vec<Uuid>, ContestError> {
+) -> Result<(), ContestError> {
     sqlx::query(
         "INSERT INTO contest (contest_id, decision_record, output, recorded_by, journal_entry) \
          VALUES ($1, $2, $3, $4, $5)",
@@ -454,69 +378,7 @@ async fn apply_contest(
         (entry.key_id, &entry.data_category, ciphertext),
     )
     .await?;
-    match entry.output {
-        Output::WorklistPriority => {
-            Ok(priority::pin_contested(tx, entry.decision_record, entry_hash).await?)
-        }
-        Output::Score => Ok(Vec::new()),
-    }
-}
-
-/// Who writes the reverts of contested values, and when.
-#[derive(Clone, Copy)]
-pub struct Reverts<'a> {
-    /// The instant of the reverts.
-    pub now: &'a ZonedDateTime,
-    /// FerroTASK's service identity, their actor.
-    pub service: &'a PartyProxy,
-    /// The data category their events follow.
-    pub data_category: &'a str,
-}
-
-impl std::fmt::Debug for Reverts<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Reverts").finish_non_exhaustive()
-    }
-}
-
-/// Reverts inside `tx`, with the cause `contest`, every value of a
-/// contested decision (of `decision` alone when one is named) that no
-/// revert has followed yet; returns the tasks set back.
-///
-/// The contest calls it for its own decision, and the scheduler's sweep
-/// calls it for every decision, so a contest the journal replay applied
-/// again reverts too.
-///
-/// # Errors
-///
-/// Returns [`ContestError::Priority`] when a read or write fails; the
-/// caller's transaction then commits nothing.
-pub async fn revert_contested(
-    tx: &mut PgConnection,
-    kek: &Kek,
-    decision: Option<Uuid>,
-    reverts: &Reverts<'_>,
-) -> Result<Vec<Uuid>, ContestError> {
-    let values = priority::contested_values(tx, decision).await?;
-    let mut set_back = Vec::new();
-    for value in &values {
-        let done = priority::revert(
-            tx,
-            kek,
-            &Reverting {
-                value,
-                cause: RevertCause::Contest,
-                now: reverts.now,
-                service: reverts.service,
-                data_category: reverts.data_category,
-            },
-        )
-        .await?;
-        if done == priority::Reverted::SetBack {
-            set_back.push(value.task);
-        }
-    }
-    Ok(set_back)
+    Ok(())
 }
 
 /// A contest on the reviewing role's worklist.
@@ -630,14 +492,12 @@ impl std::fmt::Debug for Reviewing<'_> {
 ///
 /// The reason is sealed under the key of the decision record's EHR,
 /// unwrapped under `kek`, and joins its chain; the journal entry carries
-/// the same ciphertext. The outcome of a priority contest adds a `review`
-/// row per pinned task, and the pins stay until a clinician clears them.
+/// the same ciphertext.
 ///
 /// # Errors
 ///
 /// Returns [`ContestError::UnknownContest`] for an id no contest holds,
 /// [`ContestError::Reviewed`] for a contest with its outcome already,
-/// [`ContestError::Unfitting`] for an outcome its output does not admit,
 /// [`ContestError::Erased`] for an erased subject,
 /// [`ContestError::Journal`] when the journal refuses the change, and
 /// another [`ContestError`] when a read or write fails.
@@ -657,15 +517,9 @@ pub async fn review(
     .fetch_optional(&mut **tx)
     .await?;
     let (uid, output, reviewed) = row.ok_or(ContestError::UnknownContest)?;
-    let output = Output::of(&output)?;
+    Output::of(&output)?;
     if reviewed {
         return Err(ContestError::Reviewed);
-    }
-    if !reviewing.outcome.fits(output) {
-        return Err(ContestError::Unfitting {
-            outcome: reviewing.outcome.code(),
-            output,
-        });
     }
     let decision = decision(tx, uid).await?;
     let subject = key(tx, decision.key_id, kek).await?;
@@ -680,12 +534,8 @@ pub async fn review(
     .map(Zeroizing::new)
     .map_err(ContestError::Entry)?;
     let ciphertext = subject.seal(BODY_COLUMN, &body)?;
-    let kind = match output {
-        Output::WorklistPriority => EntryType::ReviewOutcome,
-        Output::Score => EntryType::ContestedScoreReview,
-    };
     let entry = OutcomeEntry {
-        kind: kind.name().to_owned(),
+        kind: EntryType::ContestedScoreReview.name().to_owned(),
         contest: reviewing.contest,
         decision_record: uid,
         outcome: reviewing.outcome.code().to_owned(),
@@ -697,16 +547,15 @@ pub async fn review(
         by: reviewing.reviewer.to_owned(),
     };
     let appended = journal(tx, signer, view, &entry).await?;
-    apply_outcome(tx, &entry, output, ciphertext, &appended.entry_hash).await?;
+    apply_outcome(tx, &entry, ciphertext, &appended.entry_hash).await?;
     Ok(appended)
 }
 
-/// Stores the outcome `entry` of a contest of `output` with its sealed
-/// `ciphertext` inside `tx` under its journal entry `entry_hash`.
+/// Stores the outcome `entry` of a contest with its sealed `ciphertext`
+/// inside `tx` under its journal entry `entry_hash`.
 async fn apply_outcome(
     tx: &mut PgConnection,
     entry: &OutcomeEntry,
-    output: Output,
     ciphertext: Vec<u8>,
     entry_hash: &[u8; 32],
 ) -> Result<(), ContestError> {
@@ -728,9 +577,6 @@ async fn apply_outcome(
         (entry.key_id, &entry.data_category, ciphertext),
     )
     .await?;
-    if output == Output::WorklistPriority {
-        priority::note_review(tx, entry.decision_record, entry_hash).await?;
-    }
     Ok(())
 }
 
@@ -773,7 +619,7 @@ pub async fn replay(
             apply_contest(tx, &entry, ciphertext, entry_hash).await?;
             Ok(true)
         }
-        EntryType::ReviewOutcome | EntryType::ContestedScoreReview => {
+        EntryType::ContestedScoreReview => {
             let entry: OutcomeEntry =
                 serde_json::from_str(entry.get()).map_err(ContestError::Entry)?;
             let output: Option<String> = sqlx::query_scalar(
@@ -787,7 +633,8 @@ pub async fn replay(
                 return Ok(false);
             };
             let ciphertext = sealed(&entry.seal_algorithm, &entry.body)?;
-            apply_outcome(tx, &entry, Output::of(&output)?, ciphertext, entry_hash).await?;
+            Output::of(&output)?;
+            apply_outcome(tx, &entry, ciphertext, entry_hash).await?;
             Ok(true)
         }
         _ => Err(ContestError::Stored),
