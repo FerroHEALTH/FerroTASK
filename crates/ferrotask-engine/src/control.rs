@@ -22,12 +22,10 @@ use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecu
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::{
-    TaskTransitionEvent, TaskTransitionEventData,
-};
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 
-use crate::execution::{Act, OpenTask, Work, status_event, status_open};
+use crate::execution::{Act, OpenTask, Work, status_open};
+use crate::history::{self, EventRefusal, Moved, Pending};
 use crate::lifecycle::{self, Cause, Item, Refusal};
 
 /// A control operation the draft refuses.
@@ -58,6 +56,9 @@ pub enum ControlError {
         /// The refusal.
         refusal: Refusal,
     },
+    /// The history model refuses an event of the operation.
+    #[error(transparent)]
+    Event(#[from] EventRefusal),
 }
 
 /// What an operation changed, with the events in the order they happen.
@@ -72,7 +73,7 @@ pub struct Changed {
     /// The task executions that moved.
     pub tasks: Vec<TaskExecution>,
     /// The events.
-    pub events: Vec<ExecutionEvent>,
+    pub events: Vec<Pending>,
 }
 
 impl Changed {
@@ -86,16 +87,18 @@ impl Changed {
         }
     }
 
-    /// Moves the work plan execution to `to`, with its status event.
-    fn status(&mut self, act: &Act<'_>, to: ExecutionStatus) {
-        self.events.push(status_event(
-            act,
-            &self.execution.uid,
-            &self.execution.status,
-            &to,
-            None,
-        ));
-        self.execution.status = to;
+    /// Moves the work plan execution to `to`, with its status event; one
+    /// that ends it takes its `termination_time` when it has none.
+    fn status(&mut self, act: &Act<'_>, to: ExecutionStatus) -> Result<(), ControlError> {
+        let mut moved = self.execution.clone();
+        if !status_open(&to).map_err(ControlError::NotAStatus)? && moved.termination_time.is_none() {
+            moved.termination_time = Some(Box::new(act.at.clone()));
+        }
+        moved.status = to;
+        self.events
+            .push(history::changed(act.header(), &self.execution, &moved)?);
+        self.execution = moved;
+        Ok(())
     }
 }
 
@@ -126,7 +129,7 @@ pub fn suspend(
             changed.tasks.push(task);
         }
     }
-    changed.status(act, ExecutionStatus::Suspended);
+    changed.status(act, ExecutionStatus::Suspended)?;
     Ok(changed)
 }
 
@@ -150,7 +153,7 @@ pub fn resume(
         return Err(ControlError::NotSuspended(execution.status.clone()));
     }
     let mut changed = Changed::of(execution);
-    changed.status(act, ExecutionStatus::Active);
+    changed.status(act, ExecutionStatus::Active)?;
     for open in suspended {
         if open.execution.state == TaskState::Suspended {
             let task = moved(open, &TaskTransition::Resume, act, &mut changed)?;
@@ -218,42 +221,29 @@ pub fn mark_in_error(
                 item: group.uid.clone(),
                 refusal,
             })?;
-            changed.events.push(transition_event(
-                act,
-                Moving {
-                    uid: &group.uid,
-                    item_id: &group.item_id,
-                    execution_number: group.execution_number,
-                    from: &group.state,
-                },
-                &TaskTransition::MarkInError,
-                &to,
-            ));
-            let mut group = group.clone();
-            group.state = to;
-            group.end_time = Some(Box::new(act.at.clone()));
-            changed.groups.push(group);
+            let mut marked = group.clone();
+            marked.state = to.clone();
+            marked.end_time = Some(Box::new(act.at.clone()));
+            changed.events.push(
+                Moved::checked(TaskTransition::MarkInError, to).event(
+                    act.header(),
+                    &ItemExecution::GroupExecution(Box::new(group.clone())),
+                    &ItemExecution::GroupExecution(Box::new(marked.clone())),
+                )?,
+            );
+            changed.groups.push(marked);
         }
     }
     for plan in records.plans {
         if status_open(&plan.status).map_err(ControlError::NotAStatus)? {
-            changed.events.push(status_event(
-                act,
-                &plan.uid,
-                &plan.status,
-                &ExecutionStatus::EnteredInError,
-                None,
-            ));
-            let mut plan = plan.clone();
-            plan.status = ExecutionStatus::EnteredInError;
-            plan.end_time = Some(Box::new(act.at.clone()));
-            changed.plans.push(plan);
+            let mut marked = plan.clone();
+            marked.status = ExecutionStatus::EnteredInError;
+            marked.end_time = Some(Box::new(act.at.clone()));
+            changed.events.push(history::changed(act.header(), plan, &marked)?);
+            changed.plans.push(marked);
         }
     }
-    changed.status(act, ExecutionStatus::EnteredInError);
-    if changed.execution.termination_time.is_none() {
-        changed.execution.termination_time = Some(Box::new(act.at.clone()));
-    }
+    changed.status(act, ExecutionStatus::EnteredInError)?;
     Ok(changed)
 }
 
@@ -264,15 +254,6 @@ fn is_open(state: &TaskState, uid: &HierObjectId) -> Result<bool, ControlError> 
             item: uid.clone(),
             refusal,
         })
-}
-
-/// An item execution as a move reads it.
-#[derive(Clone, Copy)]
-struct Moving<'a> {
-    uid: &'a HierObjectId,
-    item_id: &'a str,
-    execution_number: i32,
-    from: &'a TaskState,
 }
 
 /// Moves `task` by `verb` as the caller's act, recording its event in
@@ -292,48 +273,13 @@ fn moved(
                 refusal,
             }
         })?;
-    changed.events.push(transition_event(
-        act,
-        Moving {
-            uid: &task.uid,
-            item_id: &task.item_id,
-            execution_number: task.execution_number,
-            from: &task.state,
-        },
-        verb,
-        &to,
-    ));
-    let mut task = task.clone();
+    let mut moved = task.clone();
     if lifecycle::outcome(&to).is_ok_and(lifecycle::Outcome::is_terminal) {
-        task.end_time = Some(Box::new(act.at.clone()));
+        moved.end_time = Some(Box::new(act.at.clone()));
     }
-    task.state = to;
-    Ok(task)
-}
-
-fn transition_event(
-    act: &Act<'_>,
-    moving: Moving<'_>,
-    verb: &TaskTransition,
-    to: &TaskState,
-) -> ExecutionEvent {
-    let header = act.header();
-    ExecutionEvent::TaskTransitionEvent(Box::new(TaskTransitionEvent::TaskTransitionEvent(
-        TaskTransitionEventData {
-            sequence: 0,
-            time: header.time,
-            source: header.source,
-            actor: header.actor,
-            reason: header.reason,
-            comment: None,
-            item_execution: moving.uid.clone(),
-            item_id: moving.item_id.to_owned(),
-            execution_number: moving.execution_number,
-            transition: Some(verb.clone()),
-            from_state: Some(moving.from.clone()),
-            to_state: to.clone(),
-            entries: None,
-            proposal: None,
-        },
-    )))
+    moved.state = to.clone();
+    changed
+        .events
+        .push(Moved::checked(verb.clone(), to).event(act.header(), task, &moved)?);
+    Ok(moved)
 }

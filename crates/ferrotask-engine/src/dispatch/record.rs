@@ -20,7 +20,7 @@ use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 
 use super::exchange::{Callback, Dispatched, item};
 use super::{CorrelationId, Dispatchable};
-use crate::history::{self, Attribution, EventRefusal, Header, ItemExecution, Move, Pending};
+use crate::history::{self, Attribution, EventRefusal, Header, Move, Pending};
 use crate::lifecycle::{self, Cause, EngineMove};
 
 /// A task execution as one dispatch step left it, with the events to
@@ -66,33 +66,34 @@ pub fn sent<E>(
     };
     let header = Header::new(now, attribution);
     let time = header.time().clone();
-    let mut events = dispatched
-        .records
-        .iter()
-        .map(|record| Pending::new(record.event(0, time.clone())))
-        .collect::<Result<Vec<_>, _>>()?;
-    let (to, event) = history::transition(
-        &of(task),
+    let mut numbered = task.clone();
+    numbered.correlation_id = Some(correlation_id.as_str().to_owned());
+    let mut events = Vec::new();
+    let mut before = task;
+    for record in &dispatched.records {
+        // NOTE: PROC 2.0.0 draft, DISPATCH_EVENT: its change holds what it set on the task, here the correlation_id.
+        let delta = history::Delta::of(Some(before), &numbered)?;
+        before = &numbered;
+        events.push(history::event(header.clone(), record.verb(), delta)?);
+    }
+    let step = history::transition(
         &Move {
             item: item(dispatchable),
             from: &task.state,
             verb: &dispatched.verb,
             cause: &cause,
         },
-        header,
-        Vec::new(),
+        &header,
         None,
     )?;
-    events.push(event);
-    let mut moved = task.clone();
+    let mut moved = numbered.clone();
     if dispatched.verb == TaskTransition::Commence {
         moved.start_time = Some(Box::new(time.clone()));
     }
-    if lifecycle::outcome(&to)?.is_terminal() {
+    if lifecycle::outcome(step.to())?.is_terminal() {
         moved.end_time = Some(Box::new(time));
     }
-    moved.state = to;
-    moved.correlation_id = Some(correlation_id.as_str().to_owned());
+    moved.state = step.to().clone();
     if let Some(started) = dispatched
         .receipt
         .as_ref()
@@ -100,6 +101,7 @@ pub fn sent<E>(
     {
         moved.started_execution = Some(started);
     }
+    events.push(step.event(header, &numbered, &moved)?);
     Ok(Recorded {
         task: moved,
         events,
@@ -131,54 +133,46 @@ pub fn called_back(
     let attribution = Attribution::new(EventSource::Callback, Some(sender.clone()))?;
     let mut header = Header::new(now, attribution);
     let time = header.time().clone();
-    let mut dispatch = callback.record.event(0, time.clone());
-    dispatch.actor = Some(Box::new(sender.clone()));
-    let mut events = vec![Pending::new(dispatch)?];
-    let mut moved = task.clone();
+    let mut reported = task.clone();
+    if !callback.reported_entries.is_empty() {
+        let entries = reported.reported_entries.get_or_insert_with(Vec::new);
+        for entry in &callback.reported_entries {
+            if !entries.contains(entry) {
+                entries.push(entry.clone());
+            }
+        }
+    }
+    if let Some(status) = &notification.business_status {
+        reported.business_status = Some(status.clone());
+    }
+    let mut events = vec![history::event(
+        header.clone(),
+        callback.record.verb(),
+        history::Delta::of(Some(task), &reported)?,
+    )?];
+    let mut moved = reported.clone();
     if let Some((verb, _)) = &callback.moved {
         if let Some(reason) = &notification.reason {
             header = header.with_reason((**reason).clone());
         }
-        let (to, event) = history::transition(
-            &of(task),
+        let step = history::transition(
             &Move {
                 item: item(dispatchable),
                 from: &task.state,
                 verb,
                 cause: &Cause::Callback(notification.outcome.clone()),
             },
-            header,
-            Vec::new(),
+            &header,
             None,
         )?;
-        events.push(event);
-        if lifecycle::outcome(&to)?.is_terminal() {
+        if lifecycle::outcome(step.to())?.is_terminal() {
             moved.end_time = Some(Box::new(time));
         }
-        moved.state = to;
-    }
-    if !callback.reported_entries.is_empty() {
-        let reported = moved.reported_entries.get_or_insert_with(Vec::new);
-        for entry in &callback.reported_entries {
-            if !reported.contains(entry) {
-                reported.push(entry.clone());
-            }
-        }
-    }
-    if let Some(status) = &notification.business_status {
-        moved.business_status = Some(status.clone());
+        moved.state = step.to().clone();
+        events.push(step.event(header, &reported, &moved)?);
     }
     Ok(Recorded {
         task: moved,
         events,
     })
-}
-
-/// The item execution a transition event names.
-fn of(task: &TaskExecution) -> ItemExecution {
-    ItemExecution {
-        uid: task.uid.clone(),
-        item_id: task.item_id.clone(),
-        execution_number: task.execution_number,
-    }
 }

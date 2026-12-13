@@ -681,6 +681,19 @@ pub fn record<R: Record>(
         .transpose()
 }
 
+/// Returns the `RECORD_EVENT` that creates `record`, carrying every
+/// attribute of it but the silent ones.
+#[must_use]
+pub fn created<R: Record>(header: Header, new: &R) -> Pending {
+    #[expect(
+        clippy::expect_used,
+        reason = "a generated record encodes as a JSON object with its _type, and a creation always holds its _type and uid"
+    )]
+    record(header, None, new)
+        .expect("a record should encode as an object of its class")
+        .expect("a creation should change something")
+}
+
 /// Returns the `RECORD_EVENT` of a move that changes `before` into
 /// `after`.
 ///

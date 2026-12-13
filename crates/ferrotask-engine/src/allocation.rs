@@ -17,15 +17,15 @@
 //! or reassign are the deployment's facts, read by the caller before it
 //! asks.
 
-use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
-use openehr_proc::draft::proc_2_0::history::allocation_event::AllocationEvent;
 use openehr_proc::draft::proc_2_0::history::allocation_kind::AllocationKind;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 
+use crate::history::{self, Attribution, Delta, EventRefusal, Header, Moved, Pending, Verb};
 use crate::lifecycle::{self, Cause, Item, Outcome, WorkedBy};
 
 /// Whether a party matches the task's `PERFORMER_SPEC`.
@@ -238,27 +238,40 @@ impl Allocation {
         self.moved.as_ref()
     }
 
-    /// Returns the `ALLOCATION_EVENT` the history records for the task
-    /// execution `target`, at position `sequence` and engine time `time`.
-    #[must_use]
-    pub fn event(
+    /// Applies the allocation to `task` at the engine time `time` and
+    /// returns the task as it becomes with its events: the
+    /// `ALLOCATION_EVENT` of the owner, then for a started task's
+    /// `release` the `TASK_TRANSITION_EVENT` of its state.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`EventRefusal`] of an event the history model refuses.
+    pub fn record(
         &self,
-        target: HierObjectId,
-        sequence: i64,
-        time: Iso8601DateTime,
-    ) -> AllocationEvent {
-        AllocationEvent {
-            sequence,
-            time,
-            source: self.source.clone(),
-            actor: self.actor.clone().map(Box::new),
-            reason: None,
-            comment: None,
-            target,
-            kind: self.kind.clone(),
-            owner: self.owner.clone().map(Box::new),
-            previous_owner: self.previous.clone().map(Box::new),
-        }
+        task: &TaskExecution,
+        time: &Iso8601DateTime,
+    ) -> Result<(TaskExecution, Vec<Pending>), EventRefusal> {
+        let header = Header::at(
+            time.clone(),
+            Attribution::new(self.source.clone(), self.actor.clone())?,
+        );
+        let mut owned = task.clone();
+        owned.owner = self.owner.clone().map(Box::new);
+        let mut events = vec![history::event(
+            header.clone(),
+            Verb::Allocation {
+                kind: self.kind.clone(),
+                owner_roles: Vec::new(),
+            },
+            Delta::of(Some(task), &owned)?,
+        )?];
+        let Some(to) = &self.moved else {
+            return Ok((owned, events));
+        };
+        let mut moved = owned.clone();
+        moved.state = to.clone();
+        events.push(Moved::checked(TaskTransition::Release, to.clone()).event(header, &owned, &moved)?);
+        Ok((moved, events))
     }
 }
 

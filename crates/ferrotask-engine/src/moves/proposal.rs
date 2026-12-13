@@ -22,12 +22,11 @@ use openehr_proc::draft::proc_2_0::execution::proposal_state::ProposalState;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::structure_event::StructureEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 
 use crate::lifecycle::{self, Cause, EngineMove, Item, Necessity, Refusal};
+use crate::history::{self, EventRefusal, Header, Pending};
 use crate::moves::{Move, Stamp};
 
 /// The target of a proposal as it stands when a step is asked for.
@@ -150,8 +149,8 @@ impl Attribution {
 pub struct Made {
     /// The pending proposal.
     pub proposal: Proposal,
-    /// The `STRUCTURE_EVENT` of kind `proposal_made`.
-    pub event: StructureEvent,
+    /// The event that creates it.
+    pub event: Pending,
 }
 
 /// A proposal decided or withdrawn.
@@ -159,8 +158,8 @@ pub struct Made {
 pub struct Decided {
     /// The proposal in its new state.
     pub proposal: Proposal,
-    /// Its `STRUCTURE_EVENT`.
-    pub event: StructureEvent,
+    /// The event that decides or withdraws it.
+    pub event: Pending,
     /// What the step applies; `None` when it leaves the target unchanged.
     pub act: Option<Act>,
     /// For a confirmation, the attribution of the move.
@@ -203,6 +202,9 @@ pub enum ProposalRefusal {
     /// The lifecycle table refuses the move in the target's state.
     #[error("the move is not allowed in the target's state")]
     Lifecycle(#[source] Refusal),
+    /// The history model refuses the proposal's event.
+    #[error(transparent)]
+    Event(#[from] EventRefusal),
 }
 
 /// Makes a pending proposal for `candidate` on `target`, given the latest
@@ -259,14 +261,7 @@ pub fn propose(
         decided_time: None,
         decided_by: None,
     };
-    let event = event(
-        &proposal,
-        StructureEventKind::ProposalMade,
-        source,
-        None,
-        None,
-        stamp,
-    );
+    let event = event(None, &proposal, source, None, None, stamp)?;
     Ok(Made { proposal, event })
 }
 
@@ -300,13 +295,13 @@ pub fn confirm(
         stamp,
     );
     let event = event(
+        Some(proposal),
         &confirmed,
-        StructureEventKind::ProposalConfirmed,
         EventSource::Performer,
         Some(actor.clone()),
         None,
         stamp,
-    );
+    )?;
     Ok(Decided {
         attribution: Some(Attribution {
             actor,
@@ -364,13 +359,13 @@ pub fn reject(
         stamp,
     );
     let event = event(
+        Some(proposal),
         &rejected,
-        StructureEventKind::ProposalRejected,
         EventSource::Performer,
         Some(actor),
         reason,
         stamp,
-    );
+    )?;
     Ok(Decided {
         proposal: rejected,
         event,
@@ -392,15 +387,8 @@ pub fn withdraw(
 ) -> Result<Decided, ProposalRefusal> {
     pending(proposal)?;
     let decided = decide(proposal, ProposalState::Withdrawn, None, stamp);
-    let mut event = event(
-        &decided,
-        StructureEventKind::ProposalWithdrawn,
-        EventSource::System,
-        None,
-        None,
-        stamp,
-    );
-    event.comment = Some(why.comment().to_owned());
+    let header = Header::at(stamp.time(), history::Attribution::system()).with_comment(why.comment());
+    let event = history::changed(header, proposal, &decided)?;
     Ok(Decided {
         proposal: decided,
         event,
@@ -419,6 +407,11 @@ fn act(
 ) -> Result<Act, ProposalRefusal> {
     match (kind, transition) {
         (ProposalKind::Other(kind), _) => Err(ProposalRefusal::NotAKind(kind.clone())),
+        // TODO(#905): confirm a dispatch proposal with its frozen arguments.
+        // TODO(#904): confirm a priority proposal as the plan's expression.
+        (ProposalKind::Priority | ProposalKind::Dispatch, _) => {
+            Err(ProposalRefusal::NotAKind(kind.as_str().to_owned()))
+        }
         (ProposalKind::Choice, None) => branch_id
             .map(|branch| Act::Choose(branch.to_owned()))
             .ok_or(ProposalRefusal::BranchMismatch),
@@ -515,25 +508,17 @@ fn decide(
 }
 
 fn event(
-    proposal: &Proposal,
-    kind: StructureEventKind,
+    before: Option<&Proposal>,
+    after: &Proposal,
     source: EventSource,
     actor: Option<PartyProxy>,
     reason: Option<DvCodedText>,
     stamp: Stamp<'_>,
-) -> StructureEvent {
-    StructureEvent {
-        sequence: stamp.sequence,
-        time: stamp.time(),
-        source,
-        actor: actor.map(Box::new),
-        reason: reason.map(Box::new),
-        comment: None,
-        kind,
-        item_execution: Some(proposal.target.clone()),
-        item_id: None,
-        record: Some(proposal.uid.clone()),
-        code: None,
-        instant: None,
-    }
+) -> Result<Pending, EventRefusal> {
+    let header = Header::at(stamp.time(), history::Attribution::new(source, actor)?);
+    let header = match reason {
+        Some(reason) => header.with_reason(reason),
+        None => header,
+    };
+    history::record(header, before, after)?.ok_or(EventRefusal::Unchanged)
 }

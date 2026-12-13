@@ -23,11 +23,11 @@ use openehr_proc::draft::proc_2_0::definition::related_timing::RelatedTiming;
 use openehr_proc::draft::proc_2_0::definition::start_spec::StartSpec;
 use openehr_proc::draft::proc_2_0::definition::temporal_relationship::TemporalRelationship;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
+use openehr_proc::draft::proc_2_0::history::occurrence_kind::OccurrenceKind;
 
 use super::related::{self, Anchor, Point, Window};
-use super::{ArmError, Slot, Specs, Timeline, Timer, instant, instant_set};
-use crate::history::{self, Attribution, Header, Pending};
+use super::{ArmError, Slot, Specs, Timeline, Timer, instant};
+use crate::history::{self, Attribution, Header, Occurrence, Pending};
 
 /// What is known of the latest execution of a related item.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -165,12 +165,14 @@ pub fn check(
         }
         let started = task.start_time.as_deref().map(instant).transpose()?;
         if related::violated(timing, p, started, timeline.zone()).map_err(ArmError::Related)? {
-            events.push(history::shape(
+            events.push(history::occurrence(
                 Header::new(now, Attribution::system()),
-                StructureEventKind::TimingViolated,
-                Some(task.uid.clone()),
-                Some(task.item_id.clone()),
-                None,
+                Occurrence {
+                    item_execution: Some(task.uid.clone()),
+                    item_id: Some(task.item_id.clone()),
+                    instant: Some(timeline.text(p)),
+                    ..Occurrence::of(OccurrenceKind::TimingViolated)
+                },
             )?);
         }
     }
@@ -220,29 +222,18 @@ pub fn retime(
     if let Some(earliest) = earliest
         && current(task.earliest_start.as_deref())? != Some(earliest)
     {
-        let text = timeline.text(earliest);
-        retimed.earliest_start = Some(Box::new(text.clone()));
-        events.push(instant_set(
-            StructureEventKind::EarliestStartSet,
-            &task.uid,
-            &task.item_id,
-            text,
-            now,
-        )?);
+        retimed.earliest_start = Some(Box::new(timeline.text(earliest)));
     }
     if let Some(due) = due
         && current(task.due_time.as_deref())? != Some(due)
     {
-        let text = timeline.text(due);
-        retimed.due_time = Some(Box::new(text.clone()));
-        events.push(instant_set(
-            StructureEventKind::DueTimeSet,
-            &task.uid,
-            &task.item_id,
-            text,
-            now,
-        )?);
+        retimed.due_time = Some(Box::new(timeline.text(due)));
     }
+    events.extend(history::record(
+        Header::new(now, Attribution::system()),
+        Some(task),
+        &retimed,
+    )?);
     let wake = earliest
         .filter(|earliest| *earliest > now.timestamp())
         .map(|due| Timer {

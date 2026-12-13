@@ -24,13 +24,13 @@ use openehr_cds::draft::cds_3_0::result::message_severity::MessageSeverity;
 use openehr_cds::draft::cds_3_0::result::named_value::NamedValue;
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_proc::draft::proc_2_0::definition::decision_call::DecisionCall;
+use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
-use openehr_proc::draft::proc_2_0::history::context_event_kind::ContextEventKind;
 use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 
-use crate::history::{self, EventRefusal, Header, ItemExecution, Move, Pending};
+use crate::history::{self, EventRefusal, Header, Move, Pending, Verb};
 use crate::lifecycle::{Cause, Commits, EngineMove, Item, Task, WorkedBy};
 
 /// What `evaluate` answered (CDS draft master10, "The evaluation service").
@@ -126,7 +126,7 @@ pub fn request(call: &Call<'_>) -> EvaluationRequest {
 #[derive(Debug, Clone, Copy)]
 pub struct DecisionTask<'a> {
     /// The task execution.
-    pub execution: &'a ItemExecution,
+    pub execution: &'a TaskExecution,
     /// Its state: `underway`, since the engine commences a decision task
     /// at once when it is reached.
     pub state: &'a TaskState,
@@ -165,7 +165,8 @@ pub struct Decided<E> {
     /// For a decision task, the verb and the state it entered.
     pub moved: Option<(TaskTransition, TaskState)>,
     /// The events to record: the `TASK_TRANSITION_EVENT` of a decision
-    /// task, the `DECISION_EVENT` and one `CONTEXT_EVENT` per variable set.
+    /// task, then the `DECISION_EVENT`; the caller records the set of each
+    /// of `bindings` with an event of its own.
     pub events: Vec<Pending>,
 }
 
@@ -364,8 +365,7 @@ pub async fn decide<S: DecisionService>(
         if let Some(code) = &code {
             moved_header = moved_header.with_reason(reason(code));
         }
-        let (state, event) = history::transition(
-            task.execution,
+        let step = history::transition(
             &Move {
                 item: Item::Task(Task {
                     worked_by: WorkedBy::System,
@@ -375,33 +375,28 @@ pub async fn decide<S: DecisionService>(
                 verb: &verb,
                 cause: &cause,
             },
-            moved_header,
-            Vec::new(),
+            &moved_header,
             None,
         )?;
-        decided.moved = Some((verb, state));
-        decided.events.push(event);
-    }
-    decided.events.push(history::decision(
-        header.clone(),
-        task.map(|task| task.execution.uid.clone()),
-        call.definition.module.clone(),
-        decided.result.clone(),
-        decided
-            .bindings
-            .iter()
-            .map(|b| b.variable.clone())
-            .collect(),
-    ));
-    for binding in &decided.bindings {
-        let kind = if binding.state == ValueState::Unknown {
-            ContextEventKind::BecameUnknown
-        } else {
-            ContextEventKind::Set
-        };
+        let mut moved = task.execution.clone();
+        moved.state = step.to().clone();
+        decided.moved = Some((verb, moved.state.clone()));
         decided
             .events
-            .push(history::context(header.clone(), &binding.variable, kind));
+            .push(step.event(moved_header, task.execution, &moved)?);
     }
+    decided.events.push(history::event(
+        header.clone(),
+        Verb::Decision {
+            module: call.definition.module.clone(),
+            result: decided.result.clone(),
+            bound_variables: decided
+                .bindings
+                .iter()
+                .map(|binding| binding.variable.clone())
+                .collect(),
+        },
+        None,
+    )?);
     Ok(decided)
 }

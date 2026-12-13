@@ -83,7 +83,8 @@ pub struct Act<'a> {
 
 impl Act<'_> {
     /// Returns the header every event of the act carries.
-    pub(crate) fn header(&self) -> Header {
+    #[must_use]
+    pub fn header(&self) -> Header {
         let header = Header::at(
             self.at.clone(),
             Attribution::party(self.caller.source, self.caller.actor.clone()),

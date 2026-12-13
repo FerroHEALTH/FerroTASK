@@ -28,7 +28,7 @@ use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use serde_json::value::RawValue;
 
 use crate::cdr::{CdrPort, EhrId, Parameter, Query, QueryRequest, Rows};
-use crate::history::{self, Header, Pending};
+use crate::history::{self, EventRefusal, Header, Pending};
 use crate::system_call::{self, BuiltIn, SystemCaller, SystemRequest};
 
 /// The AQL parameter a `QUERY_CALL` binds to the EHR the value is read

@@ -24,11 +24,10 @@ use openehr_proc::draft::proc_2_0::execution::hold_state::HoldState;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::structure_event::StructureEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 
 use crate::execution::Caller;
+use crate::history::{self, Attribution, EventRefusal, Header, Pending};
 use crate::lifecycle::{self, Cause, EngineMove, Item, Refusal, Task, WorkedBy};
 use crate::moves::{Move, Stamp};
 use crate::temporal::{self, Duration};
@@ -96,8 +95,8 @@ pub enum Answerer {
 pub struct Opened {
     /// The open hold.
     pub hold: Hold,
-    /// The `STRUCTURE_EVENT` of kind `hold_opened`.
-    pub event: StructureEvent,
+    /// The event that creates it.
+    pub event: Pending,
 }
 
 /// A hold ended.
@@ -105,8 +104,8 @@ pub struct Opened {
 pub struct Ended {
     /// The hold in its end state.
     pub hold: Hold,
-    /// Its `STRUCTURE_EVENT`.
-    pub event: StructureEvent,
+    /// The event that ends it.
+    pub event: Pending,
     /// The outcome applied to the task; `None` for a release.
     pub applied: Option<Move>,
 }
@@ -155,6 +154,9 @@ pub enum HoldRefusal {
     /// The lifecycle table refuses the outcome in the task's state.
     #[error("the outcome is not allowed in the task's state")]
     Lifecycle(#[source] Refusal),
+    /// The history model refuses the hold's event.
+    #[error(transparent)]
+    Event(#[from] EventRefusal),
 }
 
 /// The records a hold is opened on.
@@ -274,7 +276,7 @@ pub fn open(
         hold_until.map(|until| *until),
         stamp.time(),
     );
-    let event = event(&hold, StructureEventKind::HoldOpened, source, actor, stamp);
+    let event = event(None, &hold, source, actor, stamp)?;
     Ok(Opened { hold, event })
 }
 
@@ -300,13 +302,7 @@ pub fn acknowledge(
     }
     let applied = apply(hold, task, state)?;
     let ended = end(hold, HoldState::Acknowledged, stamp);
-    let event = event(
-        &ended,
-        StructureEventKind::HoldAcknowledged,
-        EventSource::Performer,
-        Some(actor),
-        stamp,
-    );
+    let event = event(Some(hold), &ended, EventSource::Performer, Some(actor), stamp)?;
     Ok(Ended {
         hold: ended,
         event,
@@ -343,13 +339,7 @@ pub fn expire(
     }
     let applied = apply(hold, task, state)?;
     let ended = end(hold, HoldState::Expired, stamp);
-    let event = event(
-        &ended,
-        StructureEventKind::HoldExpired,
-        EventSource::Timer,
-        None,
-        stamp,
-    );
+    let event = event(Some(hold), &ended, EventSource::Timer, None, stamp)?;
     Ok(Ended {
         hold: ended,
         event,
@@ -366,13 +356,7 @@ pub fn expire(
 pub fn release(hold: &Hold, stamp: Stamp<'_>) -> Result<Ended, HoldRefusal> {
     is_open(hold)?;
     let ended = end(hold, HoldState::Released, stamp);
-    let event = event(
-        &ended,
-        StructureEventKind::HoldReleased,
-        EventSource::System,
-        None,
-        stamp,
-    );
+    let event = event(Some(hold), &ended, EventSource::System, None, stamp)?;
     Ok(Ended {
         hold: ended,
         event,
@@ -411,24 +395,12 @@ fn end(hold: &Hold, state: HoldState, stamp: Stamp<'_>) -> Hold {
 }
 
 fn event(
-    hold: &Hold,
-    kind: StructureEventKind,
+    before: Option<&Hold>,
+    after: &Hold,
     source: EventSource,
     actor: Option<PartyProxy>,
     stamp: Stamp<'_>,
-) -> StructureEvent {
-    StructureEvent {
-        sequence: stamp.sequence,
-        time: stamp.time(),
-        source,
-        actor: actor.map(Box::new),
-        reason: None,
-        comment: None,
-        kind,
-        item_execution: Some(hold.task_execution.clone()),
-        item_id: None,
-        record: Some(hold.uid.clone()),
-        code: None,
-        instant: None,
-    }
+) -> Result<Pending, EventRefusal> {
+    let header = Header::at(stamp.time(), Attribution::new(source, actor)?);
+    history::record(header, before, after)?.ok_or(EventRefusal::Unchanged)
 }

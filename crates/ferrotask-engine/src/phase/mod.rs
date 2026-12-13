@@ -193,13 +193,15 @@ pub fn create(create: &Create<'_>, halts: &Halts) -> Result<Created, CreateError
         Loaded::No => return Err(CreateError::NotLoaded),
     }
     let plan = create.definition;
-    if *create.subject_kind != plan.subject_kind {
+    // NOTE: PROC 2.0.0 draft, WORK_PLAN.subject_kind: absent is individual.
+    let subject_kind = plan.subject_kind.clone().unwrap_or(SubjectKind::Individual);
+    if *create.subject_kind != subject_kind {
         return Err(CreateError::SubjectKind {
             given: create.subject_kind.clone(),
-            expected: plan.subject_kind.clone(),
+            expected: subject_kind,
         });
     }
-    if (plan.subject_kind == SubjectKind::Individual) != create.ehr_id.is_some() {
+    if (subject_kind == SubjectKind::Individual) != create.ehr_id.is_some() {
         return Err(CreateError::Ehr);
     }
     let defaults = parameters(plan, create.parameters)?;
@@ -208,7 +210,7 @@ pub fn create(create: &Create<'_>, halts: &Halts) -> Result<Created, CreateError
         definition: plan.definition_id.clone(),
         manifest: create.manifest.clone(),
         modules: create.modules.clone(),
-        subject_kind: plan.subject_kind.clone(),
+        subject_kind,
         subject: Box::new(create.subject.clone()),
         ehr_id: create.ehr_id.clone(),
         time_zone: create.time_zone.to_owned(),

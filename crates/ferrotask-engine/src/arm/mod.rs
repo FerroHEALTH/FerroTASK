@@ -55,12 +55,9 @@ use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecu
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event::StructureEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
+use openehr_proc::draft::proc_2_0::history::occurrence_kind::OccurrenceKind;
 
-use crate::history::{self, Attribution, EventRefusal, Header, ItemExecution, Move, Pending};
+use crate::history::{self, Attribution, EventRefusal, Header, Move, Occurrence, Pending};
 use crate::lifecycle::{Cause, EngineMove, Item, Task};
 use crate::phase::Reached;
 use crate::temporal::{self, Duration, DurationFault};
@@ -568,7 +565,7 @@ pub struct Plans<'a> {
 /// that is no instant.
 pub fn stamp(
     reached: &mut Reached,
-    events: &mut [ExecutionEvent],
+    events: &mut [Pending],
     plans: Plans<'_>,
     definition: &WorkPlan,
     at: Timestamp,
@@ -645,15 +642,21 @@ pub fn stamp(
             });
         }
     }
-    for event in events.iter_mut().chain(reached.events.iter_mut()) {
-        if let ExecutionEvent::TaskTransitionEvent(transition) = event
-            && let TaskTransitionEvent::ItemExecutionCreatedEvent(created) = transition.as_mut()
-            && let Some((_, earliest, due)) = stamped
+    let records = reached
+        .groups
+        .iter()
+        .map(|group| ItemRecord::GroupExecution(Box::new(group.clone())))
+        .chain(
+            reached
+                .tasks
                 .iter()
-                .find(|(uid, _, _)| *uid == created.item_execution)
-        {
-            created.earliest_start = earliest.clone().map(Box::new);
-            created.due_time = due.clone().map(Box::new);
+                .map(|task| ItemRecord::TaskExecution(Box::new(task.clone()))),
+        )
+        .filter(|record| stamped.iter().any(|(uid, _, _)| uid == history::Record::uid(record)))
+        .collect::<Vec<_>>();
+    for event in events.iter_mut().chain(reached.events.iter_mut()) {
+        for record in &records {
+            event.amend(record, &["earliest_start", "due_time"])?;
         }
     }
     Ok(armed)
@@ -795,7 +798,7 @@ pub fn rederive(
     Ok(armed)
 }
 
-/// The `timer_fired` event of a timer of the record `item_execution`, of
+/// The `timer` occurrence of a timer of the record `item_execution`, of
 /// the item `item_id`, fired at `now`.
 ///
 /// # Errors
@@ -806,43 +809,14 @@ pub fn fired(
     item_id: &str,
     now: &ZonedDateTime,
 ) -> Result<Pending, EventRefusal> {
-    history::shape(
+    history::occurrence(
         Header::new(now, Attribution::timer()),
-        StructureEventKind::TimerFired,
-        Some(item_execution.clone()),
-        Some(item_id.to_owned()),
-        None,
+        Occurrence {
+            item_execution: Some(item_execution.clone()),
+            item_id: Some(item_id.to_owned()),
+            ..Occurrence::of(OccurrenceKind::Timer)
+        },
     )
-}
-
-/// The `earliest_start_set` or `due_time_set` event of a relative timing
-/// that set `instant` on the record `item_execution`.
-///
-/// # Errors
-///
-/// Returns the [`EventRefusal`] of an invariant the event fails, among
-/// them a kind that carries no instant.
-pub fn instant_set(
-    kind: StructureEventKind,
-    item_execution: &HierObjectId,
-    item_id: &str,
-    instant: Iso8601DateTime,
-    now: &ZonedDateTime,
-) -> Result<Pending, EventRefusal> {
-    Pending::new(StructureEvent {
-        sequence: 0,
-        time: Header::new(now, Attribution::system()).time().clone(),
-        source: openehr_proc::draft::proc_2_0::history::event_source::EventSource::System,
-        actor: None,
-        reason: None,
-        comment: None,
-        kind,
-        item_execution: Some(item_execution.clone()),
-        item_id: Some(item_id.to_owned()),
-        record: None,
-        code: None,
-        instant: Some(Box::new(instant)),
-    })
 }
 
 /// Whether a reached `planned` task becomes available ("Availability").
@@ -899,26 +873,21 @@ pub fn enable(
     now: &ZonedDateTime,
 ) -> Result<(TaskExecution, Pending), EventRefusal> {
     let header = Header::new(now, attribution);
-    let (to, event) = history::transition(
-        &ItemExecution {
-            uid: task.uid.clone(),
-            item_id: task.item_id.clone(),
-            execution_number: task.execution_number,
-        },
+    let step = history::transition(
         &Move {
             item: Item::Task(facts),
             from: &task.state,
             verb: &TaskTransition::Enable,
             cause: &Cause::Engine(EngineMove::Availability),
         },
-        header.clone(),
-        Vec::new(),
+        &header,
         None,
     )?;
-    let mut task = task.clone();
-    task.state = to;
-    if task.state == TaskState::Available {
-        task.available_time = Some(Box::new(header.time().clone()));
+    let mut moved = task.clone();
+    moved.state = step.to().clone();
+    if moved.state == TaskState::Available {
+        moved.available_time = Some(Box::new(header.time().clone()));
     }
-    Ok((task, event))
+    let event = step.event(header, task, &moved)?;
+    Ok((moved, event))
 }
