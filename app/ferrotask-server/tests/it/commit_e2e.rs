@@ -160,13 +160,13 @@ async fn case() -> Case {
 /// under `subject` in a transaction of its own, as the lanes that make
 /// points do in theirs.
 pub(crate) async fn intend(
-    store: &Store,
+    application: &ferrotask_store::store::Store,
     subject: &SubjectKey,
     intent: &Intent<'_>,
     now: jiff::Timestamp,
 ) -> Result<Uuid, CommitError> {
     let composed = Composed::of(intent, now)?;
-    let mut tx = store.pool().begin().await?;
+    let mut tx = application.pool().begin().await?;
     let id = store::record(&mut tx, subject, &composed.point()).await?;
     tx.commit().await?;
     Ok(id)

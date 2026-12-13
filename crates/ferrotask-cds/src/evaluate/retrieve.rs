@@ -210,7 +210,7 @@ impl Ehr {
                 versions.entry(uid).or_insert(requirement.name());
             }
         }
-        let mut read = Self::new();
+        let mut read = Self::default();
         for (uid, requirement) in versions {
             let version_uid =
                 ObjectVersionId::new(uid.clone()).map_err(|_unread| ReadError::Row {

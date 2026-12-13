@@ -392,25 +392,21 @@ impl Bed {
                 .iter()
                 .map(|requirement| requirement.stored_query(&artefact))
                 .collect();
-            Deployer::<ItsRestCdr>::new(
-                stores.application.clone(),
-                stores.lane(&stores.application),
-                Vec::new(),
-            )
-            .deploy(
-                cdr,
-                &Request {
-                    deployment: None,
-                    artefact_hash: artefact,
-                    template_hashes: vec![template],
-                    stored_queries: &queries,
-                    watches: &[],
-                    settings: &settings,
-                    set_by: "deployer",
-                },
-            )
-            .await
-            .unwrap();
+            Deployer::new(stores.application.clone(), stores.lane(&stores.application))
+                .deploy(
+                    cdr,
+                    &Request {
+                        deployment: None,
+                        artefact_hash: artefact,
+                        template_hashes: vec![template],
+                        stored_queries: &queries,
+                        watches: &[],
+                        settings: &settings,
+                        set_by: "deployer",
+                    },
+                )
+                .await
+                .unwrap();
         } else {
             run(
                 &stores.owner,

@@ -47,7 +47,7 @@ use ferrotask_store::commit::{
 };
 use ferrotask_store::halt::{HaltError, in_force};
 use ferrotask_store::journal::JournalError;
-use ferrotask_store::seal::{Kek, SubjectKey};
+use ferrotask_store::seal::Kek;
 use ferrotask_store::store::Store;
 use jiff::Timestamp;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;

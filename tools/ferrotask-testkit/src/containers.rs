@@ -1505,8 +1505,9 @@ pub(crate) fn container_error(
 mod tests {
     use super::{
         CDR, CDR_POSTGRES, CdrKind, CdrOptions, EHRBASE, EHRBASE_POSTGRES, HarnessError, IMAGES,
-        POSTGRES, POSTGRES_18, POSTGRES_DB, POSTGRES_ROLE, PinnedImage, cdr_kind, cdr_request,
-        ehrbase_request, postgres_release, take_start_lock, tls_entrypoint, tls_postgres_request,
+        POSTGRES, POSTGRES_18, POSTGRES_DB, POSTGRES_ROLE, PinnedImage, TLS_HBA, cdr_kind,
+        cdr_request, ehrbase_request, postgres_release, take_start_lock, tls_entrypoint_with,
+        tls_postgres_request,
     };
     use crate::tls::TlsMaterial;
     use std::time::Duration;

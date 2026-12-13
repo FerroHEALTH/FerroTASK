@@ -35,7 +35,6 @@ use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::patient::{self, PatientRefusal};
 use ferrotask_engine::perform::{self, Rights};
 use ferrotask_store::executor::{self, ExecutorError, Transitioning};
-use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use ferrotask_store::transition::{Applied, Recording};
 use jiff::Timestamp;

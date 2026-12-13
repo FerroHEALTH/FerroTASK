@@ -215,7 +215,7 @@ async fn two_schedulers_on_one_store_fire_each_timer_exactly_once() {
                     .execute(&mut *tx)
                     .await
                     .map_err(|_effect| EffectFailed)?;
-                Ok(firing(due))
+                Ok::<_, EffectFailed>(firing(due))
             })
         })
         .await
@@ -1042,7 +1042,7 @@ async fn a_choice_read_at_a_stale_row_version_is_refused() {
 /// Logs each firing of `due` by `claimant` in `fired_effect`.
 fn logged(
     claimant: &'static str,
-) -> impl for<'a> Fn(&'a mut PgConnection, &'a DueTimer) -> timer::BatchEffect<'a, EffectFailed> {
+) -> impl for<'a> Fn(&'a mut PgConnection, &'a DueTimer) -> BatchEffect<'a, EffectFailed> {
     move |tx, due| {
         Box::pin(async move {
             sqlx::query("INSERT INTO fired_effect (timer_id, claimant) VALUES ($1, $2)")
@@ -1125,7 +1125,7 @@ async fn a_failing_effect_ends_its_batch_and_frees_only_its_timer() {
         "replica-1",
         ClaimInstant::At(noon()),
         10,
-        |_tx, due: &DueTimer| -> timer::BatchEffect<'_, EffectFailed> {
+        |_tx, due: &DueTimer| -> BatchEffect<'_, EffectFailed> {
             let fails = due.idempotency_key == "third";
             let record = firing(due);
             Box::pin(async move { if fails { Err(EffectFailed) } else { Ok(record) } })
@@ -1181,7 +1181,7 @@ async fn a_batch_in_safe_mode_fires_nothing() {
         "replica-1",
         ClaimInstant::At(noon()),
         10,
-        |_tx, due: &DueTimer| -> timer::BatchEffect<'_, EffectFailed> {
+        |_tx, due: &DueTimer| -> BatchEffect<'_, EffectFailed> {
             let record = firing(due);
             Box::pin(async move { Ok(record) })
         },
