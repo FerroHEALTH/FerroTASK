@@ -220,11 +220,7 @@ mod tests {
         let app = Client::Api("worklist-app".to_owned());
         let first = limiter.admit(&app).unwrap();
         let second = limiter.admit(&app).unwrap();
-        assert_eq!(
-            Err(Busy),
-            limiter.admit(&app).map(drop),
-            "the API bound"
-        );
+        assert_eq!(Err(Busy), limiter.admit(&app).map(drop), "the API bound");
         drop((first, second));
         assert_eq!(0, limiter.in_flight(&app));
         drop(held);
