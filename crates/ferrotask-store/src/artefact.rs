@@ -408,6 +408,10 @@ pub async fn operation_signatures(
     }
 }
 
+/// An `automation_grant` row as [`grant`] reads it: its id, state,
+/// actions, tasks and approver.
+type GrantRow = (i64, String, Vec<String>, Vec<String>, String);
+
 /// Returns the A2b grant that may act on a program of `artefact`.
 ///
 /// It is the latest grant on exactly the program compiled against
@@ -427,7 +431,7 @@ pub async fn grant(
         return Ok(None);
     }
     let key: Vec<&[u8]> = templates.iter().map(<[u8; 32]>::as_slice).collect();
-    let row: Option<(i64, String, Vec<String>, Vec<String>, String)> = sqlx::query_as(
+    let row: Option<GrantRow> = sqlx::query_as(
         "SELECT grant_id, state, actions, tasks, approver FROM automation_grant \
          WHERE artefact_hash = $1 AND template_hashes @> $2 AND template_hashes <@ $2 \
          AND cardinality(template_hashes) = cardinality($2) ORDER BY grant_id DESC LIMIT 1",

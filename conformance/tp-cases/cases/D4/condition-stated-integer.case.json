@@ -1,6 +1,6 @@
 {
-  "rule": "D1",
-  "title": "A decision call of another operation",
+  "rule": "D4",
+  "title": "A condition that states the type Integer where its holder states Boolean (CONTEXT_EXPRESSION.type)",
   "modules": [
     {
       "id": "org.example::sepsis_screen.v1.2.0",
@@ -14,18 +14,17 @@
         "base": "sepsis_screening",
         "edits": [
           {
-            "op": "replace",
-            "path": "/plans/0/body/members/0/call/operation",
-            "value": "run"
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/0/condition/type",
+            "value": "Integer"
           }
         ]
       },
       "expect": {
         "refused": [
           {
-            "rule": "D1",
-            "path": "/plans/0/body/members/0/call/operation",
-            "invariant": "Inv_evaluate_operation"
+            "rule": "D4",
+            "path": "/plans/0/body/members/1/branches/0/condition/type"
           }
         ]
       }

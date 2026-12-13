@@ -1,6 +1,6 @@
 {
   "rule": "D1",
-  "title": "Data requirements on a variable not marked patient-derived",
+  "title": "A variable with data requirements is patient-derived whatever it declares: the derivation never makes a variable less patient-derived (\"Plan data context\")",
   "modules": [
     {
       "id": "org.example::sepsis_screen.v1.2.0",
@@ -48,15 +48,7 @@
           }
         ]
       },
-      "expect": {
-        "refused": [
-          {
-            "rule": "D1",
-            "path": "/context/2/patient_derived",
-            "invariant": "Inv_patient_derived"
-          }
-        ]
-      }
+      "expect": "accepted"
     }
   ]
 }

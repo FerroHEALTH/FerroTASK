@@ -324,21 +324,29 @@ async fn changed(
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TaskPatch {
-    /// The new priority, which pins it; `Some(None)` for a `null`, which
-    /// clears the pin.
-    #[serde(default, deserialize_with = "present")]
-    priority: Option<Option<TerminologyCode>>,
+    /// The new priority, which pins it, or `null`, which clears the pin.
+    #[serde(default)]
+    priority: Member<TerminologyCode>,
     /// The new business status.
     business_status: Option<DvCodedText>,
 }
 
-/// Reads a merge patch member that is present, `null` included (RFC 7396).
-fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    Option::<T>::deserialize(deserializer).map(Some)
+/// A member of a JSON merge patch: absent, `null`, or a value (RFC 7396).
+#[derive(Debug, Default)]
+enum Member<T> {
+    /// The patch leaves the attribute alone.
+    #[default]
+    Absent,
+    /// The patch clears the attribute.
+    Null,
+    /// The patch sets the attribute.
+    Set(T),
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Member<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Option::<T>::deserialize(deserializer)?.map_or(Self::Null, Self::Set))
+    }
 }
 
 /// `PATCH /task_execution/{uid}`: `set_priority` or `set_business_status`,
@@ -361,11 +369,15 @@ pub async fn patch(
     let change: TaskPatch = binding::json(&body)?;
     let coded = match &change {
         TaskPatch {
-            priority: Some(code),
+            priority: Member::Set(code),
             business_status: None,
-        } => Coded::Priority(code.as_ref()),
+        } => Coded::Priority(Some(code)),
         TaskPatch {
-            priority: None,
+            priority: Member::Null,
+            business_status: None,
+        } => Coded::Priority(None),
+        TaskPatch {
+            priority: Member::Absent,
             business_status: Some(code),
         } => Coded::BusinessStatus(Some(code)),
         _ => {

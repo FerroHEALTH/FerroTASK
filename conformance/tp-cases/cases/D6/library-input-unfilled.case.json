@@ -12,9 +12,9 @@
       "source": "cha2ds2_vasc",
       "edits": [
         {
-          "op": "replace",
-          "path": "/definitions/1/visibility",
-          "value": "public"
+          "op": "add",
+          "path": "/definitions/1/public",
+          "value": true
         }
       ]
     }

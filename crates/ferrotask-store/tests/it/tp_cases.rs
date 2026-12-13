@@ -56,6 +56,7 @@ use ferrotask_store::acknowledge::{self, Acknowledging};
 use ferrotask_store::allocation;
 use ferrotask_store::change_set;
 use ferrotask_store::choice::{self, Deciding};
+use ferrotask_store::codes::{self, Coded, Setting};
 use ferrotask_store::execution::{self, Change};
 use ferrotask_store::executor::{self, Transitioning};
 use ferrotask_store::history::{self, EventTarget};
@@ -71,11 +72,13 @@ use ferrotask_testkit::cdr::FixtureCdr;
 use ferrotask_testkit::seed::TEMPLATE;
 use ferrotask_testkit::systems::FixtureSystems;
 use jiff::ZonedDateTime;
+use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_rm::Generation;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
@@ -279,6 +282,9 @@ impl Case {
                 .collect();
             got.insert("holds".to_owned(), Value::Array(holds));
         }
+        if expect.get("priorities").is_some() {
+            got.insert("priorities".to_owned(), priorities(&items));
+        }
         if expect.get("proposals").is_some() {
             let proposals = self
                 .proposal_rows()
@@ -313,6 +319,26 @@ impl Case {
                 |(_, uid, row_version)| (execution::uuid(&uid).unwrap(), row_version),
             )
     }
+}
+
+/// Each task execution of `items` as `[item#number, priority code, pinned]`,
+/// sorted.
+fn priorities(items: &[execution::Stored<ItemExecution>]) -> Value {
+    let mut priorities: Vec<Value> = items
+        .iter()
+        .filter_map(|stored| match &stored.record {
+            ItemExecution::TaskExecution(task) => Some(json!([
+                format!("{}#{}", task.item_id, task.execution_number),
+                task.priority
+                    .as_deref()
+                    .map(|code| code.code_string.clone()),
+                task.priority_pinned == Some(true)
+            ])),
+            ItemExecution::GroupExecution(_) => None,
+        })
+        .collect();
+    priorities.sort_by_key(ToString::to_string);
+    Value::Array(priorities)
 }
 
 /// `set`: the value of `variable`, or its `state`, stored at the step's
@@ -357,6 +383,77 @@ async fn set(case: &Case, step: &Value) -> Value {
     .await
     .unwrap();
     tx.commit().await.unwrap();
+    Value::from("accepted")
+}
+
+/// `set_priority` of the newest execution of `item` by a nurse: the
+/// `openehr` code `code`, which pins it, or `null`, which clears the pin.
+async fn set_priority(case: &Case, step: &Value) -> Value {
+    let (task, expected) = case.task(step["item"].as_str().unwrap(), None).await;
+    let code = step["code"].as_str().map(|code| TerminologyCode {
+        terminology_id: "openehr".to_owned(),
+        terminology_version: None,
+        code_string: code.to_owned(),
+        uri: None,
+    });
+    let actor = nurse().actor;
+    let now = instant(step);
+    let mut tx = case.store.pool().begin().await.unwrap();
+    let outcome = codes::set_in(
+        &mut tx,
+        Setting {
+            task,
+            expected,
+            change: Coded::Priority(code.as_ref()),
+            source: EventSource::Performer,
+            actor: &actor,
+            reason: None,
+            now: &now,
+        },
+        recording(&case.key),
+    )
+    .await;
+    match outcome {
+        Ok(_) => {
+            tx.commit().await.unwrap();
+            Value::from("accepted")
+        }
+        Err(error) => failure(&error),
+    }
+}
+
+/// `authorise_priority`: a grant on the work plan definition that covers
+/// the priority of the items `tasks`, with the `[automation]
+/// unattended_clinical` switch on (the governance profile, "Grants on
+/// plans").
+async fn authorise_priority(case: &Case, step: &Value) -> Value {
+    let tasks: Vec<String> = step["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|task| task.as_str().unwrap().to_owned())
+        .collect();
+    let tasks = tasks
+        .iter()
+        .map(|task| format!("'{task}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    crate::support::run(
+        &case.owner,
+        format!(
+            "INSERT INTO automation_grant (artefact_hash, state, actions, tasks, approver, reason, \
+             risk_reference, art22_ground, art9_ground, measures_reference, dpia_reference, \
+             journal_entry, template_hashes) \
+             SELECT artefact_hash, 'enabled', ARRAY['priority'], ARRAY[{tasks}], 'grantor', 'ok', \
+             'risk-1', 'law', 'substantial_public_interest', 'measures-1', 'dpia-1', \
+             decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[] \
+             FROM work_plan_execution WHERE execution_id = '{EXECUTION}'"
+        ),
+    )
+    .await
+    .unwrap();
+    crate::support::approve_setting(&case.owner, "automation", r#"{"unattended_clinical":true}"#)
+        .await;
     Value::from("accepted")
 }
 
@@ -933,6 +1030,8 @@ async fn run(case: &Value) -> Result<(), String> {
             "append" => append(&case_state, step).await,
             "change" | "reread" => Value::Null,
             "change_segment" => change_segment(&case_state, step).await,
+            "set_priority" => set_priority(&case_state, step).await,
+            "authorise_priority" => authorise_priority(&case_state, step).await,
             other => return Err(format!("step {index}: no action {other}")),
         };
         let mut got = serde_json::Map::new();

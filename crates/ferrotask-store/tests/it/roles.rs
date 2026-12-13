@@ -8,7 +8,7 @@
 use ferrotask_store::store::Store;
 
 use crate::support::{
-    admitted, approve_retention, constraint, login_as, migrated, run, signed, sqlstate,
+    admitted, approve_setting, constraint, login_as, migrated, run, signed, sqlstate,
 };
 
 /// The SQLSTATE PostgreSQL answers a missing privilege or a row-level
@@ -112,7 +112,7 @@ async fn the_retention_role_deletes_only_an_anchored_expired_oldest_segment() {
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
     let signer = login_as(&postgres, &owner, "ferrotask_signer").await;
     let retention = login_as(&postgres, &owner, "ferrotask_retention").await;
-    approve_retention(&owner, r#"{"default_days":1095}"#).await;
+    approve_setting(&owner, "retention", r#"{"default_days":1095}"#).await;
     append(&application, 1, 4, true).await;
     append(&application, 5, 2, false).await;
 

@@ -4,6 +4,10 @@
 //! Every worked example published beside the drafts reads through the
 //! generated classes of `openehr-proc` and `openehr-cds` and writes back
 //! unchanged, so an example cannot drift from the model the drafts give.
+#![expect(
+    clippy::disallowed_types,
+    reason = "an example is compared with what it writes back as canonical JSON, the wire seam of the generated model"
+)]
 
 use std::path::{Path, PathBuf};
 

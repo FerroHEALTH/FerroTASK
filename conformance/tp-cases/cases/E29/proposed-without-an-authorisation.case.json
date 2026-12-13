@@ -1,0 +1,159 @@
+{
+  "rule": "E29",
+  "title": "PROC 2.0.0 draft, Conformance E29 and \"Task priority\": a constant priority applies at creation; a priority that reads a decision output, with no authorisation, is a pending priority proposal and the priority is unchanged; confirming it sets the priority, unpinned",
+  "runner": "store",
+  "definition": {
+    "document": {
+      "_type": "WORK_PLAN",
+      "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.cultures.v1.0.0"
+      },
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Cultures"
+      },
+      "original_language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "en"
+      },
+      "context": [
+        {
+          "_type": "LOCAL_VARIABLE",
+          "name": "screen_priority",
+          "type": "Terminology_code",
+          "patient_derived": true
+        }
+      ],
+      "plans": [
+        {
+          "_type": "TASK_PLAN",
+          "id": "p1",
+          "archetype_node_id": "id2",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "plan"
+          },
+          "body": {
+            "_type": "TASK_GROUP",
+            "id": "body",
+            "archetype_node_id": "id3",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "body"
+            },
+            "ordering": "parallel",
+            "members": [
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "cultures",
+                "archetype_node_id": "id4",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "cultures"
+                },
+                "priority": {
+                  "_type": "CONTEXT_EXPRESSION",
+                  "expression": "$screen_priority"
+                }
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "round",
+                "archetype_node_id": "id5",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "round"
+                },
+                "priority": {
+                  "_type": "CONTEXT_EXPRESSION",
+                  "expression": "[openehr::routine]"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "observe",
+      "expect": {
+        "priorities": [
+          [
+            "cultures#1",
+            null,
+            false
+          ],
+          [
+            "round#1",
+            "routine",
+            false
+          ]
+        ],
+        "proposals": []
+      }
+    },
+    {
+      "action": "set",
+      "variable": "screen_priority",
+      "value": {
+        "_type": "CODE_PHRASE",
+        "terminology_id": {
+          "_type": "TERMINOLOGY_ID",
+          "value": "openehr"
+        },
+        "code_string": "stat"
+      },
+      "at": "2027-01-04T12:05:00Z",
+      "expect": {
+        "priorities": [
+          [
+            "cultures#1",
+            null,
+            false
+          ],
+          [
+            "round#1",
+            "routine",
+            false
+          ]
+        ],
+        "proposals": [
+          [
+            "priority",
+            "pending"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "confirm_move",
+      "kind": "priority",
+      "at": "2027-01-04T12:10:00Z",
+      "expect": {
+        "outcome": "accepted",
+        "priorities": [
+          [
+            "cultures#1",
+            "stat",
+            false
+          ],
+          [
+            "round#1",
+            "routine",
+            false
+          ]
+        ],
+        "proposals": [
+          [
+            "priority",
+            "confirmed"
+          ]
+        ]
+      }
+    }
+  ]
+}
