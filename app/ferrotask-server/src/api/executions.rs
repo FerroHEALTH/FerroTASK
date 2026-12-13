@@ -276,7 +276,7 @@ async fn definition(
                 "no definition is loaded under the identifier",
             )
         })?;
-    let plan = library::parsed(stored.content_hash, &stored.canonical)
+    let plan = library::parsed(&stored.canonical)
         .map_err(|_not_a_plan| ApiError::new(proc::DEFINITION, "the definition is no WORK_PLAN"))?;
     Ok((stored.content_hash, plan.as_ref().clone()))
 }
