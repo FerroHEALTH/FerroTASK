@@ -86,7 +86,7 @@ fn parameters() -> Vec<Supplied> {
 async fn running(plan: &WorkPlan) -> (Store, SubjectKey, impl Sized + use<>) {
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     create_with(&store, plan, &key, &parameters())
         .await
         .unwrap();

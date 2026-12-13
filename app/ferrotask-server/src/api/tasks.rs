@@ -279,7 +279,7 @@ pub async fn transition(
         .await
         .map_err(|error| ApiError::store(&error))?
         .ok_or_else(not_found)?;
-    let refined = task_definitions(&mut conn, &plan)
+    let refined = task_definitions(&mut conn, &[&*plan])
         .await
         .map_err(executor_error)?;
     drop(conn);

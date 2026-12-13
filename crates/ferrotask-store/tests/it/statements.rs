@@ -170,7 +170,7 @@ async fn a_transition_runs_as_many_statements_at_every_size() {
         .await
         .unwrap();
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let mut ids = (0x0f10_u128..).map(Uuid::from_u128);
     for (verb, from) in [
         (TaskTransition::Commence, "available"),

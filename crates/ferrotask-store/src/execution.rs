@@ -53,12 +53,13 @@ use uuid::Uuid;
 
 use crate::artefact::{ArtefactError, Use, admit};
 use crate::history::{Head, HistoryError};
-use crate::keys::{Keys, Sealing};
+use crate::keys::Keys;
 use crate::scope::{self, NewScope, ScopeError, ScopeKind};
 use crate::seal::{SEAL_ALGORITHM, SealError, SubjectKey};
 use crate::transition::Recording;
 
 mod append;
+mod item;
 
 /// The sealed column of a work plan execution's record.
 const WORK_PLAN_COLUMN: &str = "work_plan_execution.record_sealed";
@@ -349,10 +350,12 @@ pub async fn create(
     let individual = record.subject_kind == SubjectKind::Individual;
     let encoded = encode(record, individual, WORK_PLAN_COLUMN, id, recording.subject)?;
     let replaces = record.replaces.as_ref().map(uuid).transpose()?;
+    let subject = crate::worklist::subject_index(record, encoded.key_id.and(recording.subject))?;
     sqlx::query(
         "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, \
-         replaces, key_id, record, record_sealed, seal_algorithm) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)",
+         replaces, key_id, record, record_sealed, seal_algorithm, definition_id, subject_index, \
+         subject_index_algorithm) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12)",
     )
     .bind(id)
     .bind(artefact.as_slice())
@@ -363,6 +366,9 @@ pub async fn create(
     .bind(encoded.clear)
     .bind(encoded.sealed)
     .bind(encoded.seal_algorithm)
+    .bind(&record.definition.value)
+    .bind(subject.index.as_ref().map(<[u8; 32]>::as_slice))
+    .bind(subject.algorithm)
     .execute(&mut *tx)
     .await?;
     let mut expected = Expected::default();
@@ -421,7 +427,7 @@ pub async fn write(
         write_plan(tx, execution_id, *plan, &mut expected, &mut scoping).await?;
     }
     for item in &change.items {
-        write_item(
+        item::write_item(
             tx,
             execution_id,
             *item,
@@ -635,111 +641,6 @@ async fn write_plan(
     Ok(())
 }
 
-async fn write_item(
-    tx: &mut PgConnection,
-    execution_id: Uuid,
-    item: Write<'_, ItemExecution>,
-    recording: Recording<'_>,
-    expected: &mut Expected,
-    scoping: &mut Scoping,
-) -> Result<(), ExecutionError> {
-    let (record, row_version) = match item {
-        Write::New(record) => (record, None),
-        Write::Changed {
-            record,
-            row_version,
-        } => (record, Some(row_version)),
-    };
-    let head = item_head(record);
-    let id = uuid(head.uid)?;
-    let plan_execution = uuid(head.plan_execution)?;
-    let sealing = crate::keys::sealing(tx, record, recording).await?;
-    let encoded = encode(
-        record,
-        names_a_patient(record),
-        ITEM_COLUMN,
-        id,
-        sealing.key(),
-    )?;
-    if let Sealing::Patient(key) = sealing {
-        expected.patients.insert(id, key);
-    }
-    let Some(row_version) = row_version else {
-        let inserted = sqlx::query(
-            "INSERT INTO item_execution (item_execution_id, execution_id, plan_execution_id, \
-             is_group, item_id, execution_number, parent, retry_of, state, key_id, record, \
-             record_sealed, seal_algorithm) \
-             SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13 \
-             WHERE EXISTS (SELECT FROM task_plan_execution \
-               WHERE plan_execution_id = $3 AND execution_id = $2)",
-        )
-        .bind(id)
-        .bind(execution_id)
-        .bind(plan_execution)
-        .bind(head.is_group)
-        .bind(head.item_id)
-        .bind(head.execution_number)
-        .bind(head.parent.map(uuid).transpose()?)
-        .bind(head.retry_of.map(uuid).transpose()?)
-        .bind(head.state.as_str())
-        .bind(encoded.key_id)
-        .bind(encoded.clear)
-        .bind(encoded.sealed)
-        .bind(encoded.seal_algorithm)
-        .execute(&mut *tx)
-        .await?;
-        if inserted.rows_affected() != 1 {
-            return Err(ExecutionError::Foreign);
-        }
-        expected.created.push(id);
-        scoping.opens.push(Opening {
-            record: id,
-            kind: if head.is_group {
-                ScopeKind::Group
-            } else {
-                ScopeKind::TaskExecution
-            },
-            enclosing: head.parent.map(uuid).transpose()?.unwrap_or(plan_execution),
-        });
-        if ended(head.state.as_str()) {
-            scoping.ends.push(id);
-        }
-        return Ok(());
-    };
-    let state: Option<String> = sqlx::query_scalar(
-        "SELECT state FROM item_execution \
-         WHERE item_execution_id = $1 AND execution_id = $2 FOR UPDATE",
-    )
-    .bind(id)
-    .bind(execution_id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let state = state.ok_or(ExecutionError::Unknown)?;
-    let updated = sqlx::query(
-        "UPDATE item_execution SET state = $2, key_id = $3, record = $4::jsonb, \
-         record_sealed = $5, seal_algorithm = $6, row_version = row_version + 1 \
-         WHERE item_execution_id = $1 AND row_version = $7",
-    )
-    .bind(id)
-    .bind(head.state.as_str())
-    .bind(encoded.key_id)
-    .bind(encoded.clear)
-    .bind(encoded.sealed)
-    .bind(encoded.seal_algorithm)
-    .bind(row_version)
-    .execute(&mut *tx)
-    .await?;
-    if updated.rows_affected() != 1 {
-        return Err(ExecutionError::Conflict);
-    }
-    if state != head.state.as_str() {
-        expected
-            .moved
-            .push((id, state, head.state.as_str().to_owned()));
-    }
-    Ok(())
-}
-
 /// The sealed column of a context value's record.
 const VALUE_COLUMN: &str = "context_value.record_sealed";
 
@@ -898,8 +799,17 @@ pub async fn work_plan(
     .bind(execution_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let (status, clear, sealed, key_id, seal_algorithm, row_version, head) =
-        row.ok_or(ExecutionError::Unknown)?;
+    work_plan_from_row(execution_id, row.ok_or(ExecutionError::Unknown)?, key)
+}
+
+/// Opens the work plan execution row `row` of `execution_id` with `key`,
+/// with its `history_head` the segment the row names.
+pub(crate) fn work_plan_from_row(
+    execution_id: Uuid,
+    row: WorkPlanRow,
+    key: Option<&SubjectKey>,
+) -> Result<Stored<WorkPlanExecution>, ExecutionError> {
+    let (status, clear, sealed, key_id, seal_algorithm, row_version, head) = row;
     let mut record: WorkPlanExecution = decode(
         Raw {
             clear,
@@ -1025,7 +935,7 @@ pub async fn listed(
 }
 
 /// The columns of a work plan execution row.
-type WorkPlanRow = (
+pub(crate) type WorkPlanRow = (
     String,
     Option<String>,
     Option<Vec<u8>>,

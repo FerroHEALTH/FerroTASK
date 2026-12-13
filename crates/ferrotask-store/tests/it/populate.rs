@@ -144,7 +144,7 @@ async fn a_query_call_stores_its_value_sealed_with_its_context_event() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     records::seed(&store, INDIVIDUAL, Some(&key), "underway").await;
     let systems = FixtureSystems::default();
 
@@ -230,7 +230,7 @@ async fn a_group_subject_value_is_read_against_the_focused_items_ehr() {
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     // NOTE: PROC 2.0.0 draft, "Group subjects": the focused item execution holds the patient's EHR.
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     records::seed_with(&store, GROUP, Some(&key), "underway", false, true).await;
     let systems = FixtureSystems::default();
 
@@ -279,7 +279,7 @@ async fn a_system_call_stores_its_output() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     records::seed(&store, INDIVIDUAL, Some(&key), "underway").await;
     let systems = FixtureSystems::default().with_answer("lab", "pressure", &[("value", "138")]);
     let called = variable(

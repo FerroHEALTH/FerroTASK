@@ -129,11 +129,11 @@ impl DefinitionSource for NoPlans {
 
 /// A terminology server the module never asks: it uses no terminology
 /// function, so any question is a failure of the test.
-struct NoTerminology;
+pub(crate) struct NoTerminology;
 
 /// A question [`NoTerminology`] was asked.
 #[derive(Debug)]
-struct Asked;
+pub(crate) struct Asked;
 
 impl fmt::Display for Asked {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -332,7 +332,7 @@ async fn activation_at_another_row_version_is_refused_and_changes_nothing() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     let before = read_plan(&store, &key).await;
@@ -387,7 +387,7 @@ async fn create_activate_and_terminate_each_store_their_records_and_events() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = sequential();
 
     create(&store, &plan, &key).await.unwrap();
@@ -480,7 +480,7 @@ async fn a_repeat_is_reached_one_iteration_at_a_time() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = work_plan(&group("body", "parallel", &[repeated(task("obs"))]));
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -501,7 +501,7 @@ async fn a_parallel_repeat_is_stored_with_every_instance_and_its_bound_element()
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let mut obs = task("obs");
     obs["repeat"] = json!({
         "_type": "REPEAT_SPEC",
@@ -566,7 +566,7 @@ async fn a_halted_definition_is_neither_created_nor_activated() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     let mut tx = store.pool().begin().await.unwrap();
@@ -690,7 +690,7 @@ async fn a_discretionary_addition_is_stored_with_its_actor() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = work_plan(&group("body", "parallel", &[task("a")]));
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -761,7 +761,7 @@ async fn a_sequential_group_reaches_an_added_item_after_its_open_members() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -882,7 +882,7 @@ async fn a_reached_task_takes_the_priority_of_the_task_definition_it_refines() {
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     task_definition(&store, "urgent_check", "urgent", "c1").await;
     task_definition(&store, "stat_check", "stat", "c2").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = work_plan(&group(
         "body",
         "parallel",
@@ -1002,7 +1002,7 @@ async fn a_retry_creates_a_new_execution_beside_the_terminal_one() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -1083,7 +1083,7 @@ async fn activation_arms_each_reached_items_timers_and_an_overdue_one_fires_once
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let mut dose = task("dose");
     dose["start"] = json!({
         "_type": "START_SPEC",
@@ -1212,7 +1212,7 @@ async fn cancel_execution_ends_its_tasks_and_leaves_every_open_scope() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -1259,7 +1259,7 @@ async fn abandon_execution_holds_a_persons_started_task() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -1338,7 +1338,7 @@ async fn replace_execution_abandons_the_old_execution_for_one_on_the_newer_versi
     )
     .await
     .unwrap();
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -1407,7 +1407,7 @@ async fn update_execution_changes_a_planned_execution_and_is_refused_once_active
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     let (caller, at) = (nurse(), at());
@@ -1489,7 +1489,7 @@ async fn activation_evaluates_the_definitions_timeline_origin() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let mut plan = serde_json::to_value(sequential()).unwrap();
     plan["context"].as_array_mut().unwrap().push(json!({
         "_type": "PARAMETER_VARIABLE",
@@ -1596,7 +1596,7 @@ async fn a_result_a_running_execution_holds_is_kept_past_its_period_until_the_ex
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     let signer = login_as(&postgres, &owner, "ferrotask_signer").await;
     let retention = login_as(&postgres, &owner, "ferrotask_retention").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -1897,7 +1897,7 @@ async fn a_performer_s_transition_stores_the_move_with_its_entries_under_the_row
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     let plan = work_plan(&group("body", "parallel", &[committing("a"), task("b")]));
     records::artefact(&owner, &plan).await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
 
@@ -1998,7 +1998,7 @@ async fn a_performer_ending_a_held_task_releases_its_hold() {
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     let plan = sequential();
     records::artefact(&owner, &plan).await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
     move_task(&store, &key, "a", "commence", "underway").await;
@@ -2101,7 +2101,7 @@ async fn a_replacement_takes_a_newer_version_of_the_complete_identifier_and_no_o
         "'\\x7b7e'",
     )
     .await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
     let (caller, at) = (nurse(), at());

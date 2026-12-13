@@ -56,7 +56,7 @@ fn execution_of(index: usize) -> Uuid {
     Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_d700 + u128::try_from(index).unwrap())
 }
 
-fn kek() -> Kek {
+pub(crate) fn kek() -> Kek {
     Kek::new("kek-a", &[0x4b; 32]).unwrap()
 }
 
@@ -115,6 +115,16 @@ fn recording(key: &SubjectKey) -> Recording<'_> {
 /// EHR of [`EHRS`], and each EHR's key id.
 async fn case() -> (Stores, Vec<Uuid>) {
     let stores = stores().await;
+    approve(&stores).await;
+    let mut key_ids = Vec::new();
+    for (index, ehr) in EHRS.iter().enumerate() {
+        key_ids.push(execute(&stores, index, ehr).await);
+    }
+    (stores, key_ids)
+}
+
+/// Uploads and approves the definition.
+async fn approve(stores: &Stores) {
     let definition = hex::encode(DEFINITION);
     let canonical = hex::encode(serde_json::to_vec(&work_plan()).unwrap());
     run(
@@ -127,6 +137,12 @@ async fn case() -> (Stores, Vec<Uuid>) {
         ),
     )
     .await;
+}
+
+/// Creates and activates the execution [`execution_of`] `index` for `ehr`,
+/// returning the EHR's key id.
+async fn execute(stores: &Stores, index: usize, ehr: &str) -> Uuid {
+    let definition = hex::encode(DEFINITION);
     let plan = work_plan();
     let caller = Caller {
         source: Source::Performer,
@@ -137,57 +153,53 @@ async fn case() -> (Stores, Vec<Uuid>) {
     };
     let person = PartyProxy::PartySelf(PartySelf { external_ref: None });
     let no_parameters: [Supplied; 0] = [];
-    let mut key_ids = Vec::new();
-    for (index, ehr) in EHRS.iter().enumerate() {
-        let key = subject::key_for(stores.application.pool(), ehr, &lookup(), &kek())
-            .await
-            .unwrap();
-        key_ids.push(key.key_id());
-        executor::create(
-            stores.application.pool(),
-            &Create {
-                definition: &plan,
-                content_hash: &definition,
-                loaded: Loaded::Usable,
-                manifest: None,
-                modules: None,
-                subject_kind: &SubjectKind::Individual,
-                subject: &person,
-                ehr_id: Some(HierObjectId::new(*ehr).unwrap()),
-                time_zone: "Europe/Amsterdam",
-                encounter: None,
-                based_on: None,
-                part_of: None,
-                parameters: &no_parameters,
-                uid: execution_of(index).into(),
-                history_head: Uuid::nil().into(),
-                act: Act {
-                    caller: &caller,
-                    at: &at,
-                    reason: None,
-                },
-            },
-            recording(&key),
-        )
+    let key = subject::key_for(stores.application.pool(), ehr, &lookup(), &kek())
         .await
         .unwrap();
-        executor::activate(
-            stores.application.pool(),
-            &FixtureCdr::default(),
-            execution_of(index),
-            None,
-            &plan,
-            Act {
+    executor::create(
+        stores.application.pool(),
+        &Create {
+            definition: &plan,
+            content_hash: &definition,
+            loaded: Loaded::Usable,
+            manifest: None,
+            modules: None,
+            subject_kind: &SubjectKind::Individual,
+            subject: &person,
+            ehr_id: Some(HierObjectId::new(ehr).unwrap()),
+            time_zone: "Europe/Amsterdam",
+            encounter: None,
+            based_on: None,
+            part_of: None,
+            parameters: &no_parameters,
+            uid: execution_of(index).into(),
+            history_head: Uuid::nil().into(),
+            act: Act {
                 caller: &caller,
                 at: &at,
                 reason: None,
             },
-            recording(&key),
-        )
-        .await
-        .unwrap();
-    }
-    (stores, key_ids)
+        },
+        recording(&key),
+    )
+    .await
+    .unwrap();
+    executor::activate(
+        stores.application.pool(),
+        &FixtureCdr::default(),
+        execution_of(index),
+        None,
+        &plan,
+        Act {
+            caller: &caller,
+            at: &at,
+            reason: None,
+        },
+        recording(&key),
+    )
+    .await
+    .unwrap();
+    key.key_id()
 }
 
 /// The probe of a caller whose token reads the EHRs of `allowed`, counting
@@ -272,6 +284,7 @@ async fn page<K: Readable, R: Recheck>(
             offset,
             limit,
             subject: "worklist-caller",
+            kek: &kek(),
         },
     )
     .await
@@ -520,4 +533,85 @@ async fn the_probe_asks_the_cdr_under_the_caller_s_port_once_per_ehr() {
         "an EHR the caller's token does not read answers 404 and is left out"
     );
     server.verify().await;
+}
+
+/// The probe of a caller whose token reads every EHR, opening the keys in
+/// one statement as [`worklist::CdrReadable`] does.
+struct ReadsAll<'a> {
+    pool: &'a sqlx::PgPool,
+}
+
+impl Readable for ReadsAll<'_> {
+    type Error = ProbeFailed;
+
+    async fn readable(
+        &self,
+        key_ids: BTreeSet<Uuid>,
+    ) -> Result<BTreeMap<Uuid, SubjectKey>, Self::Error> {
+        let key_ids: Vec<Uuid> = key_ids.into_iter().collect();
+        Ok(subject::with_ehrs(self.pool, &key_ids, &kek())
+            .await
+            .map_err(ProbeFailed)?
+            .into_iter()
+            .map(|(key, _ehr)| (key.key_id(), key))
+            .collect())
+    }
+}
+
+/// The statements the application role ran since the last reset, but for
+/// the TLS check each new pooled connection runs at its start.
+async fn statements(stores: &Stores) -> i64 {
+    sqlx::query_scalar(
+        "SELECT coalesce(sum(s.calls), 0)::bigint FROM pg_stat_statements s \
+         JOIN pg_roles r ON r.oid = s.userid \
+         WHERE r.rolname = 'task_app' AND s.query NOT LIKE '%pg_stat_ssl%' \
+           AND s.dbid = (SELECT oid FROM pg_database WHERE datname = current_database())",
+    )
+    .fetch_one(stores.owner.pool())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_worklist_call_runs_as_many_statements_at_any_number_of_executions() {
+    if !admitted("a_worklist_call_runs_as_many_statements_at_any_number_of_executions") {
+        return;
+    }
+    let stores = stores().await;
+    approve(&stores).await;
+    run(
+        &stores.owner,
+        "CREATE EXTENSION IF NOT EXISTS pg_stat_statements".to_owned(),
+    )
+    .await;
+    let reads = ReadsAll {
+        pool: stores.application.pool(),
+    };
+    let recheck = answers(true);
+    let roles = [nurse_role()];
+    let mut counts = Vec::new();
+    let mut seeded = 0;
+    for size in [4, 24] {
+        for index in seeded..size {
+            execute(
+                &stores,
+                index,
+                &format!("5c2e7b63-3d5e-4f90-8b2c-{index:012x}"),
+            )
+            .await;
+        }
+        seeded = size;
+        run(
+            &stores.owner,
+            "SELECT pg_stat_statements_reset()".to_owned(),
+        )
+        .await;
+        let found = page(&stores, &reads, &recheck, &roles, (0, 20)).await;
+        counts.push(statements(&stores).await);
+        assert_eq!((size, size.min(20)), (found.total, found.entries.len()));
+    }
+    assert_eq!(
+        counts[0], counts[1],
+        "a worklist call runs the same statements at 4 and 24 executions: {counts:?}"
+    );
 }

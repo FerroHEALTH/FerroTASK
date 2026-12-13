@@ -8,7 +8,9 @@
 use ferrotask_engine::dispatch::exchange::{Dispatches, callback, send};
 use ferrotask_engine::dispatch::record::{called_back, sent};
 use ferrotask_engine::dispatch::resolve::resolve;
-use ferrotask_engine::dispatch::{Channel, CorrelationId, Dispatchable, Receipt, Request};
+use ferrotask_engine::dispatch::{
+    Arguments, Channel, CorrelationId, Dispatchable, Receipt, Request,
+};
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
@@ -155,6 +157,7 @@ async fn dispatched_to(lab: Lab) -> (TaskExecution, Vec<ExecutionEvent>) {
         correlation_id: CorrelationId::new("c-1"),
         task_execution: uid(),
         target: dispatchable.target().clone(),
+        arguments: Arguments::default(),
     };
     let available = task(&TaskState::Available);
     let made = send(

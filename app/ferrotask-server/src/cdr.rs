@@ -19,7 +19,7 @@ use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_store::upload::{ServedTemplates, TemplateFormat};
 use url::Url;
 
-use crate::config::credentials::OnwardCdr;
+use crate::config::credentials::{OnwardCdr, PrivacyCdr};
 
 use crate::settings::snapshot::{SettingsCache, Snapshot};
 
@@ -95,4 +95,45 @@ where
             Err(error) => Err(Box::new(error)),
         }
     }
+}
+
+/// A CDR client that could not be built for a service identity.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ServiceClientError {
+    /// The identity's token source does not build.
+    #[error("the service identity's token source does not build")]
+    Token(#[source] ferrohealth_smart::client::TokenError),
+    /// The CDR client does not build.
+    #[error("the CDR client does not build")]
+    Client(#[source] ferrotask_cdr::adapter::BuildError),
+}
+
+/// The CDR client acting for the client credentials identity `identity`.
+///
+/// It calls the CDR the `cdr` setting names, and its token asks for
+/// `scopes` when given and for the grant's own scope otherwise
+/// (`docs/architecture.md` section 9.5).
+///
+/// # Errors
+///
+/// Returns [`ServiceClientError`] when the token source or the client does
+/// not build.
+pub fn service_cdr(
+    identity: &PrivacyCdr,
+    settings: &Arc<SettingsCache>,
+    scopes: Option<ScopeSet>,
+) -> Result<ferrotask_cdr::credentials::ServiceCdr, ServiceClientError> {
+    let mut grant = identity.grant.clone();
+    if scopes.is_some() {
+        grant.scope = scopes;
+    }
+    let token =
+        ferrotask_cdr::credentials::ServiceToken::new(grant).map_err(ServiceClientError::Token)?;
+    ferrotask_cdr::credentials::ServiceCdr::new(
+        &ferrotask_cdr::adapter::Config::new((*identity.tls).clone()),
+        location(Arc::clone(settings)),
+        token,
+    )
+    .map_err(ServiceClientError::Client)
 }
