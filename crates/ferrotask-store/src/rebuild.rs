@@ -68,8 +68,9 @@ pub enum RebuildError {
 ///
 /// # Errors
 ///
-/// Returns the [`RebuildError`] of a row that cannot be read, as [`events`]
-/// does.
+/// Returns the [`RebuildError`] of a row that cannot be read: a statement
+/// that fails, a row sealed under a live key `keys` does not hold, a seal
+/// that does not open and a body that is no event.
 pub async fn rebuilt(
     conn: &mut PgConnection,
     execution_id: Uuid,
