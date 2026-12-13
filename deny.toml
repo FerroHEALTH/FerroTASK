@@ -95,6 +95,8 @@ exceptions = [
   { allow = ["BUSL-1.1"], crate = "ferrohealth-secret" },
   # The CDR adapter, never published (docs/architecture.md section 15).
   { allow = ["BUSL-1.1"], crate = "ferrotask-cdr" },
+  # The forwarder ratchet's detector, tooling never published (#818).
+  { allow = ["BUSL-1.1"], crate = "forwarders" },
   # FerroSMART's client credentials token for the CDR's service identity
   # (docs/architecture.md section 9.5).
   { allow = ["BUSL-1.1"], crate = "ferrohealth-smart" },

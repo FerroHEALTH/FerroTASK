@@ -41,6 +41,9 @@ pub struct CaseReport {
     pub case: String,
     /// Each expectation that did not hold; empty when the case passes.
     pub failures: Vec<String>,
+    /// The automation refusal code (master13) each output's unattended act
+    /// met, by output name; an output the engine would act on is absent.
+    pub refusals: BTreeMap<String, &'static str>,
 }
 
 impl CaseReport {
@@ -57,19 +60,25 @@ pub async fn run(module: &LoadedModule, engine: &Engine) -> Vec<CaseReport> {
     let mut reports = Vec::new();
     for suite in items(&module.module().test_suites) {
         for case in &suite.cases {
-            let failures = run_case(module, case, engine).await;
+            let (failures, refusals) = run_case(module, case, engine).await;
             reports.push(CaseReport {
                 suite: suite.name.clone(),
                 case: case.name.clone(),
                 failures,
+                refusals,
             });
         }
     }
     reports
 }
 
-/// Runs one case and returns the expectations that did not hold.
-pub async fn run_case(module: &LoadedModule, case: &TestCase, engine: &Engine) -> Vec<String> {
+/// Runs one case and returns the expectations that did not hold, with the
+/// automation refusal each output's unattended act met.
+async fn run_case(
+    module: &LoadedModule,
+    case: &TestCase,
+    engine: &Engine,
+) -> (Vec<String>, BTreeMap<String, &'static str>) {
     let request = EvaluationRequest {
         module: module.module().id.clone(),
         subject: synthetic_subject(),
@@ -85,20 +94,24 @@ pub async fn run_case(module: &LoadedModule, case: &TestCase, engine: &Engine) -
     let admitted = match admit(module, request, &BTreeMap::new()) {
         Ok(admitted) => admitted,
         Err(refusal) => {
-            return match &case.expected_refusal {
+            let failures = match &case.expected_refusal {
                 Some(code) if code == refusal.code() => Vec::new(),
                 Some(code) => vec![format!("refused with {}, expected {code}", refusal.code())],
                 None => vec![format!("refused with {}", refusal.code())],
             };
+            return (failures, BTreeMap::new());
         }
     };
     if let Some(code) = &case.expected_refusal {
-        return vec![format!("admitted, expected the refusal {code}")];
+        return (
+            vec![format!("admitted, expected the refusal {code}")],
+            BTreeMap::new(),
+        );
     }
     let mut ehr = Ehr::new();
     for composition in items(&case.compositions) {
         if let Err(error) = ehr.add(&composition.version_uid, &composition.content) {
-            return vec![error.to_string()];
+            return (vec![error.to_string()], BTreeMap::new());
         }
     }
     let fixtures = Fixtures::of(case);
@@ -106,8 +119,9 @@ pub async fn run_case(module: &LoadedModule, case: &TestCase, engine: &Engine) -
         evaluate_reading(module, &admitted, &ehr, &fixtures, engine).await;
     let result = evaluation.result;
     let mut failures = compare(case, &result);
-    failures.extend(unattended(module, case, &result, inputs_present));
-    failures
+    let (mismatch, refusals) = unattended(module, case, &result, inputs_present);
+    failures.extend(mismatch);
+    (failures, refusals)
 }
 
 /// The content digests a case's grant is bound to: the module's, computed
@@ -147,18 +161,21 @@ fn granted_digests(module: &LoadedModule, case: &TestCase) -> Option<[ContentDig
 /// Compares the outputs the engine would act on without a person with the
 /// case's `expected_unattended` (master11, "Comparison rules", Unattended
 /// acts), judged by master03's checks against the case's ceiling and grant
-/// without acting.
+/// without acting, with the refusal each output that does not act met.
 fn unattended(
     module: &LoadedModule,
     case: &TestCase,
     result: &EvaluationResult,
     inputs_present: bool,
-) -> Vec<String> {
+) -> (Vec<String>, BTreeMap<String, &'static str>) {
     let definition = module.module();
     let Some(digests) = granted_digests(module, case) else {
-        return vec![
-            "the module's form with the case's grant removed has no canonical form".to_owned(),
-        ];
+        return (
+            vec![
+                "the module's form with the case's grant removed has no canonical form".to_owned(),
+            ],
+            BTreeMap::new(),
+        );
     };
     let template_pins: Vec<_> = items(&definition.dependencies.artefacts)
         .iter()
@@ -195,6 +212,7 @@ fn unattended(
         grants: &grants,
     };
     let mut acting = Vec::new();
+    let mut refusals = BTreeMap::new();
     for output in items(&definition.outputs) {
         let value = items(&result.outputs)
             .iter()
@@ -206,18 +224,22 @@ fn unattended(
             value: &value,
             inputs_present,
         };
-        if unattended::judge(&facts, &deployment, &act).is_ok() {
-            acting.push(output.name.clone());
+        match unattended::judge(&facts, &deployment, &act) {
+            Ok(_grant) => acting.push(output.name.clone()),
+            Err(refusal) => {
+                refusals.insert(output.name.clone(), refusal.code());
+            }
         }
     }
     let mut expected = items(&case.expected_unattended).to_vec();
     expected.sort();
     acting.sort();
-    if acting == expected {
+    let failures = if acting == expected {
         Vec::new()
     } else {
         vec![format!("unattended {acting:?}, expected {expected:?}")]
-    }
+    };
+    (failures, refusals)
 }
 
 /// The subject of every case: its compositions are synthetic.
