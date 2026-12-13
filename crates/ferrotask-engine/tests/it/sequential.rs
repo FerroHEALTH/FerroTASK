@@ -107,7 +107,7 @@ fn skipped(next: &NextIteration) -> Vec<Timestamp> {
     next.events
         .iter()
         .filter_map(|event| match event.event() {
-            ExecutionEvent::StructureEvent(event) if event.kind.as_str() == "slot_skipped" => {
+            ExecutionEvent::OccurrenceEvent(event) if event.kind.as_str() == "slot_skipped" => {
                 event.instant.as_deref().map(|value| at(&value.value))
             }
             _ => None,

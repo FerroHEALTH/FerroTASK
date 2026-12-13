@@ -16,15 +16,9 @@ fn activate_moves_the_execution_to_active_at_its_time() {
         execution.timeline_origin,
         "no origin: the activation time"
     );
-    let ExecutionEvent::ExecutionStatusEvent(event) = &activated.events[0] else {
-        panic!("{:?}", activated.events[0]);
-    };
-    let ExecutionStatusEvent::ExecutionStatusEvent(data) = event.as_ref() else {
-        panic!("{event:?}");
-    };
     assert_eq!(
-        (Some(ExecutionStatus::Planned), ExecutionStatus::Active),
-        (data.from_status.clone(), data.to_status.clone())
+        vec![(uid(700), ExecutionStatus::Active)],
+        crate::fixture::statuses(&activated.events[..1])
     );
 }
 
@@ -216,10 +210,11 @@ fn every_reached_execution_has_its_creation_event() {
     let created: Vec<_> = activated
         .events
         .iter()
-        .filter_map(|event| match event {
-            ExecutionEvent::TaskTransitionEvent(event) => Some(event),
-            _ => None,
+        .filter_map(|event| {
+            let change = ferrotask_engine::history::change(event.event())?;
+            change.contains_key("plan_execution").then_some(change)
         })
+        .filter(|change| change.contains_key("item_id"))
         .collect();
     assert_eq!(2, created.len(), "the body group and its first task");
 }
@@ -401,7 +396,7 @@ fn a_task_execution_takes_the_priority_of_its_task_else_of_its_definition() {
                 task.item_id.as_str(),
                 task.priority
                     .as_deref()
-                    .map(|priority| priority.defining_code.code_string.as_str()),
+                    .map(|priority| priority.code_string.as_str()),
             )
         })
         .collect();
@@ -409,20 +404,16 @@ fn a_task_execution_takes_the_priority_of_its_task_else_of_its_definition() {
     let created: Vec<(&str, Option<&str>)> = reached
         .events
         .iter()
-        .filter_map(|event| match event {
-            ExecutionEvent::TaskTransitionEvent(event) => match event.as_ref() {
-                TaskTransitionEvent::ItemExecutionCreatedEvent(created) if !created.is_group => {
-                    Some((
-                        created.item_id.as_str(),
-                        created
-                            .priority
-                            .as_deref()
-                            .map(|priority| priority.defining_code.code_string.as_str()),
-                    ))
-                }
-                _ => None,
-            },
-            _ => None,
+        .filter_map(|event| {
+            let change = ferrotask_engine::history::change(event.event())?;
+            (change.get("_type")? == "TASK_EXECUTION").then(|| {
+                (
+                    change["item_id"].as_str().unwrap(),
+                    change
+                        .get("priority")
+                        .map(|priority| priority["code_string"].as_str().unwrap()),
+                )
+            })
         })
         .collect();
     assert_eq!(expected.to_vec(), created, "each creation event carries it");
