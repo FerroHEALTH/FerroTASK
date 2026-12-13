@@ -894,10 +894,10 @@ impl CdrPort for Stub {
             columns: Vec::new(),
             rows: found
                 .map(|at| {
-                    vec![vec![
+                    vec![
                         serde_json::value::to_raw_value(&format!("stub-{at}::stub.test::1"))
                             .unwrap(),
-                    ]]
+                    ]
                 })
                 .into_iter()
                 .collect(),

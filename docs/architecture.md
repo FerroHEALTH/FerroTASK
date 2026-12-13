@@ -2283,19 +2283,9 @@ commits are stored as commit points (below). The mechanism is
   A found composition is adopted: its version is recorded as the outcome
   and nothing is written. After a write the key is read back once, so the
   outcome is always the version the CDR holds; a key that reads back on
-  two compositions is a typed failure. This holds always, so a commit that a restore
-  dropped from the store (section 25.1) is never written twice. The commit
-  lane claims points by lease: a short transaction names the replica and
-  the instant its lease ends (`claimed_by`, `claimed_until`) under `FOR
-  UPDATE SKIP LOCKED` and commits, the CDR calls run with no transaction
-  open, up to the `cdr` setting's `commit_in_flight` (8 by default, at most
-  64) side by side per replica, and each outcome is recorded in a
-  transaction that holds the lease and ends it. A replica that dies
-  mid-call leaves its points to the next claim once the lease ends (two
-  minutes), and that claim asks the CDR for the key first. FerroTASK's own
-  design. A
-  performer's commit asks the same question before it writes. No key
-  produces two compositions. FerroTASK's own design. The `workflow_id` is part of
+  two compositions is a typed failure. This holds always, so a commit that a restore dropped from the store (section 25.1) is never written twice.
+  The commit lane claims points by lease: a short transaction names the replica and the instant its lease ends (`claimed_by`, `claimed_until`) under `FOR UPDATE SKIP LOCKED` and commits, the CDR calls run with no transaction open, up to the `cdr` setting's `commit_in_flight` (8 by default, at most 64) side by side per replica, and each outcome is recorded in a transaction that holds the lease and ends it. A replica that dies mid-call leaves its points to the next claim once the lease ends (two minutes), and that claim asks the CDR for the key first. FerroTASK's own design.
+  A performer's commit asks the same question before it writes. No key produces two compositions. FerroTASK's own design. The `workflow_id` is part of
   the CDR's record from the moment of commit: it is erased by the CDR's own
   erasure (section 8.5).
 - **Who commits.** An A1 `logistics` output, an A2b output, the output of
