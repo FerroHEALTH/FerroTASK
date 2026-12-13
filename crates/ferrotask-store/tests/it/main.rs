@@ -22,9 +22,9 @@ mod appointments;
 #[cfg(test)]
 mod approvals;
 #[cfg(test)]
-mod bulk;
-#[cfg(test)]
 mod cds_jti;
+#[cfg(test)]
+mod change_set;
 #[cfg(test)]
 mod choice;
 #[cfg(test)]

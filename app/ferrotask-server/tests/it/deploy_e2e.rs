@@ -2,20 +2,16 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! Deploying an approved artefact against PostgreSQL 19: the refusals, the
-//! steps run against the CDR before the version is written, and a failing
-//! step that leaves no deployment. Each case says it skipped and returns at
+//! stored queries registered with the CDR before the version is written,
+//! and a failed registration that leaves no deployment. Each case says it skipped and returns at
 //! once without `FERROTASK_E2E=1`.
-
-use std::future::Future;
-use std::pin::Pin;
-use std::sync::{Arc, Mutex};
 
 use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
 use ferrotask_cdr::error::{CdrError, Operation};
-use ferrotask_engine::cdr::{CdrPort, Query, StoredQuery, TemplateId};
+use ferrotask_engine::cdr::{Query, StoredQuery};
 use ferrotask_engine::change::watch::{WatchSpec, specs};
 use ferrotask_engine::retrieve::templates::Templates;
-use ferrotask_server::deploy::{DeployError, Deployer, Request, Step, Unregistered, check_watched};
+use ferrotask_server::deploy::{DeployError, Deployer, Request, Unregistered, check_watched};
 use ferrotask_store::deployment::Unready;
 use ferrotask_store::store::Store;
 use ferrotask_testkit::cdr::{Call, FixtureCdr};
@@ -77,30 +73,6 @@ async fn deployments(store: &Store) -> i64 {
         .unwrap()
 }
 
-/// A step that fetches one template, recording that it ran.
-struct FetchTemplate {
-    ran: Arc<Mutex<Vec<&'static str>>>,
-    name: &'static str,
-}
-
-impl<C: CdrPort + Sync> Step<C> for FetchTemplate {
-    fn name(&self) -> &'static str {
-        self.name
-    }
-
-    fn run<'a>(
-        &'a self,
-        cdr: &'a C,
-    ) -> Pin<Box<dyn Future<Output = Result<(), C::Error>> + Send + 'a>> {
-        Box::pin(async move {
-            self.ran.lock().unwrap().push(self.name);
-            cdr.template(&TemplateId::Adl14("t1".to_owned()))
-                .await
-                .map(|_| ())
-        })
-    }
-}
-
 fn request<'a>(settings: &'a RawValue, stored_queries: &'a [StoredQuery]) -> Request<'a> {
     Request {
         deployment: None,
@@ -118,80 +90,37 @@ fn settings() -> Box<RawValue> {
 }
 
 #[tokio::test]
-async fn an_unapproved_artefact_is_refused_before_any_step() {
-    if !admitted("an_unapproved_artefact_is_refused_before_any_step") {
+async fn an_unapproved_artefact_is_refused_before_any_cdr_call() {
+    if !admitted("an_unapproved_artefact_is_refused_before_any_cdr_call") {
         return;
     }
     let stores = stores().await;
     approved(&stores, "draft").await;
-    let ran = Arc::new(Mutex::new(Vec::new()));
-    let deployer: Deployer<FixtureCdr> = Deployer::new(
-        stores.application.clone(),
-        stores.lane(&stores.application),
-        vec![Box::new(FetchTemplate {
-            ran: Arc::clone(&ran),
-            name: "fetch",
-        })],
-    );
-    let settings = settings();
-    let refused = deployer
-        .deploy(&FixtureCdr::default(), &request(&settings, &[]))
-        .await;
+    let deployer = Deployer::new(stores.application.clone(), stores.lane(&stores.application));
+    let (cdr, queries, settings) = (FixtureCdr::default(), stored_queries(), settings());
+    let refused = deployer.deploy(&cdr, &request(&settings, &queries)).await;
     assert!(
         matches!(refused, Err(DeployError::Unready(Unready::NotApproved))),
         "{refused:?}"
     );
-    assert!(ran.lock().unwrap().is_empty(), "no step ran");
+    assert!(cdr.calls().is_empty(), "no CDR call");
     assert_eq!(0, deployments(&stores.owner).await);
 }
 
 #[tokio::test]
-async fn every_step_runs_in_order_before_the_version_is_written() {
-    if !admitted("every_step_runs_in_order_before_the_version_is_written") {
-        return;
-    }
-    let stores = stores().await;
-    approved(&stores, "approved").await;
-    let ran = Arc::new(Mutex::new(Vec::new()));
-    let steps: Vec<Box<dyn Step<FixtureCdr>>> = vec![
-        Box::new(FetchTemplate {
-            ran: Arc::clone(&ran),
-            name: "first",
-        }),
-        Box::new(FetchTemplate {
-            ran: Arc::clone(&ran),
-            name: "second",
-        }),
-    ];
-    let deployer = Deployer::new(
-        stores.application.clone(),
-        stores.lane(&stores.application),
-        steps,
-    );
-    let cdr = FixtureCdr::default().with_template(
-        TemplateId::Adl14("t1".to_owned()),
-        ferrotask_engine::cdr::Template::Adl14("<template/>".to_owned()),
-    );
-    let settings = settings();
-    let written = deployer
-        .deploy(&cdr, &request(&settings, &[]))
-        .await
-        .unwrap();
-    assert_eq!(1, written.version);
-    assert_eq!(vec!["first", "second"], *ran.lock().unwrap());
-    assert_eq!(1, deployments(&stores.owner).await);
-}
-
-#[tokio::test]
-async fn a_failing_step_leaves_no_deployment_and_names_its_status_and_request_id() {
-    if !admitted("a_failing_step_leaves_no_deployment_and_names_its_status_and_request_id") {
+async fn a_failed_registration_leaves_no_deployment_and_names_its_status_and_request_id() {
+    if !admitted("a_failed_registration_leaves_no_deployment_and_names_its_status_and_request_id") {
         return;
     }
     let stores = stores().await;
     approved(&stores, "approved").await;
     let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/openehr/v1/definition/template/adl1.4/t1"))
+    let queries = stored_queries();
+    Mock::given(method("PUT"))
+        .and(path(format!(
+            "/openehr/v1/definition/query/{}/1.0.0",
+            queries[0].query().name()
+        )))
         .respond_with(ResponseTemplate::new(503))
         .mount(&server)
         .await;
@@ -208,29 +137,21 @@ async fn a_failing_step_leaves_no_deployment_and_names_its_status_and_request_id
         Credentials::bearer("t"),
     )
     .unwrap();
-    let ran = Arc::new(Mutex::new(Vec::new()));
-    let deployer: Deployer<ItsRestCdr> = Deployer::new(
-        stores.application.clone(),
-        stores.lane(&stores.application),
-        vec![Box::new(FetchTemplate {
-            ran: Arc::clone(&ran),
-            name: "fetch",
-        })],
-    );
+    let deployer = Deployer::new(stores.application.clone(), stores.lane(&stores.application));
     let settings = settings();
     let failed = deployer
-        .deploy(&cdr, &request(&settings, &[]))
+        .deploy(&cdr, &request(&settings, &queries))
         .await
         .unwrap_err();
-    let DeployError::Step { step, source } = failed else {
-        panic!("a step failure: {failed:?}");
+    let DeployError::Register { query, source } = failed else {
+        panic!("a registration failure: {failed:?}");
     };
-    assert_eq!("fetch", step);
+    assert_eq!(queries[0].query(), &query);
     assert!(
         matches!(
             source,
             CdrError::Failed {
-                operation: Operation::FetchTemplate,
+                operation: Operation::RegisterQuery,
                 status: http::StatusCode::SERVICE_UNAVAILABLE,
                 ..
             }
@@ -252,14 +173,9 @@ async fn a_failing_step_leaves_no_deployment_and_names_its_status_and_request_id
     );
     assert_eq!(0, deployments(&stores.owner).await, "nothing is written");
     let failing = FixtureCdr::default().failing();
-    let fixture_deployer: Deployer<FixtureCdr> = Deployer::new(
-        stores.application.clone(),
-        stores.lane(&stores.application),
-        vec![Box::new(FetchTemplate { ran, name: "fetch" })],
-    );
     assert!(
-        fixture_deployer
-            .deploy(&failing, &request(&settings, &[]))
+        deployer
+            .deploy(&failing, &request(&settings, &queries))
             .await
             .is_err()
     );
@@ -287,25 +203,14 @@ fn stored_queries() -> Vec<StoredQuery> {
 }
 
 #[tokio::test]
-async fn every_stored_query_is_registered_before_the_steps_and_the_version() {
-    if !admitted("every_stored_query_is_registered_before_the_steps_and_the_version") {
+async fn every_stored_query_is_registered_before_the_version() {
+    if !admitted("every_stored_query_is_registered_before_the_version") {
         return;
     }
     let stores = stores().await;
     approved(&stores, "approved").await;
-    let ran = Arc::new(Mutex::new(Vec::new()));
-    let deployer: Deployer<FixtureCdr> = Deployer::new(
-        stores.application.clone(),
-        stores.lane(&stores.application),
-        vec![Box::new(FetchTemplate {
-            ran: Arc::clone(&ran),
-            name: "fetch",
-        })],
-    );
-    let cdr = FixtureCdr::default().with_template(
-        TemplateId::Adl14("t1".to_owned()),
-        ferrotask_engine::cdr::Template::Adl14("<template/>".to_owned()),
-    );
+    let deployer = Deployer::new(stores.application.clone(), stores.lane(&stores.application));
+    let cdr = FixtureCdr::default();
     let queries = stored_queries();
     let settings = settings();
     deployer
@@ -317,7 +222,6 @@ async fn every_stored_query_is_registered_before_the_steps_and_the_version() {
         .into_iter()
         .map(|call| match call {
             Call::RegisterQuery(query) => format!("register {}", query.query().name()),
-            Call::Template(_) => "template".to_owned(),
             other => format!("{other:?}"),
         })
         .collect();
@@ -325,7 +229,6 @@ async fn every_stored_query_is_registered_before_the_steps_and_the_version() {
         vec![
             format!("register {}", queries[0].query().name()),
             format!("register {}", queries[1].query().name()),
-            "template".to_owned(),
         ],
         calls,
         "the queries are registered first, in order"
@@ -384,15 +287,7 @@ async fn a_refused_registration_leaves_no_deployment_and_names_the_query() {
         Credentials::bearer("t"),
     )
     .unwrap();
-    let ran = Arc::new(Mutex::new(Vec::new()));
-    let deployer: Deployer<ItsRestCdr> = Deployer::new(
-        stores.application.clone(),
-        stores.lane(&stores.application),
-        vec![Box::new(FetchTemplate {
-            ran: Arc::clone(&ran),
-            name: "fetch",
-        })],
-    );
+    let deployer = Deployer::new(stores.application.clone(), stores.lane(&stores.application));
     let settings = settings();
     let failed = deployer
         .deploy(&cdr, &request(&settings, &queries))
@@ -413,7 +308,19 @@ async fn a_refused_registration_leaves_no_deployment_and_names_the_query() {
         ),
         "{source:?}"
     );
-    assert!(ran.lock().unwrap().is_empty(), "no step ran");
+    let second = format!(
+        "/openehr/v1/definition/query/{}/1.0.0",
+        queries[1].query().name()
+    );
+    assert!(
+        server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .all(|request| request.url.path() != second),
+        "nothing after the refused registration reaches the CDR"
+    );
     assert_eq!(0, deployments(&stores.owner).await, "nothing is written");
 }
 
@@ -473,11 +380,7 @@ async fn a_deployment_missing_a_watched_query_calls_nothing_and_writes_nothing()
     }
     let stores = stores().await;
     approved(&stores, "approved").await;
-    let deployer: Deployer<FixtureCdr> = Deployer::new(
-        stores.application.clone(),
-        stores.lane(&stores.application),
-        Vec::new(),
-    );
+    let deployer = Deployer::new(stores.application.clone(), stores.lane(&stores.application));
     let cdr = FixtureCdr::default();
     let (queries, watches, settings) = (stored_queries(), watches(), settings());
     let mut refused = request(&settings, &queries);

@@ -72,7 +72,7 @@ fn refused(module: &Signed, keyring: &Keyring) -> Vec<LoadCode> {
         artefacts: &artefacts,
         definitions: &NoPlans,
     };
-    match ModuleSet::new().load(&module.text, &context) {
+    match ModuleSet::default().load(&module.text, &context) {
         Ok(_) => Vec::new(),
         Err(LoadFailure::Refused(error)) => error.refusals().iter().map(|r| r.code).collect(),
         Err(other) => panic!("unexpected failure: {other}"),

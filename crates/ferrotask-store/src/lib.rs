@@ -56,7 +56,6 @@ pub mod appointment;
 pub mod approval;
 pub mod arming;
 pub mod artefact;
-pub mod bulk;
 pub mod chain;
 pub mod change_set;
 pub mod choice;
