@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: CC-BY-ND-3.0
 = Sources
 
 Every source this text cites, with the version it was read at. The openEHR development pins are in <<_base_versions>>. A source is cited for a concept or a requirement; no source's prose is reproduced.

@@ -32,7 +32,7 @@ const CHAPTER_PACKAGES: &[(&str, &str)] = &[
 /// says (master04: `DECISION_CONTEXT` in `org.openehr.cds.context`).
 const CLASS_PACKAGES: &[(&str, &str)] = &[("DECISION_CONTEXT", "org.openehr.cds.context")];
 
-const DESCRIPTION: &str = "openEHR Decision Modules (CDS 3.0.0-draft), the FerroHEALTH-authored successor draft to GDL2: the module, logic, context, data, terminology, output, result and test packages, built from the class tables of docs/drafts/cds in FerroHEALTH/FerroTASK. Unofficial: not an openEHR publication. Function signatures with a type parameter are widened to its constraint (T to Any; Interval<T> to Interval<Ordered>); the specification text is the authority.";
+const DESCRIPTION: &str = "openEHR Decision Modules (CDS 3.0.0-draft), the FerroHEALTH-authored successor draft to GDL2: the module, logic, context, data, terminology, output, result and test packages, built from the class tables of docs/drafts/cds in FerroHEALTH/FerroTASK. Unofficial: not an openEHR publication. Function signatures with a type parameter are widened to its constraint (T to Any; Interval<T> to Interval<Ordered>); the specification text is the authority. Licence: CC BY-SA 3.0, copyright Cadasto B.V.";
 
 /// The generic roots a property may have besides `List`.
 const GENERICS: Generics = Generics(&["Hash", "Interval"]);

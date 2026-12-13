@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: CC-BY-ND-3.0
 = Terminology
 
 A module's terminology has two parts: the term texts for every name a person reads, in each language the module is translated into, and the references to external code systems, value sets and codes, each with the version the module was tested against. The package is `org.openehr.cds.terminology`.

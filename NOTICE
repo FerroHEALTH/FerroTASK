@@ -7,6 +7,12 @@ Non-Commercial Purposes under the Additional Use Grant in the License; any other
 production use requires a commercial license from the Licensor. Each version
 becomes available under the Apache License, Version 2.0 on its Change Date.
 
+The specification drafts under docs/drafts/ are not under the License: their
+text is under Creative Commons Attribution-NoDerivs 3.0 (CC BY-ND 3.0) and
+their schemas and examples under Creative Commons Attribution-ShareAlike 3.0
+(CC BY-SA 3.0), the licences of the openEHR specifications; docs/drafts/*/
+SOURCES.md records the terms.
+
 The specifications this software implements are published by their own bodies
 under their own terms, and vendored material keeps its upstream terms, recorded
 beside it.

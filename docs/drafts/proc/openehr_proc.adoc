@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: CC-BY-ND-3.0
 = openEHR Task Planning 2.0.0 (FerroHEALTH draft)
 :toc: left
 :toclevels: 3
@@ -18,7 +18,7 @@
 |Title |openEHR Task Planning 2.0.0, a FerroHEALTH draft
 |Revision |2.0.0-draft, 2026-12-10
 |Status |DRAFT. Authored by FerroHEALTH (Cadasto B.V.). This is no openEHR publication and carries no openEHR status.
-|Licence |Business Source License 1.1, the licence of every first-party file of the repository that holds it (`SOURCES.md` beside this file gives the terms and the reason).
+|Licence |Text: Creative Commons Attribution-NoDerivs 3.0 (CC BY-ND 3.0). Computable form and examples: Creative Commons Attribution-ShareAlike 3.0 (CC BY-SA 3.0). The licences of the openEHR specifications; copyright Cadasto B.V. (`SOURCES.md` beside this file).
 |Computable form |`openehr_proc_2.0.0-draft.bmm.json` beside this file, a P_BMM 2.4 schema with the id `openehr_proc_2.0.0-draft`.
 |Companion |the FerroHEALTH CDS draft, `docs/drafts/cds/openehr_cds.adoc` (openEHR Decision Modules, schema `openehr_cds_3.0.0-draft`), which defines `MODULE_ID`, `DATA_REQUIREMENT`, `MODULE_SIGNATURE` and `EVALUATION_RESULT`.
 |===
@@ -3719,7 +3719,8 @@ target class or says it has none. FerroEHR's `openehr-codegen` emits it as
 the `draft::proc_2_0` module of `openehr-proc`, behind the crate's `draft`
 feature, beside the CDS draft in `openehr-cds`.
 
-`examples/sepsis_screening.work_plan.json` is a worked example of a
+`sepsis_screening.work_plan.json`, in the conformance corpus of the
+repository that holds this draft, is a worked example of a
 `WORK_PLAN` definition in canonical JSON: a decision task, a choice on its
 output, and two tasks related by `after_end` timing. It is an example for
 development and tests only, not for clinical use.

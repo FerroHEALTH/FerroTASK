@@ -26,9 +26,7 @@ use ferrotask_engine::execution::{Act, Caller, Source};
 use ferrotask_engine::perform::{self, Rights};
 use ferrotask_store::execution;
 use ferrotask_store::executor::{self, TaskRead};
-use ferrotask_store::library;
 use ferrotask_store::seal::SubjectKey;
-use ferrotask_store::timing::task_definitions;
 use ferrotask_store::transition::{Applied, Recording};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
@@ -42,6 +40,7 @@ use uuid::Uuid;
 
 use crate::api::binding::{self, Created, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
+use crate::api::executions::Running;
 use crate::api::external;
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
@@ -273,20 +272,7 @@ pub async fn transition(
     Tag::new(task_id, read.row_version).check(&headers)?;
     let expected = read.row_version;
     let body: UpdateTaskTransition = binding::json(&body)?;
-    let mut conn = api
-        .store
-        .pool()
-        .acquire()
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    let (_, plan) = library::work_plan_of(&mut conn, read.execution_id)
-        .await
-        .map_err(|error| ApiError::store(&error))?
-        .ok_or_else(not_found)?;
-    let refined = task_definitions(&mut conn, &[&*plan])
-        .await
-        .map_err(executor_error)?;
-    drop(conn);
+    let Running { key, plan, refined } = api.running(read.execution_id, key).await?;
     let template = match &body.composition {
         Some(_) => {
             let named = template_named(&headers)?;

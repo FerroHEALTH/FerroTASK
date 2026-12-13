@@ -125,7 +125,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard changelog-released changelog-security changelog-structure release-window writing-style conflict-markers test-timing generated-files one-form design-record doc-length ci-gates usage-report-off image-registry; do
+          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard spec-pr changelog-released changelog-security changelog-structure release-window writing-style conflict-markers test-timing generated-files one-form design-record doc-length ci-gates usage-report-off image-registry; do
             bash "scripts/checks/$guard.sh" --self-test
           done
       - name: self-tests / The image mirror maps each Docker Hub source under GHCR and checks every copy's digest
@@ -395,6 +395,40 @@ jobs:
           fi
           bash scripts/checks/changelog-guard.sh "$BASE" "$HEAD"
 
+  # A change to the drafts under docs/drafts/ lands in a spec pull request
+  # of its own (scripts/checks/spec-pr.sh). The `spec` label admits the
+  # files such a change needs beyond the drafts, the architecture and the
+  # conformance corpus.
+  spec-pr:
+    name: spec-pr
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # the labels when the step runs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: A draft change touches nothing outside the drafts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # Read when the step runs: a re-run replays the event payload.
+          if [ "$(gh api "repos/${GH_REPO}/pulls/${PR}" --jq 'any(.labels[].name; . == "spec")')" = true ]; then
+            echo "the spec label is set"
+            bash scripts/checks/spec-pr.sh --waived "$BASE" "$HEAD"
+            exit 0
+          fi
+          bash scripts/checks/spec-pr.sh "$BASE" "$HEAD"
+
   # ---- Tier 2: the Rust tier ------------------------------------------------
   # Which packages the change reaches. A pull request runs on GitHub's merge
   # commit, whose first parent is the base it merges into, so HEAD^1..HEAD is
@@ -654,6 +688,7 @@ jobs:
       - lint
       - guards
       - changelog-guard
+      - spec-pr
       - detect
       - fmt
       - clippy

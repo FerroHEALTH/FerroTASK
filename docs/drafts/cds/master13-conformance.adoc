@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: CC-BY-ND-3.0
 = Conformance
 
 This chapter makes every rule of the specification testable. It names the conformance classes, lists every refusal with a code, and says how a conformance suite exercises each rule. An implementation that accepts what this specification refuses does not conform: every refusal below is a required negative test.

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: CC-BY-ND-3.0
 = Data requirements and the retrieve
 
 A *data requirement* states what a module reads from the subject's EHR: entries of one archetype, optionally within one template, the elements it reads from each entry by path, which entries qualify, over which period, how fresh, in which order, and how many. Each requirement compiles to one AQL query at load. The package is `org.openehr.cds.data`.
