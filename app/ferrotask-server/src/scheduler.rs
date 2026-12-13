@@ -442,7 +442,7 @@ pub struct Scheduler {
     effect: Arc<dyn TimerEffect>,
     priorities: Option<Priorities>,
     reevaluator: Option<crate::reevaluate::Reevaluator>,
-    rereader: Option<Box<crate::rereads::Rereader>>,
+    rereader: Option<Box<crate::watch::rereads::Rereader>>,
 }
 
 impl std::fmt::Debug for Scheduler {
@@ -509,7 +509,7 @@ impl Scheduler {
     /// through `rereader` (PROC 2.0.0 draft, "Data requirements and change
     /// detection").
     #[must_use]
-    pub fn with_rereads(mut self, rereader: crate::rereads::Rereader) -> Self {
+    pub fn with_rereads(mut self, rereader: crate::watch::rereads::Rereader) -> Self {
         self.rereader = Some(Box::new(rereader));
         self
     }

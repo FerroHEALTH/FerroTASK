@@ -33,10 +33,11 @@ use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use uuid::Uuid;
 
 use crate::execution::{Change, ExecutionError};
-use crate::executor::{ExecutorError, arm_reach, minter, pending};
+use crate::executor::{ExecutorError, minter, pending};
 use crate::timing::{self, Resolving};
 use crate::transition::Recording;
 use crate::unit::{State, Unit};
+use crate::watch::arm_reach;
 
 impl From<AdvanceError> for ExecutorError {
     fn from(error: AdvanceError) -> Self {

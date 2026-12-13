@@ -19,6 +19,7 @@
 //! [`settle`] removes the re-reads a read answered. No specification
 //! governs the storage: our own design.
 
+use ferrotask_engine::arm::RecordTimers;
 use ferrotask_engine::change::arming;
 use ferrotask_engine::phase;
 use jiff::Timestamp;
@@ -430,4 +431,23 @@ pub(crate) async fn arm_reached(
         }
     }
     Ok(())
+}
+
+/// Arms the timers and the watches of the records a reach created, each in
+/// its record's scope, in the transaction that created them ("Timing and
+/// events", Arming; "Data requirements and change detection").
+///
+/// # Errors
+///
+/// As [`crate::executor::arm_timers`] and [`arm_reached`].
+pub(crate) async fn arm_reach(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    definition: &WorkPlan,
+    armed: &[RecordTimers],
+    items: &[ItemExecution],
+    key: Option<&SubjectKey>,
+) -> Result<(), ExecutorError> {
+    crate::executor::arm_timers(tx, execution_id, armed).await?;
+    Box::pin(arm_reached(tx, execution_id, definition, items, key)).await
 }

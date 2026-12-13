@@ -19,7 +19,7 @@ use ferrotask_engine::arm::{self, ArmError, NoAppointments, RecordTimers, Timeli
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::condition::outcome;
 use ferrotask_engine::execution::{
-    self as execution_ops, Act, Attempt, Concept, EndError, Ended, Ending, Loaded, OpenTask,
+    self as execution_ops, Act, Concept, EndError, Ended, Ending, Loaded, OpenTask,
     Replace as ExecutionReplace, ReplaceError, Retry as ExecutionRetry, RetryError, Work,
 };
 use ferrotask_engine::focus;
@@ -540,7 +540,7 @@ pub async fn activate<C: CdrPort + Sync>(
         .write(execution_id, &change, pending(events)?, recording)
         .await?;
     let key = recording.subject;
-    arm_reach(&mut unit, execution_id, definition, &armed, &items, key).await?;
+    crate::watch::arm_reach(&mut unit, execution_id, definition, &armed, &items, key).await?;
     let reached: Vec<HierObjectId> = activated
         .reached
         .tasks
@@ -612,32 +612,6 @@ pub(crate) async fn arm_timers(
         }
     }
     Ok(())
-}
-
-/// Arms the timers and the watches of the records a reach created, each in
-/// its record's scope, in the transaction that created them ("Timing and
-/// events", Arming; "Data requirements and change detection").
-///
-/// # Errors
-///
-/// As [`arm_timers`] and [`crate::watch::arm_reached`].
-pub(crate) async fn arm_reach(
-    tx: &mut PgConnection,
-    execution_id: Uuid,
-    definition: &WorkPlan,
-    armed: &[RecordTimers],
-    items: &[ItemExecution],
-    key: Option<&SubjectKey>,
-) -> Result<(), ExecutorError> {
-    arm_timers(tx, execution_id, armed).await?;
-    Box::pin(crate::watch::arm_reached(
-        tx,
-        execution_id,
-        definition,
-        items,
-        key,
-    ))
-    .await
 }
 
 /// The stored execution-wide values as the engine reads them.
@@ -936,7 +910,7 @@ pub async fn retry(
     if stored.row_version != expected {
         return Err(ExecutorError::Conflict { expected });
     }
-    let place = retry_place(&mut tx, stored.execution_id, old, key).await?;
+    let place = crate::recreate::retry_place(&mut tx, stored.execution_id, old, key).await?;
     let new_id = random_id().map_err(ExecutorError::Mint)?;
     let retried = execution_ops::retry(&ExecutionRetry {
         old,
@@ -965,152 +939,6 @@ pub async fn retry(
     Ok(new_id)
 }
 
-/// Where a new execution of `old`'s item goes: the status of its work plan
-/// execution, whether its enclosing group or plan is open, whether a later
-/// execution already retries it, and the next execution number.
-struct RetryPlace {
-    status: ExecutionStatus,
-    enclosing: Enclosing,
-    attempt: Attempt,
-    number: i32,
-}
-
-/// Reads in `tx` where a new execution of `old`'s item goes.
-async fn retry_place(
-    tx: &mut PgConnection,
-    execution_id: Uuid,
-    old: &TaskExecution,
-    key: Option<&SubjectKey>,
-) -> Result<RetryPlace, ExecutorError> {
-    let work_plan = execution::work_plan(tx, execution_id, key).await?;
-    let items = execution::items(tx, execution_id, key).await?;
-    let heads: Vec<_> = items.iter().map(|item| item_parts(&item.record)).collect();
-    let enclosing = if let Some(parent) = &old.parent {
-        let state = heads
-            .iter()
-            .find(|head| head.0 == parent)
-            .map(|head| head.3)
-            .ok_or(ExecutionError::Inconsistent)?;
-        open_or_ended(state)?
-    } else {
-        let plans = execution::plans(tx, execution_id).await?;
-        let plan = plans
-            .iter()
-            .find(|plan| plan.record.uid == old.plan_execution)
-            .ok_or(ExecutionError::Inconsistent)?;
-        if matches!(
-            plan.record.status,
-            ExecutionStatus::Planned | ExecutionStatus::Active | ExecutionStatus::Suspended
-        ) {
-            Enclosing::Open
-        } else {
-            Enclosing::Ended
-        }
-    };
-    let attempt = if heads.iter().any(|head| head.4 == Some(&old.uid)) {
-        Attempt::Retried
-    } else {
-        Attempt::Latest
-    };
-    let number = heads
-        .iter()
-        .filter(|head| head.1 == &old.plan_execution && head.2 == old.item_id)
-        .map(|head| head.5)
-        .max()
-        .unwrap_or(old.execution_number)
-        .checked_add(1)
-        .ok_or(ExecutionError::Inconsistent)?;
-    Ok(RetryPlace {
-        status: work_plan.record.status,
-        enclosing,
-        attempt,
-        number,
-    })
-}
-
-/// Creates again in `tx` the item of `task`, which a person marked
-/// `entered_in_error`, when the item is required and its group is open,
-/// and returns the new execution (PROC 2.0.0 draft, "Entered in error").
-///
-/// # Errors
-///
-/// Returns an [`ExecutorError`] when the records cannot be read or
-/// written, or the definition does not hold the item.
-pub(crate) async fn recreate_in_error(
-    unit: &mut Unit<'_>,
-    execution_id: Uuid,
-    task: &TaskExecution,
-    now: &jiff::ZonedDateTime,
-    recording: Recording<'_>,
-) -> Result<Option<TaskExecution>, ExecutorError> {
-    let state = unit.state(execution_id, recording.subject).await?;
-    let item =
-        phase::plan_item(&state.definition, &task.item_id).ok_or(ExecutorError::NotInDefinition)?;
-    if state
-        .tasks()
-        .any(|(other, _)| other.retry_of.as_ref() == Some(&task.uid))
-    {
-        return Ok(None);
-    }
-    let enclosing = if let Some(parent) = &task.parent {
-        let (group, _) = state.group(parent).ok_or(ExecutionError::Inconsistent)?;
-        open_or_ended(&group.state)?
-    } else {
-        let plan = state
-            .plans
-            .iter()
-            .find(|plan| plan.record.uid == task.plan_execution)
-            .ok_or(ExecutionError::Inconsistent)?;
-        if matches!(
-            plan.record.status,
-            ExecutionStatus::Planned | ExecutionStatus::Active | ExecutionStatus::Suspended
-        ) {
-            Enclosing::Open
-        } else {
-            Enclosing::Ended
-        }
-    };
-    let number = state
-        .tasks()
-        .filter(|(other, _)| {
-            other.plan_execution == task.plan_execution && other.item_id == task.item_id
-        })
-        .map(|(other, _)| other.execution_number)
-        .max()
-        .unwrap_or(task.execution_number)
-        .checked_add(1)
-        .ok_or(ExecutionError::Inconsistent)?;
-    let at = Iso8601DateTime {
-        value: now.timestamp().to_string(),
-    };
-    let Some(made) = execution_ops::recreate(&execution_ops::Recreate {
-        old: task,
-        execution: &state.work_plan.record.status,
-        required: ferrotask_engine::advance::necessity(item),
-        enclosing,
-        number,
-        uid: random_id().map_err(ExecutorError::Mint)?.into(),
-        at: &at,
-    })?
-    else {
-        return Ok(None);
-    };
-    let record = ItemExecution::from(made.execution.clone());
-    unit.write(
-        execution_id,
-        &Change {
-            items: vec![Write::New(&record)],
-            ..Change::default()
-        },
-        vec![Pending::new(ExecutionEvent::from(
-            TaskTransitionEvent::from(made.event),
-        ))?],
-        recording,
-    )
-    .await?;
-    Ok(Some(made.execution))
-}
-
 /// The uid, plan execution, item id, state, `retry_of` and number of an
 /// item execution.
 type ItemParts<'a> = (
@@ -1122,7 +950,7 @@ type ItemParts<'a> = (
     i32,
 );
 
-fn item_parts(item: &ItemExecution) -> ItemParts<'_> {
+pub(crate) fn item_parts(item: &ItemExecution) -> ItemParts<'_> {
     match item {
         ItemExecution::GroupExecution(group) => (
             &group.uid,
@@ -1143,7 +971,7 @@ fn item_parts(item: &ItemExecution) -> ItemParts<'_> {
     }
 }
 
-fn open_or_ended(state: &TaskState) -> Result<Enclosing, ExecutorError> {
+pub(crate) fn open_or_ended(state: &TaskState) -> Result<Enclosing, ExecutorError> {
     Ok(
         if lifecycle::outcome(state)
             .map_err(ExecutorError::State)?
@@ -1674,7 +1502,7 @@ pub async fn after_move<C: CdrPort + Sync>(
             head = Some(released);
         }
         if task.state == TaskState::EnteredInError {
-            Box::pin(recreate_in_error(
+            Box::pin(crate::recreate::recreate_in_error(
                 tx,
                 moved.execution_id,
                 &task,

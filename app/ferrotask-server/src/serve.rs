@@ -256,7 +256,7 @@ fn scheduler(
             })
         });
     let rereader = service.as_ref().zip(kek.as_ref()).map(|(own, kek)| {
-        crate::rereads::Rereader::new(
+        crate::watch::rereads::Rereader::new(
             store.clone(),
             own.cdr().clone(),
             own.client_id().to_owned(),

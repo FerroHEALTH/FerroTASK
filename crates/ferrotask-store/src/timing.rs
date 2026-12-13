@@ -64,13 +64,14 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::execution::{self, Change, ExecutionError, Write};
-use crate::executor::{ExecutorError, arm_reach, minter, pending};
+use crate::executor::{ExecutorError, minter, pending};
 use crate::history::Head;
 use crate::scope::{self, ScopeId, ScopeKind};
 use crate::seal::SubjectKey;
 use crate::timer::{self, DueTimer, NewTimer};
 use crate::transition::Recording;
 use crate::unit::{State, Unit};
+use crate::watch::arm_reach;
 
 /// What a fired timer did, which its firing record keeps.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
