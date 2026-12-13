@@ -1714,7 +1714,22 @@ async fn change_sets() {
     };
 
     let (status, refused) = case.post("/change_set", &json!({"members": []})).await;
-    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    assert_eq!(
+        (StatusCode::BAD_REQUEST, "P-REQUEST"),
+        (status, code(&refused)),
+        "CHANGE_SET.members is a non-empty list: {refused}"
+    );
+    let (status, refused) = case
+        .post(
+            "/change_set",
+            &json!({"members": [creation("1.0.0")], "actor": case.subject()}),
+        )
+        .await;
+    assert_eq!(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        status,
+        "the service assigns the actor: {refused}"
+    );
     let (status, made) = case
         .post(
             "/change_set",

@@ -197,6 +197,16 @@ fn request(module: &LoadedModule, ehr: &EhrId) -> EvaluationRequest {
     }
 }
 
+/// The version an input read from the CDR names.
+fn read_version(input: &openehr_cds::draft::cds_3_0::result::input_record::InputRecord) -> String {
+    input
+        .version_uid
+        .as_ref()
+        .expect("an input read from the CDR names its version")
+        .value()
+        .to_owned()
+}
+
 #[tokio::test]
 async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
     if !admitted("a_decision_module_evaluates_over_the_compositions_the_cdr_holds") {
@@ -271,19 +281,7 @@ async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
                 count.value,
                 "the output counts the EHR's committed notes"
             );
-            let read: BTreeSet<String> = result
-                .inputs
-                .iter()
-                .flatten()
-                .map(|input| {
-                    input
-                        .version_uid
-                        .as_ref()
-                        .expect("an input read from the CDR names its version")
-                        .value()
-                        .to_owned()
-                })
-                .collect();
+            let read: BTreeSet<String> = result.inputs.iter().flatten().map(read_version).collect();
             let committed: BTreeSet<String> = evaluated
                 .versions
                 .iter()

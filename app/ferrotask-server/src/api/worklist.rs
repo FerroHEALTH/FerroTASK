@@ -19,11 +19,10 @@ use axum::extract::RawQuery;
 use axum::response::Response;
 use ferrotask_engine::worklist::Viewer;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_proc::draft::proc_2_0::binding::worklist_result::WorklistResult;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
-use openehr_proc::draft::proc_2_0::execution::worklist_entry::WorklistEntry;
 use openehr_proc::draft::proc_2_0::execution::worklist_filter::WorklistFilter;
-use serde::Serialize;
 
 use crate::api::binding;
 use crate::api::error::{ApiError, proc};
@@ -32,14 +31,6 @@ use crate::worklist::{self, CdrReadable, CdrRecheck, Query, WorklistError};
 
 /// The page a worklist answers when `fetch` is absent.
 const PAGE: usize = 50;
-
-/// One page of a worklist, the binding's `WORKLIST_RESULT`.
-#[derive(Debug, Serialize)]
-struct WorklistResult {
-    offset: usize,
-    fetch: usize,
-    entries: Vec<WorklistEntry>,
-}
 
 /// Reads a query string into the worklist filter's simple members and the
 /// page: `state` (comma-separated `TASK_STATE` names), `unowned`,
@@ -151,11 +142,15 @@ async fn page(
         WorklistError::Probe(error) => ApiError::store(&error),
         error => ApiError::store(&error),
     })?;
+    let count = |value: usize| {
+        i32::try_from(value)
+            .map_err(|_too_large| ApiError::new(proc::REQUEST, "offset and fetch are too large"))
+    };
     Ok(binding::read(
         &WorklistResult {
-            offset,
-            fetch,
-            entries: found.entries,
+            offset: count(offset)?,
+            fetch: count(fetch)?,
+            entries: Some(found.entries),
         },
         None,
     ))
