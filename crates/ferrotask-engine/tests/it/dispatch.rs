@@ -12,7 +12,7 @@ use ferrotask_engine::dispatch::exchange::{
 };
 use ferrotask_engine::dispatch::resolve::{ResolveError, resolve};
 use ferrotask_engine::dispatch::{
-    Arguments, Channel, CorrelationId, Dispatchable, Receipt, Request, Start, Target,
+    Channel, CorrelationId, Dispatchable, Receipt, Request, Start, Target, Values,
 };
 use ferrotask_engine::lifecycle::{Commits, Refusal};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -134,7 +134,7 @@ fn request(dispatchable: &Dispatchable, id: &str) -> Request {
         correlation_id: CorrelationId::new(id),
         task_execution: execution(),
         target: dispatchable.target().clone(),
-        arguments: Arguments::default(),
+        arguments: Values::default(),
     }
 }
 
@@ -202,7 +202,7 @@ async fn underway(
         dispatches,
         &dispatchable,
         &TaskState::Available,
-        &request(&dispatchable, id),
+        (&request(&dispatchable, id), None),
     )
     .await
     .unwrap();
@@ -238,7 +238,7 @@ async fn each_kind_sends_once_and_records_its_dispatch() {
             &mut dispatches,
             &dispatchable,
             &TaskState::Available,
-            &request,
+            (&request, None),
         )
         .await
         .unwrap();
@@ -271,7 +271,7 @@ async fn a_non_blocking_dispatch_completes_and_opens_nothing() {
         &mut dispatches,
         &dispatchable,
         &TaskState::Available,
-        &request(&dispatchable, "c-1"),
+        (&request(&dispatchable, "c-1"), None),
     )
     .await
     .unwrap();
@@ -294,7 +294,7 @@ async fn a_non_blocking_dispatch_of_a_task_that_commits_to_an_ehr_sends_nothing(
         &mut Dispatches::default(),
         &dispatchable,
         &TaskState::Available,
-        &request(&dispatchable, "c-1"),
+        (&request(&dispatchable, "c-1"), None),
     )
     .await
     .unwrap_err();
@@ -314,7 +314,7 @@ async fn a_dispatch_of_a_task_that_is_not_available_sends_nothing() {
         &mut Dispatches::default(),
         &dispatchable,
         &TaskState::Planned,
-        &request(&dispatchable, "c-1"),
+        (&request(&dispatchable, "c-1"), None),
     )
     .await
     .unwrap_err();
@@ -338,7 +338,7 @@ async fn a_dispatch_that_cannot_be_made_fails_the_task() {
         &mut dispatches,
         &dispatchable,
         &TaskState::Available,
-        &request(&dispatchable, "c-1"),
+        (&request(&dispatchable, "c-1"), None),
     )
     .await
     .unwrap();
@@ -363,7 +363,7 @@ async fn a_correlation_id_is_never_sent_twice() {
         &mut dispatches,
         &dispatchable,
         &TaskState::Available,
-        &request,
+        (&request, None),
     )
     .await
     .unwrap();
@@ -373,7 +373,7 @@ async fn a_correlation_id_is_never_sent_twice() {
         &mut dispatches,
         &dispatchable,
         &TaskState::Available,
-        &request,
+        (&request, None),
     )
     .await
     .unwrap_err();
@@ -407,7 +407,7 @@ async fn a_hand_off_to_a_definition_starts_a_work_plan_part_of_the_task_executio
         &mut Dispatches::default(),
         &dispatchable,
         &TaskState::Available,
-        &request(&dispatchable, "c-1"),
+        (&request(&dispatchable, "c-1"), None),
     )
     .await
     .unwrap();

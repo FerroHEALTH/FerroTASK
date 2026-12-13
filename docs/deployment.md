@@ -108,7 +108,11 @@ the `systems` runtime setting gives its operation or organisation. The
 engine dispatches a `logistics` operation that no patient data starts by
 itself, under the service identity, once the task is `available`; an
 operation the setting no longer declares as the approval confirmed it
-holds the task until the setting changes. A
+holds the task until the setting changes. An external request is posted
+when its performer commences it (or completes a non-blocking one), so its
+organisation needs a `[[credentials.systems]]` entry as a system does. A
+system's completing callback may carry `outputs`, its declared outputs by
+name, which the call's `output_map` binds. A
 dispatch is a `POST` of a `DISPATCH_REQUEST` with `correlation_id`,
 `callback` (the callback route under `[auth] public_url`),
 `task_execution`, and `service`, `operation` and `arguments` (the

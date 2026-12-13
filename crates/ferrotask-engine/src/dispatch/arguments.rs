@@ -20,7 +20,7 @@ use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use serde::ser::{Error as _, SerializeSeq as _};
 
-use super::Arguments;
+use super::Values;
 use crate::condition::compile::{Condition, ConditionError};
 use crate::condition::context::{PlanContext, PlanContextError};
 use crate::condition::outcome::{BindError, bind};
@@ -83,10 +83,10 @@ pub fn evaluate(
     plan: &WorkPlan,
     call: &SystemCallData,
     values: &[&ContextValue],
-) -> Result<Arguments, ArgumentError> {
+) -> Result<Values, ArgumentError> {
     let mappings = call.input_map.as_deref().unwrap_or_default();
     if mappings.is_empty() {
-        return Ok(Arguments::default());
+        return Ok(Values::default());
     }
     let context = PlanContext::of(plan).map_err(ArgumentError::Context)?;
     let (bound, _) = bind(&context, values)?;
@@ -105,7 +105,7 @@ pub fn evaluate(
         })?;
         arguments.insert(parameter(), json);
     }
-    Ok(Arguments::new(arguments))
+    Ok(Values::new(arguments))
 }
 
 /// The value one mapping's `expression` gives over `bound`; `None` when it
