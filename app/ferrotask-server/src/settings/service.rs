@@ -171,7 +171,7 @@ struct Entry<'a> {
     #[serde(rename = "type")]
     kind: &'static str,
     step: &'static str,
-    group: &'static str,
+    group: &'a str,
     schema_version: i32,
     replaces: Option<i64>,
     proposal: Option<i64>,
@@ -253,6 +253,42 @@ impl SettingsService {
             outcome,
         );
         step::settle(place, access).await;
+    }
+
+    /// Writes `row` in `tx` with its signed journal entry of `step`,
+    /// commits, and returns the row's id; a refused write is judged as
+    /// [`Self::refused`] judges it.
+    async fn write(
+        &self,
+        mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+        row: NewRow<'_>,
+        step: &'static str,
+    ) -> Result<i64, Refusal> {
+        let entry = Entry {
+            kind: "setting",
+            step,
+            group: row.group,
+            schema_version: row.schema_version,
+            replaces: row.replaces,
+            proposal: row.proposal,
+            proposer: row.proposer,
+            approver: row.approver,
+            refuser: row.refuser,
+            value: row.value,
+        };
+        let entry = RawValue::from_string(serde_json::to_string(&entry)?)?;
+        let inserted = insert(&mut tx, row, &entry, self.lane.signer(), self.lane.view()).await;
+        let (id, _appended) = match inserted {
+            Ok(written) => written,
+            Err(error) => {
+                drop(tx);
+                return Err(self.refused(error).await);
+            }
+        };
+        tx.commit().await.map_err(SettingsError::from)?;
+        self.lane.committed();
+        self.swept().await;
+        Ok(id)
     }
 
     async fn refused(&self, error: SettingsError) -> Refusal {
@@ -337,46 +373,23 @@ impl SettingsService {
         } else {
             (State::Proposed, None, "proposed")
         };
-        let entry = Entry {
-            kind: "setting",
-            step,
-            group: group.name(),
-            schema_version: SCHEMA_VERSION,
-            replaces: Some(current.id),
-            proposal: None,
-            proposer: person.subject(),
-            approver,
-            refuser: None,
-            value: &raw,
-        };
-        let inserted = insert(
-            &mut tx,
-            NewRow {
-                group: group.name(),
-                schema_version: SCHEMA_VERSION,
-                value: &raw,
-                state,
-                replaces: Some(current.id),
-                proposal: None,
-                proposer: person.subject(),
-                approver,
-                refuser: None,
-            },
-            &RawValue::from_string(serde_json::to_string(&entry)?)?,
-            self.lane.signer(),
-            self.lane.view(),
-        )
-        .await;
-        let (id, _appended) = match inserted {
-            Ok(written) => written,
-            Err(error) => {
-                drop(tx);
-                return Err(self.refused(error).await);
-            }
-        };
-        tx.commit().await.map_err(SettingsError::from)?;
-        self.lane.committed();
-        self.swept().await;
+        let id = self
+            .write(
+                tx,
+                NewRow {
+                    group: group.name(),
+                    schema_version: SCHEMA_VERSION,
+                    value: &raw,
+                    state,
+                    replaces: Some(current.id),
+                    proposal: None,
+                    proposer: person.subject(),
+                    approver,
+                    refuser: None,
+                },
+                step,
+            )
+            .await?;
         Ok(if at_once {
             Committed::Approved { version: id }
         } else {
@@ -489,46 +502,23 @@ impl SettingsService {
         let raw = RawValue::from_string(open.value.clone())?;
         let approver = (state == State::Approved).then(|| person.subject());
         let refuser = (state == State::Refused).then(|| person.subject());
-        let entry = Entry {
-            kind: "setting",
-            step: state.name(),
-            group: group.name(),
-            schema_version: open.schema_version,
-            replaces: open.replaces,
-            proposal: Some(proposal),
-            proposer: &open.proposer,
-            approver,
-            refuser,
-            value: &raw,
-        };
-        let inserted = insert(
-            &mut tx,
-            NewRow {
-                group: group.name(),
-                schema_version: open.schema_version,
-                value: &raw,
-                state,
-                replaces: open.replaces,
-                proposal: Some(proposal),
-                proposer: &open.proposer,
-                approver,
-                refuser,
-            },
-            &RawValue::from_string(serde_json::to_string(&entry)?)?,
-            self.lane.signer(),
-            self.lane.view(),
-        )
-        .await;
-        let (id, _appended) = match inserted {
-            Ok(written) => written,
-            Err(error) => {
-                drop(tx);
-                return Err(self.refused(error).await);
-            }
-        };
-        tx.commit().await.map_err(SettingsError::from)?;
-        self.lane.committed();
-        self.swept().await;
+        let id = self
+            .write(
+                tx,
+                NewRow {
+                    group: group.name(),
+                    schema_version: open.schema_version,
+                    value: &raw,
+                    state,
+                    replaces: open.replaces,
+                    proposal: Some(proposal),
+                    proposer: &open.proposer,
+                    approver,
+                    refuser,
+                },
+                state.name(),
+            )
+            .await?;
         Ok(match state {
             State::Approved => Committed::Approved { version: id },
             State::Refused => Committed::Refused,
