@@ -163,6 +163,7 @@ const PRIVACY: &[(&str, &[&str])] = &[
     ("context_value.names_uid", &["UPDATE"]),
     ("dispatch", &["DELETE"]),
     ("erased_member", &["INSERT"]),
+    ("erasing_keys()", &["EXECUTE"]),
     ("erasing_members()", &["EXECUTE"]),
     ("erasure_candidate", &["INSERT", "SELECT"]),
     ("erasure_candidate.confirm_reference", &["UPDATE"]),

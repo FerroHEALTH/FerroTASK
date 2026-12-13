@@ -93,6 +93,17 @@ CREATE POLICY context_value_erased_result ON context_value FOR UPDATE TO ferrota
   USING (names_uid IN (SELECT erasing_results()))
   WITH CHECK (names_uid IS NULL);
 
+-- The keys an erasure destroys: the subject's own, and each focus's party
+-- key linked to it, which names the same patient (section 8.5).
+CREATE FUNCTION erasing_keys() RETURNS SETOF uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+BEGIN ATOMIC
+  SELECT nullif(current_setting('ferrotask.erasing_key', true), '')::uuid
+  UNION
+  SELECT party_key_id FROM subject_key_link
+  WHERE ehr_key_id = nullif(current_setting('ferrotask.erasing_key', true), '')::uuid;
+END;
+
 -- The members of group executions sealed under the key of the subject
 -- being erased: each patient's own items in a group with no key of its own
 -- (section 8.5). Only the columns a tombstone keeps, none personal.
@@ -105,8 +116,7 @@ BEGIN ATOMIC
   SELECT i.item_execution_id, i.execution_id, i.plan_execution_id, i.is_group, i.item_id,
     i.execution_number, i.parent, i.retry_of, i.state
   FROM item_execution i JOIN work_plan_execution w ON w.execution_id = i.execution_id
-  WHERE w.key_id IS NULL
-    AND i.key_id = nullif(current_setting('ferrotask.erasing_key', true), '')::uuid
+  WHERE w.key_id IS NULL AND i.key_id IN (SELECT erasing_keys())
   ORDER BY i.execution_id, i.item_execution_id;
 END;
 
@@ -118,12 +128,11 @@ CREATE FUNCTION tombstone_member(member uuid, tombstone jsonb, to_state text, le
 RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
-  erasing uuid := nullif(current_setting('ferrotask.erasing_key', true), '')::uuid;
   inside uuid[];
 BEGIN
   UPDATE item_execution SET record = tombstone, record_sealed = NULL, key_id = NULL,
     seal_algorithm = NULL, state = to_state, row_version = row_version + 1
-  WHERE item_execution_id = member AND key_id = erasing;
+  WHERE item_execution_id = member AND key_id IN (SELECT erasing_keys());
   IF NOT FOUND THEN
     RAISE EXCEPTION 'member % is not sealed under the subject being erased', member;
   END IF;
