@@ -110,11 +110,8 @@ pub(crate) async fn evaluate(
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     withdraw_ended(tx, execution_id, now, recording).await?;
     let mut moved = Vec::new();
-    if !any_armed(&*tx.definition(execution_id).await?) {
-        return Ok(moved);
-    }
-    let state = tx.state(execution_id, recording.subject).await?;
-    if state.work_plan.record.status != ExecutionStatus::Active {
+    let state = tx.state(execution_id, recording.keys()).await?;
+    if !any_armed(&state.definition) || state.work_plan.record.status != ExecutionStatus::Active {
         return Ok(moved);
     }
     let records: Vec<HierObjectId> = open_records(&state)?
@@ -136,7 +133,7 @@ async fn item(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     if state.work_plan.record.status != ExecutionStatus::Active {
         return Ok(Vec::new());
     }
@@ -314,7 +311,7 @@ pub(crate) async fn confirmed(
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let execution_id = execution::uuid(&proposal.work_plan_execution)?;
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     let record = state
         .record(execution::uuid(&proposal.target)?)
         .ok_or(ExecutionError::Inconsistent)?;
@@ -714,7 +711,7 @@ async fn withdraw_ended(
     if targets.is_empty() {
         return Ok(());
     }
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     for target in targets {
         let uid: Uuid = target.parse().map_err(|source| ExecutionError::Uid {
             uid: target.clone(),

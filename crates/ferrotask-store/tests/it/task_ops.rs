@@ -85,7 +85,7 @@ async fn a_business_status_is_set_on_an_open_task_under_its_row_version() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -150,7 +150,7 @@ async fn an_acknowledged_hold_applies_its_outcome_for_an_entitled_caller_once() 
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();

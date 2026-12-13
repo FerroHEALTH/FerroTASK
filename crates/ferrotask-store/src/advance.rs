@@ -16,7 +16,7 @@
 //! [`ferrotask_engine::advance`] decide.
 
 use ferrotask_engine::advance::{self, AdvanceError};
-use ferrotask_engine::arm::{self, NoAppointments};
+use ferrotask_engine::arm;
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::execution::{Act, OpenTask};
 use ferrotask_engine::history::{Header, Pending};
@@ -32,6 +32,7 @@ use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use uuid::Uuid;
 
+use crate::appointment::Booked;
 use crate::execution::{Change, ExecutionError};
 use crate::executor::{ExecutorError, minter, pending};
 use crate::timing::{self, Resolving};
@@ -69,11 +70,15 @@ pub(crate) async fn after<C: CdrPort + Sync>(
     let mut current = moved.parent.cloned();
     let mut body_moved = false;
     while let Some(uid) = current {
-        let state = tx.state(execution_id, recording.subject).await?;
+        let state = tx.state(execution_id, recording.keys()).await?;
         if !running(&state.work_plan.record.status) {
             return Ok(more);
         }
-        let deferred = timing::deferred(tx, &state).await?;
+        let deferred: Vec<HierObjectId> = timing::deferred(tx, &state)
+            .await?
+            .iter()
+            .map(|deferral| deferral.iteration.into())
+            .collect();
         let (group, row_version) = state.group(&uid).ok_or(ExecutionError::Inconsistent)?;
         let item = item_of(&state, &group)?;
         let records = records_of(&state, &group.plan_execution);
@@ -269,7 +274,7 @@ pub(crate) async fn reach_member<C: CdrPort + Sync>(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     reach(
         tx,
         cdr,
@@ -340,8 +345,8 @@ async fn reach<C: CdrPort + Sync>(
         },
         &state.definition,
         now.timestamp(),
-        &state.timeline,
-        &NoAppointments,
+        state.timeline()?,
+        &Booked::read(tx, execution_id, &state.definition, recording.subject).await?,
     )?;
     let items: Vec<ItemExecution> = reached
         .groups
@@ -386,7 +391,7 @@ pub(crate) async fn enable_reached(
     if uids.is_empty() {
         return Ok(Vec::new());
     }
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     // NOTE: PROC 2.0.0 draft, "Aggregate state", Suspending an execution: while the execution is
     // suspended the engine enables nothing.
     if state.work_plan.record.status != ExecutionStatus::Active {
@@ -424,7 +429,7 @@ async fn follow_body(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<(), ExecutorError> {
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     let stored = state
         .plans
         .iter()

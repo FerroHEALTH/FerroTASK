@@ -28,7 +28,7 @@ use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_engine::phase::Create;
 use ferrotask_store::executor::{self, ExecutorError};
-use ferrotask_store::seal::{SealError, SubjectKey};
+use ferrotask_store::seal::{Kek, SealError};
 use ferrotask_store::store::{Store, migrate};
 use ferrotask_store::transition::Recording;
 use ferrotask_testkit::containers::postgres;
@@ -316,11 +316,12 @@ async fn execute(
     plan: &WorkPlan,
     hash: &str,
 ) -> Result<(Duration, Duration, Uuid), DefinitionBenchError> {
-    let key = SubjectKey::generate()?;
+    let key = Kek::new("bench-kek", &[0x4b; 32])?.generate_key()?;
     let recording = Recording {
         data_category: "default",
         subject: Some(&key),
         service: None,
+        keyring: None,
     };
     let (caller, at) = (caller(), at());
     let subject = PartyProxy::PartySelf(PartySelf { external_ref: None });
@@ -366,7 +367,7 @@ async fn execute(
 /// Registers the definition `json` as an approved artefact, as the
 /// approval workflow leaves it, and returns its content hash in
 /// hexadecimal.
-async fn artefact(owner: &Store, json: &str) -> Result<String, DefinitionBenchError> {
+pub(crate) async fn artefact(owner: &Store, json: &str) -> Result<String, DefinitionBenchError> {
     let hash: Vec<u8> = sqlx::query_scalar(
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
          VALUES (sha256(convert_to($1, 'UTF8')), 'tp', 'bench', '1.0.0', convert_to($1, 'UTF8'), ARRAY['bench'], 'bench', decode(repeat('ee', 32), 'hex')) \

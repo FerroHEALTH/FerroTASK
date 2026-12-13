@@ -108,6 +108,9 @@ pub enum ArtefactError {
     /// An approval's action classes do not read.
     #[error("an approval's action classes do not read")]
     Classes(#[source] serde_json::Error),
+    /// A stored definition a work plan execution runs is no work plan.
+    #[error("the stored definition is no WORK_PLAN")]
+    Definition(#[source] serde_json::Error),
 }
 
 /// Takes the artefact's lock for the transaction: shared for an admission,
@@ -253,8 +256,9 @@ async fn insert_retired(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, \
-         risk_reference, action_classes, template_hashes, journal_entry) \
-         SELECT artefact_hash, 'retired', $2, $3, $4, $5, action_classes, template_hashes, $6 \
+         risk_reference, action_classes, operation_signatures, template_hashes, journal_entry) \
+         SELECT artefact_hash, 'retired', $2, $3, $4, $5, action_classes, operation_signatures, \
+         template_hashes, $6 \
          FROM approval WHERE artefact_hash = $1 ORDER BY approval_id DESC LIMIT 1",
     )
     .bind(retirement.artefact.as_slice())
@@ -372,6 +376,31 @@ pub async fn action_classes(
     .fetch_optional(conn)
     .await?;
     match classes {
+        Some(text) => serde_json::from_str(&text).map_err(ArtefactError::Classes),
+        None => Ok(BTreeMap::new()),
+    }
+}
+
+/// Returns the signature the latest approval of `artefact` recorded for
+/// each called operation, by `service/operation`; empty for an artefact
+/// with no approval.
+///
+/// # Errors
+///
+/// Returns [`ArtefactError::Store`] when the read fails, and
+/// [`ArtefactError::Classes`] when the stored signatures do not read.
+pub async fn operation_signatures(
+    conn: &mut PgConnection,
+    artefact: &[u8; 32],
+) -> Result<BTreeMap<String, String>, ArtefactError> {
+    let signatures: Option<String> = sqlx::query_scalar(
+        "SELECT operation_signatures::text FROM approval WHERE artefact_hash = $1 \
+         ORDER BY approval_id DESC LIMIT 1",
+    )
+    .bind(artefact.as_slice())
+    .fetch_optional(conn)
+    .await?;
+    match signatures {
         Some(text) => serde_json::from_str(&text).map_err(ArtefactError::Classes),
         None => Ok(BTreeMap::new()),
     }

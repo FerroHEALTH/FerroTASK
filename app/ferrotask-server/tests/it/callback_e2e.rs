@@ -20,7 +20,7 @@ use ferrohealth_smart::config::ServerTls;
 use ferrohealth_smart::config::endpoint::EndpointSection;
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_engine::dispatch::exchange::{Dispatches, send};
-use ferrotask_engine::dispatch::{Channel, CorrelationId, Receipt, Request};
+use ferrotask_engine::dispatch::{Channel, CorrelationId, Receipt, Request, Values};
 use ferrotask_engine::execution::{Act, Ending, Work};
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_server::callback::{Body, Callbacks, Identity, Refusal, routes};
@@ -36,6 +36,7 @@ use ferrotask_server::smart::honours::Honours;
 use ferrotask_server::task;
 use ferrotask_store::dispatch::{self, Sender, Sending};
 use ferrotask_store::executor;
+use ferrotask_store::subject::Keyring;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -51,10 +52,10 @@ use crate::smart::{Claims, ISSUER, PUBLIC, ml_dsa};
 use crate::task_e2e::{Case, EXECUTION, at, case, kek, nurse};
 
 /// The client of the laboratory, the system the dispatch goes to.
-const LAB: &str = "lab-client";
+pub(crate) const LAB: &str = "lab-client";
 
 /// The client of a configured organisation the dispatch does not go to.
-const RADIOLOGY: &str = "radiology-client";
+pub(crate) const RADIOLOGY: &str = "radiology-client";
 
 /// The scope every callback needs.
 const SCOPE: &str = "system/task-*.u";
@@ -86,42 +87,76 @@ async fn configure(case: &Case) {
 
 /// Configures the laboratory as [`configure`] does, its `order` operation
 /// at `endpoint`.
-async fn configure_at(case: &Case, endpoint: &str) {
+pub(crate) async fn configure_at(case: &Case, endpoint: &str) {
     seed_settings(&case.stores.owner, &case.stores.lane(&case.stores.owner))
         .await
         .unwrap();
-    let settings = service(&case.stores, false);
-    let seeded = version(&case.stores.application, Group::Systems).await;
-    let value = json!({
-        "services": [{
-            "name": "https://lab.example/orders",
-            "client_id": LAB,
-            "operations": [{
-                "name": "order",
-                "endpoint": endpoint,
-                "class": "logistics"
-            }]
-        }],
-        "organisations": [{
+    operations(
+        case,
+        &json!([{"name": "order", "endpoint": endpoint, "class": "logistics"}]),
+    )
+    .await;
+}
+
+/// Declares `operations` as the laboratory's, beside the radiology
+/// organisation, through a second administrator's approval where the
+/// change needs one.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the systems setting is written as its JSON, the wire seam of the settings"
+)]
+pub(crate) async fn operations(case: &Case, operations: &serde_json::Value) {
+    systems(
+        case,
+        operations,
+        &json!([{
             "namespace": "local",
             "id": "radiology",
             "endpoint": "https://radiology.example/requests",
             "client_id": RADIOLOGY
-        }]
+        }]),
+    )
+    .await;
+}
+
+/// Declares `operations` as the laboratory's and `organisations`, through
+/// a second administrator's approval where the change needs one.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the systems setting is written as its JSON, the wire seam of the settings"
+)]
+pub(crate) async fn systems(
+    case: &Case,
+    operations: &serde_json::Value,
+    organisations: &serde_json::Value,
+) {
+    let settings = service(&case.stores, false);
+    let current = version(&case.stores.application, Group::Systems).await;
+    let value = json!({
+        "services": [{
+            "name": "https://lab.example/orders",
+            "client_id": LAB,
+            "operations": operations
+        }],
+        "organisations": organisations
     });
-    let Committed::Proposed { proposal } = settings
-        .propose(&admin("a1"), Group::Systems, seeded, &value.to_string())
+    // NOTE: docs/architecture.md section 25.11: removing a declaration is the safe direction and applies at once.
+    match settings
+        .propose(&admin("a1"), Group::Systems, current, &value.to_string())
         .await
         .unwrap()
-    else {
-        panic!("a systems change waits for a second administrator");
-    };
-    settings.approve(&admin("a2"), proposal).await.unwrap();
+    {
+        Committed::Proposed { proposal } => {
+            settings.approve(&admin("a2"), proposal).await.unwrap();
+        }
+        Committed::Approved { .. } => {}
+        other => panic!("a systems change is proposed or applied, not {other:?}"),
+    }
 }
 
 /// Dispatches the `order` task through the laboratory and returns its
 /// correlation id.
-async fn dispatched(case: &Case) -> Uuid {
+pub(crate) async fn dispatched(case: &Case) -> Uuid {
     dispatched_through(case, &Lab).await
 }
 
@@ -146,13 +181,14 @@ async fn dispatched_through<C: Channel + Sync>(case: &Case, channel: &C) -> Uuid
         correlation_id: CorrelationId::new(correlation_id.to_string()),
         task_execution: prepared.task.uid.clone(),
         target: prepared.dispatchable.target().clone(),
+        arguments: Values::default(),
     };
     let made = send(
         channel,
         &mut Dispatches::default(),
         &prepared.dispatchable,
         &prepared.task.state,
-        &request,
+        (&request, None),
     )
     .await
     .unwrap();
@@ -178,13 +214,16 @@ async fn dispatched_through<C: Channel + Sync>(case: &Case, channel: &C) -> Uuid
 
 /// The callback service of `case`, acting as the service identity, with
 /// the settings it reads the systems from.
-async fn callbacks(case: &Case) -> (Arc<Callbacks<ItsRestCdr>>, Arc<SettingsCache>) {
+pub(crate) async fn callbacks(case: &Case) -> (Arc<Callbacks<ItsRestCdr>>, Arc<SettingsCache>) {
     let cache = SettingsCache::new(case.stores.application.clone());
     cache.refresh().await;
     let callbacks = Arc::new(Callbacks::new(
         case.stores.application.clone(),
         Arc::clone(&cache),
-        Some(Arc::new(kek())),
+        Some(Keyring::opening(
+            case.stores.application.pool().clone(),
+            Arc::new(kek()),
+        )),
         Some(Identity {
             client_id: "ferrotask".to_owned(),
             cdr: case.adapter.clone(),
@@ -193,7 +232,7 @@ async fn callbacks(case: &Case) -> (Arc<Callbacks<ItsRestCdr>>, Arc<SettingsCach
     (callbacks, cache)
 }
 
-fn notification(correlation_id: &str, outcome: CallbackOutcome) -> CallbackNotification {
+pub(crate) fn notification(correlation_id: &str, outcome: CallbackOutcome) -> CallbackNotification {
     CallbackNotification {
         correlation_id: correlation_id.to_owned(),
         outcome,
@@ -206,10 +245,11 @@ fn notification(correlation_id: &str, outcome: CallbackOutcome) -> CallbackNotif
     }
 }
 
-fn body(notification: CallbackNotification) -> Body {
+pub(crate) fn body(notification: CallbackNotification) -> Body {
     Body {
         notification,
         output: None,
+        outputs: None,
     }
 }
 
@@ -223,7 +263,7 @@ async fn history(case: &Case) -> i64 {
 }
 
 /// The state of the dispatch `correlation_id`.
-async fn dispatch_state(case: &Case, correlation_id: Uuid) -> String {
+pub(crate) async fn dispatch_state(case: &Case, correlation_id: Uuid) -> String {
     sqlx::query_scalar("SELECT dispatch_state FROM dispatch WHERE correlation_id = $1")
         .bind(correlation_id)
         .fetch_one(case.stores.owner.pool())
@@ -474,48 +514,11 @@ async fn a_dispatch_reaches_its_endpoint_and_its_owed_cancellation_follows() {
 }
 
 /// The body of the wire case.
-#[expect(
-    clippy::too_many_lines,
-    reason = "the journey checks the dispatch and its cancellation where each happens"
-)]
 async fn over_the_wire() {
     let case = Box::pin(case()).await;
     let peer = crate::https_stub::start(0).await;
     configure_at(&case, &format!("{}/orders/order", peer.base)).await;
-    let cache = SettingsCache::new(case.stores.application.clone());
-    cache.refresh().await;
-    let key = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(
-        key.path(),
-        rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_65)
-            .unwrap()
-            .serialize_pem(),
-    )
-    .unwrap();
-    let endpoint: EndpointSection = serde_json::from_value(json!({
-        "url": peer.base,
-        "tls": {"trust_roots_file": peer.roots_file()},
-        "retry": {"max_attempts": 1},
-        "credentials": {"oauth": {
-            "token_endpoint": format!("{}/token", peer.base),
-            "client_id": "ferrotask-at-lab",
-            "client_auth": "private_key_jwt",
-            "private_key_file": key.path(),
-            "assertion_alg": "ML-DSA-65"
-        }}
-    }))
-    .unwrap();
-    let client =
-        OutboundClient::build_sharing_tls(&endpoint, "credentials.systems.endpoint", &ServerTls)
-            .unwrap();
-    let channel = HttpChannel::new(
-        (case.stores.application.clone(), cache),
-        BTreeMap::from([(
-            Addressee::Service("https://lab.example/orders".to_owned()),
-            client,
-        )]),
-        "https://ferrotask.example/ferrotask/rest/openehr/v1/callback_notification",
-    );
+    let (channel, _cache, _key) = lab_channel(&case, &peer).await;
 
     let correlation_id = dispatched_through(&case, &channel).await;
     let posted = peer.posted();
@@ -598,4 +601,61 @@ async fn cancel_state(case: &Case, correlation_id: Uuid) -> String {
         .fetch_one(case.stores.application.pool())
         .await
         .unwrap()
+}
+
+/// The channel to the laboratory at `peer` under its client credentials,
+/// over the settings of `case`, with the settings it reads and the key file
+/// its client signs with.
+pub(crate) async fn lab_channel(
+    case: &Case,
+    peer: &crate::https_stub::Peer,
+) -> (HttpChannel, Arc<SettingsCache>, tempfile::NamedTempFile) {
+    channel_to(
+        case,
+        peer,
+        Addressee::Service("https://lab.example/orders".to_owned()),
+    )
+    .await
+}
+
+/// The channel to `addressee` at `peer` under its client credentials, over
+/// the settings of `case`, with the settings it reads and the key file its
+/// client signs with.
+pub(crate) async fn channel_to(
+    case: &Case,
+    peer: &crate::https_stub::Peer,
+    addressee: Addressee,
+) -> (HttpChannel, Arc<SettingsCache>, tempfile::NamedTempFile) {
+    let cache = SettingsCache::new(case.stores.application.clone());
+    cache.refresh().await;
+    let key = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(
+        key.path(),
+        rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_65)
+            .unwrap()
+            .serialize_pem(),
+    )
+    .unwrap();
+    let endpoint: EndpointSection = serde_json::from_value(json!({
+        "url": peer.base,
+        "tls": {"trust_roots_file": peer.roots_file()},
+        "retry": {"max_attempts": 1},
+        "credentials": {"oauth": {
+            "token_endpoint": format!("{}/token", peer.base),
+            "client_id": "ferrotask-at-lab",
+            "client_auth": "private_key_jwt",
+            "private_key_file": key.path(),
+            "assertion_alg": "ML-DSA-65"
+        }}
+    }))
+    .unwrap();
+    let client =
+        OutboundClient::build_sharing_tls(&endpoint, "credentials.systems.endpoint", &ServerTls)
+            .unwrap();
+    let channel = HttpChannel::new(
+        (case.stores.application.clone(), Arc::clone(&cache)),
+        BTreeMap::from([(addressee, client)]),
+        "https://ferrotask.example/ferrotask/rest/openehr/v1/callback_notification",
+    );
+    (channel, cache, key)
 }

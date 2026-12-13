@@ -104,11 +104,20 @@ answers `503` and no event is delivered. A delivery that is not answered
 ## External systems
 
 FerroTASK dispatches a system task, and its cancellation, to the endpoint
-the `systems` runtime setting gives its operation or organisation. A
+the `systems` runtime setting gives its operation or organisation. The
+engine dispatches a `logistics` operation that no patient data starts by
+itself, under the service identity, once the task is `available`; an
+operation the setting no longer declares as the approval confirmed it
+holds the task until the setting changes. An external request is posted
+when its performer commences it (or completes a non-blocking one), so its
+organisation needs a `[[credentials.systems]]` entry as a system does. A
+system's completing callback may carry `outputs`, its declared outputs by
+name, which the call's `output_map` binds. A
 dispatch is a `POST` of a `DISPATCH_REQUEST` with `correlation_id`,
 `callback` (the callback route under `[auth] public_url`),
-`task_execution`, and `service` and `operation` for a system call or
-`request_kind` for an external request; its cancellation is a `POST` of a
+`task_execution`, and `service`, `operation` and `arguments` (the
+evaluated `input_map`, by input name) for a system call or `request_kind`
+for an external request; its cancellation is a `POST` of a
 `DISPATCH_CANCELLATION` naming the `correlation_id` to the same endpoint.
 A `2xx` answer delivers either. A cancellation a timeout, an exit or the
 end of an execution records is owed on its dispatch in the same

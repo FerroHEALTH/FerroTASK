@@ -264,3 +264,11 @@ impl ferrotask_store::upload::ServedTemplates for Served {
         std::future::ready(Ok(self.0.get(template_id).cloned()))
     }
 }
+
+/// A fresh subject key under the suite's key-encryption key.
+pub(crate) fn subject_key() -> ferrotask_store::seal::SubjectKey {
+    ferrotask_store::seal::Kek::new("kek-suite", &[0x4b; 32])
+        .unwrap()
+        .generate_key()
+        .unwrap()
+}

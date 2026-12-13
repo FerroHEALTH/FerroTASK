@@ -17,6 +17,7 @@ use openehr_proc::draft::proc_2_0::history::dispatch_kind::DispatchKind;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 
 use super::{Channel, CorrelationId, Dispatchable, Receipt, Record, Request};
+use crate::execution::Caller;
 use crate::lifecycle::{self, Cause, EngineMove, Item, Refusal, Task, WorkedBy};
 
 /// An open dispatch: one that waits for its outcome.
@@ -98,15 +99,18 @@ pub struct Dispatched<E> {
     pub failure: Option<E>,
     /// The `DISPATCH_EVENT`s to record.
     pub records: Vec<Record>,
+    /// The person whose request made the dispatch; `None` for the engine.
+    pub by: Option<Caller>,
 }
 
 /// Dispatches `request` for `dispatchable`, whose task is in `state`, once
-/// through `channel`.
+/// through `channel`, as the engine or, for `by`, inside that person's
+/// request.
 ///
 /// A blocking task is commenced and its dispatch opened; a non-blocking
 /// one is completed, recording only that the work was sent; a dispatch the
-/// channel cannot make fails the task. The move is checked against the
-/// transition table before anything is sent.
+/// channel cannot make fails the task, by the engine's move. The move is
+/// checked against the transition table before anything is sent.
 ///
 /// # Errors
 ///
@@ -119,16 +123,16 @@ pub async fn send<C: Channel>(
     dispatches: &mut Dispatches,
     dispatchable: &Dispatchable,
     state: &TaskState,
-    request: &Request,
+    (request, by): (&Request, Option<&Caller>),
 ) -> Result<Dispatched<C::Error>, SendError> {
     let item = item(dispatchable);
-    let (verb, cause) = if dispatchable.blocking() {
+    let (verb, engine) = if dispatchable.blocking() {
         (TaskTransition::Commence, EngineMove::BlockingDispatch)
     } else {
         (TaskTransition::Complete, EngineMove::NonBlockingDispatch)
     };
-    let entered = lifecycle::transition(item, state, &verb, &Cause::Engine(cause))
-        .map_err(SendError::Refused)?;
+    let cause = by.map_or(Cause::Engine(engine), |_| Cause::Performer);
+    let entered = lifecycle::transition(item, state, &verb, &cause).map_err(SendError::Refused)?;
     dispatches.take(&request.correlation_id)?;
     let record = |kind| Record {
         task_execution: request.task_execution.clone(),
@@ -153,6 +157,7 @@ pub async fn send<C: Channel>(
                 receipt: Some(receipt),
                 failure: None,
                 records: vec![record(DispatchKind::Sent)],
+                by: by.cloned(),
             })
         }
         Err(failure) => {
@@ -169,6 +174,7 @@ pub async fn send<C: Channel>(
                 receipt: None,
                 failure: Some(failure),
                 records: vec![record(DispatchKind::Failed)],
+                by: None,
             })
         }
     }

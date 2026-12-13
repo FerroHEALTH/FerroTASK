@@ -32,14 +32,16 @@ use axum::routing::post;
 use ferrotask_cdr::commit::compose::{CommitTemplate, ComposeError, FlatDocument};
 use ferrotask_cdr::error::CdrError;
 use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, Template, TemplateId};
-use ferrotask_engine::dispatch::Target;
 use ferrotask_engine::dispatch::exchange::CallbackError;
+use ferrotask_engine::dispatch::outputs::OutputError;
+use ferrotask_engine::dispatch::{Target, Values};
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::patient;
+use ferrotask_engine::system_call::Parameter;
 use ferrotask_store::dispatch::{self, CalledBack, Calling, DispatchError, OpenDispatch, Sender};
-use ferrotask_store::seal::{Kek, SubjectKey};
+use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
-use ferrotask_store::subject::{self, SubjectError};
+use ferrotask_store::subject::{self, Keyring, SubjectError};
 use ferrotask_store::transition::Recording;
 use http::StatusCode;
 use jiff::Timestamp;
@@ -70,6 +72,10 @@ pub struct Body {
     /// The output to commit, for a task that commits to an EHR.
     #[serde(default)]
     pub output: Option<FlatDocument>,
+    /// The system call's outputs by the operation's output name, which its
+    /// `output_map` binds, with a `completed` outcome.
+    #[serde(default)]
+    pub outputs: Option<Values>,
 }
 
 /// A callback that was not applied.
@@ -122,6 +128,13 @@ pub enum OutputRefusal {
     /// The output is refused before the CDR sees it.
     #[error(transparent)]
     Task(#[from] TaskError),
+    /// The task makes no system call the `systems` setting declares, so it
+    /// reports no outputs.
+    #[error("the task makes no declared system call, which reports outputs")]
+    NoCall,
+    /// The outputs do not bind through the call's `output_map`.
+    #[error(transparent)]
+    Outputs(Box<OutputError>),
 }
 
 impl Refusal {
@@ -134,6 +147,7 @@ impl Refusal {
             Self::NoOpenDispatch => proc::CORRELATION,
             Self::Conflict | Self::NoTransition => proc::STATE,
             Self::Entries => proc::ENTRIES,
+            Self::Output(OutputRefusal::NoCall | OutputRefusal::Outputs(_)) => proc::PARAMETER,
             Self::Output(_) => proc::COMMIT,
             Self::Unavailable(_) => proc::UNAVAILABLE,
             Self::Failed(_) => proc::FAILED,
@@ -161,14 +175,14 @@ pub struct Identity<C> {
 pub struct Callbacks<C> {
     store: Store,
     cache: Arc<SettingsCache>,
-    kek: Option<Arc<Kek>>,
+    keyring: Option<Keyring>,
     service: Option<Identity<C>>,
 }
 
 impl<C> std::fmt::Debug for Callbacks<C> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Callbacks")
-            .field("kek", &self.kek.is_some())
+            .field("keyring", &self.keyring.is_some())
             .field("service", &self.service.is_some())
             .finish_non_exhaustive()
     }
@@ -176,20 +190,20 @@ impl<C> std::fmt::Debug for Callbacks<C> {
 
 impl<C: CdrPort<Error = CdrError> + Sync> Callbacks<C> {
     /// The service over `store`, reading the `systems` setting from
-    /// `cache`, opening sealed records under `kek` and acting as `service`;
+    /// `cache`, opening sealed records through `keyring` and acting as `service`;
     /// without a service identity every callback is refused as
     /// unavailable.
     #[must_use]
     pub fn new(
         store: Store,
         cache: Arc<SettingsCache>,
-        kek: Option<Arc<Kek>>,
+        keyring: Option<Keyring>,
         service: Option<Identity<C>>,
     ) -> Self {
         Self {
             store,
             cache,
-            kek,
+            keyring,
             service,
         }
     }
@@ -255,6 +269,10 @@ impl<C: CdrPort<Error = CdrError> + Sync> Callbacks<C> {
             }
             .into(),
         );
+        let declared = match &body.outputs {
+            None => None,
+            Some(_) => Some(declared(systems, &prepared, &body.notification)?),
+        };
         let point = output.as_ref().map(crate::commit::Composed::point);
         dispatch::callback(
             self.store.pool(),
@@ -266,12 +284,14 @@ impl<C: CdrPort<Error = CdrError> + Sync> Callbacks<C> {
                 placement: &placement,
                 sender: &sender,
                 output: point.as_ref(),
+                outputs: body.outputs.as_ref().zip(declared.as_deref()),
                 now: &now.to_zoned_datetime(jiff::tz::TimeZone::UTC),
             },
             Recording {
                 data_category: DATA_CATEGORY,
                 subject: key.as_ref(),
                 service: Some(&service.client_id),
+                keyring: self.keyring.as_ref(),
             },
         )
         .await
@@ -289,7 +309,11 @@ impl<C: CdrPort<Error = CdrError> + Sync> Callbacks<C> {
         let Some(key_id) = key_id else {
             return Ok(None);
         };
-        let kek = self.kek.as_deref().ok_or(Refusal::Unavailable(None))?;
+        let kek = self
+            .keyring
+            .as_ref()
+            .map(Keyring::kek)
+            .ok_or(Refusal::Unavailable(None))?;
         subject::key_by_id(self.store.pool(), key_id, kek)
             .await
             .map_err(|error: SubjectError| Refusal::Failed(Box::new(error)))?
@@ -367,6 +391,31 @@ impl<C: CdrPort<Error = CdrError> + Sync> Callbacks<C> {
     }
 }
 
+/// The outputs the operation `prepared`'s call names declares in
+/// `systems`, for a callback whose `notification` completes it.
+fn declared(
+    systems: &Systems,
+    prepared: &dispatch::Prepared,
+    notification: &CallbackNotification,
+) -> Result<Vec<Parameter>, Refusal> {
+    if notification.outcome != CallbackOutcome::Completed {
+        return Err(OutputRefusal::NotCompleted.into());
+    }
+    let Target::SystemRequest { call } = prepared.dispatchable.target() else {
+        return Err(OutputRefusal::NoCall.into());
+    };
+    systems
+        .service(ferrotask_engine::system_call::service(call))
+        .and_then(|system| {
+            system
+                .operations
+                .iter()
+                .find(|op| op.name == call.operation)
+        })
+        .map(|operation| operation.outputs.clone())
+        .ok_or_else(|| OutputRefusal::NoCall.into())
+}
+
 /// Whether `client_id` is the client of a system or organisation `systems`
 /// configures.
 fn configured(systems: &Systems, client_id: &str) -> bool {
@@ -409,6 +458,8 @@ fn refused(error: DispatchError) -> Refusal {
         DispatchError::Callback(CallbackError::EntriesOutsideEhr) => Refusal::Entries,
         DispatchError::Callback(CallbackError::NoTransition(_)) => Refusal::NoTransition,
         DispatchError::OutputUnfinished => OutputRefusal::NotCompleted.into(),
+        DispatchError::OutputsNoCall => OutputRefusal::NoCall.into(),
+        DispatchError::Outputs(error) => OutputRefusal::Outputs(error).into(),
         error => Refusal::Failed(Box::new(error)),
     }
 }

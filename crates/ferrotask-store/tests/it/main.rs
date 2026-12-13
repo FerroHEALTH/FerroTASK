@@ -18,6 +18,8 @@ mod allocation;
 #[cfg(test)]
 mod anchor;
 #[cfg(test)]
+mod appointments;
+#[cfg(test)]
 mod approvals;
 #[cfg(test)]
 mod cds_jti;
@@ -43,6 +45,8 @@ mod deferral;
 mod deployment;
 #[cfg(test)]
 mod done;
+#[cfg(test)]
+mod erased_members;
 #[cfg(test)]
 mod erasure;
 #[cfg(test)]

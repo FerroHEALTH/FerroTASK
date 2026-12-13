@@ -10,6 +10,7 @@
 //! governs this: our own design.
 
 use ferrotask_store::journal::replay::Keyring;
+use ferrotask_store::subject;
 use std::sync::Arc;
 
 use axum::Router;
@@ -22,8 +23,8 @@ use ferrohealth_server::serve::{ServeError as StackError, run, shutdown_signal};
 use ferrohealth_server::stack::{self, StackPolicy};
 use ferrohealth_telemetry::request_log::RequestLog;
 use ferrohealth_telemetry::telemetry::Telemetry;
-use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
-use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
+use ferrotask_cdr::adapter::ItsRestCdr;
+use ferrotask_cdr::credentials::ServiceCdr;
 use ferrotask_store::journal::JournalSigner;
 use ferrotask_store::seal::{Kek, LookupKeys};
 use ferrotask_store::sink::Sink;
@@ -160,23 +161,26 @@ struct Acting<'a> {
 }
 
 /// Starts the lanes that open subject keys under the service identity, the
-/// recovery lane first and then the commit lane, and the lane that delivers
-/// owed dispatch cancellations, naming callbacks under `public_url`, each
-/// with its name, in the order `serve` finishes them.
+/// recovery lane first and then the commit lane, and the lane that makes
+/// due dispatches through `subjects` and delivers owed cancellations, naming
+/// callbacks under `public_url`, each with its name, in the order `serve`
+/// finishes them.
 fn cdr_lanes(
     store: &Store,
     cache: &Arc<SettingsCache>,
-    Acting {
+    acting: Acting<'_>,
+    subjects: Option<subject::Keyring>,
+    journal: (Arc<Lane>, Arc<Keyring>),
+    stop: &tokio::sync::watch::Sender<bool>,
+) -> Vec<(tokio::task::JoinHandle<()>, &'static str)> {
+    let kek = subjects.as_ref().map(|keyring| Arc::clone(keyring.kek()));
+    let Acting {
         credentials,
         access,
         declaration,
         public_url,
         ..
-    }: Acting<'_>,
-    kek: Option<Arc<Kek>>,
-    journal: (Arc<Lane>, Arc<Keyring>),
-    stop: &tokio::sync::watch::Sender<bool>,
-) -> Vec<(tokio::task::JoinHandle<()>, &'static str)> {
+    } = acting;
     let recovering = crate::recovery::start(
         store,
         cache,
@@ -201,16 +205,19 @@ fn cdr_lanes(
         kek_for_deliveries,
         stop.subscribe(),
     );
-    let cancellations = crate::dispatch::start(
-        (store, cache),
-        &credentials.systems,
-        public_url,
-        stop.subscribe(),
+    let dispatcher = identity(
+        cache,
+        acting,
+        "the dispatch lane's identity does not build; no task is dispatched",
     );
+    let cancellations = crate::dispatch::channel((store, cache), &credentials.systems, public_url)
+        .map(|channel| {
+            crate::dispatch::start(store, channel, (dispatcher, subjects), stop.subscribe())
+        });
     [
         recovering.map(|task| (task, "the recovery lane")),
         commits.map(|task| (task, "the commit lane")),
-        cancellations.map(|task| (task, "the cancellation lane")),
+        cancellations.map(|task| (task, "the dispatch and cancellation lane")),
         deliveries.map(|task| (task, "the subscription delivery lane")),
     ]
     .into_iter()
@@ -220,13 +227,13 @@ fn cdr_lanes(
 
 /// Starts the scheduler, which applies each fired timer through the store
 /// under the service identity of `credentials`, opening sealed records
-/// under `kek`, and reverts each A2b priority whose authorisation ended,
+/// through `keyring`, and reverts each A2b priority whose authorisation ended,
 /// reading the CDR's declaration from `acting`.
 fn scheduler(
     store: &Store,
     cache: &Arc<SettingsCache>,
     lane: &Arc<Lane>,
-    kek: Option<Arc<Kek>>,
+    keyring: Option<subject::Keyring>,
     Acting {
         credentials,
         access,
@@ -236,6 +243,7 @@ fn scheduler(
     }: Acting<'_>,
     stop: &tokio::sync::watch::Sender<bool>,
 ) -> tokio::task::JoinHandle<()> {
+    let kek = keyring.as_ref().map(|keyring| Arc::clone(keyring.kek()));
     let service = credentials
         .service_cdr
         .as_ref()
@@ -287,7 +295,7 @@ fn scheduler(
         store.clone(),
         Arc::clone(cache),
         Arc::clone(lane),
-        kek,
+        keyring,
         service,
     );
     let scheduler = match rereader {
@@ -344,15 +352,7 @@ fn service_cdr(
     cache: &Arc<SettingsCache>,
     refusal: &'static str,
 ) -> Option<ServiceCdr> {
-    let token = match ServiceToken::new(identity.grant.clone()) {
-        Ok(token) => token,
-        Err(error) => {
-            tracing::error!(error = %error, "{refusal}");
-            return None;
-        }
-    };
-    let config = CdrConfig::new((*identity.tls).clone());
-    match ServiceCdr::new(&config, crate::cdr::location(Arc::clone(cache)), token) {
+    match crate::cdr::service_cdr(identity, cache, None) {
         Ok(cdr) => Some(cdr),
         Err(error) => {
             tracing::error!(error = %error, "{refusal}");
@@ -362,37 +362,47 @@ fn service_cdr(
 }
 
 /// The callback service over `store`, acting as the service identity
-/// `acting` names with its calls recorded, and opening sealed records under
-/// `kek`; without a service identity every callback is refused as
+/// `acting` names with its calls recorded, and opening sealed records
+/// through `keyring`; without a service identity every callback is refused as
 /// unavailable.
 fn callbacks(
     store: &Store,
     cache: &Arc<SettingsCache>,
-    kek: Option<Arc<Kek>>,
+    keyring: Option<subject::Keyring>,
     acting: Acting<'_>,
 ) -> Arc<Callbacks<Recorded<ItsRestCdr>>> {
-    let service = acting
+    let service = identity(
+        cache,
+        acting,
+        "the callback service's identity does not build; every callback is refused",
+    );
+    Arc::new(Callbacks::new(
+        store.clone(),
+        Arc::clone(cache),
+        keyring,
+        service,
+    ))
+}
+
+/// The service identity `acting` names, with its CDR calls recorded;
+/// `None`, logged as `refusal`, when none is configured or it does not
+/// build.
+fn identity(
+    cache: &Arc<SettingsCache>,
+    acting: Acting<'_>,
+    refusal: &'static str,
+) -> Option<Identity<Recorded<ItsRestCdr>>> {
+    acting
         .credentials
         .service_cdr
         .as_ref()
         .zip(acting.access)
         .and_then(|(identity, access)| {
-            service_cdr(
-                identity,
-                cache,
-                "the callback service's identity does not build; every callback is refused",
-            )
-            .map(|cdr| Identity {
+            service_cdr(identity, cache, refusal).map(|cdr| Identity {
                 client_id: identity.grant.client_id.clone(),
                 cdr: recorder(identity, cache, access).wrap(cdr.into_cdr()),
             })
-        });
-    Arc::new(Callbacks::new(
-        store.clone(),
-        Arc::clone(cache),
-        kek,
-        service,
-    ))
+        })
 }
 
 /// The opened access record lane, its forwarder and its log, when `audit`
@@ -502,17 +512,7 @@ fn rest_api(parts: &RestApi<'_>) -> Router {
     let Some(service) = service(identity, parts.cache, access) else {
         return Router::new();
     };
-    let built = ServiceToken::new(identity.grant.clone())
-        .ok()
-        .and_then(|token| {
-            let config = CdrConfig::new((*identity.tls).clone());
-            ServiceCdr::new(
-                &config,
-                crate::cdr::location(Arc::clone(parts.cache)),
-                token,
-            )
-            .ok()
-        });
+    let built = crate::cdr::service_cdr(identity, parts.cache, None).ok();
     let Some(base) = built else {
         tracing::error!("the REST API's CDR client does not build; the REST API is not served");
         return Router::new();
@@ -550,6 +550,17 @@ fn rest_api(parts: &RestApi<'_>) -> Router {
         parts.acting.declaration.clone(),
     ))
     .with_module_trust(parts.acting.module_trust.clone());
+    let api = match crate::dispatch::channel(
+        (parts.store, parts.cache),
+        &parts.acting.credentials.systems,
+        parts.acting.public_url,
+    ) {
+        Some(channel) => api.with_external(crate::api::external::ExternalRequests::new(
+            channel,
+            Arc::clone(parts.cache),
+        )),
+        None => api,
+    };
     // NOTE: docs/architecture.md section 11.1: a subscription is taken only where the delivery lane runs.
     let api = if parts.acting.credentials.outbound.is_some() {
         api.with_subscriptions()
@@ -757,11 +768,12 @@ pub async fn serve(
         module_trust: &keys.module_trust,
         public_url: auth.public_url.as_deref(),
     };
-    let scheduler = scheduler(&store, &cache, &lane, keys.kek.clone(), acting, &stop);
-    let callbacks = callbacks(&store, &cache, keys.kek.clone(), acting);
-    let journal = (Arc::clone(&lane), Arc::from(keyring));
-    let cdr_lanes = cdr_lanes(&store, &cache, acting, keys.kek.clone(), journal, &stop);
     let lookup = Arc::new(keys.lookup);
+    let subjects = subject::Keyring::of(store.pool(), keys.kek.as_ref(), &lookup);
+    let scheduler = scheduler(&store, &cache, &lane, subjects.clone(), acting, &stop);
+    let callbacks = callbacks(&store, &cache, subjects.clone(), acting);
+    let journal = (Arc::clone(&lane), Arc::from(keyring));
+    let cdr_lanes = cdr_lanes(&store, &cache, acting, subjects, journal, &stop);
     let hooks = cds_service(
         &auth,
         (&store, &cache, &lane),
@@ -818,9 +830,8 @@ pub async fn serve(
         .await
         .map(|_drained| ())
         .map_err(ServeError::Serve);
-    let mut lanes = vec![(scheduler, "the scheduler")];
-    lanes.extend(cdr_lanes);
-    finish_lanes(lanes, shutdown_timeout).await;
+    let lanes = std::iter::once((scheduler, "the scheduler")).chain(cdr_lanes);
+    finish_lanes(lanes.collect(), shutdown_timeout).await;
     for task in [follower, publisher].into_iter().chain(report) {
         task.abort();
     }

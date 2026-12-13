@@ -20,12 +20,17 @@
 
 use ferrotask_engine::automation::load::Organisation;
 use ferrotask_engine::cdr::CdrPort;
+use ferrotask_engine::condition::armed::start_origin;
+use ferrotask_engine::condition::context::Origin;
+use ferrotask_engine::dispatch::arguments::{self, ArgumentError};
 use ferrotask_engine::dispatch::exchange::{self, CallbackError, Dispatched, Dispatches};
+use ferrotask_engine::dispatch::outputs::{self, OutputError};
 use ferrotask_engine::dispatch::record::{self, Recorded};
 use ferrotask_engine::dispatch::resolve::{self, ResolveError};
-use ferrotask_engine::dispatch::{CorrelationId, Dispatchable, Target};
-use ferrotask_engine::history::EventRefusal;
+use ferrotask_engine::dispatch::{CorrelationId, Dispatchable, Target, Values};
+use ferrotask_engine::history::{Attribution, EventRefusal, Header};
 use ferrotask_engine::patient::{self, Placement};
+use ferrotask_engine::system_call::Parameter;
 use ferrotask_engine::{perform, phase};
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -37,6 +42,7 @@ use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
+use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -100,9 +106,18 @@ pub enum DispatchError {
     /// The task breaks an invariant of the dispatch task it executes.
     #[error(transparent)]
     Resolve(#[from] ResolveError),
+    /// The system call's `input_map` does not evaluate.
+    #[error(transparent)]
+    Arguments(#[from] ArgumentError),
     /// The engine refused the callback.
     #[error(transparent)]
     Callback(#[from] CallbackError),
+    /// The callback reports outputs, and its task makes no system call.
+    #[error("only a system call's callback reports outputs")]
+    OutputsNoCall,
+    /// The reported outputs do not bind.
+    #[error(transparent)]
+    Outputs(Box<OutputError>),
     /// The callback carries an output, and its outcome does not finish the
     /// task.
     #[error("an output comes only with the callback that finishes the task")]
@@ -122,6 +137,12 @@ pub enum DispatchError {
     /// A statement failed.
     #[error("a dispatch statement failed")]
     Store(#[from] sqlx::Error),
+}
+
+impl From<OutputError> for DispatchError {
+    fn from(error: OutputError) -> Self {
+        Self::Outputs(Box::new(error))
+    }
 }
 
 /// A dispatch task as its dispatch reads it.
@@ -184,6 +205,46 @@ pub async fn prepare(
             .try_into()
             .map_err(|_length| ExecutionError::Inconsistent)?,
     })
+}
+
+/// What a system call the engine makes by itself sends and what fires it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CallInputs {
+    /// The evaluated `input_map`; none for an external request.
+    pub arguments: Values,
+    /// What can start the task, read from its `start` unevaluated
+    /// (`docs/architecture.md` section 10.1).
+    pub origin: Origin,
+}
+
+/// Evaluates the `input_map` of `prepared`'s system call over the context
+/// values its task reads, and classifies what starts it.
+///
+/// # Errors
+///
+/// Returns [`DispatchError::Arguments`] for an `input_map` that does not
+/// evaluate, and another [`DispatchError`] when a read fails.
+pub async fn call_inputs(
+    pool: &PgPool,
+    prepared: &Prepared,
+    key: Option<&SubjectKey>,
+) -> Result<CallInputs, DispatchError> {
+    let mut tx = pool.begin().await?;
+    let mut unit = Unit::new(&mut tx);
+    let state = unit.state(prepared.execution_id, key).await?;
+    let item = phase::plan_item(&state.definition, &prepared.task.item_id)
+        .ok_or(ExecutorError::NotInDefinition)?;
+    let origin = start_origin(&state.definition, phase::start_of(item));
+    let arguments = match prepared.dispatchable.target() {
+        Target::SystemRequest { call } => {
+            let stored = execution::values(&mut unit, prepared.execution_id, key).await?;
+            let values = crate::timing::read_by(&state, prepared.task.parent.as_ref(), &stored);
+            arguments::evaluate(&state.definition, call, &values)?
+        }
+        Target::ExternalRequest { .. } | Target::HandOff { .. } => Values::default(),
+    };
+    tx.commit().await?;
+    Ok(CallInputs { arguments, origin })
 }
 
 /// Who `dispatchable`'s dispatch goes to.
@@ -433,6 +494,10 @@ pub struct Calling<'a> {
     /// The commit point of the system task's output the callback carries,
     /// written with the callback once its outcome finishes the task.
     pub output: Option<&'a NewPoint<'a>>,
+    /// The outputs the callback reports, with the outputs the operation
+    /// declares, bound through the call's `output_map` once its outcome
+    /// finishes the task.
+    pub outputs: Option<(&'a Values, &'a [Parameter])>,
     /// When it is applied.
     pub now: &'a ZonedDateTime,
 }
@@ -480,7 +545,7 @@ pub async fn callback<C: CdrPort + Sync>(
     .fetch_optional(&mut *unit)
     .await?;
     let (execution_id, task_execution) = found.ok_or(DispatchError::NoOpenDispatch)?;
-    let stored = execution::item(&mut unit, task_execution, recording.subject).await?;
+    let stored = execution::item(&mut unit, task_execution, recording.keys()).await?;
     if stored.row_version != calling.expected {
         return Err(DispatchError::Conflict {
             expected: calling.expected,
@@ -533,6 +598,16 @@ pub async fn callback<C: CdrPort + Sync>(
         let subject = recording.subject.ok_or(ExecutionError::Unsealed)?;
         crate::commit::record(&mut unit, subject, point).await?;
     }
+    if let Some(outputs) = calling.outputs {
+        head = bind_outputs(
+            &mut unit,
+            (execution_id, &called),
+            (&dispatchable, outputs),
+            calling,
+            recording,
+        )
+        .await?;
+    }
     if accepted.moved.is_some()
         && let Some(after) = after(
             &mut unit,
@@ -556,6 +631,44 @@ pub async fn callback<C: CdrPort + Sync>(
             event,
         },
     })
+}
+
+/// Binds `outputs` through the `output_map` of `dispatchable`'s call once
+/// the callback finished the task `called`, and writes the values with
+/// their events, attributed to the callback's sender.
+async fn bind_outputs(
+    unit: &mut Unit<'_>,
+    (execution_id, called): (Uuid, &TaskExecution),
+    (dispatchable, outputs): (&Dispatchable, (&Values, &[Parameter])),
+    calling: &Calling<'_>,
+    recording: Recording<'_>,
+) -> Result<crate::history::Head, DispatchError> {
+    if called.state != TaskState::Completed {
+        return Err(DispatchError::OutputUnfinished);
+    }
+    let Target::SystemRequest { call } = dispatchable.target() else {
+        return Err(DispatchError::OutputsNoCall);
+    };
+    let state = unit.state(execution_id, recording.subject).await?;
+    let attribution = Attribution::new(EventSource::Callback, Some(calling.sender.clone()))?;
+    let bound = outputs::bind(
+        &state.definition,
+        call,
+        outputs,
+        &state.work_plan.record.uid,
+        &Header::new(calling.now, attribution),
+    )?;
+    Ok(unit
+        .write(
+            execution_id,
+            &Change {
+                values: bound.values.iter().collect(),
+                ..Change::default()
+            },
+            bound.events,
+            recording,
+        )
+        .await?)
 }
 
 /// Writes `task` over its row at `expected` with `events`.

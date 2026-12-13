@@ -222,6 +222,7 @@ async fn executing_as(stores: &Stores, (id, ehr): (Uuid, &str), key: &SubjectKey
         data_category: "default",
         subject: Some(key),
         service: Some("ferrotask-service"),
+        keyring: None,
     };
     let no_parameters: [Supplied; 0] = [];
     executor::create(
@@ -580,7 +581,7 @@ async fn a_new_task_execution_marks_its_subject_for_evaluation_again() {
 }
 
 /// The statements the application's role runs for one sweep that reverts
-/// nothing.
+/// nothing, but for the TLS check a new pooled connection runs at its start.
 async fn swept(stores: &Stores, priorities: &Priorities) -> i64 {
     run(
         &stores.owner,
@@ -594,7 +595,8 @@ async fn swept(stores: &Stores, priorities: &Priorities) -> i64 {
     assert!(swept.reverted.is_empty(), "nothing is reverted: {swept:?}");
     sqlx::query_scalar(
         "SELECT coalesce(sum(s.calls), 0)::bigint FROM pg_stat_statements s \
-         JOIN pg_roles r ON r.oid = s.userid WHERE r.rolname = 'task_app'",
+         JOIN pg_roles r ON r.oid = s.userid \
+         WHERE r.rolname = 'task_app' AND s.query NOT LIKE '%pg_stat_ssl%'",
     )
     .fetch_one(stores.owner.pool())
     .await

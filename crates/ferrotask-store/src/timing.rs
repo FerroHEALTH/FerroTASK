@@ -23,15 +23,14 @@
 //! functions decide, and this module only reads and stores.
 
 pub(crate) mod conditions;
+mod deferral;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrotask_engine::arm::related::Window;
 use ferrotask_engine::arm::retime::{self, Target, Waiting};
 use ferrotask_engine::arm::timeout::{self, Notified, Timeout};
-use ferrotask_engine::arm::{
-    self, ArmError, Gate, NoAppointments, RecordTimers, Slot, Specs, Timeline, Timer, events,
-};
+use ferrotask_engine::arm::{self, Gate, RecordTimers, Slot, Specs, Timer, events};
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::execution::{Act, Caller, OpenTask, Source, Work};
 use ferrotask_engine::exit::{self, Exit, Exited, SettledItem};
@@ -63,11 +62,12 @@ use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::appointment::{self, Booked};
 use crate::execution::{self, Change, ExecutionError, Write};
 use crate::executor::{ExecutorError, minter, pending};
 use crate::history::Head;
+use crate::keys::Keys;
 use crate::scope::{self, ScopeId, ScopeKind};
-use crate::seal::SubjectKey;
 use crate::timer::{self, DueTimer, NewTimer};
 use crate::transition::Recording;
 use crate::unit::{State, Unit};
@@ -227,8 +227,8 @@ fn ended(state: &TaskState) -> Result<bool, ExecutorError> {
         .is_terminal())
 }
 
-/// The task definitions `definition`'s tasks refine, from the Task Planning
-/// artefacts that declare their complete `DEFINITION_ID`.
+/// The task definitions the tasks of `definitions` refine, from the Task
+/// Planning artefacts that declare their complete `DEFINITION_ID`.
 ///
 /// # Errors
 ///
@@ -236,10 +236,10 @@ fn ended(state: &TaskState) -> Result<bool, ExecutorError> {
 /// [`ExecutorError::TaskDefinition`] for one that does not read.
 pub async fn task_definitions(
     tx: &mut PgConnection,
-    definition: &WorkPlan,
+    definitions: &[&WorkPlan],
 ) -> Result<Vec<TaskDefinition>, ExecutorError> {
     let mut named = BTreeSet::new();
-    for plan in &definition.plans {
+    for plan in definitions.iter().flat_map(|definition| &definition.plans) {
         collect_refs(&PlanItem::TaskGroup(plan.body.clone()), &mut named);
     }
     named_definitions(tx, named).await
@@ -497,7 +497,7 @@ pub async fn fire<C: CdrPort + Sync>(
     }
     let execution_id = due.execution_id;
     let record_uid = scope_record(tx, execution_id, due.scope).await?;
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     let record = state
         .record(record_uid)
         .ok_or(ExecutionError::Inconsistent)?;
@@ -733,7 +733,7 @@ async fn gate(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Option<TaskExecution>, ExecutorError> {
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     // NOTE: PROC 2.0.0 draft, "Aggregate state", Suspending an execution: while the execution is
     // suspended the engine enables nothing.
     if state.work_plan.record.status != ExecutionStatus::Active {
@@ -859,7 +859,7 @@ async fn retimed(
         timeout_due,
     };
     let window = if task.state == TaskState::Planned {
-        let retimed = retime::retime(waiting, &target, &mut checked, &state.timeline, now)?;
+        let retimed = retime::retime(waiting, &target, &mut checked, state.timeline()?, now)?;
         events.extend(retimed.events);
         *record = retimed.task;
         if let Some(wake) = retimed.wake {
@@ -871,7 +871,7 @@ async fn retimed(
             waiting,
             &target,
             &mut checked,
-            &state.timeline,
+            state.timeline()?,
             now,
         )?);
         None
@@ -964,7 +964,7 @@ pub(crate) async fn after<C: CdrPort + Sync>(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     let mut more = item_moved(tx, cdr, &state, moved, now, recording).await?;
     if ended(&moved.state)? {
         more.extend(iterate(tx, cdr, execution_id, Iterated::from(moved), now, recording).await?);
@@ -985,7 +985,7 @@ async fn regate(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     let waiting: Vec<HierObjectId> = state
         .tasks()
         .filter(|(task, _)| &task.plan_execution == plan_execution)
@@ -1028,7 +1028,7 @@ async fn item_moved<C: CdrPort + Sync>(
         return Ok(Vec::new());
     }
     let mut more = Box::pin(until_moved(tx, cdr, state, moved, now, recording)).await?;
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     let mut waiting = Vec::new();
     for (group, row_version) in state.groups() {
         if group.plan_execution == moved.plan_execution && !ended(&group.state)? {
@@ -1057,7 +1057,7 @@ async fn item_moved<C: CdrPort + Sync>(
                     }
                 }
                 Slot::Exit(index) => {
-                    let current = tx.state(execution_id, recording.subject).await?;
+                    let current = tx.state(execution_id, recording.keys()).await?;
                     let Some(fresh) = current.record(execution::uuid(record.uid())?) else {
                         continue;
                     };
@@ -1125,7 +1125,7 @@ async fn until_moved<C: CdrPort + Sync>(
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let execution_id = state.work_plan.execution_id;
-    let deferrals = deferred_in(tx, state).await?;
+    let deferrals = deferred(tx, state).await?;
     let records: Vec<(Iterated<'_>, &TaskState)> = state
         .items
         .iter()
@@ -1193,7 +1193,7 @@ async fn until_moved<C: CdrPort + Sync>(
         );
     }
     for (uid, parent) in waiting {
-        let current = tx.state(execution_id, recording.subject).await?;
+        let current = tx.state(execution_id, recording.keys()).await?;
         more.extend(
             crate::advance::close(tx, execution_id, &current, &[uid], now, recording).await?,
         );
@@ -1308,7 +1308,7 @@ async fn iterate<C: CdrPort + Sync>(
     let Some(number) = moved.iteration else {
         return Ok(Vec::new());
     };
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     let Some(item) = phase::plan_item(&state.definition, moved.item_id) else {
         return Ok(Vec::new());
     };
@@ -1325,6 +1325,7 @@ async fn iterate<C: CdrPort + Sync>(
         reason: None,
     };
     let mut mint = minter()?;
+    let booked = Booked::read(tx, execution_id, &state.definition, recording.subject).await?;
     let next = sequential::next(
         &Ended {
             item,
@@ -1336,8 +1337,8 @@ async fn iterate<C: CdrPort + Sync>(
             last: last.0,
             reached: last.1,
             bounds,
-            timeline: &state.timeline,
-            appointments: &NoAppointments,
+            timeline: state.timeline()?,
+            appointments: &booked,
             act: &act,
             now,
         },
@@ -1377,8 +1378,8 @@ async fn iterate<C: CdrPort + Sync>(
         },
         &state.definition,
         now.timestamp(),
-        &state.timeline,
-        &NoAppointments,
+        state.timeline()?,
+        &booked,
     )?;
     let (record, wake) = next.wake;
     match armed.iter_mut().find(|armed| armed.record == record) {
@@ -1444,16 +1445,8 @@ async fn deferrals(
 }
 
 /// The deferrals of the execution of `state`, none when no record of it
-/// iterates.
-async fn deferred_in(tx: &mut PgConnection, state: &State) -> Result<Vec<Deferral>, ExecutorError> {
-    if !state.iterates() {
-        return Ok(Vec::new());
-    }
-    deferrals(tx, state.work_plan.execution_id).await
-}
-
-/// The ended iterations of the execution of `state` whose repeat is
-/// deferred, which keep their repeated item open in its group's aggregate.
+/// iterates; an ended iteration whose repeat is deferred keeps its
+/// repeated item open in its group's aggregate.
 ///
 /// # Errors
 ///
@@ -1461,12 +1454,11 @@ async fn deferred_in(tx: &mut PgConnection, state: &State) -> Result<Vec<Deferra
 pub(crate) async fn deferred(
     tx: &mut PgConnection,
     state: &State,
-) -> Result<Vec<HierObjectId>, ExecutorError> {
-    Ok(deferred_in(tx, state)
-        .await?
-        .into_iter()
-        .map(|deferral| HierObjectId::from(deferral.iteration))
-        .collect())
+) -> Result<Vec<Deferral>, ExecutorError> {
+    if !state.iterates() {
+        return Ok(Vec::new());
+    }
+    deferrals(tx, state.work_plan.execution_id).await
 }
 
 /// The key of the timer that ends the deferral of the iteration `uid`.
@@ -1498,19 +1490,20 @@ async fn defer(
     let Some(enclosing) = enclosing else {
         return Ok(());
     };
-    let reached = crate::rearm::reached(tx, execution_id, recording.subject)
+    let reached = crate::rearm::reached(tx, execution_id, recording.keys())
         .await
         .map_err(|error| ExecutorError::Read(Box::new(error)))?;
     let reached = reached
         .get(&execution::uuid(moved.uid)?)
         .copied()
         .ok_or(ExecutionError::Inconsistent)?;
-    let Some(due) = deferral_due(
+    let booked = Booked::read(tx, execution_id, &state.definition, recording.subject).await?;
+    let Some(due) = deferral::due(
         &state.definition,
         state.plan_id(moved.plan_execution),
         moved.item_id,
-        reached,
-        &state.timeline,
+        (reached, state.timeline()?),
+        &booked,
     )?
     else {
         return Ok(());
@@ -1531,38 +1524,6 @@ async fn defer(
     .await
     .map_err(ExecutorError::Timer)?;
     Ok(())
-}
-
-/// The instant a deferral of an iteration of `item_id`, of the task plan
-/// `plan_id`, reached at `reached` ends: the timeout the iteration was
-/// armed with, or `None` when the item has none.
-///
-/// # Errors
-///
-/// Returns an [`ArmError`] for a timeout that does not compute.
-pub(crate) fn deferral_due(
-    definition: &WorkPlan,
-    plan_id: Option<&str>,
-    item_id: &str,
-    reached: Timestamp,
-    timeline: &Timeline,
-) -> Result<Option<Timestamp>, ArmError> {
-    let Some(specs) = plan_id.and_then(|plan_id| Specs::find(definition, plan_id, item_id)) else {
-        return Ok(None);
-    };
-    // NOTE: PROC 2.0.0 draft, REPEAT_SPEC: unknown defers the iteration until it is known or the
-    // item's timeout fires, which TIMEOUT_SPEC counts from the reach of the iteration's execution.
-    Ok(arm::arm(
-        &Specs {
-            start: None,
-            exit: None,
-            ..specs
-        },
-        reached,
-        timeline,
-        &NoAppointments,
-    )?
-    .due_time)
 }
 
 /// Ends `deferral`: its mark is removed and its timer disarmed.
@@ -1624,7 +1585,7 @@ async fn deferral_fired<C: CdrPort + Sync>(
         .into_iter()
         .find(|deferral| deferral.iteration == iteration)
         .ok_or(ExecutionError::Inconsistent)?;
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     let record = iteration_of(&state, iteration)?;
     let ended = Iterated::from(&record);
     let fired_event = arm::fired(ended.uid, ended.item_id, now)?;
@@ -1678,7 +1639,7 @@ pub async fn reevaluate<C: CdrPort + Sync>(
 ) -> Result<usize, ExecutorError> {
     let mut moved = Vec::new();
     for deferral in deferrals(tx, execution_id).await? {
-        let state = tx.state(execution_id, recording.subject).await?;
+        let state = tx.state(execution_id, recording.keys()).await?;
         // NOTE: PROC 2.0.0 draft, "Aggregate state", Suspending an execution: while it is
         // suspended the engine evaluates no until_condition.
         if state.work_plan.record.status != ExecutionStatus::Active {
@@ -1755,8 +1716,8 @@ pub async fn reevaluate<C: CdrPort + Sync>(
         ))
         .await?,
     );
-    if conditions::any_armed(&*tx.definition(execution_id).await?) {
-        let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
+    if conditions::any_armed(&state.definition) {
         for plan in &conditions::gated_by(&state, variable)? {
             moved.extend(regate(tx, execution_id, plan, now, recording).await?);
         }
@@ -1799,6 +1760,8 @@ pub struct Notification<'a> {
     pub attribution: &'a Attribution,
     /// The coded reason the caller gave.
     pub reason: Option<&'a openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText>,
+    /// The appointment a scheduling system reports beside it, if any.
+    pub appointment: Option<&'a appointment::Report>,
 }
 
 /// Runs `notify` on the execution `execution_id` in one transaction (PROC
@@ -1807,7 +1770,8 @@ pub struct Notification<'a> {
 /// Returns the history head of its `notification_received` event and how
 /// many tasks moved.
 ///
-/// The notification is recorded as `notification_received`, and every
+/// The notification is recorded as `notification_received`, a reported
+/// appointment derives the timers again (`crate::appointment`), and every
 /// armed `NOTIFICATION_EVENT` of its kind in an open item occurs: a start
 /// event is marked in its task's scope and the gates are read again, and
 /// an exit ends its item's scope. While the execution is suspended an exit
@@ -1830,7 +1794,7 @@ pub async fn notify<C: CdrPort + Sync>(
 ) -> Result<(Head, usize), ExecutorError> {
     let mut tx = pool.begin().await?;
     let mut unit = Unit::new(&mut tx);
-    let state = unit.state(execution_id, recording.subject).await?;
+    let state = unit.state(execution_id, recording.keys()).await?;
     let records = open_records(&state)?;
     let waiting: Vec<events::Waiting<'_>> = records
         .iter()
@@ -1862,6 +1826,7 @@ pub async fn notify<C: CdrPort + Sync>(
         recording,
     )
     .await?;
+    appointment::reported(&mut unit, execution_id, notification.appointment, recording).await?;
     let active = state.work_plan.record.status == ExecutionStatus::Active;
     let mut moved = Vec::new();
     for (uid, _, slot) in &notified.occurred {
@@ -1941,7 +1906,7 @@ async fn notified_exit(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let current = tx.state(execution_id, recording.subject).await?;
+    let current = tx.state(execution_id, recording.keys()).await?;
     let Some(fresh) = current.record(execution::uuid(uid)?) else {
         return Ok(Vec::new());
     };
@@ -1983,7 +1948,7 @@ pub(crate) async fn wake<C: CdrPort + Sync>(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<usize, ExecutorError> {
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     let mut plans = Vec::new();
     for plan in &state.plans {
         if matches!(
@@ -2044,16 +2009,17 @@ pub(crate) async fn wake<C: CdrPort + Sync>(
 pub(crate) async fn deferral_timers(
     tx: &mut Unit<'_>,
     execution_id: Uuid,
-    key: Option<&SubjectKey>,
+    keys: Keys<'_>,
 ) -> Result<Vec<(ScopeId, HierObjectId, Timer)>, ExecutorError> {
     let deferrals = deferrals(tx, execution_id).await?;
     if deferrals.is_empty() {
         return Ok(Vec::new());
     }
-    let state = tx.state(execution_id, key).await?;
-    let reached = crate::rearm::reached(tx, execution_id, key)
+    let state = tx.state(execution_id, keys).await?;
+    let reached = crate::rearm::reached(tx, execution_id, keys)
         .await
         .map_err(|error| ExecutorError::Read(Box::new(error)))?;
+    let booked = Booked::read(tx, execution_id, &state.definition, keys.subject()).await?;
     let mut timers = Vec::new();
     for deferral in deferrals {
         let record = iteration_of(&state, deferral.iteration)?;
@@ -2062,12 +2028,12 @@ pub(crate) async fn deferral_timers(
             .get(&deferral.iteration)
             .copied()
             .ok_or(ExecutionError::Inconsistent)?;
-        if let Some(due) = deferral_due(
+        if let Some(due) = deferral::due(
             &state.definition,
             state.plan_id(ended.plan_execution),
             ended.item_id,
-            at,
-            &state.timeline,
+            (at, state.timeline()?),
+            &booked,
         )? {
             timers.push((
                 deferral.enclosing,
@@ -2160,7 +2126,7 @@ async fn last_iteration(
     recording: Recording<'_>,
 ) -> Result<(Iteration, Timestamp), ExecutorError> {
     let execution_id = state.work_plan.execution_id;
-    let created = crate::rearm::reached(tx, execution_id, recording.subject)
+    let created = crate::rearm::reached(tx, execution_id, recording.keys())
         .await
         .map_err(|error| ExecutorError::Read(Box::new(error)))?;
     let read = |value: Option<&Iso8601DateTime>| value.map(arm::instant).transpose();
@@ -2313,9 +2279,10 @@ async fn settle(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<(), ExecutorError> {
-    if !conditions::any_item(&*tx.definition(execution_id).await?, |specs| {
-        specs.exit.is_some()
-    }) {
+    if !conditions::any_item(
+        &tx.state(execution_id, recording.keys()).await?.definition,
+        |specs| specs.exit.is_some(),
+    ) {
         return Ok(());
     }
     let waiting: Vec<(Uuid, String, Uuid)> = sqlx::query_as(
@@ -2327,7 +2294,7 @@ async fn settle(
     .fetch_all(&mut **tx)
     .await?;
     for (scope, mark, record_uid) in waiting {
-        let state = tx.state(execution_id, recording.subject).await?;
+        let state = tx.state(execution_id, recording.keys()).await?;
         let Some(record) = state.record(record_uid) else {
             continue;
         };

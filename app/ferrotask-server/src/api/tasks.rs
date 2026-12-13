@@ -26,12 +26,11 @@ use ferrotask_engine::execution::{Act, Caller, Source};
 use ferrotask_engine::perform::{self, Rights};
 use ferrotask_store::execution;
 use ferrotask_store::executor::{self, TaskRead};
-use ferrotask_store::library;
 use ferrotask_store::seal::SubjectKey;
-use ferrotask_store::timing::task_definitions;
-use ferrotask_store::transition::Recording;
+use ferrotask_store::transition::{Applied, Recording};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
+use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
@@ -41,12 +40,15 @@ use uuid::Uuid;
 
 use crate::api::binding::{self, Created, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
+use crate::api::executions::Running;
+use crate::api::external;
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
 use crate::task::{self, PerformerCommit, Request, TaskError};
 
 /// A `transition` of one task execution, the binding's
-/// `UPDATE_TASK_TRANSITION`.
+/// `UPDATE_TASK_TRANSITION` with its composition in FLAT.
+// TODO(#873): read the generated `UPDATE_TASK_TRANSITION` once its composition takes a Simplified Format.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateTaskTransition {
@@ -248,7 +250,8 @@ fn template_named(headers: &HeaderMap) -> Result<String, ApiError> {
 /// [`proc::NOT_FOUND`] for no such task or one the caller may not read,
 /// [`proc::STATE`] for a move the transition table refuses,
 /// [`proc::COMMIT`] for a composition or entries the task does not take,
-/// [`proc::CDR`] and [`proc::UNAVAILABLE`].
+/// [`proc::CDR`] and [`proc::UNAVAILABLE`]. A performer's start of an
+/// external request posts it first ([`external::ExternalRequests::start`]).
 pub async fn transition(
     api: Shared,
     principal: Principal,
@@ -269,22 +272,7 @@ pub async fn transition(
     Tag::new(task_id, read.row_version).check(&headers)?;
     let expected = read.row_version;
     let body: UpdateTaskTransition = binding::json(&body)?;
-    let mut conn = api
-        .store
-        .pool()
-        .acquire()
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    let (_, canonical) = library::definition_of(&mut conn, read.execution_id)
-        .await
-        .map_err(|error| ApiError::store(&error))?
-        .ok_or_else(not_found)?;
-    let plan: WorkPlan =
-        serde_json::from_slice(&canonical).map_err(|error| ApiError::store(&error))?;
-    let refined = task_definitions(&mut conn, &plan)
-        .await
-        .map_err(executor_error)?;
-    drop(conn);
+    let Running { key, plan, refined } = api.running(read.execution_id, key).await?;
     let template = match &body.composition {
         Some(_) => {
             let named = template_named(&headers)?;
@@ -297,6 +285,16 @@ pub async fn transition(
         source: Source::Performer,
         actor: principal.actor.clone(),
     };
+    if external::starts(&plan, &read.task.item_id, &body.transition) {
+        if body.composition.is_some() || !body.entries.is_empty() {
+            return Err(ApiError::new(
+                proc::REQUEST,
+                "an external request's start carries no record",
+            ));
+        }
+        let applied = start_external(&api, (task_id, expected), &who, &at, key.as_ref()).await?;
+        return task_event(&api, task_id, applied.event, key.as_ref(), &headers).await;
+    }
     let commit = match (&template, &body.composition) {
         (Some(template), Some(flat)) => Some(PerformerCommit {
             template,
@@ -333,11 +331,54 @@ pub async fn transition(
             data_category: DATA_CATEGORY,
             subject: key.as_ref(),
             service: Some(api.service.client_id()),
+            keyring: Some(&api.keyring),
         },
     )
     .await
     .map_err(refused)?;
     task_event(&api, task_id, applied.event, key.as_ref(), &headers).await
+}
+
+/// A performer's start of an external request, dispatched inside their
+/// request ([`external::ExternalRequests::start`]).
+async fn start_external(
+    api: &Api,
+    (task, expected): (Uuid, i64),
+    by: &Caller,
+    at: &Iso8601DateTime,
+    key: Option<&SubjectKey>,
+) -> Result<Applied, ApiError> {
+    let external = api.external.as_deref().ok_or_else(|| {
+        ApiError::new(
+            proc::UNAVAILABLE,
+            "no external system is configured to dispatch to",
+        )
+    })?;
+    let now = at
+        .value
+        .parse::<jiff::Timestamp>()
+        .map_err(|_not_instant| {
+            ApiError::new(proc::FAILED, "the database clock read as no instant")
+        })?
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC);
+    external
+        .start(
+            (&api.store, api.service.cdr()),
+            &external::Starting {
+                task,
+                expected,
+                by,
+                now: &now,
+            },
+            Recording {
+                data_category: DATA_CATEGORY,
+                subject: key,
+                service: Some(api.service.client_id()),
+                keyring: Some(&api.keyring),
+            },
+        )
+        .await
+        .map_err(|error| external::refused(&error))
 }
 
 /// The `201` answer of the event at `sequence` of the execution's history,

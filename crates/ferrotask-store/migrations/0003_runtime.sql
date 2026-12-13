@@ -37,6 +37,15 @@ CREATE TABLE subject_key (
   CONSTRAINT subject_key_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm'))
 );
 
+-- A party-keyed subject (a focus that resolved to no EHR) linked to the
+-- EHR's subject it later resolved to, so erasing the EHR's subject erases
+-- the party's key with it (section 8.5).
+CREATE TABLE subject_key_link (
+  party_key_id uuid NOT NULL REFERENCES subject_key (key_id) ON DELETE CASCADE,
+  ehr_key_id uuid NOT NULL REFERENCES subject_key (key_id) ON DELETE CASCADE,
+  PRIMARY KEY (party_key_id, ehr_key_id)
+);
+
 -- One row: the id of the current lookup key, changed only by
 -- `keys rotate-lookup` under the journal lock (section 25.9). It is unset
 -- until the server records the first lookup key it is configured with.
@@ -67,6 +76,18 @@ CREATE TABLE work_plan_execution (
   ),
   replaces uuid REFERENCES work_plan_execution (execution_id),
   replaced_by uuid REFERENCES work_plan_execution (execution_id),
+  -- The DEFINITION_ID the execution runs, which a worklist filter names.
+  definition_id text,
+  -- The index of the party its subject refers to, which a worklist filter
+  -- names: an HMAC under a key derived from the subject key of a sealed
+  -- record, so an erasure leaves it matching nothing, and a SHA-256 of a
+  -- clear one (ferrotask_store::worklist).
+  subject_index bytea CHECK (octet_length(subject_index) = 32),
+  subject_index_algorithm text,
+  CONSTRAINT work_plan_execution_subject_index_algorithm
+    CHECK (subject_index_algorithm IN ('hmac-sha-256', 'sha-256')),
+  CONSTRAINT work_plan_execution_subject_index_names_algorithm
+    CHECK ((subject_index IS NULL) = (subject_index_algorithm IS NULL)),
   key_id uuid,
   record jsonb CHECK (jsonb_typeof(record) = 'object'),
   record_sealed bytea CHECK (octet_length(record_sealed) > 28),
@@ -84,6 +105,7 @@ CREATE TABLE work_plan_execution (
   CONSTRAINT work_plan_execution_replacement_link CHECK (replaced_by IS NULL OR status = 'abandoned')
 );
 CREATE INDEX work_plan_execution_by_key ON work_plan_execution (key_id);
+CREATE INDEX work_plan_execution_by_artefact ON work_plan_execution (artefact_hash);
 
 -- An execution keeps the definition version it was created for, its
 -- subject and its key for its whole life (PROC 2.0.0 draft, "Running
@@ -92,8 +114,10 @@ CREATE INDEX work_plan_execution_by_key ON work_plan_execution (key_id);
 CREATE FUNCTION refuse_definition_change() RETURNS trigger
 LANGUAGE plpgsql AS $refuse$
 BEGIN
-  IF (NEW.artefact_hash, NEW.subject_kind, NEW.key_id, NEW.replaces)
-    IS DISTINCT FROM (OLD.artefact_hash, OLD.subject_kind, OLD.key_id, OLD.replaces)
+  IF (NEW.artefact_hash, NEW.subject_kind, NEW.key_id, NEW.replaces, NEW.definition_id,
+      NEW.subject_index)
+    IS DISTINCT FROM (OLD.artefact_hash, OLD.subject_kind, OLD.key_id, OLD.replaces,
+      OLD.definition_id, OLD.subject_index)
   THEN
     RAISE EXCEPTION 'an execution keeps its definition and its subject'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'work_plan_execution_keeps_definition';
@@ -150,6 +174,29 @@ CREATE TABLE item_execution (
   record jsonb CHECK (jsonb_typeof(record) = 'object'),
   record_sealed bytea CHECK (octet_length(record_sealed) > 28),
   seal_algorithm text,
+  -- The columns query_worklist filters, orders and pages a task execution
+  -- by, which a write keeps equal to the record (docs/architecture.md
+  -- section 7.7). owner_index and owner_ref_index index its owner and the
+  -- party the owner refers to, focus_index the party its focus names: the
+  -- owner under the deployment's worklist index key, the focus under a key
+  -- derived from the subject key, each a SHA-256 for a clear record, and
+  -- index_algorithm names which. priority_code is its priority's
+  -- terminology and code, priority_rank the draft's order of it (none for
+  -- a code outside the draft's four), and the
+  -- second and nanosecond columns its due and available instants, with
+  -- due_unread and available_unread set for a time that is no instant.
+  owner_index bytea CHECK (octet_length(owner_index) = 32),
+  owner_ref_index bytea CHECK (octet_length(owner_ref_index) = 32),
+  focus_index bytea CHECK (octet_length(focus_index) = 32),
+  index_algorithm text,
+  priority_code text,
+  priority_rank smallint CHECK (priority_rank >= 0),
+  due_second bigint,
+  due_nanosecond integer,
+  due_unread boolean NOT NULL DEFAULT false,
+  available_second bigint,
+  available_nanosecond integer,
+  available_unread boolean NOT NULL DEFAULT false,
   row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0),
   UNIQUE (item_execution_id, plan_execution_id),
   UNIQUE (plan_execution_id, item_id, execution_number),
@@ -163,9 +210,24 @@ CREATE TABLE item_execution (
   CONSTRAINT item_execution_one_record CHECK ((record IS NULL) <> (record_sealed IS NULL)),
   CONSTRAINT item_execution_sealed_under_key CHECK (
     (record_sealed IS NULL) = (key_id IS NULL) AND (record_sealed IS NULL) = (seal_algorithm IS NULL)
+  ),
+  CONSTRAINT item_execution_index_algorithm CHECK (index_algorithm IN ('hmac-sha-256', 'sha-256')),
+  CONSTRAINT item_execution_index_names_algorithm CHECK (
+    (owner_index IS NULL AND owner_ref_index IS NULL AND focus_index IS NULL)
+      = (index_algorithm IS NULL)
+  ),
+  CONSTRAINT item_execution_due_instant CHECK (
+    (due_second IS NULL) = (due_nanosecond IS NULL) AND NOT (due_unread AND due_second IS NOT NULL)
+  ),
+  CONSTRAINT item_execution_available_instant CHECK (
+    (available_second IS NULL) = (available_nanosecond IS NULL)
+      AND NOT (available_unread AND available_second IS NOT NULL)
   )
 );
 CREATE INDEX item_execution_by_execution ON item_execution (execution_id);
+-- The task executions query_worklist reads, by state.
+CREATE INDEX item_execution_tasks_by_state ON item_execution (state, execution_id)
+  WHERE NOT is_group;
 
 -- An item execution keeps its place: its plan execution, item, number,
 -- parent and the execution it retries. A terminal one never changes state
@@ -687,6 +749,22 @@ CREATE TABLE hold (
 CREATE UNIQUE INDEX hold_one_open ON hold (execution_id, task_execution) WHERE hold_state = 'open';
 CREATE INDEX hold_due ON hold (hold_until, hold_id) WHERE hold_state = 'open' AND hold_until IS NOT NULL;
 
+-- The points of each appointment an external scheduling system reported to
+-- an execution through `notify`, by the appointment's OBJECT_REF as
+-- canonical JSON; a cancelled appointment keeps its row and has no point
+-- (docs/architecture.md section 7.5).
+CREATE TABLE appointment (
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
+  appointment text NOT NULL CHECK (appointment <> ''),
+  start_at timestamptz,
+  end_at timestamptz,
+  cancelled boolean NOT NULL DEFAULT false,
+  CONSTRAINT appointment_cancelled_has_no_point CHECK (
+    NOT cancelled OR (start_at IS NULL AND end_at IS NULL)
+  ),
+  PRIMARY KEY (execution_id, appointment)
+);
+
 -- Each dispatch FerroTASK made: the correlation id it generated for the
 -- dispatched task execution, which no other dispatch shares (PROC 2.0.0
 -- draft, rule E11), and the system operation or organisation endpoint it
@@ -747,6 +825,37 @@ END
 $$;
 CREATE TRIGGER dispatch_keeps_sender BEFORE UPDATE ON dispatch
   FOR EACH ROW EXECUTE FUNCTION refuse_dispatch_change();
+
+-- Each task execution that became available and has not yet been decided
+-- by the dispatch lane (section 7.6): a mark per task, made by the store's
+-- own trigger in the transaction that makes the task available, so it
+-- survives a restart. The lane drops the mark once the task is dispatched
+-- or is no system request; a refused dispatch keeps it, held with its
+-- refusal until the settings move past held_version. It names no patient.
+CREATE TABLE dispatch_due (
+  item_execution_id uuid PRIMARY KEY REFERENCES item_execution (item_execution_id)
+    ON DELETE CASCADE,
+  marked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  held_version bigint,
+  refusal text CHECK (refusal <> ''),
+  CONSTRAINT dispatch_due_held_with_refusal CHECK ((held_version IS NULL) = (refusal IS NULL))
+);
+
+CREATE FUNCTION mark_dispatch_due() RETURNS trigger
+LANGUAGE plpgsql AS $mark$
+BEGIN
+  IF TG_OP = 'UPDATE' AND OLD.state = 'available' THEN
+    RETURN NEW;
+  END IF;
+  INSERT INTO dispatch_due (item_execution_id) VALUES (NEW.item_execution_id)
+    ON CONFLICT DO NOTHING;
+  RETURN NEW;
+END
+$mark$;
+
+CREATE TRIGGER item_execution_marks_dispatch_due AFTER INSERT OR UPDATE OF state ON item_execution
+  FOR EACH ROW WHEN (NOT NEW.is_group AND NEW.state = 'available')
+  EXECUTE FUNCTION mark_dispatch_due();
 
 CREATE FUNCTION refuse_proposal_reopen() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -827,7 +936,7 @@ BEGIN
   FOREACH table_name IN ARRAY ARRAY[
     'task_plan_execution', 'item_execution', 'context_value', 'scope', 'timer',
     'subscription', 'occurrence', 'watch', 'watch_reread', 'worklist_item', 'worklist_priority',
-    'proposal', 'hold', 'dispatch', 'suspension', 'change_set_member'
+    'proposal', 'hold', 'appointment', 'dispatch', 'suspension', 'change_set_member'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', table_name);
     EXECUTE format(
