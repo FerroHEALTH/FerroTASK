@@ -1371,7 +1371,7 @@ async fn operations() {
         "a null clears the pin"
     );
     let tag = case.tag(&task).await;
-    let (status, refused, _) = call(
+    let (status, unchanged, _) = call(
         &case,
         &base,
         Method::PATCH,
@@ -1380,7 +1380,17 @@ async fn operations() {
         Some(&json!({"priority": null})),
     )
     .await;
-    assert_eq!(StatusCode::NOT_FOUND, status, "no pin to clear: {refused}");
+    assert_eq!(
+        StatusCode::OK,
+        status,
+        "no pin to clear changes nothing: {unchanged}"
+    );
+    assert_eq!(cleared, unchanged, "the task is as it was");
+    assert_eq!(
+        tag,
+        case.tag(&task).await,
+        "no event, so the entity tag stays"
+    );
     let (status, refused, _) = call(
         &case,
         &base,

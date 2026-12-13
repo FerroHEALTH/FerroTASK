@@ -55,9 +55,6 @@ pub enum CodeError {
     /// The task is terminal.
     #[error("a task in {} is terminal", .0.as_str())]
     Terminal(TaskState),
-    /// A clear of the pin on a task whose priority no person pinned.
-    #[error("the task's priority is not pinned")]
-    NotPinned,
     /// A state outside the `TASK_STATE` set.
     #[error("the task's state is outside TASK_STATE")]
     State(#[source] lifecycle::Refusal),
@@ -96,6 +93,9 @@ pub struct Setting<'a> {
 /// Sets the field of an open task execution inside `tx` and returns the
 /// history head its event made.
 ///
+/// A clear of a pin the task does not hold changes nothing and returns
+/// `None` (RFC 7396: a `null` removes a member only when it is present).
+///
 /// # Errors
 ///
 /// Returns [`CodeError::NotATask`] for a group, [`CodeError::Conflict`]
@@ -106,7 +106,7 @@ pub async fn set_in(
     tx: &mut PgConnection,
     setting: Setting<'_>,
     recording: Recording<'_>,
-) -> Result<Head, CodeError> {
+) -> Result<Option<Head>, CodeError> {
     let stored = execution::item(tx, setting.task, recording.keys()).await?;
     let ItemExecution::TaskExecution(task) = stored.record else {
         return Err(CodeError::NotATask);
@@ -123,7 +123,7 @@ pub async fn set_in(
         return Err(CodeError::Terminal(task.state));
     }
     if setting.change == Coded::Priority(None) && task.priority_pinned != Some(true) {
-        return Err(CodeError::NotPinned);
+        return Ok(None);
     }
     let header = Header::new(
         setting.now,
@@ -173,9 +173,9 @@ pub async fn set_in(
             )
             .await
             .map_err(|error| CodeError::Priority(Box::new(error)))?;
-            Ok(head)
+            Ok(Some(head))
         }
-        Ok(head) => Ok(head),
+        Ok(head) => Ok(Some(head)),
         Err(ExecutionError::Conflict) => Err(CodeError::Conflict {
             expected: setting.expected,
         }),
