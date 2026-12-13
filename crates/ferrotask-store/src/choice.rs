@@ -22,8 +22,7 @@ use ferrotask_engine::group::aggregate::Progress;
 use ferrotask_engine::group::choice::Guards;
 use ferrotask_engine::group::choice::{self, Choice};
 use ferrotask_engine::group::guards;
-use ferrotask_engine::history::{self, Attribution, Header, Pending};
-use ferrotask_engine::history::{ItemExecution as HistoryItem, Move as HistoryMove};
+use ferrotask_engine::history::{self, Attribution, Header, Move as HistoryMove};
 use ferrotask_engine::lifecycle::{Cause, EngineMove, Item};
 use ferrotask_engine::moves::Stamp;
 use ferrotask_engine::moves::confirmation::Effect;
@@ -46,8 +45,6 @@ use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use sqlx::{PgConnection, PgPool};
@@ -285,7 +282,6 @@ async fn take<C: CdrPort + Sync>(
                 group: &group.uid,
                 branch,
                 attribution: Attribution::system(),
-                kind: StructureEventKind::BranchChosen,
                 reason: None,
                 now,
             },
@@ -394,7 +390,7 @@ async fn propose(
         execution_id,
         &made.proposal,
         recording,
-        vec![Pending::new(ExecutionEvent::from(made.event))?],
+        vec![made.event],
     )
     .await
     .map_err(|error| ExecutorError::Hold(Box::new(error)))?;
@@ -424,8 +420,6 @@ pub(crate) struct Applying<'a> {
     pub(crate) branch: &'a str,
     /// Who chose it: the engine, or a person.
     pub(crate) attribution: Attribution,
-    /// `branch_chosen` or `branch_overridden`.
-    pub(crate) kind: StructureEventKind,
     /// The coded reason a performer gave.
     pub(crate) reason: Option<&'a DvCodedText>,
     /// The instant of the choice.
@@ -467,15 +461,13 @@ pub(crate) async fn apply<C: CdrPort + Sync>(
         Some(reason) => header.with_reason(reason.clone()),
         None => header,
     };
-    let event = history::shape(
-        header,
-        applying.kind,
-        Some(group.uid.clone()),
-        Some(applying.branch.to_owned()),
-        None,
-    )?;
     let mut chosen = group.clone();
     chosen.chosen_branch = Some(applying.branch.to_owned());
+    let event = history::changed(
+        header,
+        &ItemExecution::from(group.clone()),
+        &ItemExecution::from(chosen.clone()),
+    )?;
     let head = timing::write(
         tx,
         execution_id,
@@ -586,10 +578,9 @@ pub async fn choose_branch<C: CdrPort + Sync>(
     }
     let attribution = Attribution::new(EventSource::Performer, Some(choosing.actor.clone()))?;
     let waiting = choice.choice_kind == ChoiceKind::Performer && group.chosen_branch.is_none();
-    let kind = if waiting {
+    if waiting {
         choice::choose(choice, &Guards::Performer(Some(choosing.branch.to_owned())))
             .map_err(ExecutorError::Choice)?;
-        StructureEventKind::BranchChosen
     } else {
         let stored_values = execution::values(&mut unit, execution_id, recording.subject).await?;
         let visible = timing::read_by(&state, Some(&group.uid), &stored_values);
@@ -622,8 +613,7 @@ pub async fn choose_branch<C: CdrPort + Sync>(
             )
             .await?;
         }
-        StructureEventKind::BranchOverridden
-    };
+    }
     let (head, moved) = apply(
         &mut unit,
         cdr,
@@ -632,7 +622,6 @@ pub async fn choose_branch<C: CdrPort + Sync>(
             group: &group.uid,
             branch: choosing.branch,
             attribution,
-            kind,
             reason: choosing.reason,
             now: choosing.now,
         },
@@ -683,29 +672,22 @@ async fn cancel_body(
         if !state.within(task, &group.uid) || ended(&task.state)? {
             continue;
         }
-        let (to, event) = history::transition(
-            &HistoryItem {
-                uid: task.uid.clone(),
-                item_id: task.item_id.clone(),
-                execution_number: task.execution_number,
-            },
+        let header = Header::new(now, Attribution::system());
+        let step = history::transition(
             &HistoryMove {
                 item: Item::Task(state.facts(task)?),
                 from: &task.state,
                 verb: &TaskTransition::Cancel,
                 cause: &Cause::Engine(EngineMove::ScopeEnded),
             },
-            Header::new(now, Attribution::system()),
-            Vec::new(),
+            &header,
             None,
         )?;
         let mut cancelled = task.clone();
-        cancelled.state = to;
-        cancelled.end_time = Some(Box::new(
-            Header::new(now, Attribution::system()).time().clone(),
-        ));
+        cancelled.state = step.to().clone();
+        cancelled.end_time = Some(Box::new(header.time().clone()));
+        events.push(step.event(header, task, &cancelled)?);
         items.push((ItemExecution::from(cancelled), Some(row_version)));
-        events.push(event);
     }
     for (inner, row_version) in state.groups() {
         if inner.uid == group.uid
@@ -797,7 +779,6 @@ async fn act<C: CdrPort + Sync>(
                     group: &proposal.target,
                     branch: &branch,
                     attribution,
-                    kind: StructureEventKind::BranchChosen,
                     reason: None,
                     now: deciding.now,
                 },
@@ -814,23 +795,18 @@ async fn act<C: CdrPort + Sync>(
             let confirmed = matches!(step.cause, Cause::Confirmed(_));
             let header = Header::new(deciding.now, attribution);
             let time = header.time().clone();
-            let (to, event) = history::transition(
-                &HistoryItem {
-                    uid: task.uid.clone(),
-                    item_id: task.item_id.clone(),
-                    execution_number: task.execution_number,
-                },
+            let checked = history::transition(
                 &HistoryMove {
                     item: Item::Task(state.facts(&task)?),
                     from: &task.state,
                     verb: &step.verb,
                     cause: &step.cause,
                 },
-                header,
-                Vec::new(),
+                &header,
                 confirmed.then(|| proposal.uid.clone()),
             )?;
-            let mut moved = task;
+            let to = checked.to().clone();
+            let mut moved = task.clone();
             // NOTE: PROC 2.0.0 draft, ITEM_EXECUTION: a task made available, started or ended keeps the time it did.
             if matches!(
                 step.verb,
@@ -849,6 +825,7 @@ async fn act<C: CdrPort + Sync>(
                 moved.end_time = Some(Box::new(time));
             }
             moved.state = to;
+            let event = checked.event(header, &task, &moved)?;
             timing::write(
                 tx,
                 execution_id,
@@ -962,7 +939,7 @@ async fn decide<C: CdrPort + Sync>(
         &decided.proposal,
         stored.row_version,
         recording,
-        vec![Pending::new(ExecutionEvent::from(decided.event))?],
+        vec![decided.event],
     )
     .await
     .map_err(|error| ExecutorError::Hold(Box::new(error)))?;

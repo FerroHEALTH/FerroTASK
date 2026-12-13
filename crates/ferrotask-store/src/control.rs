@@ -28,7 +28,7 @@ use uuid::Uuid;
 
 use crate::execution::{self, ExecutionError};
 use crate::executor::{
-    Classify, ExecutorError, instant, leave_scopes, open_tasks, pending, release_hold,
+    Classify, ExecutorError, instant, leave_scopes, open_tasks, release_hold,
 };
 use crate::history;
 use crate::transition::Recording;
@@ -47,7 +47,7 @@ async fn write(
     let items: Vec<_> = tasks
         .chain(changed.groups.iter().cloned().map(ItemExecution::from))
         .collect();
-    let events = pending(changed.events.clone())?;
+    let events = changed.events.clone();
     let back = history::from_end(&events, |event| {
         history::moves_status_of(event, execution_id)
     })?;

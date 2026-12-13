@@ -25,7 +25,7 @@ use ferrotask_engine::execution::{
 use ferrotask_engine::focus;
 use ferrotask_engine::group::discretionary::{self, AdditionRefusal, Requester};
 use ferrotask_engine::halt::Halts as EngineHalts;
-use ferrotask_engine::history::{EventRefusal, Pending};
+use ferrotask_engine::history::{self as event_history, EventRefusal, Pending};
 use ferrotask_engine::lifecycle::{self, Commits, Enclosing};
 use ferrotask_engine::moves::Stamp;
 use ferrotask_engine::moves::hold as engine_hold;
@@ -41,7 +41,6 @@ use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
-use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::discretionary_item::DiscretionaryItem;
 use openehr_proc::draft::proc_2_0::definition::group_ordering::GroupOrdering;
@@ -55,9 +54,6 @@ use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -274,11 +270,6 @@ pub(crate) fn minter() -> Result<impl FnMut() -> HierObjectId, ExecutorError> {
     Ok(move || ids.next_id().into())
 }
 
-/// Admits each built event into the history model.
-pub(crate) fn pending(events: Vec<ExecutionEvent>) -> Result<Vec<Pending>, EventRefusal> {
-    events.into_iter().map(Pending::new).collect()
-}
-
 /// Returns the content hash of a definition version, given in hexadecimal.
 fn content_hash(hex_hash: &str) -> Result<[u8; 32], ExecutorError> {
     hex::decode(hex_hash)
@@ -327,22 +318,10 @@ pub async fn create_in(
     let halts = halts(&mut *tx).await?;
     let created = phase::create(create, &halts)?;
     let execution_id = execution::uuid(&created.execution.uid)?;
-    let mut events = pending(created.events)?.into_iter();
+    let mut events = created.events.into_iter();
     let first: Vec<Pending> = events.by_ref().take(1).collect();
     let mut head = execution::create(tx, &artefact, &created.execution, first, recording).await?;
-    let values: Vec<ContextValue> = created
-        .values
-        .into_iter()
-        .map(|supplied| ContextValue {
-            work_plan_execution: created.execution.uid.clone(),
-            variable: supplied.name,
-            scope: None,
-            state: ValueState::Present,
-            value: Some(Box::new(supplied.value)),
-            as_of: create.act.at.clone(),
-            source: None,
-        })
-        .collect();
+    let values = created.values;
     let rest: Vec<Pending> = events.collect();
     if !rest.is_empty() {
         head = execution::write(
@@ -403,28 +382,15 @@ pub async fn update(
         timeline_origin: updating.timeline_origin,
         act: updating.act.clone(),
     })?;
-    let values: Vec<ContextValue> = updated
-        .values
-        .into_iter()
-        .map(|supplied| ContextValue {
-            work_plan_execution: updated.execution.uid.clone(),
-            variable: supplied.name,
-            scope: None,
-            state: ValueState::Present,
-            value: Some(Box::new(supplied.value)),
-            as_of: updating.act.at.clone(),
-            source: None,
-        })
-        .collect();
     let head = execution::write(
         &mut tx,
         updating.execution,
         &Change {
             work_plan: Some((&updated.execution, stored.row_version)),
-            values: values.iter().collect(),
+            values: updated.values.iter().collect(),
             ..Change::default()
         },
-        pending(updated.events)?,
+        updated.events,
         recording,
     )
     .await?;
@@ -512,7 +478,8 @@ pub async fn activate<C: CdrPort + Sync>(
     focus::reached(cdr, definition, &values, &mut activated.reached, &now)
         .await
         .map_err(|error| ExecutorError::Reach(Box::new(error)))?;
-    focus::stamp(&mut activated.events, &activated.reached);
+    focus::stamp(&mut activated.events, &activated.reached)
+        .map_err(|error| ExecutorError::Reach(Box::new(error)))?;
     let timeline = Timeline::of(&activated.execution)?;
     let armed = arm::stamp(
         &mut activated.reached,
@@ -535,7 +502,6 @@ pub async fn activate<C: CdrPort + Sync>(
     };
     let mut events = activated.events;
     events.append(&mut activated.reached.events);
-    let events = pending(events)?;
     let back = history::from_end(&events, |event| {
         history::moves_status_of(event, execution_id)
     })?;
@@ -631,7 +597,7 @@ pub async fn terminate(
     let Some(status) = phase::terminal_status(&stored.record, &plans, hand_offs) else {
         return Ok(None);
     };
-    let (ended, event) = phase::terminate(&stored.record, status.clone(), at);
+    let (ended, event) = phase::terminate(&stored.record, status.clone(), at)?;
     execution::write(
         &mut tx,
         execution_id,
@@ -639,7 +605,7 @@ pub async fn terminate(
             work_plan: Some((&ended, stored.row_version)),
             ..Change::default()
         },
-        vec![Pending::new(event)?],
+        vec![event],
         recording,
     )
     .await?;
@@ -730,13 +696,11 @@ pub async fn add_discretionary(
     )?;
     let mut grown = group.as_ref().clone();
     grown.added_items.get_or_insert_with(Vec::new).push(item_id);
-    let mut events = vec![Pending::new(ExecutionEvent::from(discretionary::added(
-        addition.offer,
-        grown.uid.clone(),
-        addition.act.caller.actor.clone(),
-        0,
-        addition.act.at.clone(),
-    )))?];
+    let mut events = vec![event_history::changed(
+        addition.act.header(),
+        &stored.record,
+        &ItemExecution::from(grown.clone()),
+    )?];
     let reaches_now = *addition.ordering == GroupOrdering::Parallel
         || members_ended(&mut tx, stored.execution_id, addition.group, key).await?;
     let mut reached = Reached::default();
@@ -753,7 +717,7 @@ pub async fn add_discretionary(
             &addition.act,
             &mut mint,
         );
-        mark_discretionary(&mut reached);
+        mark_discretionary(&mut reached)?;
     }
     let items = reached_items(&reached);
     let grown = ItemExecution::from(grown);
@@ -762,7 +726,7 @@ pub async fn add_discretionary(
         row_version: stored.row_version,
     }];
     writes.extend(items.iter().map(Write::New));
-    events.extend(pending(reached.events)?);
+    events.extend(reached.events);
     let back = i64::try_from(events.len().saturating_sub(1)).unwrap_or(i64::MAX);
     let head = execution::write(
         &mut tx,
@@ -805,25 +769,33 @@ async fn members_ended(
 
 /// Marks the root of a reach, the added item, as added by a performer: its
 /// record and its creation event.
-fn mark_discretionary(reached: &mut Reached) {
-    let Some(ExecutionEvent::TaskTransitionEvent(event)) = reached.events.first_mut() else {
-        return;
+fn mark_discretionary(reached: &mut Reached) -> Result<(), EventRefusal> {
+    let Some(root) = reached
+        .events
+        .first()
+        .and_then(|event| event_history::target(event.event()).cloned())
+    else {
+        return Ok(());
     };
-    let TaskTransitionEvent::ItemExecutionCreatedEvent(created) = event.as_mut() else {
-        return;
-    };
-    created.discretionary = true;
-    let root = created.item_execution.clone();
-    for group in &mut reached.groups {
-        if group.uid == root {
+    let marked = reached
+        .groups
+        .iter_mut()
+        .filter(|group| group.uid == root)
+        .map(|group| {
             group.discretionary = true;
-        }
-    }
-    for task in &mut reached.tasks {
-        if task.uid == root {
+            ItemExecution::GroupExecution(Box::new(group.clone()))
+        })
+        .chain(reached.tasks.iter_mut().filter(|task| task.uid == root).map(|task| {
             task.discretionary = true;
+            ItemExecution::TaskExecution(Box::new(task.clone()))
+        }))
+        .collect::<Vec<_>>();
+    for record in &marked {
+        for event in &mut reached.events {
+            event.amend(record, &["discretionary"])?;
         }
     }
+    Ok(())
 }
 
 /// Retries the terminal task execution `task` as a new execution of its
@@ -875,9 +847,7 @@ pub async fn retry(
             items: vec![Write::New(&record)],
             ..Change::default()
         },
-        vec![Pending::new(ExecutionEvent::from(
-            TaskTransitionEvent::from(retried.event),
-        ))?],
+        vec![retried.event],
         recording,
     )
     .await?;
@@ -1016,7 +986,7 @@ pub async fn end(
             .await
             .map_err(|error| ExecutionError::Hold(Box::new(error)))?;
     }
-    let events = pending(ended.events.clone())?;
+    let events = ended.events.clone();
     let back = history::from_end(&events, |event| {
         history::moves_status_of(event, execution_id)
     })?;
@@ -1107,11 +1077,9 @@ pub async fn replace(
             artefact: replacing.artefact,
             old: state.change(&replaced.old.execution, &replaced.old.plans, &tasks),
             holds: &replaced.old.holds,
-            old_events: pending(replaced.old.events.clone())?,
+            old_events: replaced.old.events.clone(),
             new: &replaced.new,
-            new_events: vec![Pending::new(ExecutionEvent::from(
-                ExecutionStatusEvent::from(replaced.created),
-            ))?],
+            new_events: vec![replaced.created],
         },
         recording,
     )
@@ -1484,7 +1452,7 @@ pub(crate) async fn release_hold(
         &released.hold,
         hold.row_version,
         recording,
-        vec![Pending::new(released.event)?],
+        vec![released.event],
     )
     .await
     .map_err(|error| ExecutorError::Hold(Box::new(error)))?;
