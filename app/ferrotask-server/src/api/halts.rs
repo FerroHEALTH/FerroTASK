@@ -335,7 +335,7 @@ pub async fn held(
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
-    let points: Vec<Held> = commit::held(api.store.pool(), page.window())
+    let points: Vec<Held> = commit::held::points(api.store.pool(), page.window())
         .await
         .map_err(|error| ApiError::store(&error))?
         .into_iter()

@@ -151,11 +151,8 @@ async fn checked(
             "only an approved artefact is granted",
         ));
     }
-    let approved_row = approval::approvals(&mut conn, Some(hash), Window::new(0, 1))
-        .await
-        .map_err(|error| ApiError::store(&error))?
-        .into_iter()
-        .next()
+    let approved_row = crate::api::approvals::newest(&mut conn, hash)
+        .await?
         .ok_or_else(|| ApiError::new(proc::STATE, "only an approved artefact is granted"))?;
     let hashes = approved_row
         .templates
@@ -319,6 +316,15 @@ async fn rows(api: &Shared, id: &str, window: Window) -> Result<Vec<GrantRow>, A
         .map_err(|error| ApiError::store(&error))
 }
 
+/// The grant or withdrawal row `grant_id` of the module `id`.
+async fn grant(api: &Shared, id: &str, grant_id: i64) -> Result<GrantRow, ApiError> {
+    rows(api, id, Window::ALL)
+        .await?
+        .into_iter()
+        .find(|row| row.id == grant_id)
+        .ok_or_else(|| ApiError::new(proc::NOT_FOUND, "no grant of the module has the id"))
+}
+
 /// The grant id a path names.
 fn grant_id(text: &str) -> Result<i64, ApiError> {
     text.parse()
@@ -352,11 +358,7 @@ pub async fn withdraw(
     )?;
     let grant_id = grant_id(&text)?;
     let reason = binding::audit_description(&headers)?;
-    let current = rows(&api, &id, Window::ALL)
-        .await?
-        .into_iter()
-        .find(|row| row.id == grant_id)
-        .ok_or_else(|| ApiError::new(proc::NOT_FOUND, "no grant of the module has the id"))?;
+    let current = grant(&api, &id, grant_id).await?;
     grant_tag(&current).check(&headers)?;
     let mut tx = api
         .store
@@ -395,8 +397,7 @@ pub async fn list(
     Path(id): Path<String>,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
-    let page = Page::of(query.as_deref())?;
-    let grants = rows(&api, &id, page.window())
+    let grants = rows(&api, &id, Page::of(query.as_deref())?.window())
         .await?
         .into_iter()
         .map(Described::of)
@@ -416,11 +417,7 @@ pub async fn get(
     Path((id, text)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     let grant_id = grant_id(&text)?;
-    let row = rows(&api, &id, Window::ALL)
-        .await?
-        .into_iter()
-        .find(|row| row.id == grant_id)
-        .ok_or_else(|| ApiError::new(proc::NOT_FOUND, "no grant of the module has the id"))?;
+    let row = grant(&api, &id, grant_id).await?;
     let tag = grant_tag(&row);
     Ok(binding::read(&Described::of(row)?, Some(&tag)))
 }

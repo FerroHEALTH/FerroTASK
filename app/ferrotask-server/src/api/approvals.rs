@@ -311,18 +311,17 @@ fn created<K: Kinded, R: Serialize>(
     .answer(Prefer::of(headers))
 }
 
-/// The newest approval row of the artefact `hash`, read in `conn`.
-async fn newest(
+/// The newest approval row of the artefact `hash`, read in `conn`, `None`
+/// for an artefact with none.
+pub(crate) async fn newest(
     conn: &mut sqlx::PgConnection,
     hash: &[u8; 32],
-    missing: &str,
-) -> Result<ApprovalRow, ApiError> {
-    approval::approvals(conn, Some(hash), Window::new(0, 1))
+) -> Result<Option<ApprovalRow>, ApiError> {
+    Ok(approval::approvals(conn, Some(hash), Window::new(0, 1))
         .await
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
-        .next()
-        .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, missing.to_owned()))
+        .next())
 }
 
 /// `POST /definition/{proc,cds}/{id}/approval`: confirms the classes of the
@@ -398,7 +397,9 @@ pub async fn approve<K: Kinded>(
     )
     .await
     .map_err(refusal)?;
-    let row = newest(&mut tx, &hash, "the approval did not store").await?;
+    let row = newest(&mut tx, &hash)
+        .await?
+        .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the approval did not store"))?;
     tx.commit().await.map_err(|error| ApiError::store(&error))?;
     api.lane.committed();
     let answer = created::<K, _>(
@@ -468,7 +469,9 @@ pub async fn retire<K: Kinded>(
     )
     .await
     .map_err(refusal)?;
-    let row = newest(&mut tx, &hash, "the retirement did not store").await?;
+    let row = newest(&mut tx, &hash)
+        .await?
+        .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the retirement did not store"))?;
     tx.commit().await.map_err(|error| ApiError::store(&error))?;
     api.lane.committed();
     api.after_change().await;

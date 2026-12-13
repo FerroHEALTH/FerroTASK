@@ -127,15 +127,16 @@ pub async fn list(
     kind: ArtefactKind,
     window: Window,
 ) -> Result<Vec<StoredArtefact>, ArtefactError> {
-    let rows: Vec<ArtefactRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM artefact WHERE kind = $1 \
-         ORDER BY uploaded_at, content_hash OFFSET $2 LIMIT $3"
-    )))
-    .bind(kind.name())
-    .bind(window.offset())
-    .bind(window.limit())
-    .fetch_all(&mut *conn)
-    .await?;
+    let rows: Vec<ArtefactRow> = window
+        .bind(
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                "SELECT {COLUMNS} FROM artefact WHERE kind = $1 \
+                 ORDER BY uploaded_at, content_hash OFFSET $2 LIMIT $3"
+            )))
+            .bind(kind.name()),
+        )
+        .fetch_all(&mut *conn)
+        .await?;
     let mut listed = Vec::with_capacity(rows.len());
     for row in rows {
         listed.push(stored(conn, row).await?);

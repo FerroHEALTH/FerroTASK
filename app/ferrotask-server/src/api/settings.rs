@@ -94,13 +94,14 @@ pub async fn list(
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
-    let groups = stored::current(api.store.pool(), page.window())
+    // NOTE: one row per settings group, a set the build fixes, so the page applies after the read.
+    let groups = stored::current(api.store.pool())
         .await
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
         .map(Current::of)
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(binding::read(&groups, None))
+    Ok(binding::read(&page.apply(groups), None))
 }
 
 /// The current row of `group`.

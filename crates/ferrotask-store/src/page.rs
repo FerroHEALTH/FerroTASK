@@ -5,6 +5,9 @@
 //! `LIMIT`, so a listing reads no row past its page. No specification
 //! governs the read: our own design.
 
+use sqlx::postgres::{PgArguments, Postgres};
+use sqlx::query::QueryAs;
+
 /// The rows of a listing a read returns: `offset` rows skipped, then at
 /// most `limit`, or every remaining row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +43,17 @@ impl Window {
     #[must_use]
     pub fn limit(self) -> Option<i64> {
         self.limit
+    }
+}
+
+impl Window {
+    /// Binds the window as the next two parameters of `query`, its
+    /// `OFFSET` and its `LIMIT`.
+    pub fn bind<O>(
+        self,
+        query: QueryAs<'_, Postgres, O, PgArguments>,
+    ) -> QueryAs<'_, Postgres, O, PgArguments> {
+        query.bind(self.offset).bind(self.limit)
     }
 }
 

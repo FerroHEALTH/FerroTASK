@@ -136,7 +136,7 @@ pub async fn run_to(
 ) -> Result<Report, MigrateError> {
     let mut report = Report::default();
     seed(store, lane, &mut report).await?;
-    let rows = current(store.pool(), ferrotask_store::page::Window::ALL).await?;
+    let rows = current(store.pool()).await?;
     let snapshot = from_rows(&rows).map_err(|_unreadable| MigrateError::Unreadable)?;
     let policy = policy(snapshot.groups());
     let planned = plan(store, migrations, target).await?;
@@ -185,7 +185,7 @@ pub async fn plan<'a>(
     target: i32,
 ) -> Result<Plan<'a>, MigrateError> {
     let mut groups = Vec::new();
-    for row in current(store.pool(), ferrotask_store::page::Window::ALL).await? {
+    for row in current(store.pool()).await? {
         let Some(group) = Group::named(&row.group) else {
             continue;
         };

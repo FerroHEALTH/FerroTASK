@@ -192,19 +192,16 @@ fn row(raw: RawRow) -> Result<Row, SettingsError> {
 }
 
 /// Returns each group's current row, the latest approved one, by group
-/// name, as many as `window` selects.
+/// name.
 ///
 /// # Errors
 ///
 /// Returns [`SettingsError`] when the read fails.
-pub async fn current(pool: &PgPool, window: Window) -> Result<Vec<Row>, SettingsError> {
+pub async fn current(pool: &PgPool) -> Result<Vec<Row>, SettingsError> {
     let raw: Vec<RawRow> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT DISTINCT ON (setting_group) {COLUMNS} FROM setting \
-         WHERE state = 'approved' AND {LIVE} ORDER BY setting_group, id DESC \
-         OFFSET $1 LIMIT $2"
+         WHERE state = 'approved' AND {LIVE} ORDER BY setting_group, id DESC"
     )))
-    .bind(window.offset())
-    .bind(window.limit())
     .fetch_all(pool)
     .await?;
     raw.into_iter().map(row).collect()
@@ -217,16 +214,15 @@ pub async fn current(pool: &PgPool, window: Window) -> Result<Vec<Row>, Settings
 ///
 /// Returns [`SettingsError`] when the read fails.
 pub async fn pending(pool: &PgPool, window: Window) -> Result<Vec<Row>, SettingsError> {
-    let raw: Vec<RawRow> = sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM setting WHERE state = 'proposed' AND {LIVE} \
-         AND NOT EXISTS (SELECT 1 FROM setting decided WHERE decided.proposal = setting.id \
-         AND NOT journal_entry_superseded(decided.journal_entry)) ORDER BY id \
-         OFFSET $1 LIMIT $2"
-    )))
-    .bind(window.offset())
-    .bind(window.limit())
-    .fetch_all(pool)
-    .await?;
+    let raw: Vec<RawRow> = window
+        .bind(sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT {COLUMNS} FROM setting WHERE state = 'proposed' AND {LIVE} \
+             AND NOT EXISTS (SELECT 1 FROM setting decided WHERE decided.proposal = setting.id \
+             AND NOT journal_entry_superseded(decided.journal_entry)) ORDER BY id \
+             OFFSET $1 LIMIT $2"
+        ))))
+        .fetch_all(pool)
+        .await?;
     raw.into_iter().map(row).collect()
 }
 
