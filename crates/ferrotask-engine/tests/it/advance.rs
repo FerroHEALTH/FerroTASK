@@ -7,6 +7,7 @@
 //! group ("Phases"), the members a join closes and a task plan's status
 //! from its body ("Aggregate state").
 
+use crate::fixture::uid;
 use ferrotask_engine::advance::{self, Aggregated};
 use ferrotask_engine::execution::{Act, Caller, OpenTask, Source, Work};
 use ferrotask_engine::lifecycle::{Commits, Task, WorkedBy};
@@ -21,10 +22,6 @@ use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 use serde_json::json;
-
-fn uid(n: u32) -> HierObjectId {
-    HierObjectId::new(format!("6f1d2a3b-0000-4000-8000-{n:012}")).unwrap()
-}
 
 fn at(minute: u32) -> Iso8601DateTime {
     Iso8601DateTime {

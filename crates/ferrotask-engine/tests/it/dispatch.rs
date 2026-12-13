@@ -8,7 +8,7 @@
 use std::sync::Mutex;
 
 use ferrotask_engine::dispatch::exchange::{
-    CallbackError, Dispatches, EndError, SendError, callback, end_wait, send, timed_out,
+    Callback, CallbackError, Dispatches, EndError, SendError, callback, end_wait, send, timed_out,
 };
 use ferrotask_engine::dispatch::resolve::{ResolveError, resolve};
 use ferrotask_engine::dispatch::{
@@ -207,6 +207,23 @@ async fn underway(
     .unwrap();
     assert_eq!(TaskState::Underway, made.state);
     dispatchable
+}
+
+/// Answers the open dispatch of `dispatchable`, a task underway in this
+/// execution, with `notification`, every entry it reports being in the EHR.
+fn answer(
+    dispatches: &mut Dispatches,
+    dispatchable: &Dispatchable,
+    notification: &CallbackNotification,
+) -> Result<Callback, CallbackError> {
+    callback(
+        dispatches,
+        dispatchable,
+        &execution(),
+        &TaskState::Underway,
+        notification,
+        |_| true,
+    )
 }
 
 #[tokio::test]
@@ -418,13 +435,10 @@ async fn a_callback_completed_finishes_the_task_and_closes_its_dispatch() {
     let mut dispatches = Dispatches::default();
     let dispatchable = underway(&receiver, &mut dispatches, CAPTURE, "c-1").await;
     assert_eq!(Commits::ToEhr, dispatchable.commits());
-    let applied = callback(
+    let applied = answer(
         &mut dispatches,
         &dispatchable,
-        &execution(),
-        &TaskState::Underway,
         &notification("c-1", CallbackOutcome::Completed),
-        |_| true,
     )
     .unwrap();
     assert_eq!(
@@ -455,13 +469,10 @@ async fn a_callback_for_an_unknown_dispatch_is_refused() {
     let receiver = Receiver::default();
     let mut dispatches = Dispatches::default();
     let dispatchable = underway(&receiver, &mut dispatches, "", "c-1").await;
-    let refused = callback(
+    let refused = answer(
         &mut dispatches,
         &dispatchable,
-        &execution(),
-        &TaskState::Underway,
         &notification("c-unknown", CallbackOutcome::Completed),
-        |_| true,
     );
     assert_eq!(Err(CallbackError::NoOpenDispatch), refused);
     assert!(dispatches.open(&CorrelationId::new("c-1")).is_some());
@@ -489,13 +500,10 @@ async fn accepted_and_in_progress_on_an_underway_task_change_no_state() {
     let mut dispatches = Dispatches::default();
     let dispatchable = underway(&receiver, &mut dispatches, "", "c-1").await;
     for outcome in [CallbackOutcome::Accepted, CallbackOutcome::InProgress] {
-        let applied = callback(
+        let applied = answer(
             &mut dispatches,
             &dispatchable,
-            &execution(),
-            &TaskState::Underway,
             &notification("c-1", outcome.clone()),
-            |_| true,
         )
         .unwrap();
         assert_eq!(None, applied.moved, "{outcome:?}");
@@ -509,13 +517,10 @@ async fn suspended_and_in_progress_suspend_and_resume_the_task() {
     let receiver = Receiver::default();
     let mut dispatches = Dispatches::default();
     let dispatchable = underway(&receiver, &mut dispatches, "", "c-1").await;
-    let suspended = callback(
+    let suspended = answer(
         &mut dispatches,
         &dispatchable,
-        &execution(),
-        &TaskState::Underway,
         &notification("c-1", CallbackOutcome::Suspended),
-        |_| true,
     )
     .unwrap();
     assert_eq!(
@@ -543,13 +548,10 @@ async fn failed_and_rejected_fail_the_task() {
         let receiver = Receiver::default();
         let mut dispatches = Dispatches::default();
         let dispatchable = underway(&receiver, &mut dispatches, "", "c-1").await;
-        let applied = callback(
+        let applied = answer(
             &mut dispatches,
             &dispatchable,
-            &execution(),
-            &TaskState::Underway,
             &notification("c-1", outcome.clone()),
-            |_| true,
         )
         .unwrap();
         assert_eq!(
@@ -595,15 +597,7 @@ async fn reported_entries_of_the_task_s_ehr_are_kept() {
     let dispatchable = underway(&receiver, &mut dispatches, "", "c-1").await;
     let mut completed = notification("c-1", CallbackOutcome::Completed);
     completed.entries = Some(vec![entry("8849182c-82ad-4088-a07f-48ead4180515")]);
-    let applied = callback(
-        &mut dispatches,
-        &dispatchable,
-        &execution(),
-        &TaskState::Underway,
-        &completed,
-        |_| true,
-    )
-    .unwrap();
+    let applied = answer(&mut dispatches, &dispatchable, &completed).unwrap();
     assert_eq!(completed.entries.unwrap(), applied.reported_entries);
 }
 

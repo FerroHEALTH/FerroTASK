@@ -26,10 +26,7 @@ async fn an_unknown_schema_version_is_refused_and_named_in_the_health_document()
     if !admitted("an_unknown_schema_version_is_refused_and_named_in_the_health_document") {
         return;
     }
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     let partial = [Migration {
         group: Group::Limits,
         from: SCHEMA_VERSION,
@@ -122,10 +119,7 @@ async fn a_row_approved_after_the_plan_is_migrated_and_never_overwritten() {
     if !admitted("a_row_approved_after_the_plan_is_migrated_and_never_overwritten") {
         return;
     }
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     let fixture: Vec<Migration> = Group::ALL
         .into_iter()
         .map(|group| Migration {
