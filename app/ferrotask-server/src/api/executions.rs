@@ -400,7 +400,7 @@ async fn prepare(
 ///
 /// # Errors
 ///
-/// As [`create`] and [`create_group`].
+/// As [`create`].
 pub(crate) async fn prepare_member(
     api: &Api,
     principal: &Principal,
