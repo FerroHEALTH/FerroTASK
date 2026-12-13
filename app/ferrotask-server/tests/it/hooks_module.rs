@@ -63,7 +63,6 @@ fn unsigned(served: &[u8]) -> Value {
         "_type": "DECISION_MODULE",
         "id": {"_type": "MODULE_ID", "value": MODULE_ID},
         "kind": "decision",
-        "lifecycle_state": "published",
         "language_version": "3.0.0-draft",
         "rm_release": "1.2.0",
         "original_language": language,
@@ -79,17 +78,10 @@ fn unsigned(served: &[u8]) -> Value {
                 "other_details": {"title": "Notes"}
             }]
         },
-        "lifecycle": {
-            "_type": "LIFECYCLE_RECORD",
-            "experimental": false,
-            "approval_date": {"_type": "Iso8601_date", "value": "2026-12-01"}
-        },
-        "intended_use": {
-            "_type": "INTENDED_USE",
-            "population": "population_text",
-            "intended_users": ["users_tests"],
-            "automation_ceiling": "proposal"
-        },
+        "lifecycle": {"_type": "LIFECYCLE_RECORD", "experimental": false},
+        "population": "population_text",
+        "intended_users": ["users_tests"],
+        "automation_ceiling": "proposal",
         "data_requirements": [{
             "_type": "DATA_REQUIREMENT",
             "name": "notes",
@@ -131,7 +123,7 @@ fn unsigned(served: &[u8]) -> Value {
             "summary": "card_summary",
             "detail": "card_detail",
             "indicator": "info",
-            "source": {"_type": "CARD_SOURCE", "label": "source_label"},
+            "source_label": "source_label",
             "suggestions": [{
                 "_type": "SUGGESTION_DEFINITION",
                 "name": SUGGESTION,
@@ -141,7 +133,7 @@ fn unsigned(served: &[u8]) -> Value {
             }],
             "selection_behavior": "at_most_one"
         }],
-        "test_suites": suites(),
+        "test_cases": cases(),
         "terminology": terminology(),
         "dependencies": {
             "_type": "DEPENDENCY_MANIFEST",
@@ -158,20 +150,16 @@ fn unsigned(served: &[u8]) -> Value {
 }
 
 /// The module's one test suite, which a published module carries.
-fn suites() -> Value {
+fn cases() -> Value {
     json!([{
-        "_type": "TEST_SUITE",
-        "name": "notes_suite",
-        "cases": [{
-            "_type": "TEST_CASE",
-            "name": "no_notes",
-            "description": "no_notes_text",
-            "instant": {"_type": "Iso8601_date_time", "value": "2026-12-01T10:00:00+01:00"},
-            "time_zone": "Europe/Amsterdam",
-            "tzdb_version": "2026a",
-            "clinical_use": false,
-            "expected_status": "completed"
-        }]
+        "_type": "TEST_CASE",
+        "name": "no_notes",
+        "description": "no_notes_text",
+        "instant": {"_type": "Iso8601_date_time", "value": "2026-12-01T10:00:00+01:00"},
+        "time_zone": "Europe/Amsterdam",
+        "tzdb_version": "2026a",
+        "clinical_use": false,
+        "expected_status": "completed"
     }])
 }
 
@@ -197,7 +185,6 @@ fn terminology() -> Value {
                 term("not_available", "not available"),
                 term("population_text", "Synthetic test subjects"),
                 term("users_tests", "The end-to-end tests"),
-                term("notes_suite", "The notes suite"),
                 term("no_notes", "No notes"),
                 term("no_notes_text", "An EHR with no notes shows no card")
             ]
@@ -219,7 +206,7 @@ pub(crate) const SCORE_TEXT: &str = "notes held";
 /// master03, master09).
 pub(crate) fn a2b(module: &mut Value) {
     module["id"]["value"] = SCORE_MODULE_ID.into();
-    module["intended_use"]["automation_ceiling"] = "unattended_derived".into();
+    module["automation_ceiling"] = "unattended_derived".into();
     module["outputs"].as_array_mut().unwrap().push(json!({
         "_type": "OUTPUT_DEFINITION",
         "name": SCORE_OUTPUT,
@@ -227,11 +214,8 @@ pub(crate) fn a2b(module: &mut Value) {
         "expression": format!("{SCORE_TEXT:?}"),
         "action_class": "score",
         "rm_class": "EVALUATION",
-        "target": {
-            "_type": "OUTPUT_TARGET",
-            "template_id": TEMPLATE_ID,
-            "path": format!("/content[{NOTE_ARCHETYPE}]{NOTE_TEXT_PATH}")
-        }
+        "target_template_id": TEMPLATE_ID,
+        "target_path": format!("/content[{NOTE_ARCHETYPE}]{NOTE_TEXT_PATH}")
     }));
     module["terminology"]["term_definitions"][0]["terms"]
         .as_array_mut()
@@ -266,9 +250,16 @@ pub(crate) fn signed(served: &[u8], change: impl FnOnce(&mut Value)) -> Signed {
     let mut raw = vec![0; ML_DSA_65_SIGNING.signature_len()];
     let length = pair.sign(&input, &mut raw).unwrap();
     raw.truncate(length);
+    let digest = json!({"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": DigestAlgorithm::Sha256.hex(&canonical)});
     module["authentication"] = json!({
-        "_type": "MODULE_AUTHENTICATION",
-        "digest": {"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": DigestAlgorithm::Sha256.hex(&canonical)},
+        "_type": "ARTEFACT_AUTHENTICATION",
+        "digest": digest,
+        "approvals": [{
+            "_type": "ARTEFACT_APPROVAL",
+            "approver": "FerroTASK test content board",
+            "approved": {"_type": "Iso8601_date_time", "value": "2026-12-01T09:00:00Z"},
+            "digest": digest
+        }],
         "signatures": [{
             "_type": "ARTEFACT_SIGNATURE",
             "format": "jws",

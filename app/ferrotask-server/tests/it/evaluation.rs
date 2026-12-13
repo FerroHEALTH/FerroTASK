@@ -293,14 +293,8 @@ async fn each_request_refusal_of_master13_creates_no_result() {
     assert_refused(&module, clinical, "R-NOT-CLINICAL").await;
 
     let mut bounded = example();
-    bounded["lifecycle"]["effective_period"] = serde_json::json!({
-        "_type": "Proper_interval",
-        "lower": { "_type": "Iso8601_date", "value": "2027-01-01" },
-        "lower_included": true,
-        "lower_unbounded": false,
-        "upper_included": false,
-        "upper_unbounded": true
-    });
+    bounded["lifecycle"]["effective_from"] =
+        serde_json::json!({ "_type": "Iso8601_date", "value": "2027-01-01" });
     let bounded = load(&bounded);
     let early = request(&bounded, &case);
     assert_refused(&bounded, early, "R-EFFECTIVE").await;
@@ -431,8 +425,6 @@ fn decision_call(
 ) -> openehr_proc::draft::proc_2_0::definition::decision_call::DecisionCall {
     serde_json::from_value(serde_json::json!({
         "_type": "DECISION_CALL",
-        "service": {"_type": "DV_URI", "value": "urn:ferrotask:evaluation"},
-        "operation": "evaluate",
         "module": {"_type": "MODULE_ID", "value": module.module().id.value},
         "output_map": [{"_type": "PARAMETER_MAPPING", "parameter": "cha2ds2_vasc", "variable": "score"}],
         "result_variable": "result"

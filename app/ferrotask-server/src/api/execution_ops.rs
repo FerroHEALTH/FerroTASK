@@ -295,8 +295,20 @@ pub async fn notify(
 mod tests {
     use super::{Notified, report};
 
+    /// `json` with its `"kind": "<code>"` written as the `DV_CODED_TEXT` of
+    /// that local code, as `UPDATE_NOTIFICATION.kind` is typed.
+    fn coded(json: &str) -> String {
+        let (head, rest) = json.split_once(r#""kind": ""#).unwrap();
+        let (code, tail) = rest.split_once('"').unwrap();
+        format!(
+            r#"{head}"kind": {{"_type": "DV_CODED_TEXT", "value": "{code}", "defining_code":
+                {{"_type": "CODE_PHRASE", "terminology_id": {{"_type": "TERMINOLOGY_ID",
+                "value": "local"}}, "code_string": "{code}"}}}}{tail}"#
+        )
+    }
+
     fn body(json: &str) -> Notified {
-        serde_json::from_str(json).unwrap()
+        serde_json::from_str(&coded(json)).unwrap()
     }
 
     const VISIT: &str = r#"{"_type": "OBJECT_REF", "namespace": "scheduling", "type": "APPOINTMENT",
@@ -304,7 +316,10 @@ mod tests {
 
     #[test]
     fn a_member_neither_the_notification_nor_the_appointment_defines_is_refused() {
-        assert!(serde_json::from_str::<Notified>(r#"{"kind": "arrived", "priority": 1}"#).is_err());
+        assert!(
+            serde_json::from_str::<Notified>(&coded(r#"{"kind": "arrived", "priority": 1}"#))
+                .is_err()
+        );
     }
 
     #[test]

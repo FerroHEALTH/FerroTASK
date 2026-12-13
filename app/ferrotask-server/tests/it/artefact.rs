@@ -221,7 +221,7 @@ fn a_decision_module_without_its_templates_is_refused_with_its_load_codes() {
         "{report}"
     );
     assert!(
-        report.contains("refused: L-DATA-PATH at /outputs/0/target/path:"),
+        report.contains("refused: L-DATA-PATH at /outputs/0/target_path:"),
         "{report}"
     );
 }

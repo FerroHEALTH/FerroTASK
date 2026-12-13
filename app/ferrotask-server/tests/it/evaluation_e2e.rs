@@ -55,7 +55,6 @@ pub(crate) fn module() -> String {
   "_type": "DECISION_MODULE",
   "id": {{"_type": "MODULE_ID", "value": "org.ferrotask::e2e_notes.v0.1.0-alpha.1"}},
   "kind": "calculator",
-  "lifecycle_state": "development",
   "language_version": "3.0.0-draft",
   "rm_release": "1.2.0",
   "original_language": {{"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"}},
@@ -71,12 +70,9 @@ pub(crate) fn module() -> String {
     }}]
   }},
   "lifecycle": {{"_type": "LIFECYCLE_RECORD", "experimental": true}},
-  "intended_use": {{
-    "_type": "INTENDED_USE",
-    "population": "population_text",
-    "intended_users": ["users_tests"],
-    "automation_ceiling": "proposal"
-  }},
+  "population": "population_text",
+  "intended_users": ["users_tests"],
+  "automation_ceiling": "proposal",
   "data_requirements": [{{
     "_type": "DATA_REQUIREMENT",
     "name": "notes",
