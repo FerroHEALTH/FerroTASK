@@ -32,7 +32,7 @@ pub(crate) fn property(
     generics: Generics,
 ) -> Json {
     let mandatory = card == "1..1";
-    let mut o = Obj::new();
+    let mut o = Obj::default();
     if let Some(item) = type_argument(ty, "List") {
         let lo = match lower {
             ListLower::AlwaysOne => 1,
@@ -44,14 +44,14 @@ pub(crate) fn property(
             .put("documentation", Json::str(doc))
             .put(
                 "type_def",
-                Obj::new()
+                Obj::default()
                     .put("container_type", Json::str("List"))
                     .put("type", Json::str(item))
                     .done(),
             )
             .put(
                 "cardinality",
-                Obj::new()
+                Obj::default()
                     .put("lower", Json::Int(lo))
                     .put("upper_unbounded", Json::Bool(true))
                     .done(),
@@ -63,7 +63,7 @@ pub(crate) fn property(
             .put("documentation", Json::str(doc))
             .put(
                 "type_def",
-                Obj::new()
+                Obj::default()
                     .put("root_type", Json::str(root))
                     .put("generic_parameters", Json::strs(&args))
                     .done(),
@@ -107,20 +107,20 @@ fn any_generic(ty: &str) -> Option<(&str, Vec<String>)> {
 /// than `List` is written as such; without it, as a simple type.
 pub(crate) fn result_type(ty: &str, all_generics: bool) -> Json {
     if let Some(item) = type_argument(ty, "List") {
-        return Obj::new()
+        return Obj::default()
             .put("_type", Json::str("P_BMM_CONTAINER_TYPE"))
             .put("container_type", Json::str("List"))
             .put("type", Json::str(item))
             .done();
     }
     if all_generics && let Some((root, args)) = any_generic(ty) {
-        return Obj::new()
+        return Obj::default()
             .put("_type", Json::str("P_BMM_GENERIC_TYPE"))
             .put("root_type", Json::str(root))
             .put("generic_parameters", Json::strs(&args))
             .done();
     }
-    Obj::new()
+    Obj::default()
         .put("_type", Json::str("P_BMM_SIMPLE_TYPE"))
         .put("type", Json::str(ty))
         .done()
@@ -131,12 +131,12 @@ pub(crate) fn result_type(ty: &str, all_generics: bool) -> Json {
 pub(crate) fn parameter(name: &str, ty: &str, all_generics: bool) -> Json {
     if all_generics {
         if let Some(item) = type_argument(ty, "List") {
-            return Obj::new()
+            return Obj::default()
                 .put("_type", Json::str("P_BMM_CONTAINER_FUNCTION_PARAMETER"))
                 .put("name", Json::str(name))
                 .put(
                     "type_def",
-                    Obj::new()
+                    Obj::default()
                         .put("container_type", Json::str("List"))
                         .put("type", Json::str(item))
                         .done(),
@@ -144,12 +144,12 @@ pub(crate) fn parameter(name: &str, ty: &str, all_generics: bool) -> Json {
                 .done();
         }
         if let Some((root, args)) = any_generic(ty) {
-            return Obj::new()
+            return Obj::default()
                 .put("_type", Json::str("P_BMM_GENERIC_FUNCTION_PARAMETER"))
                 .put("name", Json::str(name))
                 .put(
                     "type_def",
-                    Obj::new()
+                    Obj::default()
                         .put("root_type", Json::str(root))
                         .put("generic_parameters", Json::strs(&args))
                         .done(),
@@ -157,7 +157,7 @@ pub(crate) fn parameter(name: &str, ty: &str, all_generics: bool) -> Json {
                 .done();
         }
     }
-    Obj::new()
+    Obj::default()
         .put("_type", Json::str("P_BMM_SINGLE_FUNCTION_PARAMETER"))
         .put("name", Json::str(name))
         .put("type", Json::str(ty))
@@ -166,7 +166,7 @@ pub(crate) fn parameter(name: &str, ty: &str, all_generics: bool) -> Json {
 
 /// A string enumeration.
 pub(crate) fn enumeration(name: &str, doc: String, items: &[String]) -> Json {
-    Obj::new()
+    Obj::default()
         .put("_type", Json::str("P_BMM_ENUMERATION_STRING"))
         .put("name", Json::str(name))
         .put("documentation", Json::str(doc))
@@ -198,7 +198,7 @@ impl ClassParts {
     /// The class definition object.
     pub(crate) fn into_json(self) -> Json {
         let nonempty = |v: Vec<(String, Json)>| (!v.is_empty()).then_some(Json::Obj(v));
-        Obj::new()
+        Obj::default()
             .put("name", Json::str(self.name))
             .put("documentation", Json::str(self.documentation))
             .put_some(

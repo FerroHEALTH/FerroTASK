@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::events;
 use crate::records::{self, plan_of, recording, task_of};
-use crate::support::{admitted, login_as, migrated};
+use crate::support::{admitted, application_store};
 
 /// The live scopes of `execution`, as (kind, record) in opening order.
 async fn live(store: &Store, execution: Uuid) -> Vec<(ScopeKind, Uuid)> {
@@ -124,8 +124,7 @@ async fn each_record_opens_its_scope_inside_its_enclosing_record_s() {
     if !admitted("each_record_opens_its_scope_inside_its_enclosing_record_s") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, _owner, store) = application_store().await;
     let execution = Uuid::from_u128(0x5c0e_0001);
     records::seed(&store, execution, None, "available").await;
     assert_eq!(
@@ -159,8 +158,7 @@ async fn a_record_created_ended_opens_and_leaves_its_scope_in_one_write() {
     if !admitted("a_record_created_ended_opens_and_leaves_its_scope_in_one_write") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, _owner, store) = application_store().await;
     let execution = Uuid::from_u128(0x5c0e_0002);
     records::seed(&store, execution, None, "completed").await;
     assert_eq!(
@@ -178,8 +176,7 @@ async fn ending_a_task_leaves_its_scope_and_disarms_its_timers_only() {
     if !admitted("ending_a_task_leaves_its_scope_and_disarms_its_timers_only") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, _owner, store) = application_store().await;
     let execution = Uuid::from_u128(0x5c0e_0003);
     records::seed(&store, execution, None, "available").await;
     let task_scope = scope_of(&store, execution, task_of(execution))
@@ -217,8 +214,7 @@ async fn rearm_disarms_the_open_timers_and_arms_the_recomputed_set() {
     if !admitted("rearm_disarms_the_open_timers_and_arms_the_recomputed_set") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, _owner, store) = application_store().await;
     let execution = Uuid::from_u128(0x5c0e_0004);
     records::seed(&store, execution, None, "available").await;
     let task_scope = scope_of(&store, execution, task_of(execution))
@@ -289,8 +285,7 @@ async fn no_arm_outlives_its_record_s_scope_over_executions() {
     if !admitted("no_arm_outlives_its_record_s_scope_over_executions") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, _owner, store) = application_store().await;
     let mut rng = Lcg(0x5c0e_5eed);
     for case in 0..40_u8 {
         let execution = Uuid::from_u128(0x5c0e_1000 + u128::from(case));

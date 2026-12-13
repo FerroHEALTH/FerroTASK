@@ -41,6 +41,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use ferrotask_engine::allocation::{Caller, Match, Operation, Rights};
 use ferrotask_engine::bulk::Member;
@@ -53,7 +54,7 @@ use ferrotask_engine::phase::Supplied;
 use ferrotask_engine::retrieve::templates::Templates;
 use ferrotask_store::acknowledge::{self, Acknowledging};
 use ferrotask_store::allocation;
-use ferrotask_store::bulk::{self, BulkTransition, Item, Recorded};
+use ferrotask_store::change_set;
 use ferrotask_store::choice::{self, Deciding};
 use ferrotask_store::execution::{self, Change};
 use ferrotask_store::executor::{self, Transitioning};
@@ -499,43 +500,63 @@ async fn allocate(case: &Case, step: &Value) -> Value {
     }
 }
 
+/// The change sets the runner has applied, which numbers each one's uid.
+static CHANGE_SETS: AtomicU64 = AtomicU64::new(1);
+
 /// `bulk_transition` by a nurse of the newest executions of `items` by
-/// `verb`, each at the row version read just before.
+/// `verb`, each at the row version read just before, as one change set
+/// (`change_set::apply`, all or none).
 async fn bulk_transition(case: &Case, step: &Value) -> Value {
     let mut members = Vec::new();
     for item in step["items"].as_array().unwrap() {
         let (task, preceding_version) = case.task(item.as_str().unwrap(), None).await;
-        members.push(Item {
-            member: Member {
-                task,
-                preceding_version,
-            },
-            subject: Some(&case.key),
+        members.push(Member {
+            task,
+            preceding_version,
         });
     }
     let verb = serde_json::from_value(step["verb"].clone()).unwrap();
-    let caller = nurse();
-    let at = Iso8601DateTime {
-        value: instant(step).timestamp().to_string(),
+    let change = change_set::Change::Transition {
+        verb: &verb,
+        rights: ferrotask_engine::perform::Rights::default(),
+        reason: None,
+        comment: None,
     };
-    let applied = bulk::bulk_transition(
+    let applying: Vec<change_set::Applying<'_>> = members
+        .iter()
+        .map(|member| change_set::Applying {
+            target: Some(*member),
+            change,
+            subject: Some(&case.key),
+            record: "{}",
+        })
+        .collect();
+    let caller = nurse();
+    let allocator = Caller::Person {
+        party: caller.actor.clone(),
+        rights: Rights::default(),
+    };
+    let now = instant(step);
+    let at = Iso8601DateTime {
+        value: now.timestamp().to_string(),
+    };
+    let applied = change_set::apply(
         case.store.pool(),
         &FixtureCdr::default(),
-        &members,
-        &BulkTransition {
-            verb: &verb,
-            rights: ferrotask_engine::perform::Rights::default(),
-            comment: None,
-            act: Act {
-                caller: &caller,
-                at: &at,
-                reason: None,
-            },
-        },
-        Recorded {
+        change_set::Header {
+            uid: uuid::Uuid::from_u128(
+                0x0c5e_0000_0000_4000_8000_0000_0000_0000
+                    | u128::from(CHANGE_SETS.fetch_add(1, Ordering::Relaxed)),
+            ),
+            actor: &caller.actor,
+            caller: &caller,
+            allocator: &allocator,
+            at: &at,
+            now: &now,
             data_category: "default",
             service: Some(crate::support::SERVICE),
         },
+        &applying,
     )
     .await;
     match applied {

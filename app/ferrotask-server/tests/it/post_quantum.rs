@@ -254,9 +254,14 @@ fn the_object_lock_sink_prefers_x25519mlkem768_and_falls_back_to_x25519() {
 
 /// The object-lock sink against each of [`peers`].
 async fn the_object_lock_sink_cases() {
+    use ferrohealth_config::tls::TlsClientSection;
     use ferrohealth_secret::secret::Secret;
+    use ferrohealth_smart::config::{ServerTls, TlsBuilder as _};
     use ferrotask_store::sink::object_lock::{ObjectLockConfig, ObjectLockSink};
     for (peer, expected) in peers() {
+        let tls = ServerTls
+            .build("journal.sink.tls", &TlsClientSection::default(), &[])
+            .unwrap();
         let sink = ObjectLockSink::new(ObjectLockConfig {
             endpoint: peer.url().parse().unwrap(),
             bucket: "ferrotask-sink".to_owned(),
@@ -264,7 +269,8 @@ async fn the_object_lock_sink_cases() {
             region: "eu-west-1".to_owned(),
             access_key_id: "id".to_owned(),
             secret_access_key: Secret::new("secret"),
-            root_certificate: None,
+            tls: Arc::clone(tls.config()),
+            keep: None,
         })
         .unwrap();
         assert!(

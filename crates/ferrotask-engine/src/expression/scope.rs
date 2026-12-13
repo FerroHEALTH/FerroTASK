@@ -37,12 +37,6 @@ pub struct Scope {
 }
 
 impl Scope {
-    /// Returns an empty scope.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Adds a name read without arguments: a variable, an input, a
     /// definition, a data requirement or an output.
     pub fn variable(&mut self, name: impl Into<String>, ty: ElType) -> &mut Self {

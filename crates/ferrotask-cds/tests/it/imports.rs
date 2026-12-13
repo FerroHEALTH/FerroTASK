@@ -84,8 +84,8 @@ fn importer(expression: &str, digest: Option<&str>) -> Value {
 
 /// A set holding the loaded library, and the library's sha-256 digest.
 fn with_library() -> (ModuleSet, String) {
-    let mut set = ModuleSet::new();
-    load_into(&mut set, &library(), &Keyring::new()).expect("the library loads");
+    let mut set = ModuleSet::default();
+    load_into(&mut set, &library(), &Keyring::default()).expect("the library loads");
     let digest = set
         .get(LIBRARY)
         .expect("loaded")
@@ -96,7 +96,7 @@ fn with_library() -> (ModuleSet, String) {
 
 /// Loads `module` into `set` and returns its refusals.
 fn refused(set: &mut ModuleSet, module: &Value) -> Vec<Refusal> {
-    match load_into(set, module, &Keyring::new()) {
+    match load_into(set, module, &Keyring::default()) {
         Ok(()) => Vec::new(),
         Err(LoadFailure::Refused(error)) => error.refusals().to_vec(),
         Err(other) => panic!("unexpected failure: {other}"),
@@ -123,7 +123,7 @@ fn an_import_pinned_at_its_digest_resolves_and_its_public_features_read() {
 
 #[test]
 fn an_import_not_loaded_or_not_at_its_pinned_digest_is_unresolved() {
-    let found = refused(&mut ModuleSet::new(), &importer("70", None));
+    let found = refused(&mut ModuleSet::default(), &importer("70", None));
     assert!(
         has(&found, LoadCode::ImportUnresolved, "/imports/0/module"),
         "{found:#?}"
@@ -160,7 +160,7 @@ fn a_module_that_imports_itself_closes_a_cycle() {
         "imports",
         json!({"_type": "MODULE_IMPORT", "module": id, "alias": "me"}),
     );
-    let found = refused(&mut ModuleSet::new(), &module);
+    let found = refused(&mut ModuleSet::default(), &module);
     assert!(
         has(&found, LoadCode::ImportCycle, "/imports/0/module"),
         "{found:#?}"

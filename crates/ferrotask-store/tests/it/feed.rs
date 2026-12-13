@@ -24,7 +24,7 @@ use ferrotask_store::subject;
 use sqlx::PgConnection;
 
 use crate::journal_sink::{UNREAD, application};
-use crate::support::{admitted, login_as, migrated, reconnect, run};
+use crate::support::{admitted, application_store, login_as, migrated, reconnect, run};
 
 const EHR: &str = "8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b";
 
@@ -112,8 +112,7 @@ async fn a_page_moves_the_position_with_its_effects_and_an_acknowledgement_never
     ) {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, _owner, store) = application_store().await;
     let pool = store.pool();
     let lookup = lookup();
     assert_eq!(
@@ -188,8 +187,7 @@ async fn a_refused_sink_moves_nothing() {
     if !admitted("a_refused_sink_moves_nothing") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, _owner, store) = application_store().await;
     let lookup = lookup();
     let sink = Recording {
         refuse: true,
@@ -219,8 +217,7 @@ async fn an_erase_event_becomes_a_journalled_erasure_request() {
     if !admitted("an_erase_event_becomes_a_journalled_erasure_request") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, owner, store) = application_store().await;
     let pool = store.pool();
     let lookup = lookup();
     let key = subject::key_for(pool, EHR, &lookup, &kek()).await.unwrap();
@@ -254,8 +251,7 @@ async fn an_erase_event_during_a_sink_outage_does_not_stall_the_feed_reader() {
     if !admitted("an_erase_event_during_a_sink_outage_does_not_stall_the_feed_reader") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, owner, store) = application_store().await;
     let pool = store.pool();
     let lookup = lookup();
     let key = subject::key_for(pool, EHR, &lookup, &kek()).await.unwrap();
@@ -306,8 +302,7 @@ async fn an_erase_event_for_an_ehr_with_no_key_queues_nothing() {
     if !admitted("an_erase_event_for_an_ehr_with_no_key_queues_nothing") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, owner, store) = application_store().await;
     let lookup = lookup();
     feed::apply(
         store.pool(),
@@ -330,8 +325,7 @@ async fn the_poll_position_starts_at_the_database_clock_and_moves_only_forward()
     if !admitted("the_poll_position_starts_at_the_database_clock_and_moves_only_forward") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, _owner, store) = application_store().await;
     let pool = store.pool();
     let first = poll::since(pool).await.unwrap();
     assert_eq!(
@@ -378,8 +372,7 @@ async fn a_refused_poll_page_moves_nothing() {
     if !admitted("a_refused_poll_page_moves_nothing") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, _owner, store) = application_store().await;
     let pool = store.pool();
     let first = poll::since(pool).await.unwrap();
     let sink = Recording {
@@ -400,8 +393,7 @@ async fn the_watched_templates_are_those_the_current_deployments_compiled_agains
     if !admitted("the_watched_templates_are_those_the_current_deployments_compiled_against") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, owner, store) = application_store().await;
     assert!(
         poll::watched_templates(store.pool())
             .await
@@ -438,8 +430,7 @@ async fn a_pruned_gap_moves_the_feed_position_past_it_and_names_when_it_last_mov
     if !admitted("a_pruned_gap_moves_the_feed_position_past_it_and_names_when_it_last_moved") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, _owner, store) = application_store().await;
     let pool = store.pool();
     let lookup = lookup();
     assert_eq!(
@@ -485,8 +476,7 @@ async fn in_safe_mode_before_the_replay_the_reader_pends_erasures_and_moves_no_p
     if !admitted("in_safe_mode_before_the_replay_the_reader_pends_erasures_and_moves_no_position") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, owner, store) = application_store().await;
     let pool = store.pool();
     let lookup = lookup();
     let key = subject::key_for(pool, EHR, &lookup, &kek()).await.unwrap();
@@ -556,8 +546,7 @@ async fn in_safe_mode_after_the_replay_an_erase_event_is_journalled_and_the_floo
     if !admitted("in_safe_mode_after_the_replay_an_erase_event_is_journalled_and_the_floor_holds") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, owner, store) = application_store().await;
     let pool = store.pool();
     let lookup = lookup();
     let key = subject::key_for(pool, EHR, &lookup, &kek()).await.unwrap();

@@ -51,6 +51,8 @@ mod exit;
 #[cfg(test)]
 mod expression;
 #[cfg(test)]
+mod fixture;
+#[cfg(test)]
 mod focus;
 #[cfg(test)]
 mod group;

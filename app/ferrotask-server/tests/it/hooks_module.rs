@@ -305,7 +305,7 @@ pub(crate) fn signed(served: &[u8], change: impl FnOnce(&mut Value)) -> Signed {
             "value": format!("{header}..{}", URL_SAFE_NO_PAD.encode(&raw))
         }]
     });
-    let keyring = Keyring::new().with_key(
+    let keyring = Keyring::default().with_key(
         SIGNER,
         TrustedKey::Jws {
             kid: KID.to_owned(),
@@ -355,7 +355,7 @@ mod tests {
             artefacts: &artefacts,
             definitions: &NoPlans,
         };
-        if let Err(failure) = ModuleSet::new().load(&module.text, &context) {
+        if let Err(failure) = ModuleSet::default().load(&module.text, &context) {
             panic!("{failure:?}");
         }
     }
@@ -369,7 +369,7 @@ mod tests {
             artefacts: &artefacts,
             definitions: &NoPlans,
         };
-        if let Err(failure) = ModuleSet::new().load(&module.text, &context) {
+        if let Err(failure) = ModuleSet::default().load(&module.text, &context) {
             panic!("{failure:?}");
         }
     }

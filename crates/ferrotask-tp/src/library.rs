@@ -113,12 +113,6 @@ impl DefinitionSource for Library {
 }
 
 impl Library {
-    /// Returns an empty library.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Reads `json` and checks it against the definition rules, without
     /// loading it (`validate_definition`).
     ///

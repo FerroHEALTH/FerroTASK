@@ -27,7 +27,7 @@ impl ExpressionCheck for ProcExpressions {
         declared: &str,
         scope: &ExpressionScope,
     ) -> Result<BTreeSet<String>, Box<dyn Error + Send + Sync>> {
-        let mut names = Scope::new();
+        let mut names = Scope::default();
         for (name, ty) in &scope.variables {
             names.variable(name.clone(), parse_type(ty)?);
         }
