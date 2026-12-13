@@ -770,7 +770,37 @@ pub struct Slice<'a> {
     pub fetch: Option<i64>,
 }
 
-impl Slice<'_> {
+impl<'a> Slice<'a> {
+    /// The rows of `instance_id` after the sequence `after` of `kind`.
+    #[must_use]
+    pub fn after(instance_id: Uuid, after: i64, kind: &'a str) -> Self {
+        Self {
+            first: after.saturating_add(1),
+            kind: Some(kind),
+            ..Self::all(instance_id)
+        }
+    }
+
+    /// The rows of `instance_id` from `first` to `last` readable under
+    /// `keys`, `offset` and `fetch` a page of them.
+    #[must_use]
+    pub fn page(
+        instance_id: Uuid,
+        (first, last): (i64, i64),
+        keys: &'a [Uuid],
+        (offset, fetch): (usize, Option<usize>),
+    ) -> Self {
+        let count = |rows: usize| i64::try_from(rows).unwrap_or(i64::MAX);
+        Self {
+            first,
+            last,
+            keys: Some(keys),
+            offset: count(offset),
+            fetch: fetch.map(count),
+            ..Self::all(instance_id)
+        }
+    }
+
     /// Every row of `instance_id`.
     #[must_use]
     pub fn all(instance_id: Uuid) -> Self {
@@ -843,6 +873,19 @@ pub async fn slice(pool: &PgPool, slice: &Slice<'_>) -> Result<Vec<Row>, History
             },
         )
         .collect()
+}
+
+/// Returns the newest sequence of the history of `instance_id`, `0` for
+/// none.
+///
+/// # Errors
+///
+/// Returns [`HistoryError`] when the read fails.
+pub async fn newest(pool: &PgPool, instance_id: Uuid) -> Result<i64, HistoryError> {
+    let mut conn = pool.acquire().await?;
+    Ok(last(&mut conn, instance_id)
+        .await?
+        .map_or(0, |head| head.seq))
 }
 
 /// Returns the keys the sealed rows of `instance_id` are sealed under.

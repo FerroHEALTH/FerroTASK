@@ -671,16 +671,9 @@ pub(crate) async fn appended(
     key: Option<&SubjectKey>,
     matches: impl Fn(&ExecutionEvent) -> bool,
 ) -> Result<Option<i64>, ApiError> {
-    let rows = history::slice(
-        api.store.pool(),
-        &Slice {
-            first: after.saturating_add(1),
-            kind: Some(kind),
-            ..Slice::all(execution_id)
-        },
-    )
-    .await
-    .map_err(|error| ApiError::store(&error))?;
+    let rows = history::slice(api.store.pool(), &Slice::after(execution_id, after, kind))
+        .await
+        .map_err(|error| ApiError::store(&error))?;
     for row in &rows {
         if let Some(event) = open(row, key)?
             && matches(&event)
@@ -875,16 +868,9 @@ impl Api {
 
 /// The newest sequence of the execution's history, `0` for none.
 pub(crate) async fn head(api: &Api, execution_id: Uuid) -> Result<i64, ApiError> {
-    let mut conn = api
-        .store
-        .pool()
-        .acquire()
+    history::newest(api.store.pool(), execution_id)
         .await
-        .map_err(|error| ApiError::store(&error))?;
-    Ok(history::last(&mut conn, execution_id)
-        .await
-        .map_err(|error| ApiError::store(&error))?
-        .map_or(0, |head| head.seq))
+        .map_err(|error| ApiError::store(&error))
 }
 
 /// The event of `row`, opened under `key` when it is sealed; `None` for a
@@ -1071,7 +1057,7 @@ pub(crate) async fn events(
     api: &Api,
     principal: &Principal,
     execution_id: Uuid,
-    (first, last): (i64, i64),
+    range: (i64, i64),
     page: Page,
 ) -> Result<Vec<ExecutionEvent>, ApiError> {
     let key = api.execution_key(principal, execution_id).await?;
@@ -1083,21 +1069,10 @@ pub(crate) async fn events(
     // NOTE: docs/architecture.md section 11.1: an event of a patient the caller does not read is absent from the answer.
     let keys = api.readable_keys(principal, key_ids).await?;
     let readable: Vec<Uuid> = keys.keys().copied().collect();
-    let rows = history::slice(
-        api.store.pool(),
-        &Slice {
-            first,
-            last,
-            keys: Some(&readable),
-            offset: i64::try_from(page.offset).unwrap_or(i64::MAX),
-            fetch: page
-                .fetch
-                .map(|fetch| i64::try_from(fetch).unwrap_or(i64::MAX)),
-            ..Slice::all(execution_id)
-        },
-    )
-    .await
-    .map_err(|error| ApiError::store(&error))?;
+    let slice = Slice::page(execution_id, range, &readable, (page.offset, page.fetch));
+    let rows = history::slice(api.store.pool(), &slice)
+        .await
+        .map_err(|error| ApiError::store(&error))?;
     let mut events = Vec::with_capacity(rows.len());
     for row in &rows {
         let key = row.key_id.and_then(|key_id| keys.get(&key_id));
@@ -1175,16 +1150,7 @@ pub async fn event(
     let sequence: i64 = sequence
         .parse()
         .map_err(|_not_a_number| ApiError::new(proc::REQUEST, "the sequence is no integer"))?;
-    let event = events(
-        &api,
-        &principal,
-        uid(&text)?,
-        (sequence, sequence),
-        Page::default(),
-    )
-    .await?
-    .into_iter()
-    .next()
-    .ok_or_else(not_found)?;
-    Ok(binding::read(&event, None))
+    let range = (sequence, sequence);
+    let events = events(&api, &principal, uid(&text)?, range, Page::default()).await?;
+    Ok(binding::read(events.first().ok_or_else(not_found)?, None))
 }
