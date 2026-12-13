@@ -14,7 +14,7 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
 GRANT SELECT, INSERT
   ON artefact, template, artefact_template, artefact_lifecycle, compiled_program, approval,
     automation_grant, deployment, halt, user_mapping, subject_key, history, worklist_priority,
-    contest, contest_outcome, safe_mode, journal_outbox, setting
+    contest, contest_outcome, safe_mode, journal_outbox, setting, subject_key_link
   TO ferrotask_application;
 GRANT SELECT, INSERT, UPDATE
   ON work_plan_execution, task_plan_execution, item_execution, context_value, scope, commit_point,
@@ -85,7 +85,7 @@ GRANT SELECT ON history_anchor, head_checkpoint, restore_epoch TO ferrotask_appl
 -- `erasure confirm` and `erasure dismiss`, exactly as section 8.5 lists,
 -- and the publisher of its own journal entries.
 GRANT SELECT ON work_plan_execution, safe_mode, setting TO ferrotask_privacy;
-GRANT SELECT, DELETE ON subject_key TO ferrotask_privacy;
+GRANT SELECT, DELETE ON subject_key, subject_key_link TO ferrotask_privacy;
 GRANT SELECT, INSERT ON history, erasure_candidate, journal_outbox TO ferrotask_privacy;
 GRANT UPDATE (status, row_version) ON work_plan_execution TO ferrotask_privacy;
 -- An erasure clears the references to the erased subject's results.
@@ -117,3 +117,13 @@ GRANT EXECUTE ON FUNCTION result_held(uuid)
   TO ferrotask_application, ferrotask_signer, ferrotask_retention, ferrotask_privacy;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system()
   TO ferrotask_application, ferrotask_signer, ferrotask_privacy;
+REVOKE ALL ON FUNCTION erasing_keys() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION erasing_keys() TO ferrotask_privacy;
+REVOKE ALL ON FUNCTION erasing_members() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION erasing_members() TO ferrotask_privacy;
+REVOKE ALL ON FUNCTION tombstone_member(uuid, jsonb, text, bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION tombstone_member(uuid, jsonb, text, bigint) TO ferrotask_privacy;
+GRANT INSERT ON erased_member TO ferrotask_privacy;
+GRANT SELECT, DELETE ON erased_member TO ferrotask_application;
+-- Locking a queued member for its step (FOR UPDATE) needs a column's UPDATE.
+GRANT UPDATE (erased_at) ON erased_member TO ferrotask_application;

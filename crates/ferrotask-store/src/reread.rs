@@ -234,7 +234,7 @@ where
     .fetch_all(&mut *conn)
     .await?;
     for record in records {
-        let item = execution::item(conn, record, recording.subject)
+        let item = execution::item(conn, record, recording.keys())
             .await
             .map_err(RereadError::Scope)?;
         let focused = match &item.record {

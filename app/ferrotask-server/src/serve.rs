@@ -10,6 +10,7 @@
 //! governs this: our own design.
 
 use ferrotask_store::journal::replay::Keyring;
+use ferrotask_store::subject;
 use std::sync::Arc;
 
 use axum::Router;
@@ -220,13 +221,13 @@ fn cdr_lanes(
 
 /// Starts the scheduler, which applies each fired timer through the store
 /// under the service identity of `credentials`, opening sealed records
-/// under `kek`, and reverts each A2b priority whose authorisation ended,
+/// through `keyring`, and reverts each A2b priority whose authorisation ended,
 /// reading the CDR's declaration from `acting`.
 fn scheduler(
     store: &Store,
     cache: &Arc<SettingsCache>,
     lane: &Arc<Lane>,
-    kek: Option<Arc<Kek>>,
+    keyring: Option<subject::Keyring>,
     Acting {
         credentials,
         access,
@@ -236,6 +237,7 @@ fn scheduler(
     }: Acting<'_>,
     stop: &tokio::sync::watch::Sender<bool>,
 ) -> tokio::task::JoinHandle<()> {
+    let kek = keyring.as_ref().map(|keyring| Arc::clone(keyring.kek()));
     let service = credentials
         .service_cdr
         .as_ref()
@@ -287,7 +289,7 @@ fn scheduler(
         store.clone(),
         Arc::clone(cache),
         Arc::clone(lane),
-        kek,
+        keyring,
         service,
     );
     let scheduler = match rereader {
@@ -362,13 +364,13 @@ fn service_cdr(
 }
 
 /// The callback service over `store`, acting as the service identity
-/// `acting` names with its calls recorded, and opening sealed records under
-/// `kek`; without a service identity every callback is refused as
+/// `acting` names with its calls recorded, and opening sealed records
+/// through `keyring`; without a service identity every callback is refused as
 /// unavailable.
 fn callbacks(
     store: &Store,
     cache: &Arc<SettingsCache>,
-    kek: Option<Arc<Kek>>,
+    keyring: Option<subject::Keyring>,
     acting: Acting<'_>,
 ) -> Arc<Callbacks<Recorded<ItsRestCdr>>> {
     let service = acting
@@ -390,7 +392,7 @@ fn callbacks(
     Arc::new(Callbacks::new(
         store.clone(),
         Arc::clone(cache),
-        kek,
+        keyring,
         service,
     ))
 }
@@ -757,11 +759,12 @@ pub async fn serve(
         module_trust: &keys.module_trust,
         public_url: auth.public_url.as_deref(),
     };
-    let scheduler = scheduler(&store, &cache, &lane, keys.kek.clone(), acting, &stop);
-    let callbacks = callbacks(&store, &cache, keys.kek.clone(), acting);
+    let lookup = Arc::new(keys.lookup);
+    let subjects = subject::Keyring::of(store.pool(), keys.kek.as_ref(), &lookup);
+    let scheduler = scheduler(&store, &cache, &lane, subjects.clone(), acting, &stop);
+    let callbacks = callbacks(&store, &cache, subjects, acting);
     let journal = (Arc::clone(&lane), Arc::from(keyring));
     let cdr_lanes = cdr_lanes(&store, &cache, acting, keys.kek.clone(), journal, &stop);
-    let lookup = Arc::new(keys.lookup);
     let hooks = cds_service(
         &auth,
         (&store, &cache, &lane),
@@ -818,9 +821,8 @@ pub async fn serve(
         .await
         .map(|_drained| ())
         .map_err(ServeError::Serve);
-    let mut lanes = vec![(scheduler, "the scheduler")];
-    lanes.extend(cdr_lanes);
-    finish_lanes(lanes, shutdown_timeout).await;
+    let lanes = std::iter::once((scheduler, "the scheduler")).chain(cdr_lanes);
+    finish_lanes(lanes.collect(), shutdown_timeout).await;
     for task in [follower, publisher].into_iter().chain(report) {
         task.abort();
     }

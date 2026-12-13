@@ -107,6 +107,7 @@ fn recording(key: &SubjectKey) -> Recording<'_> {
         data_category: "default",
         subject: Some(key),
         service: Some("ferrotask-service"),
+        keyring: None,
     }
 }
 

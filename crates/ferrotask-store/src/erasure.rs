@@ -16,9 +16,10 @@
 //! and writes the erasure record, which names only the destroyed key's
 //! random id. The history keeps its rows, so every chain still verifies; the
 //! erasure record opens a chain of its own under the destroyed key's id,
-//! which resolves to nothing. A run that finds no row reports
-//! [`Erasure::NoSubjectKey`], never a success. No specification governs
-//! this: our own design.
+//! which resolves to nothing. In a group execution the subject's own items
+//! end as tombstones and the rest of the group runs on. A run that finds no
+//! row reports [`Erasure::NoSubjectKey`], never a success. No specification
+//! governs this: our own design.
 
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
@@ -31,6 +32,9 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::history::{self, ArtefactKind, Body, EventTarget, HistoryError, Record};
+
+mod members;
+pub mod settle;
 use crate::privacy::{self, Journal, Origin, PrivacyError};
 use crate::seal::LookupKeys;
 
@@ -186,6 +190,7 @@ async fn erase_key(connection: &mut PgConnection, key_id: Uuid) -> Result<Erasur
         abandoned(connection, *instance, from).await?;
     }
     let abandoned: Vec<Uuid> = ended.into_iter().map(|(instance, _)| instance).collect();
+    members::end(connection).await?;
     // NOTE: docs/architecture.md section 8.5; the privacy role reads none of these tables, so its row-level policies alone scope each delete to the erased subject.
     for table in [
         "timer",
@@ -214,10 +219,14 @@ async fn erase_key(connection: &mut PgConnection, key_id: Uuid) -> Result<Erasur
     sqlx::query("UPDATE context_value SET names_uid = NULL")
         .execute(&mut *connection)
         .await?;
-    sqlx::query("DELETE FROM subject_key WHERE key_id = $1")
-        .bind(key_id)
-        .execute(&mut *connection)
-        .await?;
+    // NOTE: docs/architecture.md section 8.5: a focus's party key linked to this EHR's names the same patient, so it is shredded with it.
+    sqlx::query(
+        "DELETE FROM subject_key WHERE key_id = $1 \
+         OR key_id IN (SELECT party_key_id FROM subject_key_link WHERE ehr_key_id = $1)",
+    )
+    .bind(key_id)
+    .execute(&mut *connection)
+    .await?;
     sqlx::query("DELETE FROM erasure_request WHERE key_id = $1")
         .bind(key_id)
         .execute(&mut *connection)

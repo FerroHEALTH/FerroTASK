@@ -235,6 +235,7 @@ fn recording(key: &SubjectKey) -> Recording<'_> {
         data_category: "default",
         subject: Some(key),
         service: Some("ferrotask"),
+        keyring: None,
     }
 }
 
@@ -582,7 +583,7 @@ async fn an_older_store_restored_recovers_in_safe_mode_and_lifts() {
             executions: 1,
             timers: 2
         }),
-        rearm_timers(&stores.application, &kek(), &mut rearmed)
+        rearm_timers(&stores.application, &Arc::new(kek()), &mut rearmed)
             .await
             .unwrap()
     );
@@ -725,8 +726,7 @@ fn privacy_lane(stores: &Stores, store: &Store, key: &Key) -> Arc<Lane> {
     )
 }
 
-/// Runs `erasure replay` as the privacy role, as the job does, and returns
-/// the subjects it erased.
+/// Runs `erasure replay` as the privacy role, as the job does; returns whom it erased.
 async fn erasure_replayed(lane: &Lane, store: &Store) -> Vec<Uuid> {
     lane.pass(POLICY).await.unwrap();
     let replayed = erasure_replay(

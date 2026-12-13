@@ -222,7 +222,7 @@ where
 /// is left as it was, so the next call tries again.
 pub async fn rearm_timers(
     store: &Store,
-    kek: &Kek,
+    kek: &Arc<Kek>,
     rearmed: &mut Option<i64>,
 ) -> Result<Option<Rearmed>, RecoveryLaneError> {
     let Some((mode, _)) = recovery::since(store.pool()).await? else {

@@ -1306,7 +1306,7 @@ pub async fn transition_in<C: CdrPort + Sync>(
     recording: Recording<'_>,
 ) -> Result<Applied, ExecutorError> {
     let expected = transitioning.expected;
-    let stored = execution::item(tx, transitioning.task, recording.subject).await?;
+    let stored = execution::item(tx, transitioning.task, recording.keys()).await?;
     if stored.row_version != expected {
         return Err(ExecutorError::Conflict { expected });
     }
