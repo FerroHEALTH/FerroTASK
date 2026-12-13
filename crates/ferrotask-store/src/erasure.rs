@@ -17,9 +17,9 @@
 //! random id. The history keeps its rows, so every chain still verifies; the
 //! erasure record opens a chain of its own under the destroyed key's id,
 //! which resolves to nothing. In a group execution the subject's own items
-//! end as tombstones and the rest of the group runs on ([`members`]). A run that finds no row reports
-//! [`Erasure::NoSubjectKey`], never a success. No specification governs
-//! this: our own design.
+//! end as tombstones and the rest of the group runs on. A run that finds no
+//! row reports [`Erasure::NoSubjectKey`], never a success. No specification
+//! governs this: our own design.
 
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
