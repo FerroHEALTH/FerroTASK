@@ -94,13 +94,13 @@ where
     let admitted = admit(module, request, ask.parameters)
         .map_err(|refusal| Failure::Engine(refusal.code().to_owned()))?;
     let read = match ask.ehr {
-        None => Ehr::new(),
+        None => Ehr::default(),
         Some(ehr) => match Ehr::read(module, ehr, cdr).await {
             Ok(read) => read,
             Err(ReadError::Cdr { source, .. })
                 if source.status() == Some(http::StatusCode::NOT_FOUND) =>
             {
-                Ehr::new()
+                Ehr::default()
             }
             Err(ReadError::Cdr { source, .. }) => return Err(Failure::Cdr(Box::new(source))),
             Err(other) => return Err(Failure::Engine(other.to_string())),

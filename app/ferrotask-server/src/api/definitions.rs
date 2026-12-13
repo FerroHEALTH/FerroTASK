@@ -740,7 +740,7 @@ async fn load_module(
         artefacts: &artefacts,
         definitions: &definitions,
     };
-    let mut set = ModuleSet::new();
+    let mut set = ModuleSet::default();
     for (canonical, _) in &modules {
         let text = std::str::from_utf8(canonical).map_err(|error| ApiError::store(&error))?;
         set.load(text, &context).map_err(|failure| {

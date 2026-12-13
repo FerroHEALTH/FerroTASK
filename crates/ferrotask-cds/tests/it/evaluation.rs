@@ -21,8 +21,8 @@ use crate::fixture::{example, load_into};
     reason = "the tests build module variants on their JSON form"
 )]
 pub(crate) fn loaded(module: &serde_json::Value) -> Arc<LoadedModule> {
-    let mut set = ModuleSet::new();
-    load_into(&mut set, module, &Keyring::new()).expect("loads");
+    let mut set = ModuleSet::default();
+    load_into(&mut set, module, &Keyring::default()).expect("loads");
     let id = module["id"]["value"].as_str().expect("an id");
     Arc::clone(set.get(id).expect("loaded"))
 }
@@ -108,7 +108,7 @@ pub(crate) async fn evaluate_case_rendering(
         request_id: None,
     };
     let admitted = admit(module, request, &std::collections::BTreeMap::new()).expect("admitted");
-    let mut ehr = Ehr::new();
+    let mut ehr = Ehr::default();
     for composition in case.compositions.iter().flatten() {
         ehr.add(&composition.version_uid, &composition.content)
             .expect("a composition");

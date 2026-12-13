@@ -155,11 +155,6 @@ struct Halt<'a> {
     uid: &'a str,
 }
 
-/// The entity tag of the halt `id` in force.
-fn halt_tag(id: &str) -> Tag {
-    Tag::new(id, "on")
-}
-
 /// `GET /halt`: the global switch, safe mode and every halted artefact by
 /// its identifier.
 ///
@@ -183,7 +178,10 @@ pub async fn get(
     if !in_force(&api).await?.holds(&id) {
         return Err(ApiError::new(proc::NOT_FOUND, "no such halt is in force"));
     }
-    Ok(binding::read(&Halt { uid: &id }, Some(&halt_tag(&id))))
+    Ok(binding::read(
+        &Halt { uid: &id },
+        Some(&Tag::new(&id, "on")),
+    ))
 }
 
 /// A halt to set: the artefact it names, none for the global halt, and why.
@@ -217,7 +215,7 @@ pub async fn halt(
         .map_err(refusal)?;
     Ok(Created {
         location: format!("/halt/{id}"),
-        tag: Some(halt_tag(&id)),
+        tag: Some(Tag::new(&id, "on")),
         identifier: Halt { uid: &id },
         representation: Halt { uid: &id },
     }
@@ -244,7 +242,7 @@ pub async fn release(
     if !in_force(&api).await?.holds(&id) {
         return Err(ApiError::new(proc::NOT_FOUND, "no such halt is in force"));
     }
-    halt_tag(&id).check(&headers)?;
+    Tag::new(&id, "on").check(&headers)?;
     let scope = scope(&api, &id).await?;
     service(&api)?
         .release(&principal.person, scope, &reason)
