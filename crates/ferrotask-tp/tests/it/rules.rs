@@ -346,7 +346,7 @@ fn d1_a_task_exit_that_completes_is_refused() {
     let document = edited(|d| {
         at(d, CULTURES)["exit"] = json!({
             "_type": "EXIT_SPEC",
-            "condition": {"_type": "BOOLEAN_CONTEXT_EXPRESSION", "expression": "sepsis_likely", "type": "Boolean"},
+            "condition": {"_type": "CONTEXT_EXPRESSION", "expression": "sepsis_likely", "type": "Boolean"},
             "interrupting": false, "outcome": "completed", "confirmation": "none"
         });
     });

@@ -20,7 +20,7 @@ use std::future::{Future, ready};
 use ferrotask_engine::dispatch::decision::{
     Call, DecisionService, DecisionTask, Evaluated, clinical_use, decide,
 };
-use ferrotask_engine::history::{Attribution, Header, ItemExecution};
+use ferrotask_engine::history::{Attribution, Header};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::module::content_digest::ContentDigest;
@@ -32,9 +32,9 @@ use openehr_cds::draft::cds_3_0::result::message_severity::MessageSeverity;
 use openehr_cds::draft::cds_3_0::result::output_value::OutputValue;
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_proc::draft::proc_2_0::definition::decision_call::DecisionCall;
+use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use serde_json::{Value, json};
 
 /// The synthetic EHR, task execution and result ids every step uses.
@@ -183,11 +183,16 @@ pub(crate) fn step(document: &Value, step: &Value) -> Result<Value, String> {
         requested_by: "ferrotask".to_owned(),
         request_id: TASK.to_owned(),
     };
-    let execution = ItemExecution {
-        uid: id(TASK)?,
-        item_id: "decision".to_owned(),
-        execution_number: 1,
-    };
+    let execution: TaskExecution = serde_json::from_value(json!({
+        "_type": "TASK_EXECUTION",
+        "uid": {"_type": "HIER_OBJECT_ID", "value": TASK},
+        "plan_execution": {"_type": "HIER_OBJECT_ID", "value": TASK},
+        "item_id": "decision",
+        "execution_number": 1,
+        "discretionary": false,
+        "state": "underway"
+    }))
+    .map_err(|e| e.to_string())?;
     let now: jiff::ZonedDateTime = "2026-12-11T09:30:00+01:00[Europe/Amsterdam]"
         .parse()
         .map_err(|e: jiff::Error| e.to_string())?;
@@ -212,9 +217,7 @@ pub(crate) fn step(document: &Value, step: &Value) -> Result<Value, String> {
         .iter()
         .map(|pending| match pending.event() {
             ExecutionEvent::TaskTransitionEvent(event) => {
-                if let TaskTransitionEvent::TaskTransitionEvent(data) = event.as_ref()
-                    && let Some(coded) = &data.reason
-                {
+                if let Some(coded) = &event.reason {
                     reason = Value::from(coded.defining_code.code_string.as_str());
                 }
                 Value::from("task_transition")
@@ -222,11 +225,6 @@ pub(crate) fn step(document: &Value, step: &Value) -> Result<Value, String> {
             ExecutionEvent::DecisionEvent(event) => json!({
                 "decision": event.result.as_ref().map(HierObjectId::value)
             }),
-            ExecutionEvent::ContextEvent(event) => Value::from(format!(
-                "context {} {}",
-                event.variable,
-                event.kind.as_str()
-            )),
             _ => Value::from("other"),
         })
         .collect();

@@ -34,7 +34,7 @@ fn task(id: &str, precondition: Option<&str>) -> Value {
         "name": {"_type": "DV_TEXT", "value": id}, "required": true});
     if let Some(expression) = precondition {
         task["start"] = json!({"_type": "START_SPEC", "override": "prohibited",
-            "confirmation": "required", "preconditions": [{"_type": "BOOLEAN_CONTEXT_EXPRESSION",
+            "confirmation": "required", "preconditions": [{"_type": "CONTEXT_EXPRESSION",
                 "expression": expression, "type": "Boolean"}]});
     }
     task

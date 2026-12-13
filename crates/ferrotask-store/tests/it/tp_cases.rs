@@ -323,6 +323,7 @@ async fn set(case: &Case, step: &Value) -> Value {
     let state = step["state"].as_str().unwrap_or("present");
     let mut value = json!({
         "_type": "CONTEXT_VALUE",
+        "uid": {"_type": "HIER_OBJECT_ID", "value": format!("6f1c2d3e-0000-4000-8000-000000000001::{}", variable)},
         "work_plan_execution": {"_type": "HIER_OBJECT_ID", "value": EXECUTION.to_string()},
         "variable": variable,
         "state": state,

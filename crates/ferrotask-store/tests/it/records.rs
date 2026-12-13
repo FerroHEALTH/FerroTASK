@@ -271,7 +271,7 @@ pub(crate) async fn seed_with(
             values: Vec::new(),
         },
         pending([
-            events::status(0, execution, "planned", "active", None),
+            events::status(0, execution, "active", None),
             plan_created(plan, "active"),
             item_created(task, plan, state),
         ]),

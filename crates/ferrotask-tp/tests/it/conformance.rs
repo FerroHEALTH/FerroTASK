@@ -819,6 +819,7 @@ fn hold_step(run: &mut Run, step: &Value, acknowledge: bool) -> Result<Value, St
             hold,
             Answerer::Owner,
             PartyProxy::PartySelf(PartySelf { external_ref: None }),
+            None,
             person,
             &task.state,
             stamp,
@@ -1004,16 +1005,18 @@ fn replace_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Stri
     };
     let old = &replaced.old.execution;
     let old_event_names_new = replaced.old.events.iter().any(|event| {
-        let event = serde_json::to_value(event).expect("an event serialises");
+        let event = serde_json::to_value(event.event()).expect("an event serialises");
         event["target"]["value"] == old.uid.value()
-            && event["related_execution"]["value"] == uid.value()
+            && event["change"]["replaced_by"]["value"] == uid.value()
     });
     run.replacement = Some(serde_json::json!({
         "old_status": old.status.as_str(),
         "new_status": replaced.new.status.as_str(),
         "old_names_new": old.replaced_by.as_ref() == Some(&uid) && old_event_names_new,
         "new_names_old": replaced.new.replaces.as_ref() == Some(&old.uid)
-            && replaced.created.replaces.as_ref() == Some(&old.uid),
+            && serde_json::to_value(replaced.created.event()).expect("an event serialises")
+                ["change"]["replaces"]["value"]
+                == old.uid.value(),
         "holds": replaced.old.holds.len()
     }));
     for task in &replaced.old.tasks {
@@ -1146,7 +1149,8 @@ fn update_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Strin
                 .events
                 .iter()
                 .map(|event| {
-                    serde_json::to_value(event).expect("an event serialises")["_type"].clone()
+                    serde_json::to_value(event.event()).expect("an event serialises")["_type"]
+                        .clone()
                 })
                 .collect();
             run.execution = Some(updated.execution);
@@ -1222,7 +1226,7 @@ fn create_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Strin
         Ok(created) => {
             run.execution = Some(created.execution);
             run.plan = Some(plan);
-            run.values = created.values;
+            run.values = parameters;
             Ok(records_outcome(run, &step["expect"]))
         }
         Err(error) => Ok(serde_json::json!({ "error": error.to_string() })),

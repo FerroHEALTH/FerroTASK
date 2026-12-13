@@ -66,7 +66,7 @@ fn every_class(sequence: i64) -> ExecutionEvent {
                 "to_state": "planned", "plan_execution": item(), "is_group": false,
                 "discretionary": false}),
         ),
-        4 => return events::moved(sequence, ITEM, "planned", "enable", "available"),
+        4 => return events::moved(sequence, ITEM, "enable", "available"),
         5 => (
             "ALLOCATION_EVENT",
             json!({"target": item(), "kind": "released"}),
@@ -90,7 +90,7 @@ fn every_class(sequence: i64) -> ExecutionEvent {
             json!({"target": id(EXECUTION),
                 "timeline_origin": {"_type": "Iso8601_date_time", "value": "2027-01-05T08:00:00Z"}}),
         ),
-        _ => return events::status(sequence, EXECUTION, "planned", "active", None),
+        _ => return events::status(sequence, EXECUTION, "active", None),
     };
     events::event(class, sequence, &fields)
 }
@@ -229,7 +229,7 @@ async fn segments_hold_ten_thousand_events_link_and_never_change_once_closed() {
     // The work plan execution's end closes the open segment for good.
     let mut tx = application.pool().begin().await.unwrap();
     history::append_event(&mut tx, target(None), |sequence| {
-        events::status(sequence, EXECUTION, "active", "completed", None)
+        events::status(sequence, EXECUTION, "completed", None)
     })
     .await
     .unwrap();

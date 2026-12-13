@@ -36,7 +36,6 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
 use openehr_rm::Generation;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
@@ -74,7 +73,7 @@ fn deferring(members: &[Value], dose_timeout: Option<Value>) -> WorkPlan {
         "max_count": 4,
         "parallel": false,
         "instance_is_focus": false,
-        "until_condition": {"_type": "BOOLEAN_CONTEXT_EXPRESSION", "expression": "$stop",
+        "until_condition": {"_type": "CONTEXT_EXPRESSION", "expression": "$stop",
             "type": "Boolean"}
     });
     if let Some(bound) = dose_timeout {
@@ -287,7 +286,7 @@ async fn a_change_that_makes_the_condition_false_starts_the_next_iteration() {
     assert!(
         structure(&application, &key)
             .await
-            .contains(&StructureEventKind::IterationCreated)
+            .iter().any(|kind| kind == "iteration")
     );
     history::verify(application.pool(), EXECUTION)
         .await
@@ -337,7 +336,7 @@ async fn the_item_s_timeout_ends_a_deferred_repeat() {
     assert!(
         structure(&application, &key)
             .await
-            .contains(&StructureEventKind::TimerFired)
+            .iter().any(|kind| kind == "timer")
     );
     history::verify(application.pool(), EXECUTION)
         .await

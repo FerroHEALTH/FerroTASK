@@ -310,12 +310,7 @@ async fn complete_the_plan(store: &Store, key: &SubjectKey) {
             }],
             ..Change::default()
         },
-        records::pending([crate::events::status(
-            0,
-            execution::uuid(&completed.uid).unwrap(),
-            "active",
-            "completed",
-            None,
+        records::pending([crate::events::status(0, execution::uuid(&completed.uid).unwrap(), "completed", None,
         )]),
         recording(key),
     )
@@ -959,7 +954,7 @@ pub(crate) async fn move_task(store: &Store, key: &SubjectKey, item: &str, verb:
             }],
             ..Change::default()
         },
-        records::pending([crate::events::moved(0, id, &from, verb, to)]),
+        records::pending([crate::events::moved(0, id, verb, to)]),
         recording(key),
     )
     .await

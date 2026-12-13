@@ -153,7 +153,7 @@
         ],
         "structure": [
           [
-            "timer_fired",
+            "timer",
             "obs",
             null
           ],
@@ -168,12 +168,7 @@
             "2027-01-04T23:00:00Z"
           ],
           [
-            "iteration_created",
-            "obs",
-            null
-          ],
-          [
-            "earliest_start_set",
+            "created",
             "obs",
             "2027-01-05T03:00:00Z"
           ]

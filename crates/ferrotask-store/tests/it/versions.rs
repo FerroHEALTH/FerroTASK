@@ -159,7 +159,7 @@ async fn restart_once(
     new: Uuid,
     artefact: &[u8; 32],
 ) -> Result<(), ExecutionError> {
-    let ended = events::status(0, old, PLANNED, ABANDONED, Some(new));
+    let ended = events::status(0, old, ABANDONED, Some(new));
     restart_with(store, old, new, artefact, ended).await
 }
 
@@ -336,7 +336,7 @@ async fn terminate_and_restart_abandons_the_old_instance_for_the_new_version() {
         ),
         "the same version is no new version"
     );
-    let unnamed = events::status(0, old, PLANNED, ABANDONED, None);
+    let unnamed = events::status(0, old, ABANDONED, None);
     assert!(
         matches!(
             restart_with(&application, old, new, &V2, unnamed).await,
@@ -358,7 +358,7 @@ async fn terminate_and_restart_abandons_the_old_instance_for_the_new_version() {
         "the new instance runs the new version for the same subject"
     );
     assert_eq!(
-        events::status(2, old, PLANNED, ABANDONED, Some(new)),
+        events::status(2, old, ABANDONED, Some(new)),
         last_event(&application, old, 2).await,
         "the old history names the new execution"
     );

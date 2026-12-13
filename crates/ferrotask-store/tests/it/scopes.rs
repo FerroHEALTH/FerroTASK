@@ -91,7 +91,7 @@ async fn move_task(
             }],
             ..Change::default()
         },
-        records::pending([events::moved(0, task, from, verb, to)]),
+        records::pending([events::moved(0, task, verb, to)]),
         recording(key),
     )
     .await
@@ -111,7 +111,7 @@ async fn cancel(store: &Store, execution: Uuid, key: Option<&SubjectKey>) {
             work_plan: Some((&ended, stored.row_version)),
             ..Change::default()
         },
-        records::pending([events::status(0, execution, "active", "cancelled", None)]),
+        records::pending([events::status(0, execution, "cancelled", None)]),
         recording(key),
     )
     .await

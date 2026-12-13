@@ -109,7 +109,7 @@ pub(super) fn reached(
     plan: &WorkPlan,
     execution: &WorkPlanExecution,
     reached: &mut Reached,
-    events: &mut [ExecutionEvent],
+    events: &mut [Pending],
     plans: &[TaskPlanExecution],
 ) -> Result<(), String> {
     let timeline = Timeline::of(execution).map_err(|e| e.to_string())?;
@@ -208,20 +208,46 @@ fn open(run: &Run, uid: &HierObjectId) -> bool {
         .unwrap_or_else(|| run.plans.iter().any(|plan| &plan.uid == uid))
 }
 
-/// The structure events of the history, kept as `[kind, item, instant]`.
+/// The occurrences of the history, kept as `[kind, item, instant]`, with
+/// the creation of each later iteration as `["created", item,
+/// earliest_start]`.
 fn record_events(run: &mut Run, events: &[Pending]) {
     for pending in events {
-        if let ExecutionEvent::StructureEvent(event) = pending.event() {
-            let instant = event
-                .instant
-                .as_deref()
-                .and_then(|value| instant(value).ok())
-                .map(|value| Value::from(value.to_string()));
-            run.timing.structure.push(serde_json::json!([
-                event.kind.as_str(),
-                event.item_id,
-                instant
-            ]));
+        match pending.event() {
+            ExecutionEvent::OccurrenceEvent(event) => {
+                let instant = event
+                    .instant
+                    .as_deref()
+                    .and_then(|value| instant(value).ok())
+                    .map(|value| Value::from(value.to_string()));
+                run.timing.structure.push(serde_json::json!([
+                    event.kind.as_str(),
+                    event.item_id,
+                    instant
+                ]));
+            }
+            event => {
+                let Some(change) = ferrotask_engine::history::change(event) else {
+                    continue;
+                };
+                let later = change
+                    .get("iteration")
+                    .and_then(Value::as_i64)
+                    .is_some_and(|iteration| iteration > 1);
+                if let (true, Some(item), Some(earliest)) = (
+                    later && change.contains_key("plan_execution"),
+                    change.get("item_id"),
+                    change.get("earliest_start"),
+                ) {
+                    let earliest = serde_json::from_value(earliest.clone())
+                        .ok()
+                        .and_then(|value| instant(&value).ok())
+                        .map(|value| Value::from(value.to_string()));
+                    run.timing
+                        .structure
+                        .push(serde_json::json!(["created", item, earliest]));
+                }
+            }
         }
     }
 }

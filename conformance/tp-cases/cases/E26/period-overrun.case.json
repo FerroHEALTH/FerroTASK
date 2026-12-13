@@ -155,12 +155,7 @@
             "2027-01-04T14:00:00Z"
           ],
           [
-            "iteration_created",
-            "obs",
-            null
-          ],
-          [
-            "earliest_start_set",
+            "created",
             "obs",
             "2027-01-04T14:30:00Z"
           ]
