@@ -141,8 +141,42 @@ fn request(module: &str, ehr: &str) -> Value {
         "time_zone": "Europe/Amsterdam",
         "clinical_use": true,
         "requested_by": "privacy-1",
-        "requested_time": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00+01:00"}
+        "requested_time": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00+01:00"},
+        "record": true
     })
+}
+
+/// Whether a request that does not set `record`, for a result that emits
+/// nothing, is answered `200` with the result and nothing kept (CDS 3.0.0
+/// draft master10, "Kept results and decision records"; master14, C3).
+async fn answers_an_unkept_result(case: &Case, officer: &str, ehr: &str) {
+    let mut asked = request(MODULE_ID, ehr);
+    asked.as_object_mut().unwrap().remove("record");
+    let response = case
+        .client
+        .post(format!("{officer}{BASE}/evaluation"))
+        .json(&asked)
+        .send()
+        .await
+        .unwrap();
+    assert!(response.headers().get("location").is_none());
+    let (status, result) = crate::api_e2e::answer(response).await;
+    assert_eq!(StatusCode::OK, status, "{result}");
+    assert!(
+        result["cards"].is_null(),
+        "the result emits no card: {result}"
+    );
+    let uid = result["uid"]["value"].as_str().unwrap();
+    let (status, _, refused) = send(
+        case,
+        officer,
+        (Method::GET, &format!("/evaluation/{uid}")),
+        (None, None),
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::NOT_FOUND, status, "not kept: {refused}");
+    assert_eq!("R-RESULT-UNKNOWN", code(&refused), "{refused}");
 }
 
 #[tokio::test]
@@ -185,6 +219,7 @@ async fn evaluated() {
         "an EHR the caller does not read: {refused}"
     );
     assert_eq!("B-NOT-FOUND", code(&refused));
+    answers_an_unkept_result(&case, &officer, &ehr).await;
     let (status, _, result) = send(
         &case,
         &officer,
