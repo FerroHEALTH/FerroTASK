@@ -38,6 +38,8 @@ hex.workspace = true
 # The core benchmark's due instants.
 jiff.workspace = true
 openehr-base.workspace = true
+# The retrieve benchmark reads its data requirements.
+openehr-cds.workspace = true
 openehr-its = { workspace = true, features = ["rest", "rest-client"] }
 openehr-proc.workspace = true
 # The definition benchmark's subject and caller.

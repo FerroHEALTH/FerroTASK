@@ -170,7 +170,7 @@ fn default_anchor(rm_class: &str, events: Option<&str>) -> Option<String> {
 
 /// Whether the node `at` constrains its `value` to a date of at least year,
 /// month and day: a `C_DATE` or `C_DATE_TIME` pattern that opens with
-/// `YYYY-MM-DD`.
+/// `YYYY-MM-DD`, in either case.
 fn full_date(at: &At<'_>) -> bool {
     let At::Constrained { attributes, .. } = at else {
         return false;
@@ -195,7 +195,12 @@ fn full_date(at: &At<'_>) -> bool {
                 Some(CPrimitive::CDateTime(date_time)) => date_time.pattern.as_deref(),
                 _ => None,
             };
-            pattern.is_some_and(|pattern| pattern.starts_with("YYYY-MM-DD"))
+            // NOTE: ADL 1.4 master05, Patterns: a constraint pattern is read without regard to case.
+            pattern.is_some_and(|pattern| {
+                pattern
+                    .get(..10)
+                    .is_some_and(|date| date.eq_ignore_ascii_case("YYYY-MM-DD"))
+            })
         })
 }
 
