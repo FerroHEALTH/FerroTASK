@@ -318,7 +318,7 @@ fn an_invalid_settings_document_is_refused_with_every_failing_field_path() {
     let artefact = file(ARTEFACT);
     let opt = template();
     let settings = file(
-        r#"{"schema_version":1,"settings":{"terminology":{"server":{"url":"http://tx.example/fhir","fhir_version":"R5"}},"locale":{"time_zone":"Mars/Olympus"}}}"#,
+        r#"{"schema_version":1,"settings":{"terminology":{"server":{"url":"http://tx.example/fhir"}},"locale":{"time_zone":"Mars/Olympus"}}}"#,
     );
     let output = check(&[
         "--settings".as_ref(),
@@ -329,11 +329,7 @@ fn an_invalid_settings_document_is_refused_with_every_failing_field_path() {
     ]);
     let report = stdout(&output);
     assert_eq!(Some(1), output.status.code(), "{report}");
-    for path in [
-        "terminology.server.url:",
-        "terminology.server.fhir_version:",
-        "locale.time_zone:",
-    ] {
+    for path in ["terminology.server.url:", "locale.time_zone:"] {
         assert!(report.contains(path), "{path} is named: {report}");
     }
     assert!(

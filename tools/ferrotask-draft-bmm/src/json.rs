@@ -36,11 +36,6 @@ impl Json {
 pub(crate) struct Obj(Vec<(String, Json)>);
 
 impl Obj {
-    /// An empty object.
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
-
     /// Appends the member `key`.
     pub(crate) fn put(mut self, key: &str, value: Json) -> Self {
         self.0.push((key.to_owned(), value));
@@ -138,13 +133,13 @@ mod tests {
 
     #[test]
     fn renders_the_python_layout() {
-        let v = Obj::new()
+        let v = Obj::default()
             .put("a", Json::strs(&["x", "y"]))
-            .put("b", Obj::new().done())
+            .put("b", Obj::default().done())
             .put("c", Json::Arr(vec![]))
             .put(
                 "d",
-                Obj::new()
+                Obj::default()
                     .put("e", Json::Int(1))
                     .put("f", Json::Bool(true))
                     .done(),

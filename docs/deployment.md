@@ -259,7 +259,7 @@ FerroTASK piece waits for its release.
 | FerroPULSE usage report | `ferrohealth-usage-report` |
 | OpenPGP signatures of the journal and the anchors | `ferrohealth-openpgp-pq` |
 | Per-client evaluation concurrency (`docs/architecture.md` section 25.6) | FerroTASK's `limits` until `ferrohealth-server` carries a per-caller concurrency bound (FerroSYS #649) |
-| Journal sink object store TLS | FerroTASK's own reqwest client until it moves onto `TlsClient` (#828) |
+| Journal sink object store TLS | `[journal.sink.tls]`, `ferrohealth-config` `tls::TlsClientSection` built by `ferrohealth-smart` `config::ServerTls` over the family provider, with revocation clearance |
 | Perf gate against the previous release (`docs/architecture.md` section 16) | `ferrohealth-perf`, not yet run (#807) |
 
 No CORS layer is mounted: no browser calls the API across origins.
