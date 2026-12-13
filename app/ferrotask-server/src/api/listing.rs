@@ -480,7 +480,13 @@ pub async fn get_segment(
             (segment.first_sequence, last),
             Page::default(),
         )
-        .await?,
+        .await?
+        .into_iter()
+        .filter_map(|entry| match entry {
+            crate::api::entry::Entry::Event(event) => Some(event),
+            crate::api::entry::Entry::Erased(_) => None,
+        })
+        .collect(),
     );
     Ok(binding::read(&segment, None))
 }

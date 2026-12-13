@@ -194,6 +194,7 @@ impl Rereader {
                     data_category: DATA_CATEGORY,
                     subject: Some(&key),
                     service: Some(&self.client_id),
+                    keyring: None,
                 },
             )
             .await

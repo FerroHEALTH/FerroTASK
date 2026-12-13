@@ -56,6 +56,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::api::binding::{self, Created, Page, Prefer, Tag};
+use crate::api::entry::Entry;
 use crate::api::error::{ApiError, proc};
 use crate::api::tasks::event_created;
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
@@ -328,6 +329,7 @@ async fn make(
             data_category: DATA_CATEGORY,
             subject: prepared.key.as_ref(),
             service: Some(api.service.client_id()),
+            keyring: Some(&api.keyring),
         },
     )
     .await
@@ -749,6 +751,7 @@ impl Running {
             data_category: DATA_CATEGORY,
             subject: self.key.as_ref(),
             service: Some(api.service.client_id()),
+            keyring: Some(&api.keyring),
         }
     }
 
@@ -976,7 +979,7 @@ pub async fn get_in_ehr(
     read_execution(&api, &principal, uid(&text)?, Some(&ehr_id), &headers).await
 }
 
-/// The events of the execution the caller may see from sequence `first`
+/// The history of the execution the caller may see from sequence `first`
 /// to `last`, in sequence order, paged by `page`.
 pub(crate) async fn events(
     api: &Api,
@@ -984,7 +987,7 @@ pub(crate) async fn events(
     execution_id: Uuid,
     range: (i64, i64),
     page: Page,
-) -> Result<Vec<ExecutionEvent>, ApiError> {
+) -> Result<Vec<Entry>, ApiError> {
     let key = api.execution_key(principal, execution_id).await?;
     let stored = api.work_plan_of(execution_id, key.as_ref()).await?;
     authorised(principal, &stored.record)?;
@@ -992,8 +995,8 @@ pub(crate) async fn events(
         .await
         .map_err(|error| ApiError::store(&error))?;
     // NOTE: docs/architecture.md section 11.1: an event of a patient the caller does not read is absent from the answer.
-    let keys = api.readable_keys(principal, key_ids).await?;
-    let readable: Vec<Uuid> = keys.keys().copied().collect();
+    let (keys, erased) = api.history_keys(principal, key_ids).await?;
+    let readable: Vec<Uuid> = keys.keys().chain(&erased).copied().collect();
     let slice = Slice::page(
         execution_id,
         range,
@@ -1003,14 +1006,15 @@ pub(crate) async fn events(
     let rows = history::slice(api.store.pool(), &slice)
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let mut events = Vec::with_capacity(rows.len());
+    let mut entries = Vec::with_capacity(rows.len());
     for row in &rows {
         let key = row.key_id.and_then(|key_id| keys.get(&key_id));
-        if let Some(event) = open(row, key)? {
-            events.push(event);
+        match row.key_id.filter(|key_id| erased.contains(key_id)) {
+            Some(_) => entries.push(Entry::erased(row)?),
+            None => entries.extend(open(row, key)?.map(Entry::Event)),
         }
     }
-    Ok(events)
+    Ok(entries)
 }
 
 /// `read_history`: the execution's events the caller may see, in sequence

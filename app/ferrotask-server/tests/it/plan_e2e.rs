@@ -173,6 +173,7 @@ impl Case {
             data_category: "default",
             subject: Some(&self.subject),
             service: Some(SERVICE),
+            keyring: None,
         }
     }
 
@@ -614,7 +615,10 @@ async fn plan_to_its_end() {
         "replica".to_owned(),
         Arc::new(Applied::new(
             "replica",
-            Some(Arc::new(kek())),
+            Some(subject::Keyring::opening(
+                case.stores.application.pool().clone(),
+                Arc::new(kek()),
+            )),
             Some(Service::new(
                 SERVICE.to_owned(),
                 case.service.clone(),
