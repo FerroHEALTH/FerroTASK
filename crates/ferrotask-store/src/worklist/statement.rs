@@ -107,8 +107,9 @@ impl Filtering {
 }
 
 /// A subject key's row as the page statement reads it: its wrapped bytes,
-/// wrap algorithm and key-encryption key.
-type WrappedKey = (Vec<u8>, String, String);
+/// wrap algorithm and key-encryption key, and its sealed EHR id with the
+/// seal's algorithm.
+type WrappedKey = (Vec<u8>, String, String, Vec<u8>, String);
 
 /// One row of the page statement: the count when asked for and whether a
 /// selected time is no instant, then a page task (none on the row of an
@@ -166,8 +167,13 @@ impl PageRow {
             let algorithm: Option<String> =
                 row.try_get(format!("{prefix}_wrap_algorithm").as_str())?;
             let kek: Option<String> = row.try_get(format!("{prefix}_kek_id").as_str())?;
-            Ok(match (bytes, algorithm, kek) {
-                (Some(bytes), Some(algorithm), Some(kek)) => Some((bytes, algorithm, kek)),
+            let ehr: Option<Vec<u8>> = row.try_get(format!("{prefix}_ehr").as_str())?;
+            let sealed_by: Option<String> =
+                row.try_get(format!("{prefix}_seal_algorithm").as_str())?;
+            Ok(match (bytes, algorithm, kek, ehr, sealed_by) {
+                (Some(bytes), Some(algorithm), Some(kek), Some(ehr), Some(sealed_by)) => {
+                    Some((bytes, algorithm, kek, ehr, sealed_by))
+                }
                 _ => None,
             })
         };
@@ -230,8 +236,9 @@ pub(super) fn page_statement() -> String {
            p.execution_status, p.execution_record, p.execution_record_sealed, \
            p.execution_key, p.execution_seal_algorithm, p.execution_row_version, p.head, \
            p.proposals, p.holds, p.task_key_wrapped, p.task_key_wrap_algorithm, \
-           p.task_key_kek_id, p.execution_key_wrapped, p.execution_key_wrap_algorithm, \
-           p.execution_key_kek_id \
+           p.task_key_kek_id, p.task_key_ehr, p.task_key_seal_algorithm, \
+           p.execution_key_wrapped, p.execution_key_wrap_algorithm, p.execution_key_kek_id, \
+           p.execution_key_ehr, p.execution_key_seal_algorithm \
          FROM (SELECT CASE WHEN $25 THEN (SELECT count(*) FROM matched) END AS total, \
              EXISTS (SELECT 1 FROM matched m WHERE m.due_unread OR m.available_unread) \
                OR ($20::bigint IS NOT NULL AND EXISTS (SELECT 1 FROM seen s WHERE s.due_unread)) \
@@ -255,8 +262,10 @@ pub(super) fn page_statement() -> String {
                FROM hold o WHERE o.execution_id = top.execution_id AND o.hold_state = 'open') \
                AS holds, \
              ki.wrapped_key AS task_key_wrapped, ki.wrap_algorithm AS task_key_wrap_algorithm, \
-             ki.kek_id AS task_key_kek_id, kw.wrapped_key AS execution_key_wrapped, \
-             kw.wrap_algorithm AS execution_key_wrap_algorithm, kw.kek_id AS execution_key_kek_id \
+             ki.kek_id AS task_key_kek_id, ki.ehr_id_sealed AS task_key_ehr, \
+             ki.seal_algorithm AS task_key_seal_algorithm, kw.wrapped_key AS execution_key_wrapped, \
+             kw.wrap_algorithm AS execution_key_wrap_algorithm, kw.kek_id AS execution_key_kek_id, \
+             kw.ehr_id_sealed AS execution_key_ehr, kw.seal_algorithm AS execution_key_seal_algorithm \
            FROM ( \
              SELECT m.item_execution_id, m.execution_id, m.priority_rank, m.due_second, \
                m.due_nanosecond, m.available_second, m.available_nanosecond, \
@@ -276,18 +285,27 @@ pub(super) fn page_statement() -> String {
     )
 }
 
-/// Opens the subject key `key_id` from its row `wrapped` under `kek`, once
-/// per key into `keys`.
+/// The subject keys a page opened and the EHR id each is the key of, by
+/// key id.
+#[derive(Debug, Default)]
+pub(super) struct Opened {
+    pub(super) keys: BTreeMap<Uuid, SubjectKey>,
+    pub(super) ehrs: BTreeMap<Uuid, String>,
+}
+
+/// Opens the subject key `key_id` from its row `wrapped` under `kek`, with
+/// the EHR id it seals, once per key into `opened`.
 pub(super) fn open_into(
-    keys: &mut BTreeMap<Uuid, SubjectKey>,
+    opened: &mut Opened,
     kek: &Kek,
     key_id: Option<Uuid>,
     wrapped: Option<&WrappedKey>,
 ) -> Result<(), WorklistError> {
-    let (Some(key_id), Some((bytes, algorithm, wrapped_under))) = (key_id, wrapped) else {
+    let (Some(key_id), Some((bytes, algorithm, wrapped_under, ehr, sealed_by))) = (key_id, wrapped)
+    else {
         return Ok(());
     };
-    if keys.contains_key(&key_id) {
+    if opened.keys.contains_key(&key_id) {
         return Ok(());
     }
     if wrapped_under != kek.id() {
@@ -300,7 +318,12 @@ pub(super) fn open_into(
     let key = kek
         .unwrap_key(key_id, algorithm, bytes)
         .map_err(SubjectError::from)?;
-    keys.insert(key_id, key);
+    let ehr = key
+        .open(subject::EHR_ID_COLUMN, sealed_by, ehr)
+        .map_err(SubjectError::from)?;
+    let ehr = String::from_utf8(ehr.to_vec()).map_err(|_not_text| SubjectError::Malformed)?;
+    opened.keys.insert(key_id, key);
+    opened.ehrs.insert(key_id, ehr);
     Ok(())
 }
 

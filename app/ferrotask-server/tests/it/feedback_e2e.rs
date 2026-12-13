@@ -95,6 +95,7 @@ async fn worklist_offers(bed: &Bed, compartment: Compartment<'_>) -> usize {
     };
     let page = worklist::query(
         bed.stores.application.pool(),
+        &crate::worklist_e2e::ReadsAll,
         &answers,
         Query {
             filter: &no_filter(),

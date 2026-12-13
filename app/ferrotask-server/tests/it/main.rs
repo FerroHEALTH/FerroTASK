@@ -153,3 +153,5 @@ mod user_mapping_e2e;
 mod watch_e2e;
 #[cfg(test)]
 mod worklist_e2e;
+#[cfg(test)]
+mod worklist_reads_e2e;

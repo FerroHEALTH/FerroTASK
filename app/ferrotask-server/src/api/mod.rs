@@ -203,6 +203,7 @@ pub struct Api {
     terminologies: Arc<crate::hooks::terminology::Terminologies>,
     subscriptions: bool,
     external: Option<Arc<external::ExternalRequests>>,
+    reads: Arc<crate::worklist::reads::ReadAnswers>,
 }
 
 /// The held commit points a replica decides, through the CDR port acting
@@ -267,6 +268,7 @@ impl Api {
             cache,
             lane,
             service,
+            reads: Arc::default(),
             kek: keys.kek,
             lookup: keys.lookup,
             catalog,

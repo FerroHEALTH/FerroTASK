@@ -9,11 +9,15 @@
 //! "Worklist operations"; rule W1; `docs/architecture.md` sections 7.7 and
 //! 11.3).
 //!
-//! The query runs under the caller's own grant: a token confined to one
-//! EHR's compartment sees only that EHR's tasks ([`crate::worklist::query`]).
-//! `offset` and `fetch` page it, after the Query API. The page carries no
-//! total; `count=true` asks for one, which reads every task the caller sees,
-//! and the answer then names it in the [`TOTAL`] header.
+//! The query runs under the caller's own access: a token confined to one
+//! EHR's compartment sees only that EHR's tasks, and a task of an EHR the
+//! caller's token does not read in the CDR is never shown
+//! ([`crate::worklist::query`]). `fetch` sizes the page; `offset` is a
+//! position among the tasks the caller may be offered before the CDR is
+//! asked, and the [`NEXT_OFFSET`] header names the one the next page starts
+//! at, since a page skips the tasks the caller does not read. The page
+//! carries no total; `count=true` asks for one in the [`TOTAL`] header, an
+//! upper bound that no CDR restriction lowers.
 
 use axum::body::Bytes;
 use axum::extract::RawQuery;
@@ -30,10 +34,17 @@ use crate::api::binding;
 use crate::api::error::{ApiError, proc};
 use crate::api::grant::Reach;
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared};
+use crate::worklist::reads::CdrReadable;
 use crate::worklist::{self, CdrRecheck, Compartment, Query};
 
-/// The header that names the total of a `count=true` query.
+/// The header that names the total of a `count=true` query: the tasks the
+/// caller may be offered by role, ownership and compartment, an upper bound
+/// that no CDR restriction lowers.
 pub const TOTAL: &str = "openehr-total-count";
+
+/// The header that names the `offset` the next page starts at, absent once
+/// no task follows.
+pub const NEXT_OFFSET: &str = "openehr-next-offset";
 
 /// What a worklist query string asks beside the filter: the page and
 /// whether to count.
@@ -167,8 +178,14 @@ async fn page(
     let compartment = indexes.as_ref().map_or(Compartment::Every, |indexes| {
         Compartment::Ehr(indexes.as_deref())
     });
+    let readable = CdrReadable {
+        cdr: &principal.cdr,
+        answers: &api.reads,
+        subject: principal.person.subject(),
+    };
     let found = worklist::query(
         api.store.pool(),
+        &readable,
         &recheck,
         Query {
             filter,
@@ -202,6 +219,11 @@ async fn page(
         response
             .headers_mut()
             .insert(TOTAL, HeaderValue::from(total));
+    }
+    if let Some(next) = found.next_offset {
+        response
+            .headers_mut()
+            .insert(NEXT_OFFSET, HeaderValue::from(next));
     }
     Ok(response)
 }
