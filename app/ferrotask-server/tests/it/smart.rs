@@ -122,13 +122,13 @@ impl Api {
     }
 }
 
-/// A definition read whose resource is in the path.
+/// A module's grants read, whose resource is in the path.
 const DEFINITION: &str =
-    "/ferrotask/rest/openehr/v1/definition/proc/org.example::openEHR-PROC-WORK_PLAN.note.v1.0.0";
+    "/ferrotask/rest/openehr/v1/definition/org.example::sepsis.v1.0.0/automation_grant";
 
-/// A definition of another namespace.
+/// A module of another namespace.
 const OTHER_DEFINITION: &str =
-    "/ferrotask/rest/openehr/v1/definition/proc/org.other::openEHR-PROC-WORK_PLAN.note.v1.0.0";
+    "/ferrotask/rest/openehr/v1/definition/org.other::sepsis.v1.0.0/automation_grant";
 
 /// The members of the binding's problem details a refusal is read by.
 #[derive(serde::Deserialize)]
@@ -186,7 +186,7 @@ async fn serve(keys: &[&AssertionKey], extra: &str, base: &str) -> Api {
     let claims = Arc::new(Claims::default());
     let api = Router::new()
         .route(
-            "/ferrotask/rest/openehr/v1/definition/proc/{definition_id}",
+            "/ferrotask/rest/openehr/v1/definition/{definition_id}/automation_grant",
             get(whoami),
         )
         .route("/ferrotask/rest/openehr/v1/halt", post(whoami))
@@ -215,7 +215,7 @@ async fn serve(keys: &[&AssertionKey], extra: &str, base: &str) -> Api {
 async fn a_route_needs_its_family_and_permission_on_the_resource_its_path_names() {
     let key = ml_dsa("pq-1");
     let api = serve(&[&key], "", "").await;
-    let reader = token(&key, "person-1", "user/plan-org.example::*.r", &[]);
+    let reader = token(&key, "person-1", "user/module-org.example::*.r", &[]);
     let response = api.get(DEFINITION, Some(&reader)).await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.text().await.unwrap(), "person-1 ");
@@ -224,7 +224,7 @@ async fn a_route_needs_its_family_and_permission_on_the_resource_its_path_names(
         StatusCode::FORBIDDEN,
         "the pattern covers one namespace"
     );
-    let writer = token(&key, "person-1", "user/plan-*.cu", &[]);
+    let writer = token(&key, "person-1", "user/module-*.cu", &[]);
     assert_eq!(
         api.get(DEFINITION, Some(&writer)).await.status(),
         StatusCode::FORBIDDEN,
@@ -285,11 +285,16 @@ async fn a_missing_or_bad_token_answers_401_with_the_bearer_challenge_and_a_prob
     );
     let body: ErrorBody = response.json().await.unwrap();
     assert_eq!(body.kind, "https://ferrotask.eu/problems/unauthenticated");
-    assert_eq!(body.codes[0].terminology, "openehr_proc");
-    assert_eq!(body.codes[0].code, "P-UNAUTHENTICATED");
+    assert_eq!(body.codes[0].terminology, "openehr_cds");
+    assert_eq!(body.codes[0].code, "B-UNAUTHENTICATED");
+    let response = api.post("/ferrotask/rest/openehr/v1/halt", None).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let proc: ErrorBody = response.json().await.unwrap();
+    assert_eq!(proc.codes[0].terminology, "openehr_proc");
+    assert_eq!(proc.codes[0].code, "P-UNAUTHENTICATED");
     assert_eq!(0, body.violations.len());
     let stranger = ml_dsa("pq-2");
-    let foreign = token(&stranger, "person-1", "user/plan-*.r", &[]);
+    let foreign = token(&stranger, "person-1", "user/module-*.r", &[]);
     let response = api.get(DEFINITION, Some(&foreign)).await;
     assert_eq!(
         response.status(),
@@ -308,7 +313,7 @@ async fn the_guard_holds_routes_under_a_base_path() {
         api.get(DEFINITION, None).await.status(),
         StatusCode::UNAUTHORIZED
     );
-    let reader = token(&key, "person-1", "user/plan-*.r", &[]);
+    let reader = token(&key, "person-1", "user/module-*.r", &[]);
     assert_eq!(
         api.get(DEFINITION, Some(&reader)).await.status(),
         StatusCode::OK
@@ -320,12 +325,12 @@ async fn an_ml_dsa_token_is_accepted_and_an_rs256_one_refused_by_default() {
     let pq = ml_dsa("pq-1");
     let classical = rs256("rsa-1");
     let api = serve(&[&pq, &classical], "", "").await;
-    let quantum_safe = token(&pq, "person-1", "user/plan-*.r", &[]);
+    let quantum_safe = token(&pq, "person-1", "user/module-*.r", &[]);
     assert_eq!(
         api.get(DEFINITION, Some(&quantum_safe)).await.status(),
         StatusCode::OK
     );
-    let rsa = token(&classical, "person-1", "user/plan-*.r", &[]);
+    let rsa = token(&classical, "person-1", "user/module-*.r", &[]);
     assert_eq!(
         api.get(DEFINITION, Some(&rsa)).await.status(),
         StatusCode::UNAUTHORIZED,
@@ -338,8 +343,8 @@ async fn both_tokens_are_accepted_with_post_quantum_only_off() {
     let pq = ml_dsa("pq-1");
     let classical = rs256("rsa-1");
     let api = serve(&[&pq, &classical], "post_quantum_only = false", "").await;
-    let quantum_safe = token(&pq, "person-1", "user/plan-*.r", &[]);
-    let rsa = token(&classical, "person-1", "user/plan-*.r", &[]);
+    let quantum_safe = token(&pq, "person-1", "user/module-*.r", &[]);
+    let rsa = token(&classical, "person-1", "user/module-*.r", &[]);
     assert_eq!(
         api.get(DEFINITION, Some(&quantum_safe)).await.status(),
         StatusCode::OK
@@ -444,9 +449,9 @@ fn no_token_reaches_a_log_line() {
         .unwrap();
     let key = ml_dsa("pq-1");
     let stranger = ml_dsa("pq-2");
-    let admitted = token(&key, "person-1", "user/plan-*.r", &[]);
+    let admitted = token(&key, "person-1", "user/module-*.r", &[]);
     let forbidden = token(&key, "person-1", "user/task-*.r", &[]);
-    let invalid = token(&stranger, "person-1", "user/plan-*.r", &[]);
+    let invalid = token(&stranger, "person-1", "user/module-*.r", &[]);
     tracing::subscriber::with_default(subscriber, || {
         runtime.block_on(async {
             let api = serve(&[&key], "", "").await;
@@ -466,7 +471,7 @@ fn no_token_reaches_a_log_line() {
     });
     let log = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
     assert!(
-        log.contains("/ferrotask/rest/openehr/v1/definition/proc/"),
+        log.contains("/ferrotask/rest/openehr/v1/definition/"),
         "the audit lines were captured: {log}"
     );
     for token in [&admitted, &forbidden, &invalid] {

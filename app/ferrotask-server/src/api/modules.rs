@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! `POST /definition/cds`, the CDS 3.0.0 draft's `load_module`.
+//! The load of a decision module through `POST /definition`, the CDS 3.0.0
+//! draft's `load_module`.
 //!
 //! A decision module loads by every load check of the draft (master13)
 //! against the OPTs it pins, beside the stored definitions and modules, each
@@ -11,7 +12,6 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use axum::body::Bytes;
 use axum::http::HeaderMap;
 use axum::response::Response;
 use ferrotask_cds::artefact::Artefacts;
@@ -25,6 +25,7 @@ use ferrotask_store::library::{self, StoredModule};
 use openehr_cds::draft::cds_3_0::module::artefact_kind::ArtefactKind as PinKind;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 
+use crate::api::approvals::family;
 use crate::api::binding;
 use crate::api::definitions::{Loading, store, stored, version_label};
 use crate::api::error::{ApiError, Terminology, cds, proc};
@@ -169,7 +170,7 @@ async fn load_module(
     })
 }
 
-/// `POST /definition/cds`: loads and stores a decision module.
+/// `POST /definition` of a decision module: loads and stores it.
 ///
 /// Every load check of the CDS 3.0.0 draft runs against the OPTs the module
 /// pins, a `published` one loads only when its signature verifies under the
@@ -181,17 +182,17 @@ async fn load_module(
 /// `422` with every `L-` code the module fails, [`cds::IDENTIFIER`] when
 /// other content is loaded under its identifier, [`proc::CDR`] when a
 /// template cannot be fetched, and [`proc::UNAVAILABLE`].
-pub async fn load_cds(
-    api: Shared,
-    principal: Principal,
-    headers: HeaderMap,
-    body: Bytes,
+pub(super) async fn load(
+    api: &Shared,
+    principal: &Principal,
+    headers: &HeaderMap,
+    body: &[u8],
 ) -> Result<Response, ApiError> {
-    binding::no_committer(&headers).map_err(ApiError::in_cds)?;
+    binding::no_committer(headers).map_err(ApiError::in_cds)?;
     let keyring = Arc::clone(&api.module_trust);
-    let loading = load_module(&api, &principal, &body, &keyring).await?;
-    principal.authorise(&loading.id, None)?;
-    store(&api, &principal, loading, &headers)
+    let loading = load_module(api, principal, body, &keyring).await?;
+    principal.authorise_as(family(ArtefactKind::Cds), &loading.id)?;
+    store(api, principal, loading, headers)
         .await
         .map_err(ApiError::in_cds)
 }

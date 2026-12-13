@@ -184,29 +184,21 @@ each route for every resource:
 
 | Method | Route | Scope | Resource | Who, beside the scope |
 |---|---|---|---|---|
-| `POST` | `/definition/proc` | `user/plan-*.c` | the record or body | any caller the scope admits |
+| `POST` | `/definition` | `user/plan-*.c` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
 | `POST` | `/definition/validation` | `user/plan-*.c` | the record or body | any caller the scope admits |
-| `GET` | `/definition/proc/{definition_id}` | `user/plan-*.r` | the path's `definition_id` | any caller the scope admits |
-| `GET` | `/definition/proc` | `user/plan-*.s` | every resource | any caller the scope admits |
-| `GET` | `/definition/proc/{definition_id}/load_report` | `user/plan-*.r` | the path's `definition_id` | any caller the scope admits |
-| `GET` | `/definition/proc/{definition_id}/approval` | `user/plan-*.r` | the path's `definition_id` | any caller the scope admits |
-| `POST` | `/definition/proc/{definition_id}/approval` | `user/plan-*.u` | the path's `definition_id` | any caller the scope admits |
-| `GET` | `/definition/proc/{definition_id}/approval/{row}` | `user/plan-*.r` | the path's `definition_id` | any caller the scope admits |
-| `POST` | `/definition/proc/{definition_id}/retirement` | `user/plan-*.d` | the path's `definition_id` | any caller the scope admits |
-| `GET` | `/definition/cds` | `user/module-*.s` | every resource | any caller the scope admits |
-| `GET` | `/definition/cds/{module_id}/load_report` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
-| `GET` | `/definition/cds/{module_id}/approval` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
-| `POST` | `/definition/cds/{module_id}/approval` | `user/module-*.u` | the path's `module_id` | any caller the scope admits |
-| `GET` | `/definition/cds/{module_id}/approval/{row}` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
-| `POST` | `/definition/cds/{module_id}/retirement` | `user/module-*.d` | the path's `module_id` | any caller the scope admits |
-| `PUT` | `/definition/proc/{definition_id}/lifecycle_state` | `user/plan-*.u` | the path's `definition_id` | any caller the scope admits |
-| `POST` | `/definition/cds` | `user/module-*.c` | the record or body | any caller the scope admits |
-| `GET` | `/definition/cds/{module_id}` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
-| `GET` | `/definition/cds/{module_id}/data_requirement` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
-| `GET` | `/definition/cds/{module_id}/automation_grant` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
-| `POST` | `/definition/cds/{module_id}/automation_grant` | `user/module-*.u` | the path's `module_id` | any caller the scope admits |
-| `GET` | `/definition/cds/{module_id}/automation_grant/{grant}` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
-| `DELETE` | `/definition/cds/{module_id}/automation_grant/{grant}` | `user/module-*.d` | the path's `module_id` | any caller the scope admits |
+| `GET` | `/definition` | `user/plan-*.s` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
+| `GET` | `/definition/{definition_id}` | `user/plan-*.r` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
+| `GET` | `/definition/{definition_id}/load_report` | `user/plan-*.r` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
+| `GET` | `/definition/{definition_id}/approval` | `user/plan-*.r` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
+| `POST` | `/definition/{definition_id}/approval` | `user/plan-*.u` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
+| `GET` | `/definition/{definition_id}/approval/{row}` | `user/plan-*.r` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
+| `POST` | `/definition/{definition_id}/retirement` | `user/plan-*.d` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
+| `PUT` | `/definition/{definition_id}/lifecycle_state` | `user/plan-*.u` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
+| `GET` | `/definition/{definition_id}/data_requirement` | `user/module-*.r` | the path's `definition_id` | any caller the scope admits |
+| `GET` | `/definition/{definition_id}/automation_grant` | `user/module-*.r` | the path's `definition_id` | any caller the scope admits |
+| `POST` | `/definition/{definition_id}/automation_grant` | `user/module-*.u` | the path's `definition_id` | any caller the scope admits |
+| `GET` | `/definition/{definition_id}/automation_grant/{grant}` | `user/module-*.r` | the path's `definition_id` | any caller the scope admits |
+| `DELETE` | `/definition/{definition_id}/automation_grant/{grant}` | `user/module-*.d` | the path's `definition_id` | any caller the scope admits |
 | `POST` | `/deployment` | `user/plan-*.u` | the record or body | any caller the scope admits |
 | `GET` | `/deployment/{deployment_id}` | `user/plan-*.r` | the record or body | any caller the scope admits |
 | `PUT` | `/deployment/{deployment_id}` | `user/plan-*.u` | the record or body | any caller the scope admits |

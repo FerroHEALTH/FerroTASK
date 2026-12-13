@@ -2,10 +2,10 @@
   3.0.0 drafts under `/ferrotask/rest/openehr/v1` (each draft's chapter
   "REST binding (ITS)"), described by its OpenAPI 3.1 document
   (`app/ferrotask-server/openapi.json`), which a test holds equal to the
-  routes the router serves. `POST /definition/proc` loads a PROC 2.0.0
+  routes the router serves. `POST /definition` loads a PROC 2.0.0
   definition checked against the draft's definition rules, with each ADL
   1.4 template it names fetched from the CDR, `POST /definition/validation`
-  answers its `VALIDATION_REPORT` and `GET /definition/proc/{definition_id}`
+  answers its `VALIDATION_REPORT` and `GET /definition/{definition_id}`
   reads one by its complete identifier. `POST /deployment` deploys an
   approved work plan with its stored queries, `PUT
   /deployment/{deployment_id}` writes its next version under `If-Match`, and
