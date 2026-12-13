@@ -2394,6 +2394,12 @@
           "name": "related_execution",
           "documentation": "For a replacement, the other execution.",
           "type": "HIER_OBJECT_ID"
+        },
+        "timeline_origin": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "timeline_origin",
+          "documentation": "For the activation of a work plan execution, the `timeline_origin` it holds once active.",
+          "type": "Iso8601_date_time"
         }
       }
     },
@@ -2581,6 +2587,19 @@
           "name": "outcome",
           "documentation": "For a callback, the outcome it reported.",
           "type": "CALLBACK_OUTCOME"
+        },
+        "entries": {
+          "_type": "P_BMM_CONTAINER_PROPERTY",
+          "name": "entries",
+          "documentation": "For a callback, the EHR entries it reported; target class `ENTRY`.",
+          "type_def": {
+            "container_type": "List",
+            "type": "LOCATABLE_REF"
+          },
+          "cardinality": {
+            "lower": 1,
+            "upper_unbounded": true
+          }
         }
       }
     },
@@ -2644,6 +2663,19 @@
           "name": "kind",
           "documentation": "What happened.",
           "type": "CONTEXT_EVENT_KIND",
+          "is_mandatory": true
+        },
+        "scope": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "scope",
+          "documentation": "As on the value.",
+          "type": "HIER_OBJECT_ID"
+        },
+        "state": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "state",
+          "documentation": "The value's state after the change.",
+          "type": "VALUE_STATE",
           "is_mandatory": true
         },
         "source_entry": {
