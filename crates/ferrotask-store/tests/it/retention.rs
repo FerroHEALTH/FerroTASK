@@ -10,7 +10,7 @@ use ferrotask_store::retention::purge;
 use ferrotask_store::store::Store;
 use uuid::Uuid;
 
-use crate::support::{admitted, approve_retention, bytea, login_as, migrated, run, signed};
+use crate::support::{admitted, approve_setting, bytea, login_as, migrated, run, signed};
 
 const INSTANCE: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_00d1);
 
@@ -112,15 +112,16 @@ async fn a_changed_period_applies_to_the_next_purge_and_the_chain_verifies_from_
         ],
     )
     .await;
-    approve_retention(&owner, r#"{"default_days":1095}"#).await;
+    approve_setting(&owner, "retention", r#"{"default_days":1095}"#).await;
 
     // Under three years no row is past its retention: no anchor, no purge.
     assert!(anchor(&signer, 1, 2, &hashes[1]).await.is_err());
     assert_eq!(0, purge(retention.pool()).await.unwrap());
 
     // A one-year period approved later applies to the next run.
-    approve_retention(
+    approve_setting(
         &owner,
+        "retention",
         r#"{"default_days":365,"floor_days":365,"floor_assessment":"DPIA-2026-14"}"#,
     )
     .await;
@@ -174,8 +175,9 @@ async fn a_rows_period_is_the_longest_of_the_entries_that_match_it() {
         expired(&owner).await,
         "with no setting, nothing expires"
     );
-    approve_retention(
+    approve_setting(
         &owner,
+        "retention",
         r#"{"default_days":400,"periods":[
             {"table_group":"decision_record","days":450},
             {"table_group":"decision_record","data_category":"medication","days":3650},

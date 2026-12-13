@@ -247,8 +247,8 @@ fn d1_a_duration_that_is_no_iso_8601_duration_is_refused() {
 fn a_decision_call_names_no_operation_and_one_that_states_one_does_not_read() {
     // NOTE: PROC 2.0.0 draft, DECISION_CALL: a CALL of its own with no service and no operation.
     let document = edited(|d| at(d, &format!("{SCREEN_TASK}/call"))["operation"] = "run".into());
-    let error = ferrotask_tp::read::read(&serde_json::to_vec(&document).unwrap())
-        .expect_err("refused");
+    let error =
+        ferrotask_tp::read::read(&serde_json::to_vec(&document).unwrap()).expect_err("refused");
     assert!(
         matches!(error.kind(), ferrotask_tp::read::ReadErrorKind::Model(_)),
         "{error}"

@@ -52,7 +52,7 @@ use uuid::Uuid;
 
 use crate::journal_sink::{UNREAD, application};
 use crate::records::{self, EHR};
-use crate::support::{admitted, approve_retention, login_as, migrated, run, signed};
+use crate::support::{admitted, approve_setting, login_as, migrated, run, signed};
 
 pub(crate) const EXECUTION: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0f01);
 
@@ -1640,7 +1640,7 @@ async fn a_result_a_running_execution_holds_is_kept_past_its_period_until_the_ex
         named,
         "only the HIER_OBJECT_ID value names a uid"
     );
-    approve_retention(&owner, r#"{"default_days":0}"#).await;
+    approve_setting(&owner, "retention", r#"{"default_days":0}"#).await;
 
     assert!(
         !result_expired(&owner).await,
@@ -1730,7 +1730,7 @@ async fn an_erasure_shreds_a_held_result_and_ends_the_execution_that_holds_it() 
     )
     .await
     .unwrap();
-    approve_retention(&owner, r#"{"default_days":0}"#).await;
+    approve_setting(&owner, "retention", r#"{"default_days":0}"#).await;
     assert!(
         !result_expired(&owner).await,
         "the running execution holds it"

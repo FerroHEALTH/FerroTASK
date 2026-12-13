@@ -374,19 +374,20 @@ impl Checker<'_> {
                     at("parameter"),
                     DecisionCallFault::UnknownInput(mapping.parameter.clone()),
                 )),
-                Some(input) => {
-                    if let Some(found) = mapping.expression.as_deref().and_then(expression_type)
-                        && !conforms(found, &input.r#type)
-                    {
-                        faults.push((
-                            at("expression"),
-                            DecisionCallFault::InputType {
-                                found: found.to_owned(),
-                                declared: input.r#type.clone(),
-                            },
-                        ));
-                    }
+                Some(input)
+                    if let Some(found) =
+                        mapping.expression.as_deref().and_then(expression_type)
+                        && !conforms(found, &input.r#type) =>
+                {
+                    faults.push((
+                        at("expression"),
+                        DecisionCallFault::InputType {
+                            found: found.to_owned(),
+                            declared: input.r#type.clone(),
+                        },
+                    ));
                 }
+                Some(_) => {}
             }
         }
         for input in inputs {

@@ -1,0 +1,141 @@
+{
+  "rule": "E29",
+  "title": "PROC 2.0.0 draft, Conformance E29 and \"Task priority\": under a grant on the work plan definition that covers the task, with the switch on, the priority from a decision output applies with no proposal",
+  "runner": "store",
+  "definition": {
+    "document": {
+      "_type": "WORK_PLAN",
+      "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.cultures.v1.0.0"
+      },
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Cultures"
+      },
+      "original_language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "en"
+      },
+      "context": [
+        {
+          "_type": "LOCAL_VARIABLE",
+          "name": "screen_priority",
+          "type": "Terminology_code",
+          "patient_derived": true
+        }
+      ],
+      "plans": [
+        {
+          "_type": "TASK_PLAN",
+          "id": "p1",
+          "archetype_node_id": "id2",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "plan"
+          },
+          "body": {
+            "_type": "TASK_GROUP",
+            "id": "body",
+            "archetype_node_id": "id3",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "body"
+            },
+            "ordering": "parallel",
+            "members": [
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "cultures",
+                "archetype_node_id": "id4",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "cultures"
+                },
+                "priority": {
+                  "_type": "CONTEXT_EXPRESSION",
+                  "expression": "$screen_priority"
+                }
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "round",
+                "archetype_node_id": "id5",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "round"
+                },
+                "priority": {
+                  "_type": "CONTEXT_EXPRESSION",
+                  "expression": "[openehr::routine]"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "authorise_priority",
+      "tasks": [
+        "cultures"
+      ],
+      "expect": {
+        "outcome": "accepted"
+      }
+    },
+    {
+      "action": "set",
+      "variable": "screen_priority",
+      "value": {
+        "_type": "CODE_PHRASE",
+        "terminology_id": {
+          "_type": "TERMINOLOGY_ID",
+          "value": "openehr"
+        },
+        "code_string": "stat"
+      },
+      "at": "2027-01-04T12:05:00Z",
+      "expect": {
+        "priorities": [
+          [
+            "cultures#1",
+            "stat",
+            false
+          ],
+          [
+            "round#1",
+            "routine",
+            false
+          ]
+        ],
+        "proposals": []
+      }
+    },
+    {
+      "action": "read_history",
+      "select": {
+        "where": {
+          "/change/priority/code_string": "stat"
+        },
+        "fields": [
+          "/_type",
+          "/source",
+          "/authorisation"
+        ]
+      },
+      "expect": {
+        "events": [
+          [
+            "RECORD_EVENT",
+            "system",
+            "ferrotask.eu::automation_grant.1"
+          ]
+        ]
+      }
+    }
+  ]
+}
