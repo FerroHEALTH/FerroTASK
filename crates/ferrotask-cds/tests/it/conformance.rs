@@ -212,7 +212,7 @@ fn module(spec: &Value, set: &ModuleSet) -> Result<Value, String> {
 fn load(set: &mut ModuleSet, document: &Value) -> Result<Vec<Value>, String> {
     let artefacts = artefacts();
     let plans = plans("individual");
-    let keyring = Keyring::new();
+    let keyring = Keyring::default();
     let context = LoadContext {
         keyring: &keyring,
         artefacts: &artefacts,
@@ -251,7 +251,7 @@ fn deploy(set: &ModuleSet, id: &str, spec: &Value) -> Result<Vec<Value>, String>
     }
     let artefacts = artefacts();
     let plans = plans("individual");
-    let keyring = Keyring::new();
+    let keyring = Keyring::default();
     let context = LoadContext {
         keyring: &keyring,
         artefacts: &artefacts,
@@ -293,7 +293,7 @@ fn witnesses(rule: &str, document: &Value) -> bool {
 /// Runs one case; `Ok` when it has its expected outcome.
 async fn run(case: &Value) -> Result<(), String> {
     let rule = case["rule"].as_str().ok_or("a case has no rule")?;
-    let mut set = ModuleSet::new();
+    let mut set = ModuleSet::default();
     for spec in case
         .get("imports")
         .and_then(Value::as_array)

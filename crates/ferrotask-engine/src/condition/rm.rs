@@ -14,7 +14,7 @@ use std::sync::Arc;
 use openehr_lang::v1_1::el::types::ElType;
 use openehr_lang::v1_1::el::value::{ElEvalError, ElEvalErrorKind, ElObject, ElValue};
 use openehr_rm::v1_1::data_types::basic::data_value::DataValue;
-use openehr_rm::v1_1::model::{self, Container};
+use openehr_rm::v1_1::model::Container;
 use openehr_rm::v1_1::typing::{RmType, attribute_type};
 use serde::Deserialize;
 #[expect(
@@ -31,11 +31,6 @@ pub(super) fn feature_type(model: &str, name: &str) -> Option<ElType> {
     // has no such feature, which the type checker reports as unresolved.
     let found = attribute_type(&RmType::simple(model), name).ok()?;
     Some(contained(found.container(), el_type(&found.item)))
-}
-
-/// Returns whether the RM class `sub` conforms to the RM class `sup`.
-pub(super) fn conforms(sub: &str, sup: &str) -> bool {
-    model::is_a(sub, sup)
 }
 
 /// Returns the EL value of an RM data value, an object of its RM class.

@@ -1346,7 +1346,7 @@ fn run(case: &Value) -> Result<(), String> {
     })?;
     let templates = Templates::load(sources.iter().map(String::as_str))
         .map_err(|refusal| format!("the templates do not load: {refusal:?}"))?;
-    let mut library = Library::new();
+    let mut library = Library::default();
     let mut execution = Run::default();
     for (index, step) in case["steps"]
         .as_array()

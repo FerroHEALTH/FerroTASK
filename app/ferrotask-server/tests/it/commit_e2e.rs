@@ -21,7 +21,7 @@ use ferrotask_cdr::commit::point::{self, AttemptError, Outcome};
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, Commit, EhrId, EngineAudit, Template, TemplateId};
 use ferrotask_server::commit::{
-    Committer, DecisionRefusal, Discarded, Ended, HeldPoints, Intent, intend,
+    CommitError, Committer, Composed, DecisionRefusal, Discarded, Ended, HeldPoints, Intent,
 };
 use ferrotask_server::halt::HaltService;
 use ferrotask_server::settings::rights::{Person, Role};
@@ -154,6 +154,22 @@ async fn case() -> Case {
         flat,
         _cdr: cdr,
     }
+}
+
+/// Builds the composition of `intent` at `now` and writes its commit point
+/// under `subject` in a transaction of its own, as the lanes that make
+/// points do in theirs.
+pub(crate) async fn intend(
+    store: &Store,
+    subject: &SubjectKey,
+    intent: &Intent<'_>,
+    now: jiff::Timestamp,
+) -> Result<Uuid, CommitError> {
+    let composed = Composed::of(intent, now)?;
+    let mut tx = store.pool().begin().await?;
+    let id = store::record(&mut tx, subject, &composed.point()).await?;
+    tx.commit().await?;
+    Ok(id)
 }
 
 impl Case {

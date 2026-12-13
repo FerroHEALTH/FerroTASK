@@ -17,10 +17,10 @@
 //! patient's EHR (`TASK_EXECUTION.Inv_entries_per_patient`) and recorded in
 //! `TASK_EXECUTION.entries` and `TASK_TRANSITION_EVENT.entries`.
 //!
-//! [`intend_output`] is an engine commit of a running execution, the output
-//! of a system task: written as a commit point ([`output_point`]) under the
-//! commit key of its task execution, and
-//! committed by the commit lane under the service identity. No
+//! A system task's output is an engine commit of a running execution:
+//! [`output_point`] builds its commit point under the commit key of its
+//! task execution, the callback that finishes the task writes it, and the
+//! commit lane commits it under the service identity. No
 //! specification governs the key or the two kinds of commit: our own design.
 
 use ferrotask_cdr::commit::compose::{
@@ -314,30 +314,6 @@ impl std::fmt::Debug for Output<'_> {
             .field("item_id", &self.task.item_id)
             .finish_non_exhaustive()
     }
-}
-
-/// Writes a system task's output as a commit point under the commit key of
-/// its task execution, for the commit lane to commit under the service
-/// identity, and returns the point's id.
-///
-/// # Errors
-///
-/// Returns [`TaskError::Patient`] for an output to an EHR other than the
-/// task's patient's, [`TaskError::Key`] for a task the key cannot name and
-/// [`TaskError::Intent`] for an intent that is refused or not written.
-pub async fn intend_output(
-    store: &Store,
-    subject: &SubjectKey,
-    output: &Output<'_>,
-    now: Timestamp,
-) -> Result<Uuid, TaskError> {
-    let composed = output_point(output, now)?;
-    let mut tx = store.pool().begin().await.map_err(CommitError::from)?;
-    let id = ferrotask_store::commit::record(&mut tx, subject, &composed.point())
-        .await
-        .map_err(CommitError::from)?;
-    tx.commit().await.map_err(CommitError::from)?;
-    Ok(id)
 }
 
 /// Checks a system task's output and builds its commit point.

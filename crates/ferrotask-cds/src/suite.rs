@@ -95,7 +95,7 @@ pub async fn run_case(module: &LoadedModule, case: &TestCase, engine: &Engine) -
     if let Some(code) = &case.expected_refusal {
         return vec![format!("admitted, expected the refusal {code}")];
     }
-    let mut ehr = Ehr::new();
+    let mut ehr = Ehr::default();
     for composition in items(&case.compositions) {
         if let Err(error) = ehr.add(&composition.version_uid, &composition.content) {
             return vec![error.to_string()];

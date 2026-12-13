@@ -461,7 +461,7 @@ async fn serve_as(
 }
 
 pub(crate) async fn case() -> Case {
-    Box::pin(trusting(|_served| Keyring::new())).await
+    Box::pin(trusting(|_served| Keyring::default())).await
 }
 
 /// A case whose caller's server loads a `published` decision module under
@@ -506,14 +506,14 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
     let (outsider, other) = serve(
         &stores,
         service.clone(),
-        (adapter_at(&nowhere.uri()), Keyring::new()),
+        (adapter_at(&nowhere.uri()), Keyring::default()),
         &log,
     )
     .await;
     let (admin, first) = serve_as(
         &stores,
         service.clone(),
-        (adapter(&cdr), Keyring::new()),
+        (adapter(&cdr), Keyring::default()),
         &log,
         Person::new("admin-1", [Role::Administrator, Role::ClinicalApprover]),
         Vec::new(),
@@ -522,7 +522,7 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
     let (second, other_admin) = serve_as(
         &stores,
         service.clone(),
-        (adapter(&cdr), Keyring::new()),
+        (adapter(&cdr), Keyring::default()),
         &log,
         Person::new("admin-2", [Role::Administrator]),
         Vec::new(),
@@ -531,7 +531,7 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
     let (corrector, third) = serve_as(
         &stores,
         service,
-        (adapter(&cdr), Keyring::new()),
+        (adapter(&cdr), Keyring::default()),
         &log,
         Person::new(CORRECTOR, [Role::RecordCorrector, Role::Assigner]),
         vec![ward_nurse()],

@@ -153,7 +153,7 @@ pub(crate) async fn uploaded(
         artefacts: &artefacts,
         definitions: &NoPlans,
     };
-    let module = ModuleSet::new().load(text, &context).unwrap();
+    let module = ModuleSet::default().load(text, &context).unwrap();
     let hash = module.content_hash();
     let template_hash: [u8; 32] =
         hex::decode(ferrotask_cds::canonical::DigestAlgorithm::Sha256.hex(template))
@@ -376,7 +376,7 @@ impl Bed {
                     .await
                     .unwrap();
                 let artefacts = Artefacts::new([opt]).unwrap();
-                ModuleSet::new()
+                ModuleSet::default()
                     .load(
                         &module.text,
                         &LoadContext {
@@ -867,7 +867,12 @@ async fn a_login_that_meets_the_assurance_minimum_gets_cards_and_one_below_it_ge
         None,
     );
     map(&mappings, EPD, LOW_USER, LOW_CLINICIAN).await;
-    if offered(CASE, cdr.restart_authenticated(&issuer, ASSURANCE).await).is_none() {
+    if offered(
+        CASE,
+        cdr.restart_authenticated(&issuer, ASSURANCE, None).await,
+    )
+    .is_none()
+    {
         return;
     }
     *at.lock().unwrap() = url::Url::parse(cdr.base_url()).unwrap();

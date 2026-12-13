@@ -1,18 +1,18 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! `bulk_transition` and `bulk_assign` through the store (PROC 2.0.0
-//! draft, "Worklist operations", rule W3): each member is applied under its
-//! own row version, all or none, a list holding a committing task or a
-//! stale member changes nothing and names that member, and a list that is
-//! empty or names a task twice is refused before anything is read. Each
-//! case says it skipped and returns at once without `FERROTASK_E2E=1`.
+//! `bulk_transition` and `bulk_assign` through the store's change set
+//! (PROC 2.0.0 draft, "REST binding (ITS)", rule R4; "Worklist
+//! operations", rule W3): each member is applied under its own row
+//! version, all or none, a set holding a committing task or a stale member
+//! changes nothing and names that member, and a set that is empty or names
+//! a task twice is refused before anything is read. Each case says it
+//! skipped and returns at once without `FERROTASK_E2E=1`.
 
-use ferrotask_engine::allocation::{Caller, Match, Rights};
+use ferrotask_engine::allocation::{Caller, Match, Operation, Rights};
 use ferrotask_engine::bulk::{BulkRefusal, Member};
-use ferrotask_engine::execution::Act;
-use ferrotask_store::bulk::{
-    self, BulkAssign, BulkError, BulkTransition, Item, MemberError, Recorded,
+use ferrotask_store::change_set::{
+    self, Applied, Applying, Change, ChangeSetError, Header, MemberError,
 };
 use ferrotask_store::execution;
 use ferrotask_store::executor::ExecutorError;
@@ -20,7 +20,9 @@ use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use ferrotask_testkit::cdr::FixtureCdr;
 use jiff::ZonedDateTime;
+use openehr_proc::draft::proc_2_0::definition::performer_spec::PerformerSpec;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
@@ -29,10 +31,8 @@ use uuid::Uuid;
 use crate::executor::{EXECUTION, activate, at, committing, create, group, nurse, task, work_plan};
 use crate::support::{SERVICE, admitted, login_as, migrated};
 
-const RECORDED: Recorded<'static> = Recorded {
-    data_category: "default",
-    service: Some(SERVICE),
-};
+/// The record each member keeps; its content is the route's to build.
+const RECORD: &str = "{}";
 
 fn party(id: &str) -> PartyProxy {
     PartyProxy::PartyIdentified(
@@ -87,36 +87,80 @@ async fn tasks(store: &Store, key: &SubjectKey) -> Vec<Found> {
     found
 }
 
-fn item<'a>(found: &[Found], id: &str, key: &'a SubjectKey) -> Item<'a> {
+/// The task `id` at the row version `found` read it.
+fn target(found: &[Found], id: &str) -> Member<Uuid> {
     let (_, uid, row_version, _, _) = found.iter().find(|task| task.0 == id).unwrap();
-    Item {
-        member: Member {
-            task: *uid,
-            preceding_version: *row_version,
-        },
-        subject: Some(key),
+    Member {
+        task: *uid,
+        preceding_version: *row_version,
     }
 }
 
-async fn commence(store: &Store, items: &[Item<'_>]) -> Result<Vec<bulk::Done>, BulkError> {
+/// Applies `changes`, one member per target, as one change set by the
+/// coordinator `allocator` at the database instant `now`.
+async fn apply(
+    store: &Store,
+    key: &SubjectKey,
+    targets: &[Member<Uuid>],
+    change: Change<'_>,
+    allocator: &Caller,
+) -> Result<Vec<Applied>, ChangeSetError> {
     let (caller, at) = (nurse(), at());
-    bulk::bulk_transition(
+    let now: ZonedDateTime = "2027-01-04T12:30:00+00:00[UTC]".parse().unwrap();
+    let actor = party("coordinator-a");
+    let members: Vec<Applying<'_>> = targets
+        .iter()
+        .map(|target| Applying {
+            target: Some(*target),
+            change,
+            subject: Some(key),
+            record: RECORD,
+        })
+        .collect();
+    change_set::apply(
         store.pool(),
         &FixtureCdr::default(),
-        items,
-        &BulkTransition {
-            verb: &TaskTransition::Commence,
-            rights: ferrotask_engine::perform::Rights::default(),
-            comment: None,
-            act: Act {
-                caller: &caller,
-                at: &at,
-                reason: None,
-            },
+        Header {
+            uid: Uuid::new_v4(),
+            actor: &actor,
+            caller: &caller,
+            allocator,
+            at: &at,
+            now: &now,
+            data_category: "default",
+            service: Some(SERVICE),
         },
-        RECORDED,
+        &members,
     )
     .await
+}
+
+const COMMENCE: Change<'static> = Change::Transition {
+    verb: &TaskTransition::Commence,
+    rights: ferrotask_engine::perform::Rights {
+        reassign: false,
+        correct_records: false,
+    },
+    reason: None,
+    comment: None,
+};
+
+fn coordinator() -> Caller {
+    Caller::Person {
+        party: party("coordinator-a"),
+        rights: Rights {
+            assign: true,
+            reassign: true,
+        },
+    }
+}
+
+async fn commence(
+    store: &Store,
+    key: &SubjectKey,
+    targets: &[Member<Uuid>],
+) -> Result<Vec<Applied>, ChangeSetError> {
+    apply(store, key, targets, COMMENCE, &coordinator()).await
 }
 
 /// The states of the tasks, by item id.
@@ -128,9 +172,9 @@ fn states(found: &[Found]) -> Vec<(&str, &str)> {
 }
 
 /// The position of the member that failed, when its cause passes `is`.
-fn failed_at(error: &BulkError, is: impl Fn(&MemberError) -> bool) -> Option<usize> {
+fn failed_at(error: &ChangeSetError, is: impl Fn(&MemberError) -> bool) -> Option<usize> {
     match error {
-        BulkError::Member { index, cause, .. } if is(cause) => Some(*index),
+        ChangeSetError::Member { index, cause } if is(cause) => Some(*index),
         _ => None,
     }
 }
@@ -142,12 +186,9 @@ async fn a_bulk_transition_moves_every_coordination_task_or_none() {
     }
     let (store, key, _containers) = activated().await;
     let before = tasks(&store, &key).await;
-    let refused = commence(
-        &store,
-        &[item(&before, "c1", &key), item(&before, "w", &key)],
-    )
-    .await
-    .unwrap_err();
+    let refused = commence(&store, &key, &[target(&before, "c1"), target(&before, "w")])
+        .await
+        .unwrap_err();
     assert_eq!(
         Some(1),
         failed_at(&refused, |cause| matches!(
@@ -156,9 +197,9 @@ async fn a_bulk_transition_moves_every_coordination_task_or_none() {
         )),
         "{refused:?}"
     );
-    let mut stale = item(&before, "c2", &key);
-    stale.member.preceding_version += 1;
-    let refused = commence(&store, &[item(&before, "c1", &key), stale])
+    let mut stale = target(&before, "c2");
+    stale.preceding_version += 1;
+    let refused = commence(&store, &key, &[target(&before, "c1"), stale])
         .await
         .unwrap_err();
     assert_eq!(
@@ -173,7 +214,8 @@ async fn a_bulk_transition_moves_every_coordination_task_or_none() {
 
     let done = commence(
         &store,
-        &[item(&before, "c2", &key), item(&before, "c1", &key)],
+        &key,
+        &[target(&before, "c2"), target(&before, "c1")],
     )
     .await
     .unwrap();
@@ -183,11 +225,22 @@ async fn a_bulk_transition_moves_every_coordination_task_or_none() {
         states(&after)
     );
     assert_eq!(
-        vec![(after[1].1, after[1].2), (after[0].1, after[0].2)],
-        done.iter()
-            .map(|done| (done.task, done.row_version))
-            .collect::<Vec<_>>(),
-        "each member reports its new row version, in list order"
+        vec![before[0].2 + 1, before[1].2 + 1],
+        vec![after[0].2, after[1].2],
+        "each member moved under its own row version"
+    );
+    let sequences: Vec<i64> = done
+        .iter()
+        .map(|applied| {
+            assert_eq!(EXECUTION, applied.execution_id);
+            let (uid, sequence) = applied.result.split_once("::").unwrap();
+            assert_eq!(EXECUTION.to_string(), uid);
+            sequence.parse().unwrap()
+        })
+        .collect();
+    assert!(
+        sequences.len() == 2 && sequences[0] < sequences[1],
+        "each member names the event it appended, in list order: {sequences:?}"
     );
 }
 
@@ -197,28 +250,17 @@ async fn a_bulk_assign_assigns_and_reassigns_every_coordination_task_or_none() {
         return;
     }
     let (store, key, _containers) = activated().await;
-    let coordinator = Caller::Person {
-        party: party("coordinator-a"),
-        rights: Rights {
-            assign: true,
-            reassign: true,
-        },
-    };
-    let now: ZonedDateTime = "2027-01-04T12:30:00+00:00[UTC]".parse().unwrap();
-    let matches = |_: Option<&_>| Match::Matches;
+    let coordinator = coordinator();
     let (nurse_b, nurse_c) = (party("nurse-b"), party("nurse-c"));
-    let assign = |to| BulkAssign {
-        party: to,
-        matches: &matches,
-        caller: &coordinator,
-        now: &now,
-    };
+    let to_b = |task: &TaskExecution, _: Option<&PerformerSpec>| assign(task, &nurse_b);
+    let to_c = |task: &TaskExecution, _: Option<&PerformerSpec>| assign(task, &nurse_c);
     let before = tasks(&store, &key).await;
-    let refused = bulk::bulk_assign(
-        store.pool(),
-        &[item(&before, "w", &key), item(&before, "c1", &key)],
-        assign(&nurse_b),
-        RECORDED,
+    let refused = apply(
+        &store,
+        &key,
+        &[target(&before, "w"), target(&before, "c1")],
+        Change::Allocation(&to_b),
+        &coordinator,
     )
     .await
     .unwrap_err();
@@ -231,20 +273,22 @@ async fn a_bulk_assign_assigns_and_reassigns_every_coordination_task_or_none() {
         "{refused:?}"
     );
     assert_eq!(before, tasks(&store, &key).await, "nothing changed");
-    bulk::bulk_assign(
-        store.pool(),
-        &[item(&before, "c1", &key), item(&before, "c2", &key)],
-        assign(&nurse_b),
-        RECORDED,
+    apply(
+        &store,
+        &key,
+        &[target(&before, "c1"), target(&before, "c2")],
+        Change::Allocation(&to_b),
+        &coordinator,
     )
     .await
     .unwrap();
     let assigned = tasks(&store, &key).await;
-    bulk::bulk_assign(
-        store.pool(),
-        &[item(&assigned, "c1", &key), item(&assigned, "c2", &key)],
-        assign(&nurse_c),
-        RECORDED,
+    apply(
+        &store,
+        &key,
+        &[target(&assigned, "c1"), target(&assigned, "c2")],
+        Change::Allocation(&to_c),
+        &coordinator,
     )
     .await
     .unwrap();
@@ -264,6 +308,22 @@ async fn a_bulk_assign_assigns_and_reassigns_every_coordination_task_or_none() {
     );
 }
 
+/// `assign` to `party`, or `reassign` when the task has an owner.
+fn assign(task: &TaskExecution, party: &PartyProxy) -> Operation {
+    let party = party.clone();
+    if task.owner.is_some() {
+        Operation::Reassign {
+            party,
+            matches: Match::Matches,
+        }
+    } else {
+        Operation::Assign {
+            party,
+            matches: Match::Matches,
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_list_that_is_empty_or_names_a_task_twice_is_refused() {
     if !admitted("a_list_that_is_empty_or_names_a_task_twice_is_refused") {
@@ -271,17 +331,18 @@ async fn a_list_that_is_empty_or_names_a_task_twice_is_refused() {
     }
     let (store, key, _containers) = activated().await;
     assert!(matches!(
-        commence(&store, &[]).await,
-        Err(BulkError::List(BulkRefusal::Empty))
+        commence(&store, &key, &[]).await,
+        Err(ChangeSetError::List(BulkRefusal::Empty))
     ));
     let before = tasks(&store, &key).await;
     assert!(matches!(
         commence(
             &store,
-            &[item(&before, "c1", &key), item(&before, "c1", &key)]
+            &key,
+            &[target(&before, "c1"), target(&before, "c1")]
         )
         .await,
-        Err(BulkError::List(BulkRefusal::Twice(1)))
+        Err(ChangeSetError::List(BulkRefusal::Twice(1)))
     ));
     assert_eq!(before, tasks(&store, &key).await);
 }

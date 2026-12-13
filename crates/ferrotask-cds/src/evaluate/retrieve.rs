@@ -82,12 +82,6 @@ impl std::fmt::Debug for Ehr {
 pub struct UnreadComposition(#[source] serde_json::Error);
 
 impl Ehr {
-    /// Returns an EHR with no composition.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Adds the latest version `version_uid` of a composition, with every
     /// entry it holds in depth-first order.
     ///

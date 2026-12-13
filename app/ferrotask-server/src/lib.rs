@@ -319,7 +319,7 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
     let templates = Templates::new(files).map_err(|error| {
         Failure::from(error).with_context("the OPT files do not serve the check")
     })?;
-    let mut keyring = Keyring::new();
+    let mut keyring = Keyring::default();
     for trust in &args.trust {
         let key = TrustedKey::from_jwk(&read(&trust.file)?).map_err(|error| {
             Failure::from(error).with_context(format!("{} is no trusted key", trust.file.display()))

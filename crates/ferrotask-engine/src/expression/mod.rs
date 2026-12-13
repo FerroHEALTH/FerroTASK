@@ -82,7 +82,7 @@ pub fn type_conforms(sub: &str, sup: &str) -> bool {
     let (Ok(sub), Ok(sup)) = (types::parse_type(sub), types::parse_type(sup)) else {
         return false;
     };
-    let scope = Scope::new();
+    let scope = Scope::default();
     conforms(&sub, &sup, &Env::new(&scope))
 }
 

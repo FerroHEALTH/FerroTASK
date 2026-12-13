@@ -37,7 +37,7 @@ use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, VersionUid};
 use ferrotask_engine::change::FeedDomain;
 use ferrotask_server::change::ChangeLane;
-use ferrotask_server::commit::{Committer, Ended, Intent, intend};
+use ferrotask_server::commit::{Committer, Ended, Intent};
 use ferrotask_server::declaration::{CdrDeclaration, Declaration};
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::watch::Watches;
@@ -54,7 +54,7 @@ use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::commit_e2e::{self, ARTEFACT, EXECUTION, execution, template_shaped};
+use crate::commit_e2e::{self, ARTEFACT, EXECUTION, execution, intend, template_shaped};
 use crate::settings_e2e::{admitted, offered, stores};
 
 /// FerroTASK's service identity, and the change feed reader it is granted.
@@ -164,6 +164,7 @@ async fn under_a_restricted_default_the_service_identity_reads_the_feed_and_a_to
         .restart_authenticated(
             &issuer,
             "[authz.rbac]\nehr_access_default = \"restricted\"\nrole_issuers = [\"e2e\"]\n",
+            None,
         )
         .await;
     if offered(CASE, restarted).is_none() {
@@ -362,7 +363,7 @@ async fn the_strong_client_reads_under_the_minimum_restricted_data_stays_absent_
     let issuer = TestIssuer::new().unwrap();
     if offered(
         CASE,
-        cdr.restart_authenticated(&issuer, &strong_client_config())
+        cdr.restart_authenticated(&issuer, &strong_client_config(), None)
             .await,
     )
     .is_none()
@@ -551,7 +552,7 @@ async fn an_engine_commit_under_the_service_identity_names_its_agent_and_the_dec
     cdr.grant_system_queries(ISSUER, SERVICE).await.unwrap();
     let (template, flat) = template_shaped(&commit_e2e::adapter(&cdr), relayed).await;
     let issuer = TestIssuer::new().unwrap();
-    cdr.restart_authenticated(&issuer, "").await.unwrap();
+    cdr.restart_authenticated(&issuer, "", None).await.unwrap();
 
     let stores = stores().await;
     execution(&stores).await;

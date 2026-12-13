@@ -169,11 +169,11 @@ async fn loaded(adapter: &ItsRestCdr) -> Arc<LoadedModule> {
     };
     let artefacts = Artefacts::new([xml.into_bytes()]).unwrap();
     let context = LoadContext {
-        keyring: &Keyring::new(),
+        keyring: &Keyring::default(),
         artefacts: &artefacts,
         definitions: &NoPlans,
     };
-    ModuleSet::new().load(&module(), &context).unwrap()
+    ModuleSet::default().load(&module(), &context).unwrap()
 }
 
 /// A request to evaluate `module` for `ehr` now, for no clinical use.

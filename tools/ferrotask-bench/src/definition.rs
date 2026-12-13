@@ -242,12 +242,12 @@ fn definition(depth: usize, fan_out: usize, form: Form) -> String {
 /// Loads `json` into a fresh library `samples` times and returns the load
 /// p50 with the work plan, or the refusal of the first load.
 fn load(json: &str, samples: usize) -> Result<(u128, WorkPlan), String> {
-    let modules = ModuleSet::new();
+    let modules = ModuleSet::default();
     let templates = Templates::default();
     let mut times = Vec::with_capacity(samples);
     let mut plan = None;
     for _ in 0..samples {
-        let mut library = Library::new();
+        let mut library = Library::default();
         let started = Instant::now();
         let loaded = library
             .load(json.as_bytes(), &modules, &ProcExpressions, &templates)

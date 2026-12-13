@@ -10,7 +10,7 @@ use ferrotask_engine::expression::{ExpressionErrorKind, check, check_boolean};
 use openehr_lang::v1_1::el::types::ElType;
 
 fn scope() -> Scope {
-    let mut scope = Scope::new();
+    let mut scope = Scope::default();
     scope
         .variable("sepsis_likely", ElType::Boolean)
         .variable("lactate", ElType::Model("DV_QUANTITY".into()))
@@ -20,7 +20,7 @@ fn scope() -> Scope {
         .variable("score", ElType::Integer)
         .variable("scores", ElType::List(Box::new(ElType::Integer)))
         .function("bmi", vec![ElType::Real, ElType::Real], ElType::Real);
-    let mut imported = Scope::new();
+    let mut imported = Scope::default();
     imported.variable("risk", ElType::Integer);
     scope.qualifier("lib", imported);
     scope

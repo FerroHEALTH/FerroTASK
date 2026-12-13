@@ -29,10 +29,8 @@ pub struct Terminology {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TerminologyServer {
-    /// The FHIR service base URL, `https`.
+    /// The FHIR R4 service base URL, `https`.
     pub url: String,
-    /// The FHIR release it answers in; FerroTASK speaks `R4`.
-    pub fhir_version: String,
 }
 
 /// `decision_record`: the controller's privacy choice (section 8.4).
