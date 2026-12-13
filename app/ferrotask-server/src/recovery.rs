@@ -329,18 +329,7 @@ impl RecoveryLane {
     /// Runs a step every [`crate::scheduler::TICK`] until `stop` is set.
     pub async fn run(self, mut stop: watch::Receiver<bool>) {
         let mut marks = Marks::default();
-        loop {
-            tokio::select! {
-                () = tokio::time::sleep(crate::scheduler::TICK) => {}
-                changed = stop.changed() => {
-                    if changed.is_err() || *stop.borrow() {
-                        return;
-                    }
-                }
-            }
-            if *stop.borrow() {
-                return;
-            }
+        while crate::scheduler::next_tick(&mut stop).await {
             let due = recovery::since(self.store.pool())
                 .await
                 .map(|since| since.is_some_and(|(mode, _)| !marks.all(mode.id)));

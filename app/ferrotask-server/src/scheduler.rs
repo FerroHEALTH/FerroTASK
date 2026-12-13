@@ -48,6 +48,20 @@ use crate::settings::snapshot::SettingsCache;
 /// journal check and looks for due timers.
 pub const TICK: Duration = Duration::from_secs(2);
 
+/// Waits one [`TICK`] or until `stop` is set, and returns whether the
+/// lane that waits should run again.
+pub(crate) async fn next_tick(stop: &mut watch::Receiver<bool>) -> bool {
+    tokio::select! {
+        () = tokio::time::sleep(TICK) => {}
+        changed = stop.changed() => {
+            if changed.is_err() {
+                return false;
+            }
+        }
+    }
+    !*stop.borrow()
+}
+
 /// The most timers one tick fires, so a backlog never starves the settings
 /// read and the check of the next tick.
 pub const FIRINGS_PER_TICK: usize = 256;

@@ -681,18 +681,7 @@ impl CommitLane {
 
     /// Runs a tick every [`crate::scheduler::TICK`] until `stop` is set.
     pub async fn run(self, mut stop: watch::Receiver<bool>) {
-        loop {
-            tokio::select! {
-                () = tokio::time::sleep(crate::scheduler::TICK) => {}
-                changed = stop.changed() => {
-                    if changed.is_err() || *stop.borrow() {
-                        return;
-                    }
-                }
-            }
-            if *stop.borrow() {
-                return;
-            }
+        while crate::scheduler::next_tick(&mut stop).await {
             match self.tick().await {
                 Ok(attempted) => {
                     for one in &attempted {
