@@ -54,6 +54,7 @@ fn transition_recording<'a>(api: &'a Api, key: Option<&'a SubjectKey>) -> Record
         data_category: DATA_CATEGORY,
         subject: key,
         service: Some(api.service.client_id()),
+        keyring: None,
     }
 }
 

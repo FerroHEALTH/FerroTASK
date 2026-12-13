@@ -239,6 +239,7 @@ pub async fn apply(
         data_category: applying.data_category,
         subject: Some(applying.subject),
         service: None,
+        keyring: None,
     };
     let templates: Vec<&[u8]> = applying
         .template_hashes
@@ -551,6 +552,7 @@ pub async fn revert(
                     data_category: reverting.data_category,
                     subject: key.as_ref(),
                     service: None,
+                    keyring: None,
                 },
             )
             .await?;
@@ -687,6 +689,7 @@ pub async fn reset(
             data_category: reset.data_category,
             subject: key.as_ref(),
             service: None,
+            keyring: None,
         },
     )
     .await?;

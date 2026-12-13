@@ -75,6 +75,7 @@ impl<'a> Recorded<'a> {
             data_category: self.data_category,
             subject,
             service: self.service,
+            keyring: None,
         }
     }
 }

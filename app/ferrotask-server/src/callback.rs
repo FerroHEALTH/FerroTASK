@@ -272,6 +272,7 @@ impl<C: CdrPort<Error = CdrError> + Sync> Callbacks<C> {
                 data_category: DATA_CATEGORY,
                 subject: key.as_ref(),
                 service: Some(&service.client_id),
+                keyring: None,
             },
         )
         .await

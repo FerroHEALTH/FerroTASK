@@ -47,6 +47,7 @@ pub(crate) fn recording(key: Option<&SubjectKey>) -> Recording<'_> {
         data_category: "default",
         subject: key,
         service: Some(crate::support::SERVICE),
+        keyring: None,
     }
 }
 

@@ -52,6 +52,7 @@ use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitio
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::keys::Keys;
 use crate::artefact::{ArtefactError, Use, admit};
 use crate::history::{self, EventTarget, Head, HistoryError};
 use crate::scope::{self, NewScope, ScopeError, ScopeKind};
@@ -147,6 +148,9 @@ pub enum ExecutionError {
     /// A record could not be sealed or opened.
     #[error("the record could not be sealed or opened")]
     Seal(#[from] SealError),
+    /// A patient's subject key could not be opened or made.
+    #[error("a patient's subject key could not be opened or made")]
+    Subject(#[from] crate::subject::SubjectError),
     /// A record could not be encoded or decoded.
     #[error("the record's JSON is not readable")]
     Json(#[from] serde_json::Error),
@@ -265,7 +269,7 @@ fn decode<T: serde::de::DeserializeOwned>(
 
 /// Whether an item execution names a patient: a `focus`, an `ehr_id`, or
 /// entries a task committed or a dispatch target reported.
-fn names_a_patient(item: &ItemExecution) -> bool {
+pub(crate) fn names_a_patient(item: &ItemExecution) -> bool {
     match item {
         ItemExecution::GroupExecution(group) => group.focus.is_some() || group.ehr_id.is_some(),
         ItemExecution::TaskExecution(task) => {
@@ -648,13 +652,8 @@ async fn write_item(
     let head = item_head(record);
     let id = uuid(head.uid)?;
     let plan_execution = uuid(head.plan_execution)?;
-    let encoded = encode(
-        record,
-        names_a_patient(record),
-        ITEM_COLUMN,
-        id,
-        recording.subject,
-    )?;
+    let sealing = crate::keys::sealing(tx, record, recording).await?;
+    let encoded = encode(record, names_a_patient(record), ITEM_COLUMN, id, sealing.key())?;
     let Some(row_version) = row_version else {
         let inserted = sqlx::query(
             "INSERT INTO item_execution (item_execution_id, execution_id, plan_execution_id, \
@@ -1176,7 +1175,7 @@ pub(crate) fn item_from_row(
 pub async fn item(
     conn: &mut PgConnection,
     item_execution_id: Uuid,
-    key: Option<&SubjectKey>,
+    keys: impl Into<Keys<'_>>,
 ) -> Result<Stored<ItemExecution>, ExecutionError> {
     let row: Option<ItemRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ITEM_COLUMNS} FROM item_execution WHERE item_execution_id = $1"
@@ -1184,7 +1183,9 @@ pub async fn item(
     .bind(item_execution_id)
     .fetch_optional(&mut *conn)
     .await?;
-    item_from_row(row.ok_or(ExecutionError::Unknown)?, key)
+    let row = row.ok_or(ExecutionError::Unknown)?;
+    let (key_id, opened) = (row.5, keys.into().open(conn, row.5.into_iter()).await?);
+    item_from_row(row, opened.get(key_id))
 }
 
 /// Reads the item executions of `execution_id`, in plan execution, item
@@ -1198,11 +1199,15 @@ pub async fn item(
 pub async fn items(
     conn: &mut PgConnection,
     execution_id: Uuid,
-    key: Option<&SubjectKey>,
+    keys: impl Into<Keys<'_>>,
 ) -> Result<Vec<Stored<ItemExecution>>, ExecutionError> {
     let rows = item_rows(conn, execution_id).await?;
+    let opened = keys.into().open(conn, rows.iter().filter_map(|row| row.5)).await?;
     rows.into_iter()
-        .map(|row| item_from_row(row, key))
+        .map(|row| {
+            let key_id = row.5;
+            item_from_row(row, opened.get(key_id))
+        })
         .collect()
 }
 

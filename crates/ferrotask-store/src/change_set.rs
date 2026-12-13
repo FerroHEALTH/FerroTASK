@@ -255,6 +255,7 @@ async fn one<C: CdrPort + Sync>(
         data_category: header.data_category,
         subject: member.subject,
         service: header.service,
+        keyring: None,
     };
     let (target, change) = match (member.target, member.change) {
         (None, Change::Create(create)) => {

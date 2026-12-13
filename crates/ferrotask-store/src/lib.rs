@@ -75,6 +75,7 @@ pub mod halt;
 pub mod history;
 pub mod hook;
 pub mod journal;
+pub mod keys;
 pub mod library;
 pub mod lifecycle;
 pub mod merkle;

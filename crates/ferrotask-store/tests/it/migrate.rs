@@ -10,7 +10,7 @@ use ferrotask_testkit::containers::postgres;
 use crate::support::{admitted, owner};
 
 /// The tables of docs/architecture.md section 8.1.
-const TABLES: [&str; 58] = [
+const TABLES: [&str; 59] = [
     "_sqlx_migrations",
     "action_offer",
     "approval",
@@ -57,6 +57,7 @@ const TABLES: [&str; 58] = [
     "scope",
     "setting",
     "subject_key",
+    "subject_key_link",
     "subscription",
     "suspension",
     "task_plan_execution",

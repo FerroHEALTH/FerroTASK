@@ -54,6 +54,7 @@ impl Api {
             data_category: DATA_CATEGORY,
             subject: key,
             service: Some(self.service.client_id()),
+            keyring: None,
         }
     }
 

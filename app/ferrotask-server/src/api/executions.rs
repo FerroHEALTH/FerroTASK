@@ -350,6 +350,7 @@ async fn make(
             data_category: DATA_CATEGORY,
             subject: prepared.key.as_ref(),
             service: Some(api.service.client_id()),
+            keyring: None,
         },
     )
     .await
@@ -804,6 +805,7 @@ impl Running {
             data_category: DATA_CATEGORY,
             subject: self.key.as_ref(),
             service: Some(api.service.client_id()),
+            keyring: None,
         }
     }
 

@@ -104,7 +104,7 @@ pub(crate) async fn settle_open<C: CdrPort + Sync>(
     if groups == 0 {
         return Ok(Vec::new());
     }
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     if state.work_plan.record.status != ExecutionStatus::Active {
         return Ok(Vec::new());
     }
@@ -141,7 +141,7 @@ pub(crate) async fn occurred<C: CdrPort + Sync>(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     let Some((group, _)) = state.group(uid) else {
         return Ok(Vec::new());
     };
@@ -190,7 +190,7 @@ async fn settle<C: CdrPort + Sync>(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     let Some((group, row_version)) = state.group(uid) else {
         return Ok(Vec::new());
     };
@@ -457,7 +457,7 @@ pub(crate) async fn apply<C: CdrPort + Sync>(
     applying: Applying<'_>,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     let (group, row_version) = state
         .group(applying.group)
         .ok_or(ExecutionError::Inconsistent)?;
@@ -578,12 +578,12 @@ pub async fn choose_branch<C: CdrPort + Sync>(
 ) -> Result<Head, ExecutorError> {
     let mut tx = pool.begin().await?;
     let mut unit = Unit::new(&mut tx);
-    let stored = execution::item(&mut unit, choosing.group, recording.subject).await?;
+    let stored = execution::item(&mut unit, choosing.group, recording.keys()).await?;
     let execution_id = stored.execution_id;
     let ItemExecution::GroupExecution(group) = stored.record else {
         return Err(ExecutorError::NotAGroup);
     };
-    let state = unit.state(execution_id, recording.subject).await?;
+    let state = unit.state(execution_id, recording.keys()).await?;
     let choice = definition(&state, &group).ok_or(ExecutorError::NotAGroup)?;
     let live = scope::live_of(&mut unit, execution_id, choosing.group)
         .await?
@@ -768,7 +768,7 @@ async fn read_proposal(
         .await
         .map_err(|error| ExecutorError::Hold(Box::new(error)))?
         .ok_or_else(|| ExecutorError::Hold(Box::new(MoveError::NotFound)))?;
-    let state = tx.state(stored.execution_id, recording.subject).await?;
+    let state = tx.state(stored.execution_id, recording.keys()).await?;
     // NOTE: PROC 2.0.0 draft, EXIT_SPEC and STATE_TRIGGER: an exit and a trigger move the item's scope, which the executor applies.
     let scope_move = matches!(
         stored.record.kind,

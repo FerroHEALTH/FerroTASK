@@ -466,7 +466,7 @@ pub async fn callback<C: CdrPort + Sync>(
     .fetch_optional(&mut *unit)
     .await?;
     let (execution_id, task_execution) = found.ok_or(DispatchError::NoOpenDispatch)?;
-    let stored = execution::item(&mut unit, task_execution, recording.subject).await?;
+    let stored = execution::item(&mut unit, task_execution, recording.keys()).await?;
     if stored.row_version != calling.expected {
         return Err(DispatchError::Conflict {
             expected: calling.expected,

@@ -216,6 +216,7 @@ pub(crate) async fn executing(stores: &Stores, ehr: &str, key: &SubjectKey) {
         data_category: "default",
         subject: Some(key),
         service: Some("ferrotask-service"),
+        keyring: None,
     };
     let no_parameters: [Supplied; 0] = [];
     executor::create(

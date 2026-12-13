@@ -214,10 +214,14 @@ async fn erase_key(connection: &mut PgConnection, key_id: Uuid) -> Result<Erasur
     sqlx::query("UPDATE context_value SET names_uid = NULL")
         .execute(&mut *connection)
         .await?;
-    sqlx::query("DELETE FROM subject_key WHERE key_id = $1")
-        .bind(key_id)
-        .execute(&mut *connection)
-        .await?;
+    // NOTE: docs/architecture.md section 8.5: a focus's party key linked to this EHR's names the same patient, so it is shredded with it.
+    sqlx::query(
+        "DELETE FROM subject_key WHERE key_id = $1 \
+         OR key_id IN (SELECT party_key_id FROM subject_key_link WHERE ehr_key_id = $1)",
+    )
+    .bind(key_id)
+    .execute(&mut *connection)
+    .await?;
     sqlx::query("DELETE FROM erasure_request WHERE key_id = $1")
         .bind(key_id)
         .execute(&mut *connection)

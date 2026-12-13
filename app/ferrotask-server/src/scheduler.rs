@@ -286,6 +286,7 @@ impl Applied {
                 data_category: DATA_CATEGORY,
                 subject: key.as_ref(),
                 service: Some(&service.client_id),
+                keyring: None,
             },
             &now,
         )
@@ -317,6 +318,7 @@ impl Applied {
                 data_category: DATA_CATEGORY,
                 subject: key.as_ref(),
                 service: Some(&service.client_id),
+                keyring: None,
             },
         )
         .await?;
