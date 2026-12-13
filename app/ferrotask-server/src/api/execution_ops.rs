@@ -23,6 +23,7 @@ use ferrotask_engine::history::Attribution;
 use ferrotask_store::executor::{self, Updating};
 use ferrotask_store::timing::{self, Notification};
 use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
+use openehr_proc::draft::proc_2_0::binding::update_notification::UpdateNotification;
 use openehr_proc::draft::proc_2_0::definition::plan_event::PlanEvent;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
@@ -30,7 +31,7 @@ use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecu
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::api::binding::{self, Created, Prefer, Return, Tag};
 use crate::api::error::{ApiError, proc};
@@ -116,16 +117,6 @@ pub async fn update(
 #[derive(Debug, Serialize)]
 struct Identifier {
     uid: String,
-}
-
-/// A `notify`, the binding's `UPDATE_NOTIFICATION`.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateNotification {
-    /// The notification kind.
-    pub kind: String,
-    /// The coded reason.
-    pub reason: Option<DvCodedText>,
 }
 
 /// The `NOTIFICATION_EVENT` kind of `plan` whose code is `kind`, or a local
@@ -245,7 +236,7 @@ pub async fn notify(
                 party: None,
             },
             attribution: &attribution,
-            reason: body.reason.as_ref(),
+            reason: body.reason.as_deref(),
         },
         &now,
         running.recording(&api),
