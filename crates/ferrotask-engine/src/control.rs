@@ -27,8 +27,8 @@ use openehr_proc::draft::proc_2_0::history::task_transition_event::{
     TaskTransitionEvent, TaskTransitionEventData,
 };
 
-use crate::execution::{Act, OpenTask, Work, status_event};
-use crate::lifecycle::{self, Cause, Item, Refusal, Task, WorkedBy};
+use crate::execution::{Act, OpenTask, Work, status_event, status_open};
+use crate::lifecycle::{self, Cause, Item, Refusal};
 
 /// A control operation the draft refuses.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -236,7 +236,7 @@ pub fn mark_in_error(
         }
     }
     for plan in records.plans {
-        if plan_open(&plan.status)? {
+        if status_open(&plan.status).map_err(ControlError::NotAStatus)? {
             changed.events.push(status_event(
                 act,
                 &plan.uid,
@@ -266,18 +266,6 @@ fn is_open(state: &TaskState, uid: &HierObjectId) -> Result<bool, ControlError> 
         })
 }
 
-fn plan_open(status: &ExecutionStatus) -> Result<bool, ControlError> {
-    match status {
-        ExecutionStatus::Planned | ExecutionStatus::Active | ExecutionStatus::Suspended => Ok(true),
-        ExecutionStatus::Completed
-        | ExecutionStatus::Cancelled
-        | ExecutionStatus::Abandoned
-        | ExecutionStatus::Failed
-        | ExecutionStatus::EnteredInError => Ok(false),
-        ExecutionStatus::Other(status) => Err(ControlError::NotAStatus(status.clone())),
-    }
-}
-
 /// An item execution as a move reads it.
 #[derive(Clone, Copy)]
 struct Moving<'a> {
@@ -296,13 +284,7 @@ fn moved(
     changed: &mut Changed,
 ) -> Result<TaskExecution, ControlError> {
     let task = open.execution;
-    let item = Item::Task(Task {
-        worked_by: match open.work {
-            Work::Person => WorkedBy::Person,
-            Work::Dispatch | Work::SubPlan | Work::Decision => WorkedBy::System,
-        },
-        commits: open.commits,
-    });
+    let item = Item::Task(crate::exit::task_facts(open));
     let to =
         lifecycle::transition(item, &task.state, verb, &Cause::Performer).map_err(|refusal| {
             ControlError::Move {
