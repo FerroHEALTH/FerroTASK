@@ -5,26 +5,54 @@
 //! Load refusals, the checks marked "deployment"): the deployed parameter
 //! values (`L-PARAM`), the tables under them (`L-TABLE-OVERLAP`,
 //! `L-TABLE-INCOMPLETE`), the ceiling (`L-CEILING`) and a new deployment of
-//! a deprecated module (`L-DEPRECATED`).
+//! a deprecated module (`L-DEPRECATED`), and a member of a work plan's
+//! deployment (`L-DEPLOYMENT-MEMBER`, the governance profile).
 
 #![expect(
     clippy::disallowed_types,
     reason = "the cases build module variants on their JSON form"
 )]
 
-use std::collections::BTreeMap;
-
-use ferrotask_cds::load::{Deployment, LoadContext};
+use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::refusal::LoadCode;
 use ferrotask_cds::set::ModuleSet;
 use ferrotask_cds::trust::Keyring;
+use ferrotask_engine::governance::Deployment;
+use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
+use openehr_cds::draft::cds_3_0::result::named_value::NamedValue;
 use serde_json::{Value, json};
 
 use crate::fixture::{add_term, artefacts, example, load_into, plans, push};
 
-/// Loads `module` and checks `deployment` against it, returning the codes.
+/// A new deployment of `module` that sets `parameters`.
+fn deployment(module: &Value, parameters: &[(&str, Value)]) -> Deployment {
+    let mut deployment = Deployment::new(
+        module["id"]["value"].as_str().expect("an id"),
+        TerminologyCode {
+            terminology_id: "local".to_owned(),
+            terminology_version: None,
+            code_string: "notes".to_owned(),
+            uri: None,
+        },
+    );
+    deployment.parameters = parameters
+        .iter()
+        .map(|(name, value)| NamedValue {
+            name: (*name).to_owned(),
+            value: value.clone(),
+        })
+        .collect();
+    deployment
+}
+
+/// Loads `module` and checks a new `deployment` of it, returning the codes.
 fn deploy(module: &Value, deployment: &Deployment) -> Vec<(LoadCode, String)> {
+    deploy_as(module, deployment, true)
+}
+
+/// Loads `module` and checks `deployment` of it, `new` or an existing one.
+fn deploy_as(module: &Value, deployment: &Deployment, new: bool) -> Vec<(LoadCode, String)> {
     let mut set = ModuleSet::default();
     load_into(&mut set, module, &Keyring::default()).expect("loads");
     let id = module["id"]["value"].as_str().expect("an id");
@@ -37,7 +65,7 @@ fn deploy(module: &Value, deployment: &Deployment) -> Vec<(LoadCode, String)> {
         artefacts: &artefacts,
         definitions: &plans,
     };
-    match set.check_deployment(&loaded, deployment, &context) {
+    match set.check_deployment(&loaded, (deployment, new), &context) {
         Ok(()) => Vec::new(),
         Err(error) => error
             .refusals()
@@ -63,23 +91,16 @@ fn with_parameter() -> Value {
 
 #[test]
 fn a_deployment_within_the_module_passes() {
-    let deployment = Deployment {
-        parameters: BTreeMap::from([("cut_off".to_owned(), "70".to_owned())]),
-        ..Deployment::default()
-    };
-    assert_eq!(deploy(&with_parameter(), &deployment), Vec::new());
+    let module = with_parameter();
+    let deployment = deployment(&module, &[("cut_off", json!(70))]);
+    assert_eq!(deploy(&module, &deployment), Vec::new());
 }
 
 #[test]
 fn a_deployed_value_off_its_constraint_or_undeclared() {
-    let deployment = Deployment {
-        parameters: BTreeMap::from([
-            ("cut_off".to_owned(), "90".to_owned()),
-            ("other".to_owned(), "1".to_owned()),
-        ]),
-        ..Deployment::default()
-    };
-    let found = deploy(&with_parameter(), &deployment);
+    let module = with_parameter();
+    let deployment = deployment(&module, &[("cut_off", json!(90)), ("other", json!(1))]);
+    let found = deploy(&module, &deployment);
     assert!(
         found.contains(&(LoadCode::Param, "/parameters/0".to_owned())),
         "{found:?}"
@@ -107,10 +128,7 @@ fn a_deployed_value_that_makes_rows_overlap() {
         module["decision_tables"][0]["rows"][0]["input_entries"][column] = "-".into();
         module["decision_tables"][0]["rows"][1]["input_entries"][column] = "-".into();
     }
-    let deployment = Deployment {
-        parameters: BTreeMap::from([("cut_off".to_owned(), "68".to_owned())]),
-        ..Deployment::default()
-    };
+    let deployment = deployment(&module, &[("cut_off", json!(68))]);
     let found = deploy(&module, &deployment);
     assert!(
         found
@@ -122,11 +140,10 @@ fn a_deployed_value_that_makes_rows_overlap() {
 
 #[test]
 fn a_ceiling_above_the_modules() {
-    let deployment = Deployment {
-        ceiling: AutomationCeiling::UnattendedDerived,
-        ..Deployment::default()
-    };
-    let found = deploy(&example(), &deployment);
+    let module = example();
+    let mut deployment = deployment(&module, &[]);
+    deployment.automation_ceiling = Some(AutomationCeiling::UnattendedDerived);
+    let found = deploy(&module, &deployment);
     assert_eq!(
         found,
         [(LoadCode::Ceiling, "/automation_ceiling".to_owned())]
@@ -138,7 +155,7 @@ fn a_new_deployment_of_a_deprecated_module() {
     let mut module = example();
     module["description"]["lifecycle_state"] = "deprecated".into();
     module["id"]["value"] = "org.example::cha2ds2_vasc.v1.0.0".into();
-    let found = deploy(&module, &Deployment::default());
+    let found = deploy(&module, &deployment(&module, &[]));
     assert_eq!(
         found,
         [(
@@ -146,9 +163,24 @@ fn a_new_deployment_of_a_deprecated_module() {
             "/description/lifecycle_state".to_owned()
         )]
     );
-    let existing = Deployment {
-        new: false,
-        ..Deployment::default()
-    };
-    assert_eq!(deploy(&module, &existing), Vec::new());
+    assert_eq!(deploy_as(&module, &deployment(&module, &[]), false), Vec::new());
+}
+
+#[test]
+fn a_deployed_value_of_another_type() {
+    let module = with_parameter();
+    let found = deploy(&module, &deployment(&module, &[("cut_off", json!("seventy"))]));
+    assert_eq!(found, [(LoadCode::Param, "/parameters/0".to_owned())]);
+}
+
+#[test]
+fn a_work_plans_member_on_a_modules_deployment() {
+    let module = example();
+    let mut deployment = deployment(&module, &[]);
+    deployment.confirming_role = Some("nurse".to_owned());
+    let found = deploy(&module, &deployment);
+    assert_eq!(
+        found,
+        [(LoadCode::DeploymentMember, "/confirming_role".to_owned())]
+    );
 }

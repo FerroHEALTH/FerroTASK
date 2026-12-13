@@ -1851,7 +1851,7 @@
       "post": {
         "operationId": "deploy",
         "summary": "Deploy a definition",
-        "description": "An approved work plan bound to what it serves, as the first version of a new deployment (docs/architecture.md section 8.1).",
+        "description": "An approved decision module or work plan bound for use, as the first version of a new deployment (the FerroHEALTH governance profile, DEPLOYMENT; docs/architecture.md section 8.1).",
         "tags": [
           "deployments"
         ],
@@ -1875,7 +1875,7 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "The definition and what it serves.",
+          "description": "The DEPLOYMENT.",
           "content": {
             "application/json": {
               "schema": {
@@ -2052,7 +2052,7 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "The definition and what it serves.",
+          "description": "The DEPLOYMENT.",
           "content": {
             "application/json": {
               "schema": {
@@ -6082,48 +6082,90 @@
       },
       "Deploy": {
         "type": "object",
-        "description": "A deployment to write.",
+        "description": "A DEPLOYMENT of the FerroHEALTH governance profile: a decision module or a work plan definition bound for use. A member that does not apply to the kind of definition named is refused with L-DEPLOYMENT-MEMBER.",
         "properties": {
-          "definition": {
-            "$ref": "#/components/schemas/DefinitionId"
+          "_type": {
+            "const": "DEPLOYMENT"
           },
-          "settings": {
+          "definition": {
+            "type": "string",
+            "description": "The complete identifier of the definition deployed: a MODULE_ID or a DEFINITION_ID."
+          },
+          "parameters": {
+            "type": "array",
+            "description": "NAMED_VALUE parameter values, each in the canonical JSON of its type.",
+            "items": {
+              "type": "object"
+            }
+          },
+          "automation_ceiling": {
+            "type": "string",
+            "description": "For a module: the deployment's ceiling, at most the module's; absent: proposal."
+          },
+          "triggers": {
+            "type": "array",
+            "description": "For a module: the TRIGGER_BINDINGs it serves.",
+            "items": {
+              "type": "object"
+            }
+          },
+          "language": {
+            "type": "string",
+            "description": "For a module: the default language of card text, ISO 639-1."
+          },
+          "assignment_rules": {
+            "type": "array",
+            "description": "For a work plan: the ASSIGNMENT_RULEs the engine applies.",
+            "items": {
+              "type": "object"
+            }
+          },
+          "confirming_role": {
+            "type": "string",
+            "description": "For a work plan: the role claim whose holder may decide a proposal beside its performers."
+          },
+          "data_category": {
             "type": "object",
-            "description": "What it serves."
+            "description": "The Terminology_code of the category of electronic health data its results are retained as."
+          },
+          "deployed_by": {
+            "type": "string",
+            "description": "Who deployed; assigned by the engine."
+          },
+          "deployed_time": {
+            "type": "object",
+            "description": "When the version was written; assigned by the engine."
           }
         },
         "required": [
+          "_type",
           "definition",
-          "settings"
+          "data_category"
         ]
       },
       "Deployment": {
         "type": "object",
         "description": "A deployment version.",
         "properties": {
-          "deployment": {
+          "uid": {
             "type": "string",
             "format": "uuid"
           },
           "version": {
             "type": "integer"
           },
-          "definition": {
-            "type": "string"
-          },
           "content_hash": {
             "type": "string"
           },
-          "settings": {
-            "type": "object"
+          "deployment": {
+            "$ref": "#/components/schemas/Deploy"
           }
         },
         "required": [
-          "deployment",
+          "uid",
           "version",
-          "definition",
           "content_hash",
-          "settings"
+          "deployment"
         ]
       },
       "Digest": {

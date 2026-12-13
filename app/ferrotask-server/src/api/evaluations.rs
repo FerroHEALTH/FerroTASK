@@ -159,7 +159,7 @@ async fn triggered(
     let mut answers = Vec::new();
     for deployment in deployed.iter().filter(|deployment| {
         deployment
-            .settings
+            .deployment
             .triggers
             .iter()
             .any(|binding| matches(binding, context))
@@ -400,8 +400,8 @@ pub(crate) async fn service(
         service.serve(
             Arc::clone(&module.module),
             Deployed {
-                parameters: module.settings.parameters.clone(),
-                data_category: module.settings.data_category.clone(),
+                parameters: module.parameters.clone(),
+                data_category: module.deployment.data_category.code_string.clone(),
             },
         );
     }

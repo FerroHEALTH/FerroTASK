@@ -24,10 +24,8 @@ use ferrotask_testkit::seed::TEMPLATE;
 use ferrotask_tp::source::DefinitionSource;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use tempfile::TempDir;
-use uuid::Uuid;
 
-use crate::deploy_e2e::run;
-use crate::hooks_e2e::binding;
+use crate::hooks_e2e::{Bed, binding, registering, stub_adapter};
 use crate::hooks_module::uploaded;
 use crate::hooks_module::{MODULE_ID, SIGNER, Signed, signed};
 use crate::settings_e2e::{admitted, stores};
@@ -126,24 +124,15 @@ async fn the_catalog_serves_a_deployed_published_module_only_under_a_trusted_key
     let dir = TempDir::new().unwrap();
     let module = signed(TEMPLATE.as_bytes(), |_| {});
     let other = signed(TEMPLATE.as_bytes(), |_| {});
-    let (artefact, _template) = uploaded(
+    uploaded(
         &stores,
         (&module.text, MODULE_ID),
         &module.keyring,
         TEMPLATE.as_bytes(),
     )
     .await;
-    run(
-        &stores.owner,
-        format!(
-            "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) \
-             VALUES ('{}', 1, decode('{}', 'hex'), '{}', 'deployer', decode(repeat('ee', 32), 'hex'))",
-            Uuid::new_v4(),
-            hex::encode(artefact),
-            binding().get()
-        ),
-    )
-    .await;
+    let cdr = registering().await;
+    Bed::deploy(&stores, &stub_adapter(&cdr), &binding(), &module).await;
     let serving = |keyring: Keyring| {
         let catalog = StoreCatalog::new(stores.application.clone(), keyring);
         async move { catalog.services().await.unwrap().len() }

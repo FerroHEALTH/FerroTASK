@@ -35,7 +35,6 @@ use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTi
 use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
 use openehr_cds::draft::cds_3_0::result::evaluation_status::EvaluationStatus;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
-use serde_json::value::RawValue;
 use uuid::Uuid;
 
 use crate::deploy_e2e::approve;
@@ -219,7 +218,7 @@ async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
                 .map(|requirement| requirement.stored_query(&hash))
                 .collect();
             let settings =
-                RawValue::from_string(r#"{"hooks":["patient-view"]}"#.to_owned()).unwrap();
+                crate::hooks_e2e::deployment("org.example::deployed.v1.0.0", &serde_json::json!({}));
             Deployer::new(stores.application.clone(), stores.lane(&stores.application))
                 .deploy(
                     &adapter,

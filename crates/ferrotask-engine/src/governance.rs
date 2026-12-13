@@ -13,7 +13,10 @@
 //! class table with its `_type`; no part is generated.
 
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::base_types::identification::party_ref::PartyRef;
+use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_cds::draft::cds_3_0::result::named_value::NamedValue;
 use openehr_cds::draft::cds_3_0::module::content_digest::ContentDigest;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
 use openehr_cds::draft::cds_3_0::result::trigger_kind::TriggerKind;
@@ -266,6 +269,112 @@ pub fn judge<'g>(
         }),
         Err(core) => Err(Refusal::Core(core)),
     }
+}
+
+/// The kind of definition a deployment binds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DefinitionKind {
+    /// A decision module.
+    Module,
+    /// A work plan definition.
+    WorkPlan,
+}
+
+/// A decision module or a work plan definition bound for use, versioned by
+/// the engine (profile, `DEPLOYMENT`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "_type", rename = "DEPLOYMENT")]
+pub struct Deployment {
+    /// The complete identifier of the definition deployed.
+    pub definition: String,
+    /// Parameter values for every evaluation or execution, each in the
+    /// canonical JSON of its type.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parameters: Vec<NamedValue>,
+    /// For a module: the deployment's ceiling; absent, `proposal`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automation_ceiling: Option<AutomationCeiling>,
+    /// For a module: the triggers the deployment serves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub triggers: Vec<TriggerBinding>,
+    /// For a module: the default language of card text, ISO 639-1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// For a work plan: the assignments the engine applies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assignment_rules: Vec<AssignmentRule>,
+    /// For a work plan: the role claim whose holder may decide a proposal
+    /// beside its performers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirming_role: Option<String>,
+    /// The category of electronic health data its results are retained as.
+    pub data_category: TerminologyCode,
+    /// Who deployed; assigned by the engine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deployed_by: Option<String>,
+    /// When the version was written; assigned by the engine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deployed_time: Option<Iso8601DateTime>,
+}
+
+impl Deployment {
+    /// Returns a deployment of `definition` whose results are retained as
+    /// `data_category`, with no other member set.
+    #[must_use]
+    pub fn new(definition: impl Into<String>, data_category: TerminologyCode) -> Self {
+        Self {
+            definition: definition.into(),
+            parameters: Vec::new(),
+            automation_ceiling: None,
+            triggers: Vec::new(),
+            language: None,
+            assignment_rules: Vec::new(),
+            confirming_role: None,
+            data_category,
+            deployed_by: None,
+            deployed_time: None,
+        }
+    }
+
+    /// Returns the JSON pointer of every member set that does not apply to
+    /// a definition of `kind` (profile, `L-DEPLOYMENT-MEMBER`).
+    #[must_use]
+    pub fn misplaced(&self, kind: DefinitionKind) -> Vec<&'static str> {
+        let set = match kind {
+            DefinitionKind::Module => vec![
+                ("/assignment_rules", !self.assignment_rules.is_empty()),
+                ("/confirming_role", self.confirming_role.is_some()),
+            ],
+            DefinitionKind::WorkPlan => vec![
+                ("/automation_ceiling", self.automation_ceiling.is_some()),
+                ("/triggers", !self.triggers.is_empty()),
+                ("/language", self.language.is_some()),
+            ],
+        };
+        set.into_iter()
+            .filter(|(_, present)| *present)
+            .map(|(pointer, _)| pointer)
+            .collect()
+    }
+
+    /// Returns the deployment's ceiling: `proposal` when absent.
+    #[must_use]
+    pub fn ceiling(&self) -> AutomationCeiling {
+        self.automation_ceiling
+            .clone()
+            .unwrap_or(AutomationCeiling::Proposal)
+    }
+}
+
+/// One assignment the engine applies when a task of the plan becomes
+/// available (profile, `ASSIGNMENT_RULE`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "_type", rename = "ASSIGNMENT_RULE")]
+pub struct AssignmentRule {
+    /// The `id` of the task definition in the plan.
+    pub task: String,
+    /// The party the task is assigned to.
+    pub assignee: PartyRef,
 }
 
 /// One trigger a deployment serves (profile, `TRIGGER_BINDING`).

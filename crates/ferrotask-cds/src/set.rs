@@ -20,10 +20,11 @@ use openehr_cds::draft::cds_3_0::module::module_signature::ModuleSignature;
 use openehr_cds::draft::cds_3_0::module::signature_item::SignatureItem;
 
 use crate::canonical::{DigestAlgorithm, authentication_bytes, module_bytes};
+use ferrotask_engine::governance::{DefinitionKind, Deployment};
 use crate::check::expr::Expressions;
 use crate::check::{Ctx, items, run};
 use crate::lifecycle::LifecycleState;
-use crate::load::{Deployment, LoadContext};
+use crate::load::{LoadContext, deployed_literal};
 use crate::read::read;
 use crate::refusal::{Findings, LoadCode, LoadError};
 use ferrotask_tp::id::ModuleIdParts;
@@ -271,32 +272,47 @@ impl ModuleSet {
     pub fn check_deployment(
         &self,
         module: &LoadedModule,
-        deployment: &Deployment,
+        (deployment, new): (&Deployment, bool),
         context: &LoadContext<'_>,
     ) -> Result<(), LoadError> {
+        let literals: BTreeMap<String, String> = deployment
+            .parameters
+            .iter()
+            .filter_map(|supplied| {
+                deployed_literal(module, supplied).map(|literal| (supplied.name.clone(), literal))
+            })
+            .collect();
         let mut ctx = Ctx::new(
             &module.module,
             &module.canonical,
             context,
             self,
-            &deployment.parameters,
+            &literals,
         );
-        let declared: BTreeSet<&str> = items(&module.module.parameters)
-            .iter()
-            .map(|p| p.name.as_str())
-            .collect();
-        for name in deployment
-            .parameters
-            .keys()
-            .filter(|name| !declared.contains(name.as_str()))
-        {
+        let declared = items(&module.module.parameters);
+        for supplied in &deployment.parameters {
+            match declared.iter().position(|p| p.name == supplied.name) {
+                None => ctx.refuse(
+                    LoadCode::Param,
+                    "/parameters",
+                    format!("the module declares no parameter `{}`", supplied.name),
+                ),
+                Some(index) if !literals.contains_key(&supplied.name) => ctx.refuse(
+                    LoadCode::Param,
+                    format!("/parameters/{index}"),
+                    format!("the deployed value of `{}` is no value of its type", supplied.name),
+                ),
+                Some(_) => {}
+            }
+        }
+        for pointer in deployment.misplaced(DefinitionKind::Module) {
             ctx.refuse(
-                LoadCode::Param,
-                "/parameters",
-                format!("the module declares no parameter `{name}`"),
+                LoadCode::DeploymentMember,
+                pointer,
+                "the member does not apply to a decision module's deployment",
             );
         }
-        if deployment.ceiling == AutomationCeiling::UnattendedDerived
+        if deployment.ceiling() == AutomationCeiling::UnattendedDerived
             && module.module.automation_ceiling != Some(AutomationCeiling::UnattendedDerived)
         {
             ctx.refuse(
@@ -305,7 +321,7 @@ impl ModuleSet {
                 "the deployment's ceiling exceeds the module's",
             );
         }
-        if deployment.new && module.state == LifecycleState::Deprecated {
+        if new && module.state == LifecycleState::Deprecated {
             ctx.refuse(
                 LoadCode::Deprecated,
                 "/description/lifecycle_state",
@@ -320,6 +336,7 @@ impl ModuleSet {
                 LoadCode::TableIncomplete,
                 LoadCode::Ceiling,
                 LoadCode::Deprecated,
+                LoadCode::DeploymentMember,
             ])
             .finish()
     }

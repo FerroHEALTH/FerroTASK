@@ -16,7 +16,7 @@ use ferrotask_store::deployment::Unready;
 use ferrotask_store::store::Store;
 use ferrotask_testkit::cdr::{Call, FixtureCdr};
 use openehr_its::rest::client::{Credentials, RetryPolicy};
-use serde_json::value::RawValue;
+use ferrotask_engine::governance::Deployment;
 use sqlx::AssertSqlSafe;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -84,7 +84,7 @@ async fn deployments(store: &Store) -> i64 {
         .unwrap()
 }
 
-fn request<'a>(settings: &'a RawValue, stored_queries: &'a [StoredQuery]) -> Request<'a> {
+fn request<'a>(settings: &'a Deployment, stored_queries: &'a [StoredQuery]) -> Request<'a> {
     Request {
         deployment: None,
         artefact_hash: ARTEFACT,
@@ -96,8 +96,8 @@ fn request<'a>(settings: &'a RawValue, stored_queries: &'a [StoredQuery]) -> Req
     }
 }
 
-fn settings() -> Box<RawValue> {
-    RawValue::from_string(r#"{"hooks":["patient-view"]}"#.to_owned()).unwrap()
+fn settings() -> Deployment {
+    crate::hooks_e2e::deployment("org.example::deployed.v1.0.0", &serde_json::json!({}))
 }
 
 #[tokio::test]
