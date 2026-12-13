@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! `acknowledge_hold` through the store (PROC 2.0.0 draft, "Task
-//! operations", `HOLD` and "Interruption of underway work";
+//! `acknowledge_hold` and a hold's expiry through the store (PROC 2.0.0
+//! draft, "Task operations", `HOLD` and "Interruption of underway work";
 //! `docs/architecture.md` section 7.5).
 //!
 //! In one transaction the open hold is read, checked through
@@ -10,8 +10,9 @@
 //! set `acknowledged` under its row version with its `hold_acknowledged`
 //! event, and its outcome applied to the held task with that task's
 //! `TASK_TRANSITION_EVENT`, the person as actor; the engine's step after
-//! the move runs in the same transaction. No specification governs the
-//! store: our own design.
+//! the move runs in the same transaction. [`expire_in`] ends a due hold
+//! the same way in the scheduler's transaction, the timer as the source.
+//! No specification governs the store: our own design.
 
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::history::{
@@ -21,14 +22,15 @@ use ferrotask_engine::lifecycle::{Item, Task};
 use ferrotask_engine::moves::hold::{self, Answerer, HoldRefusal};
 use ferrotask_engine::moves::{Move, Stamp};
 use jiff::ZonedDateTime;
+use openehr_proc::draft::proc_2_0::execution::hold::Hold;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 
-use crate::execution::{self, Change, ExecutionError, Write};
+use crate::execution::{self, Change, ExecutionError, Stored, Write};
 use crate::executor::{ExecutorError, Moved, after_move};
 use crate::history::Head;
 use crate::moves::{self as store_moves, MoveError};
@@ -110,39 +112,122 @@ pub async fn acknowledge<C: CdrPort + Sync>(
         .await
         .map_err(AcknowledgeError::Hold)?
         .ok_or(AcknowledgeError::NotFound)?;
+    let attribution = Attribution::new(EventSource::Performer, Some(acknowledging.actor.clone()))
+        .map_err(ExecutorError::from)?;
+    let head = end(
+        &mut tx,
+        cdr,
+        &stored,
+        Ending {
+            attribution,
+            now: acknowledging.now,
+            recording,
+        },
+        |task, facts| {
+            let answerer = if task.owner.as_deref() == Some(acknowledging.actor) {
+                Answerer::Owner
+            } else if acknowledging.may_reassign {
+                Answerer::Reassigner
+            } else {
+                Answerer::Other
+            };
+            let mut ended = hold::acknowledge(
+                &stored.record,
+                answerer,
+                acknowledging.actor.clone(),
+                facts,
+                &task.state,
+                Stamp {
+                    sequence: 0,
+                    now: acknowledging.now,
+                },
+            )?;
+            ended.event.comment = acknowledging.comment.map(str::to_owned);
+            Ok(ended)
+        },
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|error| AcknowledgeError::from(ExecutorError::Store(error)))?;
+    Ok(head)
+}
+
+/// Ends the due hold `stored` by expiry at `now` in `tx`.
+///
+/// `tx` read the hold under its lock (`moves::due_holds`). The hold's
+/// outcome is applied to the held task as the timer's engine move, and the
+/// history head it made is returned.
+///
+/// # Errors
+///
+/// Returns [`AcknowledgeError::Refused`] for a hold that is not open or not
+/// yet due, [`AcknowledgeError::Conflict`] when the hold or its task
+/// changed first, and another [`AcknowledgeError`] when a read or write
+/// fails; the caller rolls `tx` back.
+pub async fn expire_in<C: CdrPort + Sync>(
+    tx: &mut PgConnection,
+    cdr: &C,
+    stored: &Stored<Hold>,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<Head, AcknowledgeError> {
+    end(
+        tx,
+        cdr,
+        stored,
+        Ending {
+            attribution: Attribution::timer(),
+            now,
+            recording,
+        },
+        |task, facts| {
+            hold::expire(
+                &stored.record,
+                facts,
+                &task.state,
+                Stamp { sequence: 0, now },
+            )
+        },
+    )
+    .await
+}
+
+/// How a hold's end applies its outcome: who the task's move is
+/// attributed to, when, and how it is recorded.
+struct Ending<'a> {
+    attribution: Attribution,
+    now: &'a ZonedDateTime,
+    recording: Recording<'a>,
+}
+
+/// Ends `stored` as `decide` ends it, given the held task and its facts,
+/// and applies the outcome to the task with the engine's step after the
+/// move, in `tx`.
+async fn end<C, F>(
+    tx: &mut PgConnection,
+    cdr: &C,
+    stored: &Stored<Hold>,
+    ending: Ending<'_>,
+    decide: F,
+) -> Result<Head, AcknowledgeError>
+where
+    C: CdrPort + Sync,
+    F: FnOnce(&TaskExecution, Task) -> Result<hold::Ended, HoldRefusal>,
+{
     let task_id = execution::uuid(&stored.record.task_execution)?;
-    let item = execution::item(&mut tx, task_id, recording.subject).await?;
+    let item = execution::item(&mut *tx, task_id, ending.recording.subject).await?;
     let ItemExecution::TaskExecution(task) = item.record else {
         return Err(ExecutorError::NotATask.into());
     };
-    let state = State::read(&mut tx, item.execution_id, recording.subject).await?;
+    let state = State::read(&mut *tx, item.execution_id, ending.recording.subject).await?;
     let facts = state.facts(&task)?;
-    let answerer = if task.owner.as_deref() == Some(acknowledging.actor) {
-        Answerer::Owner
-    } else if acknowledging.may_reassign {
-        Answerer::Reassigner
-    } else {
-        Answerer::Other
-    };
-    let stamp = Stamp {
-        sequence: 0,
-        now: acknowledging.now,
-    };
-    let mut ended = hold::acknowledge(
-        &stored.record,
-        answerer,
-        acknowledging.actor.clone(),
-        facts,
-        &task.state,
-        stamp,
-    )
-    .map_err(AcknowledgeError::Refused)?;
-    ended.event.comment = acknowledging.comment.map(str::to_owned);
+    let ended = decide(&task, facts).map_err(AcknowledgeError::Refused)?;
     match store_moves::end_hold(
-        &mut tx,
+        &mut *tx,
         &ended.hold,
         stored.row_version,
-        recording,
+        ending.recording,
         vec![Pending::new(ExecutionEvent::from(ended.event)).map_err(ExecutorError::from)?],
     )
     .await
@@ -154,10 +239,10 @@ pub async fn acknowledge<C: CdrPort + Sync>(
     let applied = ended
         .applied
         .ok_or(ExecutorError::from(ExecutionError::Inconsistent))?;
-    let (moved, event) = outcome(*task, facts, &applied, acknowledging)?;
+    let (moved, event) = outcome(*task, facts, &applied, &ending)?;
     let record = ItemExecution::from(moved.clone());
     match execution::write(
-        &mut tx,
+        &mut *tx,
         item.execution_id,
         &Change {
             items: vec![Write::Changed {
@@ -167,7 +252,7 @@ pub async fn acknowledge<C: CdrPort + Sync>(
             ..Change::default()
         },
         vec![event],
-        recording,
+        ending.recording,
     )
     .await
     {
@@ -176,35 +261,30 @@ pub async fn acknowledge<C: CdrPort + Sync>(
         Err(error) => return Err(error.into()),
     }
     after_move(
-        &mut tx,
+        &mut *tx,
         cdr,
         &Moved {
             execution_id: item.execution_id,
             task: &moved,
-            now: acknowledging.now,
+            now: ending.now,
         },
-        recording,
+        ending.recording,
     )
     .await?;
-    let head = crate::history::last(&mut tx, item.execution_id)
+    Ok(crate::history::last(&mut *tx, item.execution_id)
         .await
         .map_err(ExecutionError::from)?
-        .ok_or(ExecutionError::Inconsistent)?;
-    tx.commit()
-        .await
-        .map_err(|error| AcknowledgeError::from(ExecutorError::Store(error)))?;
-    Ok(head)
+        .ok_or(ExecutionError::Inconsistent)?)
 }
 
 /// The held task `task` as the hold's outcome `applied` moves it, with its
-/// `TASK_TRANSITION_EVENT` naming the acknowledging person.
+/// `TASK_TRANSITION_EVENT` under the ending's attribution.
 fn outcome(
     task: TaskExecution,
     facts: Task,
     applied: &Move,
-    acknowledging: Acknowledging<'_>,
+    ending: &Ending<'_>,
 ) -> Result<(TaskExecution, Pending), ExecutorError> {
-    let attribution = Attribution::new(EventSource::Performer, Some(acknowledging.actor.clone()))?;
     let (to, event) = history::transition(
         &HistoryItem {
             uid: task.uid.clone(),
@@ -217,13 +297,13 @@ fn outcome(
             verb: &applied.verb,
             cause: &applied.cause,
         },
-        Header::new(acknowledging.now, attribution),
+        Header::new(ending.now, ending.attribution.clone()),
         Vec::new(),
         None,
     )?;
     let mut moved = task;
     moved.state = to;
-    moved.end_time = Some(Box::new(header_time(acknowledging.now)));
+    moved.end_time = Some(Box::new(header_time(ending.now)));
     Ok((moved, event))
 }
 
