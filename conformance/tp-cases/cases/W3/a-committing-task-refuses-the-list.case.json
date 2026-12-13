@@ -1,0 +1,151 @@
+{
+  "rule": "W3",
+  "title": "PROC 2.0.0 draft, Conformance W3 and \"Worklist operations\": a bulk_transition whose list holds a task that is not a coordination task, one that commits to an EHR, is refused and changes nothing",
+  "runner": "store",
+  "definition": {
+    "document": {
+      "_type": "WORK_PLAN",
+      "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+      },
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Fluids"
+      },
+      "archetype_node_id": "id1",
+      "original_language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "en"
+      },
+      "subject_kind": "individual",
+      "context": [],
+      "plans": [
+        {
+          "_type": "TASK_PLAN",
+          "id": "p1",
+          "archetype_node_id": "id2",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "plan"
+          },
+          "body": {
+            "_type": "TASK_GROUP",
+            "id": "body",
+            "archetype_node_id": "id8",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "body"
+            },
+            "required": true,
+            "ordering": "parallel",
+            "join": "all",
+            "members": [
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "a",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "a"
+                },
+                "required": true
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "chart",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "chart"
+                },
+                "required": true,
+                "action": {
+                  "_type": "ENTRY_ACTION",
+                  "template_id": {
+                    "_type": "TEMPLATE_ID",
+                    "value": "fluids.administration.v1"
+                  }
+                }
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "b",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "b"
+                },
+                "required": true
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "bulk_transition",
+      "items": [
+        "a",
+        "chart",
+        "b"
+      ],
+      "verb": "complete",
+      "at": "2027-01-04T12:10:00Z",
+      "expect": {
+        "outcome": {
+          "error": "member 1 of the change set was not applied: a bulk operation acts on coordination tasks only"
+        },
+        "tasks": [
+          [
+            "a",
+            1,
+            "available"
+          ],
+          [
+            "b",
+            1,
+            "available"
+          ],
+          [
+            "chart",
+            1,
+            "available"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "bulk_transition",
+      "items": [
+        "a",
+        "b"
+      ],
+      "verb": "complete",
+      "at": "2027-01-04T12:20:00Z",
+      "expect": {
+        "outcome": "accepted",
+        "tasks": [
+          [
+            "a",
+            1,
+            "completed"
+          ],
+          [
+            "b",
+            1,
+            "completed"
+          ],
+          [
+            "chart",
+            1,
+            "available"
+          ]
+        ]
+      }
+    }
+  ]
+}

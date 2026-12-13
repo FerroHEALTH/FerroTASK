@@ -37,9 +37,9 @@ use ferrotask_engine::dispatch::exchange::CallbackError;
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::patient;
 use ferrotask_store::dispatch::{self, CalledBack, Calling, DispatchError, OpenDispatch, Sender};
-use ferrotask_store::seal::{Kek, SubjectKey};
+use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
-use ferrotask_store::subject::{self, SubjectError};
+use ferrotask_store::subject::{self, Keyring, SubjectError};
 use ferrotask_store::transition::Recording;
 use http::StatusCode;
 use jiff::Timestamp;
@@ -161,14 +161,14 @@ pub struct Identity<C> {
 pub struct Callbacks<C> {
     store: Store,
     cache: Arc<SettingsCache>,
-    kek: Option<Arc<Kek>>,
+    keyring: Option<Keyring>,
     service: Option<Identity<C>>,
 }
 
 impl<C> std::fmt::Debug for Callbacks<C> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Callbacks")
-            .field("kek", &self.kek.is_some())
+            .field("keyring", &self.keyring.is_some())
             .field("service", &self.service.is_some())
             .finish_non_exhaustive()
     }
@@ -176,20 +176,20 @@ impl<C> std::fmt::Debug for Callbacks<C> {
 
 impl<C: CdrPort<Error = CdrError> + Sync> Callbacks<C> {
     /// The service over `store`, reading the `systems` setting from
-    /// `cache`, opening sealed records under `kek` and acting as `service`;
+    /// `cache`, opening sealed records through `keyring` and acting as `service`;
     /// without a service identity every callback is refused as
     /// unavailable.
     #[must_use]
     pub fn new(
         store: Store,
         cache: Arc<SettingsCache>,
-        kek: Option<Arc<Kek>>,
+        keyring: Option<Keyring>,
         service: Option<Identity<C>>,
     ) -> Self {
         Self {
             store,
             cache,
-            kek,
+            keyring,
             service,
         }
     }
@@ -272,6 +272,7 @@ impl<C: CdrPort<Error = CdrError> + Sync> Callbacks<C> {
                 data_category: DATA_CATEGORY,
                 subject: key.as_ref(),
                 service: Some(&service.client_id),
+                keyring: self.keyring.as_ref(),
             },
         )
         .await
@@ -289,7 +290,11 @@ impl<C: CdrPort<Error = CdrError> + Sync> Callbacks<C> {
         let Some(key_id) = key_id else {
             return Ok(None);
         };
-        let kek = self.kek.as_deref().ok_or(Refusal::Unavailable(None))?;
+        let kek = self
+            .keyring
+            .as_ref()
+            .map(Keyring::kek)
+            .ok_or(Refusal::Unavailable(None))?;
         subject::key_by_id(self.store.pool(), key_id, kek)
             .await
             .map_err(|error: SubjectError| Refusal::Failed(Box::new(error)))?

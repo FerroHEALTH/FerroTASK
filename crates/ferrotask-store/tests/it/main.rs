@@ -46,6 +46,8 @@ mod deployment;
 #[cfg(test)]
 mod done;
 #[cfg(test)]
+mod erased_members;
+#[cfg(test)]
 mod erasure;
 #[cfg(test)]
 mod event_choice;
@@ -113,6 +115,8 @@ mod task_ops;
 mod timers;
 #[cfg(test)]
 mod timing;
+#[cfg(test)]
+mod tp_cases;
 #[cfg(test)]
 mod transport;
 #[cfg(test)]

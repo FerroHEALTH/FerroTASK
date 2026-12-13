@@ -29,6 +29,9 @@ use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
+use ferrotask_cdr::commit::compose::SYSTEM_ID;
+use openehr_rm::v1_2::common::generic::revision_history::RevisionHistory;
+
 use crate::api::binding::{self, Created, Prefer, Return, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::{Principal, Shared};
@@ -296,4 +299,92 @@ pub async fn get(
     principal.authorise(&current.definition, None)?;
     let tag = Tag::new(id.as_str(), current.version);
     Ok(binding::read(&current, Some(&tag)))
+}
+
+/// `GET /versioned_deployment/{deployment_id}/revision_history`.
+///
+/// Every version of the deployment as an ITS-REST `REVISION_HISTORY`, each
+/// named by its `version_uid` `<deployment_id>::ferrotask::<version>` (CDS
+/// 3.0.0 draft master14; ITS-REST EHR API, "Get versioned composition
+/// revision history").
+///
+/// # Errors
+///
+/// [`proc::NOT_FOUND`] for no such deployment and [`proc::UNAVAILABLE`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the revision history is written as its canonical JSON and read back onto the RM"
+)]
+pub async fn revision_history(
+    api: Shared,
+    principal: Principal,
+    Path(text): Path<String>,
+) -> Result<Response, ApiError> {
+    let id = deployment_id(&text)?;
+    let current = latest(&api, &id).await?;
+    principal.authorise(&current.definition, None)?;
+    let mut conn = api
+        .store
+        .pool()
+        .acquire()
+        .await
+        .map_err(|error| ApiError::store(&error))?;
+    let revisions = deployment::revisions(&mut conn, &id)
+        .await
+        .map_err(|error| ApiError::store(&error))?;
+    let items: Vec<serde_json::Value> = revisions
+        .iter()
+        .map(|revision| {
+            let (code, change) = if revision.version == 1 {
+                ("249", "creation")
+            } else {
+                ("251", "modification")
+            };
+            serde_json::json!({
+                "_type": "REVISION_HISTORY_ITEM",
+                "version_id": {"_type": "OBJECT_VERSION_ID", "value": format!("{}::{SYSTEM_ID}::{}", id.as_str(), revision.version)},
+                "audits": [{
+                    "_type": "AUDIT_DETAILS",
+                    "system_id": SYSTEM_ID,
+                    "time_committed": {"_type": "DV_DATE_TIME", "value": revision.set_at},
+                    "change_type": {"_type": "DV_CODED_TEXT", "value": change, "defining_code": {
+                        "_type": "CODE_PHRASE",
+                        "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"},
+                        "code_string": code
+                    }},
+                    "committer": {"_type": "PARTY_IDENTIFIED", "name": revision.set_by}
+                }]
+            })
+        })
+        .collect();
+    let history: RevisionHistory =
+        serde_json::from_value(serde_json::json!({"_type": "REVISION_HISTORY", "items": items}))
+            .map_err(|error| ApiError::store(&error))?;
+    Ok(binding::read(&history, None))
+}
+
+impl crate::api::Routes {
+    /// The deployment routes: deploy, read, redeploy and the revision
+    /// history.
+    pub(super) fn deployments(self) -> Self {
+        self.route(&http::Method::POST, "/deployment", "deploy", deploy)
+            .route(
+                &http::Method::GET,
+                "/deployment/{deployment_id}",
+                "get_deployment",
+                get,
+            )
+            .route(
+                &http::Method::PUT,
+                "/deployment/{deployment_id}",
+                "redeploy",
+                redeploy,
+            )
+            .route(
+                &http::Method::GET,
+                "/versioned_deployment/{deployment_id}/revision_history",
+                "get_deployment_revision_history",
+                revision_history,
+            )
+    }
 }

@@ -1,0 +1,149 @@
+{
+  "rule": "E8",
+  "title": "PROC 2.0.0 draft, Conformance E8 and \"Engine moves, confirmation and the never-list\": an exit's state trigger over a patient-derived variable, with confirmation required, is withdrawn when the variable changes so the condition no longer holds, and the exit never happens",
+  "runner": "store",
+  "definition": {
+    "document": {
+      "_type": "WORK_PLAN",
+      "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+      },
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Fluids"
+      },
+      "archetype_node_id": "id1",
+      "original_language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "en"
+      },
+      "subject_kind": "individual",
+      "context": [
+        {
+          "_type": "LOCAL_VARIABLE",
+          "name": "lactate",
+          "type": "Real",
+          "patient_derived": true
+        }
+      ],
+      "plans": [
+        {
+          "_type": "TASK_PLAN",
+          "id": "p1",
+          "archetype_node_id": "id2",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "plan"
+          },
+          "body": {
+            "_type": "TASK_GROUP",
+            "id": "body",
+            "archetype_node_id": "id8",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "body"
+            },
+            "required": true,
+            "ordering": "parallel",
+            "join": "all",
+            "members": [
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "dose",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "dose"
+                },
+                "required": true,
+                "exit": {
+                  "_type": "EXIT_SPEC",
+                  "events": [
+                    {
+                      "_type": "STATE_TRIGGER",
+                      "condition": {
+                        "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+                        "expression": "$lactate > 4.0",
+                        "type": "Boolean"
+                      },
+                      "edge": "becomes_true"
+                    }
+                  ],
+                  "interrupting": false,
+                  "outcome": "cancelled",
+                  "confirmation": "required"
+                }
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "later",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "later"
+                },
+                "required": true
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "set",
+      "variable": "lactate",
+      "value": 5.2,
+      "at": "2027-01-04T12:10:00Z",
+      "expect": {
+        "tasks": [
+          [
+            "dose",
+            1,
+            "available"
+          ],
+          [
+            "later",
+            1,
+            "available"
+          ]
+        ],
+        "proposals": [
+          [
+            "trigger",
+            "pending"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "set",
+      "variable": "lactate",
+      "value": 1.1,
+      "at": "2027-01-04T12:20:00Z",
+      "expect": {
+        "tasks": [
+          [
+            "dose",
+            1,
+            "available"
+          ],
+          [
+            "later",
+            1,
+            "available"
+          ]
+        ],
+        "proposals": [
+          [
+            "trigger",
+            "withdrawn"
+          ]
+        ]
+      }
+    }
+  ]
+}

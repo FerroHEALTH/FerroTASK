@@ -6,11 +6,9 @@
 //! individual and in a group-subject execution, the refusal of a commit
 //! and of entries for another EHR.
 
-use std::path::Path;
-
+use crate::fixture::{blank_task, cdr, uid};
 use ferrotask_engine::cdr::EhrId;
 use ferrotask_engine::patient::{self, PatientRefusal};
-use ferrotask_testkit::cdr::FixtureCdr;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -31,10 +29,6 @@ const VERSION: &str = "8849182c-82ad-4088-a07f-48ead4180515::ferroehr.test::1";
 /// Another patient's EHR.
 const OTHER: &str = "0b5c1e2d-3f4a-4b6c-8d7e-9f0a1b2c3d4e";
 
-fn uid(n: u32) -> HierObjectId {
-    HierObjectId::new(format!("6f1d2a3b-0000-4000-8000-{n:012}")).unwrap()
-}
-
 fn ehr(id: &str) -> HierObjectId {
     HierObjectId::new(id).unwrap()
 }
@@ -43,13 +37,6 @@ fn at() -> Iso8601DateTime {
     Iso8601DateTime {
         value: "2027-01-04T12:00:00Z".to_owned(),
     }
-}
-
-fn cdr() -> FixtureCdr {
-    FixtureCdr::from_dir(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/ferrotask-testkit/fixtures/cdr"),
-    )
-    .unwrap()
 }
 
 fn execution(subject_kind: SubjectKind, ehr_id: Option<HierObjectId>) -> WorkPlanExecution {
@@ -83,27 +70,10 @@ fn task(parent: Option<HierObjectId>, ehr_id: Option<HierObjectId>) -> TaskExecu
         uid: uid(1),
         plan_execution: uid(800),
         item_id: "draw".to_owned(),
-        execution_number: 1,
-        iteration: None,
         parent,
-        retry_of: None,
-        discretionary: false,
-        focus: None,
         ehr_id,
         state: TaskState::Underway,
-        available_time: None,
-        earliest_start: None,
-        due_time: None,
-        start_time: None,
-        end_time: None,
-        owner: None,
-        business_status: None,
-        priority: None,
-        correlation_id: None,
-        entries: None,
-        reported_entries: None,
-        decision_result: None,
-        started_execution: None,
+        ..blank_task()
     }
 }
 

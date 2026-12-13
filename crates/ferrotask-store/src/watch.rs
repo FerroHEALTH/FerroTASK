@@ -19,11 +19,19 @@
 //! [`settle`] removes the re-reads a read answered. No specification
 //! governs the storage: our own design.
 
+use ferrotask_engine::arm::RecordTimers;
+use ferrotask_engine::change::arming;
+use ferrotask_engine::phase;
 use jiff::Timestamp;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::scope::{ScopeId, WatchId, is_left_scope_refusal};
+use crate::execution::{self, ExecutionError};
+use crate::executor::ExecutorError;
+use crate::scope::{self, ScopeId, WatchId, is_left_scope_refusal};
+use crate::seal::SubjectKey;
 
 /// A watch to arm.
 #[derive(Debug, Clone)]
@@ -296,6 +304,34 @@ pub async fn due(
     Ok(due)
 }
 
+/// Returns up to `limit` work plan executions with a watched variable to
+/// read again at `now`, each with the subject key its watches are keyed by,
+/// oldest pending re-read first.
+///
+/// # Errors
+///
+/// Returns [`WatchError::Store`] when the read fails.
+pub async fn executions_due(
+    connection: &mut PgConnection,
+    now: Timestamp,
+    limit: i64,
+) -> Result<Vec<(Uuid, Uuid)>, WatchError> {
+    sqlx::query_as(
+        "SELECT w.execution_id, min(w.key_id::text)::uuid FROM watch w \
+         LEFT JOIN watch_reread r ON r.watch_id = w.watch_id \
+         WHERE w.disarmed_at IS NULL \
+           AND (r.watch_id IS NOT NULL \
+                OR w.stale_at < timestamptz 'epoch' + $1 * interval '1 microsecond') \
+         GROUP BY w.execution_id ORDER BY min(r.committed_at) NULLS LAST, w.execution_id \
+         LIMIT $2",
+    )
+    .bind(now.as_microsecond())
+    .bind(limit)
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(WatchError::Store)
+}
+
 /// Removes in `tx` the pending re-reads `answered`, which a read of their
 /// variable answered; a re-read recorded after that read stays.
 ///
@@ -335,4 +371,83 @@ pub async fn mark(
     .await
     .map_err(WatchError::Store)?;
     Ok(())
+}
+
+/// Arms in `tx` the watches each record of `items` needs, in that record's
+/// live scope, keyed by the subject key `key` the execution's records are
+/// sealed under (PROC 2.0.0 draft, "Data requirements and change
+/// detection": a watch is added when the item that needs it is reached).
+///
+/// A record of an execution that names no subject key reads no EHR, so it
+/// arms nothing.
+///
+/// # Errors
+///
+/// Returns [`ExecutorError::Arming`] for a waiting condition that does not
+/// compile or a refresh policy outside its set,
+/// [`ExecutorError::Watch`] when a watch is not armed, and another
+/// [`ExecutorError`] when a scope cannot be read.
+pub(crate) async fn arm_reached(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    definition: &WorkPlan,
+    items: &[ItemExecution],
+    key: Option<&SubjectKey>,
+) -> Result<(), ExecutorError> {
+    let Some(key) = key else {
+        return Ok(());
+    };
+    for item in items {
+        let (uid, item_id) = match item {
+            ItemExecution::GroupExecution(group) => (&group.uid, &group.item_id),
+            ItemExecution::TaskExecution(task) => (&task.uid, &task.item_id),
+        };
+        let Some(planned) = phase::plan_item(definition, item_id) else {
+            continue;
+        };
+        let armings = arming::arming(definition, &arming::conditions(planned))
+            .map_err(|error| ExecutorError::Arming(Box::new(error)))?;
+        if armings.is_empty() {
+            continue;
+        }
+        let record = execution::uuid(uid)?;
+        let scope = scope::live_of(tx, execution_id, record)
+            .await?
+            .ok_or(ExecutionError::Inconsistent)?
+            .id;
+        for armed in &armings {
+            arm(
+                tx,
+                &NewWatch {
+                    execution_id,
+                    scope,
+                    key_id: key.key_id(),
+                    archetype_id: &armed.archetype_id,
+                    template_id: armed.template_id.as_deref(),
+                    variable: &armed.variable,
+                },
+            )
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+/// Arms the timers and the watches of the records a reach created, each in
+/// its record's scope, in the transaction that created them ("Timing and
+/// events", Arming; "Data requirements and change detection").
+///
+/// # Errors
+///
+/// As [`crate::executor::arm_timers`] and [`arm_reached`].
+pub(crate) async fn arm_reach(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    definition: &WorkPlan,
+    armed: &[RecordTimers],
+    items: &[ItemExecution],
+    key: Option<&SubjectKey>,
+) -> Result<(), ExecutorError> {
+    crate::arming::arm_timers(tx, execution_id, armed).await?;
+    Box::pin(arm_reached(tx, execution_id, definition, items, key)).await
 }

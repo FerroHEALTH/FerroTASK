@@ -6,6 +6,7 @@
 //! its confirmation and override, and the admission of a discretionary
 //! item with its `STRUCTURE_EVENT`.
 
+use crate::fixture::performable;
 use ferrotask_engine::condition::context::Origin;
 use ferrotask_engine::group::Classification::{AbsentDriven, False, True, Unknown};
 use ferrotask_engine::group::aggregate::{
@@ -33,22 +34,10 @@ use serde_json::json;
     clippy::disallowed_types,
     reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
 )]
-fn task(id: &str) -> serde_json::Value {
-    json!({
-        "_type": "PERFORMABLE_TASK",
-        "id": id,
-        "archetype_node_id": "id2",
-        "name": {"_type": "DV_TEXT", "value": "A task"},
-        "required": true
-    })
-}
-
-#[expect(
-    clippy::disallowed_types,
-    reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
-)]
 fn task_group(ordering: &str, join: &str, join_count: Option<i64>, members: usize) -> TaskGroup {
-    let members: Vec<serde_json::Value> = (0..members).map(|n| task(&format!("t{n}"))).collect();
+    let members: Vec<serde_json::Value> = (0..members)
+        .map(|n| performable(&format!("t{n}")))
+        .collect();
     let mut group = json!({
         "_type": "TASK_GROUP",
         "id": "g",
@@ -94,7 +83,7 @@ fn choice_group(kind: &str, default: bool, r#override: &str, confirmation: &str)
     let mut branches: Vec<serde_json::Value> = ["a", "b"]
         .iter()
         .map(|id| {
-            let mut branch = json!({"_type": "CHOICE_BRANCH", "id": id, "is_default": false, "body": task(&format!("{id}_body"))});
+            let mut branch = json!({"_type": "CHOICE_BRANCH", "id": id, "is_default": false, "body": performable(&format!("{id}_body"))});
             if let (Some(branch), serde_json::Value::Object(guard)) = (branch.as_object_mut(), guard(kind)) {
                 branch.extend(guard);
             }
@@ -102,7 +91,7 @@ fn choice_group(kind: &str, default: bool, r#override: &str, confirmation: &str)
         })
         .collect();
     if default {
-        branches.push(json!({"_type": "CHOICE_BRANCH", "id": "z", "is_default": true, "body": task("z_body")}));
+        branches.push(json!({"_type": "CHOICE_BRANCH", "id": "z", "is_default": true, "body": performable("z_body")}));
     }
     let mut group = json!({
         "_type": "CHOICE_GROUP",
@@ -738,7 +727,7 @@ mod additions {
         reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
     )]
     fn offer(applicability: bool, roles: Option<&[&str]>, max: Option<i64>) -> DiscretionaryItem {
-        let mut item = json!({"_type": "DISCRETIONARY_ITEM", "item": task("extra")});
+        let mut item = json!({"_type": "DISCRETIONARY_ITEM", "item": performable("extra")});
         if applicability {
             item["applicability"] = json!({"_type": "BOOLEAN_CONTEXT_EXPRESSION", "expression": "x", "type": "Boolean"});
         }

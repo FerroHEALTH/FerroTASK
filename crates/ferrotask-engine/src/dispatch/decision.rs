@@ -115,6 +115,7 @@ pub fn request(call: &Call<'_>) -> EvaluationRequest {
         requested_by: call.requested_by.clone(),
         requested_time: call.instant.clone(),
         request_id: Some(call.request_id.clone()),
+        context: None,
     }
 }
 

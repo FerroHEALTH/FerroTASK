@@ -166,7 +166,10 @@ pub async fn offering(
     let execution = execution::work_plan(&mut tx, execution_id, key)
         .await?
         .record;
-    let definition = crate::rearm::definition(&mut tx, execution_id).await?;
+    let definition = crate::rearm::definition(&mut tx, execution_id)
+        .await?
+        .as_ref()
+        .clone();
     let task_definitions = crate::timing::task_definitions(&mut tx, &definition)
         .await
         .map_err(|error| WorklistError::TaskDefinition(Box::new(error)))?;

@@ -1,0 +1,14 @@
+{
+  "suite": "service",
+  "rule": "R-DRAFT",
+  "title": "master13 R-DRAFT: a composition being edited that names no template is refused, since it cannot be shown valid against one",
+  "module": {
+    "base": "cha2ds2_vasc"
+  },
+  "drafts": [
+    []
+  ],
+  "expect": {
+    "refused": "R-DRAFT"
+  }
+}

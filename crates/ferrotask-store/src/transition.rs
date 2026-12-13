@@ -22,7 +22,9 @@ use uuid::Uuid;
 
 use crate::execution::{self, Change, ExecutionError, Stored, Write};
 use crate::history::Head;
+use crate::keys::Keys;
 use crate::seal::SubjectKey;
+use crate::subject::Keyring;
 
 /// What the caller's decision writes: the item execution as it becomes and
 /// the events that record the change, appended in order.
@@ -49,6 +51,17 @@ pub struct Recording<'a> {
     /// repeat's next iteration; `None` when no service identity is
     /// configured, and a step that would create one is then refused.
     pub service: Option<&'a str>,
+    /// The keyring that opens or makes a group execution's patient keys;
+    /// `None` where every record is the subject's.
+    pub keyring: Option<&'a Keyring>,
+}
+
+impl<'a> Recording<'a> {
+    /// The keys a read in this operation opens sealed records with.
+    #[must_use]
+    pub fn keys(&self) -> Keys<'a> {
+        Keys::new(self.subject, self.keyring)
+    }
 }
 
 impl std::fmt::Debug for Recording<'_> {
@@ -57,6 +70,7 @@ impl std::fmt::Debug for Recording<'_> {
             .field("data_category", &self.data_category)
             .field("sealed", &self.subject.is_some())
             .field("service", &self.service)
+            .field("keyring", &self.keyring.is_some())
             .finish()
     }
 }
@@ -124,7 +138,7 @@ where
     F: FnOnce(&Stored<ItemExecution>) -> Result<Step, E>,
 {
     let mut tx = pool.begin().await.map_err(TransitionError::Store)?;
-    let stored = match execution::item(&mut tx, item, recording.subject).await {
+    let stored = match execution::item(&mut tx, item, recording.keys()).await {
         Ok(stored) => stored,
         Err(ExecutionError::Unknown) => return Err(TransitionError::NotFound),
         Err(error) => return Err(TransitionError::Write(error)),
