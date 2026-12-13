@@ -22,7 +22,10 @@ use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 #[derive(Clone, Copy)]
 pub(super) struct Reach<'a> {
     // TODO(#904): read a task's priority from the task definition it refines.
-    #[expect(dead_code, reason = "the priority a reach reads from a task definition returns with #904")]
+    #[expect(
+        dead_code,
+        reason = "the priority a reach reads from a task definition returns with #904"
+    )]
     pub(super) task_definitions: &'a [TaskDefinition],
     pub(super) act: &'a Act<'a>,
 }

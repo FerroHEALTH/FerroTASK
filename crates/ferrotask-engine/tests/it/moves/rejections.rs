@@ -37,8 +37,14 @@ fn a_rejected_proposal_leaves_its_target_unchanged() {
     assert_eq!(Some(Box::new(person())), decided.proposal.decided_by);
     assert!(decided.proposal.decided_time.is_some());
     assert_eq!("rejected", json(&decided.event)["change"]["state"]);
-    assert_eq!(EventSource::Performer.as_str(), json(&decided.event)["source"]);
-    assert_eq!(serde_json::to_value(reason()).unwrap(), json(&decided.event)["reason"]);
+    assert_eq!(
+        EventSource::Performer.as_str(),
+        json(&decided.event)["source"]
+    );
+    assert_eq!(
+        serde_json::to_value(reason()).unwrap(),
+        json(&decided.event)["reason"]
+    );
     assert_eq!(None, decided.act);
     assert_eq!(None, decided.attribution);
 }

@@ -27,8 +27,14 @@ fn a_confirmed_proposal_is_the_confirming_persons_act() {
             .map(|t| t.value.as_str())
     );
     assert_eq!("confirmed", json(&decided.event)["change"]["state"]);
-    assert_eq!(EventSource::Performer.as_str(), json(&decided.event)["source"]);
-    assert_eq!(serde_json::to_value(person()).unwrap(), json(&decided.event)["actor"]);
+    assert_eq!(
+        EventSource::Performer.as_str(),
+        json(&decided.event)["source"]
+    );
+    assert_eq!(
+        serde_json::to_value(person()).unwrap(),
+        json(&decided.event)["actor"]
+    );
     assert_eq!(
         Some(Act::Task(Move {
             verb: TaskTransition::Enable,

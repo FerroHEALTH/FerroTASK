@@ -258,7 +258,10 @@ impl Scores {
             )])));
         };
         let approved = artefact::action_classes(&mut tx, artefact_hash).await?;
-        let Some(target) = scoring.output.target.as_ref() else {
+        let (Some(template_id), Some(target_path)) = (
+            scoring.output.target_template_id.as_ref(),
+            scoring.output.target_path.as_ref(),
+        ) else {
             return Ok(Err(refused(TARGET)));
         };
         let hashes: Vec<&[u8]> = scoring
@@ -270,7 +273,7 @@ impl Scores {
         let opt: Option<Vec<u8>> = sqlx::query_scalar(
             "SELECT content FROM template WHERE template_id = $1 AND content_hash = ANY($2)",
         )
-        .bind(&target.template_id)
+        .bind(template_id)
         .bind(hashes)
         .fetch_optional(&mut *tx)
         .await?;
@@ -286,7 +289,7 @@ impl Scores {
             grant,
             approved,
             template,
-            path: target.path.clone(),
+            path: target_path.clone(),
         }))
     }
 

@@ -162,7 +162,9 @@ fn events(events: &[Pending]) -> Vec<(String, String)> {
                     occurrence.item_id.clone().unwrap_or_default(),
                     "exited".to_owned(),
                 ),
-                ExecutionEvent::DispatchEvent(event) => (String::new(), event.kind.as_str().to_owned()),
+                ExecutionEvent::DispatchEvent(event) => {
+                    (String::new(), event.kind.as_str().to_owned())
+                }
                 other => panic!("an exit records no {other:?}"),
             }
         })
@@ -221,7 +223,8 @@ fn a_non_interrupting_exit_ends_unstarted_work_and_completes_when_started_work_e
         ],
         events(&exiting.events)
     );
-    let settled = exit::settle(Exited::Group(&group), spec.outcome.as_ref().unwrap(), &now).unwrap();
+    let settled =
+        exit::settle(Exited::Group(&group), spec.outcome.as_ref().unwrap(), &now).unwrap();
     let SettledItem::Group(exited) = &settled.item else {
         panic!("a group settles as a group");
     };
