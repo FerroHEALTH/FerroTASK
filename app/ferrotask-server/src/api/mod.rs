@@ -43,7 +43,6 @@ pub mod task_ops;
 pub mod tasks;
 pub mod worklist;
 
-use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -328,42 +327,6 @@ impl Api {
         } else {
             Err(not_found())
         }
-    }
-
-    /// Each key of `key_ids` whose EHR `principal` reads, by key id.
-    async fn readable_keys(
-        &self,
-        principal: &Principal,
-        key_ids: impl IntoIterator<Item = Uuid>,
-    ) -> Result<BTreeMap<Uuid, SubjectKey>, ApiError> {
-        let mut keys = BTreeMap::new();
-        for key_id in key_ids {
-            match self.readable_key(principal, key_id).await {
-                Ok(key) => {
-                    keys.insert(key_id, key);
-                }
-                Err(error) if error.status() == http::StatusCode::NOT_FOUND => {}
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(keys)
-    }
-
-    /// The keys of `key_ids` whose EHR `principal` reads, by key id, and
-    /// those an erasure destroyed, whose rows read as placeholders
-    /// (`docs/architecture.md` section 8.5).
-    async fn history_keys(
-        &self,
-        principal: &Principal,
-        key_ids: Vec<Uuid>,
-    ) -> Result<(BTreeMap<Uuid, SubjectKey>, std::collections::BTreeSet<Uuid>), ApiError> {
-        let erased = subject::erased(self.store.pool(), &key_ids)
-            .await
-            .map_err(|error| ApiError::store(&error))?;
-        let held = key_ids
-            .into_iter()
-            .filter(|key_id| !erased.contains(key_id));
-        Ok((self.readable_keys(principal, held).await?, erased))
     }
 }
 

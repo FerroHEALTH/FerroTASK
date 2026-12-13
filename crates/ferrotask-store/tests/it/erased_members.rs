@@ -268,7 +268,7 @@ async fn settle_all(case: &Case) -> usize {
         let Some(erased) = settle::due(&mut tx, 1).await.unwrap().pop() else {
             return taken;
         };
-        let now = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC);
+        let now: jiff::ZonedDateTime = "2026-12-11T10:00:00Z[UTC]".parse().unwrap();
         settle::member(&mut tx, &cdr(), erased, &now, recording(&case.ring))
             .await
             .unwrap();

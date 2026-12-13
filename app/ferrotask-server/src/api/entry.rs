@@ -7,11 +7,17 @@
 //! subject's key (`docs/architecture.md` section 8.5). No specification
 //! governs the placeholder: our own design.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use ferrotask_store::history::Row;
+use ferrotask_store::seal::SubjectKey;
+use ferrotask_store::subject;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use serde::Serialize;
+use uuid::Uuid;
 
 use crate::api::error::ApiError;
+use crate::api::{Api, Principal};
 
 /// An event the caller may see, or the placeholder of an erased one.
 #[derive(Debug, Serialize)]
@@ -50,5 +56,43 @@ impl Entry {
             time: time.to_string(),
             erased: true,
         }))
+    }
+}
+
+impl Api {
+    /// Each key of `key_ids` whose EHR `principal` reads, by key id.
+    pub(crate) async fn readable_keys(
+        &self,
+        principal: &Principal,
+        key_ids: impl IntoIterator<Item = Uuid>,
+    ) -> Result<BTreeMap<Uuid, SubjectKey>, ApiError> {
+        let mut keys = BTreeMap::new();
+        for key_id in key_ids {
+            match self.readable_key(principal, key_id).await {
+                Ok(key) => {
+                    keys.insert(key_id, key);
+                }
+                Err(error) if error.status() == http::StatusCode::NOT_FOUND => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(keys)
+    }
+
+    /// The keys of `key_ids` whose EHR `principal` reads, by key id, and
+    /// those an erasure destroyed, whose rows read as placeholders
+    /// (`docs/architecture.md` section 8.5).
+    pub(crate) async fn history_keys(
+        &self,
+        principal: &Principal,
+        key_ids: Vec<Uuid>,
+    ) -> Result<(BTreeMap<Uuid, SubjectKey>, BTreeSet<Uuid>), ApiError> {
+        let erased = subject::erased(self.store.pool(), &key_ids)
+            .await
+            .map_err(|error| ApiError::store(&error))?;
+        let held = key_ids
+            .into_iter()
+            .filter(|key_id| !erased.contains(key_id));
+        Ok((self.readable_keys(principal, held).await?, erased))
     }
 }
