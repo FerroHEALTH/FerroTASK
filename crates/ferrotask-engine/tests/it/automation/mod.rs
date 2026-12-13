@@ -3,14 +3,13 @@
 
 //! The automation policy of `docs/architecture.md` section 10: the load
 //! classification, the approval of classes and the enabling of a grant, the
-//! run-time, commit and dispatch checks and the confirmation of a proposal.
+//! run-time, commit and dispatch checks.
 //! Every system, operation, plan and person here is invented.
 
 mod approval;
 mod commit;
 mod dispatch;
 mod load;
-mod proposal;
 mod run;
 mod unattended;
 

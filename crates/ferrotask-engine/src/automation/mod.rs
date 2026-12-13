@@ -17,9 +17,9 @@
 //! decides a cancellation; [`commit`] re-checks every entry at the commit
 //! point; [`dispatch`] checks every call against the current `systems`
 //! snapshot; [`unattended`] judges whether an output of a CDS 3.0.0
-//! module may act without a person by the draft's automation refusals;
-//! and a [`proposal::Proposal`] is what a person confirms. The
-//! policy fails closed: an unattended action is allowed only when
+//! module may act without a person by the draft's automation refusals. A
+//! move a person confirms is a [`crate::moves::proposal`]. The policy fails
+//! closed: an unattended action is allowed only when
 //! every check passes, and everything else is a proposal or a refusal.
 
 pub mod approval;
@@ -27,7 +27,6 @@ pub mod class;
 pub mod commit;
 pub mod dispatch;
 pub mod load;
-pub mod proposal;
 pub mod run;
 pub mod trigger;
 pub mod unattended;

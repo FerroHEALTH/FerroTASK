@@ -138,6 +138,7 @@ pub(super) async fn propose(
             transition: proposing.transition,
             branch_id: None,
             priority: None,
+            arguments: None,
             basis: proposing.basis.variables.clone(),
         },
         &target,

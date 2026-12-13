@@ -379,6 +379,7 @@ async fn propose(
             transition: None,
             branch_id: Some(branch.to_owned()),
             priority: None,
+            arguments: None,
             basis,
         },
         &Target::Scope,
@@ -724,7 +725,7 @@ pub struct Deciding<'a> {
 }
 
 /// The proposal of `deciding` with the target the engine decides it on.
-async fn read_proposal(
+pub(crate) async fn read_proposal(
     tx: &mut Unit<'_>,
     deciding: &Deciding<'_>,
     recording: Recording<'_>,
@@ -746,8 +747,16 @@ async fn read_proposal(
             Target::Task {
                 item: Item::Task(state.facts(task)?),
                 state: task.state.clone(),
-                engine: (stored.record.kind == ProposalKind::Enable)
-                    .then_some(EngineMove::Availability),
+                engine: match (&stored.record.kind, &stored.record.transition) {
+                    (ProposalKind::Enable, _) => Some(EngineMove::Availability),
+                    (ProposalKind::Dispatch, Some(TaskTransition::Commence)) => {
+                        Some(EngineMove::BlockingDispatch)
+                    }
+                    (ProposalKind::Dispatch, Some(TaskTransition::Complete)) => {
+                        Some(EngineMove::NonBlockingDispatch)
+                    }
+                    _ => None,
+                },
                 necessity: engine_advance::necessity(item),
             }
         }
@@ -845,6 +854,8 @@ async fn act<C: CdrPort + Sync>(
             timing::priority::confirmed(tx, proposal, attribution, deciding.now, recording).await?;
             Vec::new()
         }
+        // NOTE: PROC 2.0.0 draft, PROPOSAL: a confirmed dispatch sends its arguments, which only the dispatch lane can.
+        Some(ProposalAct::Dispatch(_)) => return Err(ExecutionError::Inconsistent.into()),
     };
     crate::executor::after_moves(tx, cdr, execution_id, moved, deciding.now, recording).await?;
     Ok(())

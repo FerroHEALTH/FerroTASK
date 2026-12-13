@@ -22,13 +22,14 @@ use ferrotask_engine::automation::load::Organisation;
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::condition::armed::start_origin;
 use ferrotask_engine::condition::context::Origin;
-use ferrotask_engine::dispatch::arguments::{self, ArgumentError};
+use ferrotask_engine::dispatch::arguments::{self, ArgumentError, Arguments};
 use ferrotask_engine::dispatch::exchange::{self, CallbackError, Dispatched, Dispatches};
 use ferrotask_engine::dispatch::outputs::{self, OutputError};
 use ferrotask_engine::dispatch::record::{self, Recorded};
 use ferrotask_engine::dispatch::resolve::{self, ResolveError};
 use ferrotask_engine::dispatch::{CorrelationId, Dispatchable, Target, Values};
 use ferrotask_engine::history::{Attribution, EventRefusal, Header};
+use ferrotask_engine::moves::proposal::Decided;
 use ferrotask_engine::patient::{self, Placement};
 use ferrotask_engine::system_call::Parameter;
 use ferrotask_engine::{perform, phase};
@@ -40,6 +41,7 @@ use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::execution::callback_notification::CallbackNotification;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
@@ -48,7 +50,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::commit::{CommitPointError, NewPoint};
-use crate::execution::{self, Change, ExecutionError, Write};
+use crate::execution::{self, Change, ExecutionError, Stored, Write};
 use crate::executor::{self, ExecutorError, Moved};
 use crate::seal::SubjectKey;
 use crate::transition::{Applied, Recording};
@@ -131,6 +133,10 @@ pub enum DispatchError {
     /// The step after the move was refused.
     #[error(transparent)]
     Executor(#[from] ExecutorError),
+    /// The confirmed proposal was not written: decided since it was read,
+    /// or the write failed.
+    #[error("the confirmed proposal was not written")]
+    Proposal(#[source] Box<crate::moves::MoveError>),
     /// A record could not be read or written.
     #[error(transparent)]
     Execution(#[from] ExecutionError),
@@ -207,18 +213,19 @@ pub async fn prepare(
     })
 }
 
-/// What a system call the engine makes by itself sends and what fires it.
+/// What a system call the engine makes by itself sends and what it rests
+/// on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CallInputs {
     /// The evaluated `input_map`; none for an external request.
-    pub arguments: Values,
-    /// What can start the task, read from its `start` unevaluated
-    /// (`docs/architecture.md` section 10.1).
+    pub arguments: Arguments,
+    /// Whether the arguments or what can start the task read patient data,
+    /// the start read unevaluated (`docs/architecture.md` section 10.1).
     pub origin: Origin,
 }
 
 /// Evaluates the `input_map` of `prepared`'s system call over the context
-/// values its task reads, and classifies what starts it.
+/// values its task reads, and classifies what it rests on.
 ///
 /// # Errors
 ///
@@ -236,15 +243,18 @@ pub async fn call_inputs(
         .ok_or(ExecutorError::NotInDefinition)?;
     let origin = start_origin(&state.definition, phase::start_of(item));
     let arguments = match prepared.dispatchable.target() {
-        Target::SystemRequest { call } => {
+        Target::SystemRequest { call, .. } => {
             let stored = execution::values(&mut unit, prepared.execution_id, key).await?;
             let values = crate::timing::read_by(&state, prepared.task.parent.as_ref(), &stored);
             arguments::evaluate(&state.definition, call, &values)?
         }
-        Target::ExternalRequest { .. } | Target::HandOff { .. } => Values::default(),
+        Target::ExternalRequest { .. } | Target::HandOff { .. } => Arguments::default(),
     };
     tx.commit().await?;
-    Ok(CallInputs { arguments, origin })
+    Ok(CallInputs {
+        origin: origin.max(arguments.origin()),
+        arguments,
+    })
 }
 
 /// Who `dispatchable`'s dispatch goes to.
@@ -262,7 +272,7 @@ fn sender(dispatchable: &Dispatchable) -> Result<Sender, DispatchError> {
 /// request that names no organisation.
 pub fn addressee(target: &Target) -> Result<Sender, DispatchError> {
     match target {
-        Target::SystemRequest { call } => Ok(Sender::Operation {
+        Target::SystemRequest { call, .. } => Ok(Sender::Operation {
             service: ferrotask_engine::system_call::service(call).to_owned(),
             operation: call.operation.clone(),
         }),
@@ -332,24 +342,28 @@ pub struct Sending<'a, E> {
     pub correlation_id: Uuid,
     /// What [`exchange::send`] did.
     pub dispatched: &'a Dispatched<E>,
+    /// The `dispatch` proposal, as read, and its confirmation, when the
+    /// dispatch carries one out.
+    pub confirms: Option<(&'a Stored<Proposal>, &'a Decided)>,
     /// When.
     pub now: &'a ZonedDateTime,
 }
 
 /// Records the dispatch `sending` describes in one transaction.
 ///
-/// It writes the task's move with its correlation id, the
-/// `DISPATCH_EVENT`s, and the `dispatch` row naming its sender, open when
-/// the task waits for its callback. The engine's moves after the move run
+/// It writes a confirmed proposal's decision, the task's move with its
+/// correlation id, the `DISPATCH_EVENT`s, and the `dispatch` row naming
+/// its sender, open when the task waits for its callback. The engine's moves after the move run
 /// in the same transaction through `cdr`, the port acting for the service
 /// identity.
 ///
 /// # Errors
 ///
 /// Returns [`DispatchError::Conflict`] when the task changed since
-/// [`prepare`] read it, [`DispatchError::Event`] for an event the history
-/// model refuses, and another [`DispatchError`] when a read or write
-/// fails; nothing is then stored.
+/// [`prepare`] read it, [`DispatchError::Proposal`] when the proposal was
+/// decided since it was read, [`DispatchError::Event`] for an event the
+/// history model refuses, and another [`DispatchError`] when a read or
+/// write fails; nothing is then stored.
 pub async fn sent<C: CdrPort + Sync, E>(
     pool: &PgPool,
     cdr: &C,
@@ -368,6 +382,17 @@ pub async fn sent<C: CdrPort + Sync, E>(
     let open = !lifecycle_ended(&task)?;
     let mut tx = pool.begin().await?;
     let mut unit = Unit::new(&mut tx);
+    if let Some((stored, decided)) = sending.confirms {
+        crate::moves::decide(
+            &mut unit,
+            &decided.proposal,
+            stored.row_version,
+            recording,
+            vec![decided.event.clone()],
+        )
+        .await
+        .map_err(|error| DispatchError::Proposal(Box::new(error)))?;
+    }
     let head = write(
         &mut unit,
         prepared.execution_id,
@@ -646,7 +671,7 @@ async fn bind_outputs(
     if called.state != TaskState::Completed {
         return Err(DispatchError::OutputUnfinished);
     }
-    let Target::SystemRequest { call } = dispatchable.target() else {
+    let Target::SystemRequest { call, .. } = dispatchable.target() else {
         return Err(DispatchError::OutputsNoCall);
     };
     let state = unit.state(execution_id, recording.subject).await?;

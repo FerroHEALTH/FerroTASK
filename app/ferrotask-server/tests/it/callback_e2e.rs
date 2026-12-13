@@ -20,7 +20,7 @@ use ferrohealth_smart::config::ServerTls;
 use ferrohealth_smart::config::endpoint::EndpointSection;
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_engine::dispatch::exchange::{Dispatches, send};
-use ferrotask_engine::dispatch::{Channel, CorrelationId, Receipt, Request, Values};
+use ferrotask_engine::dispatch::{Channel, CorrelationId, Receipt, Request};
 use ferrotask_engine::execution::{Act, Ending, Work};
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_server::callback::{Body, Callbacks, Identity, Refusal, routes};
@@ -181,7 +181,8 @@ async fn dispatched_through<C: Channel + Sync>(case: &Case, channel: &C) -> Uuid
         correlation_id: CorrelationId::new(correlation_id.to_string()),
         task_execution: prepared.task.uid.clone(),
         target: prepared.dispatchable.target().clone(),
-        arguments: Values::default(),
+        arguments: Vec::new(),
+        proposal: None,
     };
     let made = send(
         channel,
@@ -203,6 +204,7 @@ async fn dispatched_through<C: Channel + Sync>(case: &Case, channel: &C) -> Uuid
             prepared: &prepared,
             correlation_id,
             dispatched: &made,
+            confirms: None,
             now: &now,
         },
         case.recording(),

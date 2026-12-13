@@ -21,6 +21,9 @@
 //! takes it (the watches it `matched`, each noted for a re-read), and
 //! `reread` reads every due variable again through its populating call,
 //! answered by the step's `rows`, reporting the queries it ran (`reads`);
+//! `dispatch` is the dispatch lane's decision for an item's newest task
+//! execution, its operation approved as `logistics`, and a dispatch sent
+//! is recorded with its arguments (`sent`);
 //! `append` appends a run of context events and `change_segment` asks the
 //! schema owner to change a history segment; `read_history` reads the
 //! execution's events as `read_history` returns them, and `observe` reads
@@ -63,7 +66,7 @@ mod steps;
 
 use steps::{
     acknowledge, allocate, append, authorise_priority, bulk_transition, change, change_segment,
-    decide, lookup, perform, reread_due, set, set_priority,
+    decide, dispatch, lookup, perform, reread_due, set, set_priority,
 };
 
 fn corpus() -> PathBuf {
@@ -96,12 +99,14 @@ fn instant(step: &Value) -> ZonedDateTime {
     at.parse::<jiff::Timestamp>().unwrap().in_tz("UTC").unwrap()
 }
 
-/// One case's store, the subject's key and its definition.
+/// One case's store, the subject's key, its definition and the arguments
+/// of each dispatch it sent.
 struct Case {
     owner: Store,
     store: Store,
     key: SubjectKey,
     plan: WorkPlan,
+    sent: std::sync::Mutex<Vec<Value>>,
 }
 
 impl Case {
@@ -259,6 +264,10 @@ impl Case {
         }
         if expect.get("priorities").is_some() {
             got.insert("priorities".to_owned(), priorities(&items));
+        }
+        if expect.get("sent").is_some() {
+            let sent = self.sent.lock().unwrap().clone();
+            got.insert("sent".to_owned(), Value::Array(sent));
         }
         if expect.get("proposals").is_some() {
             let proposals = self
@@ -463,6 +472,7 @@ async fn run(case: &Value) -> Result<(), String> {
         store,
         key,
         plan,
+        sent: std::sync::Mutex::default(),
     };
     for (index, step) in case["steps"].as_array().unwrap().iter().enumerate() {
         let expect = &step["expect"];
@@ -480,6 +490,7 @@ async fn run(case: &Value) -> Result<(), String> {
             "change_segment" => change_segment(&case_state, step).await,
             "set_priority" => set_priority(&case_state, step).await,
             "authorise_priority" => authorise_priority(&case_state, step).await,
+            "dispatch" => dispatch(&case_state, step).await,
             other => return Err(format!("step {index}: no action {other}")),
         };
         let mut got = serde_json::Map::new();

@@ -6,7 +6,7 @@
 //! peer (`docs/architecture.md` section 7.6): a performer's start of an
 //! `EXTERNAL_REQUEST_TASK` posts it to the organisation's endpoint under
 //! the organisation's credentials, and its callback finishes the task; an organisation the setting no longer
-//! configures holds the task; a completing callback binds its outputs
+//! configures refuses the start and leaves the task available; a completing callback binds its outputs
 //! through `output_map` and an undeclared one is refused. Each case says
 //! it skipped and returns at once without `FERROTASK_E2E=1`.
 
@@ -14,7 +14,7 @@ use ferrotask_engine::automation::load::Organisation;
 use ferrotask_server::api::external::{ExternalError, ExternalRequests, Starting};
 use ferrotask_server::callback::{OutputRefusal, Refusal};
 use ferrotask_server::dispatch::Addressee;
-use ferrotask_store::{dispatch_due, execution};
+use ferrotask_store::execution;
 use openehr_proc::draft::proc_2_0::execution::callback_outcome::CallbackOutcome;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use serde_json::json;
@@ -115,14 +115,14 @@ async fn posted() {
 }
 
 #[tokio::test]
-async fn an_external_request_to_an_organisation_no_longer_configured_holds_the_task() {
-    if !admitted("an_external_request_to_an_organisation_no_longer_configured_holds_the_task") {
+async fn an_external_request_to_an_organisation_no_longer_configured_is_refused() {
+    if !admitted("an_external_request_to_an_organisation_no_longer_configured_is_refused") {
         return;
     }
     Box::pin(held()).await;
 }
 
-/// The body of the holding case.
+/// The body of the refused case.
 async fn held() {
     let case = Box::pin(case()).await;
     let peer = crate::https_stub::start(0).await;
@@ -138,17 +138,13 @@ async fn held() {
 
     assert!(matches!(
         start(&case, &external).await,
-        Err(ExternalError::Held(_))
+        Err(ExternalError::NoEndpoint)
     ));
-    let (id, available, _) = case.task("refer").await;
+    let (_, available, _) = case.task("refer").await;
     assert_eq!(TaskState::Available, available.state);
-    let mut conn = case.stores.application.pool().acquire().await.unwrap();
-    assert!(
-        dispatch_due::refusal(&mut conn, id)
-            .await
-            .unwrap()
-            .is_some(),
-        "the refusal is on the task's mark"
+    assert_eq!(
+        None, available.dispatch_refusal,
+        "a person's refused start is no refusal of the engine's dispatch"
     );
     assert!(peer.posted().is_empty(), "nothing is posted");
 }

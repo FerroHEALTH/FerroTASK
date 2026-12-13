@@ -29,6 +29,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
+use openehr_proc::draft::proc_2_0::definition::confirmation_policy::ConfirmationPolicy;
 use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::performer_spec::PerformerSpec;
@@ -128,6 +130,9 @@ pub enum Target {
     SystemRequest {
         /// The call, never a `DECISION_CALL`.
         call: Box<SystemCall>,
+        /// Whether a dispatch whose arguments rest on patient data is sent
+        /// at once or proposed; absent on the task: `required`.
+        confirmation: ConfirmationPolicy,
     },
 }
 
@@ -146,8 +151,9 @@ pub enum Start {
     },
 }
 
-/// One dispatch as the channel receives it.
-#[derive(Debug, Clone, PartialEq)]
+/// One dispatch as the channel receives it. Its `Debug` rendering names
+/// no argument's value.
+#[derive(Clone, PartialEq)]
 pub struct Request {
     /// The dispatch's correlation identifier.
     pub correlation_id: CorrelationId,
@@ -156,10 +162,36 @@ pub struct Request {
     /// What it sends, a hand-off's `part_of` filled in.
     pub target: Target,
     /// A system call's evaluated `input_map`.
-    pub arguments: Values,
+    pub arguments: Vec<ParameterValue>,
+    /// The `PROPOSAL` of kind `dispatch` whose confirmation the dispatch
+    /// is, if any.
+    pub proposal: Option<HierObjectId>,
 }
 
-/// The inputs or the outputs of a `SYSTEM_CALL`: one canonical JSON value
+impl fmt::Debug for Request {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Request")
+            .field("correlation_id", &self.correlation_id)
+            .field("task_execution", &self.task_execution)
+            .field("target", &self.target)
+            .field("arguments", &Names(&self.arguments))
+            .field("proposal", &self.proposal)
+            .finish()
+    }
+}
+
+/// The names of a call's inputs, the `Debug` rendering of its arguments.
+pub(crate) struct Names<'a>(pub(crate) &'a [ParameterValue]);
+
+impl fmt::Debug for Names<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list()
+            .entries(self.0.iter().map(|input| &input.name))
+            .finish()
+    }
+}
+
+/// The outputs a `SYSTEM_CALL`'s callback reports: one canonical JSON value
 /// per parameter, by the signature's name. Its `Debug` rendering names no
 /// value.
 #[derive(Clone, Default)]

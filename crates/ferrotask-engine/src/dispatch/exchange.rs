@@ -101,11 +101,13 @@ pub struct Dispatched<E> {
     pub records: Vec<Record>,
     /// The person whose request made the dispatch; `None` for the engine.
     pub by: Option<Caller>,
+    /// The `PROPOSAL` the person confirmed, when the dispatch is one.
+    pub proposal: Option<HierObjectId>,
 }
 
 /// Dispatches `request` for `dispatchable`, whose task is in `state`, once
 /// through `channel`, as the engine or, for `by`, inside that person's
-/// request.
+/// request, which confirms the request's `proposal` when it names one.
 ///
 /// A blocking task is commenced and its dispatch opened; a non-blocking
 /// one is completed, recording only that the work was sent; a dispatch the
@@ -131,7 +133,12 @@ pub async fn send<C: Channel>(
     } else {
         (TaskTransition::Complete, EngineMove::NonBlockingDispatch)
     };
-    let cause = by.map_or(Cause::Engine(engine), |_| Cause::Performer);
+    let proposal = by.and(request.proposal.clone());
+    let cause = match (by, &proposal) {
+        (None, _) => Cause::Engine(engine),
+        (Some(_), None) => Cause::Performer,
+        (Some(_), Some(_)) => Cause::Confirmed(engine),
+    };
     let entered = lifecycle::transition(item, state, &verb, &cause).map_err(SendError::Refused)?;
     dispatches.take(&request.correlation_id)?;
     let record = |kind| Record {
@@ -158,6 +165,7 @@ pub async fn send<C: Channel>(
                 failure: None,
                 records: vec![record(DispatchKind::Sent)],
                 by: by.cloned(),
+                proposal,
             })
         }
         Err(failure) => {
@@ -175,6 +183,7 @@ pub async fn send<C: Channel>(
                 failure: Some(failure),
                 records: vec![record(DispatchKind::Failed)],
                 by: None,
+                proposal: None,
             })
         }
     }

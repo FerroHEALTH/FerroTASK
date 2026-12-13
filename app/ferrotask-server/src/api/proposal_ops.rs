@@ -36,6 +36,7 @@ use openehr_proc::draft::proc_2_0::binding::update_branch_choice::UpdateBranchCh
 use openehr_proc::draft::proc_2_0::binding::update_proposal_decision::UpdateProposalDecision;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
+use openehr_proc::draft::proc_2_0::execution::proposal_kind::ProposalKind;
 use openehr_proc::draft::proc_2_0::execution::proposal_state::ProposalState;
 use uuid::Uuid;
 
@@ -164,7 +165,7 @@ pub async fn get_proposal(
 }
 
 /// The draft's code for a refused decision or choice.
-fn refused(error: ExecutorError) -> ApiError {
+pub(super) fn refused(error: ExecutorError) -> ApiError {
     match error {
         ExecutorError::Proposal(refusal @ ProposalRefusal::NotPending(_)) => {
             ApiError::new(proc::NOT_PENDING, refusal.to_string())
@@ -247,11 +248,30 @@ pub async fn decide(
     };
     let recording = transition_recording(&api, key.as_ref());
     let sequence = match body.state {
+        // NOTE: PROC 2.0.0 draft, rule E30: confirming a dispatch proposal sends exactly its arguments.
+        ProposalState::Confirmed if stored.record.kind == ProposalKind::Dispatch => {
+            api.external_requests()?
+                .confirm(
+                    (&api.store, api.service.cdr()),
+                    deciding,
+                    &super::executions::caller(&principal),
+                    recording,
+                )
+                .await
+                .map_err(super::external::refused)?
+                .event
+        }
         ProposalState::Confirmed => {
-            choice::confirm(api.store.pool(), api.service.cdr(), deciding, recording).await
+            choice::confirm(api.store.pool(), api.service.cdr(), deciding, recording)
+                .await
+                .map_err(refused)?
+                .seq
         }
         ProposalState::Rejected => {
-            choice::reject(api.store.pool(), api.service.cdr(), deciding, recording).await
+            choice::reject(api.store.pool(), api.service.cdr(), deciding, recording)
+                .await
+                .map_err(refused)?
+                .seq
         }
         _ => {
             return Err(ApiError::new(
@@ -259,9 +279,7 @@ pub async fn decide(
                 "a decision is confirmed or rejected (Inv_decision_state)",
             ));
         }
-    }
-    .map_err(refused)?
-    .seq;
+    };
     let (after, _) = api.proposal(&principal, proposal_id).await?;
     Ok(event_created(
         (execution_id, sequence),

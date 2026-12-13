@@ -10,21 +10,30 @@
 )]
 
 use std::collections::BTreeMap;
+use std::convert::Infallible;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ferrotask_engine::allocation::{Caller, Match, Operation, Rights};
+use ferrotask_engine::allocation::{Caller, Match, Operation as Allocating, Rights};
+use ferrotask_engine::automation::dispatch::{Call as DispatchCall, DispatchVerdict, system_call};
+use ferrotask_engine::automation::load::Operation;
 use ferrotask_engine::bulk::Member;
 use ferrotask_engine::cdr::{Column, EhrId, Query, Rows};
 use ferrotask_engine::change::watch::specs;
+use ferrotask_engine::dispatch::exchange::{self, Dispatches};
+use ferrotask_engine::dispatch::{Channel, CorrelationId, Receipt, Request, Target};
 use ferrotask_engine::execution::Act;
-use ferrotask_engine::moves::proposal::Decider;
+use ferrotask_engine::moves::confirmation;
+use ferrotask_engine::moves::proposal::{Decided, Decider};
 use ferrotask_engine::retrieve::templates::Templates;
 use ferrotask_store::acknowledge::{self, Acknowledging};
 use ferrotask_store::allocation;
 use ferrotask_store::change_set;
 use ferrotask_store::choice::{self, Deciding};
 use ferrotask_store::codes::{self, Coded, Setting};
-use ferrotask_store::execution::{self, Change};
+use ferrotask_store::dispatch::{self, Prepared, Sending};
+use ferrotask_store::dispatch_due;
+use ferrotask_store::execution::{self, Change, Stored};
 use ferrotask_store::executor::{self, Transitioning};
 use ferrotask_store::history::{self, EventTarget};
 use ferrotask_store::reread::{self, Rereading};
@@ -36,16 +45,21 @@ use ferrotask_testkit::cdr::Call;
 use ferrotask_testkit::cdr::FixtureCdr;
 use ferrotask_testkit::seed::TEMPLATE;
 use ferrotask_testkit::systems::FixtureSystems;
+use jiff::ZonedDateTime;
 use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
+use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
+use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_rm::Generation;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use crate::executor::{EXECUTION, nurse};
 use crate::records::EHR;
@@ -204,12 +218,147 @@ pub(super) async fn decide(case: &Case, step: &Value, confirm: bool) -> Value {
         now: &now,
     };
     let cdr = FixtureCdr::default();
+    if confirm && kind == "dispatch" {
+        return confirm_dispatch(case, deciding).await;
+    }
     let outcome = if confirm {
         choice::confirm(case.store.pool(), &cdr, deciding, recording(&case.key)).await
     } else {
         choice::reject(case.store.pool(), &cdr, deciding, recording(&case.key)).await
     };
     match outcome {
+        Ok(_) => Value::from("accepted"),
+        Err(error) => failure(&error),
+    }
+}
+
+/// A dispatch channel that keeps each request's arguments, by name, in
+/// the case's `sent`.
+struct Recorder<'a>(&'a Mutex<Vec<Value>>);
+
+impl Channel for Recorder<'_> {
+    type Error = Infallible;
+
+    fn send(&self, request: &Request) -> impl Future<Output = Result<Receipt, Infallible>> + Send {
+        let arguments = request
+            .arguments
+            .iter()
+            .map(|input| (input.name.clone(), input.value.clone()))
+            .collect();
+        self.0.lock().unwrap().push(Value::Object(arguments));
+        std::future::ready(Ok(Receipt::default()))
+    }
+
+    fn cancel(
+        &self,
+        _correlation_id: &CorrelationId,
+    ) -> impl Future<Output = Result<(), Infallible>> + Send {
+        std::future::ready(Ok(()))
+    }
+}
+
+/// `dispatch`: the dispatch lane's decision for the newest execution of
+/// `item`, its operation approved and declared as `logistics`: the call
+/// sent, proposed, or refused with the refusal's code as the outcome.
+pub(super) async fn dispatch(case: &Case, step: &Value) -> Value {
+    let (task, _) = case.task(step["item"].as_str().unwrap(), None).await;
+    let now = instant(step);
+    let pool = case.store.pool();
+    let prepared = dispatch::prepare(pool, task, Some(&case.key))
+        .await
+        .unwrap();
+    let Target::SystemRequest { call, confirmation } = prepared.dispatchable.target() else {
+        return Value::from("no system request");
+    };
+    let inputs = match dispatch::call_inputs(pool, &prepared, Some(&case.key)).await {
+        Ok(inputs) => inputs,
+        Err(error) => return failure(&error),
+    };
+    let logistics = Operation {
+        class: ActionClass::Logistics,
+        signature: String::new(),
+    };
+    let verdict = system_call(&DispatchCall {
+        service: ferrotask_engine::system_call::service(call),
+        approved: Some(&logistics),
+        current: Some(&logistics),
+        effect: confirmation::effect(confirmation, inputs.origin).unwrap(),
+    });
+    match verdict {
+        DispatchVerdict::Send => {
+            send(case, &prepared, inputs.arguments.parameters, None, &now).await
+        }
+        DispatchVerdict::Propose => {
+            dispatch_due::propose(pool, &prepared, &inputs, &now, recording(&case.key))
+                .await
+                .unwrap();
+            Value::from("proposed")
+        }
+        DispatchVerdict::Refuse(refusal) => Value::from(refusal.code()),
+    }
+}
+
+/// `confirm_move` of a `dispatch` proposal: its arguments sent as the
+/// nurse's act and recorded with the decision.
+async fn confirm_dispatch(case: &Case, deciding: Deciding<'_>) -> Value {
+    let now = deciding.now.clone();
+    let pool = case.store.pool();
+    let (stored, decided) =
+        match dispatch_due::confirming(pool, deciding, recording(&case.key)).await {
+            Ok(confirming) => confirming,
+            Err(error) => return failure(&error),
+        };
+    let task = execution::uuid(&stored.record.target).unwrap();
+    let prepared = dispatch::prepare(pool, task, Some(&case.key))
+        .await
+        .unwrap();
+    let arguments = stored.record.arguments.clone().unwrap_or_default();
+    send(case, &prepared, arguments, Some((&stored, &decided)), &now).await
+}
+
+/// Sends `prepared`'s dispatch with `arguments` through the case's
+/// recorder, as the nurse confirming `confirms` or as the engine, and
+/// records it.
+async fn send(
+    case: &Case,
+    prepared: &Prepared,
+    arguments: Vec<ParameterValue>,
+    confirms: Option<(&Stored<Proposal>, &Decided)>,
+    now: &ZonedDateTime,
+) -> Value {
+    let number = u128::try_from(case.sent.lock().unwrap().len()).unwrap();
+    let correlation_id = Uuid::from_u128(0x6f1c_2d3e_0000_4000_8000_0000_0000_0d00 + number);
+    let request = Request {
+        correlation_id: CorrelationId::new(correlation_id.to_string()),
+        task_execution: prepared.task.uid.clone(),
+        target: prepared.dispatchable.target().clone(),
+        arguments,
+        proposal: confirms.map(|(stored, _)| stored.record.uid.clone()),
+    };
+    let by = confirms.map(|_| nurse());
+    let made = exchange::send(
+        &Recorder(&case.sent),
+        &mut Dispatches::default(),
+        &prepared.dispatchable,
+        &prepared.task.state,
+        (&request, by.as_ref()),
+    )
+    .await
+    .unwrap();
+    let sent = dispatch::sent(
+        case.store.pool(),
+        &FixtureCdr::default(),
+        &Sending {
+            prepared,
+            correlation_id,
+            dispatched: &made,
+            confirms,
+            now,
+        },
+        recording(&case.key),
+    )
+    .await;
+    match sent {
         Ok(_) => Value::from("accepted"),
         Err(error) => failure(&error),
     }
@@ -287,13 +436,13 @@ pub(super) async fn allocate(case: &Case, step: &Value) -> Value {
     };
     let party = step["party"].as_str().map(person);
     let operation = match (step["operation"].as_str().unwrap(), party) {
-        ("claim", _) => Operation::Claim(Match::Matches),
-        ("release", _) => Operation::Release,
-        ("assign", Some(party)) => Operation::Assign {
+        ("claim", _) => Allocating::Claim(Match::Matches),
+        ("release", _) => Allocating::Release,
+        ("assign", Some(party)) => Allocating::Assign {
             party,
             matches: Match::Matches,
         },
-        ("reassign", Some(party)) => Operation::Reassign {
+        ("reassign", Some(party)) => Allocating::Reassign {
             party,
             matches: Match::Matches,
         },
@@ -363,7 +512,7 @@ pub(super) async fn bulk_transition(case: &Case, step: &Value) -> Value {
         case.store.pool(),
         &FixtureCdr::default(),
         change_set::Header {
-            uid: uuid::Uuid::from_u128(
+            uid: Uuid::from_u128(
                 0x0c5e_0000_0000_4000_8000_0000_0000_0000
                     | u128::from(CHANGE_SETS.fetch_add(1, Ordering::Relaxed)),
             ),

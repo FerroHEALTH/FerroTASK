@@ -6,23 +6,24 @@
 //! `docs/architecture.md` section 7.6).
 //!
 //! [`evaluate`] binds the stored values in the plan's context and
-//! evaluates each mapping's inline expression to the canonical JSON the
-//! dispatch carries under the signature's input name. An input whose value
-//! is absent or unknown is left out, as a decision call's is, so the
-//! target sees no value the engine does not hold.
+//! evaluates each mapping's inline expression to a `PARAMETER_VALUE` under
+//! the signature's input name, with the type it checked as, and names the
+//! patient-derived variables the arguments read. An input whose value is
+//! absent or unknown is left out, as a decision call's is, so the target
+//! sees no value the engine does not hold.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use openehr_lang::v1_1::el::value::{ElEvalError, ElValue};
+use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
 use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
 use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use serde::ser::{Error as _, SerializeSeq as _};
 
-use super::Values;
 use crate::condition::compile::{Condition, ConditionError};
-use crate::condition::context::{PlanContext, PlanContextError};
+use crate::condition::context::{Origin, PlanContext, PlanContextError};
 use crate::condition::outcome::{BindError, bind};
 use crate::condition::values::ContextValues;
 
@@ -71,6 +72,37 @@ pub enum ArgumentError {
     },
 }
 
+/// A call's evaluated inputs and what they read. Its `Debug` rendering
+/// names no value.
+#[derive(Clone, Default, PartialEq)]
+pub struct Arguments {
+    /// The inputs, in `input_map` order.
+    pub parameters: Vec<ParameterValue>,
+    /// The patient-derived variables the inputs read, by name.
+    pub basis: BTreeSet<String>,
+}
+
+impl std::fmt::Debug for Arguments {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Arguments")
+            .field("parameters", &super::Names(&self.parameters))
+            .field("basis", &self.basis)
+            .finish()
+    }
+}
+
+impl Arguments {
+    /// Returns [`Origin::Patient`] when an input reads patient data.
+    #[must_use]
+    pub fn origin(&self) -> Origin {
+        if self.basis.is_empty() {
+            Origin::Workflow
+        } else {
+            Origin::Patient
+        }
+    }
+}
+
 /// Evaluates `call`'s `input_map` over the context of `plan` with the
 /// stored `values` the task reads.
 ///
@@ -83,39 +115,53 @@ pub fn evaluate(
     plan: &WorkPlan,
     call: &SystemCall,
     values: &[&ContextValue],
-) -> Result<Values, ArgumentError> {
+) -> Result<Arguments, ArgumentError> {
     let mappings = call.input_map.as_deref().unwrap_or_default();
+    let mut arguments = Arguments::default();
     if mappings.is_empty() {
-        return Ok(Values::default());
+        return Ok(arguments);
     }
     let context = PlanContext::of(plan).map_err(ArgumentError::Context)?;
     let (bound, _) = bind(&context, values)?;
-    let mut arguments = BTreeMap::new();
     for mapping in mappings {
         let parameter = || mapping.parameter.clone();
-        let Some(value) = input(&context, &bound, mapping.expression.as_deref(), &parameter)?
-        else {
-            continue;
-        };
-        let json = serde_json::value::to_raw_value(&Written(&value)).map_err(|source| {
-            ArgumentError::Unwritable {
+        let condition = compile(&context, mapping.expression.as_deref(), &parameter)?;
+        arguments.basis.extend(
+            condition
+                .free_variables()
+                .iter()
+                .filter(|(_, origin)| **origin == Origin::Patient)
+                .map(|(name, _)| name.as_str().to_owned()),
+        );
+        let value = condition
+            .evaluate(&bound)
+            .map_err(|source| ArgumentError::Evaluation {
                 parameter: parameter(),
                 source,
-            }
-        })?;
-        arguments.insert(parameter(), json);
+            })?;
+        let Some(value) = value else {
+            continue;
+        };
+        let value =
+            serde_json::to_value(Written(&value)).map_err(|source| ArgumentError::Unwritable {
+                parameter: parameter(),
+                source,
+            })?;
+        arguments.parameters.push(ParameterValue {
+            name: parameter(),
+            r#type: condition.ty().to_string(),
+            value,
+        });
     }
-    Ok(Values::new(arguments))
+    Ok(arguments)
 }
 
-/// The value one mapping's `expression` gives over `bound`; `None` when it
-/// is absent or unknown.
-fn input(
+/// One mapping's `expression`, compiled.
+fn compile(
     context: &PlanContext,
-    bound: &ContextValues<'_>,
     expression: Option<&ContextExpression>,
     parameter: &dyn Fn() -> String,
-) -> Result<Option<ElValue>, ArgumentError> {
+) -> Result<Condition, ArgumentError> {
     let (inline, library) = match expression {
         Some(e) => (e.expression.as_deref(), &e.library_ref),
         None => (None, &None),
@@ -125,17 +171,10 @@ fn input(
             parameter: parameter(),
         });
     };
-    let condition =
-        Condition::compile(source, context).map_err(|source| ArgumentError::Expression {
-            parameter: parameter(),
-            source,
-        })?;
-    condition
-        .evaluate(bound)
-        .map_err(|source| ArgumentError::Evaluation {
-            parameter: parameter(),
-            source,
-        })
+    Condition::compile(source, context).map_err(|source| ArgumentError::Expression {
+        parameter: parameter(),
+        source,
+    })
 }
 
 /// An EL value in the JSON form a `CONTEXT_VALUE` holds it in: a model

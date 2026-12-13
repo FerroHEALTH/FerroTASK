@@ -7,14 +7,14 @@
 //! `logistics` operation started by workflow facts alone with its
 //! evaluated `input_map`, whose callback finishes the task; a missing
 //! operation, or one whose class or signature changed since the approval,
-//! holds the task available with the refusal until the settings change.
+//! keeps the task available with its coded `dispatch_refusal` until the
+//! settings change.
 //! Each case says it skipped and returns at once without `FERROTASK_E2E=1`.
 
 use std::sync::Arc;
 
 use ferrotask_server::callback::Identity;
 use ferrotask_server::dispatch::Dispatcher;
-use ferrotask_store::dispatch_due;
 use ferrotask_store::subject::Keyring;
 use openehr_proc::draft::proc_2_0::execution::callback_outcome::CallbackOutcome;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
@@ -82,11 +82,11 @@ fn lane(
     )
 }
 
-/// The refusal the mark of the `order` task is held with.
+/// The code of the `order` task's `dispatch_refusal`.
 async fn refusal(case: &Case) -> Option<String> {
-    let (id, _, _) = case.task("order").await;
-    let mut conn = case.stores.application.pool().acquire().await.unwrap();
-    dispatch_due::refusal(&mut conn, id).await.unwrap()
+    let (_, task, _) = case.task("order").await;
+    task.dispatch_refusal
+        .map(|refusal| refusal.defining_code.code_string)
 }
 
 #[tokio::test]
@@ -167,7 +167,10 @@ async fn held() {
     let lane = lane(&case, channel);
 
     assert_eq!(0, lane.round().await.unwrap());
-    assert!(refusal(&case).await.unwrap().contains("signature"));
+    assert_eq!(
+        Some("operation_signature_changed"),
+        refusal(&case).await.as_deref()
+    );
     let (_, available, _) = case.task("order").await;
     assert_eq!(
         TaskState::Available,
@@ -184,13 +187,19 @@ async fn held() {
     declare(&case, &endpoint, "logistics").await;
     cache.refresh().await;
     assert_eq!(0, lane.round().await.unwrap());
-    assert!(refusal(&case).await.unwrap().contains("class"));
+    assert_eq!(
+        Some("operation_class_changed"),
+        refusal(&case).await.as_deref()
+    );
 
     approve(&case, "logistics", SIGNATURE).await;
     operations(&case, &json!([])).await;
     cache.refresh().await;
     assert_eq!(0, lane.round().await.unwrap());
-    assert!(refusal(&case).await.unwrap().contains("no longer declares"));
+    assert_eq!(
+        Some("operation_undeclared"),
+        refusal(&case).await.as_deref()
+    );
     assert!(
         peer.posted().iter().all(|post| post.path == "/token"),
         "a held dispatch sends nothing"
