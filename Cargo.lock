@@ -2061,6 +2061,7 @@ dependencies = [
  "ferrohealth-openpgp-pq",
  "ferrotask-cds-hooks",
  "ferrotask-engine",
+ "ferrotask-testkit",
  "ferrotask-tp",
  "hex",
  "jiff 1.1.1",
