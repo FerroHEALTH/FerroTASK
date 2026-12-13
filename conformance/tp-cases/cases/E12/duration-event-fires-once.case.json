@@ -145,7 +145,7 @@
         "fired": [],
         "structure": [
           [
-            "timer_fired",
+            "timer",
             "dose",
             null
           ]

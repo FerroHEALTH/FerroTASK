@@ -64,7 +64,7 @@ fn gated(id: &str) -> serde_json::Value {
         "override": "prohibited",
         "confirmation": "none",
         "preconditions": [{
-            "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+            "_type": "CONTEXT_EXPRESSION",
             "expression": "target_volume > 1000",
             "type": "Boolean"
         }]

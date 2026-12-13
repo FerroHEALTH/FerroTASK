@@ -61,10 +61,10 @@ fn task_group(ordering: &str, join: &str, join_count: Option<i64>, members: usiz
 fn guard(kind: &str) -> serde_json::Value {
     match kind {
         "condition" => {
-            json!({"condition": {"_type": "BOOLEAN_CONTEXT_EXPRESSION", "expression": "x", "type": "Boolean"}})
+            json!({"condition": {"_type": "CONTEXT_EXPRESSION", "expression": "x", "type": "Boolean"}})
         }
         "value" => {
-            json!({"value_constraint": {"_type": "BOOLEAN_CONTEXT_EXPRESSION", "expression": "selected = 1", "type": "Boolean"}})
+            json!({"value_constraint": {"_type": "CONTEXT_EXPRESSION", "expression": "selected = 1", "type": "Boolean"}})
         }
         "event" => {
             json!({"event": {"_type": "NOTIFICATION_EVENT", "kind": {"_type": "DV_CODED_TEXT", "value": "Arrived", "defining_code": {"_type": "CODE_PHRASE", "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"}, "code_string": "at2"}}}})
@@ -729,7 +729,7 @@ mod additions {
     fn offer(applicability: bool, roles: Option<&[&str]>, max: Option<i64>) -> DiscretionaryItem {
         let mut item = json!({"_type": "DISCRETIONARY_ITEM", "item": performable("extra")});
         if applicability {
-            item["applicability"] = json!({"_type": "BOOLEAN_CONTEXT_EXPRESSION", "expression": "x", "type": "Boolean"});
+            item["applicability"] = json!({"_type": "CONTEXT_EXPRESSION", "expression": "x", "type": "Boolean"});
         }
         if let Some(roles) = roles {
             let roles: Vec<serde_json::Value> = roles
