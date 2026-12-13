@@ -16,7 +16,11 @@
 //! refusal by code and pointer, after the load or after the `deployment`
 //! it names; a `valid` case expects every test case of the module's suites
 //! to pass (master11), and a `request` case expects the same of test cases
-//! that each name the case's rule as their `expected_refusal`.
+//! that each name the case's rule as their `expected_refusal`. An
+//! `automation` case binds its module's `$sha256:file:<template>` and
+//! `$sha256:module` strings to those digests, runs the module's test cases,
+//! and expects each to pass with exactly the refusals its `expect.refused`
+//! names by output (master13, Automation refusals).
 //!
 //! The rules are the codes of master13's refusal tables, the statuses of
 //! master10, the hit policies of master08 and the allowed unattended act. A
@@ -191,6 +195,115 @@ fn module(spec: &Value, set: &ModuleSet) -> Result<Value, String> {
     Ok(document)
 }
 
+/// Replaces every `$sha256:file:<name>` string of an automation case's
+/// module by the SHA-256 of that fixture template, then every
+/// `$sha256:module` string by the module's own SHA-256 digest computed with
+/// each case's `grant` member removed (master11, "Comparison rules",
+/// Unattended acts).
+fn bind(document: &mut Value) -> Result<(), String> {
+    fn walk(value: &mut Value, replace: &dyn Fn(&str) -> Option<String>) {
+        match value {
+            Value::String(text) => {
+                if let Some(new) = replace(text) {
+                    *text = new;
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(|item| walk(item, replace)),
+            Value::Object(members) => members.values_mut().for_each(|item| walk(item, replace)),
+            _ => {}
+        }
+    }
+    walk(document, &|text| {
+        let name = text.strip_prefix("$sha256:file:")?;
+        let bytes = std::fs::read(format!(
+            "{}/tests/fixtures/templates/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .ok()?;
+        Some(DigestAlgorithm::Sha256.hex(&bytes))
+    });
+    let mut bare = document.clone();
+    for suite in bare["test_suites"].as_array_mut().into_iter().flatten() {
+        for case in suite["cases"].as_array_mut().into_iter().flatten() {
+            if let Some(members) = case.as_object_mut() {
+                members.remove("grant");
+            }
+        }
+    }
+    let mut scratch = ModuleSet::new();
+    let refused = load(&mut scratch, &bare)?;
+    if !refused.is_empty() {
+        return Err(format!(
+            "the module without its grants is refused: {refused:?}"
+        ));
+    }
+    let id = bare["id"]["value"].as_str().ok_or("no id")?;
+    let digest = scratch
+        .get(id)
+        .ok_or("the module is not loaded")?
+        .digest(DigestAlgorithm::Sha256)
+        .value;
+    walk(document, &|text| {
+        (text == "$sha256:module").then(|| digest.clone())
+    });
+    Ok(())
+}
+
+/// Runs an automation case's module and compares each test case's
+/// refusals with `expect.refused` (master13, Automation refusals).
+async fn automation(
+    case: &Value,
+    rule: &str,
+    set: &ModuleSet,
+    document: &Value,
+) -> Result<(), String> {
+    let id = document["id"]["value"].as_str().ok_or("no id")?;
+    let loaded = set.get(id).ok_or("the module is not loaded")?;
+    let reports = suite::run(loaded, &engine()).await;
+    if reports.is_empty() {
+        return Err("the module has no test case".to_owned());
+    }
+    let expected: BTreeMap<String, String> = case["expect"]["refused"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(output, code)| (output.clone(), code.as_str().unwrap_or_default().to_owned()))
+        .collect();
+    let witnessed = if rule == "automation:allowed" {
+        expected.is_empty()
+    } else {
+        expected.values().any(|code| code == rule)
+    };
+    if !witnessed {
+        return Err(format!("the case expects no act refused with {rule}"));
+    }
+    let mut failures = Vec::new();
+    for report in &reports {
+        failures.extend(
+            report
+                .failures
+                .iter()
+                .map(|f| format!("{}: {f}", report.case)),
+        );
+        let found: BTreeMap<String, String> = report
+            .refusals
+            .iter()
+            .map(|(output, code)| (output.clone(), (*code).to_owned()))
+            .collect();
+        if found != expected {
+            failures.push(format!(
+                "{}: refused {found:?}, expected {expected:?}",
+                report.case
+            ));
+        }
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join(" | "))
+    }
+}
+
 /// A load's refusals, empty when the module loads.
 fn load(set: &mut ModuleSet, document: &Value) -> Result<Vec<Value>, String> {
     let artefacts = artefacts();
@@ -289,7 +402,10 @@ async fn run(case: &Value) -> Result<(), String> {
             return Err(format!("an import is refused: {refused:?}"));
         }
     }
-    let document = module(&case["module"], &set)?;
+    let mut document = module(&case["module"], &set)?;
+    if case["suite"] == "automation" {
+        bind(&mut document)?;
+    }
     let refused = load(&mut set, &document)?;
     match case["suite"].as_str().unwrap_or_default() {
         "invalid" => {
@@ -351,6 +467,12 @@ async fn run(case: &Value) -> Result<(), String> {
             } else {
                 Err(failures.join(" | "))
             }
+        }
+        "automation" => {
+            if !refused.is_empty() {
+                return Err(format!("the module is refused: {refused:?}"));
+            }
+            automation(case, rule, &set, &document).await
         }
         other => Err(format!("no suite {other}")),
     }
