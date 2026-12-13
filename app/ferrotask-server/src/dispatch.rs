@@ -508,7 +508,7 @@ impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
                 Ok((Step::Done, true))
             }
             DispatchVerdict::Hold(held) => Ok((Step::Held(held.to_string()), false)),
-            // TODO(#850): a dispatch a person approves becomes a `dispatch` PROPOSAL once openehr-proc carries DISPATCH_CALL.
+            // TODO(#905): a dispatch a person approves becomes a `dispatch` PROPOSAL once openehr-proc carries DISPATCH_CALL.
             DispatchVerdict::Propose | DispatchVerdict::AsPerformer => Ok((
                 Step::Held("the dispatch waits for a person's approval".to_owned()),
                 false,
