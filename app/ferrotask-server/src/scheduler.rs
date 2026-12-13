@@ -11,7 +11,8 @@
 //! fire each timer once. The claim holds every timer while the store is in safe mode and
 //! the timers of a halted artefact. A timer's effect is a [`TimerEffect`],
 //! written in the claim's transaction; `serve` applies it through the store
-//! with [`Applied`]. On shutdown the loop finishes the
+//! with [`Applied`], which also ends each hold whose `hold_until` has
+//! passed (PROC 2.0.0 draft, `HOLD`). On shutdown the loop finishes the
 //! firing in hand and claims nothing more. No specification governs this:
 //! our own design.
 
@@ -23,13 +24,17 @@ use std::time::Duration;
 
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::credentials::ServiceCdr;
+use ferrotask_store::acknowledge::{self, AcknowledgeError};
+use ferrotask_store::execution::Stored;
 use ferrotask_store::executor::ExecutorError;
-use ferrotask_store::seal::Kek;
+use ferrotask_store::moves::{self, MoveError};
+use ferrotask_store::seal::{Kek, SubjectKey};
 use ferrotask_store::store::Store;
 use ferrotask_store::subject::{self, SubjectError};
 use ferrotask_store::timer::{self, ClaimInstant, DueTimer, FireError};
 use ferrotask_store::timing::{self, Fired};
 use ferrotask_store::transition::Recording;
+use openehr_proc::draft::proc_2_0::execution::hold::Hold;
 use serde_json::value::RawValue;
 use sqlx::PgConnection;
 use tokio::sync::watch;
@@ -61,6 +66,9 @@ pub struct EffectError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 pub type EffectFuture<'a> =
     Pin<Box<dyn Future<Output = Result<Box<RawValue>, EffectError>> + Send + 'a>>;
 
+/// The future of a hold's expiry, which [`TimerEffect::expire`] returns.
+pub type ExpiryFuture<'a> = Pin<Box<dyn Future<Output = Result<(), EffectError>> + Send + 'a>>;
+
 /// What a timer does when it fires, written in the claim's transaction;
 /// the firing record it returns is stored with the timer.
 pub trait TimerEffect: Send + Sync {
@@ -72,6 +80,18 @@ pub trait TimerEffect: Send + Sync {
         due: &'a DueTimer,
         at: ClaimInstant,
     ) -> EffectFuture<'a>;
+
+    /// Ends `hold`, read due at `at` under its lock in `tx`, by expiry and
+    /// applies its outcome in `tx`. An effect that applies nothing ends no
+    /// hold, so the hold stays open.
+    fn expire<'a>(
+        &'a self,
+        _tx: &'a mut PgConnection,
+        _hold: &'a Stored<Hold>,
+        _at: ClaimInstant,
+    ) -> ExpiryFuture<'a> {
+        Box::pin(async { Err(EffectError(Box::new(AppliedError::NoServiceIdentity))) })
+    }
 }
 
 /// The effect that records the firing (the claimant, the timer's kind and
@@ -209,6 +229,9 @@ pub enum AppliedError {
     /// The store refused the effect.
     #[error(transparent)]
     Executor(#[from] ExecutorError),
+    /// The store refused a hold's expiry.
+    #[error("the hold's expiry was not applied")]
+    Expiry(#[from] AcknowledgeError),
     /// The firing record does not serialise.
     #[error("the firing record does not serialise")]
     Record(#[from] serde_json::Error),
@@ -218,45 +241,43 @@ pub enum AppliedError {
 pub(crate) const DATA_CATEGORY: &str = "default";
 
 impl Applied {
+    /// The service identity a move is applied under.
+    fn service(&self) -> Result<&Service, AppliedError> {
+        self.service.as_ref().ok_or(AppliedError::NoServiceIdentity)
+    }
+
+    /// The subject key of `execution_id`, opened under the key-encryption
+    /// key; `None` for an execution with no sealed records.
+    async fn key(
+        &self,
+        tx: &mut PgConnection,
+        execution_id: uuid::Uuid,
+    ) -> Result<Option<SubjectKey>, AppliedError> {
+        let key_id: Option<uuid::Uuid> =
+            sqlx::query_scalar("SELECT key_id FROM work_plan_execution WHERE execution_id = $1")
+                .bind(execution_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        let Some(key_id) = key_id else {
+            return Ok(None);
+        };
+        let kek = self.kek.as_deref().ok_or(AppliedError::NoKek)?;
+        Ok(Some(
+            subject::key_by_id(&mut *tx, key_id, kek)
+                .await?
+                .ok_or(AppliedError::Erased)?,
+        ))
+    }
+
     async fn apply(
         &self,
         tx: &mut PgConnection,
         due: &DueTimer,
         at: ClaimInstant,
     ) -> Result<Box<RawValue>, AppliedError> {
-        let service = self
-            .service
-            .as_ref()
-            .ok_or(AppliedError::NoServiceIdentity)?;
-        let key_id: Option<uuid::Uuid> =
-            sqlx::query_scalar("SELECT key_id FROM work_plan_execution WHERE execution_id = $1")
-                .bind(due.execution_id)
-                .fetch_one(&mut *tx)
-                .await?;
-        let key = match key_id {
-            Some(key_id) => {
-                let kek = self.kek.as_deref().ok_or(AppliedError::NoKek)?;
-                Some(
-                    subject::key_by_id(&mut *tx, key_id, kek)
-                        .await?
-                        .ok_or(AppliedError::Erased)?,
-                )
-            }
-            None => None,
-        };
-        let now = match at {
-            ClaimInstant::At(instant) => instant,
-            ClaimInstant::Database => {
-                let micros: i64 = sqlx::query_scalar(
-                    "SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint",
-                )
-                .fetch_one(&mut *tx)
-                .await?;
-                jiff::Timestamp::from_microsecond(micros).map_err(|_range| AppliedError::Clock)?
-            }
-        };
-        // NOTE: docs/architecture.md section 25.4: an engine move's time is the database clock's.
-        let now = now.to_zoned_datetime(jiff::tz::TimeZone::UTC);
+        let service = self.service()?;
+        let key = self.key(tx, due.execution_id).await?;
+        let now = claim_now(tx, at).await?;
         let fired = timing::fire(
             tx,
             &service.cdr,
@@ -277,6 +298,51 @@ impl Applied {
         };
         Ok(serde_json::value::to_raw_value(&record)?)
     }
+
+    async fn end(
+        &self,
+        tx: &mut PgConnection,
+        hold: &Stored<Hold>,
+        at: ClaimInstant,
+    ) -> Result<(), AppliedError> {
+        let service = self.service()?;
+        let key = self.key(tx, hold.execution_id).await?;
+        let now = claim_now(tx, at).await?;
+        acknowledge::expire_in(
+            tx,
+            &service.cdr,
+            hold,
+            &now,
+            Recording {
+                data_category: DATA_CATEGORY,
+                subject: key.as_ref(),
+                service: Some(&service.client_id),
+            },
+        )
+        .await?;
+        Ok(())
+    }
+}
+
+/// The instant a claim at `at` acts at: the instant a test drives, or the
+/// database clock's (`docs/architecture.md` section 25.4).
+async fn claim_now(
+    tx: &mut PgConnection,
+    at: ClaimInstant,
+) -> Result<jiff::ZonedDateTime, AppliedError> {
+    let now = match at {
+        ClaimInstant::At(instant) => instant,
+        ClaimInstant::Database => {
+            let micros: i64 = sqlx::query_scalar(
+                "SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint",
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            jiff::Timestamp::from_microsecond(micros).map_err(|_range| AppliedError::Clock)?
+        }
+    };
+    // NOTE: docs/architecture.md section 25.4: an engine move's time is the database clock's.
+    Ok(now.to_zoned_datetime(jiff::tz::TimeZone::UTC))
 }
 
 impl TimerEffect for Applied {
@@ -288,6 +354,19 @@ impl TimerEffect for Applied {
     ) -> EffectFuture<'a> {
         Box::pin(async move {
             self.apply(tx, due, at)
+                .await
+                .map_err(|error| EffectError(Box::new(error)))
+        })
+    }
+
+    fn expire<'a>(
+        &'a self,
+        tx: &'a mut PgConnection,
+        hold: &'a Stored<Hold>,
+        at: ClaimInstant,
+    ) -> ExpiryFuture<'a> {
+        Box::pin(async move {
+            self.end(tx, hold, at)
                 .await
                 .map_err(|error| EffectError(Box::new(error)))
         })
@@ -321,6 +400,27 @@ pub struct Tick {
     /// Why the tick stopped firing before it ran out of due timers, if it
     /// did.
     pub stopped: Option<FireError<EffectError>>,
+    /// The uids of the holds the tick ended by expiry, in their order.
+    pub expired: Vec<String>,
+    /// Why the tick stopped ending holds before it ran out of due ones, if
+    /// it did.
+    pub expiry_stopped: Option<ExpiryError>,
+}
+
+/// A hold's expiry that was not committed; the hold stays open for the
+/// next tick.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ExpiryError {
+    /// The due holds could not be read.
+    #[error("the due holds could not be read")]
+    Due(#[source] MoveError),
+    /// A transaction, savepoint or commit failed.
+    #[error("a hold expiry statement failed")]
+    Store(#[source] sqlx::Error),
+    /// The expiry's effect failed.
+    #[error("the hold's expiry failed")]
+    Effect(#[source] EffectError),
 }
 
 /// The database clock's instant, the one clock of section 25.4.
@@ -464,6 +564,7 @@ impl Scheduler {
                 }
             }
         }
+        let (expired, expiry_stopped) = self.expire(at, stop).await;
         if self.priorities.is_some() || self.reevaluator.is_some() {
             match database_now(&self.store).await {
                 Ok(now) => self.a2b(&now).await,
@@ -476,7 +577,72 @@ impl Scheduler {
             check,
             fired,
             stopped,
+            expired,
+            expiry_stopped,
         }
+    }
+
+    /// Ends the holds due at `at` by expiry, a batch of up to [`BATCH`] per
+    /// transaction with each under a savepoint of its own, until none is
+    /// due, [`FIRINGS_PER_TICK`] have ended, one fails or `stop` is set.
+    /// The halts and safe mode hold a hold as they hold a timer
+    /// (`moves::due_holds`), and its lock keeps a second replica off it.
+    async fn expire(
+        &self,
+        at: ClaimInstant,
+        stop: &watch::Receiver<bool>,
+    ) -> (Vec<String>, Option<ExpiryError>) {
+        let mut expired = Vec::new();
+        while expired.len() < FIRINGS_PER_TICK && !*stop.borrow() {
+            let limit = BATCH.min(FIRINGS_PER_TICK - expired.len());
+            match self.expire_batch(at, limit).await {
+                Ok((ended, None)) => {
+                    let drained = ended.len() < limit;
+                    expired.extend(ended);
+                    if drained {
+                        break;
+                    }
+                }
+                Ok((ended, Some(error))) | Err((ended, error)) => {
+                    tracing::warn!(error = %error, "a hold did not expire; it stays for the next tick");
+                    expired.extend(ended);
+                    return (expired, Some(error));
+                }
+            }
+        }
+        (expired, None)
+    }
+
+    /// One transaction of [`Self::expire`]: the holds it ended, and the
+    /// failure that ended it early.
+    async fn expire_batch(
+        &self,
+        at: ClaimInstant,
+        limit: usize,
+    ) -> Result<(Vec<String>, Option<ExpiryError>), (Vec<String>, ExpiryError)> {
+        let fail = |error| (Vec::new(), ExpiryError::Store(error));
+        let mut tx = self.store.pool().begin().await.map_err(fail)?;
+        let due = moves::due_holds(&mut tx, at, i64::try_from(limit).unwrap_or(i64::MAX))
+            .await
+            .map_err(|error| (Vec::new(), ExpiryError::Due(error)))?;
+        let mut ended = Vec::with_capacity(due.len());
+        let mut stopped = None;
+        for hold in &due {
+            let mut savepoint = sqlx::Acquire::begin(&mut *tx).await.map_err(fail)?;
+            match self.effect.expire(&mut savepoint, hold, at).await {
+                Ok(()) => {
+                    savepoint.commit().await.map_err(fail)?;
+                    ended.push(hold.record.uid.value().to_owned());
+                }
+                Err(error) => {
+                    savepoint.rollback().await.map_err(fail)?;
+                    stopped = Some(ExpiryError::Effect(error));
+                    break;
+                }
+            }
+        }
+        tx.commit().await.map_err(fail)?;
+        Ok((ended, stopped))
     }
 
     /// The A2b steps of a tick at `now`: the sweep of the priorities whose
