@@ -35,17 +35,14 @@ use ferrotask_store::transition::Recording;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
 use openehr_proc::draft::proc_2_0::execution::proposal_state::ProposalState;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::api::binding::{self, Created, Prefer, Tag};
+use crate::api::binding::{self, Tag};
 use crate::api::error::{ApiError, proc};
-use crate::api::executions::{appended, head};
 use crate::api::task_ops::matches;
-use crate::api::tasks::EventIdentifier;
+use crate::api::tasks::event_created;
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 
 /// How an act on the record sealed under `key` is recorded.
@@ -219,22 +216,6 @@ fn refused(error: ExecutorError) -> ApiError {
     }
 }
 
-/// The sequence of the first `STRUCTURE_EVENT` of `kind` appended after
-/// `from`.
-async fn structure_event(
-    api: &Api,
-    execution_id: Uuid,
-    from: i64,
-    key: Option<&SubjectKey>,
-    kinds: &[StructureEventKind],
-) -> Result<i64, ApiError> {
-    appended(api, execution_id, from, "STRUCTURE_EVENT", key, |event| {
-        matches!(event, ExecutionEvent::StructureEvent(event) if kinds.contains(&event.kind))
-    })
-    .await?
-    .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the operation recorded no event"))
-}
-
 /// The instant of the act on the database clock, in UTC.
 pub(super) async fn now(api: &Api) -> Result<jiff::ZonedDateTime, ApiError> {
     Ok(api
@@ -274,7 +255,6 @@ pub async fn decide(
     let decider = api
         .decider(&principal, &stored.record, execution_id, key.as_ref())
         .await?;
-    let from = head(&api, execution_id).await?;
     let now = now(&api).await?;
     let text_id = proposal_id.to_string();
     let deciding = Deciding {
@@ -285,7 +265,7 @@ pub async fn decide(
         now: &now,
     };
     let recording = transition_recording(&api, key.as_ref());
-    match body.state {
+    let sequence = match body.state {
         ProposalState::Confirmed => {
             choice::confirm(api.store.pool(), api.service.cdr(), deciding, recording).await
         }
@@ -299,29 +279,15 @@ pub async fn decide(
             ));
         }
     }
-    .map_err(refused)?;
-    let sequence = structure_event(
-        &api,
-        execution_id,
-        from,
-        key.as_ref(),
-        &[
-            StructureEventKind::ProposalConfirmed,
-            StructureEventKind::ProposalRejected,
-        ],
-    )
-    .await?;
+    .map_err(refused)?
+    .seq;
     let (after, _) = api.proposal(&principal, proposal_id).await?;
-    Ok(Created {
-        location: format!("/work_plan_execution/{execution_id}/history/{sequence}"),
-        tag: Some(Tag::new(proposal_id, after.row_version)),
-        identifier: EventIdentifier {
-            work_plan_execution: execution_id.to_string(),
-            sequence,
-        },
-        representation: after.record,
-    }
-    .answer(Prefer::of(&headers)))
+    Ok(event_created(
+        (execution_id, sequence),
+        Tag::new(proposal_id, after.row_version),
+        after.record,
+        &headers,
+    ))
 }
 
 /// `POST /group_execution/{uid}/branch_choice`: `choose_branch` at the
@@ -373,9 +339,8 @@ pub async fn choose_branch(
             "only the performer of the group's task plan chooses its branch",
         ));
     }
-    let from = head(&api, execution_id).await?;
     let now = now(&api).await?;
-    choice::choose_branch(
+    let sequence = choice::choose_branch(
         api.store.pool(),
         api.service.cdr(),
         Choosing {
@@ -389,27 +354,13 @@ pub async fn choose_branch(
         transition_recording(&api, read.key.as_ref()),
     )
     .await
-    .map_err(refused)?;
-    let sequence = structure_event(
-        &api,
-        execution_id,
-        from,
-        read.key.as_ref(),
-        &[
-            StructureEventKind::BranchChosen,
-            StructureEventKind::BranchOverridden,
-        ],
-    )
-    .await?;
+    .map_err(refused)?
+    .seq;
     let after = api.group(&principal, group_id).await?;
-    Ok(Created {
-        location: format!("/work_plan_execution/{execution_id}/history/{sequence}"),
-        tag: Some(Tag::new(group_id, after.scope_version)),
-        identifier: EventIdentifier {
-            work_plan_execution: execution_id.to_string(),
-            sequence,
-        },
-        representation: after.group.record,
-    }
-    .answer(Prefer::of(&headers)))
+    Ok(event_created(
+        (execution_id, sequence),
+        Tag::new(group_id, after.scope_version),
+        after.group.record,
+        &headers,
+    ))
 }

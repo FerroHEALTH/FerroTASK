@@ -95,6 +95,12 @@ over `commit_audit/time_committed` through one stored query it registers,
 watch, never `composition-*`, so register those templates on the client
 at the authorization server.
 
+A subscriber's events go to the `https` endpoint its subscription names.
+Set `[credentials.outbound] trust_roots_file` to the PEM bundle of the roots
+those endpoints' certificates chain to; without it `POST /subscription`
+answers `503` and no event is delivered. A delivery that is not answered
+`2xx` is tried again, waiting twice as long each time up to ten minutes.
+
 ## Who may call the API
 
 The REST API under `{base}/ferrotask/rest/openehr/v1` is a SMART App Launch 2.2.0 resource
@@ -213,6 +219,9 @@ each route for every resource:
 | `DELETE` | `/halt/{id}` | `user/admin-halt.d` | the area `halt` | an administrator or a clinical approver |
 | `GET` | `/held_commit` | `user/admin-halt.s` | the area `halt` | an administrator or a clinical approver |
 | `POST` | `/held_commit/{commit_id}/decision` | `user/admin-halt.u` | the area `halt` | an administrator or a clinical approver |
+| `POST` | `/subscription` | `user/admin-subscription.c` | the area `subscription` | any caller the scope admits |
+| `GET` | `/subscription/{uid}` | `user/admin-subscription.r` | the area `subscription` | any caller the scope admits |
+| `DELETE` | `/subscription/{uid}` | `user/admin-subscription.d` | the area `subscription` | any caller the scope admits |
 | `GET` | `/safe_mode` | `user/admin-safe_mode.r` | the area `safe_mode` | an administrator or a clinical approver |
 | `DELETE` | `/safe_mode` | `user/admin-safe_mode.d` | the area `safe_mode` | an administrator or a clinical approver |
 

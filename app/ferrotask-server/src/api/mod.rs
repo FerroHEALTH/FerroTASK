@@ -40,6 +40,8 @@ pub mod listing;
 pub mod onward;
 pub mod proposal_ops;
 pub mod settings;
+mod subjects;
+pub mod subscriptions;
 pub mod task_ops;
 pub mod tasks;
 pub mod user_mappings;
@@ -179,6 +181,7 @@ pub struct Api {
     module_trust: Arc<ferrotask_cds::trust::Keyring>,
     catalog: Arc<crate::hooks::catalog::StoreCatalog>,
     terminologies: Arc<crate::hooks::terminology::Terminologies>,
+    subscriptions: bool,
 }
 
 /// The held commit points a replica decides, through the CDR port acting
@@ -245,6 +248,7 @@ impl Api {
             priorities: None,
             module_trust: Arc::default(),
             terminologies: Arc::default(),
+            subscriptions: false,
         }
     }
 
@@ -363,7 +367,7 @@ impl Api {
 }
 
 /// The refusal of a record that does not exist or may not be read.
-fn not_found() -> ApiError {
+pub(crate) fn not_found() -> ApiError {
     ApiError::new(proc::NOT_FOUND, "no such record is readable")
 }
 
@@ -599,7 +603,8 @@ impl Routes {
     /// The routes of the runtime settings and the halts (sections 25.1,
     /// 25.10 and 25.11).
     fn governance(self) -> Self {
-        self.route(&Method::GET, "/setting", "list_settings", settings::list)
+        self.subscriptions()
+            .route(&Method::GET, "/setting", "list_settings", settings::list)
             .route(
                 &Method::GET,
                 "/setting/{group}",
@@ -905,7 +910,7 @@ pub fn operations() -> Vec<Operation> {
 
 /// Reads a path's `uid` as the UUID every record this store keeps is named
 /// by.
-fn uid(text: &str) -> Result<Uuid, ApiError> {
+pub(crate) fn uid(text: &str) -> Result<Uuid, ApiError> {
     Uuid::try_parse(text).map_err(|_not_uuid| ApiError::new(proc::REQUEST, "the uid is no UUID"))
 }
 

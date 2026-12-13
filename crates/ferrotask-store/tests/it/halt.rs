@@ -14,7 +14,7 @@ use ferrotask_store::journal::{JournalError, SinkView, enter_safe_mode};
 use ferrotask_store::store::Store;
 
 use crate::journal_sink::{POLICY, UNREAD, application, highest, keyring, sink};
-use crate::support::{admitted, login_as, migrated, reconnect, run};
+use crate::support::{admitted, application_store, login_as, migrated, reconnect, run};
 
 const ARTEFACT: [u8; 32] = [0xaa; 32];
 
@@ -64,8 +64,7 @@ async fn a_halt_and_its_release_take_effect_at_once_with_their_journal_entries()
     if !admitted("a_halt_and_its_release_take_effect_at_once_with_their_journal_entries") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, owner, store) = application_store().await;
     artefact(&owner).await;
     assert!(!halts(&store).await.halts(&ARTEFACT), "nothing halted");
     change(
@@ -124,8 +123,7 @@ async fn during_an_outage_and_in_safe_mode_a_halt_is_taken_and_a_release_is_not(
     if !admitted("during_an_outage_and_in_safe_mode_a_halt_is_taken_and_a_release_is_not") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, owner, store) = application_store().await;
     artefact(&owner).await;
     let outage = SinkView {
         highest: None,
