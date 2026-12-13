@@ -15,11 +15,15 @@
 //! subject key, so an erasure leaves it matching nothing.
 //!
 //! A call reads the definitions of the artefacts with open tasks
-//! ([`definitions`]), then names the subject keys of the tasks the caller
-//! sees by role or by ownership ([`located`]), opening no record. Once the
-//! caller's CDR names the keys it reads, [`page`] filters, orders, counts
-//! and pages the tasks under those keys in one statement and opens only the
-//! records of the page. No specification governs the read: our own design.
+//! ([`definitions`]), then [`page`] selects the tasks the caller sees by
+//! role or by ownership, filters them, walks them in the draft's order by
+//! the `item_execution_worklist_order` index and stops at the page, in one
+//! statement that opens no record. Only the subject keys of the page's
+//! tasks are opened, and only the page's records with them. A caller
+//! confined to one EHR's compartment is held to the subject keys of that
+//! EHR, found by its blind lookup index, never by opening a key. The total
+//! is counted only when asked for. No specification governs the read: our
+//! own design.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -39,15 +43,22 @@ use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecu
 use openehr_proc::draft::proc_2_0::execution::worklist_filter::WorklistFilter;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
-use sqlx::postgres::{PgArguments, PgRow, Postgres};
+use sqlx::PgPool;
+use sqlx::postgres::{PgArguments, Postgres};
 use sqlx::query::Query;
-use sqlx::{PgPool, Row as _};
 use uuid::Uuid;
 
 use crate::artefact::ArtefactError;
-use crate::execution::{self, ExecutionError, ItemRow, WorkPlanRow};
+use crate::execution::ExecutionError;
 use crate::executor::ExecutorError;
 use crate::seal::{CLEAR_INDEX_ALGORITHM, INDEX_ALGORITHM, Kek, SubjectKey, clear_index};
+use crate::subject::SubjectError;
+
+mod statement;
+
+use statement::{
+    Filtering, PageRow, open_into, page_statement, row_offering, row_task, subject_keys,
+};
 
 /// A worklist read that failed.
 #[derive(Debug, thiserror::Error)]
@@ -70,6 +81,9 @@ pub enum WorklistError {
     /// instant.
     #[error(transparent)]
     Order(#[from] rules::WorklistError),
+    /// A subject key of the page does not open.
+    #[error(transparent)]
+    Subject(#[from] SubjectError),
     /// A statement failed.
     #[error("a worklist statement failed")]
     Store(#[from] sqlx::Error),
@@ -528,7 +542,7 @@ pub struct Offering {
 }
 
 /// One page of the worklist.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug)]
 pub struct Page {
     /// The executions of the page's tasks, in the order of their first
     /// task on the page.
@@ -536,8 +550,12 @@ pub struct Page {
     /// The page's tasks in the draft's order, each as the index of its
     /// offering and of the task in that offering.
     pub order: Vec<(usize, usize)>,
-    /// Every task the caller sees that the filter selects.
-    pub total: usize,
+    /// Every task the caller sees that the filter selects, when the
+    /// selection asked for the count.
+    pub total: Option<usize>,
+    /// The subject keys of the page's tasks and executions, by key id: the
+    /// only keys the page opened.
+    pub keys: BTreeMap<Uuid, SubjectKey>,
 }
 
 /// What one page selects.
@@ -551,260 +569,61 @@ pub struct Selection<'a> {
     pub viewing: &'a Viewing,
     /// The key-encryption key the owner indexes derive from.
     pub kek: &'a Kek,
-    /// The subject keys of the EHRs the caller reads, by key id.
-    pub keys: &'a BTreeMap<Uuid, SubjectKey>,
+    /// For a caller confined to one EHR's compartment, the subject keys
+    /// of that EHR ([`compartment`]); `None` for a caller who is not.
+    pub compartment: Option<&'a [Uuid]>,
     /// The tasks skipped before the page.
     pub offset: usize,
     /// The most tasks the page holds.
     pub limit: usize,
+    /// Whether the page counts every task the selection selects, which
+    /// reads them all.
+    pub count: bool,
 }
 
-/// The key id a party in a record kept in the clear is matched under.
-const CLEAR: Uuid = Uuid::nil();
-
-/// A filter's members as the page statement binds them.
-#[derive(Debug, Default)]
-struct Filtering {
-    roles: Option<Vec<String>>,
-    location: Option<String>,
-    owner: Option<([u8; 32], [u8; 32])>,
-    unowned: bool,
-    subject_keys: Option<Vec<Uuid>>,
-    subject_indexes: Vec<Vec<u8>>,
-    definitions: Option<Vec<String>>,
-    priorities: Option<Vec<String>>,
-    due_before: Option<(i64, i32)>,
-    coordination_only: bool,
-}
-
-impl Filtering {
-    fn of(selection: &Selection<'_>) -> Result<Self, WorklistError> {
-        let filter = selection.filter;
-        let codes = |coded: &[DvCodedText]| {
-            coded
-                .iter()
-                .map(code)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(WorklistError::Json)
-        };
-        let mut filtering = Self {
-            roles: filter.roles.as_deref().map(codes).transpose()?,
-            location: filter
-                .location
-                .as_deref()
-                .map(code)
-                .transpose()
-                .map_err(WorklistError::Json)?,
-            unowned: filter.unowned == Some(true),
-            definitions: filter
-                .definitions
-                .as_ref()
-                .map(|wanted| wanted.iter().map(|id| id.value.clone()).collect()),
-            priorities: filter
-                .priorities
-                .as_deref()
-                .map(|wanted| {
-                    wanted
-                        .iter()
-                        .map(priority_code)
-                        .collect::<Result<Vec<_>, _>>()
-                        .map_err(WorklistError::Json)
-                })
-                .transpose()?,
-            coordination_only: filter.coordination_only == Some(true),
-            ..Self::default()
-        };
-        if let Some(wanted) = filter.owner.as_deref() {
-            let value = party_key(&wanted.namespace, &wanted.id).map_err(WorklistError::Json)?;
-            filtering.owner = Some((
-                selection.kek.index(OWNER_REF, &value),
-                clear_index(OWNER_REF, &value),
-            ));
-        }
-        if let Some(wanted) = &filter.subjects {
-            let mut keys = Vec::new();
-            for party in wanted {
-                let value = party_key(&party.namespace, &party.id).map_err(WorklistError::Json)?;
-                keys.push(CLEAR);
-                filtering
-                    .subject_indexes
-                    .push(clear_index(PARTY, &value).to_vec());
-                for (key_id, key) in selection.keys {
-                    keys.push(*key_id);
-                    filtering
-                        .subject_indexes
-                        .push(key.index(PARTY, &value).to_vec());
-                }
-            }
-            filtering.subject_keys = Some(keys);
-        }
-        if let Some(before) = filter.due_before.as_deref() {
-            let before: jiff::Timestamp = before
-                .value
-                .parse()
-                .map_err(|_not_an_instant| rules::WorklistError::Instant)?;
-            filtering.due_before = Some((before.as_second(), before.subsec_nanosecond()));
-        }
-        Ok(filtering)
-    }
-}
-
-/// One row of the page statement: the count and whether a selected time
-/// is no instant, then a page task (none on the row of an empty page) with
-/// its execution's artefact and row with the newest segment of its history,
-/// and its pending proposals and open holds.
-#[derive(Debug)]
-struct PageRow {
-    total: i64,
-    unread: bool,
-    task: Option<ItemRow>,
-    artefact: Option<Vec<u8>>,
-    execution: Option<WorkPlanRow>,
-    proposals: Option<String>,
-    holds: Option<String>,
-}
-
-impl PageRow {
-    fn read(row: &PgRow) -> Result<Self, sqlx::Error> {
-        let id: Option<Uuid> = row.try_get("item_execution_id")?;
-        let execution_id: Option<Uuid> = row.try_get("execution_id")?;
-        let state: Option<String> = row.try_get("state")?;
-        let row_version: Option<i64> = row.try_get("row_version")?;
-        let task = match (id, execution_id, state, row_version) {
-            (Some(id), Some(execution_id), Some(state), Some(row_version)) => Some((
-                id,
-                execution_id,
-                state,
-                row.try_get("record")?,
-                row.try_get("record_sealed")?,
-                row.try_get("key_id")?,
-                row.try_get("seal_algorithm")?,
-                row_version,
-            )),
-            _ => None,
-        };
-        let status: Option<String> = row.try_get("execution_status")?;
-        let execution_version: Option<i64> = row.try_get("execution_row_version")?;
-        let execution = match (status, execution_version) {
-            (Some(status), Some(row_version)) => Some((
-                status,
-                row.try_get("execution_record")?,
-                row.try_get("execution_record_sealed")?,
-                row.try_get("execution_key")?,
-                row.try_get("execution_seal_algorithm")?,
-                row_version,
-                row.try_get("head")?,
-            )),
-            _ => None,
-        };
-        Ok(Self {
-            total: row.try_get("total")?,
-            unread: row.try_get("unread")?,
-            task,
-            artefact: row.try_get("artefact_hash")?,
-            execution,
-            proposals: row.try_get("proposals")?,
-            holds: row.try_get("holds")?,
-        })
-    }
-}
-
-/// The page statement over [`SEEN`]: `$10` the readable key ids, `$11` to
-/// `$22` the filter, `$23` and `$24` the offset and the limit.
-fn page_statement() -> String {
-    format!(
-        "WITH seen AS ( \
-           SELECT i.item_execution_id, i.execution_id, i.key_id, w.key_id AS execution_key, \
-             i.owner_index, i.owner_ref_index, i.focus_index, i.priority_code, i.priority_rank, \
-             i.due_second, i.due_nanosecond, i.due_unread, i.available_second, \
-             i.available_nanosecond, i.available_unread, w.definition_id, w.subject_index, \
-             f.roles, f.location, f.coordination \
-           {SEEN} \
-             AND (i.key_id IS NULL OR i.key_id IN (SELECT unnest($10::uuid[]))) \
-             AND (w.key_id IS NULL OR w.key_id IN (SELECT unnest($10::uuid[]))) \
-         ), matched AS ( \
-           SELECT s.* FROM seen s \
-           WHERE ($11::text[] IS NULL OR s.roles ?| $11::text[]) \
-             AND ($12::text IS NULL OR s.location = $12) \
-             AND ($13::bytea IS NULL \
-               OR s.owner_ref_index = CASE WHEN s.key_id IS NULL THEN $14 ELSE $13 END) \
-             AND (NOT $15 OR s.owner_index IS NULL) \
-             AND ($16::uuid[] IS NULL OR EXISTS ( \
-               SELECT 1 FROM unnest($16::uuid[], $17::bytea[]) AS p(key_id, party) \
-               WHERE (p.key_id = coalesce(s.execution_key, '{CLEAR}') \
-                   AND p.party = s.subject_index) \
-                 OR (p.key_id = coalesce(s.key_id, '{CLEAR}') AND p.party = s.focus_index))) \
-             AND ($18::text[] IS NULL OR s.definition_id = ANY($18)) \
-             AND ($19::text[] IS NULL OR s.priority_code = ANY($19)) \
-             AND ($20::bigint IS NULL OR (s.due_second, s.due_nanosecond) < ($20, $21::integer)) \
-             AND (NOT $22 OR s.coordination) \
-         ) \
-         SELECT t.total, t.unread, p.item_execution_id, p.state, p.record, p.record_sealed, \
-           p.key_id, p.seal_algorithm, p.row_version, p.execution_id, p.artefact_hash, \
-           p.execution_status, p.execution_record, p.execution_record_sealed, \
-           p.execution_key, p.execution_seal_algorithm, p.execution_row_version, p.head, \
-           p.proposals, p.holds \
-         FROM (SELECT count(*) AS total, \
-             coalesce(bool_or(m.due_unread OR m.available_unread), false) \
-               OR ($20::bigint IS NOT NULL AND EXISTS (SELECT 1 FROM seen s WHERE s.due_unread)) \
-               AS unread \
-           FROM matched m) t \
-         LEFT JOIN LATERAL ( \
-           SELECT row_number() OVER ( \
-               ORDER BY top.priority_rank NULLS LAST, top.due_second NULLS LAST, \
-                 top.due_nanosecond, top.available_second NULLS LAST, \
-                 top.available_nanosecond, top.uid COLLATE \"C\") AS place, \
-             top.item_execution_id, i.state, i.record::text AS record, i.record_sealed, \
-             i.key_id, i.seal_algorithm, i.row_version, top.execution_id, w.artefact_hash, \
-             w.status AS execution_status, w.record::text AS execution_record, \
-             w.record_sealed AS execution_record_sealed, w.key_id AS execution_key, \
-             w.seal_algorithm AS execution_seal_algorithm, w.row_version AS execution_row_version, \
-             (SELECT h.segment_id FROM history_segment h WHERE h.instance_id = top.execution_id \
-               ORDER BY h.first_seq DESC LIMIT 1) AS head, \
-             (SELECT coalesce(json_agg(r.record ORDER BY r.proposal_id), '[]')::text \
-               FROM proposal r WHERE r.execution_id = top.execution_id \
-                 AND r.proposal_state = 'pending') AS proposals, \
-             (SELECT coalesce(json_agg(o.record ORDER BY o.hold_id), '[]')::text \
-               FROM hold o WHERE o.execution_id = top.execution_id AND o.hold_state = 'open') \
-               AS holds \
-           FROM ( \
-             SELECT m.item_execution_id, m.execution_id, m.priority_rank, m.due_second, \
-               m.due_nanosecond, m.available_second, m.available_nanosecond, \
-               m.item_execution_id::text AS uid \
-             FROM matched m \
-             ORDER BY m.priority_rank NULLS LAST, m.due_second NULLS LAST, m.due_nanosecond, \
-               m.available_second NULLS LAST, m.available_nanosecond, \
-               m.item_execution_id::text COLLATE \"C\" \
-             OFFSET $23 LIMIT $24 \
-           ) top \
-           JOIN item_execution i ON i.item_execution_id = top.item_execution_id \
-           JOIN work_plan_execution w ON w.execution_id = top.execution_id \
-         ) p ON true \
-         ORDER BY p.place"
+/// Returns the subject keys of the EHR whose blind lookup indexes are
+/// `ehr_indexes`, the keys a caller confined to that EHR's compartment is
+/// held to, opening none.
+///
+/// # Errors
+///
+/// Returns [`WorklistError::Store`] when the read fails.
+pub async fn compartment(
+    pool: &PgPool,
+    ehr_indexes: &[Vec<u8>],
+) -> Result<Vec<Uuid>, WorklistError> {
+    Ok(
+        sqlx::query_scalar("SELECT key_id FROM subject_key WHERE ehr_index = ANY($1)")
+            .bind(ehr_indexes)
+            .fetch_all(pool)
+            .await?,
     )
 }
 
 /// Reads one page of the tasks `selection` selects, in the draft's order.
 ///
 /// A page holds the task executions in the selection's states that the
-/// caller sees under the keys it reads and its filter selects, with the
-/// number of them; only the page's records are opened.
+/// caller sees and its filter selects, with their number when the
+/// selection asks for it; only the subject keys and records of the page's
+/// tasks are opened, except that a filter naming subjects opens the keys
+/// its indexes are derived from.
 ///
 /// # Errors
 ///
 /// Returns [`WorklistError::Order`] for a `due_before` or a selected time
 /// that is no instant, [`WorklistError::Execution`] for a record that does
-/// not open or disagrees with its columns, [`WorklistError::Json`] for a
-/// proposal or hold that does not read, and [`WorklistError::Store`] when
-/// the read fails.
+/// not open or disagrees with its columns, [`WorklistError::Subject`] for a
+/// subject key that does not open, [`WorklistError::Json`] for a proposal
+/// or hold that does not read, and [`WorklistError::Store`] when the read
+/// fails.
 pub async fn page(
     pool: &PgPool,
     definitions: &Definitions,
     selection: &Selection<'_>,
 ) -> Result<Page, WorklistError> {
-    let filtering = Filtering::of(selection)?;
+    let subject_keys = subject_keys(pool, definitions, selection).await?;
+    let filtering = Filtering::of(selection, &subject_keys)?;
     let facts = definitions.columns();
-    let readable: Vec<Uuid> = selection.keys.keys().copied().collect();
     // NOTE: a page that starts or ends past i64::MAX tasks reads as one past the last task.
     let offset = i64::try_from(selection.offset).unwrap_or(i64::MAX);
     let limit = i64::try_from(selection.limit).unwrap_or(i64::MAX);
@@ -818,7 +637,7 @@ pub async fn page(
         .bind(selection.viewing.owner_sealed.as_slice())
         .bind(selection.viewing.owner_clear.as_slice())
         .bind(&selection.viewing.roles)
-        .bind(readable)
+        .bind(selection.compartment)
         .bind(filtering.roles)
         .bind(filtering.location)
         .bind(filtering.owner.map(|(sealed, _)| sealed.to_vec()))
@@ -833,6 +652,7 @@ pub async fn page(
         .bind(filtering.coordination_only)
         .bind(offset)
         .bind(limit)
+        .bind(selection.count)
         .fetch_all(pool)
         .await?
         .iter()
@@ -840,29 +660,46 @@ pub async fn page(
         .collect::<Result<Vec<_>, _>>()?;
     let (total, unread) = rows
         .first()
-        .map_or((0, false), |row| (row.total, row.unread));
+        .map_or((None, false), |row| (row.total, row.unread));
     if unread {
         return Err(rules::WorklistError::Instant.into());
+    }
+    let total = match total {
+        Some(total) => {
+            Some(usize::try_from(total).map_err(|_negative| ExecutionError::Inconsistent)?)
+        }
+        None if selection.count => Some(0),
+        None => None,
+    };
+    let mut keys = BTreeMap::new();
+    for row in &rows {
+        let task_key = row.task.as_ref().and_then(|task| task.5);
+        let execution_key = row.execution.as_ref().and_then(|execution| execution.3);
+        open_into(&mut keys, selection.kek, task_key, row.task_key.as_ref())?;
+        open_into(
+            &mut keys,
+            selection.kek,
+            execution_key,
+            row.execution_key.as_ref(),
+        )?;
     }
     let mut paged = Page {
         offerings: Vec::new(),
         order: Vec::new(),
-        total: usize::try_from(total).map_err(|_negative| ExecutionError::Inconsistent)?,
+        total,
+        keys: BTreeMap::new(),
     };
     let mut at: BTreeMap<Uuid, usize> = BTreeMap::new();
     for mut row in rows {
-        let Some((execution_id, task)) = row_task(&mut row, selection.keys)? else {
+        let Some((execution_id, task)) = row_task(&mut row, &keys)? else {
             continue;
         };
         let index = if let Some(index) = at.get(&execution_id) {
             *index
         } else {
-            paged.offerings.push(row_offering(
-                execution_id,
-                row,
-                definitions,
-                selection.keys,
-            )?);
+            paged
+                .offerings
+                .push(row_offering(execution_id, row, definitions, &keys)?);
             let index = paged.offerings.len() - 1;
             at.insert(execution_id, index);
             index
@@ -874,65 +711,6 @@ pub async fn page(
         offering.tasks.push(task);
         paged.order.push((index, offering.tasks.len() - 1));
     }
+    paged.keys = keys;
     Ok(paged)
-}
-
-/// The page task of `row`, opened with its key, with its execution id;
-/// `None` on the row of an empty page.
-fn row_task(
-    row: &mut PageRow,
-    keys: &BTreeMap<Uuid, SubjectKey>,
-) -> Result<Option<(Uuid, OpenTask)>, WorklistError> {
-    let Some(item) = row.task.take() else {
-        return Ok(None);
-    };
-    let (execution_id, key_id) = (item.1, item.5);
-    let stored = execution::item_from_row(item, key_id.and_then(|key_id| keys.get(&key_id)))?;
-    let ItemExecution::TaskExecution(task) = stored.record else {
-        return Err(ExecutionError::Inconsistent.into());
-    };
-    Ok(Some((
-        execution_id,
-        OpenTask {
-            task: *task,
-            row_version: stored.row_version,
-            key_id,
-        },
-    )))
-}
-
-/// The execution `execution_id` of `row`, opened with its key, with its
-/// definition and its pending proposals and open holds, and no task yet.
-fn row_offering(
-    execution_id: Uuid,
-    row: PageRow,
-    definitions: &Definitions,
-    keys: &BTreeMap<Uuid, SubjectKey>,
-) -> Result<Offering, WorklistError> {
-    let (Some(artefact), Some(execution)) = (row.artefact, row.execution) else {
-        return Err(ExecutionError::Inconsistent.into());
-    };
-    let key_id = execution.3;
-    let key = key_id.and_then(|key_id| keys.get(&key_id));
-    let stored = execution::work_plan_from_row(execution_id, execution, key)?;
-    let definition = definitions
-        .plans
-        .get(&artefact)
-        .ok_or(ExecutionError::Inconsistent)?
-        .as_ref()
-        .clone();
-    Ok(Offering {
-        execution: stored.record,
-        key_id,
-        definition,
-        task_definitions: definitions.refined.clone(),
-        tasks: Vec::new(),
-        proposals: records(row.proposals.as_deref())?,
-        holds: records(row.holds.as_deref())?,
-    })
-}
-
-/// Reads the JSON array of records `json`.
-fn records<T: serde::de::DeserializeOwned>(json: Option<&str>) -> Result<Vec<T>, WorklistError> {
-    serde_json::from_str(json.unwrap_or("[]")).map_err(WorklistError::Json)
 }

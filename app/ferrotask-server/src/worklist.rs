@@ -5,15 +5,15 @@
 //! W1) under the caller's own access (`docs/architecture.md` sections 7.7
 //! and 11.3).
 //!
-//! [`query`] locates every execution with an open task before it opens a
-//! record, asks the [`Readable`] port which of their EHRs the caller's own
-//! token reads, and opens only those. A task the caller may not read is
-//! never opened, so it changes no count, page or order: the filter, the
-//! order and the page apply to the tasks that remain, and the total counts
-//! only them (EHDS Art 8). Each remaining task is offered when the caller
-//! owns it or holds a role its `PERFORMER_SPEC` names, through the role
-//! claims the `roles` runtime setting maps ([`roles`]), and when it passes
-//! the `WORKLIST_FILTER`.
+//! [`query`] decides what the caller sees in the store, opening no key to
+//! decide it: a task is offered when the caller owns it or holds a role its
+//! `PERFORMER_SPEC` names, through the role claims the `roles` runtime
+//! setting maps ([`roles`]), and when it passes the `WORKLIST_FILTER`. A
+//! caller whose token is confined to one EHR's compartment is held to that
+//! EHR's subject keys, found by the EHR's blind lookup index
+//! ([`Compartment`]). The page is read in the draft's order and only the
+//! subject keys and records of its tasks are opened; the total is counted
+//! only when asked for.
 //!
 //! A pending proposal rests on the patient data its basis names, which a
 //! background evaluation read under FerroTASK's service identity. It is
@@ -21,12 +21,12 @@
 //! again under the caller's token and finds what the proposal was made
 //! from; otherwise the entry carries no proposal, so the filter reveals no
 //! restriction. [`CdrRecheck`] is that port over the caller's CDR port. No
-//! specification governs the access probe or the re-check: our own design.
+//! specification governs the compartment or the re-check: our own design.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::future::Future;
 
-use ferrotask_engine::cdr::{CdrPort, EhrId};
+use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::system_call::{SystemAnswer, SystemCaller, SystemRequest};
 use ferrotask_engine::worklist::{DEFAULT_STATES, Offered, Viewer};
 use ferrotask_engine::{perform, phase};
@@ -34,7 +34,6 @@ use ferrotask_store::execution::{self, ExecutionError};
 use ferrotask_store::hook;
 use ferrotask_store::populate::{self, Populating};
 use ferrotask_store::seal::{Kek, SubjectKey};
-use ferrotask_store::subject::{self, SubjectError};
 use ferrotask_store::transition::Recording;
 use ferrotask_store::worklist::{self as store, Offering, OpenTask};
 use jiff::ZonedDateTime;
@@ -48,7 +47,6 @@ use openehr_proc::draft::proc_2_0::execution::worklist_filter::WorklistFilter;
 use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use sqlx::PgPool;
-use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use crate::settings::schema::PerformerRole;
@@ -78,108 +76,15 @@ pub fn roles(performers: &[PerformerRole], holds: impl Fn(&str) -> bool) -> Vec<
         .collect()
 }
 
-/// Which EHRs the caller's own token reads, by the subject keys that seal
-/// their records.
-pub trait Readable: Sync {
-    /// A probe that did not answer.
-    type Error: std::error::Error + Send + Sync + 'static;
-
-    /// Returns the key of each of `key_ids` whose EHR the caller reads,
-    /// by key id; a key the caller may not use is left out.
-    fn readable(
-        &self,
-        key_ids: BTreeSet<Uuid>,
-    ) -> impl Future<Output = Result<BTreeMap<Uuid, SubjectKey>, Self::Error>> + Send;
-}
-
-/// The probes [`CdrReadable`] keeps in flight (`docs/architecture.md`
-/// section 20, Q8).
-pub const PROBES_IN_FLIGHT: usize = 8;
-
-/// The probe over the caller's own CDR port.
-///
-/// Each key opens under the key-encryption key with the EHR it is the key
-/// of, and the CDR is asked whether the caller reads that EHR,
-/// [`PROBES_IN_FLIGHT`] at a time. A key an erasure deleted and an EHR the
-/// CDR answers `404` for are left out alike.
-#[derive(Debug)]
-pub struct CdrReadable<'a, C> {
-    /// The store.
-    pub pool: &'a PgPool,
-    /// The key-encryption key every subject key is wrapped under.
-    pub kek: &'a Kek,
-    /// The CDR port acting for the caller.
-    pub cdr: &'a C,
-}
-
-/// A probe that did not answer.
-#[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum ProbeError<E: std::error::Error + 'static> {
-    /// A subject key could not be opened.
-    #[error("a subject key could not be opened")]
-    Subject(#[source] SubjectError),
-    /// The CDR did not answer whether the caller reads an EHR.
-    #[error("the CDR did not answer whether the caller reads an EHR")]
-    Cdr(#[source] E),
-    /// A probe task stopped before it answered.
-    #[error("a probe stopped before it answered")]
-    Stopped(#[source] tokio::task::JoinError),
-}
-
-impl<C> Readable for CdrReadable<'_, C>
-where
-    C: CdrPort + Clone + Send + Sync + 'static,
-    C::Error: Send + Sync,
-{
-    type Error = ProbeError<C::Error>;
-
-    async fn readable(
-        &self,
-        key_ids: BTreeSet<Uuid>,
-    ) -> Result<BTreeMap<Uuid, SubjectKey>, Self::Error> {
-        let key_ids: Vec<Uuid> = key_ids.into_iter().collect();
-        let mut opened = BTreeMap::new();
-        let mut ehrs = Vec::with_capacity(key_ids.len());
-        for (key, ehr) in subject::with_ehrs(self.pool, &key_ids, self.kek)
-            .await
-            .map_err(ProbeError::Subject)?
-        {
-            let key_id = key.key_id();
-            opened.insert(key_id, key);
-            ehrs.push((key_id, EhrId::new(ehr)));
-        }
-        let mut read = BTreeSet::new();
-        let mut running = JoinSet::new();
-        for (key_id, ehr) in ehrs {
-            if running.len() >= PROBES_IN_FLIGHT
-                && let Some(done) = running.join_next().await
-            {
-                collect(done, &mut read)?;
-            }
-            let cdr = self.cdr.clone();
-            running.spawn(async move { (key_id, cdr.reads_ehr(&ehr).await) });
-        }
-        while let Some(done) = running.join_next().await {
-            collect(done, &mut read)?;
-        }
-        Ok(opened
-            .into_iter()
-            .filter(|(key_id, _)| read.contains(key_id))
-            .collect())
-    }
-}
-
-/// Keeps the key id of one probe that answered the caller reads its EHR.
-fn collect<E: std::error::Error + 'static>(
-    done: Result<(Uuid, Result<bool, E>), tokio::task::JoinError>,
-    read: &mut BTreeSet<Uuid>,
-) -> Result<(), ProbeError<E>> {
-    let (key_id, answer) = done.map_err(ProbeError::Stopped)?;
-    if answer.map_err(ProbeError::Cdr)? {
-        read.insert(key_id);
-    }
-    Ok(())
+/// Which records a caller may see beside their roles and ownership.
+#[derive(Debug, Clone, Copy)]
+pub enum Compartment<'a> {
+    /// A caller not confined to one EHR.
+    Every,
+    /// A caller confined to one EHR's compartment: the blind lookup
+    /// indexes of its EHR under every retained lookup key, `None` when the
+    /// token names no EHR and so reaches no record.
+    Ehr(Option<&'a [Vec<u8>]>),
 }
 
 /// Whether a pending proposal still rests on what the caller's own token
@@ -203,8 +108,9 @@ pub trait Recheck: Sync {
 pub struct Page {
     /// The entries of the page, in the draft's order.
     pub entries: Vec<WorklistEntry>,
-    /// Every entry the caller may see that the filter selects.
-    pub total: usize,
+    /// Every entry the caller may see that the filter selects, when the
+    /// query asked for the count.
+    pub total: Option<usize>,
     /// The pending offers of accepted CDS Hooks suggestions' actions to the
     /// caller, each over an EHR the caller reads, oldest first
     /// (`docs/architecture.md` section 11.2).
@@ -214,14 +120,10 @@ pub struct Page {
 /// A `query_worklist` that gave no answer.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
-pub enum WorklistError<K, R>
+pub enum WorklistError<R>
 where
-    K: std::error::Error + 'static,
     R: std::error::Error + 'static,
 {
-    /// The access probe did not answer.
-    #[error("the CDR did not answer which EHRs the caller reads")]
-    Probe(#[source] K),
     /// A re-check did not answer.
     #[error("a proposal's re-check under the caller's token did not answer")]
     Recheck(#[source] R),
@@ -249,51 +151,47 @@ pub struct Query<'a> {
     pub subject: &'a str,
     /// The key-encryption key the store's worklist indexes derive from.
     pub kek: &'a Kek,
+    /// The records the caller may see beside their roles and ownership.
+    pub compartment: Compartment<'a>,
+    /// Whether the answer counts every entry the caller sees, which reads
+    /// them all.
+    pub count: bool,
 }
 
 /// Answers `query` over the store `pool` under the caller's own access.
 ///
-/// Only the records of the page's tasks are opened, under the keys of the
-/// EHRs `readable` finds the caller reads, and each pending proposal on
-/// the page is offered only once `recheck` holds it.
-///
-/// The keys asked about are those of the tasks the caller sees by role or
-/// ownership, and of their offers; the filter, the order, the count and the
-/// page apply in the store to the tasks under the keys the caller reads.
+/// The store selects, orders and pages the tasks the caller sees, and
+/// opens only the subject keys and records of the page's tasks; each
+/// pending proposal on the page is offered only once `recheck` holds it.
 /// Beside them stand the caller's pending offers of accepted CDS Hooks
-/// suggestions' actions, each over an EHR the caller reads.
+/// suggestions' actions, held to the caller's compartment.
 ///
 /// # Errors
 ///
-/// Returns [`WorklistError::Probe`] or [`WorklistError::Recheck`] when a
-/// port did not answer, [`WorklistError::Offers`] when the offers do not
-/// read, and [`WorklistError::Store`] when the store does not read or a
-/// time is no instant. Nothing is answered in part.
-pub async fn query<K: Readable, R: Recheck>(
+/// Returns [`WorklistError::Recheck`] when a re-check did not answer,
+/// [`WorklistError::Offers`] when the offers do not read, and
+/// [`WorklistError::Store`] when the store does not read, a key does not
+/// open or a time is no instant. Nothing is answered in part.
+pub async fn query<R: Recheck>(
     pool: &PgPool,
-    readable: &K,
     recheck: &R,
     query: Query<'_>,
-) -> Result<Page, WorklistError<K::Error, R::Error>> {
+) -> Result<Page, WorklistError<R::Error>> {
     let states = query
         .filter
         .states
         .clone()
         .unwrap_or_else(|| DEFAULT_STATES.to_vec());
     let viewing = store::Viewing::new(query.kek, query.viewer.party, query.viewer.roles)?;
+    let compartment = match query.compartment {
+        Compartment::Every => None,
+        Compartment::Ehr(None) => Some(Vec::new()),
+        Compartment::Ehr(Some(indexes)) => Some(store::compartment(pool, indexes).await?),
+    };
     let definitions = store::definitions(pool, &states).await?;
-    let located = store::located(pool, &definitions, &states, &viewing).await?;
     let offered = hook::offers(pool, query.subject)
         .await
         .map_err(|error| WorklistError::Offers(Box::new(error)))?;
-    let key_ids: BTreeSet<Uuid> = located
-        .into_iter()
-        .chain(offered.iter().filter_map(|offer| offer.key_id))
-        .collect();
-    let keys = readable
-        .readable(key_ids)
-        .await
-        .map_err(WorklistError::Probe)?;
     let page = store::page(
         pool,
         &definitions,
@@ -302,9 +200,10 @@ pub async fn query<K: Readable, R: Recheck>(
             states: &states,
             viewing: &viewing,
             kek: query.kek,
-            keys: &keys,
+            compartment: compartment.as_deref(),
             offset: query.offset,
             limit: query.limit,
+            count: query.count,
         },
     )
     .await?;
@@ -318,15 +217,15 @@ pub async fn query<K: Readable, R: Recheck>(
         ) else {
             continue;
         };
-        entries.push(entry(offering, open, &keys, recheck).await?);
+        entries.push(entry(offering, open, &page.keys, recheck).await?);
     }
-    // NOTE: docs/architecture.md section 11.3: an offer over an EHR the caller no longer reads is left out, as a task is.
+    // NOTE: docs/architecture.md section 11.3: a compartment holds its caller to the offers over its own EHR, as it does the tasks.
     let offers = offered
         .into_iter()
         .filter(|offer| {
-            offer
-                .key_id
-                .is_some_and(|key_id| keys.contains_key(&key_id))
+            compartment
+                .as_ref()
+                .is_none_or(|keys| keys.contains(&offer.key_id))
         })
         .collect();
     Ok(Page {
@@ -338,12 +237,12 @@ pub async fn query<K: Readable, R: Recheck>(
 
 /// The `WORKLIST_ENTRY` of the task `open` of `offering`, with its pending
 /// proposal once `recheck` holds a proposal that rests on patient data.
-async fn entry<K: std::error::Error + 'static, R: Recheck>(
+async fn entry<R: Recheck>(
     offering: &Offering,
     open: &OpenTask,
     keys: &BTreeMap<Uuid, SubjectKey>,
     recheck: &R,
-) -> Result<WorklistEntry, WorklistError<K, R::Error>> {
+) -> Result<WorklistEntry, WorklistError<R::Error>> {
     let task = &open.task;
     let item = phase::plan_item(&offering.definition, &task.item_id).ok_or(
         store::WorklistError::Execution(ExecutionError::Inconsistent),

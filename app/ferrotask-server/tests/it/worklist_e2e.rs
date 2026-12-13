@@ -2,14 +2,13 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! `query_worklist` under the caller's own access against the store
-//! (`docs/architecture.md` sections 7.7 and 11.3): a task whose EHR the
-//! caller's token does not read is never opened and changes no count, page
-//! or order, a task is offered by role or ownership, and a pending proposal
-//! resting on patient data is offered only once its re-check under the
-//! caller's token holds. Each case says it skipped and returns at once
-//! without `FERROTASK_E2E=1`.
+//! (`docs/architecture.md` sections 7.7 and 11.3): a caller confined to one
+//! EHR's compartment sees only that EHR's tasks, and another EHR's task
+//! changes no count, page or order; a task is offered by role or
+//! ownership; and a pending proposal resting on patient data is offered
+//! only once its re-check under the caller's token holds. Each case says it
+//! skipped and returns at once without `FERROTASK_E2E=1`.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -17,7 +16,7 @@ use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::history::Pending;
 use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_engine::worklist::Viewer;
-use ferrotask_server::worklist::{self, Page, Query, Readable, Recheck};
+use ferrotask_server::worklist::{self, Compartment, Page, Query, Recheck};
 use ferrotask_store::executor;
 use ferrotask_store::moves;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
@@ -49,8 +48,7 @@ fn definition() -> [u8; 32] {
     crate::deploy_e2e::content_hash(&serde_json::to_vec(&work_plan()).unwrap())
 }
 
-/// The EHRs of the three executions; the caller's token reads only the
-/// first and the third.
+/// The EHRs of the three executions.
 const EHRS: [&str; 3] = [
     "3b1f6a52-2c4d-4e8f-9a1b-0c2d3e4f5a61",
     "3b1f6a52-2c4d-4e8f-9a1b-0c2d3e4f5a62",
@@ -207,38 +205,6 @@ async fn execute(application: &Store, index: usize, ehr: &str) -> Uuid {
     key.key_id()
 }
 
-/// The probe of a caller whose token reads the EHRs of `allowed`, counting
-/// the key ids it was asked about.
-pub(crate) struct Reads<'a> {
-    pub(crate) pool: &'a sqlx::PgPool,
-    pub(crate) allowed: BTreeSet<Uuid>,
-    pub(crate) asked: AtomicUsize,
-}
-
-#[derive(Debug, thiserror::Error)]
-#[error("the fixture probe failed")]
-pub(crate) struct ProbeFailed(#[source] subject::SubjectError);
-
-impl Readable for Reads<'_> {
-    type Error = ProbeFailed;
-
-    async fn readable(
-        &self,
-        key_ids: BTreeSet<Uuid>,
-    ) -> Result<BTreeMap<Uuid, SubjectKey>, Self::Error> {
-        self.asked.fetch_add(key_ids.len(), Ordering::SeqCst);
-        let mut keys = BTreeMap::new();
-        for key_id in key_ids.intersection(&self.allowed) {
-            let key = subject::key_by_id(self.pool, *key_id, &kek())
-                .await
-                .map_err(ProbeFailed)?
-                .unwrap();
-            keys.insert(*key_id, key);
-        }
-        Ok(keys)
-    }
-}
-
 /// A re-check that answers `holds` and counts its calls.
 pub(crate) struct Answers {
     pub(crate) holds: bool,
@@ -271,9 +237,11 @@ pub(crate) fn no_filter() -> WorklistFilter {
     serde_json::from_value(json!({"_type": "WORKLIST_FILTER"})).unwrap()
 }
 
-async fn page<K: Readable, R: Recheck>(
+/// The page `(offset, limit)` of the worklist of a caller holding `roles`
+/// in `compartment`, counted when `count`.
+async fn query<R: Recheck>(
     stores: &Stores,
-    reads: &K,
+    (compartment, count): (Compartment<'_>, bool),
     recheck: &R,
     roles: &[DvCodedText],
     (offset, limit): (usize, usize),
@@ -281,7 +249,6 @@ async fn page<K: Readable, R: Recheck>(
     let me = PartyProxy::PartySelf(PartySelf { external_ref: None });
     worklist::query(
         stores.application.pool(),
-        reads,
         recheck,
         Query {
             filter: &no_filter(),
@@ -290,10 +257,34 @@ async fn page<K: Readable, R: Recheck>(
             limit,
             subject: "worklist-caller",
             kek: &kek(),
+            compartment,
+            count,
         },
     )
     .await
     .unwrap()
+}
+
+/// The counted page `(offset, limit)` of a caller holding `roles` who is
+/// confined to no EHR.
+async fn page<R: Recheck>(
+    stores: &Stores,
+    recheck: &R,
+    roles: &[DvCodedText],
+    window: (usize, usize),
+) -> Page {
+    query(stores, (Compartment::Every, true), recheck, roles, window).await
+}
+
+/// The first page of 20 of a caller holding `roles` who is confined to no
+/// EHR, uncounted, as a worklist call answers by default.
+async fn listed<R: Recheck>(stores: &Stores, recheck: &R, roles: &[DvCodedText]) -> Page {
+    query(stores, (Compartment::Every, false), recheck, roles, (0, 20)).await
+}
+
+/// The total of a counted page.
+fn total(page: &Page) -> usize {
+    page.total.expect("a counted page carries its total")
 }
 
 fn executions(page: &Page) -> Vec<String> {
@@ -304,56 +295,77 @@ fn executions(page: &Page) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn a_task_whose_ehr_the_caller_does_not_read_leaves_no_trace_in_counts_or_pages() {
-    if !admitted("a_task_whose_ehr_the_caller_does_not_read_leaves_no_trace_in_counts_or_pages") {
+async fn a_compartment_holds_the_worklist_to_its_ehr_and_another_ehr_leaves_no_trace() {
+    if !admitted("a_compartment_holds_the_worklist_to_its_ehr_and_another_ehr_leaves_no_trace") {
         return;
     }
-    let (stores, key_ids) = case().await;
-    let reads = Reads {
-        pool: stores.application.pool(),
-        allowed: BTreeSet::from([key_ids[0], key_ids[2]]),
-        asked: AtomicUsize::new(0),
-    };
+    let (stores, _key_ids) = case().await;
     let recheck = answers(true);
     let roles = [nurse_role()];
-    let all = page(&stores, &reads, &recheck, &roles, (0, 10)).await;
-    assert_eq!(2, all.total, "the unread EHR's task is not counted");
-    let mut seen = executions(&all);
-    seen.sort();
-    assert_eq!(
-        vec![execution_of(0).to_string(), execution_of(2).to_string()],
-        seen
-    );
-    let first = page(&stores, &reads, &recheck, &roles, (0, 1)).await;
-    let second = page(&stores, &reads, &recheck, &roles, (1, 1)).await;
-    let past = page(&stores, &reads, &recheck, &roles, (2, 1)).await;
-    assert_eq!((2, 2, 2), (first.total, second.total, past.total));
+    let all = page(&stores, &recheck, &roles, (0, 10)).await;
+    assert_eq!(3, total(&all));
+    let mut pages = Vec::new();
+    for offset in 0..4 {
+        let one = page(&stores, &recheck, &roles, (offset, 1)).await;
+        assert_eq!(3, total(&one), "every page counts the same tasks");
+        pages.extend(executions(&one));
+    }
     assert_eq!(
         executions(&all),
-        [executions(&first), executions(&second)].concat(),
+        pages,
         "the pages are the list in its order"
     );
-    assert_eq!(
-        Vec::<String>::new(),
-        executions(&past),
-        "no page reveals a third task"
-    );
-    assert_eq!(
-        12,
-        reads.asked.load(Ordering::SeqCst),
-        "each query asks about every EHR with an open task, once"
-    );
 
-    let everything = Reads {
-        pool: stores.application.pool(),
-        allowed: key_ids.iter().copied().collect(),
-        asked: AtomicUsize::new(0),
-    };
+    let indexes = lookup().indexes(EHRS[1]);
+    let own = query(
+        &stores,
+        (Compartment::Ehr(Some(&indexes)), true),
+        &recheck,
+        &roles,
+        (0, 10),
+    )
+    .await;
+    assert_eq!(1, total(&own), "another EHR's tasks are not counted");
+    assert_eq!(vec![execution_of(1).to_string()], executions(&own));
+    let past = query(
+        &stores,
+        (Compartment::Ehr(Some(&indexes)), true),
+        &recheck,
+        &roles,
+        (1, 1),
+    )
+    .await;
     assert_eq!(
-        3,
-        page(&stores, &everything, &recheck, &roles, (0, 10))
-            .await
-            .total
+        (1, Vec::<String>::new()),
+        (total(&past), executions(&past)),
+        "no page reveals another EHR's task"
+    );
+    let stranger = lookup().indexes("3b1f6a52-2c4d-4e8f-9a1b-0c2d3e4f5a69");
+    let unknown = query(
+        &stores,
+        (Compartment::Ehr(Some(&stranger)), true),
+        &recheck,
+        &roles,
+        (0, 10),
+    )
+    .await;
+    let none = query(
+        &stores,
+        (Compartment::Ehr(None), true),
+        &recheck,
+        &roles,
+        (0, 10),
+    )
+    .await;
+    assert_eq!(
+        (0, 0, true, true),
+        (
+            total(&unknown),
+            total(&none),
+            unknown.entries.is_empty(),
+            none.entries.is_empty()
+        ),
+        "an EHR with no task and a token with no EHR see nothing"
     );
 }
 
@@ -362,14 +374,9 @@ async fn a_caller_with_no_role_the_performer_names_and_no_claim_sees_nothing() {
     if !admitted("a_caller_with_no_role_the_performer_names_and_no_claim_sees_nothing") {
         return;
     }
-    let (stores, key_ids) = case().await;
-    let reads = Reads {
-        pool: stores.application.pool(),
-        allowed: key_ids.iter().copied().collect(),
-        asked: AtomicUsize::new(0),
-    };
-    let none = page(&stores, &reads, &answers(true), &[], (0, 10)).await;
-    assert_eq!(0, none.total);
+    let (stores, _key_ids) = case().await;
+    let none = page(&stores, &answers(true), &[], (0, 10)).await;
+    assert_eq!(0, total(&none));
     assert_eq!(Vec::<String>::new(), executions(&none));
 }
 
@@ -431,16 +438,11 @@ async fn a_background_proposal_is_offered_only_after_its_re_check_under_the_call
     }
     let (stores, key_ids) = case().await;
     propose(&stores, execution_of(0), key_ids[0], Some(vec!["lactate"])).await;
-    let reads = Reads {
-        pool: stores.application.pool(),
-        allowed: key_ids.iter().copied().collect(),
-        asked: AtomicUsize::new(0),
-    };
     let roles = [nurse_role()];
     let failing = answers(false);
-    let refused = page(&stores, &reads, &failing, &roles, (0, 10)).await;
+    let refused = page(&stores, &failing, &roles, (0, 10)).await;
     assert_eq!(1, failing.asked.load(Ordering::SeqCst));
-    assert_eq!(3, refused.total, "a failed re-check changes no count");
+    assert_eq!(3, total(&refused), "a failed re-check changes no count");
     assert!(
         refused
             .entries
@@ -449,8 +451,8 @@ async fn a_background_proposal_is_offered_only_after_its_re_check_under_the_call
         "the proposal is withheld from the caller"
     );
     let passing = answers(true);
-    let offered = page(&stores, &reads, &passing, &roles, (0, 10)).await;
-    assert_eq!(3, offered.total);
+    let offered = page(&stores, &passing, &roles, (0, 10)).await;
+    assert_eq!(3, total(&offered));
     assert_eq!(
         executions(&refused),
         executions(&offered),
@@ -473,13 +475,8 @@ async fn a_proposal_on_workflow_data_alone_needs_no_re_check() {
     }
     let (stores, key_ids) = case().await;
     propose(&stores, execution_of(2), key_ids[2], None).await;
-    let reads = Reads {
-        pool: stores.application.pool(),
-        allowed: key_ids.iter().copied().collect(),
-        asked: AtomicUsize::new(0),
-    };
     let recheck = answers(false);
-    let offered = page(&stores, &reads, &recheck, &[nurse_role()], (0, 10)).await;
+    let offered = page(&stores, &recheck, &[nurse_role()], (0, 10)).await;
     assert_eq!(0, recheck.asked.load(Ordering::SeqCst));
     assert_eq!(
         1,
@@ -492,87 +489,12 @@ async fn a_proposal_on_workflow_data_alone_needs_no_re_check() {
 }
 
 #[tokio::test]
-async fn the_probe_asks_the_cdr_under_the_caller_s_port_once_per_ehr() {
-    if !admitted("the_probe_asks_the_cdr_under_the_caller_s_port_once_per_ehr") {
-        return;
-    }
-    let (stores, key_ids) = case().await;
-    let server = wiremock::MockServer::start().await;
-    for (index, ehr) in EHRS.iter().enumerate() {
-        let status = if index == 1 { 404 } else { 200 };
-        let body = format!(
-            r#"{{"system_id":{{"value":"9624982A-9F42-41A5-9318-AE13D5F5031F"}},"ehr_id":{{"value":"{ehr}"}},"ehr_status":{{"id":{{"_type":"OBJECT_VERSION_ID","value":"8849182c-82ad-4088-a07f-48ead4180515::cdr.example::1"}},"namespace":"local","type":"EHR_STATUS"}},"ehr_access":{{"id":{{"_type":"OBJECT_VERSION_ID","value":"59a8d0ac-140e-4feb-b2d6-af99f8e68af8::cdr.example::1"}},"namespace":"local","type":"EHR_ACCESS"}},"time_created":{{"value":"2026-12-11T09:00:00+01:00"}}}}"#
-        );
-        wiremock::Mock::given(wiremock::matchers::method("GET"))
-            .and(wiremock::matchers::path(format!("/ehr/{ehr}")))
-            .respond_with(
-                wiremock::ResponseTemplate::new(status).set_body_raw(body, "application/json"),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
-    }
-    let config = ferrotask_cdr::adapter::Config::new(
-        ferrotask_cdr::adapter::client_tls(rustls::RootCertStore::empty()).unwrap(),
-    );
-    let url = url::Url::parse(&server.uri()).unwrap();
-    let cdr = ferrotask_cdr::adapter::ItsRestCdr::new(
-        &config,
-        move || Some(url.clone()),
-        openehr_its::rest::client::Credentials::bearer("caller-token"),
-    )
-    .unwrap();
-    let kek = kek();
-    let probe = worklist::CdrReadable {
-        pool: stores.application.pool(),
-        kek: &kek,
-        cdr: &cdr,
-    };
-    let read = probe
-        .readable(key_ids.iter().copied().collect())
-        .await
-        .unwrap();
-    assert_eq!(
-        BTreeSet::from([key_ids[0], key_ids[2]]),
-        read.keys().copied().collect::<BTreeSet<_>>(),
-        "an EHR the caller's token does not read answers 404 and is left out"
-    );
-    server.verify().await;
-}
-
-/// The probe of a caller whose token reads every EHR, opening the keys in
-/// one statement as [`worklist::CdrReadable`] does.
-struct ReadsAll<'a> {
-    pool: &'a sqlx::PgPool,
-}
-
-impl Readable for ReadsAll<'_> {
-    type Error = ProbeFailed;
-
-    async fn readable(
-        &self,
-        key_ids: BTreeSet<Uuid>,
-    ) -> Result<BTreeMap<Uuid, SubjectKey>, Self::Error> {
-        let key_ids: Vec<Uuid> = key_ids.into_iter().collect();
-        Ok(subject::with_ehrs(self.pool, &key_ids, &kek())
-            .await
-            .map_err(ProbeFailed)?
-            .into_iter()
-            .map(|(key, _ehr)| (key.key_id(), key))
-            .collect())
-    }
-}
-
-#[tokio::test]
 async fn a_worklist_call_runs_as_many_statements_at_any_number_of_executions() {
     if !admitted("a_worklist_call_runs_as_many_statements_at_any_number_of_executions") {
         return;
     }
     let stores = stores().await;
     approve(&stores).await;
-    let reads = ReadsAll {
-        pool: stores.application.pool(),
-    };
     let recheck = answers(true);
     let roles = [nurse_role()];
     let mut counts = Vec::new();
@@ -588,13 +510,15 @@ async fn a_worklist_call_runs_as_many_statements_at_any_number_of_executions() {
         }
         seeded = size;
         statements::reset(stores.owner.pool()).await.unwrap();
-        let found = page(&stores, &reads, &recheck, &roles, (0, 20)).await;
+        let found = listed(&stores, &recheck, &roles).await;
         counts.push(
             statements::count(stores.owner.pool(), "task_app")
                 .await
                 .unwrap(),
         );
-        assert_eq!((size, size.min(20)), (found.total, found.entries.len()));
+        assert_eq!((None, size.min(20)), (found.total, found.entries.len()));
+        let counted = page(&stores, &recheck, &roles, (0, 20)).await;
+        assert_eq!(size, total(&counted));
     }
     assert_eq!(
         counts[0], counts[1],
@@ -634,9 +558,6 @@ async fn a_page_of_20_stays_within_200_ms_at_p99_at_50_000_executions() {
     }
     let stores = stores().await;
     approve(&stores).await;
-    let reads = ReadsAll {
-        pool: stores.application.pool(),
-    };
     let recheck = answers(true);
     let roles = [nurse_role()];
     let mut counts = Vec::new();
@@ -644,9 +565,9 @@ async fn a_page_of_20_stays_within_200_ms_at_p99_at_50_000_executions() {
     for size in [1_000, 10_000, 50_000] {
         executed(&stores.application, seeded, size).await;
         seeded = size;
-        page(&stores, &reads, &recheck, &roles, (0, 20)).await;
+        assert_eq!(size, total(&page(&stores, &recheck, &roles, (0, 20)).await));
         statements::reset(stores.owner.pool()).await.unwrap();
-        page(&stores, &reads, &recheck, &roles, (0, 20)).await;
+        listed(&stores, &recheck, &roles).await;
         counts.push(
             statements::count(stores.owner.pool(), "task_app")
                 .await
@@ -655,9 +576,9 @@ async fn a_page_of_20_stays_within_200_ms_at_p99_at_50_000_executions() {
         let mut took = Vec::with_capacity(P99_SAMPLES);
         for _ in 0..P99_SAMPLES {
             let started = std::time::Instant::now();
-            let found = page(&stores, &reads, &recheck, &roles, (0, 20)).await;
+            let found = listed(&stores, &recheck, &roles).await;
             took.push(started.elapsed());
-            assert_eq!((size, 20), (found.total, found.entries.len()));
+            assert_eq!((None, 20), (found.total, found.entries.len()));
         }
         let p99 = p99(&took).unwrap();
         eprintln!(

@@ -435,11 +435,11 @@ async fn a_user_mapping_is_proposed_and_approved_as_a_change_request() {
     let case = Box::pin(case()).await;
     let (admin, second) = (case.admin.clone(), case.second.clone());
     let none = (None, None);
-    let proposal = json!({"client_iss": "https://epd.example", "user_id": "Practitioner/9", "cdr_subject": "cdr-clinician-9"});
+    let proposal = json!({"group": "user_mapping", "value": {"client_iss": "https://epd.example", "user_id": "Practitioner/9", "cdr_subject": "cdr-clinician-9"}});
     let (status, tag, proposed) = send(
         &case,
         &admin,
-        (Method::POST, "/user_mapping/change_request"),
+        (Method::POST, "/change_request"),
         none,
         Some(&proposal),
     )
@@ -485,8 +485,14 @@ async fn a_user_mapping_is_proposed_and_approved_as_a_change_request() {
     .await;
     assert_eq!(StatusCode::OK, status, "{approved}");
     assert_eq!("approved", approved["state"]);
-    let (status, _, mappings) =
-        send(&case, &second, (Method::GET, "/user_mapping"), none, None).await;
+    let (status, _, mappings) = send(
+        &case,
+        &second,
+        (Method::GET, "/setting/user_mapping"),
+        none,
+        None,
+    )
+    .await;
     assert_eq!(StatusCode::OK, status, "{mappings}");
     assert!(
         mappings
