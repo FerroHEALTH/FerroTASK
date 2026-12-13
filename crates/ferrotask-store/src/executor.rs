@@ -1052,25 +1052,22 @@ pub(crate) async fn recreate_in_error(
     {
         return Ok(None);
     }
-    let enclosing = match &task.parent {
-        Some(parent) => {
-            let (group, _) = state.group(parent).ok_or(ExecutionError::Inconsistent)?;
-            open_or_ended(&group.state)?
-        }
-        None => {
-            let plan = state
-                .plans
-                .iter()
-                .find(|plan| plan.record.uid == task.plan_execution)
-                .ok_or(ExecutionError::Inconsistent)?;
-            if matches!(
-                plan.record.status,
-                ExecutionStatus::Planned | ExecutionStatus::Active | ExecutionStatus::Suspended
-            ) {
-                Enclosing::Open
-            } else {
-                Enclosing::Ended
-            }
+    let enclosing = if let Some(parent) = &task.parent {
+        let (group, _) = state.group(parent).ok_or(ExecutionError::Inconsistent)?;
+        open_or_ended(&group.state)?
+    } else {
+        let plan = state
+            .plans
+            .iter()
+            .find(|plan| plan.record.uid == task.plan_execution)
+            .ok_or(ExecutionError::Inconsistent)?;
+        if matches!(
+            plan.record.status,
+            ExecutionStatus::Planned | ExecutionStatus::Active | ExecutionStatus::Suspended
+        ) {
+            Enclosing::Open
+        } else {
+            Enclosing::Ended
         }
     };
     let number = state

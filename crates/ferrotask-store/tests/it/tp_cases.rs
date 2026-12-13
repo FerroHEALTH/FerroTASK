@@ -44,10 +44,13 @@ use std::path::{Path, PathBuf};
 
 use ferrotask_engine::allocation::{Caller, Match, Operation, Rights};
 use ferrotask_engine::bulk::Member;
+use ferrotask_engine::cdr::{Column, EhrId, Query, Rows};
+use ferrotask_engine::change::watch::specs;
 use ferrotask_engine::execution::Act;
 use ferrotask_engine::history::Pending;
 use ferrotask_engine::moves::proposal::Decider;
 use ferrotask_engine::phase::Supplied;
+use ferrotask_engine::retrieve::templates::Templates;
 use ferrotask_store::acknowledge::{self, Acknowledging};
 use ferrotask_store::allocation;
 use ferrotask_store::bulk::{self, BulkTransition, Item, Recorded};
@@ -55,30 +58,28 @@ use ferrotask_store::choice::{self, Deciding};
 use ferrotask_store::execution::{self, Change};
 use ferrotask_store::executor::{self, Transitioning};
 use ferrotask_store::history::{self, EventTarget};
-use ferrotask_engine::cdr::{Column, EhrId, Query, Rows};
-use ferrotask_engine::change::watch::specs;
-use ferrotask_engine::retrieve::templates::Templates;
 use ferrotask_store::reread::{self, Rereading};
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
+use ferrotask_store::store::Store;
 use ferrotask_store::subject;
+use ferrotask_store::timing;
+use ferrotask_store::unit::Unit;
 use ferrotask_store::watch;
 use ferrotask_testkit::cdr::Call;
+use ferrotask_testkit::cdr::FixtureCdr;
 use ferrotask_testkit::seed::TEMPLATE;
 use ferrotask_testkit::systems::FixtureSystems;
-use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
-use openehr_rm::Generation;
-use serde_json::value::RawValue;
-use ferrotask_store::store::Store;
-use ferrotask_store::timing;
-use ferrotask_testkit::cdr::FixtureCdr;
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
+use openehr_rm::Generation;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
 use crate::executor::{EXECUTION, activate, create_with, nurse};
@@ -344,7 +345,7 @@ async fn set(case: &Case, step: &Value) -> Value {
     .await
     .unwrap();
     timing::reevaluate(
-        &mut tx,
+        &mut Unit::new(&mut tx),
         &FixtureCdr::default(),
         EXECUTION,
         Some(variable),
@@ -693,19 +694,21 @@ async fn reread_due(case: &Case, step: &Value, got: &mut serde_json::Map<String,
     let context = case.plan.context.as_deref().unwrap_or_default();
     let due = {
         let mut conn = case.store.pool().acquire().await.unwrap();
-        watch::due(&mut conn, EXECUTION, now.timestamp()).await.unwrap()
+        watch::due(&mut conn, EXECUTION, now.timestamp())
+            .await
+            .unwrap()
     };
     for entry in &due {
-        let at = context
+        let (at, variable) = context
             .iter()
-            .position(|variable| match variable {
-                ContextVariable::ExternalVariable(variable) => variable.name == entry.variable,
-                _ => false,
+            .enumerate()
+            .find_map(|(at, variable)| match variable {
+                ContextVariable::ExternalVariable(variable) if variable.name == entry.variable => {
+                    Some((at, &**variable))
+                }
+                _ => None,
             })
             .unwrap();
-        let ContextVariable::ExternalVariable(variable) = &context[at] else {
-            unreachable!("found as an external variable")
-        };
         let spec = specs(
             &context[at..=at],
             Generation::V1_2,
