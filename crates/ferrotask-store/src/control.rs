@@ -26,95 +26,36 @@ use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::execution::{self, Change, ExecutionError, Write};
+use crate::execution::{self, ExecutionError};
 use crate::executor::{
-    Classify, EndRead, ExecutorError, instant, leave_scopes, open_tasks, pending, read_for_end,
-    release_hold,
+    Classify, ExecutorError, instant, leave_scopes, open_tasks, pending, release_hold,
 };
 use crate::history;
 use crate::transition::Recording;
-use crate::unit::Unit;
+use crate::unit::{State, Unit};
 
-/// The change `changed` makes, each record under the row version `read`
-/// and `groups` hold for it.
-fn change<'a>(
-    read: &'a EndRead,
-    groups: &'a [(GroupExecution, i64)],
-    changed: &'a Changed,
-    items: &'a [ItemExecution],
-) -> Change<'a> {
-    let plans = changed
-        .plans
-        .iter()
-        .filter_map(|plan| {
-            read.plans
-                .iter()
-                .find(|stored| stored.record.uid == plan.uid)
-                .map(|stored| Write::Changed {
-                    record: plan,
-                    row_version: stored.row_version,
-                })
-        })
-        .collect();
-    let items = items
-        .iter()
-        .filter_map(|item| {
-            let row_version = match item {
-                ItemExecution::TaskExecution(task) => read
-                    .tasks
-                    .iter()
-                    .find(|(stored, _)| stored.uid == task.uid)
-                    .map(|(_, row_version)| *row_version),
-                ItemExecution::GroupExecution(group) => groups
-                    .iter()
-                    .find(|(stored, _)| stored.uid == group.uid)
-                    .map(|(_, row_version)| *row_version),
-            };
-            row_version.map(|row_version| Write::Changed {
-                record: item,
-                row_version,
-            })
-        })
-        .collect();
-    Change {
-        work_plan: Some((&changed.execution, read.work_plan.row_version)),
-        plans,
-        items,
-        values: Vec::new(),
-    }
-}
-
-/// The records `changed` moved, as item executions.
-fn moved_items(changed: &Changed) -> Vec<ItemExecution> {
-    changed
-        .tasks
-        .iter()
-        .cloned()
-        .map(ItemExecution::from)
-        .chain(changed.groups.iter().cloned().map(ItemExecution::from))
-        .collect()
-}
-
-/// Writes `changed` over `read`, mapping a concurrent change to
+/// Writes `changed` over `state`, mapping a concurrent change to
 /// [`ExecutorError::Conflict`], and returns the sequence of its status event.
 async fn write(
     tx: &mut Unit<'_>,
     execution_id: Uuid,
-    read: &EndRead,
-    groups: &[(GroupExecution, i64)],
+    state: &State,
     changed: &Changed,
     recording: Recording<'_>,
 ) -> Result<i64, ExecutorError> {
-    let items = moved_items(changed);
+    let tasks = changed.tasks.iter().cloned().map(ItemExecution::from);
+    let items: Vec<_> = tasks
+        .chain(changed.groups.iter().cloned().map(ItemExecution::from))
+        .collect();
     let events = pending(changed.events.clone())?;
     let back = history::from_end(&events, |event| {
         history::moves_status_of(event, execution_id)
     })?;
-    let change = change(read, groups, changed, &items);
+    let change = state.change(&changed.execution, &changed.plans, &items);
     match tx.write(execution_id, &change, events, recording).await {
         Ok(head) => Ok(head.seq.saturating_sub(back)),
         Err(ExecutorError::Execution(ExecutionError::Conflict)) => Err(ExecutorError::Conflict {
-            expected: read.work_plan.row_version,
+            expected: state.work_plan.row_version,
         }),
         Err(error) => Err(error),
     }
@@ -142,10 +83,10 @@ pub async fn suspend<C: CdrPort + Sync>(
     let now = instant(act.at)?;
     let mut tx = pool.begin().await?;
     let mut unit = Unit::new(&mut tx);
-    let read = read_for_end(&mut unit, execution_id, recording.subject).await?;
-    let open = open_tasks(&read, classify)?;
-    let changed = control::suspend(&read.work_plan.record, &open, &act)?;
-    let status = write(&mut unit, execution_id, &read, &[], &changed, recording).await?;
+    let state = unit.state(execution_id, recording.subject).await?;
+    let open = open_tasks(&state, classify)?;
+    let changed = control::suspend(&state.work_plan.record, &open, &act)?;
+    let status = write(&mut unit, execution_id, &state, &changed, recording).await?;
     for task in &changed.tasks {
         sqlx::query("INSERT INTO suspension (execution_id, item_execution_id) VALUES ($1, $2)")
             .bind(execution_id)
@@ -198,22 +139,22 @@ pub async fn resume<C: CdrPort + Sync>(
     let now = instant(act.at)?;
     let mut tx = pool.begin().await?;
     let mut unit = Unit::new(&mut tx);
-    let read = read_for_end(&mut unit, execution_id, recording.subject).await?;
+    let state = unit.state(execution_id, recording.subject).await?;
     let recorded: Vec<Uuid> = sqlx::query_scalar(
         "DELETE FROM suspension WHERE execution_id = $1 RETURNING item_execution_id",
     )
     .bind(execution_id)
     .fetch_all(&mut *unit)
     .await?;
-    let open = open_tasks(&read, classify)?;
+    let open = open_tasks(&state, classify)?;
     let suspended: Vec<OpenTask<'_>> = open
         .into_iter()
         .filter(|task| {
             execution::uuid(&task.execution.uid).is_ok_and(|uid| recorded.contains(&uid))
         })
         .collect();
-    let changed = control::resume(&read.work_plan.record, &suspended, &act)?;
-    let status = write(&mut unit, execution_id, &read, &[], &changed, recording).await?;
+    let changed = control::resume(&state.work_plan.record, &suspended, &act)?;
+    let status = write(&mut unit, execution_id, &state, &changed, recording).await?;
     crate::executor::after_moves(
         &mut unit,
         cdr,
@@ -253,14 +194,14 @@ pub async fn mark_in_error(
     let now = instant(act.at)?;
     let mut tx = pool.begin().await?;
     let mut unit = Unit::new(&mut tx);
-    let read = read_for_end(&mut unit, execution_id, recording.subject).await?;
-    let open = open_tasks(&read, classify)?;
-    let plans: Vec<_> = read.plans.iter().map(|plan| plan.record.clone()).collect();
+    let state = unit.state(execution_id, recording.subject).await?;
+    let open = open_tasks(&state, classify)?;
+    let plans = state.plan_records();
     let group_records: Vec<GroupExecution> =
-        read.groups.iter().map(|(group, _)| group.clone()).collect();
+        state.groups().map(|(group, _)| group.clone()).collect();
     let changed = control::mark_in_error(
         Records {
-            execution: &read.work_plan.record,
+            execution: &state.work_plan.record,
             plans: &plans,
             groups: &group_records,
             tasks: &open,
@@ -268,15 +209,7 @@ pub async fn mark_in_error(
         may_correct,
         &act,
     )?;
-    let status = write(
-        &mut unit,
-        execution_id,
-        &read,
-        &read.groups,
-        &changed,
-        recording,
-    )
-    .await?;
+    let status = write(&mut unit, execution_id, &state, &changed, recording).await?;
     for task in &changed.tasks {
         release_hold(&mut unit, execution_id, task, &now, recording).await?;
     }

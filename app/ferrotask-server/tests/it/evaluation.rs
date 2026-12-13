@@ -41,7 +41,8 @@ use serde_json::value::RawValue;
 use uuid::Uuid;
 
 /// The example module of master12.
-const EXAMPLE: &str = include_str!("../../../../docs/drafts/cds/examples/cha2ds2_vasc.module.json");
+const EXAMPLE: &str =
+    include_str!("../../../../conformance/cds-cases/bases/cha2ds2_vasc.module.json");
 
 /// The subject's EHR id, synthetic.
 const EHR: &str = "7d44b88c-4199-4bad-97dc-d78268e01398";

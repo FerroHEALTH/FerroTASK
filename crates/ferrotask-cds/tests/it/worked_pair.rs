@@ -24,18 +24,19 @@ use serde_json::Value;
 use crate::fixture::plans;
 
 /// The worked module.
-const MODULE: &str = include_str!("../../../../docs/drafts/cds/examples/sepsis_screen.module.json");
+const MODULE: &str =
+    include_str!("../../../../conformance/cds-cases/bases/sepsis_screen.module.json");
 
 /// The operational template its paths resolve in and its manifest pins.
-const TEMPLATE: &[u8] = include_bytes!("../../../../docs/drafts/cds/examples/sepsis_screen.opt");
+const TEMPLATE: &[u8] = include_bytes!("../../../../conformance/cds-cases/bases/sepsis_screen.opt");
 
 /// The example signing key's public JSON Web Key.
 const KEY: &str =
-    include_str!("../../../../docs/drafts/cds/examples/sepsis_screen.public.jwk.json");
+    include_str!("../../../../conformance/cds-cases/bases/sepsis_screen.public.jwk.json");
 
 /// The PROC 2.0.0 draft's worked work plan.
 const PLAN: &str =
-    include_str!("../../../../docs/drafts/proc/examples/sepsis_screening.work_plan.json");
+    include_str!("../../../../conformance/tp-cases/bases/sepsis_screening.work_plan.json");
 
 fn module() -> Value {
     serde_json::from_str(MODULE).expect("the module is JSON")

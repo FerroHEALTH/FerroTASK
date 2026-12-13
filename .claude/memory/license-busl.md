@@ -27,3 +27,11 @@ code is Apache-2.0 in this family.
 - A contribution is licensed under the same terms (CONTRIBUTING.md §
   Licensing of contributions); opening the pull request accepts them.
 - The brand assets under `assets/brand/` are part of the Licensed Work.
+- The exception (owner, 2026-12-13): the specification drafts under
+  `docs/drafts/` take openEHR's own specification licences so the community
+  can adopt them, CC BY-ND 3.0 for the text (`CC-BY-ND-3.0` in an `.adoc` or
+  `.md` header) and CC BY-SA 3.0 for the schemas and examples (`CC-BY-SA-3.0`;
+  a draft schema names it in its `schema_description`). `versions.sh` holds
+  `docs/drafts/` to exactly these and everything else to BUSL-1.1. Product
+  rules (governance, grants, deployments) stay out of the drafts, in
+  FerroTASK's BUSL governance profile.

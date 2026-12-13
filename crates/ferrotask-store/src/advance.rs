@@ -75,7 +75,11 @@ pub(crate) async fn after<C: CdrPort + Sync>(
         if !running(&state.work_plan.record.status) {
             return Ok(more);
         }
-        let deferred = timing::deferred(tx, &state).await?;
+        let deferred: Vec<HierObjectId> = timing::deferred(tx, &state)
+            .await?
+            .iter()
+            .map(|deferral| deferral.iteration.into())
+            .collect();
         let (group, row_version) = state.group(&uid).ok_or(ExecutionError::Inconsistent)?;
         let item = item_of(&state, group)?;
         let records = records_of(&state, &group.plan_execution);
@@ -374,7 +378,7 @@ async fn reach<C: CdrPort + Sync>(
         },
         &state.definition,
         now.timestamp(),
-        &state.timeline,
+        state.timeline()?,
         &Booked::read(tx, execution_id, &state.definition, recording.subject).await?,
     )?;
     let items: Vec<ItemExecution> = reached

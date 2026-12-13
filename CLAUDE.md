@@ -200,9 +200,9 @@ The project's own code and text are under the Business Source License 1.1
 (`LICENSE`, `NOTICE`), Licensor Cadasto B.V., Change License Apache 2.0 four
 years after each version. Every first-party file carries
 `SPDX-FileCopyrightText: Cadasto B.V.` and `SPDX-License-Identifier: BUSL-1.1`,
-held by `scripts/checks/versions.sh`. Vendored specifications keep their
-upstream terms in a `PROVENANCE.md` beside each tree
-(`.claude/memory/license-busl.md`).
+held by `scripts/checks/versions.sh`; `docs/drafts/` takes openEHR's CC
+BY-ND 3.0 (text) and CC BY-SA 3.0 (schemas, examples) instead. Vendored specifications keep their upstream terms in a
+`PROVENANCE.md` beside each tree (`.claude/memory/license-busl.md`).
 
 ## Working discipline (`.claude/`)
 

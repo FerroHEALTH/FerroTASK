@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: CC-BY-ND-3.0
 = Decision logic
 
 A module's logic is its definitions and functions (<<_definitions_and_functions>>), its decision tables, and its rule sets. Tables turn combinations of input values into output values with a declared hit policy. Rule sets decide which actions and cards a module emits. Neither assigns: a table's outputs are values, and a rule's only effect is to emit. The package is `org.openehr.cds.logic`.
