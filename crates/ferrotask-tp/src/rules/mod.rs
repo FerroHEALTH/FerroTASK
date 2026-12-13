@@ -93,6 +93,22 @@ pub(super) struct Checker<'a> {
     item_plan: BTreeMap<String, String>,
 }
 
+/// Whether a variable is patient-derived by its own declaration: `True`
+/// written, or an external variable read through data requirements or a
+/// decision call (PROC 2.0.0 draft, "Patient-derived variables").
+#[must_use]
+pub fn patient_derived(variable: &ContextVariable) -> bool {
+    match variable {
+        ContextVariable::ParameterVariable(v) => v.patient_derived == Some(true),
+        ContextVariable::LocalVariable(v) => v.patient_derived == Some(true),
+        ContextVariable::ExternalVariable(v) => {
+            v.patient_derived == Some(true)
+                || v.data_requirements.is_some()
+                || matches!(v.populating_call, Call::DecisionCall(_))
+        }
+    }
+}
+
 macro_rules! closed {
     ($checker:expr, $segment:expr, $enumeration:literal, $value:expr, $ty:ident) => {
         $crate::rules::closed!($checker, $segment, $enumeration, opt Some(&$value), $ty)
@@ -247,26 +263,12 @@ impl<'a> Checker<'a> {
 
     fn context(&mut self, context: &[ContextVariable]) {
         for (index, variable) in context.iter().enumerate() {
-            let (name, ty, patient_derived, writable) = match variable {
-                ContextVariable::ParameterVariable(v) => {
-                    (&v.name, &v.r#type, v.patient_derived == Some(true), false)
-                }
-                ContextVariable::LocalVariable(v) => {
-                    (&v.name, &v.r#type, v.patient_derived == Some(true), true)
-                }
-                // NOTE: PROC 2.0.0 draft, "Patient-derived variables": data requirements
-                // or a populating decision call make an external variable patient-derived.
-                ContextVariable::ExternalVariable(v) => {
-                    let derived = v.data_requirements.is_some()
-                        || matches!(v.populating_call, Call::DecisionCall(_));
-                    (
-                        &v.name,
-                        &v.r#type,
-                        derived || v.patient_derived == Some(true),
-                        true,
-                    )
-                }
+            let (name, ty, writable) = match variable {
+                ContextVariable::ParameterVariable(v) => (&v.name, &v.r#type, false),
+                ContextVariable::LocalVariable(v) => (&v.name, &v.r#type, true),
+                ContextVariable::ExternalVariable(v) => (&v.name, &v.r#type, true),
             };
+            let patient_derived = patient_derived(variable);
             let external_not_on_change = match variable {
                 ContextVariable::ExternalVariable(v)
                     if v.refresh != Some(RefreshPolicy::OnChange) =>

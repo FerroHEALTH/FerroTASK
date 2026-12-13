@@ -23,7 +23,7 @@ use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_proc::draft::proc_2_0::definition::call::Call;
 use openehr_proc::draft::proc_2_0::definition::external_variable::ExternalVariable;
 use openehr_proc::draft::proc_2_0::definition::query_call::QueryCall;
-use openehr_proc::draft::proc_2_0::definition::system_call::{SystemCall, SystemCallData};
+use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use serde_json::value::RawValue;
 
@@ -149,7 +149,7 @@ where
                 .map_err(PopulateError::Query)?;
             column(&rows, &variable.output, is_list(&variable.r#type))?
         }
-        Call::SystemCall(SystemCall::SystemCall(call)) => {
+        Call::SystemCall(call) => {
             let answer = systems
                 .call(&system_request(call, read)?)
                 .await
@@ -159,7 +159,7 @@ where
                 None => (ValueState::Absent, None),
             }
         }
-        Call::SystemCall(SystemCall::DecisionCall(_)) => {
+        Call::DecisionCall(_) => {
             return Err(PopulateError::DecisionCall);
         }
     };
@@ -210,7 +210,7 @@ where
 /// The request that makes a non-decision `SYSTEM_CALL` for `read`, its
 /// inputs passed under the signature's names.
 fn system_request<Q, S>(
-    call: &SystemCallData,
+    call: &SystemCall,
     read: &Read<'_>,
 ) -> Result<SystemRequest, PopulateError<Q, S>>
 where

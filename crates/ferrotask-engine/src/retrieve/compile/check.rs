@@ -9,7 +9,6 @@ use std::collections::BTreeSet;
 use openehr_base::v1_3::foundation_types::time::iso8601_duration::Iso8601Duration;
 use openehr_cds::draft::cds_3_0::data::cardinality_kind::CardinalityKind;
 use openehr_cds::draft::cds_3_0::data::data_requirement::DataRequirement;
-use openehr_cds::draft::cds_3_0::data::order_direction::OrderDirection;
 use openehr_rm::Generation;
 
 use super::definition::rm_is_a;
@@ -158,17 +157,10 @@ pub(super) fn order(
                 }
                 OrderTerm::Element(position)
             };
-            let descending = match &key.direction {
-                OrderDirection::Ascending => false,
-                OrderDirection::Descending => true,
-                OrderDirection::Other(value) => {
-                    return Err(RequirementError::new(
-                        at("direction"),
-                        Fault::Enumeration(value.clone()),
-                    ));
-                }
-            };
-            Ok(OrderKey { term, descending })
+            Ok(OrderKey {
+                term,
+                descending: key.descending == Some(true),
+            })
         })
         .collect()
 }

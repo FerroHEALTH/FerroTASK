@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
-use openehr_proc::draft::proc_2_0::definition::system_call::SystemCallData;
+use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::history::context_event_kind::ContextEventKind;
@@ -82,7 +82,7 @@ pub struct Bound {
 )]
 pub fn bind(
     plan: &WorkPlan,
-    call: &SystemCallData,
+    call: &SystemCall,
     (reported, declared): (&Values, &[Parameter]),
     execution: &HierObjectId,
     header: &Header,

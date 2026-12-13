@@ -27,7 +27,6 @@ use openehr_base::v1_3::base_types::identification::template_id::TemplateId;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::override_policy::OverridePolicy;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
-use openehr_proc::draft::proc_2_0::definition::task_action::TaskAction;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
@@ -63,7 +62,7 @@ pub fn work(item: &PlanItem, definition: Option<&TaskDefinition>) -> Option<Work
         PlanItem::PerformableTask(task) => (
             task.required,
             task.capture.as_ref(),
-            task.action.as_deref(),
+            task.action.as_ref(),
             WorkedBy::Person,
         ),
         PlanItem::SubPlanTask(task) => {
@@ -82,10 +81,10 @@ pub fn work(item: &PlanItem, definition: Option<&TaskDefinition>) -> Option<Work
             (task.required, task.capture.as_ref(), None, WorkedBy::System)
         }
     };
-    let action = action.or_else(|| definition.and_then(|definition| definition.action.as_deref()));
+    let action = action.or_else(|| definition.and_then(|definition| definition.action.as_ref()));
     let capture = capture.or_else(|| definition.and_then(|definition| definition.capture.as_ref()));
     // NOTE: PROC 2.0.0 draft, TASK.commits_to_ehr (): an ENTRY_ACTION or a capture data set.
-    let entry_template = action.map(|TaskAction::EntryAction(action)| action.template_id.clone());
+    let entry_template = action.map(|action| action.template_id.clone());
     let template = entry_template.or_else(|| capture.map(|capture| capture.template_id.clone()));
     let commits = if template.is_some() {
         Commits::ToEhr

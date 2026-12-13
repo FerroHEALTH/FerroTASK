@@ -68,6 +68,14 @@ enum Among {
 }
 
 impl Among {
+    /// The trigger's attribute path within its holder.
+    fn path(self) -> String {
+        match self {
+            Self::Start(index) => format!("start/events/{index}"),
+            Self::Exit(index) => format!("exit/events/{index}"),
+        }
+    }
+
     fn slot(self) -> String {
         match self {
             Self::Start(index) => format!("start/{index}"),
@@ -144,7 +152,7 @@ async fn item(
     if !open(&record)? {
         return Ok(Vec::new());
     }
-    let Some((_, specs)) = state.specs_of(record.held()) else {
+    let Some((holder, specs)) = state.specs_of(record.held()) else {
         return Ok(Vec::new());
     };
     let Some(scope) = live_scope(tx, execution_id, uid).await? else {
@@ -167,6 +175,7 @@ async fn item(
             Move {
                 target: uid,
                 kind: ProposalKind::Exit,
+                source: format!("{holder}/exit/condition"),
                 policy: &exit.confirmation,
             },
             verdict.verdict,
@@ -193,7 +202,7 @@ async fn item(
     triggers(
         tx,
         &state,
-        (&record, specs, scope),
+        (&record, holder, specs, scope),
         &values,
         variable,
         now,
@@ -208,7 +217,7 @@ async fn item(
 async fn triggers(
     tx: &mut Unit<'_>,
     state: &State,
-    (record, specs, scope): (&Record, Specs<'_>, ScopeId),
+    (record, holder, specs, scope): (&Record, &str, Specs<'_>, ScopeId),
     values: &[&ContextValue],
     variable: Option<&str>,
     now: &ZonedDateTime,
@@ -262,6 +271,7 @@ async fn triggers(
             Move {
                 target: uid,
                 kind: ProposalKind::Trigger,
+                source: format!("{holder}/{}", among.path()),
                 policy,
             },
             true,
@@ -481,6 +491,7 @@ async fn unmark(tx: &mut PgConnection, scope: ScopeId, mark: &str) -> Result<(),
 struct Move<'a> {
     target: &'a HierObjectId,
     kind: ProposalKind,
+    source: String,
     policy: &'a ConfirmationPolicy,
 }
 
@@ -521,6 +532,7 @@ async fn decide(
                 Proposing {
                     target: step.target,
                     kind: step.kind,
+                    source: step.source,
                     transition: None,
                     task: None,
                     basis,
@@ -538,6 +550,7 @@ async fn decide(
 struct Proposing<'a> {
     target: &'a HierObjectId,
     kind: ProposalKind,
+    source: String,
     transition: Option<TaskTransition>,
     /// The target task's facts and state, for a move of a task.
     task: Option<(Item, TaskState, ferrotask_engine::lifecycle::Necessity)>,
@@ -580,6 +593,7 @@ async fn propose(
             work_plan_execution: state.work_plan.record.uid.clone(),
             target: proposing.target.clone(),
             kind: proposing.kind,
+            source: proposing.source,
             transition: proposing.transition,
             branch_id: None,
             basis: proposing.basis.variables.clone(),
@@ -781,6 +795,7 @@ pub(super) async fn preconditions(
     let proposing = |kind: ProposalKind, transition: Option<TaskTransition>| Proposing {
         target: &task.uid,
         kind,
+        source: format!("{}/start/preconditions", task.item_id),
         transition,
         task: Some((Item::Task(facts), task.state.clone(), item)),
         basis: &verdict.basis,
