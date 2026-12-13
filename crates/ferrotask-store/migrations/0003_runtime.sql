@@ -342,6 +342,9 @@ CREATE TABLE commit_point (
   decided_by text CHECK (decided_by <> ''),
   decision_reason text CHECK (decision_reason <> ''),
   decision_entry bytea CHECK (octet_length(decision_entry) = 32),
+  claimed_by text CHECK (claimed_by <> ''),
+  claimed_until timestamptz,
+  CONSTRAINT commit_point_lease_whole CHECK ((claimed_by IS NULL) = (claimed_until IS NULL)),
   CONSTRAINT commit_point_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm')),
   CONSTRAINT commit_point_committed_names_its_version CHECK (
     (commit_state = 'committed') = (composition_uid_sealed IS NOT NULL)

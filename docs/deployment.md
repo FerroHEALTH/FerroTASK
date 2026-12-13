@@ -26,11 +26,14 @@ role. The CDR's `[record.change_feed] retention` must be at least
 FerroTASK's backup horizon plus a week; the default `42d` covers the
 default 35 days.
 
-The service identity authenticates by `private_key_jwt` with an ML-DSA-65
-key (`assertion_key_file`; a classical key stops `config check` and the
-start, and no client secret is taken), and over mutual TLS with a
-certificate-bound token (RFC 8705) when `client_certificate_file` and
-`client_key_file` are set. On a CDR with an assurance minimum, list it in the
+Each CDR identity is two family tables: `oauth`, `ferrohealth-smart`'s
+client credentials table, and `tls`, the family's outbound TLS table. The
+service identity authenticates by `private_key_jwt` with an ML-DSA-65 key
+(`oauth.private_key_file`; a classical key stops `config check` and the
+start, and no client secret or scope is taken), verifies the CDR against
+`tls.trust_roots_file` over TLS 1.3, and over mutual TLS takes a
+certificate-bound token (RFC 8705) when `tls.client_identity_file` names
+its certificate chain and key. On a CDR with an assurance minimum, list it in the
 CDR's `[[authz.strong_clients]]` with its issuer, client id,
 `authentication = "private_key_jwt"` and, under mutual TLS,
 `certificate_bound = true`. Without that entry every background read answers
@@ -225,6 +228,32 @@ runtime setting by its `iss`, with its `jku` allow-list or the `jwks_uri` of
 the key set it handed over, and set `[auth] public_url`, which every JWT's
 `aud` names. A JWT is signed ES384, RS384 or ML-DSA, and each `jti` is
 accepted once across every replica.
+
+## What each piece of the server runs on
+
+By the owner's direction of 2026-12-12, the server takes every piece of
+infrastructure a family crate covers from that crate. Where a crate lacks
+what FerroTASK needs, the gap is an issue on the crate's repository and the
+FerroTASK piece waits for its release.
+
+| Piece | Where it comes from |
+|---|---|
+| HTTP stack: request id, panic catch, request timeout, body limit, overload bound, compression, API security headers, request log | `ferrohealth-server` `stack::app` |
+| Listener, TLS 1.3 with X25519MLKEM768 first, bounded drain, `serve`, `config check`, `healthcheck`, run path | `ferrohealth-server` `serve`, `tls`, `cli`, `run` |
+| Configuration tree and `_file` secrets | `ferrohealth-config`, `ferrohealth-secret` |
+| Health registry, lifecycle and health routes | `ferrohealth-health`, `ferrohealth-server` `health` |
+| Console, request log by route template, OTLP export | `ferrohealth-telemetry`, `ferrohealth-server` `telemetry` |
+| RFC 9457 problem details of the REST API and the CDS Service | `ferrohealth-server` `problem` (`docs/architecture.md` section 11.1); the request id as each problem's `instance` waits on FerroSYS #648 |
+| SMART resource server, CDS Hooks client JWT, client assertion, onward exchange | `ferrohealth-smart` |
+| CDR client identities: OAuth client credentials and outbound TLS | `ferrohealth-smart` `config::credentials::OauthSection`, `ferrohealth-config` `tls::TlsClientSection` read by `ferrohealth-server` `tls_client::TlsClient` |
+| Audit record repository endpoint | `ferrohealth-smart` `config::endpoint::EndpointSection`, `ehds-logging`, `ihe-atna` |
+| FerroPULSE usage report | `ferrohealth-usage-report` |
+| OpenPGP signatures of the journal and the anchors | `ferrohealth-openpgp-pq` |
+| Per-client evaluation concurrency (`docs/architecture.md` section 25.6) | FerroTASK's `limits` until `ferrohealth-server` carries a per-caller concurrency bound (FerroSYS #649) |
+| Journal sink object store TLS | FerroTASK's own reqwest client until it moves onto `TlsClient` (#828) |
+| Perf gate against the previous release (`docs/architecture.md` section 16) | `ferrohealth-perf`, not yet run (#807) |
+
+No CORS layer is mounted: no browser calls the API across origins.
 
 ## CDR compatibility
 

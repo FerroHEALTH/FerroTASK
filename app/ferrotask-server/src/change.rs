@@ -64,7 +64,7 @@ __ferroehr.outbox, with [authz.rbac] on the identity needs the CDR's admin role,
 asks for system/aql-eu.ferrotask::changes_since.s and system/composition-<template>.r for \
 each template the deployments watch, never composition-*, so the client's registered \
 ceiling must cover those templates. The identity authenticates by private_key_jwt with an \
-ML-DSA-65 key, and over mutual TLS with a certificate-bound token where client_certificate_file \
+ML-DSA-65 key, and over mutual TLS with a certificate-bound token where tls.client_identity_file \
 is set; on a CDR with an assurance minimum, list it in [[authz.strong_clients]] with its issuer, \
 client_id, authentication = \"private_key_jwt\" and certificate_bound = true under mutual TLS, \
 or every background read answers 401 cdr_assurance_refused.";

@@ -40,6 +40,8 @@ mod change_e2e;
 #[cfg(test)]
 mod commit_e2e;
 #[cfg(test)]
+mod commit_lease_e2e;
+#[cfg(test)]
 mod config;
 #[cfg(test)]
 mod contest_e2e;
