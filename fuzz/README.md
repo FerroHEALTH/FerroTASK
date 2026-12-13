@@ -4,7 +4,7 @@
 # Fuzz targets
 
 `cargo fuzz` (libFuzzer) over the three readers that take text a deployer or
-a caller controls before anything else does (#53). This crate sits outside
+a caller controls before anything else does. This crate sits outside
 the workspace because cargo-fuzz needs a nightly toolchain for its sanitizer
 flags; nothing built here ships.
 
