@@ -7,7 +7,7 @@
 //!
 //! Every path segment names a draft class, attribute or collection, and
 //! every resource has one address: a definition at
-//! `/definition/proc/{definition_id}`, a work plan execution at
+//! `/definition/{definition_id}`, a work plan execution at
 //! `/work_plan_execution/{uid}`, a task at `/task_execution/{uid}`. A
 //! record names its patient in its own `ehr_id`, and a list takes
 //! `?ehr_id=`. A lifecycle move is
@@ -129,6 +129,20 @@ impl Principal {
     /// As [`Grant::authorise`].
     pub fn authorise(&self, resource: &str, ehr: Option<&str>) -> Result<(), ApiError> {
         self.grant.authorise(resource, ehr)
+    }
+
+    /// Whether the caller's grant covers the route in `family` on the
+    /// artefact `resource` ([`Grant::authorise_as`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Grant::authorise_as`].
+    pub fn authorise_as(
+        &self,
+        family: crate::smart::table::Family,
+        resource: &str,
+    ) -> Result<(), ApiError> {
+        self.grant.authorise_as(family, resource)
     }
 
     /// Whether the caller's grant covers `permission` in `family` on
@@ -442,28 +456,8 @@ pub fn routes() -> Routes {
         router: Router::new(),
         operations: Vec::new(),
     }
-    .route(
-        &Method::POST,
-        "/definition/proc",
-        "load_definition",
-        definitions::load,
-    )
-    .route(
-        &Method::POST,
-        "/definition/validation",
-        "validate_definition",
-        definitions::validate,
-    )
-    .route(
-        &Method::GET,
-        "/definition/proc/{definition_id}",
-        "get_definition",
-        definitions::get,
-    )
+    .definitions()
     .deployments()
-    .artefacts_proc()
-    .artefacts_cds()
-    .modules()
     .governance()
     .records()
     .evaluations()
@@ -471,113 +465,99 @@ pub fn routes() -> Routes {
     .user_mappings()
 }
 
-/// The list, load report, approval and retirement routes of the artefacts
-/// of kind `$kind` under `/definition/$segment`, whose identifier is the
-/// path parameter `$id` and whose operations are named after `$noun`.
-macro_rules! artefact_routes {
-    ($name:ident, $kind:ty, $segment:literal, $id:literal, $noun:literal) => {
-        impl Routes {
-            fn $name(self) -> Self {
-                self.route(
-                    &Method::GET,
-                    concat!("/definition/", $segment),
-                    concat!("list_", $noun, "s"),
-                    definitions::list::<$kind>,
-                )
-                .route(
-                    &Method::GET,
-                    concat!("/definition/", $segment, "/{", $id, "}/load_report"),
-                    concat!("get_", $noun, "_load_report"),
-                    definitions::report::<$kind>,
-                )
-                .route(
-                    &Method::GET,
-                    concat!("/definition/", $segment, "/{", $id, "}/approval"),
-                    concat!("list_", $noun, "_approvals"),
-                    approvals::list::<$kind>,
-                )
-                .route(
-                    &Method::POST,
-                    concat!("/definition/", $segment, "/{", $id, "}/approval"),
-                    concat!("approve_", $noun),
-                    approvals::approve::<$kind>,
-                )
-                .route(
-                    &Method::GET,
-                    concat!("/definition/", $segment, "/{", $id, "}/approval/{row}"),
-                    concat!("get_", $noun, "_approval"),
-                    approvals::get::<$kind>,
-                )
-                .route(
-                    &Method::POST,
-                    concat!("/definition/", $segment, "/{", $id, "}/retirement"),
-                    concat!("retire_", $noun),
-                    approvals::retire::<$kind>,
-                )
-            }
-        }
-    };
-}
-
-artefact_routes!(
-    artefacts_proc,
-    approvals::Proc,
-    "proc",
-    "definition_id",
-    "definition"
-);
-artefact_routes!(artefacts_cds, approvals::Cds, "cds", "module_id", "module");
-
 impl Routes {
-    /// The routes only work plan definitions or decision modules have: the
-    /// lifecycle move of a definition, and the load, read and A2b grants of
-    /// a module.
-    fn modules(self) -> Self {
+    /// The definition tree: one address per work plan definition or
+    /// decision module, its kind read from its content, with its load
+    /// report, approvals, retirement and lifecycle move, and a module's data
+    /// requirements and A2b grants.
+    fn definitions(self) -> Self {
         self.route(
+            &Method::POST,
+            "/definition",
+            "load_definition",
+            definitions::load,
+        )
+        .route(
+            &Method::GET,
+            "/definition",
+            "list_definitions",
+            definitions::list,
+        )
+        .route(
+            &Method::POST,
+            "/definition/validation",
+            "validate_definition",
+            definitions::validate,
+        )
+        .route(
+            &Method::GET,
+            "/definition/{definition_id}",
+            "get_definition",
+            definitions::get,
+        )
+        .route(
+            &Method::GET,
+            "/definition/{definition_id}/load_report",
+            "get_load_report",
+            definitions::report,
+        )
+        .route(
+            &Method::GET,
+            "/definition/{definition_id}/approval",
+            "list_approvals",
+            approvals::list,
+        )
+        .route(
+            &Method::POST,
+            "/definition/{definition_id}/approval",
+            "approve",
+            approvals::approve,
+        )
+        .route(
+            &Method::GET,
+            "/definition/{definition_id}/approval/{row}",
+            "get_approval",
+            approvals::get,
+        )
+        .route(
+            &Method::POST,
+            "/definition/{definition_id}/retirement",
+            "retire",
+            approvals::retire,
+        )
+        .route(
             &Method::PUT,
-            "/definition/proc/{definition_id}/lifecycle_state",
+            "/definition/{definition_id}/lifecycle_state",
             "set_lifecycle_state",
             definitions::set_lifecycle,
         )
         .route(
-            &Method::POST,
-            "/definition/cds",
-            "load_module",
-            definitions::load_cds,
-        )
-        .route(
             &Method::GET,
-            "/definition/cds/{module_id}",
-            "get_module",
-            definitions::get_module,
-        )
-        .route(
-            &Method::GET,
-            "/definition/cds/{module_id}/data_requirement",
+            "/definition/{definition_id}/data_requirement",
             "data_requirements",
             evaluations::data_requirements,
         )
         .route(
             &Method::GET,
-            "/definition/cds/{module_id}/automation_grant",
+            "/definition/{definition_id}/automation_grant",
             "list_grants",
             grants::list,
         )
         .route(
             &Method::POST,
-            "/definition/cds/{module_id}/automation_grant",
+            "/definition/{definition_id}/automation_grant",
             "enable_grant",
             grants::enable,
         )
         .route(
             &Method::GET,
-            "/definition/cds/{module_id}/automation_grant/{grant}",
+            "/definition/{definition_id}/automation_grant/{grant}",
             "get_grant",
             grants::get,
         )
         .route(
             &Method::DELETE,
-            "/definition/cds/{module_id}/automation_grant/{grant}",
+            "/definition/{definition_id}/automation_grant/{grant}",
             "withdraw_grant",
             grants::withdraw,
         )

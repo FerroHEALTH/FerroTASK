@@ -134,16 +134,16 @@ pub async fn read(
 /// As [`read`].
 pub async fn list(
     conn: &mut PgConnection,
-    kind: ArtefactKind,
+    kind: Option<ArtefactKind>,
     window: Window,
 ) -> Result<Vec<StoredArtefact>, ArtefactError> {
     let rows: Vec<ArtefactRow> = window
         .bind(
             sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                "SELECT {COLUMNS} FROM artefact WHERE kind = $1 \
+                "SELECT {COLUMNS} FROM artefact WHERE $1::text IS NULL OR kind = $1 \
                  ORDER BY uploaded_at, content_hash OFFSET $2 LIMIT $3"
             )))
-            .bind(kind.name()),
+            .bind(kind.map(ArtefactKind::name)),
         )
         .fetch_all(&mut *conn)
         .await?;
@@ -184,22 +184,23 @@ pub async fn modules(
     Ok(modules)
 }
 
-/// Returns the artefact of `kind` stored under the complete identifier
-/// `declared_id`, the first one uploaded, `None` when the store holds none.
+/// Returns the artefact of `kind`, or of any kind, stored under the
+/// complete identifier `declared_id`, the first one uploaded, `None` when
+/// the store holds none.
 ///
 /// # Errors
 ///
 /// As [`read`].
 pub async fn by_declared_id(
     conn: &mut PgConnection,
-    kind: ArtefactKind,
+    kind: Option<ArtefactKind>,
     declared_id: &str,
 ) -> Result<Option<StoredArtefact>, ArtefactError> {
     let row: Option<ArtefactRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM artefact WHERE kind = $1 AND declared_id = $2 \
-         ORDER BY uploaded_at, content_hash LIMIT 1"
+        "SELECT {COLUMNS} FROM artefact WHERE ($1::text IS NULL OR kind = $1) \
+         AND declared_id = $2 ORDER BY uploaded_at, content_hash LIMIT 1"
     )))
-    .bind(kind.name())
+    .bind(kind.map(ArtefactKind::name))
     .bind(declared_id)
     .fetch_optional(&mut *conn)
     .await?;

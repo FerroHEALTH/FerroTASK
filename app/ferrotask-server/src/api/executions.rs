@@ -199,15 +199,19 @@ async fn definition(
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let stored = library::by_declared_id(&mut conn, history::ArtefactKind::Tp, &definition.value)
-        .await
-        .map_err(|error| ApiError::store(&error))?
-        .ok_or_else(|| {
-            ApiError::new(
-                proc::DEFINITION,
-                "no definition is loaded under the identifier",
-            )
-        })?;
+    let stored = library::by_declared_id(
+        &mut conn,
+        Some(history::ArtefactKind::Tp),
+        &definition.value,
+    )
+    .await
+    .map_err(|error| ApiError::store(&error))?
+    .ok_or_else(|| {
+        ApiError::new(
+            proc::DEFINITION,
+            "no definition is loaded under the identifier",
+        )
+    })?;
     let plan = library::parsed(&stored.content_hash, &stored.canonical)
         .map_err(|_not_a_plan| ApiError::new(proc::DEFINITION, "the definition is no WORK_PLAN"))?;
     Ok((stored.content_hash, plan.as_ref().clone()))

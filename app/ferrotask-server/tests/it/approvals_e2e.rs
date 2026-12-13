@@ -135,15 +135,15 @@ async fn through_the_routes() {
     assert!(rules(&validated).contains(&unresolved), "{validated}");
 
     let module: Value = serde_json::from_str(&crate::evaluation_e2e::module()).unwrap();
-    let (status, loaded) = case.post("/definition/cds", &module).await;
+    let (status, loaded) = case.post("/definition", &module).await;
     assert_eq!(StatusCode::CREATED, status, "{loaded}");
     assert_eq!("cds", loaded["kind"]);
     assert_eq!(MODULE_ID, loaded["declared_id"]);
     assert_eq!("draft", loaded["approval_state"]);
     let module_hash = loaded["content_hash"].as_str().unwrap().to_owned();
-    let (status, again) = case.post("/definition/cds", &module).await;
+    let (status, again) = case.post("/definition", &module).await;
     assert_eq!(StatusCode::OK, status, "{again}");
-    let (status, read) = case.get(&format!("/definition/cds/{MODULE_ID}")).await;
+    let (status, read) = case.get(&format!("/definition/{MODULE_ID}")).await;
     assert_eq!(StatusCode::OK, status, "{read}");
     assert_eq!("DECISION_MODULE", read["definition"]["_type"]);
 
@@ -152,27 +152,27 @@ async fn through_the_routes() {
         !rules(&validated).contains(&unresolved),
         "the decision call resolves against the stored module: {validated}"
     );
-    let (status, plan) = case.post("/definition/proc", &calling_plan()).await;
+    let (status, plan) = case.post("/definition", &calling_plan()).await;
     assert_eq!(StatusCode::CREATED, status, "{plan}");
-    for collection in ["/definition/cds", "/definition/proc"] {
-        let (status, listed) = case.get(collection).await;
-        assert_eq!(StatusCode::OK, status);
-        assert_eq!(
-            1,
-            listed.as_array().unwrap().len(),
-            "{collection}: {listed}"
-        );
-    }
+    let (status, listed) = case.get("/definition").await;
+    assert_eq!(StatusCode::OK, status);
+    let kinds: Vec<&str> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|artefact| artefact["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(vec!["cds", "tp"], kinds, "one list of both kinds: {listed}");
 
     let (status, report) = case
-        .get(&format!("/definition/cds/{MODULE_ID}/load_report"))
+        .get(&format!("/definition/{MODULE_ID}/load_report"))
         .await;
     assert_eq!(StatusCode::OK, status, "{report}");
     assert_eq!("note_count", report["outputs"][0]["output"]);
     assert_eq!("observation_note", report["outputs"][0]["class"]);
     assert_eq!("attended", report["outputs"][0]["handling"]);
 
-    let approve = format!("/definition/cds/{MODULE_ID}/approval");
+    let approve = format!("/definition/{MODULE_ID}/approval");
     let approving = (Method::POST, approve.as_str());
     let none = (None, None);
     let confirmed = json!({
@@ -232,7 +232,7 @@ async fn through_the_routes() {
     assert_eq!(StatusCode::OK, status);
     assert_eq!(module_hash, approvals[0]["artefact"]);
 
-    let grants = format!("/definition/cds/{MODULE_ID}/automation_grant");
+    let grants = format!("/definition/{MODULE_ID}/automation_grant");
     let (status, _, grant) = case
         .act(
             Some("approver"),
@@ -270,7 +270,7 @@ async fn through_the_routes() {
         .await;
     assert_eq!(StatusCode::NOT_FOUND, status);
 
-    let definition = format!("/definition/proc/{PLAN_ID}");
+    let definition = format!("/definition/{PLAN_ID}");
     let lifecycle = format!("{definition}/lifecycle_state");
     let (_, tag, _) = case.act(None, (Method::GET, &definition), none, None).await;
     let rejected = json!({"lifecycle_state": "rejected"});
@@ -310,23 +310,23 @@ async fn through_the_routes() {
         status,
         "a moved definition moves no more"
     );
-    let (status, _, _) = case
+    let module = format!("/definition/{MODULE_ID}");
+    let (_, module_tag, _) = case.act(None, (Method::GET, &module), none, None).await;
+    let (status, _, refused) = case
         .act(
             Some("approver"),
-            (
-                Method::PUT,
-                &format!("/definition/cds/{MODULE_ID}/lifecycle_state"),
-            ),
-            none,
-            Some(&json!({"lifecycle_state": "deprecated"})),
+            (Method::PUT, &format!("{module}/lifecycle_state")),
+            (module_tag.as_deref(), None),
+            Some(&json!({"lifecycle_state": "no_such_state"})),
         )
         .await;
-    assert!(
-        !status.is_success(),
-        "set_lifecycle_state moves a Task Planning definition: {status}"
+    assert_eq!(
+        StatusCode::CONFLICT,
+        status,
+        "the one lifecycle route reads a module and refuses a move the draft does not make: {refused}"
     );
 
-    let retire = format!("/definition/cds/{MODULE_ID}/retirement");
+    let retire = format!("/definition/{MODULE_ID}/retirement");
     let reasons = json!({"reason": "superseded", "risk_reference": "risk-3"});
     let (status, _, retired) = case
         .act(
@@ -375,7 +375,7 @@ async fn a_published_module_loads_only_under_a_trusted_key() {
     let (trusted, untrusted) = modules.unwrap();
 
     let other: Value = serde_json::from_str(&untrusted.text).unwrap();
-    let (status, refused) = case.post("/definition/cds", &other).await;
+    let (status, refused) = case.post("/definition", &other).await;
     assert_eq!(
         StatusCode::UNPROCESSABLE_ENTITY,
         status,
@@ -385,7 +385,7 @@ async fn a_published_module_loads_only_under_a_trusted_key() {
         refused.to_string().contains("L-SIGNATURE"),
         "the refusal names its load code: {refused}"
     );
-    let (status, _) = case.get(&format!("/definition/cds/{SIGNED_ID}")).await;
+    let (status, _) = case.get(&format!("/definition/{SIGNED_ID}")).await;
     assert_eq!(
         StatusCode::NOT_FOUND,
         status,
@@ -393,7 +393,7 @@ async fn a_published_module_loads_only_under_a_trusted_key() {
     );
 
     let module: Value = serde_json::from_str(&trusted.text).unwrap();
-    let (status, loaded) = case.post("/definition/cds", &module).await;
+    let (status, loaded) = case.post("/definition", &module).await;
     assert_eq!(
         StatusCode::CREATED,
         status,

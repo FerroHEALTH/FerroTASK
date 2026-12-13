@@ -5,7 +5,7 @@
 //! sections 10.2, 10.3, 11.1 and 25.10).
 //!
 //! An approval is a record about a definition or module:
-//! `POST /definition/{proc,cds}/{id}/approval` approves the draft artefact
+//! `POST /definition/{id}/approval` approves the draft artefact
 //! with the action classes the approver confirms, `POST
 //! .../retirement` retires the approved one, and both answer `201` with
 //! the row's `Location` under `.../approval/{row}`; `GET .../approval` lists
@@ -40,37 +40,28 @@ use crate::api::binding::{self, Created, Page, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::{Principal, Shared};
 use crate::settings::rights::{Person, Role};
+use crate::smart::table::Family;
 
-/// Which collection of artefacts a route addresses: work plan definitions
-/// at `/definition/proc` or decision modules at `/definition/cds`.
-pub trait Kinded: Send + Sync + 'static {
-    /// The artefact kind.
-    const KIND: ArtefactKind;
-    /// The collection's path segment.
-    const SEGMENT: &'static str;
+/// The resource family of an artefact of `kind`: `plan-` for a work plan
+/// definition, `module-` for a decision module.
+pub(crate) const fn family(kind: ArtefactKind) -> Family {
+    match kind {
+        ArtefactKind::Tp => Family::Plan,
+        ArtefactKind::Cds => Family::Module,
+    }
 }
 
-/// Task Planning definitions.
-#[derive(Debug)]
-pub struct Proc;
-
-impl Kinded for Proc {
-    const KIND: ArtefactKind = ArtefactKind::Tp;
-    const SEGMENT: &'static str = "proc";
-}
-
-/// Decision modules.
-#[derive(Debug)]
-pub struct Cds;
-
-impl Kinded for Cds {
-    const KIND: ArtefactKind = ArtefactKind::Cds;
-    const SEGMENT: &'static str = "cds";
-}
-
-/// The artefact of kind `K` loaded under its complete identifier `id`.
-pub(crate) async fn artefact<K: Kinded>(
+/// The artefact loaded under its complete identifier `id`, a work plan
+/// definition or a decision module, once `principal`'s grant covers the
+/// route on it in its kind's family.
+///
+/// # Errors
+///
+/// [`proc::NOT_FOUND`] for no such artefact, the forbidden code of its
+/// family when the grant does not cover it, and [`proc::UNAVAILABLE`].
+pub(crate) async fn artefact(
     api: &Shared,
+    principal: &Principal,
     id: &str,
 ) -> Result<StoredArtefact, ApiError> {
     let mut conn = api
@@ -79,10 +70,12 @@ pub(crate) async fn artefact<K: Kinded>(
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    library::by_declared_id(&mut conn, K::KIND, id)
+    let stored = library::by_declared_id(&mut conn, None, id)
         .await
         .map_err(|error| ApiError::store(&error))?
-        .ok_or_else(|| ApiError::new(proc::NOT_FOUND, "nothing is loaded under the identifier"))
+        .ok_or_else(|| ApiError::new(proc::NOT_FOUND, "nothing is loaded under the identifier"))?;
+    principal.authorise_as(family(stored.kind), id)?;
+    Ok(stored)
 }
 
 /// The refusal that answers a failed approval, grant, withdrawal,
@@ -296,14 +289,14 @@ struct Identifier {
 }
 
 /// The `201` answer of the approval row `row` of the artefact `id`.
-fn created<K: Kinded, R: Serialize>(
+fn created<R: Serialize>(
     id: &str,
     row: &ApprovalRow,
     representation: R,
     headers: &HeaderMap,
 ) -> Response {
     Created {
-        location: format!("/definition/{}/{id}/approval/{}", K::SEGMENT, row.id),
+        location: format!("/definition/{id}/approval/{}", row.id),
         tag: Some(Tag::new(row.id, &row.state)),
         identifier: Identifier { uid: row.id },
         representation,
@@ -324,7 +317,7 @@ pub(crate) async fn newest(
         .next())
 }
 
-/// `POST /definition/{proc,cds}/{id}/approval`: confirms the classes of the
+/// `POST /definition/{id}/approval`: confirms the classes of the
 /// draft artefact and records them with its signed journal entry.
 ///
 /// # Errors
@@ -334,7 +327,7 @@ pub(crate) async fn newest(
 /// the uploader, or an artefact approved or retired already,
 /// [`proc::POLICY`] for a confirmation the policy refuses, and
 /// [`proc::UNAVAILABLE`].
-pub async fn approve<K: Kinded>(
+pub async fn approve(
     api: Shared,
     principal: Principal,
     Path(id): Path<String>,
@@ -344,7 +337,7 @@ pub async fn approve<K: Kinded>(
     binding::no_committer(&headers)?;
     holding(&principal.person, &[Role::ClinicalApprover])?;
     let body: Approve = binding::json(&body)?;
-    let stored = artefact::<K>(&api, &id).await?;
+    let stored = artefact(&api, &principal, &id).await?;
     let hash = stored.content_hash;
     let subject = principal.person.subject();
     if stored.authors.iter().any(|author| author == subject) {
@@ -404,7 +397,7 @@ pub async fn approve<K: Kinded>(
         .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the approval did not store"))?;
     tx.commit().await.map_err(|error| ApiError::store(&error))?;
     api.lane.committed();
-    let answer = created::<K, _>(
+    let answer = created(
         &id,
         &row,
         Approved {
@@ -416,7 +409,7 @@ pub async fn approve<K: Kinded>(
     Ok(answer)
 }
 
-/// `POST /definition/{proc,cds}/{id}/retirement`: retires the approved
+/// `POST /definition/{id}/retirement`: retires the approved
 /// artefact with its signed journal entry, then reverts every A2b priority
 /// set under a grant on it; the artefact stays readable.
 ///
@@ -426,7 +419,7 @@ pub async fn approve<K: Kinded>(
 /// an administrator, [`proc::NOT_FOUND`] for no such artefact,
 /// [`proc::REQUEST`] with no reason, [`proc::STATE`] for a draft or a
 /// retired artefact, and [`proc::UNAVAILABLE`].
-pub async fn retire<K: Kinded>(
+pub async fn retire(
     api: Shared,
     principal: Principal,
     Path(id): Path<String>,
@@ -445,7 +438,7 @@ pub async fn retire<K: Kinded>(
             "a retirement records why it is taken",
         ));
     }
-    let hash = artefact::<K>(&api, &id).await?.content_hash;
+    let hash = artefact(&api, &principal, &id).await?.content_hash;
     let role = if principal.person.holds(Role::ClinicalApprover) {
         Role::ClinicalApprover
     } else {
@@ -478,24 +471,24 @@ pub async fn retire<K: Kinded>(
     api.lane.committed();
     api.after_change().await;
     let described = Described::of(row.clone())?;
-    Ok(created::<K, _>(&id, &row, described, &headers))
+    Ok(created(&id, &row, described, &headers))
 }
 
-/// `GET /definition/{proc,cds}/{id}/approval`: the artefact's approval and
+/// `GET /definition/{id}/approval`: the artefact's approval and
 /// retirement rows, newest first, paged by `offset` and `fetch`.
 ///
 /// # Errors
 ///
 /// [`proc::NOT_FOUND`] for no such artefact, [`proc::REQUEST`] for paging
 /// that does not read, and [`proc::UNAVAILABLE`].
-pub async fn list<K: Kinded>(
+pub async fn list(
     api: Shared,
-    _principal: Principal,
+    principal: Principal,
     Path(id): Path<String>,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
-    let rows = rows::<K>(&api, &id, page.window()).await?;
+    let rows = rows(&api, &principal, &id, page.window()).await?;
     let approvals = rows
         .into_iter()
         .map(Described::of)
@@ -504,12 +497,13 @@ pub async fn list<K: Kinded>(
 }
 
 /// The approval rows of the artefact `id`, newest first.
-async fn rows<K: Kinded>(
+async fn rows(
     api: &Shared,
+    principal: &Principal,
     id: &str,
     window: Window,
 ) -> Result<Vec<ApprovalRow>, ApiError> {
-    let hash = artefact::<K>(api, id).await?.content_hash;
+    let hash = artefact(api, principal, id).await?.content_hash;
     let mut conn = api
         .store
         .pool()
@@ -521,22 +515,22 @@ async fn rows<K: Kinded>(
         .map_err(|error| ApiError::store(&error))
 }
 
-/// `GET /definition/{proc,cds}/{id}/approval/{row}`: one approval or
+/// `GET /definition/{id}/approval/{row}`: one approval or
 /// retirement row, its id and state in its tag.
 ///
 /// # Errors
 ///
 /// [`proc::NOT_FOUND`] for no such artefact or row, [`proc::REQUEST`] for a
 /// row id that is no integer, and [`proc::UNAVAILABLE`].
-pub async fn get<K: Kinded>(
+pub async fn get(
     api: Shared,
-    _principal: Principal,
+    principal: Principal,
     Path((id, row)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     let row: i64 = row
         .parse()
         .map_err(|_not_a_number| ApiError::new(proc::REQUEST, "the row id is no integer"))?;
-    let found = rows::<K>(&api, &id, Window::ALL)
+    let found = rows(&api, &principal, &id, Window::ALL)
         .await?
         .into_iter()
         .find(|approval| approval.id == row)

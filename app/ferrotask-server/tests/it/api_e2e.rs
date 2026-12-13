@@ -610,7 +610,7 @@ async fn origin_through_the_api() {
         "expression": "surgery",
         "type": "Iso8601_date_time"
     });
-    let (status, loaded) = case.post("/definition/proc", &plan).await;
+    let (status, loaded) = case.post("/definition", &plan).await;
     assert_eq!(StatusCode::CREATED, status, "{loaded}");
     let hash = loaded["content_hash"].as_str().unwrap().to_owned();
     approve(&case.stores, &hash).await;
@@ -655,23 +655,21 @@ async fn through_the_api() {
     );
 
     let plan = work_plan("1.0.0", "API note");
-    let (status, loaded) = case.post("/definition/proc", &plan).await;
+    let (status, loaded) = case.post("/definition", &plan).await;
     assert_eq!(StatusCode::CREATED, status, "{loaded}");
     let hash = loaded["content_hash"].as_str().unwrap().to_owned();
     assert_eq!("draft", loaded["approval_state"]);
     assert_eq!(json!(["author"]), loaded["authors"]);
-    let (status, again) = case.post("/definition/proc", &plan).await;
+    let (status, again) = case.post("/definition", &plan).await;
     assert_eq!(
         (StatusCode::OK, hash.as_str()),
         (status, again["content_hash"].as_str().unwrap())
     );
-    let (status, taken) = case
-        .post("/definition/proc", &work_plan("1.0.0", "Other"))
-        .await;
+    let (status, taken) = case.post("/definition", &work_plan("1.0.0", "Other")).await;
     assert_eq!(StatusCode::CONFLICT, status);
     assert_eq!("P-IDENTIFIER", code(&taken), "{taken}");
     let (status, read) = case
-        .get(&format!("/definition/proc/{}", definition_id("1.0.0")))
+        .get(&format!("/definition/{}", definition_id("1.0.0")))
         .await;
     assert_eq!(StatusCode::OK, status);
     assert_eq!("WORK_PLAN", read["definition"]["_type"]);
@@ -818,7 +816,7 @@ async fn a_caller_who_reads_no_ehr_of_an_execution_sees_none_of_it() {
 async fn unread() {
     let case = Box::pin(case()).await;
     let plan = work_plan("1.0.0", "API note");
-    let (_, loaded) = case.post("/definition/proc", &plan).await;
+    let (_, loaded) = case.post("/definition", &plan).await;
     let hash = loaded["content_hash"].as_str().unwrap().to_owned();
     approve(&case.stores, &hash).await;
     let (status, created) = case.create(&definition_id("1.0.0"), json!({})).await;
@@ -1232,7 +1230,7 @@ async fn operations() {
     use reqwest::Method;
     let case = Box::pin(case()).await;
     let (_, loaded) = case
-        .post("/definition/proc", &work_plan("1.0.0", "API note"))
+        .post("/definition", &work_plan("1.0.0", "API note"))
         .await;
     approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
     let base = case.base.clone();
@@ -1566,7 +1564,7 @@ async fn operations() {
     assert_eq!(StatusCode::CREATED, status, "{marked}");
 
     let (_, newer) = case
-        .post("/definition/proc", &work_plan("1.1.0", "API note"))
+        .post("/definition", &work_plan("1.1.0", "API note"))
         .await;
     approve(&case.stores, newer["content_hash"].as_str().unwrap()).await;
     let (_, created) = case.create(&definition_id("1.0.0"), json!({})).await;

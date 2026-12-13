@@ -21,15 +21,16 @@ fn document() -> Value {
     serde_json::from_str(include_str!("../../openapi.json")).unwrap()
 }
 
-/// The SMART on openEHR scope that grants a route for every resource to a
-/// user, by the access table's rule of its method and template.
-fn scope(path: &str, method: &str) -> String {
+/// The SMART on openEHR scopes that grant a route for every resource to a
+/// user, one per family its rule names, by the access table's rule of its
+/// method and template.
+fn scopes(path: &str, method: &str) -> Vec<String> {
     let route = format!("{}{path}", super::BASE);
     let method = http::Method::from_bytes(method.to_ascii_uppercase().as_bytes()).unwrap();
     let Place::Rule(rule) = place(&method, Some(&route), &route) else {
         panic!("{method} {path} is named by no rule of the access table");
     };
-    rule.example_scope()
+    rule.example_scopes()
 }
 
 #[test]
@@ -88,15 +89,21 @@ fn every_operation_needs_the_scope_of_its_rule() {
             .collect();
     for operation in operations() {
         let described = &document["paths"][operation.path][operation.method];
-        let expected = scope(operation.path, operation.method);
+        let expected = scopes(operation.path, operation.method);
+        let security: Vec<_> = expected
+            .iter()
+            .map(|scope| serde_json::json!({ "smart": [scope] }))
+            .collect();
         assert_eq!(
-            serde_json::json!([{ "smart": [expected] }]),
+            serde_json::json!(security),
             described["security"],
             "{} {}",
             operation.method,
             operation.path
         );
-        assert!(declared.contains(expected.as_str()), "{expected}");
+        for scope in &expected {
+            assert!(declared.contains(scope.as_str()), "{scope}");
+        }
     }
 }
 
