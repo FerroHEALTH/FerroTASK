@@ -585,3 +585,35 @@ fn a_replacing_change_clears_every_attribute_the_class_table_declares_and_the_re
     assert_eq!(None, record.get("owner"), "a declared attribute is cleared");
     assert!(record.contains_key("added_by_an_earlier_event"));
 }
+
+#[test]
+fn a_reader_rebuilds_every_record_at_any_sequence_through_one_path() {
+    let planned = task(&TaskState::Planned);
+    let mut available = planned.clone();
+    available.state = TaskState::Available;
+    let mut owned = available.clone();
+    owned.owner = Some(Box::new(actor()));
+    let header = || Header::new(&time(), Attribution::system());
+    let events = [
+        history::created(header(), &planned).at(1),
+        history::changed(header(), &planned, &available)
+            .unwrap()
+            .at(2),
+        history::changed(header(), &available, &owned)
+            .unwrap()
+            .at(3),
+    ];
+    let as_json = |task: &TaskExecution| serde_json::to_value(task).unwrap();
+    for (up_to, expected) in [(1, &planned), (2, &available), (3, &owned)] {
+        let rebuilt = history::read::Rebuilt::of(events.iter().rev(), Some(up_to));
+        assert_eq!(
+            Some(&as_json(expected)),
+            rebuilt
+                .get(ITEM)
+                .map(|record| serde_json::Value::Object(record.clone()))
+                .as_ref(),
+            "at sequence {up_to}, whatever the order the events come in"
+        );
+    }
+    assert_eq!(None, history::read::Rebuilt::of(&events, Some(0)).get(ITEM));
+}

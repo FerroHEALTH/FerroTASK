@@ -88,6 +88,7 @@ pub mod poll;
 pub mod populate;
 pub mod privacy;
 pub mod rearm;
+pub mod rebuild;
 pub mod reconcile;
 pub mod recovery;
 mod recreate;
