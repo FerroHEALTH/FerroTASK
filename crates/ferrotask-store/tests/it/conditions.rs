@@ -38,7 +38,7 @@ fn lookup() -> LookupKeys {
 }
 
 fn condition(expression: &str) -> Value {
-    json!({"_type": "BOOLEAN_CONTEXT_EXPRESSION", "expression": expression, "type": "Boolean"})
+    json!({"_type": "CONTEXT_EXPRESSION", "expression": expression, "type": "Boolean"})
 }
 
 /// `variables` of the plan context, each `(name, type, patient_derived)`.
@@ -98,6 +98,7 @@ async fn activated(plan: &WorkPlan) -> (Store, Store, SubjectKey, Postgres) {
 async fn set(store: &Store, key: &SubjectKey, variable: &str, value: Value, as_of: &str) {
     let value: ContextValue = serde_json::from_value(json!({
         "_type": "CONTEXT_VALUE",
+        "uid": {"_type": "HIER_OBJECT_ID", "value": format!("6f1c2d3e-0000-4000-8000-000000000001::{}", variable)},
         "work_plan_execution": {"_type": "HIER_OBJECT_ID", "value": EXECUTION.to_string()},
         "variable": variable,
         "state": "present",

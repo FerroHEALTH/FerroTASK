@@ -16,15 +16,9 @@ fn activate_moves_the_execution_to_active_at_its_time() {
         execution.timeline_origin,
         "no origin: the activation time"
     );
-    let ExecutionEvent::ExecutionStatusEvent(event) = &activated.events[0] else {
-        panic!("{:?}", activated.events[0]);
-    };
-    let ExecutionStatusEvent::ExecutionStatusEvent(data) = event.as_ref() else {
-        panic!("{event:?}");
-    };
     assert_eq!(
-        (Some(ExecutionStatus::Planned), ExecutionStatus::Active),
-        (data.from_status.clone(), data.to_status.clone())
+        vec![(uid(700), ExecutionStatus::Active)],
+        crate::fixture::statuses(&activated.events[..1])
     );
 }
 
@@ -216,10 +210,11 @@ fn every_reached_execution_has_its_creation_event() {
     let created: Vec<_> = activated
         .events
         .iter()
-        .filter_map(|event| match event {
-            ExecutionEvent::TaskTransitionEvent(event) => Some(event),
-            _ => None,
+        .filter_map(|event| {
+            let change = ferrotask_engine::history::read::change(event.event())?;
+            change.contains_key("plan_execution").then_some(change)
         })
+        .filter(|change| change.contains_key("item_id"))
         .collect();
     assert_eq!(2, created.len(), "the body group and its first task");
 }
@@ -300,16 +295,8 @@ fn reach_creates_nothing_beyond_a_choice_group() {
     clippy::disallowed_types,
     reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
 )]
-fn coded(code: &str) -> serde_json::Value {
-    json!({
-        "_type": "DV_CODED_TEXT",
-        "value": code,
-        "defining_code": {
-            "_type": "CODE_PHRASE",
-            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"},
-            "code_string": code
-        }
-    })
+fn priority(code: &str) -> serde_json::Value {
+    json!({"_type": "CONTEXT_EXPRESSION", "expression": format!("[openehr::{code}]")})
 }
 
 fn task_definition(name: &str, priority: Option<&str>) -> TaskDefinition {
@@ -325,7 +312,7 @@ fn task_definition(name: &str, priority: Option<&str>) -> TaskDefinition {
         "task_kind": "performable"
     });
     if let Some(priority) = priority {
-        definition["priority"] = coded(priority);
+        definition["priority"] = self::priority(priority);
     }
     serde_json::from_value(definition).unwrap()
 }
@@ -341,7 +328,7 @@ fn refining(id: &str, definition: &str, priority: Option<&str>) -> serde_json::V
         "value": format!("org.example.ward::openEHR-PROC-TASK_DEFINITION.{definition}.v1.0.0")
     });
     if let Some(priority) = priority {
-        item["priority"] = coded(priority);
+        item["priority"] = self::priority(priority);
     }
     item
 }
@@ -349,7 +336,9 @@ fn refining(id: &str, definition: &str, priority: Option<&str>) -> serde_json::V
 #[test]
 fn a_task_execution_takes_the_priority_of_its_task_else_of_its_definition() {
     let mut own = task("own");
-    own["priority"] = coded("stat");
+    own["priority"] = priority("stat");
+    let mut reads = task("reads");
+    reads["priority"] = json!({"_type": "CONTEXT_EXPRESSION", "expression": "$screen_priority"});
     let body: PlanItem = serde_json::from_value(group(
         "round",
         "parallel",
@@ -359,6 +348,7 @@ fn a_task_execution_takes_the_priority_of_its_task_else_of_its_definition() {
             refining("overrides", "urgent_check", Some("asap")),
             refining("plain", "plain_check", None),
             task("bare"),
+            reads,
         ],
     ))
     .unwrap();
@@ -392,6 +382,7 @@ fn a_task_execution_takes_the_priority_of_its_task_else_of_its_definition() {
         ("overrides", Some("asap")),
         ("plain", None),
         ("bare", None),
+        ("reads", None),
     ];
     let tasks: Vec<(&str, Option<&str>)> = reached
         .tasks
@@ -401,7 +392,7 @@ fn a_task_execution_takes_the_priority_of_its_task_else_of_its_definition() {
                 task.item_id.as_str(),
                 task.priority
                     .as_deref()
-                    .map(|priority| priority.defining_code.code_string.as_str()),
+                    .map(|priority| priority.code_string.as_str()),
             )
         })
         .collect();
@@ -409,20 +400,16 @@ fn a_task_execution_takes_the_priority_of_its_task_else_of_its_definition() {
     let created: Vec<(&str, Option<&str>)> = reached
         .events
         .iter()
-        .filter_map(|event| match event {
-            ExecutionEvent::TaskTransitionEvent(event) => match event.as_ref() {
-                TaskTransitionEvent::ItemExecutionCreatedEvent(created) if !created.is_group => {
-                    Some((
-                        created.item_id.as_str(),
-                        created
-                            .priority
-                            .as_deref()
-                            .map(|priority| priority.defining_code.code_string.as_str()),
-                    ))
-                }
-                _ => None,
-            },
-            _ => None,
+        .filter_map(|event| {
+            let change = ferrotask_engine::history::read::change(event.event())?;
+            (change.get("_type")? == "TASK_EXECUTION").then(|| {
+                (
+                    change["item_id"].as_str().unwrap(),
+                    change
+                        .get("priority")
+                        .map(|priority| priority["code_string"].as_str().unwrap()),
+                )
+            })
         })
         .collect();
     assert_eq!(expected.to_vec(), created, "each creation event carries it");

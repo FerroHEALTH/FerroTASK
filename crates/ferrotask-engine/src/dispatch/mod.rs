@@ -29,19 +29,19 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
-use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::performer_spec::PerformerSpec;
-use openehr_proc::draft::proc_2_0::definition::system_call::SystemCallData;
+use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 use openehr_proc::draft::proc_2_0::definition::timeout_spec::TimeoutSpec;
 use openehr_proc::draft::proc_2_0::execution::callback_outcome::CallbackOutcome;
-use openehr_proc::draft::proc_2_0::history::dispatch_event::DispatchEvent;
+
 use openehr_proc::draft::proc_2_0::history::dispatch_kind::DispatchKind;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde_json::value::RawValue;
 
+use crate::history::Verb;
 use crate::lifecycle::Commits;
 
 /// The identifier the engine sends with one dispatch and a callback names
@@ -127,7 +127,7 @@ pub enum Target {
     /// A `SYSTEM_REQUEST_TASK`: a request to an application or service.
     SystemRequest {
         /// The call, never a `DECISION_CALL`.
-        call: Box<SystemCallData>,
+        call: Box<SystemCall>,
     },
 }
 
@@ -254,18 +254,10 @@ pub struct Record {
 }
 
 impl Record {
-    /// Returns the `DISPATCH_EVENT` the history appends as `sequence` at
-    /// `time`.
+    /// Returns the verb of its `DISPATCH_EVENT`.
     #[must_use]
-    pub fn event(&self, sequence: i64, time: Iso8601DateTime) -> DispatchEvent {
-        DispatchEvent {
-            sequence,
-            time,
-            source: self.source.clone(),
-            actor: None,
-            reason: None,
-            comment: None,
-            task_execution: self.task_execution.clone(),
+    pub fn verb(&self) -> Verb {
+        Verb::Dispatch {
             correlation_id: self.correlation_id.as_str().to_owned(),
             kind: self.kind.clone(),
             outcome: self.outcome.clone(),

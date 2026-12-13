@@ -79,8 +79,6 @@ fn calling_plan() -> Value {
                     "required": true,
                     "call": {
                         "_type": "DECISION_CALL",
-                        "service": {"_type": "DV_URI", "value": "urn:ferrotask:evaluation"},
-                        "operation": "evaluate",
                         "module": {"_type": "MODULE_ID", "value": MODULE_ID},
                         "output_map": [{"_type": "PARAMETER_MAPPING", "parameter": "note_count", "variable": "count"}],
                         "result_variable": "result"
@@ -132,7 +130,7 @@ async fn entries(case: &Case) -> Vec<String> {
 async fn through_the_routes() {
     let case = Box::pin(case()).await;
     let unresolved = "\"D5\" \"/plans/0/body/members/0/call/module\"".to_owned();
-    let (status, validated) = case.post("/definition/validation", &calling_plan()).await;
+    let (status, validated) = case.post("/definition?dry_run=true", &calling_plan()).await;
     assert_eq!(StatusCode::OK, status);
     assert!(rules(&validated).contains(&unresolved), "{validated}");
 
@@ -149,7 +147,7 @@ async fn through_the_routes() {
     assert_eq!(StatusCode::OK, status, "{read}");
     assert_eq!("DECISION_MODULE", read["definition"]["_type"]);
 
-    let (_, validated) = case.post("/definition/validation", &calling_plan()).await;
+    let (_, validated) = case.post("/definition?dry_run=true", &calling_plan()).await;
     assert!(
         !rules(&validated).contains(&unresolved),
         "the decision call resolves against the stored module: {validated}"

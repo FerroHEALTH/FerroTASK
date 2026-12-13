@@ -63,7 +63,6 @@ fn unsigned(served: &[u8]) -> Value {
         "_type": "DECISION_MODULE",
         "id": {"_type": "MODULE_ID", "value": MODULE_ID},
         "kind": "decision",
-        "lifecycle_state": "published",
         "language_version": "3.0.0-draft",
         "rm_release": "1.2.0",
         "original_language": language,
@@ -79,17 +78,10 @@ fn unsigned(served: &[u8]) -> Value {
                 "other_details": {"title": "Notes"}
             }]
         },
-        "lifecycle": {
-            "_type": "LIFECYCLE_RECORD",
-            "experimental": false,
-            "approval_date": {"_type": "Iso8601_date", "value": "2026-12-01"}
-        },
-        "intended_use": {
-            "_type": "INTENDED_USE",
-            "population": "population_text",
-            "intended_users": ["users_tests"],
-            "automation_ceiling": "proposal"
-        },
+        "lifecycle": {"_type": "LIFECYCLE_RECORD", "experimental": false},
+        "population": "population_text",
+        "intended_users": ["users_tests"],
+        "automation_ceiling": "proposal",
         "data_requirements": [{
             "_type": "DATA_REQUIREMENT",
             "name": "notes",
@@ -131,7 +123,7 @@ fn unsigned(served: &[u8]) -> Value {
             "summary": "card_summary",
             "detail": "card_detail",
             "indicator": "info",
-            "source": {"_type": "CARD_SOURCE", "label": "source_label"},
+            "source_label": "source_label",
             "suggestions": [{
                 "_type": "SUGGESTION_DEFINITION",
                 "name": SUGGESTION,
@@ -141,7 +133,7 @@ fn unsigned(served: &[u8]) -> Value {
             }],
             "selection_behavior": "at_most_one"
         }],
-        "test_suites": suites(),
+        "test_cases": cases(),
         "terminology": terminology(),
         "dependencies": {
             "_type": "DEPENDENCY_MANIFEST",
@@ -158,20 +150,16 @@ fn unsigned(served: &[u8]) -> Value {
 }
 
 /// The module's one test suite, which a published module carries.
-fn suites() -> Value {
+fn cases() -> Value {
     json!([{
-        "_type": "TEST_SUITE",
-        "name": "notes_suite",
-        "cases": [{
-            "_type": "TEST_CASE",
-            "name": "no_notes",
-            "description": "no_notes_text",
-            "instant": {"_type": "Iso8601_date_time", "value": "2026-12-01T10:00:00+01:00"},
-            "time_zone": "Europe/Amsterdam",
-            "tzdb_version": "2026a",
-            "clinical_use": false,
-            "expected_status": "completed"
-        }]
+        "_type": "TEST_CASE",
+        "name": "no_notes",
+        "description": "no_notes_text",
+        "instant": {"_type": "Iso8601_date_time", "value": "2026-12-01T10:00:00+01:00"},
+        "time_zone": "Europe/Amsterdam",
+        "tzdb_version": "2026a",
+        "clinical_use": false,
+        "expected_status": "completed"
     }])
 }
 
@@ -197,7 +185,6 @@ fn terminology() -> Value {
                 term("not_available", "not available"),
                 term("population_text", "Synthetic test subjects"),
                 term("users_tests", "The end-to-end tests"),
-                term("notes_suite", "The notes suite"),
                 term("no_notes", "No notes"),
                 term("no_notes_text", "An EHR with no notes shows no card")
             ]
@@ -206,10 +193,7 @@ fn terminology() -> Value {
 }
 
 /// The complete identifier of the A2b variant of the module.
-pub(crate) const PRIORITY_MODULE_ID: &str = "org.ferrotask::e2e_note_priority.v1.0.0";
-
-/// The A2b output of the variant.
-pub(crate) const PRIORITY_OUTPUT: &str = "review_priority";
+pub(crate) const SCORE_MODULE_ID: &str = "org.ferrotask::e2e_note_score.v1.0.0";
 
 /// The variant's A2b `score` output, committed as the seed's note.
 pub(crate) const SCORE_OUTPUT: &str = "note_summary";
@@ -217,30 +201,12 @@ pub(crate) const SCORE_OUTPUT: &str = "note_summary";
 /// The text the variant's `score` output writes.
 pub(crate) const SCORE_TEXT: &str = "notes held";
 
-/// Makes `module` the A2b variant: a ceiling of `unattended_derived`, a
-/// `worklist_priority` output that names the openEHR `task priority` code
-/// `urgent` when the EHR holds a note, from a decision table, and a `score`
-/// output written as the text of a new note (CDS 3.0.0 draft master03,
-/// master08, master09).
+/// Makes `module` the A2b variant: a ceiling of `unattended_derived` and a
+/// `score` output written as the text of a new note (CDS 3.0.0 draft
+/// master03, master09).
 pub(crate) fn a2b(module: &mut Value) {
-    module["id"]["value"] = PRIORITY_MODULE_ID.into();
-    module["intended_use"]["automation_ceiling"] = "unattended_derived".into();
-    module["decision_tables"] = json!([{
-        "_type": "DECISION_TABLE",
-        "name": "priority_table",
-        "inputs": [{"_type": "TABLE_INPUT", "name": "held_notes", "expression": "note_count"}],
-        "outputs": [{"_type": "TABLE_OUTPUT", "name": "level", "type": "Terminology_code"}],
-        "hit_policy": "unique",
-        "complete": false,
-        "rows": [{"_type": "TABLE_ROW", "name": "has_notes_row", "input_entries": [">= 1"], "output_entries": ["#urgent_review"]}]
-    }]);
-    module["outputs"].as_array_mut().unwrap().push(json!({
-        "_type": "OUTPUT_DEFINITION",
-        "name": PRIORITY_OUTPUT,
-        "type": "Terminology_code",
-        "expression": "priority_table.level",
-        "action_class": "worklist_priority"
-    }));
+    module["id"]["value"] = SCORE_MODULE_ID.into();
+    module["automation_ceiling"] = "unattended_derived".into();
     module["outputs"].as_array_mut().unwrap().push(json!({
         "_type": "OUTPUT_DEFINITION",
         "name": SCORE_OUTPUT,
@@ -248,34 +214,13 @@ pub(crate) fn a2b(module: &mut Value) {
         "expression": format!("{SCORE_TEXT:?}"),
         "action_class": "score",
         "rm_class": "EVALUATION",
-        "target": {
-            "_type": "OUTPUT_TARGET",
-            "template_id": TEMPLATE_ID,
-            "path": format!("/content[{NOTE_ARCHETYPE}]{NOTE_TEXT_PATH}")
-        }
+        "target_template_id": TEMPLATE_ID,
+        "target_path": format!("/content[{NOTE_ARCHETYPE}]{NOTE_TEXT_PATH}")
     }));
-    module["terminology"]["code_systems"] = json!([{
-        "_type": "CODE_SYSTEM_REF", "name": "openehr_terms",
-        "system": "https://specifications.openehr.org/releases/TERM/latest", "version": "3.1.0", "openehr_ids": ["openehr"]
-    }]);
-    module["terminology"]["codes"] = json!([{
-        "_type": "CODE_REF", "name": "urgent_review", "system": "openehr_terms", "code": "urgent"
-    }]);
-    let terms = module["terminology"]["term_definitions"][0]["terms"]
+    module["terminology"]["term_definitions"][0]["terms"]
         .as_array_mut()
-        .unwrap();
-    for (code, text) in [
-        ("priority_table", "Priority table"),
-        ("held_notes", "Notes held"),
-        ("level", "Priority level"),
-        ("has_notes_row", "The EHR holds notes"),
-        (PRIORITY_OUTPUT, "Review priority"),
-        (SCORE_OUTPUT, "Note summary"),
-        ("urgent_review", "Urgent review"),
-        ("openehr_terms", "openEHR terminology"),
-    ] {
-        terms.push(term(code, text));
-    }
+        .unwrap()
+        .push(term(SCORE_OUTPUT, "Note summary"));
 }
 
 /// A published module and the keyring that trusts its signature.
@@ -305,9 +250,16 @@ pub(crate) fn signed(served: &[u8], change: impl FnOnce(&mut Value)) -> Signed {
     let mut raw = vec![0; ML_DSA_65_SIGNING.signature_len()];
     let length = pair.sign(&input, &mut raw).unwrap();
     raw.truncate(length);
+    let digest = json!({"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": DigestAlgorithm::Sha256.hex(&canonical)});
     module["authentication"] = json!({
-        "_type": "MODULE_AUTHENTICATION",
-        "digest": {"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": DigestAlgorithm::Sha256.hex(&canonical)},
+        "_type": "ARTEFACT_AUTHENTICATION",
+        "digest": digest,
+        "approvals": [{
+            "_type": "ARTEFACT_APPROVAL",
+            "approver": "FerroTASK test content board",
+            "approved": {"_type": "Iso8601_date_time", "value": "2026-12-01T09:00:00Z"},
+            "digest": digest
+        }],
         "signatures": [{
             "_type": "ARTEFACT_SIGNATURE",
             "format": "jws",

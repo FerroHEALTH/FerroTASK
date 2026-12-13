@@ -3,7 +3,8 @@
   "rule": "R-MODULE",
   "title": "master13 R-MODULE: a request naming no loaded module by its complete identifier is refused and keeps no result",
   "module": {
-    "base": "cha2ds2_vasc"
+    "base": "cha2ds2_vasc",
+    "edits": []
   },
   "request": [
     {

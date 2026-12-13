@@ -19,9 +19,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::future::Future;
 
-use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
 use openehr_proc::draft::proc_2_0::definition::parameter_mapping::ParameterMapping;
-use openehr_proc::draft::proc_2_0::definition::system_call::SystemCallData;
+use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 use openehr_rm::v1_2::data_types::uri::dv_uri::DvUri;
 use serde_json::value::RawValue;
 
@@ -194,7 +193,7 @@ pub enum SignatureFault {
 /// Returns every [`SignatureFault`] the call shows. A call to an unknown
 /// system or operation shows that fault alone.
 pub fn check<'a, 'v>(
-    call: &SystemCallData,
+    call: &SystemCall,
     catalogue: &'a SystemCatalogue,
     variable_type: impl Fn(&str) -> Option<&'v str>,
 ) -> Result<Target<'a>, Vec<SignatureFault>> {
@@ -272,9 +271,9 @@ fn inputs(operation: &Operation, input_map: &[ParameterMapping]) -> Vec<Signatur
         // NOTE: PROC 2.0.0 draft, PARAMETER_MAPPING `Inv_one_side`: the loader
         // refuses an input without its expression, so only a present one is typed.
         if let Some(expression) = &mapping.expression {
-            let found = match expression.as_ref() {
-                ContextExpression::BooleanContextExpression(e) => &e.r#type,
-                ContextExpression::ContextExpression(e) => &e.r#type,
+            // NOTE: PROC 2.0.0 draft, CONTEXT_EXPRESSION.type: absent, the expression has its holder's type.
+            let Some(found) = &expression.r#type else {
+                continue;
             };
             if !type_conforms(found, &parameter.r#type) {
                 faults.push(SignatureFault::TypeMismatch {
@@ -340,7 +339,7 @@ fn outputs<'v>(
 
 /// Returns the name of the system a call's `service` names.
 #[must_use]
-pub fn service(call: &SystemCallData) -> &str {
+pub fn service(call: &SystemCall) -> &str {
     match &call.service {
         DvUri::DvUri(uri) => uri.value.as_str(),
         DvUri::DvEhrUri(uri) => uri.value.as_str(),

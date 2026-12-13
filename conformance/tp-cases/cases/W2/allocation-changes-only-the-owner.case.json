@@ -239,8 +239,8 @@
           "/kind",
           "/source",
           "/actor/name",
-          "/owner/name",
-          "/previous_owner/name"
+          "/change/owner/name",
+          "/cleared/0"
         ]
       },
       "expect": {
@@ -259,7 +259,7 @@
             "performer",
             "nurse-a",
             null,
-            "nurse-a"
+            "owner"
           ],
           [
             "t#1",
@@ -275,7 +275,7 @@
             "performer",
             "coordinator",
             "nurse-c",
-            "nurse-b"
+            null
           ]
         ]
       }

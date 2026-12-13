@@ -5,7 +5,7 @@
 //!
 //! PROC 2.0.0 draft, "Data requirements and change detection": "On a
 //! matching change it reads the variable again through its populating
-//! call, records a `CONTEXT_EVENT`, and re-evaluates only the conditions
+//! call, records a `RECORD_EVENT`, and re-evaluates only the conditions
 //! that read it".
 //!
 //! The caller holds what is armed: the state triggers, the open exits, the

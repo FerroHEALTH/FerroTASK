@@ -9,7 +9,7 @@
 //! of its requirements with a `currency` runs the requirement's stored
 //! query to find the newest matching entry and the instant it becomes
 //! stale ([`ferrotask_engine::change::watch::stale_at`]). It then writes,
-//! in one transaction, the value with its `CONTEXT_EVENT`, re-evaluates
+//! in one transaction, the value with its `RECORD_EVENT`, re-evaluates
 //! each deferred `until_condition` that reads the variable
 //! ([`crate::timing::reevaluate`]), removes the re-reads the read answered
 //! and marks each watch's `stale_at`. A read

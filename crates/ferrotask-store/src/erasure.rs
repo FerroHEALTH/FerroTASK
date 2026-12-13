@@ -25,9 +25,7 @@ use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTi
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::execution_status_event::{
-    ExecutionStatusEvent, ExecutionStatusEventData,
-};
+use openehr_proc::draft::proc_2_0::history::record_event::RecordEvent;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -81,6 +79,9 @@ pub enum ErasureError {
     /// A statement failed.
     #[error("an erasure statement failed")]
     Store(#[from] sqlx::Error),
+    /// A tombstone's event could not be built.
+    #[error("a tombstone's event could not be built")]
+    Event(#[source] ferrotask_engine::history::EventRefusal),
     /// A history record could not be written.
     #[error("an erasure's history record could not be written")]
     History(#[from] HistoryError),
@@ -101,19 +102,14 @@ struct ErasureBody {
     destroyed_key_id: Uuid,
 }
 
-/// Appends to `instance`'s history the `EXECUTION_STATUS_EVENT` that the
-/// erasure, an engine rule, abandoned it from `from`, in the clear.
-async fn abandoned(
-    connection: &mut PgConnection,
-    instance: Uuid,
-    from: &str,
-) -> Result<(), ErasureError> {
+/// Appends to `instance`'s history the `RECORD_EVENT` that the erasure, an
+/// engine rule, abandoned it, in the clear.
+async fn abandoned(connection: &mut PgConnection, instance: Uuid) -> Result<(), ErasureError> {
     let time: String = sqlx::query_scalar(
         "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')",
     )
     .fetch_one(&mut *connection)
     .await?;
-    let from = ExecutionStatus::from_wire(from);
     history::append_event(
         connection,
         EventTarget {
@@ -122,18 +118,21 @@ async fn abandoned(
             subject: None,
         },
         |sequence| {
-            ExecutionEvent::from(ExecutionStatusEvent::from(ExecutionStatusEventData {
+            ExecutionEvent::from(RecordEvent {
                 sequence,
                 time: Iso8601DateTime { value: time },
                 source: EventSource::System,
                 actor: None,
                 reason: None,
                 comment: Some(ABANDONED_COMMENT.to_owned()),
-                target: instance.into(),
-                from_status: Some(from),
-                to_status: ExecutionStatus::Abandoned,
-                related_execution: None,
-            }))
+                authorisation: None,
+                target: Some(instance.into()),
+                change: Some(Box::new(serde_json::json!({
+                    "_type": "WORK_PLAN_EXECUTION",
+                    "status": ExecutionStatus::Abandoned.as_str(),
+                }))),
+                cleared: None,
+            })
         },
     )
     .await?;
@@ -177,19 +176,19 @@ async fn erase_key(connection: &mut PgConnection, key_id: Uuid) -> Result<Erasur
     .bind(key_id)
     .fetch_all(&mut *connection)
     .await?;
-    let mut ended: Vec<(Uuid, String)> = sqlx::query_as(
+    let mut ended: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE work_plan_execution SET status = 'abandoned', row_version = row_version + 1 \
-         WHERE key_id = $1 AND status <> ALL($2) RETURNING execution_id, old.status",
+         WHERE key_id = $1 AND status <> ALL($2) RETURNING execution_id",
     )
     .bind(key_id)
     .bind(ENDED.as_slice())
     .fetch_all(&mut *connection)
     .await?;
     ended.sort();
-    for (instance, from) in &ended {
-        abandoned(connection, *instance, from).await?;
+    for instance in &ended {
+        abandoned(connection, *instance).await?;
     }
-    let abandoned: Vec<Uuid> = ended.into_iter().map(|(instance, _)| instance).collect();
+    let abandoned = ended;
     members::end(connection).await?;
     // NOTE: docs/architecture.md section 8.5; the privacy role reads none of these tables, so its row-level policies alone scope each delete to the erased subject.
     for table in [
@@ -200,7 +199,6 @@ async fn erase_key(connection: &mut PgConnection, key_id: Uuid) -> Result<Erasur
         "watch_reread",
         "watch",
         "worklist_item",
-        "worklist_priority",
         "proposal",
         "hold",
         "appointment",

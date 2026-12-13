@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
-use openehr_proc::draft::proc_2_0::definition::boolean_context_expression::BooleanContextExpression;
+use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 
@@ -144,7 +144,7 @@ pub fn classification(
 /// an expression that does not compile.
 pub fn compile(
     plan: &WorkPlan,
-    expression: &BooleanContextExpression,
+    expression: &ContextExpression,
 ) -> Result<(PlanContext, Condition), OutcomeError> {
     if expression.library_ref.is_some() {
         return Err(OutcomeError::Library);
@@ -169,7 +169,7 @@ pub fn compile(
 /// expression that does not evaluate.
 pub fn evaluate(
     plan: &WorkPlan,
-    expression: &BooleanContextExpression,
+    expression: &ContextExpression,
     values: &[&ContextValue],
 ) -> Result<Classification, OutcomeError> {
     let (context, condition) = compile(plan, expression)?;
@@ -185,7 +185,7 @@ mod tests {
         reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
     )]
 
-    use openehr_proc::draft::proc_2_0::definition::boolean_context_expression::BooleanContextExpression;
+    use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
     use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
     use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
     use serde_json::{Value, json};
@@ -238,9 +238,9 @@ mod tests {
         .unwrap()
     }
 
-    fn inline(expression: &str) -> BooleanContextExpression {
+    fn inline(expression: &str) -> ContextExpression {
         serde_json::from_value(json!({
-            "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+            "_type": "CONTEXT_EXPRESSION",
             "expression": expression,
             "type": "Boolean"
         }))
@@ -250,6 +250,8 @@ mod tests {
     fn value(state: &str, value: Option<Value>) -> ContextValue {
         let mut json = json!({
             "_type": "CONTEXT_VALUE",
+            "uid": {"_type": "HIER_OBJECT_ID",
+                "value": "6f1c2d3e-0000-4000-8000-000000000001::v"},
             "work_plan_execution": {"_type": "HIER_OBJECT_ID",
                 "value": "6f1c2d3e-0000-4000-8000-000000000001"},
             "variable": "lactate",
@@ -293,8 +295,8 @@ mod tests {
 
     #[test]
     fn a_library_expression_and_none_are_refused() {
-        let library: BooleanContextExpression = serde_json::from_value(json!({
-            "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+        let library: ContextExpression = serde_json::from_value(json!({
+            "_type": "CONTEXT_EXPRESSION",
             "library_ref": {"_type": "MODULE_ID",
                 "value": "org.example.hospital::openEHR-CDS-MODULE.sepsis.v1.0.0"},
             "expression_name": "high",
@@ -305,8 +307,8 @@ mod tests {
             evaluate(&plan(), &library, &[]),
             Err(OutcomeError::Library)
         ));
-        let none: BooleanContextExpression = serde_json::from_value(json!({
-            "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+        let none: ContextExpression = serde_json::from_value(json!({
+            "_type": "CONTEXT_EXPRESSION",
             "type": "Boolean"
         }))
         .unwrap();

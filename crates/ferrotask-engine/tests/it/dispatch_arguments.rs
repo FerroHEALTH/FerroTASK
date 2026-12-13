@@ -18,7 +18,7 @@ use ferrotask_engine::history::{Attribution, Header};
 use ferrotask_engine::system_call::Parameter;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
-use openehr_proc::draft::proc_2_0::definition::system_call::SystemCallData;
+use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use serde_json::{Value, json};
@@ -49,7 +49,7 @@ fn plan() -> WorkPlan {
     .unwrap()
 }
 
-fn call(input_map: &Value) -> SystemCallData {
+fn call(input_map: &Value) -> SystemCall {
     let mut call = json!({
         "_type": "SYSTEM_CALL",
         "service": {"_type": "DV_URI", "value": "https://porters.example"},
@@ -69,6 +69,7 @@ fn mapping(parameter: &str, expression: &str, ty: &str) -> Value {
 fn stored(variable: &str, value: &Value) -> ContextValue {
     serde_json::from_value(json!({
         "_type": "CONTEXT_VALUE",
+        "uid": {"_type": "HIER_OBJECT_ID", "value": format!("6f1c2d3e-0000-4000-8000-000000000001::{}", variable)},
         "work_plan_execution": {"_type": "HIER_OBJECT_ID",
             "value": "6f1c2d3e-0000-4000-8000-000000000001"},
         "variable": variable,
@@ -127,7 +128,7 @@ fn a_library_expression_or_one_that_does_not_compile_is_refused() {
 }
 
 /// A call whose `output_map` binds `code` to `note` and `count` to `beds`.
-fn reporting() -> SystemCallData {
+fn reporting() -> SystemCall {
     let mut call = call(&Value::Null);
     call.output_map = Some(
         serde_json::from_value(json!([

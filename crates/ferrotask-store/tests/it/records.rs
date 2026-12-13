@@ -20,7 +20,7 @@ use serde_json::json;
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use crate::events::{self, TIME, event, id};
+use crate::events::{self, TIME, id};
 use crate::support::run;
 
 /// The EHR of every individual execution of the suite.
@@ -175,46 +175,36 @@ pub(crate) fn task(task: Uuid, plan: Uuid, state: &str, focused: bool) -> ItemEx
     serde_json::from_value(record).unwrap()
 }
 
+/// The event that creates `record`, the engine's own act at [`TIME`].
+fn creation<R: ferrotask_engine::history::delta::Record>(record: &R) -> ExecutionEvent {
+    ferrotask_engine::history::created(
+        ferrotask_engine::history::Header::at(
+            serde_json::from_value(json!({"_type": "Iso8601_date_time", "value": TIME})).unwrap(),
+            ferrotask_engine::history::Attribution::system(),
+        ),
+        record,
+    )
+    .at(0)
+}
+
 /// The creation of the work plan execution `execution`, naming its EHR
 /// when `individual`.
 #[must_use]
 pub(crate) fn created(execution: Uuid, individual: bool) -> ExecutionEvent {
-    let mut fields = json!({
-        "target": id(execution), "to_status": "planned",
-        "definition": {"_type": "DEFINITION_ID",
-            "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"},
-        "subject_kind": if individual { "individual" } else { "group" },
-        "subject": {"_type": "PARTY_SELF"},
-        "time_zone": "Europe/Amsterdam"
-    });
-    if individual {
-        fields["ehr_id"] = json!({"_type": "HIER_OBJECT_ID", "value": EHR});
-    }
-    event("WORK_PLAN_EXECUTION_CREATED_EVENT", 0, &fields)
+    creation(&work_plan(execution, "planned", individual))
 }
 
-/// The creation of the task plan execution `plan` in `status`.
+/// The creation of the task plan execution `plan` of `execution` in
+/// `status`.
 #[must_use]
-pub(crate) fn plan_created(plan: Uuid, status: &str) -> ExecutionEvent {
-    event(
-        "TASK_PLAN_EXECUTION_CREATED_EVENT",
-        0,
-        &json!({"target": id(plan), "to_status": status, "plan_id": "p1", "execution_number": 1}),
-    )
+pub(crate) fn plan_created(plan: Uuid, execution: Uuid, status: &str) -> ExecutionEvent {
+    creation(&task_plan(plan, execution, status))
 }
 
 /// The creation of the task execution `task` of `t1` in `plan`, in `state`.
 #[must_use]
 pub(crate) fn item_created(task: Uuid, plan: Uuid, state: &str) -> ExecutionEvent {
-    event(
-        "ITEM_EXECUTION_CREATED_EVENT",
-        0,
-        &json!({
-            "item_execution": id(task), "item_id": "t1", "execution_number": 1,
-            "to_state": state, "plan_execution": id(plan), "is_group": false,
-            "discretionary": false
-        }),
-    )
+    creation(&self::task(task, plan, state, false))
 }
 
 /// Admits each event of `events` into the history model.
@@ -271,8 +261,8 @@ pub(crate) async fn seed_with(
             values: Vec::new(),
         },
         pending([
-            events::status(0, execution, "planned", "active", None),
-            plan_created(plan, "active"),
+            events::status(0, execution, "active", None),
+            plan_created(plan, execution, "active"),
             item_created(task, plan, state),
         ]),
         recording(key),

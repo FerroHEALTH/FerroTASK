@@ -24,8 +24,7 @@
         {
           "_type": "LOCAL_VARIABLE",
           "name": "lactate",
-          "type": "Real",
-          "patient_derived": false
+          "type": "Real"
         }
       ],
       "plans": [
@@ -77,9 +76,8 @@
                     "id": "high",
                     "is_default": false,
                     "condition": {
-                      "_type": "BOOLEAN_CONTEXT_EXPRESSION",
-                      "expression": "$lactate > 2.0",
-                      "type": "Boolean"
+                      "_type": "CONTEXT_EXPRESSION",
+                      "expression": "$lactate > 2.0"
                     },
                     "body": {
                       "_type": "PERFORMABLE_TASK",

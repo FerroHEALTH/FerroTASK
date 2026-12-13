@@ -3,7 +3,8 @@
   "rule": "A-INPUTS",
   "title": "master06 and master13 A-INPUTS: a composition being edited replaces the version it edits in the retrieve, its rows carry draft_index, and the evaluation is no basis of an unattended act",
   "module": {
-    "base": "cha2ds2_vasc"
+    "base": "cha2ds2_vasc",
+    "edits": []
   },
   "drafts": [
     [

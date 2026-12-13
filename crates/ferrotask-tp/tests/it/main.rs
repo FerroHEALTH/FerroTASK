@@ -7,7 +7,8 @@
 //! violation naming the rule, and a loaded version is immutable and keyed
 //! by its content hash (D8), a `WORK_PLAN` template loads, validates
 //! against the PROC 2.0.0 class table and compiles to an OPT2, and
-//! FerroTASK's conformance cases hold to their pass list.
+//! FerroTASK's conformance cases hold to their pass list, and every worked
+//! example beside the drafts reads through the generated classes.
 //!
 //! The modules carry `#[cfg(test)]`, which an integration test always has, so
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
@@ -16,6 +17,8 @@
 mod conformance;
 #[cfg(test)]
 mod decide;
+#[cfg(test)]
+mod examples;
 #[cfg(test)]
 mod library;
 #[cfg(test)]

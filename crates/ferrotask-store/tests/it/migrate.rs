@@ -70,12 +70,12 @@ const TABLES: [&str; 65] = [
     "template",
     "timer",
     "timer_rearm",
+    "unattended_act",
     "user_mapping",
     "watch",
     "watch_reread",
     "work_plan_execution",
     "worklist_item",
-    "worklist_priority",
 ];
 
 #[tokio::test]

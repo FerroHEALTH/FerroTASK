@@ -10,7 +10,7 @@
 //! `confirmation = none` the deployment does not allow. [`proposal`] makes,
 //! confirms, rejects and withdraws a `PROPOSAL`, and [`hold`] opens a
 //! `HOLD` on a person's started task and ends it by acknowledgement, expiry
-//! or release. Each step returns the updated record, the `STRUCTURE_EVENT`
+//! or release. Each step returns the updated record, the `RECORD_EVENT`
 //! that records it, and the lifecycle move it applies, checked against
 //! [`crate::lifecycle`]. The executor writes the record and its events
 //! through `ferrotask_store::moves` in one transaction.

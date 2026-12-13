@@ -19,14 +19,11 @@
 //! `becomes_true` occurs on a change alone. No specification governs the
 //! store: our own design.
 
-use ferrotask_engine::condition::armed::{
-    self, Basis, Evaluation, Preconditions, Triggered, Verdict,
-};
-use ferrotask_engine::history::{Attribution, Pending};
-use ferrotask_engine::lifecycle::{EngineMove, Item};
-use ferrotask_engine::moves::Stamp;
+use ferrotask_engine::condition::armed::{self, Evaluation, Preconditions, Triggered, Verdict};
+use ferrotask_engine::history::Attribution;
+use ferrotask_engine::lifecycle::Item;
 use ferrotask_engine::moves::confirmation::{self, Effect};
-use ferrotask_engine::moves::proposal::{self, Candidate, Prior, Target, Withdrawal};
+use ferrotask_engine::moves::proposal::Withdrawal;
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::confirmation_policy::ConfirmationPolicy;
@@ -44,7 +41,6 @@ use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -52,11 +48,14 @@ use ferrotask_engine::arm::Specs;
 
 use super::{Record, ended, exit_item, live_scope, mark, occurred, open_records, read_by, regate};
 use crate::execution::{self, ExecutionError};
-use crate::executor::{ExecutorError, minter};
-use crate::moves as store_moves;
+use crate::executor::ExecutorError;
 use crate::scope::ScopeId;
 use crate::transition::Recording;
 use crate::unit::{State, Unit};
+
+pub(crate) mod proposals;
+
+use proposals::{Move, Proposing, decide, propose, withdraw, withdraw_ended};
 
 /// Where a state trigger sits among an item's events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +67,14 @@ enum Among {
 }
 
 impl Among {
+    /// The trigger's attribute path within its holder.
+    fn path(self) -> String {
+        match self {
+            Self::Start(index) => format!("start/events/{index}"),
+            Self::Exit(index) => format!("exit/events/{index}"),
+        }
+    }
+
     fn slot(self) -> String {
         match self {
             Self::Start(index) => format!("start/{index}"),
@@ -110,6 +117,8 @@ pub(crate) async fn evaluate(
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     withdraw_ended(tx, execution_id, now, recording).await?;
+    // NOTE: PROC 2.0.0 draft, "Task priority": evaluated at creation and again whenever a variable it reads changes.
+    super::priority::evaluate(tx, execution_id, variable, now, recording).await?;
     let mut moved = Vec::new();
     let state = tx.state(execution_id, recording.keys()).await?;
     if !any_armed(&state.definition) || state.work_plan.record.status != ExecutionStatus::Active {
@@ -144,7 +153,7 @@ async fn item(
     if !open(&record)? {
         return Ok(Vec::new());
     }
-    let Some((_, specs)) = state.specs_of(record.held()) else {
+    let Some((holder, specs)) = state.specs_of(record.held()) else {
         return Ok(Vec::new());
     };
     let Some(scope) = live_scope(tx, execution_id, uid).await? else {
@@ -167,7 +176,11 @@ async fn item(
             Move {
                 target: uid,
                 kind: ProposalKind::Exit,
-                policy: &exit.confirmation,
+                source: format!("{holder}/exit/condition"),
+                policy: exit
+                    .confirmation
+                    .as_ref()
+                    .unwrap_or(&ConfirmationPolicy::Required),
             },
             verdict.verdict,
             &verdict.basis,
@@ -193,7 +206,7 @@ async fn item(
     triggers(
         tx,
         &state,
-        (&record, specs, scope),
+        (&record, holder, specs, scope),
         &values,
         variable,
         now,
@@ -208,7 +221,7 @@ async fn item(
 async fn triggers(
     tx: &mut Unit<'_>,
     state: &State,
-    (record, specs, scope): (&Record, Specs<'_>, ScopeId),
+    (record, holder, specs, scope): (&Record, &str, Specs<'_>, ScopeId),
     values: &[&ContextValue],
     variable: Option<&str>,
     now: &ZonedDateTime,
@@ -219,10 +232,11 @@ async fn triggers(
     let mut any_true = false;
     for (among, trigger) in state_triggers(record, specs) {
         let policy = match among {
-            Among::Start(_) => specs.start.map(|start| &start.confirmation),
-            Among::Exit(_) => specs.exit.map(|exit| &exit.confirmation),
+            Among::Start(_) => specs.start.map(|start| start.confirmation.as_ref()),
+            Among::Exit(_) => specs.exit.map(|exit| exit.confirmation.as_ref()),
         }
-        .ok_or(ExecutorError::NotInDefinition)?;
+        .ok_or(ExecutorError::NotInDefinition)?
+        .unwrap_or(&ConfirmationPolicy::Required);
         let slot = among.slot();
         if occurred(tx, scope, &slot).await? {
             continue;
@@ -262,6 +276,7 @@ async fn triggers(
             Move {
                 target: uid,
                 kind: ProposalKind::Trigger,
+                source: format!("{holder}/{}", among.path()),
                 policy,
             },
             true,
@@ -442,7 +457,7 @@ fn exit_index(exit: &openehr_proc::draft::proc_2_0::definition::exit_spec::ExitS
 }
 
 /// Whether `record` is open.
-fn open(record: &Record) -> Result<bool, ExecutorError> {
+pub(super) fn open(record: &Record) -> Result<bool, ExecutorError> {
     Ok(match record {
         Record::Plan(plan, _) => matches!(
             plan.status,
@@ -457,7 +472,9 @@ fn open(record: &Record) -> Result<bool, ExecutorError> {
 /// `variable` is `None`.
 fn reads(
     state: &State,
-    condition: Option<&openehr_proc::draft::proc_2_0::definition::boolean_context_expression::BooleanContextExpression>,
+    condition: Option<
+        &openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression,
+    >,
     variable: Option<&str>,
 ) -> Result<bool, ExecutorError> {
     match (condition, variable) {
@@ -474,272 +491,6 @@ async fn unmark(tx: &mut PgConnection, scope: ScopeId, mark: &str) -> Result<(),
         .bind(mark)
         .execute(&mut *tx)
         .await?;
-    Ok(())
-}
-
-/// One engine move a condition gives.
-struct Move<'a> {
-    target: &'a HierObjectId,
-    kind: ProposalKind,
-    policy: &'a ConfirmationPolicy,
-}
-
-/// Decides the move `step` when the condition gives it (`gives`): returns
-/// `true` when it takes effect at once, after proposing it when the
-/// confirmation rule asks for that; withdraws a pending proposal of the
-/// move when the condition no longer gives it.
-async fn decide(
-    tx: &mut Unit<'_>,
-    state: &State,
-    step: Move<'_>,
-    gives: bool,
-    basis: &Basis,
-    now: &ZonedDateTime,
-    recording: Recording<'_>,
-) -> Result<bool, ExecutorError> {
-    if !gives {
-        withdraw(
-            tx,
-            state,
-            step.target,
-            &step.kind,
-            Withdrawal::BasisGone,
-            now,
-            recording,
-        )
-        .await?;
-        return Ok(false);
-    }
-    let effect = confirmation::effect(step.policy, basis.origin)
-        .map_err(|error| ExecutorError::Confirmation(Box::new(error)))?;
-    match effect {
-        Effect::AtOnce => Ok(true),
-        Effect::Propose => {
-            propose(
-                tx,
-                state,
-                Proposing {
-                    target: step.target,
-                    kind: step.kind,
-                    transition: None,
-                    task: None,
-                    basis,
-                },
-                now,
-                recording,
-            )
-            .await?;
-            Ok(false)
-        }
-    }
-}
-
-/// A proposal to make.
-struct Proposing<'a> {
-    target: &'a HierObjectId,
-    kind: ProposalKind,
-    transition: Option<TaskTransition>,
-    /// The target task's facts and state, for a move of a task.
-    task: Option<(Item, TaskState, ferrotask_engine::lifecycle::Necessity)>,
-    basis: &'a Basis,
-}
-
-/// Proposes a move unless one is pending or the same move was rejected and
-/// no variable of its basis changed since.
-async fn propose(
-    tx: &mut PgConnection,
-    state: &State,
-    proposing: Proposing<'_>,
-    now: &ZonedDateTime,
-    recording: Recording<'_>,
-) -> Result<(), ExecutorError> {
-    let execution_id = state.work_plan.execution_id;
-    let prior = prior(
-        tx,
-        execution_id,
-        (proposing.target, &proposing.kind, None),
-        &proposing.basis.variables,
-        recording,
-    )
-    .await?;
-    if matches!(prior, Prior::Pending | Prior::RejectedBasisUnchanged) {
-        return Ok(());
-    }
-    let target = match proposing.task {
-        Some((item, task_state, necessity)) => Target::Task {
-            item,
-            state: task_state,
-            engine: (proposing.kind == ProposalKind::Enable).then_some(EngineMove::Availability),
-            necessity,
-        },
-        None => Target::Scope,
-    };
-    let made = proposal::propose(
-        Candidate {
-            uid: minter()?(),
-            work_plan_execution: state.work_plan.record.uid.clone(),
-            target: proposing.target.clone(),
-            kind: proposing.kind,
-            transition: proposing.transition,
-            branch_id: None,
-            basis: proposing.basis.variables.clone(),
-        },
-        &target,
-        prior,
-        Stamp { sequence: 0, now },
-    )
-    .map_err(ExecutorError::Proposal)?;
-    store_moves::propose(
-        tx,
-        execution_id,
-        &made.proposal,
-        recording,
-        vec![Pending::new(ExecutionEvent::from(made.event))?],
-    )
-    .await
-    .map_err(|error| ExecutorError::Hold(Box::new(error)))?;
-    Ok(())
-}
-
-/// The latest earlier proposal of `kind` on `target`, for the branch
-/// `branch` of a choice: pending, rejected with a variable of its `basis`
-/// changed since, or rejected with none changed.
-///
-/// # Errors
-///
-/// Returns an [`ExecutorError`] when a read fails.
-pub(crate) async fn prior(
-    tx: &mut PgConnection,
-    execution_id: Uuid,
-    (target, kind, branch): (&HierObjectId, &ProposalKind, Option<&str>),
-    basis: &[String],
-    recording: Recording<'_>,
-) -> Result<Prior, ExecutorError> {
-    let latest: Option<(String, Option<String>)> = sqlx::query_as(
-        "SELECT proposal_state, record -> 'decided_time' ->> 'value' FROM proposal \
-         WHERE execution_id = $1 AND target = $2 AND record ->> 'kind' = $3 \
-         AND ($4::text IS NULL OR record ->> 'branch_id' = $4) \
-         ORDER BY record -> 'created_time' ->> 'value' DESC, proposal_id DESC LIMIT 1",
-    )
-    .bind(execution_id)
-    .bind(target.value())
-    .bind(kind.as_str())
-    .bind(branch)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some((proposal_state, decided)) = latest else {
-        return Ok(Prior::None);
-    };
-    match proposal_state.as_str() {
-        "pending" => Ok(Prior::Pending),
-        "rejected" => {
-            let decided = decided.unwrap_or_default();
-            let values = execution::values(tx, execution_id, recording.subject).await?;
-            // NOTE: PROC 2.0.0 draft, PROPOSAL: a rejected proposal is not made again until a variable of its basis changes.
-            let changed = values.iter().any(|value| {
-                basis.contains(&value.variable) && value.as_of.value.as_str() > decided.as_str()
-            });
-            Ok(if changed {
-                Prior::RejectedBasisChanged
-            } else {
-                Prior::RejectedBasisUnchanged
-            })
-        }
-        _ => Ok(Prior::None),
-    }
-}
-
-/// Withdraws each pending proposal of `kind` on `target` for `why`.
-async fn withdraw(
-    tx: &mut Unit<'_>,
-    state: &State,
-    target: &HierObjectId,
-    kind: &ProposalKind,
-    why: Withdrawal,
-    now: &ZonedDateTime,
-    recording: Recording<'_>,
-) -> Result<(), ExecutorError> {
-    let pending = store_moves::pending(tx, state.work_plan.execution_id, target.value())
-        .await
-        .map_err(|error| ExecutorError::Hold(Box::new(error)))?;
-    for stored in pending {
-        if &stored.record.kind != kind {
-            continue;
-        }
-        end(tx, &stored.record, stored.row_version, why, now, recording).await?;
-    }
-    Ok(())
-}
-
-/// Withdraws `proposal` at row version `expected` for `why`.
-async fn end(
-    tx: &mut Unit<'_>,
-    proposal: &Proposal,
-    expected: i64,
-    why: Withdrawal,
-    now: &ZonedDateTime,
-    recording: Recording<'_>,
-) -> Result<(), ExecutorError> {
-    let withdrawn = proposal::withdraw(proposal, why, Stamp { sequence: 0, now })
-        .map_err(ExecutorError::Proposal)?;
-    store_moves::decide(
-        tx,
-        &withdrawn.proposal,
-        expected,
-        recording,
-        vec![Pending::new(ExecutionEvent::from(withdrawn.event))?],
-    )
-    .await
-    .map_err(|error| ExecutorError::Hold(Box::new(error)))?;
-    Ok(())
-}
-
-/// Withdraws every pending proposal of `execution_id` whose target ended
-/// (`PROPOSAL`: "or when its target ends").
-async fn withdraw_ended(
-    tx: &mut Unit<'_>,
-    execution_id: Uuid,
-    now: &ZonedDateTime,
-    recording: Recording<'_>,
-) -> Result<(), ExecutorError> {
-    let targets: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT target FROM proposal \
-         WHERE execution_id = $1 AND proposal_state = 'pending' ORDER BY target",
-    )
-    .bind(execution_id)
-    .fetch_all(&mut **tx)
-    .await?;
-    if targets.is_empty() {
-        return Ok(());
-    }
-    let state = tx.state(execution_id, recording.keys()).await?;
-    for target in targets {
-        let uid: Uuid = target.parse().map_err(|source| ExecutionError::Uid {
-            uid: target.clone(),
-            source,
-        })?;
-        let gone = match state.record(uid) {
-            None => true,
-            Some(record) => !open(&record)?,
-        };
-        if !gone {
-            continue;
-        }
-        let pending = store_moves::pending(tx, execution_id, &target)
-            .await
-            .map_err(|error| ExecutorError::Hold(Box::new(error)))?;
-        for stored in pending {
-            end(
-                tx,
-                &stored.record,
-                stored.row_version,
-                Withdrawal::TargetEnded,
-                now,
-                recording,
-            )
-            .await?;
-        }
-    }
     Ok(())
 }
 
@@ -781,6 +532,7 @@ pub(super) async fn preconditions(
     let proposing = |kind: ProposalKind, transition: Option<TaskTransition>| Proposing {
         target: &task.uid,
         kind,
+        source: format!("{}/start/preconditions", task.item_id),
         transition,
         task: Some((Item::Task(facts), task.state.clone(), item)),
         basis: &verdict.basis,
@@ -835,8 +587,14 @@ pub(super) async fn preconditions(
                 recording,
             )
             .await?;
-            let effect = confirmation::effect(&start.confirmation, verdict.basis.origin)
-                .map_err(|error| ExecutorError::Confirmation(Box::new(error)))?;
+            let effect = confirmation::effect(
+                start
+                    .confirmation
+                    .as_ref()
+                    .unwrap_or(&ConfirmationPolicy::Required),
+                verdict.basis.origin,
+            )
+            .map_err(|error| ExecutorError::Confirmation(Box::new(error)))?;
             match effect {
                 Effect::AtOnce => Ok(Gated::Open),
                 Effect::Propose => {
@@ -920,7 +678,17 @@ pub(crate) fn any_armed(definition: &WorkPlan) -> bool {
 /// Whether the specs of a plan of `definition`, or of an item within one,
 /// are `wanted`.
 pub(crate) fn any_item(definition: &WorkPlan, wanted: fn(Specs<'_>) -> bool) -> bool {
-    fn members(group: &TaskGroup, wanted: fn(Specs<'_>) -> bool) -> bool {
+    definition
+        .plans
+        .iter()
+        .any(|plan| wanted(Specs::of_plan(plan)) || wanted(Specs::of_group(&plan.body)))
+        || any_plan_item(definition, |item| wanted(Specs::of(item)))
+}
+
+/// Whether a member of a task plan's body of `definition`, at any depth and
+/// a discretionary item included, is `wanted`.
+pub(crate) fn any_plan_item(definition: &WorkPlan, wanted: impl Fn(&PlanItem) -> bool) -> bool {
+    fn members(group: &TaskGroup, wanted: &dyn Fn(&PlanItem) -> bool) -> bool {
         group
             .members
             .iter()
@@ -933,8 +701,8 @@ pub(crate) fn any_item(definition: &WorkPlan, wanted: fn(Specs<'_>) -> bool) -> 
             )
             .any(|member| within(member, wanted))
     }
-    fn within(item: &PlanItem, wanted: fn(Specs<'_>) -> bool) -> bool {
-        wanted(Specs::of(item))
+    fn within(item: &PlanItem, wanted: &dyn Fn(&PlanItem) -> bool) -> bool {
+        wanted(item)
             || match item {
                 PlanItem::TaskGroup(group) => members(group, wanted),
                 PlanItem::ChoiceGroup(choice) => choice
@@ -944,11 +712,10 @@ pub(crate) fn any_item(definition: &WorkPlan, wanted: fn(Specs<'_>) -> bool) -> 
                 _ => false,
             }
     }
-    definition.plans.iter().any(|plan| {
-        wanted(Specs::of_plan(plan))
-            || wanted(Specs::of_group(&plan.body))
-            || members(&plan.body, wanted)
-    })
+    definition
+        .plans
+        .iter()
+        .any(|plan| members(&plan.body, &wanted))
 }
 
 /// Whether `specs` arm a condition.

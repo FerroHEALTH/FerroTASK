@@ -4,68 +4,26 @@
 //! The events of one write, appended to the execution's history and checked
 //! against the records the write stores.
 //!
-//! An event that names a patient is sealed under the operation's subject
-//! key, or in a group execution under the key of the patient whose record
-//! it records. No specification governs the store: our own design.
+//! Each event's `change` and `cleared` are folded per target with
+//! [`history::read::apply`], the fold a reader rebuilds records with, and the
+//! fold has to agree with the record as stored: a new record has an event
+//! that creates it, and every record of the write holds each attribute its
+//! events set and none they cleared (the draft's rule H1). An event that names a patient is
+//! sealed under the operation's subject key, or in a group execution under
+//! the key of the patient whose record it records. No specification
+//! governs the store: our own design.
 
-use ferrotask_engine::history::Pending;
+use std::collections::BTreeSet;
+
+use ferrotask_engine::history::{self, Pending};
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::{ExecutionError, Expected, uuid};
-use crate::history::{self, EventTarget, Head};
+use super::{ExecutionError, Expected};
+use crate::history::{self as store_history, EventTarget, Head};
 use crate::transition::Recording;
-
-/// What one event records of the execution records.
-enum Records {
-    /// The creation of a record, in its first status or state.
-    Created(Uuid),
-    /// A move of a record from one status or state to another.
-    Moved(Uuid, String, String),
-    /// A change of a context variable's value.
-    Value(String),
-    /// None of these.
-    Other,
-}
-
-fn records(event: &ExecutionEvent) -> Result<Records, ExecutionError> {
-    Ok(match event {
-        ExecutionEvent::ExecutionStatusEvent(status) => match status.as_ref() {
-            ExecutionStatusEvent::ExecutionStatusEvent(data) => match &data.from_status {
-                Some(from) => Records::Moved(
-                    uuid(&data.target)?,
-                    from.as_str().to_owned(),
-                    data.to_status.as_str().to_owned(),
-                ),
-                None => Records::Created(uuid(&data.target)?),
-            },
-            ExecutionStatusEvent::WorkPlanExecutionCreatedEvent(created) => {
-                Records::Created(uuid(&created.target)?)
-            }
-            ExecutionStatusEvent::TaskPlanExecutionCreatedEvent(created) => {
-                Records::Created(uuid(&created.target)?)
-            }
-        },
-        ExecutionEvent::TaskTransitionEvent(transition) => match transition.as_ref() {
-            TaskTransitionEvent::TaskTransitionEvent(data) => match &data.from_state {
-                Some(from) => Records::Moved(
-                    uuid(&data.item_execution)?,
-                    from.as_str().to_owned(),
-                    data.to_state.as_str().to_owned(),
-                ),
-                None => Records::Created(uuid(&data.item_execution)?),
-            },
-            TaskTransitionEvent::ItemExecutionCreatedEvent(created) => {
-                Records::Created(uuid(&created.item_execution)?)
-            }
-        },
-        ExecutionEvent::ContextEvent(event) => Records::Value(event.variable.clone()),
-        _ => Records::Other,
-    })
-}
 
 /// Appends `events` to the history of `execution_id` and checks that they
 /// record exactly what `expected` holds.
@@ -74,50 +32,75 @@ pub(super) async fn append(
     execution_id: Uuid,
     recording: Recording<'_>,
     events: Vec<Pending>,
-    expected: &mut Expected,
+    expected: &Expected,
 ) -> Result<Head, ExecutionError> {
+    if events.is_empty() {
+        return Err(ExecutionError::Unrecorded);
+    }
+    agrees(&events, expected)?;
     let mut head = None;
-    let mut fresh = Vec::new();
     for pending in events {
-        let patient = match records(&pending.clone().at(0))? {
-            Records::Created(id) | Records::Moved(id, ..) => expected.patients.get(&id),
-            Records::Value(_) | Records::Other => None,
-        };
-        let target = EventTarget {
+        let patient = history::read::target(pending.event())
+            .and_then(|target| target.value().parse::<Uuid>().ok())
+            .and_then(|id| expected.patients.get(&id));
+        let into = EventTarget {
             instance_id: execution_id,
             data_category: recording.data_category,
             subject: recording.subject.or(patient),
         };
-        let (appended, event) = history::append_event(tx, target, |seq| pending.at(seq)).await?;
-        match records(&event)? {
-            Records::Created(id) => {
-                let found = expected
-                    .created
-                    .iter()
-                    .position(|created| *created == id)
-                    .ok_or(ExecutionError::Mismatch)?;
-                expected.created.swap_remove(found);
-                fresh.push(id);
-            }
-            // NOTE: PROC 2.0.0 draft, "Group subjects": a record created and moved in one write,
-            // such as a task whose focus does not resolve, is stored in the state its last event gives.
-            Records::Moved(id, ..) if fresh.contains(&id) => {}
-            Records::Moved(id, from, to) => {
-                let found = expected
-                    .moved
-                    .iter()
-                    .position(|moved| moved.0 == id && moved.1 == from && moved.2 == to)
-                    .ok_or(ExecutionError::Mismatch)?;
-                expected.moved.swap_remove(found);
-            }
-            Records::Value(variable) => expected.values.retain(|value| *value != variable),
-            Records::Other => {}
-        }
+        let (appended, _) = store_history::append_event(tx, into, |seq| pending.at(seq)).await?;
         head = Some(appended);
     }
-    let head = head.ok_or(ExecutionError::Unrecorded)?;
-    if !expected.created.is_empty() || !expected.moved.is_empty() || !expected.values.is_empty() {
+    head.ok_or(ExecutionError::Unrecorded)
+}
+
+/// Whether `events` fold, as [`history::read::apply`] folds them, into what
+/// `expected` stores: each new record has an event, and each changed record
+/// holds the value the last event that names an attribute set, or lacks one
+/// it cleared. Read newest first, so nothing is copied.
+fn agrees(events: &[Pending], expected: &Expected) -> Result<(), ExecutionError> {
+    let mut decided: BTreeSet<(&str, &str)> = BTreeSet::new();
+    let mut named: BTreeSet<&str> = BTreeSet::new();
+    for event in events.iter().rev().map(Pending::event) {
+        let Some(target) = history::read::target(event).map(HierObjectId::value) else {
+            continue;
+        };
+        let Some(stored) = expected.records.get(target) else {
+            if beside(event) {
+                continue;
+            }
+            return Err(ExecutionError::Mismatch);
+        };
+        named.insert(target);
+        let Some(record) = stored else {
+            continue;
+        };
+        for name in history::read::cleared(event) {
+            if decided.insert((target, name)) && record.contains_key(name) {
+                return Err(ExecutionError::Mismatch);
+            }
+        }
+        for (name, value) in history::read::change(event).into_iter().flatten() {
+            if decided.insert((target, name)) && record.get(name) != Some(value) {
+                return Err(ExecutionError::Mismatch);
+            }
+        }
+    }
+    if expected
+        .records
+        .iter()
+        .any(|(uid, stored)| stored.is_none() && !named.contains(uid.as_str()))
+    {
         return Err(ExecutionError::Mismatch);
     }
-    Ok(head)
+    Ok(())
+}
+
+/// Whether `event` changes a proposal or a hold, which the caller writes
+/// beside the execution records.
+// NOTE: no specification governs this: our own design; proposals and holds have a store of their own.
+fn beside(event: &ExecutionEvent) -> bool {
+    history::read::change(event)
+        .and_then(|change| change.get("_type"))
+        .is_some_and(|class| class == "PROPOSAL" || class == "HOLD")
 }

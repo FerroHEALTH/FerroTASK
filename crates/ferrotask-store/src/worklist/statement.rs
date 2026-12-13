@@ -67,7 +67,17 @@ impl Filtering {
                 .definitions
                 .as_ref()
                 .map(|wanted| wanted.iter().map(|id| id.value.clone()).collect()),
-            priorities: filter.priorities.as_deref().map(codes).transpose()?,
+            priorities: filter
+                .priorities
+                .as_deref()
+                .map(|wanted| {
+                    wanted
+                        .iter()
+                        .map(super::priority_code)
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(WorklistError::Json)
+                })
+                .transpose()?,
             coordination_only: filter.coordination_only == Some(true),
             ..Self::default()
         };

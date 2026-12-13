@@ -242,8 +242,11 @@ pub async fn replay_approval(
 pub struct Enabling<'a> {
     /// The artefact's content hash.
     pub artefact: &'a [u8; 32],
-    /// The A2b actions granted, `score` or `worklist_priority`.
+    /// The A2b actions granted: `score`, or `priority` on a work plan
+    /// definition.
     pub actions: &'a [String],
+    /// For `priority`, the plan items whose priority the grant covers.
+    pub tasks: &'a [String],
     /// Who enables it.
     pub approver: &'a str,
     /// Why.
@@ -268,6 +271,7 @@ struct GrantEntry<'a> {
     artefact: String,
     templates: Vec<String>,
     actions: Vec<String>,
+    tasks: Vec<String>,
     approver: &'a str,
     reason: &'a str,
     risk_reference: &'a str,
@@ -346,6 +350,7 @@ pub async fn enable(
             artefact: hex::encode(enabling.artefact),
             templates: templates.iter().map(hex::encode).collect(),
             actions: enabling.actions.to_vec(),
+            tasks: enabling.tasks.to_vec(),
             approver: enabling.approver,
             reason: enabling.reason,
             risk_reference: enabling.risk_reference,
@@ -375,8 +380,8 @@ async fn insert_grant(
     Ok(sqlx::query_scalar(
         "INSERT INTO automation_grant (artefact_hash, state, actions, approver, reason, \
          risk_reference, art22_ground, art9_ground, measures_reference, dpia_reference, \
-         journal_entry, template_hashes) \
-         VALUES ($1, 'enabled', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING grant_id",
+         journal_entry, template_hashes, tasks) \
+         VALUES ($1, 'enabled', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING grant_id",
     )
     .bind(enabling.artefact.as_slice())
     .bind(enabling.actions)
@@ -389,6 +394,7 @@ async fn insert_grant(
     .bind(enabling.dpia_reference)
     .bind(entry_hash.as_slice())
     .bind(templates)
+    .bind(enabling.tasks)
     .fetch_one(conn)
     .await?)
 }
@@ -433,6 +439,7 @@ pub async fn replay_grant(
         &Enabling {
             artefact: &artefact,
             actions: &read.actions,
+            tasks: &read.tasks,
             approver: read.approver,
             reason: read.reason,
             risk_reference: read.risk_reference,
@@ -550,9 +557,9 @@ async fn insert_withdrawal(
     sqlx::query(
         "INSERT INTO automation_grant (artefact_hash, state, withdraws, actions, approver, reason, \
          risk_reference, art22_ground, art9_ground, measures_reference, dpia_reference, \
-         journal_entry, template_hashes) \
+         journal_entry, template_hashes, tasks) \
          SELECT artefact_hash, 'withdrawn', grant_id, actions, $2, $3, risk_reference, \
-         art22_ground, art9_ground, measures_reference, dpia_reference, $4, template_hashes \
+         art22_ground, art9_ground, measures_reference, dpia_reference, $4, template_hashes, tasks \
          FROM automation_grant WHERE grant_id = $1",
     )
     .bind(withdrawal.grant_id)

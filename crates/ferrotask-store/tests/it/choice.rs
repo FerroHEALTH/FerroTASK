@@ -27,8 +27,9 @@ use openehr_proc::draft::proc_2_0::execution::proposal_state::ProposalState;
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::executor::timers::task_uuid;
 use crate::executor::{
-    EXECUTION, activate, create_with, group, nurse, recording, task, task_uuid, tasks, work_plan,
+    EXECUTION, activate, create_with, group, nurse, recording, task, tasks, work_plan,
 };
 use crate::support::{admitted, login_as, migrated};
 
@@ -58,7 +59,7 @@ fn choosing(kind: &str, overriding: &str, confirmation: &str, patient: bool) -> 
     });
     if guarded {
         big["condition"] = json!({
-            "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+            "_type": "CONTEXT_EXPRESSION",
             "expression": "$target_volume > 100",
             "type": "Boolean"
         });
@@ -374,9 +375,13 @@ async fn a_rejected_data_absent_proposal_ends_its_task_with_its_times_and_the_gr
         work_plan_execution: id(EXECUTION.to_string()),
         target: id(target.to_string()),
         kind: ProposalKind::DataAbsent,
+        source: "absence/start".to_owned(),
         transition: None,
         branch_id: None,
+        priority: None,
+        arguments: None,
         basis: None,
+        results: None,
         state: ProposalState::Pending,
         created_time: Iso8601DateTime {
             value: "2027-01-04T11:00:00Z".to_owned(),
@@ -385,11 +390,11 @@ async fn a_rejected_data_absent_proposal_ends_its_task_with_its_times_and_the_gr
         decided_by: None,
     };
     let made = Pending::new(crate::events::event(
-        "STRUCTURE_EVENT",
+        "RECORD_EVENT",
         0,
         &json!({
-            "kind": "proposal_made",
-            "record": {"_type": "HIER_OBJECT_ID", "value": uid}
+            "target": {"_type": "HIER_OBJECT_ID", "value": uid},
+            "change": serde_json::to_value(&absent).unwrap()
         }),
     ))
     .unwrap();

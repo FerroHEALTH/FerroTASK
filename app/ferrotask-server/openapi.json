@@ -803,84 +803,6 @@
         }
       }
     },
-    "/decision_trigger": {
-      "post": {
-        "operationId": "decision_trigger",
-        "summary": "Evaluate the deployments a trigger matches",
-        "description": "A DECISION_TRIGGER evaluates every deployment whose TRIGGER_BINDING matches it and the caller's grant covers, under the caller's CDR access; 200 with a DECISION_TRIGGER_RESULT, one result per deployment evaluated and one message per refused request (CDS master14 C5).",
-        "tags": [
-          "evaluations"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/evaluation-*.c"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "openehr-ehr-id",
-            "in": "header",
-            "required": true,
-            "description": "The EHR the trigger is evaluated for.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "openehr-template-id",
-            "in": "header",
-            "required": false,
-            "description": "The template of a FLAT composition the body carries; without it every composition is canonical JSON.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Rm"
-              },
-              "description": "The DECISION_TRIGGER."
-            }
-          }
-        },
-        "responses": {
-          "400": {
-            "$ref": "#/components/responses/CdsBadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/CdsUnauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/CdsForbidden"
-          },
-          "200": {
-            "description": "The DECISION_TRIGGER_RESULT.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            }
-          },
-          "422": {
-            "$ref": "#/components/responses/CdsUnprocessable"
-          },
-          "502": {
-            "$ref": "#/components/responses/CdsCdrFailed"
-          },
-          "503": {
-            "$ref": "#/components/responses/CdsUnavailable"
-          }
-        }
-      }
-    },
     "/definition": {
       "get": {
         "operationId": "list_definitions",
@@ -954,7 +876,7 @@
       "post": {
         "operationId": "load_definition",
         "summary": "Load a definition or a decision module",
-        "description": "Loads a work plan or task definition (the PROC 2.0.0 draft's load_definition) or a decision module (the CDS 3.0.0 draft's load), its kind read from the content's _type (DECISION_MODULE for a module). A definition is checked against the definition rules, a module against every load check of the CDS draft. 201 with Location /definition/{definition_id}; 200 when the same content is loaded.",
+        "description": "Loads a work plan or task definition (the PROC 2.0.0 draft's load_definition) or a decision module (the CDS 3.0.0 draft's load), its kind read from the content's _type (DECISION_MODULE for a module). A definition is checked against the definition rules, a module against every load check of the CDS draft. 201 with Location /definition/{definition_id}; 200 when the same content is loaded. With dry_run=true it is the PROC draft's validate_definition: nothing is stored, and the answer is the VALIDATION_REPORT.",
         "tags": [
           "artefacts"
         ],
@@ -971,6 +893,15 @@
           }
         ],
         "parameters": [
+          {
+            "name": "dry_run",
+            "in": "query",
+            "required": false,
+            "description": "true: the PROC 2.0.0 draft's validate_definition of a work plan or task definition; 200 with its VALIDATION_REPORT, empty when it would load, and nothing stored.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
           {
             "name": "Prefer",
             "in": "header",
@@ -1018,19 +949,11 @@
             "$ref": "#/components/responses/Unavailable"
           },
           "200": {
-            "description": "The same content is loaded under the identifier.",
+            "description": "The same content is already loaded under the identifier; or, for a dry run, the VALIDATION_REPORT.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Artefact"
-                }
-              }
-            },
-            "headers": {
-              "ETag": {
-                "description": "The record's strong entity tag.",
-                "schema": {
-                  "type": "string"
+                  "$ref": "#/components/schemas/ValidationReport"
                 }
               }
             }
@@ -1065,61 +988,6 @@
                       "$ref": "#/components/schemas/Rm"
                     }
                   ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/definition/validation": {
-      "post": {
-        "operationId": "validate_definition",
-        "summary": "Validate a definition",
-        "description": "The PROC 2.0.0 draft's validate_definition: every refusal, none when the definition would load; nothing is stored.",
-        "tags": [
-          "artefacts"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/plan-*.c"
-            ]
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The definition in its canonical JSON.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Definition"
-              }
-            }
-          }
-        },
-        "responses": {
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          },
-          "200": {
-            "description": "The binding's VALIDATION_REPORT.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationReport"
                 }
               }
             }
@@ -1709,7 +1577,7 @@
       "delete": {
         "operationId": "withdraw_grant",
         "summary": "Withdraw an A2b grant",
-        "description": "Withdraws the grant in force; the grant and its withdrawal stay, and every A2b priority set under it reverts.",
+        "description": "Withdraws the grant in force; the grant and its withdrawal stay.",
         "tags": [
           "grants"
         ],
@@ -2309,8 +2177,8 @@
     "/evaluation": {
       "post": {
         "operationId": "evaluate",
-        "summary": "Evaluate a deployed module",
-        "description": "evaluate (CDS master10) of an EVALUATION_REQUEST for the EHR its subject names, under the caller's CDR access, requested by the caller; 201 with the result's Location whatever its status (master14 C3). The compositions of context.draft_compositions join the retrieve as the latest versions they edit, FLAT when openehr-template-id names their template. A refused request answers 422 with its R- code and keeps nothing.",
+        "summary": "Evaluate a module, or the modules a trigger binds",
+        "description": "evaluate (CDS master10) of an EVALUATION_REQUEST for the EHR its subject names, under the caller's CDR access, requested by the caller. A request that names its module answers 201 with the result's Location whatever its status (master14 C3); a refused one answers 422 with its R- code and keeps nothing. A request that names no module and carries a context.trigger evaluates every deployment whose TRIGGER_BINDING matches it and the caller's grant covers, and answers 200 with one EVALUATION_ANSWER per deployment, a refused request answered by its R- code. The compositions of context.draft_compositions join the retrieve as the latest versions they edit, FLAT when openehr-template-id names their template.",
         "tags": [
           "evaluations"
         ],
@@ -2382,6 +2250,16 @@
           },
           "422": {
             "$ref": "#/components/responses/CdsUnprocessable"
+          },
+          "200": {
+            "description": "One EVALUATION_ANSWER per deployment the trigger binds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
           }
         }
       }
@@ -2596,7 +2474,7 @@
             "$ref": "#/components/responses/Unavailable"
           },
           "201": {
-            "description": "The STRUCTURE_EVENT branch_chosen or branch_overridden is recorded; Location names it in the history and ETag is the group's.",
+            "description": "The RECORD_EVENT of the group's chosen_branch is recorded; Location names it in the history and ETag is the group's.",
             "headers": {
               "Location": {
                 "description": "Where the created record or event is.",
@@ -2714,7 +2592,7 @@
             "$ref": "#/components/responses/Unavailable"
           },
           "201": {
-            "description": "The STRUCTURE_EVENT discretionary_added is recorded; Location names it in the history and ETag is the group's.",
+            "description": "The RECORD_EVENT of the group's added_items is recorded; Location names it in the history and ETag is the group's.",
             "headers": {
               "Location": {
                 "description": "Where the created record or event is.",
@@ -3228,7 +3106,7 @@
             "$ref": "#/components/responses/Unavailable"
           },
           "201": {
-            "description": "The STRUCTURE_EVENT hold_acknowledged is recorded; Location names it in the history and ETag is the hold's.",
+            "description": "The RECORD_EVENT that ends the hold is recorded; Location names it in the history and ETag is the hold's.",
             "headers": {
               "Location": {
                 "description": "Where the created record or event is.",
@@ -3427,7 +3305,7 @@
             "$ref": "#/components/responses/Unavailable"
           },
           "201": {
-            "description": "The STRUCTURE_EVENT proposal_confirmed or proposal_rejected is recorded; Location names it in the history and ETag is the proposal's.",
+            "description": "The RECORD_EVENT that decides the proposal is recorded; Location names it in the history and ETag is the proposal's.",
             "headers": {
               "Location": {
                 "description": "Where the created record or event is.",
@@ -3963,7 +3841,7 @@
       "patch": {
         "operationId": "update_task",
         "summary": "Change a task's priority or business status",
-        "description": "A JSON merge patch (RFC 7396) of the TASK_EXECUTION naming one attribute: priority, the PROC 2.0.0 draft's set_priority with a DV_CODED_TEXT (on a task whose priority an unattended act set, a clinician's reset, which pins the task) or null to clear a clinician's pin; or business_status, set_business_status with a DV_CODED_TEXT.",
+        "description": "A JSON merge patch (RFC 7396) of the TASK_EXECUTION naming one attribute: priority, the PROC 2.0.0 draft's set_priority with a DV_CODED_TEXT; or business_status, set_business_status with a DV_CODED_TEXT.",
         "tags": [
           "tasks"
         ],
@@ -4006,7 +3884,7 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "The merge patch: {\"priority\": DV_CODED_TEXT | null} or {\"business_status\": DV_CODED_TEXT}.",
+          "description": "The merge patch: {\"priority\": DV_CODED_TEXT} or {\"business_status\": DV_CODED_TEXT}.",
           "content": {
             "application/merge-patch+json": {
               "schema": {
@@ -4592,7 +4470,7 @@
       "post": {
         "operationId": "review_contest",
         "summary": "Review a contest",
-        "description": "The reviewer's outcome on the contest (upheld, rejected or superseded) with the comment as its reason, under If-Match with the contest's tag.",
+        "description": "The reviewer's outcome on the contest (upheld or superseded) with the comment as its reason, under If-Match with the contest's tag.",
         "tags": [
           "evaluations"
         ],
@@ -5388,7 +5266,7 @@
             "$ref": "#/components/responses/Unavailable"
           },
           "201": {
-            "description": "The STRUCTURE_EVENT notification_received is recorded; Location names it in the history.",
+            "description": "The OCCURRENCE_EVENT of kind notification is recorded; Location names it in the history.",
             "headers": {
               "Location": {
                 "description": "Where the created record or event is.",
@@ -5509,7 +5387,7 @@
             "$ref": "#/components/responses/Unavailable"
           },
           "201": {
-            "description": "The EXECUTION_STATUS_EVENT is recorded; Location names it in the history and ETag is the execution's. The body follows Prefer: none under return=minimal, {\"work_plan_execution\": …, \"sequence\": n} under return=identifier, the WORK_PLAN_EXECUTION under return=representation.",
+            "description": "The RECORD_EVENT of the status change is recorded; Location names it in the history and ETag is the execution's. The body follows Prefer: none under return=minimal, {\"work_plan_execution\": …, \"sequence\": n} under return=identifier, the WORK_PLAN_EXECUTION under return=representation.",
             "headers": {
               "Location": {
                 "description": "Where the created record or event is.",
@@ -6685,8 +6563,8 @@
         "description": "The binding's UPDATE_NOTIFICATION.",
         "properties": {
           "kind": {
-            "type": "string",
-            "description": "The code of the notification kind."
+            "$ref": "#/components/schemas/Rm",
+            "description": "The DV_CODED_TEXT of the notification kind, matched by its code."
           },
           "reason": {
             "$ref": "#/components/schemas/Rm"

@@ -96,11 +96,6 @@
             "required": true,
             "call": {
               "_type": "DECISION_CALL",
-              "service": {
-                "_type": "DV_URI",
-                "value": "urn:example:decision-service"
-              },
-              "operation": "evaluate",
               "module": {
                 "_type": "MODULE_ID",
                 "value": "org.example::sepsis_screen.v1.2.0"
@@ -133,9 +128,8 @@
                 "id": "likely",
                 "is_default": false,
                 "condition": {
-                  "_type": "BOOLEAN_CONTEXT_EXPRESSION",
-                  "expression": "sepsis_likely",
-                  "type": "Boolean"
+                  "_type": "CONTEXT_EXPRESSION",
+                  "expression": "sepsis_likely"
                 },
                 "body": {
                   "_type": "TASK_GROUP",
@@ -159,16 +153,8 @@
                       },
                       "required": true,
                       "priority": {
-                        "_type": "DV_CODED_TEXT",
-                        "value": "urgent",
-                        "defining_code": {
-                          "_type": "CODE_PHRASE",
-                          "terminology_id": {
-                            "_type": "TERMINOLOGY_ID",
-                            "value": "openehr"
-                          },
-                          "code_string": "urgent"
-                        }
+                        "_type": "CONTEXT_EXPRESSION",
+                        "expression": "[openehr::urgent]"
                       },
                       "action": {
                         "_type": "ENTRY_ACTION",

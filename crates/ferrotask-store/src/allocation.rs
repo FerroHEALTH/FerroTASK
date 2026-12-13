@@ -19,19 +19,14 @@
 //! inactivity rule to the deployment.
 
 use ferrotask_engine::allocation::{self, Caller, Operation, Refusal, Target};
-use ferrotask_engine::history::{
-    self, Attribution, Header, ItemExecution as HistoryItem, Move, Pending,
-};
-use ferrotask_engine::lifecycle::{Cause, Item};
+use ferrotask_engine::history::{Attribution, Header};
+use ferrotask_engine::lifecycle::Item;
 use ferrotask_engine::{perform, phase, worklist};
 use jiff::{SignedDuration, ZonedDateTime};
 use openehr_proc::draft::proc_2_0::definition::performer_spec::PerformerSpec;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
-use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
-use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -185,36 +180,10 @@ where
         operation.clone(),
     )
     .map_err(AllocationError::Refused)?;
-    let attribution = attribution(request.caller)?;
-    let header = Header::new(request.now, attribution.clone());
-    let event = made.event(task.uid.clone(), 0, header.time().clone());
-    let mut events = vec![Pending::new(ExecutionEvent::from(event)).map_err(ExecutorError::from)?];
-    let mut changed = task.clone();
-    if let Some(to) = made.moved() {
-        let (moved, pending) = history::transition(
-            &HistoryItem {
-                uid: task.uid.clone(),
-                item_id: task.item_id.clone(),
-                execution_number: task.execution_number,
-            },
-            &Move {
-                item: Item::Task(facts),
-                from: &task.state,
-                verb: &TaskTransition::Release,
-                cause: &Cause::Performer,
-            },
-            Header::new(request.now, attribution),
-            Vec::new(),
-            None,
-        )
-        .map_err(ExecutorError::from)?;
-        if moved != *to {
-            return Err(ExecutorError::from(ExecutionError::Inconsistent).into());
-        }
-        events.push(pending);
-        changed.state = to.clone();
-    }
-    changed.owner = made.owner().cloned().map(Box::new);
+    let time = Header::new(request.now, Attribution::system())
+        .time()
+        .clone();
+    let (changed, events) = made.record(&task, &time).map_err(ExecutorError::from)?;
     let record = ItemExecution::from(changed);
     let change = Change {
         items: vec![Write::Changed {
@@ -247,19 +216,6 @@ where
 fn performer<'a>(state: &'a State, task: &TaskExecution) -> Option<&'a PerformerSpec> {
     let item = phase::plan_item(&state.definition, &task.item_id)?;
     worklist::performer(item, perform::refined(item, &state.task_definitions))
-}
-
-/// The attribution of the events `caller` records.
-fn attribution(caller: &Caller) -> Result<Attribution, ExecutorError> {
-    Ok(match caller {
-        Caller::Person { party, .. } => {
-            Attribution::new(EventSource::Performer, Some(party.clone()))?
-        }
-        Caller::Service { party, .. } => {
-            Attribution::new(EventSource::Service, Some(party.clone()))?
-        }
-        Caller::Engine => Attribution::system(),
-    })
 }
 
 /// The live scope of the task execution `item`.
@@ -381,10 +337,8 @@ pub(crate) async fn lapse_fired(
         Operation::Lapse,
     )
     .map_err(|_refused| ExecutionError::Inconsistent)?;
-    let header = Header::new(now, Attribution::system());
-    let event = made.event(task.uid.clone(), 0, header.time().clone());
-    let mut changed = task;
-    changed.owner = None;
+    let time = Header::new(now, Attribution::system()).time().clone();
+    let (changed, events) = made.record(&task, &time)?;
     let record = ItemExecution::from(changed);
     let change = Change {
         items: vec![Write::Changed {
@@ -393,13 +347,7 @@ pub(crate) async fn lapse_fired(
         }],
         ..Change::default()
     };
-    tx.write(
-        execution_id,
-        &change,
-        vec![Pending::new(ExecutionEvent::from(event))?],
-        recording,
-    )
-    .await?;
+    tx.write(execution_id, &change, events, recording).await?;
     fired.moved = 1;
     Ok(fired)
 }

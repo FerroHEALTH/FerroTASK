@@ -118,17 +118,18 @@ fn cdr(module: &LoadedModule, compositions: &[(String, Value)]) -> Result<Fixtur
 
 /// The first test case's compositions of `document`, by version uid.
 fn compositions(document: &Value) -> Vec<(String, Value)> {
-    document["test_suites"][0]["cases"][0]["compositions"]
+    document["test_cases"][0]["compositions"]
         .as_array()
         .into_iter()
         .flatten()
         .map(|c| {
+            let mut content = c.clone();
+            if let Some(members) = content.as_object_mut() {
+                members.remove("uid");
+            }
             (
-                c["version_uid"]["value"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_owned(),
-                c["content"].clone(),
+                c["uid"]["value"].as_str().unwrap_or_default().to_owned(),
+                content,
             )
         })
         .collect()
@@ -140,7 +141,7 @@ fn request(
     document: &Value,
     compositions: &[(String, Value)],
 ) -> Result<EvaluationRequest, String> {
-    let test = &document["test_suites"][0]["cases"][0];
+    let test = &document["test_cases"][0];
     let mut request = json!({
         "_type": "EVALUATION_REQUEST",
         "module": document["id"],
@@ -221,10 +222,9 @@ pub(crate) async fn run(
     let fixtures = Fixtures::of(
         &module
             .module()
-            .test_suites
+            .test_cases
             .as_ref()
-            .ok_or("the module has no test case")?[0]
-            .cases[0],
+            .ok_or("the module has no test case")?[0],
     );
     let expect = &case["expect"];
     if expect["result_unknown"] == true {

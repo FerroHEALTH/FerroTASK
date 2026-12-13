@@ -48,7 +48,7 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::deploy_e2e::run as sql;
-use crate::priority_e2e::{kek, lookup};
+use crate::executing::{kek, lookup};
 use crate::settings_e2e::{Stores, admitted, stores};
 
 /// FerroTASK's service identity.
@@ -176,7 +176,7 @@ async fn fleet(
             .await
             .unwrap();
         // NOTE: docs/architecture.md section 8.5: a group execution has no key of its own; each patient's records are sealed under theirs.
-        let individual = plan.subject_kind == SubjectKind::Individual;
+        let individual = plan.subject_kind != Some(SubjectKind::Group);
         let recording = Recording {
             data_category: "default",
             subject: individual.then_some(&key),
@@ -191,10 +191,12 @@ async fn fleet(
                 loaded: Loaded::Usable,
                 manifest: None,
                 modules: None,
-                subject_kind: &plan.subject_kind,
+                subject_kind: plan
+                    .subject_kind
+                    .as_ref()
+                    .unwrap_or(&SubjectKind::Individual),
                 subject: &person,
-                ehr_id: (plan.subject_kind == SubjectKind::Individual)
-                    .then(|| HierObjectId::new(&ehr).unwrap()),
+                ehr_id: individual.then(|| HierObjectId::new(&ehr).unwrap()),
                 time_zone: "Europe/Amsterdam",
                 encounter: None,
                 based_on: None,

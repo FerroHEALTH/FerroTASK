@@ -50,12 +50,12 @@ fn event(class: &str, sequence: i64, fields: &Value) -> ExecutionEvent {
     serde_json::from_value(body).unwrap()
 }
 
-/// A context change of `variable`.
-fn context(sequence: i64, variable: &str) -> ExecutionEvent {
+/// A timer that fired on the item `item`, changing no record.
+fn occurred(sequence: i64, item: &str) -> ExecutionEvent {
     event(
-        "CONTEXT_EVENT",
+        "OCCURRENCE_EVENT",
         sequence,
-        &json!({"variable": variable, "kind": "populated"}),
+        &json!({"kind": "timer", "item_id": item}),
     )
 }
 
@@ -131,14 +131,14 @@ async fn a_subscription_delivers_each_matching_event_after_it_in_order_until_it_
     append(
         &stores,
         execution,
-        &[&|sequence| context(sequence, "before")],
+        &[&|sequence| occurred(sequence, "before")],
     )
     .await;
     let subscription = Uuid::now_v7();
     let filter: SubscriptionFilter = serde_json::from_value(json!({
         "_type": "SUBSCRIPTION_FILTER",
         "definitions": [{"_type": "DEFINITION_ID", "value": DEFINITION}],
-        "event_types": ["CONTEXT_EVENT"]
+        "event_types": ["OCCURRENCE_EVENT"]
     }))
     .unwrap();
     event_subscription::create(
@@ -158,18 +158,18 @@ async fn a_subscription_delivers_each_matching_event_after_it_in_order_until_it_
         &stores,
         execution,
         &[
-            &|sequence| context(sequence, "first"),
+            &|sequence| occurred(sequence, "first"),
             &|sequence| {
                 event(
-                    "EXECUTION_STATUS_EVENT",
+                    "RECORD_EVENT",
                     sequence,
                     &json!({
                         "target": {"_type": "HIER_OBJECT_ID", "value": execution.to_string()},
-                        "from_status": "active", "to_status": "suspended"
+                        "change": {"_type": "WORK_PLAN_EXECUTION", "status": "suspended"}
                     }),
                 )
             },
-            &|sequence| context(sequence, "second"),
+            &|sequence| occurred(sequence, "second"),
         ],
     )
     .await;
@@ -210,7 +210,7 @@ async fn a_subscription_delivers_each_matching_event_after_it_in_order_until_it_
     append(
         &stores,
         execution,
-        &[&|sequence| context(sequence, "third")],
+        &[&|sequence| occurred(sequence, "third")],
     )
     .await;
     assert_eq!(1, lane.round().await.unwrap());
@@ -233,7 +233,7 @@ async fn a_subscription_delivers_each_matching_event_after_it_in_order_until_it_
     append(
         &stores,
         execution,
-        &[&|sequence| context(sequence, "after")],
+        &[&|sequence| occurred(sequence, "after")],
     )
     .await;
     let before = peer.posted().len();

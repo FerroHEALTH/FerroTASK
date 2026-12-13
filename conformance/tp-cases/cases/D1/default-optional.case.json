@@ -20,7 +20,6 @@
               "_type": "PARAMETER_VARIABLE",
               "name": "threshold",
               "type": "Integer",
-              "patient_derived": false,
               "is_mandatory": true,
               "default": {
                 "_type": "CONTEXT_EXPRESSION",

@@ -147,12 +147,12 @@ impl PlanContext {
                 .map_err(PlanContextError::Context)?;
         }
         for variable in plan.context.iter().flatten() {
-            let (name, ty, patient) = match variable {
-                ContextVariable::ConstantVariable(v) => (&v.name, &v.r#type, v.patient_derived),
-                ContextVariable::ExternalVariable(v) => (&v.name, &v.r#type, v.patient_derived),
-                ContextVariable::LocalVariable(v) => (&v.name, &v.r#type, v.patient_derived),
-                ContextVariable::ParameterVariable(v) => (&v.name, &v.r#type, v.patient_derived),
+            let (name, ty) = match variable {
+                ContextVariable::ExternalVariable(v) => (&v.name, &v.r#type),
+                ContextVariable::LocalVariable(v) => (&v.name, &v.r#type),
+                ContextVariable::ParameterVariable(v) => (&v.name, &v.r#type),
             };
+            let patient = ferrotask_tp::rules::patient_derived(variable);
             let ty = parse_type(ty).map_err(|source| PlanContextError::Type {
                 name: name.clone(),
                 source,

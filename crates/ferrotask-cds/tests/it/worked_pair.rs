@@ -24,15 +24,14 @@ use serde_json::Value;
 use crate::fixture::plans;
 
 /// The worked module.
-const MODULE: &str =
-    include_str!("../../../../conformance/cds-cases/bases/sepsis_screen.module.json");
+const MODULE: &str = include_str!("../../../../docs/drafts/cds/examples/sepsis_screen.module.json");
 
 /// The operational template its paths resolve in and its manifest pins.
-const TEMPLATE: &[u8] = include_bytes!("../../../../conformance/cds-cases/bases/sepsis_screen.opt");
+const TEMPLATE: &[u8] = include_bytes!("../../../../docs/drafts/cds/examples/sepsis_screen.opt");
 
 /// The example signing key's public JSON Web Key.
 const KEY: &str =
-    include_str!("../../../../conformance/cds-cases/bases/sepsis_screen.public.jwk.json");
+    include_str!("../../../../docs/drafts/cds/examples/sepsis_screen.public.jwk.json");
 
 /// The PROC 2.0.0 draft's worked work plan.
 const PLAN: &str =
@@ -156,7 +155,7 @@ fn without_its_template_the_paths_do_not_resolve() {
         LoadCode::DataPath,
         "/data_requirements/0/template_id",
     );
-    assert_refused(&found, LoadCode::DataPath, "/outputs/0/target/path");
+    assert_refused(&found, LoadCode::DataPath, "/outputs/0/target_path");
     assert_refused(&found, LoadCode::Manifest, "/dependencies/artefacts/2");
 }
 

@@ -47,7 +47,7 @@ const WORKED_PLAN: &str = concat!(
 /// The CDS 3.0.0 draft's worked decision module.
 const WORKED_MODULE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../conformance/cds-cases/bases/cha2ds2_vasc.module.json"
+    "/../../docs/drafts/cds/examples/cha2ds2_vasc.module.json"
 );
 
 /// An empty settings document at the schema version of this build.
@@ -221,7 +221,7 @@ fn a_decision_module_without_its_templates_is_refused_with_its_load_codes() {
         "{report}"
     );
     assert!(
-        report.contains("refused: L-DATA-PATH at /outputs/0/target/path:"),
+        report.contains("refused: L-DATA-PATH at /outputs/0/target_path:"),
         "{report}"
     );
 }
@@ -356,19 +356,19 @@ fn a_settings_document_that_does_not_read_names_the_field() {
 /// module signed by the example key.
 const SEPSIS_MODULE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../conformance/cds-cases/bases/sepsis_screen.module.json"
+    "/../../docs/drafts/cds/examples/sepsis_screen.module.json"
 );
 
 /// The operational template the worked `sepsis_screen` module pins.
 const SEPSIS_TEMPLATE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../conformance/cds-cases/bases/sepsis_screen.opt"
+    "/../../docs/drafts/cds/examples/sepsis_screen.opt"
 );
 
 /// The example key's public JSON Web Key.
 const SEPSIS_KEY: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../conformance/cds-cases/bases/sepsis_screen.public.jwk.json"
+    "/../../docs/drafts/cds/examples/sepsis_screen.public.jwk.json"
 );
 
 /// Checks `files` against the worked module's template, trusting each

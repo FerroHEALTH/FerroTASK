@@ -21,6 +21,8 @@ aes-gcm.workspace = true
 # The change events the feed position moves over (docs/architecture.md
 # section 9.3).
 ferrotask-engine = { path = "../ferrotask-engine" }
+# The PROC draft's patient-derived rule a choice proposal's basis reads.
+ferrotask-tp = { path = "../ferrotask-tp" }
 base64.workspace = true
 ferrohealth-config.workspace = true
 ferrohealth-openpgp-pq.workspace = true

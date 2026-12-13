@@ -28,18 +28,13 @@ macro_rules! closed {
 
 closed!(
     openehr_cds::draft::cds_3_0::module::module_kind::ModuleKind,
-    openehr_cds::draft::cds_3_0::module::module_lifecycle_state::ModuleLifecycleState,
     openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling,
     openehr_cds::draft::cds_3_0::module::artefact_kind::ArtefactKind,
     openehr_cds::draft::cds_3_0::module::signature_format::SignatureFormat,
     openehr_cds::draft::cds_3_0::module::evidence_quality::EvidenceQuality,
     openehr_cds::draft::cds_3_0::module::recommendation_strength::RecommendationStrength,
-    openehr_cds::draft::cds_3_0::module::art22_ground::Art22Ground,
-    openehr_cds::draft::cds_3_0::module::art9_ground::Art9Ground,
     openehr_cds::draft::cds_3_0::data::cardinality_kind::CardinalityKind,
     openehr_cds::draft::cds_3_0::data::reduction_kind::ReductionKind,
-    openehr_cds::draft::cds_3_0::data::order_direction::OrderDirection,
-    openehr_cds::draft::cds_3_0::logic::visibility::Visibility,
     openehr_cds::draft::cds_3_0::logic::hit_policy::HitPolicy,
     openehr_cds::draft::cds_3_0::logic::aggregation_kind::AggregationKind,
     openehr_cds::draft::cds_3_0::logic::rule_set_policy::RuleSetPolicy,
@@ -66,14 +61,9 @@ pub(crate) fn check(ctx: &mut Ctx<'_>) {
         }
     };
     see(Closed::is_other(&module.kind), "/kind".into());
-    see(
-        Closed::is_other(&module.lifecycle_state),
-        "/lifecycle_state".into(),
-    );
-    see(
-        Closed::is_other(&module.intended_use.automation_ceiling),
-        "/intended_use/automation_ceiling".into(),
-    );
+    if let Some(ceiling) = &module.automation_ceiling {
+        see(Closed::is_other(ceiling), "/automation_ceiling".into());
+    }
     for (i, r) in items(&module.data_requirements).iter().enumerate() {
         see(
             Closed::is_other(&r.cardinality),
@@ -85,24 +75,6 @@ pub(crate) fn check(ctx: &mut Ctx<'_>) {
                 format!("/data_requirements/{i}/reduction"),
             );
         }
-        for (j, key) in items(&r.order).iter().enumerate() {
-            see(
-                Closed::is_other(&key.direction),
-                format!("/data_requirements/{i}/order/{j}/direction"),
-            );
-        }
-    }
-    for (i, d) in items(&module.definitions).iter().enumerate() {
-        see(
-            Closed::is_other(&d.visibility),
-            format!("/definitions/{i}/visibility"),
-        );
-    }
-    for (i, f) in items(&module.functions).iter().enumerate() {
-        see(
-            Closed::is_other(&f.visibility),
-            format!("/functions/{i}/visibility"),
-        );
     }
     for (i, t) in items(&module.decision_tables).iter().enumerate() {
         see(
@@ -133,28 +105,18 @@ pub(crate) fn check(ctx: &mut Ctx<'_>) {
     }
 }
 
-/// The enumerations of the test suites' cases.
+/// The enumerations of the test cases.
 fn tests(
     module: &openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule,
     see: &mut impl FnMut(bool, String),
 ) {
-    for (s, suite) in items(&module.test_suites).iter().enumerate() {
-        for (c, case) in suite.cases.iter().enumerate() {
-            let at = format!("/test_suites/{s}/cases/{c}");
+    for (c, case) in items(&module.test_cases).iter().enumerate() {
+        {
+            let at = format!("/test_cases/{c}");
             if let Some(ceiling) = &case.deployment_ceiling {
                 see(
                     Closed::is_other(ceiling),
                     format!("{at}/deployment_ceiling"),
-                );
-            }
-            if let Some(grant) = &case.grant {
-                see(
-                    Closed::is_other(&grant.art22_ground),
-                    format!("{at}/grant/art22_ground"),
-                );
-                see(
-                    Closed::is_other(&grant.art9_ground),
-                    format!("{at}/grant/art9_ground"),
                 );
             }
             for (j, fixture) in items(&case.terminology).iter().enumerate() {
@@ -199,10 +161,12 @@ fn outputs(
     see: &mut impl FnMut(bool, String),
 ) {
     for (i, o) in items(&module.outputs).iter().enumerate() {
-        see(
-            Closed::is_other(&o.action_class),
-            format!("/outputs/{i}/action_class"),
-        );
+        if let Some(class) = &o.action_class {
+            see(
+                Closed::is_other(class),
+                format!("/outputs/{i}/action_class"),
+            );
+        }
         if let Some(rm_class) = &o.rm_class {
             see(Closed::is_other(rm_class), format!("/outputs/{i}/rm_class"));
         }

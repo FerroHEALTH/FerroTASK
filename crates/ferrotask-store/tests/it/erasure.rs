@@ -57,8 +57,8 @@ async fn artefact(application: &Store) {
     .unwrap();
 }
 
-/// An instance of `key`'s subject in `state`, with a task, a timer, a
-/// priority and a history of its creation, sealed under the key, and one
+/// An instance of `key`'s subject in `state`, with a task, a timer and a
+/// history of its creation, sealed under the key, and one
 /// move in the clear.
 async fn instance(application: &Store, key: &SubjectKey, ehr: &str, state: &str, n: u128) -> Uuid {
     let instance = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0b00 + n);
@@ -88,9 +88,7 @@ async fn instance(application: &Store, key: &SubjectKey, ehr: &str, state: &str,
              VALUES (gen_random_uuid(), '{instance}', 'work_plan', '{instance}'); \
              INSERT INTO timer (timer_id, execution_id, scope_id, kind, due_at, idempotency_key) \
              SELECT gen_random_uuid(), '{instance}', scope_id, 'wait', now(), '{instance}-t1' \
-             FROM scope WHERE execution_id = '{instance}'; \
-             INSERT INTO worklist_priority (execution_id, task_execution_id, priority, artefact_hash, decision_record, grant_id, template_hashes) \
-             VALUES ('{instance}', '{instance}', 'urgent', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'd1', 1, ARRAY[]::bytea[])"
+             FROM scope WHERE execution_id = '{instance}'"
         ),
     )
     .await
@@ -107,13 +105,7 @@ async fn instance(application: &Store, key: &SubjectKey, ehr: &str, state: &str,
     .await
     .unwrap();
     history::append_event(&mut tx, target, |sequence| {
-        events::moved(
-            sequence,
-            Uuid::from_u128(n),
-            "planned",
-            "enable",
-            "available",
-        )
+        events::moved(sequence, Uuid::from_u128(n), "enable", "available")
     })
     .await
     .unwrap();
@@ -279,11 +271,10 @@ async fn abandonment_recorded(
     let ended = serde_json::to_value(ended).unwrap();
     assert_eq!(
         serde_json::json!([
-            "EXECUTION_STATUS_EVENT",
+            "RECORD_EVENT",
             3,
             "system",
             running.to_string(),
-            "active",
             "abandoned",
             ABANDONED_COMMENT
         ]),
@@ -292,8 +283,7 @@ async fn abandonment_recorded(
             ended["sequence"],
             ended["source"],
             ended["target"]["value"],
-            ended["from_status"],
-            ended["to_status"],
+            ended["change"]["status"],
             ended["comment"]
         ]),
         "the erasure records the abandonment as the execution's status event"
@@ -325,13 +315,7 @@ async fn abandonment_recorded(
 /// that the `kept` execution keeps one in each table.
 async fn operational_rows_gone(owner: &Store, erased: [Uuid; 2], kept: Uuid) {
     let [running, finished] = erased;
-    for table in [
-        "task_plan_execution",
-        "item_execution",
-        "scope",
-        "timer",
-        "worklist_priority",
-    ] {
+    for table in ["task_plan_execution", "item_execution", "scope", "timer"] {
         let left = count(
             owner,
             &format!(

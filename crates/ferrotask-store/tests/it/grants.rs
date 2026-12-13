@@ -115,6 +115,7 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("template", &["INSERT", "SELECT"]),
     ("timer", &["DELETE", "INSERT", "SELECT", "UPDATE"]),
     ("timer_rearm", &["INSERT", "SELECT"]),
+    ("unattended_act", &["INSERT", "SELECT"]),
     ("user_mapping", &["INSERT", "SELECT"]),
     ("watch", &["INSERT", "SELECT"]),
     ("watch.disarmed_at", &["UPDATE"]),
@@ -122,7 +123,6 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("watch_reread", &["DELETE", "INSERT", "SELECT"]),
     ("work_plan_execution", &["INSERT", "SELECT", "UPDATE"]),
     ("worklist_item", &["DELETE", "INSERT", "SELECT", "UPDATE"]),
-    ("worklist_priority", &["INSERT", "SELECT"]),
 ];
 
 /// The signer role's privileges (section 8.5).
@@ -220,7 +220,6 @@ const PRIVACY: &[(&str, &[&str])] = &[
     ("work_plan_execution.row_version", &["UPDATE"]),
     ("work_plan_execution.status", &["UPDATE"]),
     ("worklist_item", &["DELETE"]),
-    ("worklist_priority", &["DELETE"]),
 ];
 
 /// The expected lines of [`HELD`], sorted as the query sorts them.

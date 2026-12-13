@@ -203,7 +203,7 @@ fn choosing(version: &str, kind: &str) -> Value {
         });
         if kind == "condition" && !default {
             branch["condition"] = json!({
-                "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+                "_type": "CONTEXT_EXPRESSION",
                 "expression": "target_volume > 100",
                 "type": "Boolean"
             });

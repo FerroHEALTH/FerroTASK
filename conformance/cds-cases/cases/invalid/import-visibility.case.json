@@ -11,9 +11,9 @@
           "value": "org.example::risk_library.v1.0.0-rc.1"
         },
         "kind": "library",
-        "lifecycle_state": "release_candidate",
         "language_version": "3.0.0-draft",
         "rm_release": "1.2.0",
+        "automation_ceiling": "proposal",
         "original_language": {
           "_type": "Terminology_code",
           "terminology_id": "ISO_639-1",
@@ -37,10 +37,6 @@
             }
           ]
         },
-        "intended_use": {
-          "_type": "INTENDED_USE",
-          "automation_ceiling": "proposal"
-        },
         "inputs": [
           {
             "_type": "INPUT_DEFINITION",
@@ -55,14 +51,13 @@
             "name": "elderly",
             "type": "Boolean",
             "expression": "age_years >= 75",
-            "visibility": "public"
+            "public": true
           },
           {
             "_type": "DEFINITION",
             "name": "secret",
             "type": "Boolean",
-            "expression": "age_years >= 65",
-            "visibility": "private"
+            "expression": "age_years >= 65"
           }
         ],
         "terminology": {
@@ -114,8 +109,8 @@
             "alias": "lib",
             "input_bindings": [
               {
-                "_type": "INPUT_BINDING",
-                "input": "age_years",
+                "_type": "VALUE_BINDING",
+                "target": "age_years",
                 "expression": "70"
               }
             ]
@@ -124,21 +119,17 @@
       },
       {
         "op": "add",
-        "path": "/dependencies/modules",
-        "value": [
-          {
-            "_type": "MODULE_PIN",
-            "module": {
-              "_type": "MODULE_ID",
-              "value": "org.example::risk_library.v1.0.0-rc.1"
-            },
-            "digest": {
-              "_type": "CONTENT_DIGEST",
-              "algorithm": "sha-256",
-              "value": "pending"
-            }
+        "path": "/dependencies/artefacts/-",
+        "value": {
+          "_type": "ARTEFACT_PIN",
+          "kind": "module",
+          "id": "org.example::risk_library.v1.0.0-rc.1",
+          "digest": {
+            "_type": "CONTENT_DIGEST",
+            "algorithm": "sha-256",
+            "value": "pending"
           }
-        ]
+        }
       },
       {
         "op": "add",
@@ -147,8 +138,7 @@
           "_type": "DEFINITION",
           "name": "peeking",
           "type": "Boolean",
-          "expression": "lib.secret",
-          "visibility": "private"
+          "expression": "lib.secret"
         }
       },
       {
@@ -162,7 +152,7 @@
       }
     ],
     "digests": {
-      "/dependencies/modules/0/digest/value": "org.example::risk_library.v1.0.0-rc.1"
+      "/dependencies/artefacts/3/digest/value": "org.example::risk_library.v1.0.0-rc.1"
     }
   },
   "expect": {

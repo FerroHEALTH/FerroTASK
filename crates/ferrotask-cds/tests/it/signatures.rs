@@ -43,10 +43,17 @@ fn publishable() -> Value {
 /// Adds the authentication with the module's digest and `signature`.
 fn authenticate(module: &mut Value, signature: &Value) {
     let canonical = module_bytes(module).expect("integers only");
+    let digest = json!({"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": DigestAlgorithm::Sha256.hex(&canonical)});
     module["authentication"] = json!({
-        "_type": "MODULE_AUTHENTICATION",
-        "digest": {"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": DigestAlgorithm::Sha256.hex(&canonical)},
-        "signatures": [signature]
+        "_type": "ARTEFACT_AUTHENTICATION",
+        "digest": digest,
+        "signatures": [signature],
+        "approvals": [{
+            "_type": "ARTEFACT_APPROVAL",
+            "approver": "Example Clinical Content Board",
+            "approved": {"_type": "Iso8601_date_time", "value": "2027-01-01T09:00:00Z"},
+            "digest": digest
+        }]
     });
 }
 

@@ -23,16 +23,13 @@ use openehr_proc::draft::proc_2_0::definition::repeat_spec::RepeatSpec;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
-use openehr_proc::draft::proc_2_0::history::context_event_kind::ContextEventKind;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 
 use crate::cdr::CdrPort;
 use crate::condition::values::ContextValues;
 use crate::execution::Act;
 use crate::focus::{self, FocusError, ReachedError};
 use crate::group::aggregate::{Aggregate, AggregateError, Join, Member, parallel};
-use crate::history::{self, Attribution, Header};
+use crate::history::{self, Attribution, EventRefusal, Header};
 use crate::lifecycle::EngineMove;
 use crate::phase::{
     Parallel, Place, Reached, Supplied, item_id as root_id, plan_item, reach_instance,
@@ -78,6 +75,9 @@ pub enum InstancesError {
     /// The instances or an element's focus cannot be evaluated or applied.
     #[error(transparent)]
     Focus(#[from] FocusError),
+    /// The history model refuses an element's event.
+    #[error(transparent)]
+    Event(EventRefusal),
 }
 
 /// A reach whose parallel repeats did not get their instances.
@@ -168,7 +168,7 @@ async fn instances<C: CdrPort>(
     let id = &parallel.item_id;
     let item = plan_item(plan, id).ok_or_else(|| fault(InstancesError::NotParallel(id.clone())))?;
     let repeat = repeat_of(item)
-        .filter(|repeat| repeat.parallel)
+        .filter(|repeat| repeat.parallel == Some(true))
         .ok_or_else(|| fault(InstancesError::NotParallel(id.clone())))?;
     let elements = elements(plan, values, item, id).map_err(fault)?;
     let place = Place {
@@ -206,7 +206,8 @@ async fn instances<C: CdrPort>(
                 .or_else(|| primitive(element))
                 .ok_or_else(|| fault(InstancesError::Element(id.clone())))?;
             let header = Header::new(reach.now, Attribution::system());
-            bound.push(ContextValue {
+            let value = ContextValue {
+                uid: history::value_uid(reach.work_plan_execution, Some(&root), variable),
                 work_plan_execution: reach.work_plan_execution.clone(),
                 variable: variable.clone(),
                 scope: Some(root.clone()),
@@ -214,14 +215,15 @@ async fn instances<C: CdrPort>(
                 value: Some(Box::new(json)),
                 as_of: header.time().clone(),
                 source: None,
-            });
+            };
             instance
                 .events
-                .push(history::context(header, variable, ContextEventKind::Set).at(0));
+                .push(history::value_set(header, &value).map_err(InstancesError::Event)?);
+            bound.push(value);
         }
         // NOTE: PROC 2.0.0 draft, REPEAT_SPEC.instance_is_focus: each element is a PARTY_REF to a
         // patient that becomes the instance's focus, with its EHR in the instance's ehr_id.
-        if repeat.instance_is_focus {
+        if repeat.instance_is_focus == Some(true) {
             let focus = element
                 .as_ref()
                 .map(focus::reference)
@@ -257,7 +259,9 @@ fn unreachable(
         &format!("{JOIN_UNREACHABLE}: {count} instances for a join_count of {join_count}"),
     );
     let event = if let Some(group) = created.groups.first_mut() {
-        focus::fail_group(group, reason, reach.now)?
+        let (failed, event) = focus::fail_group(group, reason, reach.now)?;
+        *group = failed;
+        event
     } else if let Some(task) = created.tasks.first_mut() {
         focus::fail(task, &EngineMove::JoinUnreachable, reason, reach.now)?
     } else {
@@ -304,15 +308,10 @@ fn elements(
 
 /// The uid of the instance itself, the first execution its reach created.
 fn root(instance: &Reached) -> Option<HierObjectId> {
-    instance.events.iter().find_map(|event| match event {
-        ExecutionEvent::TaskTransitionEvent(transition) => match transition.as_ref() {
-            TaskTransitionEvent::ItemExecutionCreatedEvent(created) => {
-                Some(created.item_execution.clone())
-            }
-            TaskTransitionEvent::TaskTransitionEvent(_) => None,
-        },
-        _ => None,
-    })
+    instance
+        .events
+        .iter()
+        .find_map(|event| history::read::target(event.event()).cloned())
 }
 
 /// The JSON form of a primitive element.

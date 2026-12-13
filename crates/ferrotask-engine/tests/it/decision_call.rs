@@ -12,7 +12,7 @@ use ferrotask_engine::dispatch::decision::{
     Binding, Call, DecisionService, DecisionTask, Evaluated, clinical_use, decide, external_value,
     request,
 };
-use ferrotask_engine::history::{Attribution, Header, ItemExecution};
+use ferrotask_engine::history::{Attribution, Header};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::module::content_digest::ContentDigest;
@@ -26,11 +26,10 @@ use openehr_cds::draft::cds_3_0::result::named_value::NamedValue;
 use openehr_cds::draft::cds_3_0::result::output_value::OutputValue;
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_proc::draft::proc_2_0::definition::decision_call::DecisionCall;
+use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
-use openehr_proc::draft::proc_2_0::history::context_event_kind::ContextEventKind;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 
 const EHR: &str = "7d44b88c-4199-4bad-97dc-d78268e01398";
 const TASK: &str = "6b1f0a52-4c8e-4a39-9a42-2f6f1d6c1a10";
@@ -149,7 +148,9 @@ fn output(name: &str, state: ValueState, value: Option<&str>) -> OutputValue {
     OutputValue {
         name: name.to_owned(),
         state,
-        value: value.map(str::to_owned),
+        value: value.map(|value| {
+            Box::new(serde_json::from_str(value).unwrap_or_else(|_| serde_json::json!(value)))
+        }),
         reasons: None,
     }
 }
@@ -158,7 +159,7 @@ fn output(name: &str, state: ValueState, value: Option<&str>) -> OutputValue {
 /// result's uid into `screen_result`.
 fn call() -> DecisionCall {
     serde_json::from_str(
-        r#"{"_type":"DECISION_CALL","service":{"_type":"DV_URI","value":"urn:example:decision-service"},"operation":"evaluate","module":{"_type":"MODULE_ID","value":"org.example::sepsis_screen.v1.2.0"},"input_map":[{"_type":"PARAMETER_MAPPING","parameter":"respiratory_rate","expression":{"_type":"CONTEXT_EXPRESSION","expression":"rr","type":"DV_QUANTITY"}}],"output_map":[{"_type":"PARAMETER_MAPPING","parameter":"sepsis_likely","variable":"sepsis_likely"}],"result_variable":"screen_result"}"#,
+        r#"{"_type":"DECISION_CALL","module":{"_type":"MODULE_ID","value":"org.example::sepsis_screen.v1.2.0"},"input_map":[{"_type":"PARAMETER_MAPPING","parameter":"respiratory_rate","expression":{"_type":"CONTEXT_EXPRESSION","expression":"rr","type":"DV_QUANTITY"}}],"output_map":[{"_type":"PARAMETER_MAPPING","parameter":"sepsis_likely","variable":"sepsis_likely"}],"result_variable":"screen_result"}"#,
     )
     .unwrap()
 }
@@ -176,11 +177,12 @@ fn made(call: &DecisionCall) -> Call<'_> {
     }
 }
 
-fn execution() -> ItemExecution {
-    ItemExecution {
+fn execution() -> TaskExecution {
+    TaskExecution {
         uid: id(TASK),
         item_id: "screen".to_owned(),
-        execution_number: 1,
+        state: TaskState::Underway,
+        ..crate::fixture::blank_task()
     }
 }
 
@@ -210,13 +212,10 @@ async fn decided(service: &Service) -> ferrotask_engine::dispatch::decision::Dec
 /// The reason code of the task's transition event.
 fn reason(events: &[ferrotask_engine::history::Pending]) -> Option<String> {
     events.iter().find_map(|pending| match pending.event() {
-        ExecutionEvent::TaskTransitionEvent(event) => match event.as_ref() {
-            TaskTransitionEvent::TaskTransitionEvent(data) => data
-                .reason
-                .as_ref()
-                .map(|reason| reason.defining_code.code_string.clone()),
-            TaskTransitionEvent::ItemExecutionCreatedEvent(_) => None,
-        },
+        ExecutionEvent::TaskTransitionEvent(event) => event
+            .reason
+            .as_ref()
+            .map(|reason| reason.defining_code.code_string.clone()),
         _ => None,
     })
 }
@@ -235,18 +234,12 @@ fn decision_event(
         .expect("a DECISION_EVENT")
 }
 
-fn context_events(
-    events: &[ferrotask_engine::history::Pending],
-) -> Vec<(String, ContextEventKind)> {
+/// Whether `events` record a context value, which the caller of a
+/// decision call records with each binding it stores.
+fn records_values(events: &[ferrotask_engine::history::Pending]) -> bool {
     events
         .iter()
-        .filter_map(|pending| match pending.event() {
-            ExecutionEvent::ContextEvent(event) => {
-                Some((event.variable.clone(), event.kind.clone()))
-            }
-            _ => None,
-        })
-        .collect()
+        .any(|pending| matches!(pending.event(), ExecutionEvent::RecordEvent(_)))
 }
 
 #[test]
@@ -255,10 +248,10 @@ fn the_request_carries_what_the_draft_lists() {
     let mut made = made(&call);
     made.inputs = vec![NamedValue {
         name: "respiratory_rate".to_owned(),
-        value: r#"{"_type":"DV_QUANTITY","magnitude":24,"units":"/min"}"#.to_owned(),
+        value: serde_json::json!({"_type": "DV_QUANTITY", "magnitude": 24, "units": "/min"}),
     }];
     let sent = request(&made);
-    assert_eq!(MODULE, sent.module.value);
+    assert_eq!(MODULE, sent.module.as_ref().unwrap().value);
     assert_eq!(EHR, sent.subject.value());
     assert_eq!(at(), sent.instant);
     assert_eq!(at(), sent.requested_time, "the time of the call");
@@ -305,12 +298,14 @@ async fn a_completed_result_finishes_the_task_and_maps_its_outputs() {
             Binding {
                 variable: "sepsis_likely".to_owned(),
                 state: ValueState::Present,
-                value: Some("True".to_owned()),
+                value: Some(Box::new(serde_json::json!("True"))),
             },
             Binding {
                 variable: "screen_result".to_owned(),
                 state: ValueState::Present,
-                value: Some(RESULT.to_owned()),
+                value: Some(Box::new(
+                    serde_json::json!({"_type": "HIER_OBJECT_ID", "value": RESULT}),
+                )),
             },
         ],
         decided.bindings
@@ -325,13 +320,7 @@ async fn a_completed_result_finishes_the_task_and_maps_its_outputs() {
         Some(vec!["sepsis_likely".to_owned(), "screen_result".to_owned()]),
         bound
     );
-    assert_eq!(
-        vec![
-            ("sepsis_likely".to_owned(), ContextEventKind::Set),
-            ("screen_result".to_owned(), ContextEventKind::Set),
-        ],
-        context_events(&decided.events)
-    );
+    assert!(!records_values(&decided.events));
     assert_eq!(None, reason(&decided.events));
 }
 
@@ -346,10 +335,7 @@ async fn an_unknown_output_sets_its_variable_unknown() {
     let decided = decided(&service).await;
     assert_eq!(ValueState::Unknown, decided.bindings[0].state);
     assert_eq!(None, decided.bindings[0].value);
-    assert_eq!(
-        ("sepsis_likely".to_owned(), ContextEventKind::BecameUnknown),
-        context_events(&decided.events)[0]
-    );
+    assert!(!records_values(&decided.events));
 }
 
 #[tokio::test]
@@ -467,7 +453,7 @@ fn an_external_variable_takes_its_output_or_a_state() {
         vec![output("qsofa_score", ValueState::Present, Some("2"))],
     );
     assert_eq!(
-        (ValueState::Present, Some("2".to_owned())),
+        (ValueState::Present, Some(Box::new(serde_json::json!(2)))),
         external_value(&completed, "qsofa_score")
     );
     assert_eq!(

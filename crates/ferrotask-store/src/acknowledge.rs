@@ -15,9 +15,7 @@
 //! No specification governs the store: our own design.
 
 use ferrotask_engine::cdr::CdrPort;
-use ferrotask_engine::history::{
-    self, Attribution, Header, ItemExecution as HistoryItem, Move as HistoryMove, Pending,
-};
+use ferrotask_engine::history::{self, Attribution, Header, Move as HistoryMove, Pending};
 use ferrotask_engine::lifecycle::{Item, Task};
 use ferrotask_engine::moves::hold::{self, Answerer, HoldRefusal};
 use ferrotask_engine::moves::{Move, Stamp};
@@ -26,7 +24,6 @@ use openehr_proc::draft::proc_2_0::execution::hold::Hold;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use sqlx::{PgConnection, PgPool};
 
@@ -132,19 +129,18 @@ pub async fn acknowledge<C: CdrPort + Sync>(
             } else {
                 Answerer::Other
             };
-            let mut ended = hold::acknowledge(
+            hold::acknowledge(
                 &stored.record,
                 answerer,
                 acknowledging.actor.clone(),
+                acknowledging.comment.map(str::to_owned),
                 facts,
                 &task.state,
                 Stamp {
                     sequence: 0,
                     now: acknowledging.now,
                 },
-            )?;
-            ended.event.comment = acknowledging.comment.map(str::to_owned);
-            Ok(ended)
+            )
         },
     )
     .await?;
@@ -229,7 +225,7 @@ where
         &ended.hold,
         stored.row_version,
         ending.recording,
-        vec![Pending::new(ExecutionEvent::from(ended.event)).map_err(ExecutorError::from)?],
+        vec![ended.event],
     )
     .await
     {
@@ -240,7 +236,7 @@ where
     let applied = ended
         .applied
         .ok_or(ExecutorError::from(ExecutionError::Inconsistent))?;
-    let (moved, event) = outcome(*task, facts, &applied, &ending)?;
+    let (moved, event) = outcome(&task, facts, &applied, &ending)?;
     let record = ItemExecution::from(moved.clone());
     match tx
         .write(
@@ -280,36 +276,25 @@ where
 /// The held task `task` as the hold's outcome `applied` moves it, with its
 /// `TASK_TRANSITION_EVENT` under the ending's attribution.
 fn outcome(
-    task: TaskExecution,
+    task: &TaskExecution,
     facts: Task,
     applied: &Move,
     ending: &Ending<'_>,
 ) -> Result<(TaskExecution, Pending), ExecutorError> {
-    let (to, event) = history::transition(
-        &HistoryItem {
-            uid: task.uid.clone(),
-            item_id: task.item_id.clone(),
-            execution_number: task.execution_number,
-        },
+    let header = Header::new(ending.now, ending.attribution.clone());
+    let step = history::transition(
         &HistoryMove {
             item: Item::Task(facts),
             from: &task.state,
             verb: &applied.verb,
             cause: &applied.cause,
         },
-        Header::new(ending.now, ending.attribution.clone()),
-        Vec::new(),
+        &header,
         None,
     )?;
-    let mut moved = task;
-    moved.state = to;
-    moved.end_time = Some(Box::new(header_time(ending.now)));
+    let mut moved = task.clone();
+    moved.state = step.to().clone();
+    moved.end_time = Some(Box::new(header.time().clone()));
+    let event = step.event(header, task, &moved)?;
     Ok((moved, event))
-}
-
-/// The instant `now` as a record's time.
-fn header_time(
-    now: &ZonedDateTime,
-) -> openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime {
-    Header::new(now, Attribution::system()).time().clone()
 }

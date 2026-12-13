@@ -24,6 +24,7 @@ use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::hold::Hold;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution as Record;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
@@ -35,7 +36,7 @@ use crate::exit;
 use crate::group::aggregate::{
     self, Aggregate, AggregateError, Member, Progress, Shape, ShapeError,
 };
-use crate::history::{self, Attribution, EventRefusal, Header, ItemExecution, Pending};
+use crate::history::{self, Attribution, EventRefusal, Header, Pending};
 use crate::lifecycle::{self, Cause, EngineMove, Necessity, Outcome, Refusal, Task};
 use crate::moves::Stamp;
 use crate::moves::hold::{self, HoldRefusal, Interruption, Subject};
@@ -71,7 +72,7 @@ pub enum AdvanceError {
         task: HierObjectId,
         /// Why.
         #[source]
-        refusal: HoldRefusal,
+        refusal: Box<HoldRefusal>,
     },
 }
 
@@ -180,10 +181,11 @@ pub fn necessity(item: &PlanItem) -> Necessity {
         PlanItem::SystemRequestTask(item) => item.required,
         PlanItem::TaskGroup(item) => item.required,
     };
-    if required {
-        Necessity::Required
-    } else {
+    // NOTE: PROC 2.0.0 draft, PLAN_ITEM.required: absent is True.
+    if required == Some(false) {
         Necessity::Optional
+    } else {
+        Necessity::Required
     }
 }
 
@@ -229,7 +231,7 @@ fn member_of(
     if executions.is_empty() {
         return Ok((unreached(required), Vec::new()));
     }
-    if let Some(repeat) = phase::repeat_of(item).filter(|repeat| repeat.parallel) {
+    if let Some(repeat) = phase::repeat_of(item).filter(|repeat| repeat.parallel == Some(true)) {
         let mut instances: Vec<&View<'_>> = executions.iter().collect();
         instances.sort_by_key(|view| view.number);
         let members = instances
@@ -410,7 +412,10 @@ pub fn next<'a>(
     records: &[&Record],
     deferred: &[HierObjectId],
 ) -> Result<Option<&'a PlanItem>, AdvanceError> {
-    if group.ordering != GroupOrdering::Sequential
+    if group
+        .ordering
+        .as_ref()
+        .is_some_and(|o| *o != GroupOrdering::Sequential)
         || lifecycle::outcome(&execution.state)?.is_terminal()
     {
         return Ok(None);
@@ -491,9 +496,9 @@ pub fn close(
                 )
                 .map_err(|refusal| AdvanceError::Hold {
                     task: task.uid.clone(),
-                    refusal,
+                    refusal: Box::new(refusal),
                 })?;
-                closed.events.push(Pending::new(opened.event)?);
+                closed.events.push(opened.event);
                 closed.holds.push(opened.hold);
             }
             // NOTE: PROC 2.0.0 draft, "Task lifecycle, Transitions": no row lets a join end a
@@ -521,16 +526,6 @@ pub fn group_moved(
         return Ok(None);
     }
     let header = Header::new(now, Attribution::system());
-    let event = history::aggregate(
-        &ItemExecution {
-            uid: group.uid.clone(),
-            item_id: group.item_id.clone(),
-            execution_number: group.execution_number,
-        },
-        &group.state,
-        &state,
-        header.clone(),
-    )?;
     let time = || Some(Box::new(header.time().clone()));
     let mut moved = group.clone();
     match lifecycle::outcome(&state)? {
@@ -547,6 +542,11 @@ pub fn group_moved(
         _ => moved.end_time = time(),
     }
     moved.state = state;
+    let event = history::changed(
+        header,
+        &ItemExecution::GroupExecution(Box::new(group.clone())),
+        &ItemExecution::GroupExecution(Box::new(moved.clone())),
+    )?;
     Ok(Some((moved, event)))
 }
 
@@ -574,7 +574,7 @@ pub fn plan_status(body: &TaskState) -> Result<ExecutionStatus, AdvanceError> {
 }
 
 /// Moves the started task plan execution `plan` to the status its body's
-/// `state` gives at `now`, with its `EXECUTION_STATUS_EVENT`; `None` when
+/// `state` gives at `now`, with its `RECORD_EVENT`; `None` when
 /// its status does not change.
 ///
 /// # Errors
@@ -591,16 +591,11 @@ pub fn plan_moved(
         return Ok(None);
     }
     let header = Header::new(now, Attribution::system());
-    let event = history::status(
-        header.clone(),
-        plan.uid.clone(),
-        plan.status.clone(),
-        status.clone(),
-    )?;
     let mut moved = plan.clone();
     if lifecycle::outcome(body)?.is_terminal() {
         moved.end_time = Some(Box::new(header.time().clone()));
     }
     moved.status = status;
+    let event = history::changed(header, plan, &moved)?;
     Ok(Some((moved, event)))
 }

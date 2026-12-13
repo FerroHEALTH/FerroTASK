@@ -14,7 +14,7 @@ LANGUAGE sql IMMUTABLE STRICT
 RETURN jsonb_typeof(classes) = 'object'
   AND NOT jsonb_path_exists(
     classes,
-    '$.* ? (@.type() != "string" || !(@ == "order" || @ == "order_cancel" || @ == "discharge_transfer" || @ == "dose_change" || @ == "score" || @ == "worklist_priority" || @ == "observation_note" || @ == "logistics" || @ == "task_cancel" || @ == "other_clinical"))'
+    '$.* ? (@.type() != "string" || !(@ == "order" || @ == "order_cancel" || @ == "discharge_transfer" || @ == "dose_change" || @ == "score" || @ == "observation_note" || @ == "logistics" || @ == "other_clinical"))'
   );
 
 -- Insert only; the content hash is the key. An upload larger than 1 MiB is
@@ -119,8 +119,13 @@ CREATE TABLE automation_grant (
   CONSTRAINT automation_grant_withdrawal_names_grant
     CHECK ((state = 'withdrawn') = (withdraws IS NOT NULL)),
   actions text[] NOT NULL CHECK (
-    cardinality(actions) > 0 AND actions <@ ARRAY['score', 'worklist_priority']
+    cardinality(actions) > 0 AND actions <@ ARRAY['score', 'priority']
   ),
+  -- The plan items whose priority a grant on a work plan definition covers
+  -- (the governance profile, "Grants on plans").
+  tasks text[] NOT NULL DEFAULT '{}',
+  CONSTRAINT automation_grant_priority_names_tasks
+    CHECK (('priority' = ANY (actions)) = (cardinality(tasks) > 0)),
   approver text NOT NULL CHECK (approver <> ''),
   granted_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   reason text NOT NULL CHECK (reason <> ''),

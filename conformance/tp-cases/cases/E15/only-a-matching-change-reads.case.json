@@ -1,6 +1,6 @@
 {
   "rule": "E15",
-  "title": "PROC 2.0.0 draft, Conformance E15 and \"Data requirements and change detection\": a change of an archetype no armed watch names reads nothing and evaluates nothing, and a matching change reads only the variable whose requirement names it",
+  "title": "PROC 2.0.0 draft, Conformance E15 and \"Data requirements and change detection\": a change of an archetype no armed watch names reads nothing and evaluates nothing, and a matching change reads only the variable whose requirement names it. The variables have data requirements, so they are patient-derived (\"Patient-derived variables\"): the precondition over the unread lactate raises a data_absent proposal (\"Availability\"), the read withdraws it and proposes the enable under confirmation required, and confirming the enable makes the task available",
   "runner": "store",
   "definition": {
     "document": {
@@ -25,7 +25,6 @@
           "_type": "EXTERNAL_VARIABLE",
           "name": "lactate",
           "type": "Real",
-          "patient_derived": false,
           "output": "value",
           "refresh": "on_change",
           "populating_call": {
@@ -55,7 +54,6 @@
           "_type": "EXTERNAL_VARIABLE",
           "name": "weight",
           "type": "Real",
-          "patient_derived": false,
           "output": "value",
           "refresh": "on_change",
           "populating_call": {
@@ -118,9 +116,8 @@
                   "confirmation": "required",
                   "preconditions": [
                     {
-                      "_type": "BOOLEAN_CONTEXT_EXPRESSION",
-                      "expression": "$lactate > 2.0 or $weight > 100.0",
-                      "type": "Boolean"
+                      "_type": "CONTEXT_EXPRESSION",
+                      "expression": "$lactate > 2.0 or $weight > 100.0"
                     }
                   ]
                 }
@@ -191,6 +188,12 @@
             1,
             "available"
           ]
+        ],
+        "proposals": [
+          [
+            "data_absent",
+            "pending"
+          ]
         ]
       }
     },
@@ -221,12 +224,52 @@
           [
             "dose",
             1,
+            "planned"
+          ],
+          [
+            "later",
+            1,
+            "available"
+          ]
+        ],
+        "proposals": [
+          [
+            "data_absent",
+            "withdrawn"
+          ],
+          [
+            "enable",
+            "pending"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "confirm_move",
+      "kind": "enable",
+      "at": "2027-01-04T12:25:00Z",
+      "expect": {
+        "outcome": "accepted",
+        "tasks": [
+          [
+            "dose",
+            1,
             "available"
           ],
           [
             "later",
             1,
             "available"
+          ]
+        ],
+        "proposals": [
+          [
+            "data_absent",
+            "withdrawn"
+          ],
+          [
+            "enable",
+            "confirmed"
           ]
         ]
       }

@@ -6,8 +6,7 @@
 //! ceiling and action classes", and master09, `OUTPUT_TARGET`).
 //!
 //! [`Scores::prepare`] runs the run-time checks of section 10.3 for one
-//! present `score` value, the ones a `worklist_priority` act runs, then
-//! builds the composition its target names through the approved OPT, with
+//! present `score` value, then builds the composition its target names through the approved OPT, with
 //! the module in `guideline_id` and the key `<decision>::<output>::score::1`
 //! in `workflow_id`, and re-checks its entries by action class and RM class
 //! (`automation::commit`, `Mode::Score`). A value that passes is a commit
@@ -33,17 +32,19 @@ use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_cds::draft::cds_3_0::module::content_digest::ContentDigest;
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 use openehr_cds::draft::cds_3_0::output::output_definition::OutputDefinition;
 use openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult;
-use openehr_cds::draft::cds_3_0::result::unattended_act_kind::UnattendedActKind;
 use openehr_cds::draft::cds_3_0::result::unattended_act_record::UnattendedActRecord;
+use serde_json::value::RawValue;
 use uuid::Uuid;
 
+use crate::authority::{Authority, Unmet};
 use crate::commit::{Composed, Scored};
 use crate::hooks::catalog::Deployed;
-use crate::priority::{Priorities, Unmet};
 use crate::settings::schema::Locale;
 
 /// The commit point name of an unattended score.
@@ -55,7 +56,7 @@ pub const POINT: &str = "score";
 pub enum ScoreError {
     /// A run-time check could not be read.
     #[error(transparent)]
-    Checks(#[from] crate::priority::ServiceError),
+    Checks(#[from] crate::authority::ServiceError),
     /// The approved classes could not be read.
     #[error(transparent)]
     Artefact(#[from] artefact::ArtefactError),
@@ -111,7 +112,7 @@ pub enum Prepared {
 #[derive(Clone)]
 pub struct Scores {
     store: Store,
-    priorities: Priorities,
+    authority: Authority,
     client_id: String,
 }
 
@@ -124,13 +125,13 @@ impl std::fmt::Debug for Scores {
 }
 
 impl Scores {
-    /// The service over `store`, checking through `priorities`, acting as
+    /// The service over `store`, checking through `authority`, acting as
     /// the service identity `client_id`.
     #[must_use]
-    pub fn new(store: Store, priorities: Priorities, client_id: &str) -> Self {
+    pub fn new(store: Store, authority: Authority, client_id: &str) -> Self {
         Self {
             store,
-            priorities,
+            authority,
             client_id: client_id.to_owned(),
         }
     }
@@ -221,10 +222,9 @@ impl Scores {
     ) -> Result<Result<Checked, Prepared>, ScoreError> {
         let mut tx = self.store.pool().begin().await?;
         let grant = match self
-            .priorities
+            .authority
             .standing(
                 &mut tx,
-                A2bAction::Score,
                 (artefact_hash, &scoring.module.template_hashes),
                 scoring.inputs_present,
             )
@@ -258,7 +258,10 @@ impl Scores {
             )])));
         };
         let approved = artefact::action_classes(&mut tx, artefact_hash).await?;
-        let Some(target) = scoring.output.target.as_ref() else {
+        let (Some(template_id), Some(target_path)) = (
+            scoring.output.target_template_id.as_ref(),
+            scoring.output.target_path.as_ref(),
+        ) else {
             return Ok(Err(refused(TARGET)));
         };
         let hashes: Vec<&[u8]> = scoring
@@ -270,7 +273,7 @@ impl Scores {
         let opt: Option<Vec<u8>> = sqlx::query_scalar(
             "SELECT content FROM template WHERE template_id = $1 AND content_hash = ANY($2)",
         )
-        .bind(&target.template_id)
+        .bind(template_id)
         .bind(hashes)
         .fetch_optional(&mut *tx)
         .await?;
@@ -286,36 +289,100 @@ impl Scores {
             grant,
             approved,
             template,
-            path: target.path.clone(),
+            path: target_path.clone(),
         }))
     }
 
-    /// The act's `UNATTENDED_ACT_RECORD` as canonical JSON, its committed
-    /// version left for the commit lane.
+    /// The act as the commit point keeps it until the CDR holds its
+    /// composition.
     fn act(
         &self,
         scoring: &Scoring<'_>,
         grant_id: i64,
         approver: String,
     ) -> Result<Vec<u8>, ScoreError> {
-        let grant = HierObjectId::new(format!("ferrotask.eu::automation_grant.{grant_id}"))
-            .map_err(|error| ScoreError::Encode(Box::new(error)))?;
-        let record = UnattendedActRecord {
+        let encode = |error: Box<dyn std::error::Error + Send + Sync>| ScoreError::Encode(error);
+        let pending = PendingAct {
+            uid: HierObjectId::new(Uuid::now_v7().to_string()).map_err(|e| encode(Box::new(e)))?,
+            subject: scoring.result.subject.clone(),
             result: scoring.result.uid.clone(),
             output: scoring.output.name.clone(),
-            kind: UnattendedActKind::Commit,
-            grant,
-            approver,
+            authorisation: format!("ferrotask.eu::automation_grant.{grant_id}"),
+            authorised_by: approver,
             module_digest: scoring.result.module_digest.clone(),
-            value: scoring.written.to_owned(),
-            committed_version: None,
-            worklist_items: None,
+            value: RawValue::from_string(scoring.written.to_owned())
+                .map_err(|e| encode(Box::new(e)))?,
             time: Iso8601DateTime {
                 value: scoring.now.timestamp().to_string(),
             },
             actor: self.client_id.clone(),
         };
-        crate::reevaluate::canonical_act(&record).map_err(ScoreError::Encode)
+        serde_json::to_vec(&pending).map_err(|e| encode(Box::new(e)))
+    }
+}
+
+/// An unattended `score` act before the CDR holds its composition: its
+/// `UNATTENDED_ACT_RECORD` but the committed version, which the commit lane
+/// adds (CDS 3.0.0 draft master10).
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct PendingAct {
+    /// The record's identifier.
+    pub uid: HierObjectId,
+    /// The EHR committed to.
+    pub subject: HierObjectId,
+    /// The evaluation result whose output is committed.
+    pub result: HierObjectId,
+    /// The output's name.
+    pub output: String,
+    /// The grant the act runs under.
+    pub authorisation: String,
+    /// The person who approved that grant.
+    pub authorised_by: String,
+    /// The digest of the module acted for.
+    pub module_digest: ContentDigest,
+    /// The value committed, its canonical JSON.
+    pub value: Box<RawValue>,
+    /// When the act happened.
+    pub time: Iso8601DateTime,
+    /// The system identity that acts.
+    pub actor: String,
+}
+
+impl std::fmt::Debug for PendingAct {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PendingAct")
+            .field("output", &self.output)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PendingAct {
+    /// Returns the act's record, naming `version` as the version committed.
+    ///
+    /// # Errors
+    ///
+    /// Returns the failure to read the value.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "UNATTENDED_ACT_RECORD.value is Any, which the generated record holds as JSON"
+    )]
+    pub fn committed(
+        self,
+        version: ObjectVersionId,
+    ) -> Result<UnattendedActRecord, serde_json::Error> {
+        Ok(UnattendedActRecord {
+            uid: self.uid,
+            subject: self.subject,
+            result: self.result,
+            output: self.output,
+            authorisation: self.authorisation,
+            authorised_by: self.authorised_by,
+            module_digest: self.module_digest,
+            value: serde_json::from_str::<serde_json::Value>(self.value.get())?,
+            committed_version: version,
+            time: self.time,
+            actor: self.actor,
+        })
     }
 }
 

@@ -32,7 +32,6 @@ use openehr_proc::draft::proc_2_0::execution::hold_cause::HoldCause;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
 use serde_json::{Value, json};
 
 fn at(text: &str) -> Timestamp {
@@ -385,20 +384,11 @@ fn a_waiting_task_is_retimed_from_its_targets_end_with_its_events_and_wake_timer
         instant(retimed.task.due_time.as_deref()),
         "the timeout's due time is earlier than the relation's"
     );
-    let kinds: Vec<_> = retimed
-        .events
-        .iter()
-        .filter_map(|event| match event.event() {
-            ExecutionEvent::StructureEvent(event) => Some(event.kind.clone()),
-            _ => None,
-        })
-        .collect();
+    assert_eq!(1, retimed.events.len(), "one change sets both times");
+    let change = ferrotask_engine::history::read::change(retimed.events[0].event()).unwrap();
     assert_eq!(
-        vec![
-            StructureEventKind::EarliestStartSet,
-            StructureEventKind::DueTimeSet
-        ],
-        kinds
+        vec!["_type", "due_time", "earliest_start"],
+        change.keys().map(String::as_str).collect::<Vec<_>>()
     );
     assert_eq!(
         Some(Timer {

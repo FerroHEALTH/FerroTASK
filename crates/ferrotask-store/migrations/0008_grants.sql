@@ -7,14 +7,14 @@
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
 
 -- The application role: `ferrotask serve` and `ferrotask migrate`. No
--- UPDATE or DELETE on the history, the anchor tables, worklist_priority or
--- the contests, UPDATE on subject_key only for a lookup-key rotation, which
--- re-writes an index, its lookup key and its algorithm together (section
--- 25.9), and no access to erasure_candidate.
+-- UPDATE or DELETE on the history, the anchor tables or the contests,
+-- UPDATE on subject_key only for a lookup-key rotation, which re-writes
+-- an index, its lookup key and its algorithm together (section 25.9), and
+-- no access to erasure_candidate.
 GRANT SELECT, INSERT
   ON artefact, template, artefact_template, artefact_lifecycle, compiled_program, approval,
-    automation_grant, deployment, halt, user_mapping, subject_key, history, worklist_priority,
-    contest, contest_outcome, safe_mode, journal_outbox, setting, subject_key_link
+    automation_grant, deployment, halt, user_mapping, subject_key, history, contest,
+    contest_outcome, unattended_act, safe_mode, journal_outbox, setting, subject_key_link
   TO ferrotask_application;
 GRANT SELECT, INSERT, UPDATE
   ON work_plan_execution, task_plan_execution, item_execution, context_value, scope, commit_point,
@@ -95,7 +95,7 @@ GRANT UPDATE (status, row_version) ON work_plan_execution TO ferrotask_privacy;
 GRANT UPDATE (names_uid) ON context_value TO ferrotask_privacy;
 GRANT DELETE
   ON task_plan_execution, item_execution, context_value, scope, timer, commit_point, subscription,
-    occurrence, watch, watch_reread, worklist_item, worklist_priority, proposal, hold, appointment,
+    occurrence, watch, watch_reread, worklist_item, proposal, hold, appointment,
     dispatch, suspension, change_set_member
   TO ferrotask_privacy;
 GRANT SELECT, INSERT, DELETE ON erasure_request TO ferrotask_privacy;
