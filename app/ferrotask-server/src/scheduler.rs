@@ -24,6 +24,7 @@ use std::time::Duration;
 
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::credentials::ServiceCdr;
+use ferrotask_store::erasure::settle;
 use ferrotask_store::acknowledge::{self, AcknowledgeError};
 use ferrotask_store::execution::Stored;
 use ferrotask_store::executor::ExecutorError;
@@ -88,6 +89,19 @@ pub trait TimerEffect: Send + Sync {
         &'a self,
         _tx: &'a mut PgConnection,
         _hold: &'a Stored<Hold>,
+        _at: ClaimInstant,
+    ) -> ExpiryFuture<'a> {
+        Box::pin(async { Err(EffectError(Box::new(AppliedError::NoServiceIdentity))) })
+    }
+
+    /// Runs the step after an erasure ended the group member `erased`, in
+    /// `tx` at `at`, so its group's aggregate state follows
+    /// (`docs/architecture.md` section 8.5). An effect that applies nothing
+    /// leaves the member queued.
+    fn settle<'a>(
+        &'a self,
+        _tx: &'a mut PgConnection,
+        _erased: settle::Erased,
         _at: ClaimInstant,
     ) -> ExpiryFuture<'a> {
         Box::pin(async { Err(EffectError(Box::new(AppliedError::NoServiceIdentity))) })
@@ -328,6 +342,25 @@ impl Applied {
         .await?;
         Ok(())
     }
+
+    async fn step_after(
+        &self,
+        tx: &mut PgConnection,
+        erased: settle::Erased,
+        at: ClaimInstant,
+    ) -> Result<(), AppliedError> {
+        let service = self.service()?;
+        let key = self.key(tx, erased.execution_id).await?;
+        let now = claim_now(tx, at).await?;
+        let recording = Recording {
+            data_category: DATA_CATEGORY,
+            subject: key.as_ref(),
+            service: Some(&service.client_id),
+            keyring: self.keyring.as_ref(),
+        };
+        settle::member(tx, &service.cdr, erased, &now, recording).await?;
+        Ok(())
+    }
 }
 
 /// The instant a claim at `at` acts at: the instant a test drives, or the
@@ -373,6 +406,19 @@ impl TimerEffect for Applied {
     ) -> ExpiryFuture<'a> {
         Box::pin(async move {
             self.end(tx, hold, at)
+                .await
+                .map_err(|error| EffectError(Box::new(error)))
+        })
+    }
+
+    fn settle<'a>(
+        &'a self,
+        tx: &'a mut PgConnection,
+        erased: settle::Erased,
+        at: ClaimInstant,
+    ) -> ExpiryFuture<'a> {
+        Box::pin(async move {
+            self.step_after(tx, erased, at)
                 .await
                 .map_err(|error| EffectError(Box::new(error)))
         })
@@ -571,6 +617,7 @@ impl Scheduler {
             }
         }
         let (expired, expiry_stopped) = self.expire(at, stop).await;
+        self.settle_erased(at, stop).await;
         if self.priorities.is_some() || self.reevaluator.is_some() {
             match database_now(&self.store).await {
                 Ok(now) => self.a2b(&now).await,
@@ -617,6 +664,40 @@ impl Scheduler {
             }
         }
         (expired, None)
+    }
+
+    /// Runs the step after each group member an erasure ended, one
+    /// transaction each, until none is queued, [`BATCH`] have run, one
+    /// fails or `stop` is set; a member whose step fails stays queued.
+    async fn settle_erased(&self, at: ClaimInstant, stop: &watch::Receiver<bool>) {
+        for _ in 0..BATCH {
+            if *stop.borrow() {
+                return;
+            }
+            match self.settle_one(at).await {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(error) => {
+                    tracing::warn!(error = %error, "an erased member's step failed; it stays for the next tick");
+                    return;
+                }
+            }
+        }
+    }
+
+    /// One transaction of [`Self::settle_erased`]; `false` when none is
+    /// queued.
+    async fn settle_one(
+        &self,
+        at: ClaimInstant,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        let mut tx = self.store.pool().begin().await?;
+        let Some(erased) = settle::due(&mut tx, 1).await?.pop() else {
+            return Ok(false);
+        };
+        self.effect.settle(&mut tx, erased, at).await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     /// One transaction of [`Self::expire`]: the holds it ended, and the

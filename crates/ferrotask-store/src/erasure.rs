@@ -34,6 +34,7 @@ use uuid::Uuid;
 use crate::history::{self, ArtefactKind, Body, EventTarget, HistoryError, Record};
 
 mod members;
+pub mod settle;
 use crate::privacy::{self, Journal, Origin, PrivacyError};
 use crate::seal::LookupKeys;
 
