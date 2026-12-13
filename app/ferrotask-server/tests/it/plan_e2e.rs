@@ -230,12 +230,16 @@ impl Case {
     async fn perform(&self, item: &str, verb: &TaskTransition, at: &str, commit: bool) -> i64 {
         let (id, _, expected) = self.task(item).await;
         let (caller, at) = (nurse(), instant(at));
+        let read = executor::read_task(self.stores.application.pool(), id, Some(&self.subject))
+            .await
+            .unwrap();
         task::transition(
             &self.stores.application,
             &self.adapter,
             self.service.cdr(),
             Request {
                 task: id,
+                read: &read,
                 expected,
                 verb,
                 definition: &self.plan,

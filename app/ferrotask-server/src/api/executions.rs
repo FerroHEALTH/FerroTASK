@@ -47,11 +47,11 @@ use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 use serde::Serialize;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use openehr_proc::draft::proc_2_0::binding::create_work_plan_execution::CreateWorkPlanExecution;
 use openehr_proc::draft::proc_2_0::binding::execution_tree::ExecutionTree;
@@ -755,21 +755,32 @@ impl Api {
     }
 }
 
-/// The event of `row`, opened under `key` when it is sealed; `None` for a
-/// row sealed under another key.
-fn open(row: &history::Row, key: Option<&SubjectKey>) -> Result<Option<ExecutionEvent>, ApiError> {
+/// The stored JSON of the event of `row`, opened under `key` when it is
+/// sealed, with no decode; `None` for a row sealed under another key.
+fn open(row: history::Row, key: Option<&SubjectKey>) -> Result<Option<Entry>, ApiError> {
+    if !history::EVENT_KINDS.contains(&row.event_kind.as_str()) {
+        return Err(ApiError::new(
+            proc::UNAVAILABLE,
+            "a history row is no execution event",
+        ));
+    }
     let body = match (row.key_id, &row.seal_algorithm, key) {
         (Some(_), Some(algorithm), Some(key)) => key
             .open(history::BODY_COLUMN, algorithm, &row.body)
-            .map_err(|error| ApiError::store(&error))?
-            .to_vec(),
+            .map_err(|error| ApiError::store(&error))?,
         (Some(_), _, _) => return Ok(None),
-        _ => row.body.clone(),
+        _ => Zeroizing::new(row.body),
     };
-    history::decode(&row.event_kind, &body)
-        .map_err(|error| ApiError::store(&error))?
-        .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "a history row is no execution event"))
-        .map(Some)
+    Ok(Some(Entry::Event(body)))
+}
+
+/// The answer of `entries`, each event's stored JSON written as it is.
+fn answered(entries: &[Entry]) -> Result<Response, ApiError> {
+    let shown = entries
+        .iter()
+        .map(Entry::shown)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(binding::read(&shown, None))
 }
 
 /// `POST /work_plan_execution/{uid}/status`: the status change the body
@@ -915,11 +926,11 @@ pub(crate) async fn events(
         .await
         .map_err(|error| ApiError::store(&error))?;
     let mut entries = Vec::with_capacity(rows.len());
-    for row in &rows {
+    for row in rows {
         let key = row.key_id.and_then(|key_id| keys.get(&key_id));
         match row.key_id.filter(|key_id| erased.contains(key_id)) {
-            Some(_) => entries.push(Entry::erased(row)?),
-            None => entries.extend(open(row, key)?.map(Entry::Event)),
+            Some(_) => entries.push(Entry::erased(&row)?),
+            None => entries.extend(open(row, key)?),
         }
     }
     Ok(entries)
@@ -975,7 +986,7 @@ pub async fn history(
         }
     }
     let events = events(&api, &principal, execution_id, (from, to), page).await?;
-    Ok(binding::read(&events, None))
+    answered(&events)
 }
 
 /// One event of the execution's history by its sequence number.
@@ -994,5 +1005,6 @@ pub async fn event(
         .map_err(|_not_a_number| ApiError::new(proc::REQUEST, "the sequence is no integer"))?;
     let range = (sequence, sequence);
     let events = events(&api, &principal, uid(&text)?, range, Page::default()).await?;
-    Ok(binding::read(events.first().ok_or_else(not_found)?, None))
+    let event = events.first().ok_or_else(not_found)?.shown()?;
+    Ok(binding::read(&event, None))
 }

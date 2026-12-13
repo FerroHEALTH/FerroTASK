@@ -285,12 +285,16 @@ impl Case {
     ) -> Result<ferrotask_store::transition::Applied, TaskError> {
         let (id, _, _) = self.task(item).await;
         let (caller, at) = (nurse(), at());
+        let read = executor::read_task(self.stores.application.pool(), id, Some(&self.subject))
+            .await
+            .unwrap();
         task::transition(
             &self.stores.application,
             &self.adapter,
             &self.adapter,
             Request {
                 task: id,
+                read: &read,
                 expected,
                 verb,
                 definition: &self.plan,

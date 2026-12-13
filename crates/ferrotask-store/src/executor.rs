@@ -1176,7 +1176,7 @@ async fn groups_of(
     execution_id: Uuid,
     key: Option<&SubjectKey>,
 ) -> Result<Vec<GroupExecution>, ExecutorError> {
-    Ok(execution::items(tx, execution_id, key)
+    Ok(execution::groups(tx, execution_id, key)
         .await?
         .into_iter()
         .filter_map(|stored| match stored.record {

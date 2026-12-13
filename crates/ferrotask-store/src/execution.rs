@@ -1026,16 +1026,43 @@ pub async fn items(
     keys: impl Into<Keys<'_>>,
 ) -> Result<Vec<Stored<ItemExecution>>, ExecutionError> {
     let rows = item_rows(conn, execution_id).await?;
-    let opened = keys
-        .into()
-        .open(conn, rows.iter().filter_map(|row| row.5))
-        .await?;
+    opened_items(conn, rows, keys.into()).await
+}
+
+/// The item executions of `rows`, a sealed one opened under `keys`.
+async fn opened_items(
+    conn: &mut PgConnection,
+    rows: Vec<ItemRow>,
+    keys: Keys<'_>,
+) -> Result<Vec<Stored<ItemExecution>>, ExecutionError> {
+    let opened = keys.open(conn, rows.iter().filter_map(|row| row.5)).await?;
     rows.into_iter()
         .map(|row| {
             let key_id = row.5;
             item_from_row(row, opened.get(key_id))
         })
         .collect()
+}
+
+/// Reads the group executions of `execution_id`, opening a sealed one
+/// under `keys`; no task row is read or decoded.
+///
+/// # Errors
+///
+/// As [`items`].
+pub async fn groups(
+    conn: &mut PgConnection,
+    execution_id: Uuid,
+    keys: impl Into<Keys<'_>>,
+) -> Result<Vec<Stored<ItemExecution>>, ExecutionError> {
+    let rows: Vec<ItemRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {ITEM_COLUMNS} FROM item_execution WHERE execution_id = $1 AND is_group \
+         ORDER BY plan_execution_id, item_id COLLATE \"C\", execution_number"
+    )))
+    .bind(execution_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    opened_items(conn, rows, keys.into()).await
 }
 
 /// The item execution rows of `execution_id`, in plan execution, item
