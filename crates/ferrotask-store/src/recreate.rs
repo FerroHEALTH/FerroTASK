@@ -14,6 +14,7 @@ use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTi
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
+use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use sqlx::PgConnection;
@@ -54,18 +55,7 @@ pub(crate) async fn retry_place(
         open_or_ended(state)?
     } else {
         let plans = execution::plans(tx, execution_id).await?;
-        let plan = plans
-            .iter()
-            .find(|plan| plan.record.uid == old.plan_execution)
-            .ok_or(ExecutionError::Inconsistent)?;
-        if matches!(
-            plan.record.status,
-            ExecutionStatus::Planned | ExecutionStatus::Active | ExecutionStatus::Suspended
-        ) {
-            Enclosing::Open
-        } else {
-            Enclosing::Ended
-        }
+        plan_enclosing(plans.iter().map(|plan| &plan.record), old)?
     };
     let attempt = if heads.iter().any(|head| head.4 == Some(&old.uid)) {
         Attempt::Retried
@@ -116,19 +106,7 @@ pub(crate) async fn recreate_in_error(
         let (group, _) = state.group(parent).ok_or(ExecutionError::Inconsistent)?;
         open_or_ended(&group.state)?
     } else {
-        let plan = state
-            .plans
-            .iter()
-            .find(|plan| plan.record.uid == task.plan_execution)
-            .ok_or(ExecutionError::Inconsistent)?;
-        if matches!(
-            plan.record.status,
-            ExecutionStatus::Planned | ExecutionStatus::Active | ExecutionStatus::Suspended
-        ) {
-            Enclosing::Open
-        } else {
-            Enclosing::Ended
-        }
+        plan_enclosing(state.plans.iter().map(|plan| &plan.record), task)?
     };
     let number = state
         .tasks()
@@ -169,4 +147,24 @@ pub(crate) async fn recreate_in_error(
     )
     .await?;
     Ok(Some(made.execution))
+}
+
+/// Whether the task plan execution `task` sits in, among `plans`, is open.
+fn plan_enclosing<'a>(
+    mut plans: impl Iterator<Item = &'a TaskPlanExecution>,
+    task: &TaskExecution,
+) -> Result<Enclosing, ExecutionError> {
+    let plan = plans
+        .find(|plan| plan.uid == task.plan_execution)
+        .ok_or(ExecutionError::Inconsistent)?;
+    Ok(
+        if matches!(
+            plan.status,
+            ExecutionStatus::Planned | ExecutionStatus::Active | ExecutionStatus::Suspended
+        ) {
+            Enclosing::Open
+        } else {
+            Enclosing::Ended
+        },
+    )
 }
