@@ -7,7 +7,7 @@
 //!
 //! The worklist is a view over the runtime state. Beside each task
 //! execution's record its row keeps the columns the worklist filters,
-//! orders and pages by ([`task_columns`]): an index of its owner under the
+//! orders and pages by: an index of its owner under the
 //! deployment's worklist index key, so a caller's own tasks are found
 //! before any subject key is opened, indexes of the parties its owner and
 //! focus name, its priority and its due and available instants. A party a
@@ -447,8 +447,9 @@ pub async fn located(
 ) -> Result<BTreeSet<Uuid>, WorklistError> {
     let facts = definitions.columns();
     let keys: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT DISTINCT k.key_id {SEEN} \
-         CROSS JOIN LATERAL (VALUES (i.key_id), (w.key_id)) AS k(key_id) \
+        "SELECT DISTINCT k.key_id \
+         FROM (SELECT i.key_id AS task_key, w.key_id AS execution_key {SEEN}) AS s \
+         CROSS JOIN LATERAL (VALUES (s.task_key), (s.execution_key)) AS k(key_id) \
          WHERE k.key_id IS NOT NULL"
     )))
     .bind(facts.0)

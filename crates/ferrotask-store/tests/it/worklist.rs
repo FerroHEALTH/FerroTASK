@@ -9,8 +9,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferrotask_store::seal::Kek;
-use ferrotask_store::worklist::{self, Selection, Viewing};
+use ferrotask_store::seal::{Kek, SubjectKey};
+use ferrotask_store::store::Store;
+use ferrotask_store::worklist::{self, Definitions, Selection, Viewing};
+use ferrotask_testkit::containers::Postgres;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::worklist_filter::WorklistFilter;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
@@ -47,12 +49,10 @@ fn no_filter() -> WorklistFilter {
     serde_json::from_value(json!({"_type": "WORKLIST_FILTER"})).unwrap()
 }
 
-#[tokio::test]
-async fn the_keys_of_the_tasks_a_caller_sees_are_located_and_a_page_opens_only_under_them() {
-    if !admitted("the_keys_of_the_tasks_a_caller_sees_are_located_and_a_page_opens_only_under_them")
-    {
-        return;
-    }
+/// The store with a nurse's task seeded available in an individual's
+/// execution, underway with a focus in a group's, and completed in a third,
+/// with the two subject keys and the definitions of the open tasks.
+async fn seeded() -> (Seeded, SubjectKey, SubjectKey, Definitions) {
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     let performed = json!({
@@ -77,11 +77,40 @@ async fn the_keys_of_the_tasks_a_caller_sees_are_located_and_a_page_opens_only_u
     .await;
     seed_with(&store, GROUP, Some(&focused), "underway", false, true).await;
     seed_with(&store, DONE, None, "completed", false, false).await;
-
-    let kek = Kek::new("kek-suite", &[0x4b; 32]).unwrap();
-    let me = PartyProxy::PartySelf(PartySelf { external_ref: None });
     let definitions = worklist::definitions(store.pool(), &OPEN).await.unwrap();
-    let nobody = Viewing::new(&kek, &me, &[]).unwrap();
+    (
+        Seeded {
+            _postgres: postgres,
+            store,
+        },
+        individual,
+        focused,
+        definitions,
+    )
+}
+
+/// The seeded store and the container it runs in.
+struct Seeded {
+    _postgres: Postgres,
+    store: Store,
+}
+
+fn kek() -> Kek {
+    Kek::new("kek-suite", &[0x4b; 32]).unwrap()
+}
+
+fn me() -> PartyProxy {
+    PartyProxy::PartySelf(PartySelf { external_ref: None })
+}
+
+#[tokio::test]
+async fn the_keys_of_the_tasks_a_caller_sees_are_located_before_a_record_opens() {
+    if !admitted("the_keys_of_the_tasks_a_caller_sees_are_located_before_a_record_opens") {
+        return;
+    }
+    let (seeded, individual, focused, definitions) = seeded().await;
+    let store = &seeded.store;
+    let nobody = Viewing::new(&kek(), &me(), &[]).unwrap();
     assert_eq!(
         BTreeSet::new(),
         worklist::located(store.pool(), &definitions, &OPEN, &nobody)
@@ -89,7 +118,7 @@ async fn the_keys_of_the_tasks_a_caller_sees_are_located_and_a_page_opens_only_u
             .unwrap(),
         "a caller with no role the performer names and no claim is asked about no key"
     );
-    let viewing = Viewing::new(&kek, &me, &[nurse()]).unwrap();
+    let viewing = Viewing::new(&kek(), &me(), &[nurse()]).unwrap();
     assert_eq!(
         BTreeSet::from([individual.key_id(), focused.key_id()]),
         worklist::located(store.pool(), &definitions, &OPEN, &viewing)
@@ -97,7 +126,17 @@ async fn the_keys_of_the_tasks_a_caller_sees_are_located_and_a_page_opens_only_u
             .unwrap(),
         "a completed task is not offered"
     );
+}
 
+#[tokio::test]
+async fn a_page_opens_only_the_tasks_under_the_keys_passed_in_the_states_asked_for() {
+    if !admitted("a_page_opens_only_the_tasks_under_the_keys_passed_in_the_states_asked_for") {
+        return;
+    }
+    let (seeded, individual, focused, definitions) = seeded().await;
+    let store = &seeded.store;
+    let kek = kek();
+    let viewing = Viewing::new(&kek, &me(), &[nurse()]).unwrap();
     let filter = no_filter();
     let none = BTreeMap::new();
     let selection = |keys, states| Selection {
