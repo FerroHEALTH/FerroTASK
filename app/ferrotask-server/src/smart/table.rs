@@ -278,7 +278,6 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
     use Resource::{Every, Path, Record};
     vec![
         artefact(Method::POST, "/definition", Create),
-        rule(Method::POST, "/definition/validation", Plan, Create, Record),
         artefact(Method::GET, "/definition", Search),
         artefact(Method::GET, "/definition/{definition_id}", Read),
         artefact(Method::GET, "/definition/{definition_id}/approval", Read),

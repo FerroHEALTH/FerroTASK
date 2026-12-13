@@ -954,7 +954,7 @@
       "post": {
         "operationId": "load_definition",
         "summary": "Load a definition or a decision module",
-        "description": "Loads a work plan or task definition (the PROC 2.0.0 draft's load_definition) or a decision module (the CDS 3.0.0 draft's load), its kind read from the content's _type (DECISION_MODULE for a module). A definition is checked against the definition rules, a module against every load check of the CDS draft. 201 with Location /definition/{definition_id}; 200 when the same content is loaded.",
+        "description": "Loads a work plan or task definition (the PROC 2.0.0 draft's load_definition) or a decision module (the CDS 3.0.0 draft's load), its kind read from the content's _type (DECISION_MODULE for a module). A definition is checked against the definition rules, a module against every load check of the CDS draft. 201 with Location /definition/{definition_id}; 200 when the same content is loaded. With dry_run=true it is the PROC draft's validate_definition: nothing is stored, and the answer is the VALIDATION_REPORT.",
         "tags": [
           "artefacts"
         ],
@@ -971,6 +971,15 @@
           }
         ],
         "parameters": [
+          {
+            "name": "dry_run",
+            "in": "query",
+            "required": false,
+            "description": "true: the PROC 2.0.0 draft's validate_definition of a work plan or task definition; 200 with its VALIDATION_REPORT, empty when it would load, and nothing stored.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
           {
             "name": "Prefer",
             "in": "header",
@@ -1018,19 +1027,11 @@
             "$ref": "#/components/responses/Unavailable"
           },
           "200": {
-            "description": "The same content is loaded under the identifier.",
+            "description": "The same content is already loaded under the identifier; or, for a dry run, the VALIDATION_REPORT.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Artefact"
-                }
-              }
-            },
-            "headers": {
-              "ETag": {
-                "description": "The record's strong entity tag.",
-                "schema": {
-                  "type": "string"
+                  "$ref": "#/components/schemas/ValidationReport"
                 }
               }
             }
@@ -1065,61 +1066,6 @@
                       "$ref": "#/components/schemas/Rm"
                     }
                   ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/definition/validation": {
-      "post": {
-        "operationId": "validate_definition",
-        "summary": "Validate a definition",
-        "description": "The PROC 2.0.0 draft's validate_definition: every refusal, none when the definition would load; nothing is stored.",
-        "tags": [
-          "artefacts"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/plan-*.c"
-            ]
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The definition in its canonical JSON.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Definition"
-              }
-            }
-          }
-        },
-        "responses": {
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          },
-          "200": {
-            "description": "The binding's VALIDATION_REPORT.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationReport"
                 }
               }
             }

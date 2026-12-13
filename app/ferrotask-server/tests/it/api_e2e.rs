@@ -645,7 +645,7 @@ async fn through_the_api() {
     let case = Box::pin(case()).await;
 
     let (status, refused) = case
-        .post("/definition/validation", &json!({"_type": "WORK_PLAN"}))
+        .post("/definition?dry_run=true", &json!({"_type": "WORK_PLAN"}))
         .await;
     assert_eq!(StatusCode::OK, status);
     assert_ne!(
