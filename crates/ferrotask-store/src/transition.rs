@@ -53,7 +53,7 @@ pub struct Recording<'a> {
     pub service: Option<&'a str>,
     /// The keyring that opens or makes a group execution's patient keys;
     /// `None` where every record is the subject's.
-    pub keyring: Option<&'a Keyring<'a>>,
+    pub keyring: Option<&'a Keyring>,
 }
 
 impl<'a> Recording<'a> {

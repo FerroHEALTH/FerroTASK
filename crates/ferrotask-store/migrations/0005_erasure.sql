@@ -92,3 +92,70 @@ END;
 CREATE POLICY context_value_erased_result ON context_value FOR UPDATE TO ferrotask_privacy
   USING (names_uid IN (SELECT erasing_results()))
   WITH CHECK (names_uid IS NULL);
+
+-- The members of group executions sealed under the key of the subject
+-- being erased: each patient's own items in a group with no key of its own
+-- (section 8.5). Only the columns a tombstone keeps, none personal.
+CREATE FUNCTION erasing_members() RETURNS TABLE (
+  item_execution_id uuid, execution_id uuid, plan_execution_id uuid, is_group boolean,
+  item_id text, execution_number integer, parent uuid, retry_of uuid, state text
+)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+BEGIN ATOMIC
+  SELECT i.item_execution_id, i.execution_id, i.plan_execution_id, i.is_group, i.item_id,
+    i.execution_number, i.parent, i.retry_of, i.state
+  FROM item_execution i JOIN work_plan_execution w ON w.execution_id = i.execution_id
+  WHERE w.key_id IS NULL
+    AND i.key_id = nullif(current_setting('ferrotask.erasing_key', true), '')::uuid
+  ORDER BY i.execution_id, i.item_execution_id;
+END;
+
+-- Replaces the erased patient's group member `member` with its tombstone,
+-- in the clear, in the state `to_state`; when `left_at` is given, leaves the
+-- member's scope and every scope inside it at that history sequence and
+-- disarms their timers, subscriptions and watches.
+CREATE FUNCTION tombstone_member(member uuid, tombstone jsonb, to_state text, left_at bigint)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  erasing uuid := nullif(current_setting('ferrotask.erasing_key', true), '')::uuid;
+  inside uuid[];
+BEGIN
+  UPDATE item_execution SET record = tombstone, record_sealed = NULL, key_id = NULL,
+    seal_algorithm = NULL, state = to_state, row_version = row_version + 1
+  WHERE item_execution_id = member AND key_id = erasing;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'member % is not sealed under the subject being erased', member;
+  END IF;
+  IF left_at IS NULL THEN
+    RETURN;
+  END IF;
+  WITH RECURSIVE live AS (
+    SELECT scope_id FROM scope WHERE record_uid = member AND left_at_seq IS NULL
+    UNION
+    SELECT s.scope_id FROM scope s JOIN live ON s.enclosing_scope = live.scope_id
+    WHERE s.left_at_seq IS NULL
+  )
+  SELECT array_agg(scope_id) INTO inside FROM live;
+  IF inside IS NULL THEN
+    RETURN;
+  END IF;
+  UPDATE timer SET disarmed_at = clock_timestamp()
+  WHERE scope_id = ANY(inside) AND fired_at IS NULL AND claimed_at IS NULL AND disarmed_at IS NULL;
+  UPDATE subscription SET disarmed_at = clock_timestamp()
+  WHERE scope_id = ANY(inside) AND disarmed_at IS NULL;
+  UPDATE watch SET disarmed_at = clock_timestamp()
+  WHERE scope_id = ANY(inside) AND disarmed_at IS NULL;
+  UPDATE scope SET left_at_seq = left_at, row_version = row_version + 1
+  WHERE scope_id = ANY(inside);
+END
+$$;
+
+-- Each group member an erasure ended, until `serve`'s scheduler has run
+-- the engine's step after the move for it, so its group's aggregate state
+-- follows (section 8.5).
+CREATE TABLE erased_member (
+  item_execution_id uuid PRIMARY KEY,
+  execution_id uuid NOT NULL,
+  erased_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);

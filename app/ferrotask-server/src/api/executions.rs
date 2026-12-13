@@ -1066,13 +1066,13 @@ pub(crate) enum Entry {
     /// An event the caller may see.
     Event(ExecutionEvent),
     /// An event whose subject was erased: its sequence, class and time.
-    Erased(Erased),
+    Erased(Placeholder),
 }
 
 /// The placeholder of an event sealed under an erased subject's key, which
 /// carries no payload (`docs/architecture.md` section 8.5).
 #[derive(Debug, Serialize)]
-pub(crate) struct Erased {
+pub(crate) struct Placeholder {
     #[serde(rename = "_type")]
     kind: String,
     sequence: i64,
@@ -1118,7 +1118,7 @@ pub(crate) async fn events(
     for row in &rows {
         if row.key_id.is_some_and(|key_id| erased.contains(&key_id)) {
             // NOTE: docs/architecture.md section 8.5: an erased subject's event stays in the chain as ciphertext and reads as a placeholder.
-            entries.push(Entry::Erased(Erased {
+            entries.push(Entry::Erased(Placeholder {
                 kind: row.event_kind.clone(),
                 sequence: row.seq,
                 time: jiff::Timestamp::from_microsecond(row.recorded_at_micros)

@@ -68,7 +68,6 @@ use crate::execution::{self, Change, ExecutionError, Write};
 use crate::executor::{ExecutorError, arm_timers, minter, pending};
 use crate::history::Head;
 use crate::scope::{self, ScopeId, ScopeKind};
-use crate::seal::SubjectKey;
 use crate::timer::{self, DueTimer, NewTimer};
 use crate::transition::Recording;
 use crate::unit::{State, Unit};

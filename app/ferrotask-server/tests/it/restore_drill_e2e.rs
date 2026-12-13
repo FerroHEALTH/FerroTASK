@@ -583,7 +583,7 @@ async fn an_older_store_restored_recovers_in_safe_mode_and_lifts() {
             executions: 1,
             timers: 2
         }),
-        rearm_timers(&stores.application, &kek(), &mut rearmed)
+        rearm_timers(&stores.application, &Arc::new(kek()), &mut rearmed)
             .await
             .unwrap()
     );

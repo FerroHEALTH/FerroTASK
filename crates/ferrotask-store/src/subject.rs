@@ -317,23 +317,27 @@ pub fn party_identity(namespace: &str, id: &str) -> String {
 /// key: the key of the EHR the record names, or, for a focus that resolved
 /// to no EHR, the key of the `PARTY_REF` itself ([`party_identity`]).
 #[derive(Clone)]
-pub struct Keyring<'k> {
+pub struct Keyring {
     pool: PgPool,
-    kek: &'k Kek,
-    lookup: Option<&'k LookupKeys>,
+    kek: std::sync::Arc<Kek>,
+    lookup: Option<std::sync::Arc<LookupKeys>>,
 }
 
-impl std::fmt::Debug for Keyring<'_> {
+impl std::fmt::Debug for Keyring {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Keyring").finish_non_exhaustive()
     }
 }
 
-impl<'k> Keyring<'k> {
+impl Keyring {
     /// The keyring over `pool`, opening keys under `kek` and finding them by
     /// `lookup`.
     #[must_use]
-    pub fn new(pool: PgPool, kek: &'k Kek, lookup: &'k LookupKeys) -> Self {
+    pub fn new(
+        pool: PgPool,
+        kek: std::sync::Arc<Kek>,
+        lookup: std::sync::Arc<LookupKeys>,
+    ) -> Self {
         Self {
             pool,
             kek,
@@ -344,7 +348,7 @@ impl<'k> Keyring<'k> {
     /// The keyring over `pool` that only opens keys under `kek`, as a
     /// recomputation of timers reads them; it makes none.
     #[must_use]
-    pub fn opening(pool: PgPool, kek: &'k Kek) -> Self {
+    pub fn opening(pool: PgPool, kek: std::sync::Arc<Kek>) -> Self {
         Self {
             pool,
             kek,
@@ -354,7 +358,9 @@ impl<'k> Keyring<'k> {
 
     /// The lookup keys a key is found or made by.
     fn lookup(&self) -> Result<&LookupKeys, SubjectError> {
-        self.lookup.ok_or(SubjectError::NoCurrentLookupKey)
+        self.lookup
+            .as_deref()
+            .ok_or(SubjectError::NoCurrentLookupKey)
     }
 
     /// The key of the EHR `ehr_id`, made on first use.
@@ -363,7 +369,7 @@ impl<'k> Keyring<'k> {
     ///
     /// As [`key_for`].
     pub async fn ehr(&self, ehr_id: &str) -> Result<SubjectKey, SubjectError> {
-        key_for(&self.pool, ehr_id, self.lookup()?, self.kek).await
+        key_for(&self.pool, ehr_id, self.lookup()?, &self.kek).await
     }
 
     /// The key of the `PARTY_REF` of `namespace` and `id`, made on first
@@ -377,7 +383,7 @@ impl<'k> Keyring<'k> {
             &self.pool,
             &party_identity(namespace, id),
             self.lookup()?,
-            self.kek,
+            &self.kek,
         )
         .await
     }

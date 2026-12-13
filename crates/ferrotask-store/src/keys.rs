@@ -29,7 +29,7 @@ use crate::transition::Recording;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Keys<'a> {
     subject: Option<&'a SubjectKey>,
-    ring: Option<&'a Keyring<'a>>,
+    ring: Option<&'a Keyring>,
 }
 
 impl<'a> From<Option<&'a SubjectKey>> for Keys<'a> {
@@ -44,7 +44,7 @@ impl<'a> From<Option<&'a SubjectKey>> for Keys<'a> {
 impl<'a> Keys<'a> {
     /// The keys of `subject` and `ring`.
     #[must_use]
-    pub fn new(subject: Option<&'a SubjectKey>, ring: Option<&'a Keyring<'a>>) -> Self {
+    pub fn new(subject: Option<&'a SubjectKey>, ring: Option<&'a Keyring>) -> Self {
         Self { subject, ring }
     }
 

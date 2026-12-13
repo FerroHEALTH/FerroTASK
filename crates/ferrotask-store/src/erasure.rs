@@ -16,7 +16,8 @@
 //! and writes the erasure record, which names only the destroyed key's
 //! random id. The history keeps its rows, so every chain still verifies; the
 //! erasure record opens a chain of its own under the destroyed key's id,
-//! which resolves to nothing. A run that finds no row reports
+//! which resolves to nothing. In a group execution the subject's own items
+//! end as tombstones and the rest of the group runs on ([`members`]). A run that finds no row reports
 //! [`Erasure::NoSubjectKey`], never a success. No specification governs
 //! this: our own design.
 
@@ -31,6 +32,8 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::history::{self, ArtefactKind, Body, EventTarget, HistoryError, Record};
+
+mod members;
 use crate::privacy::{self, Journal, Origin, PrivacyError};
 use crate::seal::LookupKeys;
 
@@ -186,6 +189,7 @@ async fn erase_key(connection: &mut PgConnection, key_id: Uuid) -> Result<Erasur
         abandoned(connection, *instance, from).await?;
     }
     let abandoned: Vec<Uuid> = ended.into_iter().map(|(instance, _)| instance).collect();
+    members::end(connection).await?;
     // NOTE: docs/architecture.md section 8.5; the privacy role reads none of these tables, so its row-level policies alone scope each delete to the erased subject.
     for table in [
         "timer",

@@ -35,7 +35,7 @@ use crate::execution::{self, ExecutionError};
 use crate::keys::Keys;
 use crate::history::{self, BODY_COLUMN};
 use crate::scope::{self, ScopeError, ScopeId, ScopeKind};
-use crate::seal::{SealError, SubjectKey};
+use crate::seal::SealError;
 use crate::timer::{self, NewTimer, TimerError};
 use crate::unit::Unit;
 

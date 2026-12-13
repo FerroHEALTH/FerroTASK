@@ -111,3 +111,9 @@ GRANT EXECUTE ON FUNCTION result_held(uuid)
   TO ferrotask_application, ferrotask_signer, ferrotask_retention, ferrotask_privacy;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system()
   TO ferrotask_application, ferrotask_signer, ferrotask_privacy;
+REVOKE ALL ON FUNCTION erasing_members() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION erasing_members() TO ferrotask_privacy;
+REVOKE ALL ON FUNCTION tombstone_member(uuid, jsonb, text, bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION tombstone_member(uuid, jsonb, text, bigint) TO ferrotask_privacy;
+GRANT INSERT ON erased_member TO ferrotask_privacy;
+GRANT SELECT, DELETE ON erased_member TO ferrotask_application;

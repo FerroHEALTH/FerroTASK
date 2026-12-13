@@ -727,7 +727,7 @@ async fn the_timers_are_recomputed_from_state_once_and_fire_only_after_the_lift(
     let directory = tempfile::tempdir().unwrap();
     let sink = sink(directory.path()).await;
     let pool = roles.application.pool();
-    let kek = Kek::new("kek-a", &[0x4b; 32]).unwrap();
+    let kek = std::sync::Arc::new(Kek::new("kek-a", &[0x4b; 32]).unwrap());
     let lookup = LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap();
     let key = subject::key_for(pool, crate::records::EHR, &lookup, &kek)
         .await
