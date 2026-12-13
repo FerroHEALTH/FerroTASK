@@ -9,13 +9,15 @@
 //! "Worklist operations"; rule W1; `docs/architecture.md` sections 7.7 and
 //! 11.3).
 //!
-//! The query runs under the caller's own token: an EHR it does not read
-//! changes no entry, page or order ([`crate::worklist::query`]). The result
-//! carries no total, so a count never reveals an entry the caller may not
-//! see. `offset` and `fetch` page it, after the Query API.
+//! The query runs under the caller's own grant: a token confined to one
+//! EHR's compartment sees only that EHR's tasks ([`crate::worklist::query`]).
+//! `offset` and `fetch` page it, after the Query API. The page carries no
+//! total; `count=true` asks for one, which reads every task the caller sees,
+//! and the answer then names it in the [`TOTAL`] header.
 
 use axum::body::Bytes;
 use axum::extract::RawQuery;
+use axum::http::HeaderValue;
 use axum::response::Response;
 use ferrotask_engine::worklist::Viewer;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -26,13 +28,39 @@ use openehr_proc::draft::proc_2_0::execution::worklist_filter::WorklistFilter;
 
 use crate::api::binding;
 use crate::api::error::{ApiError, proc};
+use crate::api::grant::Reach;
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared};
-use crate::worklist::{self, CdrReadable, CdrRecheck, Query, WorklistError};
+use crate::worklist::{self, CdrRecheck, Compartment, Query};
 
-/// Reads a query string into the worklist filter's simple members and the
-/// page: `state` (comma-separated `TASK_STATE` names), `unowned`,
-/// `coordination_only`, `definition`, `due_before`, `offset` and `fetch`.
-fn query_filter(query: Option<&str>) -> Result<(WorklistFilter, usize, usize), ApiError> {
+/// The header that names the total of a `count=true` query.
+pub const TOTAL: &str = "openehr-total-count";
+
+/// What a worklist query string asks beside the filter: the page and
+/// whether to count.
+#[derive(Debug, Clone, Copy)]
+struct Asked {
+    offset: usize,
+    fetch: usize,
+    count: bool,
+}
+
+/// Reads `value` of the parameter `name` as a flag.
+fn flag(name: &str, value: &str) -> Result<bool, ApiError> {
+    match value {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(ApiError::new(
+            proc::REQUEST,
+            format!("{name} does not read"),
+        )),
+    }
+}
+
+/// Reads a query string into the worklist filter's simple members, the
+/// page and the count: `state` (comma-separated `TASK_STATE` names),
+/// `unowned`, `coordination_only`, `definition`, `due_before`, `offset`,
+/// `fetch` and `count`.
+fn query_filter(query: Option<&str>) -> Result<(WorklistFilter, Asked), ApiError> {
     let mut filter = WorklistFilter {
         states: None,
         roles: None,
@@ -45,15 +73,11 @@ fn query_filter(query: Option<&str>) -> Result<(WorklistFilter, usize, usize), A
         due_before: None,
         coordination_only: None,
     };
-    let (mut offset, mut fetch) = (0, binding::DEFAULT_FETCH);
+    let (mut offset, mut fetch, mut count) = (0, binding::DEFAULT_FETCH, false);
     let refused = |what: &str| ApiError::new(proc::REQUEST, format!("{what} does not read"));
     for (name, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
         let name = name.as_ref();
-        let flag = || match value.as_ref() {
-            "true" => Ok(true),
-            "false" => Ok(false),
-            _ => Err(refused(name)),
-        };
+        let flag = || flag(name, value.as_ref());
         match name {
             "state" => {
                 let states = value
@@ -82,6 +106,7 @@ fn query_filter(query: Option<&str>) -> Result<(WorklistFilter, usize, usize), A
             }
             "offset" => offset = value.parse().map_err(|_not_a_count| refused(name))?,
             "fetch" => fetch = value.parse().map_err(|_not_a_count| refused(name))?,
+            "count" => count = flag()?,
             _ => {
                 return Err(ApiError::new(
                     proc::REQUEST,
@@ -90,7 +115,25 @@ fn query_filter(query: Option<&str>) -> Result<(WorklistFilter, usize, usize), A
             }
         }
     }
-    Ok((filter, offset, fetch))
+    Ok((
+        filter,
+        Asked {
+            offset,
+            fetch,
+            count,
+        },
+    ))
+}
+
+/// Whether a `POST` query string asks for the count.
+fn counted(query: Option<&str>) -> Result<bool, ApiError> {
+    let mut count = false;
+    for (name, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
+        if name == "count" {
+            count = flag(&name, &value)?;
+        }
+    }
+    Ok(count)
 }
 
 /// The page `filter` selects for the caller.
@@ -98,8 +141,11 @@ async fn page(
     api: &Api,
     principal: &Principal,
     filter: &WorklistFilter,
-    offset: usize,
-    fetch: usize,
+    Asked {
+        offset,
+        fetch,
+        count,
+    }: Asked,
 ) -> Result<Response, ApiError> {
     let now = api
         .now()
@@ -108,20 +154,21 @@ async fn page(
         .parse::<jiff::Timestamp>()
         .map_err(|error| ApiError::store(&error))?
         .to_zoned_datetime(jiff::tz::TimeZone::UTC);
-    let readable = CdrReadable {
-        pool: api.store.pool(),
-        kek: &api.kek,
-        cdr: &principal.cdr,
-    };
     let recheck = CdrRecheck {
         pool: api.store.pool(),
         cdr: &principal.cdr,
         now: &now,
         data_category: DATA_CATEGORY,
     };
+    let indexes = match principal.grant.reach() {
+        Reach::Every => None,
+        Reach::Ehr(ehr) => Some(ehr.map(|ehr| api.lookup.indexes(ehr))),
+    };
+    let compartment = indexes.as_ref().map_or(Compartment::Every, |indexes| {
+        Compartment::Ehr(indexes.as_deref())
+    });
     let found = worklist::query(
         api.store.pool(),
-        &readable,
         &recheck,
         Query {
             filter,
@@ -133,25 +180,30 @@ async fn page(
             limit: fetch,
             subject: principal.person.subject(),
             kek: &api.kek,
+            compartment,
+            count,
         },
     )
     .await
-    .map_err(|error| match error {
-        WorklistError::Probe(error) => ApiError::store(&error),
-        error => ApiError::store(&error),
-    })?;
-    let count = |value: usize| {
+    .map_err(|error| ApiError::store(&error))?;
+    let number = |value: usize| {
         i32::try_from(value)
             .map_err(|_too_large| ApiError::new(proc::REQUEST, "offset and fetch are too large"))
     };
-    Ok(binding::read(
+    let mut response = binding::read(
         &WorklistResult {
-            offset: count(offset)?,
-            fetch: count(fetch)?,
+            offset: number(offset)?,
+            fetch: number(fetch)?,
             entries: Some(found.entries),
         },
         None,
-    ))
+    );
+    if let Some(total) = found.total {
+        response
+            .headers_mut()
+            .insert(TOTAL, HeaderValue::from(total));
+    }
+    Ok(response)
 }
 
 /// `GET /worklist`: `query_worklist` with the filter's simple members as
@@ -166,8 +218,8 @@ pub async fn get(
     principal: Principal,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
-    let (filter, offset, fetch) = query_filter(query.as_deref())?;
-    page(&api, &principal, &filter, offset, fetch).await
+    let (filter, asked) = query_filter(query.as_deref())?;
+    page(&api, &principal, &filter, asked).await
 }
 
 /// `POST /worklist`: `query_worklist` with the body's `WORKLIST_FILTER`,
@@ -185,5 +237,10 @@ pub async fn post(
 ) -> Result<Response, ApiError> {
     let filter: WorklistFilter = binding::json(&body)?;
     let paged = binding::Page::of(query.as_deref())?;
-    page(&api, &principal, &filter, paged.offset, paged.fetch).await
+    let asked = Asked {
+        offset: paged.offset,
+        fetch: paged.fetch,
+        count: counted(query.as_deref())?,
+    };
+    page(&api, &principal, &filter, asked).await
 }

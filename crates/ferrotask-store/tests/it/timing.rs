@@ -37,8 +37,6 @@ use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event::StructureEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
 use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use serde_json::{Value, json};
@@ -169,50 +167,62 @@ pub(crate) async fn group_state(store: &Store, key: &SubjectKey, item: &str) -> 
         .unwrap()
 }
 
-/// The kinds of the structure events of [`EXECUTION`]'s history, in order.
-pub(crate) async fn structure(store: &Store, key: &SubjectKey) -> Vec<StructureEventKind> {
-    structure_events(store, key)
-        .await
-        .into_iter()
-        .map(|event| event.kind)
-        .collect()
+/// What [`EXECUTION`]'s history records beside plain changes, in order:
+/// the kind of each `OCCURRENCE_EVENT`, `hold` for a hold's creation and
+/// `iteration` for the creation of a later iteration.
+pub(crate) async fn structure(store: &Store, key: &SubjectKey) -> Vec<String> {
+    let mut found = Vec::new();
+    for event in decoded(store, key).await {
+        let change = ferrotask_engine::history::change(&event);
+        let creates = |class: &str| {
+            change.is_some_and(|change| {
+                change.get("_type").and_then(serde_json::Value::as_str) == Some(class)
+                    && change.contains_key("uid")
+            })
+        };
+        match &event {
+            ExecutionEvent::OccurrenceEvent(occurrence) => {
+                found.push(occurrence.kind.as_str().to_owned());
+            }
+            _ if creates("HOLD") => found.push("hold".to_owned()),
+            _ if (creates("TASK_EXECUTION") || creates("GROUP_EXECUTION"))
+                && change
+                    .and_then(|change| change.get("iteration"))
+                    .and_then(serde_json::Value::as_i64)
+                    .is_some_and(|iteration| iteration > 1) =>
+            {
+                found.push("iteration".to_owned());
+            }
+            _ => {}
+        }
+    }
+    found
 }
 
-/// The actor of the `ITEM_EXECUTION_CREATED_EVENT` that created the
-/// execution of `item` numbered `number` in [`EXECUTION`]'s history.
+/// The actor of the event that created the execution of `item` numbered
+/// `number` in [`EXECUTION`]'s history.
 async fn created_by(
     store: &Store,
     key: &SubjectKey,
     item: &str,
     number: i32,
 ) -> Option<PartyProxy> {
-    for row in history::rows(store.pool(), EXECUTION).await.unwrap() {
-        let body = match &row.seal_algorithm {
-            Some(algorithm) => key
-                .open(history::BODY_COLUMN, algorithm, &row.body)
-                .unwrap()
-                .to_vec(),
-            None => row.body.clone(),
-        };
-        if let Some(ExecutionEvent::TaskTransitionEvent(event)) =
-            history::decode(&row.event_kind, &body).unwrap()
-            && let TaskTransitionEvent::ItemExecutionCreatedEvent(created) = *event
-            && created.item_id == item
-            && created.execution_number == number
-        {
-            return created.actor.map(|actor| *actor);
-        }
-    }
-    None
+    decoded(store, key).await.into_iter().find_map(|event| {
+        let change = ferrotask_engine::history::change(&event)?;
+        (change.get("item_id")? == item
+            && change.get("execution_number")? == number
+            && change.contains_key("uid"))
+        .then(|| match event {
+            ExecutionEvent::RecordEvent(event) => event.actor.map(|actor| *actor),
+            _ => None,
+        })?
+    })
 }
 
-/// The structure events of [`EXECUTION`]'s history, in order.
-async fn structure_events(store: &Store, key: &SubjectKey) -> Vec<StructureEvent> {
+/// The events of [`EXECUTION`]'s history, in order, opened under `key`.
+async fn decoded(store: &Store, key: &SubjectKey) -> Vec<ExecutionEvent> {
     let mut events = Vec::new();
     for row in history::rows(store.pool(), EXECUTION).await.unwrap() {
-        if row.event_kind != "STRUCTURE_EVENT" {
-            continue;
-        }
         let body = match &row.seal_algorithm {
             Some(algorithm) => key
                 .open(history::BODY_COLUMN, algorithm, &row.body)
@@ -220,11 +230,7 @@ async fn structure_events(store: &Store, key: &SubjectKey) -> Vec<StructureEvent
                 .to_vec(),
             None => row.body.clone(),
         };
-        if let Some(ExecutionEvent::StructureEvent(event)) =
-            history::decode(&row.event_kind, &body).unwrap()
-        {
-            events.push(*event);
-        }
+        events.extend(history::decode(&row.event_kind, &body).unwrap());
     }
     events
 }
@@ -257,23 +263,23 @@ async fn moved_as(
         .into_iter()
         .find(|(task, _)| task.execution_number == number)
         .unwrap();
-    let from = task.state.as_str().to_owned();
     let time = json!({"_type": "Iso8601_date_time", "value": at});
+    let mut change = json!({"_type": "TASK_EXECUTION", "state": to});
     task.state = serde_json::from_value(json!(to)).unwrap();
     if verb == "commence" {
         task.start_time = Some(Box::new(serde_json::from_value(time.clone()).unwrap()));
+        change["start_time"] = time.clone();
     }
     if matches!(to, "completed" | "failed" | "abandoned" | "cancelled") {
         task.end_time = Some(Box::new(serde_json::from_value(time.clone()).unwrap()));
+        change["end_time"] = time.clone();
     }
     let event = crate::events::event(
         "TASK_TRANSITION_EVENT",
         0,
         &json!({
-            "item_execution": crate::events::id(execution::uuid(&task.uid).unwrap()),
-            "item_id": item, "execution_number": number,
-            "transition": verb, "from_state": from, "to_state": to,
-            "time": time
+            "target": crate::events::id(execution::uuid(&task.uid).unwrap()),
+            "transition": verb, "change": change, "time": time
         }),
     );
     let record = ItemExecution::TaskExecution(Box::new(task.clone()));
@@ -385,10 +391,7 @@ async fn a_fired_timeout_fails_the_tasks_nobody_started_and_holds_a_started_one(
     .unwrap();
     assert_eq!(vec!["fail".to_owned()], holds);
     assert_eq!(
-        vec![
-            StructureEventKind::TimerFired,
-            StructureEventKind::HoldOpened
-        ],
+        vec!["timer", "hold"],
         structure(&application, &key).await
     );
     history::verify(application.pool(), EXECUTION)
@@ -437,12 +440,7 @@ async fn an_overrun_iteration_skips_its_slots_and_gates_the_next_one() {
         "a gate already passed opens at once"
     );
     assert_eq!(
-        vec![
-            StructureEventKind::SlotSkipped,
-            StructureEventKind::SlotSkipped,
-            StructureEventKind::IterationCreated,
-            StructureEventKind::EarliestStartSet,
-        ],
+        vec!["slot_skipped", "slot_skipped", "iteration"],
         structure(&application, &key).await,
         "the 18:00 and 00:00 slots iteration 1 overran are skipped, never made up"
     );
@@ -609,7 +607,7 @@ fn bounded(name: &str, bound: &Value) -> WorkPlan {
 fn until_stopped() -> WorkPlan {
     bounded(
         "until_condition",
-        &json!({"_type": "BOOLEAN_CONTEXT_EXPRESSION", "expression": "$stop", "type": "Boolean"}),
+        &json!({"_type": "CONTEXT_EXPRESSION", "expression": "$stop", "type": "Boolean"}),
     )
 }
 
@@ -617,6 +615,7 @@ fn until_stopped() -> WorkPlan {
 pub(crate) async fn stop(store: &Store, key: &SubjectKey, state: &str, value: Option<bool>) {
     let mut json = json!({
         "_type": "CONTEXT_VALUE",
+        "uid": {"_type": "HIER_OBJECT_ID", "value": "6f1c2d3e-0000-4000-8000-000000000001::stop"},
         "work_plan_execution": {"_type": "HIER_OBJECT_ID", "value": EXECUTION.to_string()},
         "variable": "stop",
         "state": state,
@@ -724,7 +723,7 @@ async fn an_unknown_until_condition_defers_the_next_iteration() {
     assert!(
         !structure(&application, &key)
             .await
-            .contains(&StructureEventKind::IterationCreated),
+            .iter().any(|kind| kind == "iteration"),
         "a deferred iteration records no creation"
     );
 }
@@ -841,7 +840,7 @@ async fn an_exit_by_timer_cancels_what_was_not_started_and_settles_with_the_unde
     .await;
     assert_eq!("cancelled", group_state(&application, &key, "ward").await);
     assert_eq!(
-        vec![StructureEventKind::TimerFired, StructureEventKind::Exited],
+        vec!["timer", "exit"],
         structure(&application, &key).await
     );
     let waiting: i64 =
@@ -894,7 +893,7 @@ async fn a_fired_timer_takes_effect_once_across_claimants_and_never_in_safe_mode
     assert_eq!(1, one.len() + other.len(), "one claimant fires the timeout");
     assert_eq!(vec!["abandoned"], states(&application, &key, "check").await);
     assert_eq!(
-        vec![StructureEventKind::TimerFired],
+        vec!["timer"],
         structure(&application, &key).await,
         "the effect is written once"
     );

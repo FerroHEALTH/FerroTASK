@@ -32,6 +32,16 @@ fn from_base(path: &str) -> String {
     }
 }
 
+/// What a search reaches under a caller's grant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach<'a> {
+    /// Every record the search selects.
+    Every,
+    /// Only the records of one EHR, the token's launch context, or none
+    /// when the token names no EHR.
+    Ehr(Option<&'a str>),
+}
+
 /// What a caller's token grants, and the rule of the route it called.
 #[derive(Debug, Clone, Default)]
 pub struct Grant {
@@ -116,6 +126,30 @@ impl Grant {
         }
         self.covers(rule.family, rule.permission, resource, ehr)
             .map_err(refused)
+    }
+
+    /// What a search under the route's rule reaches: only the launch
+    /// context's EHR when only `patient/` scopes cover the rule, else every
+    /// record the search selects. A route with no rule, which the guard has
+    /// refused already, reaches nothing.
+    #[must_use]
+    pub fn reach(&self) -> Reach<'_> {
+        let Some(rule) = self.rule else {
+            return Reach::Ehr(None);
+        };
+        let grants = covering(
+            &self.scopes,
+            ResourceFamily::Extension(rule.family.extension()),
+            rule.permission,
+            None,
+            self.honoured,
+        );
+        // NOTE: PROC 2.0.0 draft, "REST binding (ITS)", Authorisation: a patient/ scope admits only a record of the launch context's ehrId.
+        if confined(&grants) {
+            Reach::Ehr(self.ehr_id.as_deref())
+        } else {
+            Reach::Every
+        }
     }
 
     /// Whether the grant covers the route's permission in `family`, one of

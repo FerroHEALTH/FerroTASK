@@ -58,7 +58,7 @@ fn choosing(kind: &str, overriding: &str, confirmation: &str, patient: bool) -> 
     });
     if guarded {
         big["condition"] = json!({
-            "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+            "_type": "CONTEXT_EXPRESSION",
             "expression": "$target_volume > 100",
             "type": "Boolean"
         });

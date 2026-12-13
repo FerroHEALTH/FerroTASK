@@ -40,31 +40,30 @@ pub(crate) fn event(class: &str, sequence: i64, fields: &serde_json::Value) -> E
     serde_json::from_value(body).unwrap()
 }
 
-/// A task execution's move from `from` by `verb` to `to`.
-pub(crate) fn moved(sequence: i64, item: Uuid, from: &str, verb: &str, to: &str) -> ExecutionEvent {
+/// A task execution's move by `verb` into `to`.
+pub(crate) fn moved(sequence: i64, item: Uuid, verb: &str, to: &str) -> ExecutionEvent {
     event(
         "TASK_TRANSITION_EVENT",
         sequence,
         &json!({
-            "item_execution": id(item), "item_id": "t1", "execution_number": 1,
-            "transition": verb, "from_state": from, "to_state": to
+            "target": id(item), "transition": verb,
+            "change": {"_type": "TASK_EXECUTION", "state": to}
         }),
     )
 }
 
-/// A status change of the execution `target`.
-pub(crate) fn status(
-    sequence: i64,
-    target: Uuid,
-    from: &str,
-    to: &str,
-    related: Option<Uuid>,
-) -> ExecutionEvent {
-    let mut fields = json!({"target": id(target), "from_status": from, "to_status": to});
+/// A status change of the execution `target` into `to`, naming the
+/// execution that replaces it when given.
+pub(crate) fn status(sequence: i64, target: Uuid, to: &str, related: Option<Uuid>) -> ExecutionEvent {
+    let mut change = json!({"_type": "WORK_PLAN_EXECUTION", "status": to});
     if let Some(related) = related {
-        fields["related_execution"] = id(related);
+        change["replaced_by"] = id(related);
     }
-    event("EXECUTION_STATUS_EVENT", sequence, &fields)
+    event(
+        "RECORD_EVENT",
+        sequence,
+        &json!({"target": id(target), "change": change}),
+    )
 }
 
 /// The creation of the work plan execution `target` for the EHR `ehr`,
@@ -75,8 +74,10 @@ pub(crate) fn created(
     ehr: &str,
     replaces: Option<Uuid>,
 ) -> ExecutionEvent {
-    let mut fields = json!({
-        "target": id(target), "to_status": "planned",
+    let mut change = json!({
+        "_type": "WORK_PLAN_EXECUTION",
+        "uid": id(target),
+        "status": "planned",
         "definition": {"_type": "DEFINITION_ID",
             "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"},
         "subject_kind": "individual",
@@ -85,16 +86,26 @@ pub(crate) fn created(
         "time_zone": "Europe/Amsterdam"
     });
     if let Some(replaces) = replaces {
-        fields["replaces"] = id(replaces);
+        change["replaces"] = id(replaces);
     }
-    event("WORK_PLAN_EXECUTION_CREATED_EVENT", sequence, &fields)
+    event(
+        "RECORD_EVENT",
+        sequence,
+        &json!({"target": id(target), "change": change}),
+    )
 }
 
-/// A context change of `variable`, read from no entry.
+/// A set of the context value of `variable`, read from no entry, never
+/// holding the value.
 pub(crate) fn context(sequence: i64, variable: &str) -> ExecutionEvent {
     event(
-        "CONTEXT_EVENT",
+        "RECORD_EVENT",
         sequence,
-        &json!({"variable": variable, "kind": "populated"}),
+        &json!({
+            "target": {"_type": "HIER_OBJECT_ID",
+                "value": format!("6f1c2d3e-0000-4000-8000-000000000001::{variable}")},
+            "change": {"_type": "CONTEXT_VALUE", "variable": variable, "state": "present"},
+            "cleared": ["source"]
+        }),
     )
 }

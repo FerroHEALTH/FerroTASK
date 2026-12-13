@@ -105,13 +105,7 @@ async fn instance(application: &Store, key: &SubjectKey, ehr: &str, state: &str,
     .await
     .unwrap();
     history::append_event(&mut tx, target, |sequence| {
-        events::moved(
-            sequence,
-            Uuid::from_u128(n),
-            "planned",
-            "enable",
-            "available",
-        )
+        events::moved(sequence, Uuid::from_u128(n), "enable", "available")
     })
     .await
     .unwrap();

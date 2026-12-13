@@ -325,27 +325,27 @@ pub struct Offer {
     pub decision_uid: Uuid,
     /// The module's content hash.
     pub artefact_hash: Vec<u8>,
-    /// The subject key the decision record is sealed under, which the
-    /// worklist offers the action by only to a caller who reads that EHR;
-    /// `None` once an erasure removed the record's key.
-    pub key_id: Option<Uuid>,
+    /// The subject key the decision record is sealed under, which holds a
+    /// patient-compartment caller to the offers over its own EHR.
+    pub key_id: Uuid,
 }
 
 /// Returns the pending offers on the worklist of `cdr_subject`, oldest
-/// first.
+/// first, each over an EHR whose key no erasure removed.
 ///
 /// # Errors
 ///
 /// Returns the failing statement's error.
 pub async fn offers(pool: &PgPool, cdr_subject: &str) -> Result<Vec<Offer>, sqlx::Error> {
-    type Row = (Uuid, Uuid, Uuid, String, Uuid, Vec<u8>, Option<Uuid>);
+    type Row = (Uuid, Uuid, Uuid, String, Uuid, Vec<u8>, Uuid);
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT offer.offer_id, offer.card_uuid, offer.suggestion_uuid, offer.action_name, \
          card.decision_uid, card.artefact_hash, record.key_id FROM action_offer offer \
          JOIN hook_card card ON card.card_uuid = offer.card_uuid \
-         LEFT JOIN history record ON record.instance_id = card.decision_uid \
+         JOIN history record ON record.instance_id = card.decision_uid \
            AND record.event_kind = 'decision_record' \
          WHERE offer.cdr_subject = $1 AND offer.state = 'pending' \
+           AND EXISTS (SELECT 1 FROM subject_key k WHERE k.key_id = record.key_id) \
          ORDER BY offer.offered_at, offer.offer_id",
     )
     .bind(cdr_subject)

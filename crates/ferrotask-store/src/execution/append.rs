@@ -6,9 +6,9 @@
 //!
 //! Each event's `change` and `cleared` are folded per target with
 //! [`history::apply`], the fold a reader rebuilds records with, and the
-//! fold has to agree with the record as stored: a new record equals its
-//! fold, and a changed one holds every attribute its events set and none
-//! they cleared (the draft's rule H1). An event that names a patient is
+//! fold has to agree with the record as stored: a new record has an event
+//! that creates it, and every record holds each attribute its events set
+//! and none they cleared (the draft's rule H1). An event that names a patient is
 //! sealed under the operation's subject key, or in a group execution under
 //! the key of the patient whose record it records. No specification
 //! governs the store: our own design.
@@ -20,7 +20,7 @@
 
 use std::collections::BTreeMap;
 
-use ferrotask_engine::history::{self, Pending, SILENT};
+use ferrotask_engine::history::{self, Pending};
 use serde_json::{Map, Value};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -77,27 +77,13 @@ pub(super) async fn append(
             }
             continue;
         };
-        let agrees = if *new {
-            *fold == spoken(record)
-        } else {
-            fold.iter()
-                .all(|(name, value)| record.get(name) == Some(value))
-                && cleared.iter().all(|name| !record.contains_key(name))
-        };
+        let agrees = fold
+            .iter()
+            .all(|(name, value)| record.get(name) == Some(value))
+            && cleared.iter().all(|name| !record.contains_key(name));
         if !agrees {
             return Err(ExecutionError::Mismatch);
         }
     }
     Ok(head)
-}
-
-/// The record as its events speak of it: without the attributes no change
-/// holds.
-fn spoken(record: &Map<String, Value>) -> Map<String, Value> {
-    let class = record.get("_type").and_then(Value::as_str);
-    record
-        .iter()
-        .filter(|(name, _)| !class.is_some_and(|class| SILENT.contains(&(class, name.as_str()))))
-        .map(|(name, value)| (name.clone(), value.clone()))
-        .collect()
 }

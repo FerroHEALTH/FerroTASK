@@ -3019,22 +3019,24 @@ JSON, as ITS-REST's Create CONTRIBUTION says of `versions[i].data`.
 
 === Resource addressing
 
-Each record of the execution and history packages is a resource at
-`/<class>/{uid}`, the class name in lower case, with `uid` the record's
-`HIER_OBJECT_ID` value. A record that has an `ehr_id`, or whose work plan
-execution has one, SHALL also be a resource at
-`/ehr/{ehr_id}/<class>/{uid}`, after ITS-REST Overview, "Multiple
-identifiers for the same resource", and the service SHALL answer `404`
-there when the record's EHR differs. A record of a group subject has no EHR
-(`WORK_PLAN_EXECUTION`, `Inv_ehr_for_individual`) and has the first address
-only.
+Each record of the execution and history packages is a resource at one
+address, `/<class>/{uid}`, the class name in lower case, with `uid` the
+record's `HIER_OBJECT_ID` value. No path carries an EHR: a record names its
+patient in its own `ehr_id`, or its work plan execution's, a list that
+reaches one patient's records takes the query parameter `ehr_id`, and the
+Authorisation section holds a `patient/` grant to the launch context's EHR
+by that member. A record of a group subject has no EHR
+(`WORK_PLAN_EXECUTION`, `Inv_ehr_for_individual`).
 
 A history event is the resource
-`/work_plan_execution/{uid}/history/{sequence}`, and a closed history
-segment the resource `/history_segment/{uid}`. A definition is the resource
-`/definition/proc/{definition_id}`, its complete identifier in one segment,
-as ITS-REST's Definition API addresses an ADL2 template by its whole
-identifier.
+`/work_plan_execution/{uid}/history/{sequence}`, and the events of a
+history segment are read through `read_history` with the parameter
+`segment`. A definition is the resource `/definition/{definition_id}`, its
+complete identifier in one segment, as ITS-REST's Definition API addresses
+an ADL2 template by its whole identifier; the tree holds the decision
+modules of the CDS draft beside the definitions of this draft, the kind of
+each read from its content's `_type`, and one identifier names one
+artefact of either kind.
 
 A service SHALL NOT offer an operation as a path segment that is not a
 class, an attribute or a collection name, and SHALL NOT use the `$`
@@ -3050,7 +3052,7 @@ operation form, which is FHIR's (R4 §3.1.0, Extended Operations).
 |A transition, an allocation, a status change of a work plan execution, a branch choice, a notification, a proposal decision and a hold acknowledgement SHALL be made by `POST` of an `UPDATE_*` object to the sub-collection the resource table names. An `UPDATE_*` object holds what the caller states of the move and nothing the service assigns (the sequence, time, source, actor and the record's new values). The service SHALL record the move as the history records it, make the change in one atomic step (<<_history_model>>, Rules), and answer `201` with `Location` naming the event.
 
 |R2
-|A change of `priority`, `business_status` or a definition's `lifecycle_state` SHALL be made by `PUT` of the new value on its sub-resource, after ITS-REST's `PUT` of a composition's `tags`; a priority's pin is cleared by `DELETE` of the sub-resource.
+|A change of a task execution's `priority` or `business_status` SHALL be made by `PATCH` of the task execution with a JSON merge patch (RFC 7396) that names one of the two, a `null` priority clearing the pin. A change of a definition's `lifecycle_state` SHALL be made by `PUT` of the new value on its sub-resource, after ITS-REST's `PUT` of a composition's `tags`.
 
 |R3
 |A retry, a replacement and a discretionary addition SHALL be made by `POST` of a new record whose `retry_of`, `replaces` or `item_id` names the relation.
@@ -3083,7 +3085,7 @@ history records.
 |`Location` SHALL be sent only on `201`, naming the created record or event (ITS-REST Overview, "Location").
 
 |R9
-|A request for one subject MAY carry `openehr-ehr-id`; the service SHALL treat it as `subjects` holding that EHR's subject (ITS-REST Query API, "Common Headers and Query Parameters").
+|A request that makes a record for one individual subject SHALL name the subject's EHR in `openehr-ehr-id` (ITS-REST Query API, "Common Headers and Query Parameters"); the service SHALL refuse with `404` an EHR the caller may not read, and with `P-SUBJECT` a `subject` in the body that is not that EHR's subject.
 
 |R10
 |Each event of an operation called through the binding SHALL name the authenticated caller in `actor`. A service SHALL refuse with `400` an `openehr-audit-details` header that names a committer on a request that commits no composition.
@@ -3183,43 +3185,40 @@ The terminology `openehr_proc` holds these codes, and the definition rules
 |Rule |Statement
 
 |R16
-|Every list and search SHALL take `offset` and `fetch` as the ITS-REST Query API defines them ("offset - used for paging: the row number in result to start result-set from (0-based); default 0"; "fetch - used for paging: the number of rows to fetch"). Every search SHALL be offered by `GET` with parameters and by `POST` of its filter class to the same path, after the Query API's "GET vs POST".
+|Every list and search SHALL take `offset` and `fetch` as the ITS-REST Query API defines them ("offset - used for paging: the row number in result to start result-set from (0-based); default 0"; "fetch - used for paging: the number of rows to fetch"). The execution search is `GET /work_plan_execution` with the members of `POPULATION_FILTER` and `ehr_id` as parameters, a `location` as `<terminology>::<code>`; with `view=population` it answers `query_population`. The worklist SHALL also be offered by `POST` of `WORKLIST_FILTER` to its path, after the Query API's "GET vs POST". `query_worklist` SHALL also take `count`: with `count=true` the answer names, in the `openehr-total-count` header, how many entries the caller may see the filter selects, which reads every one of them; without it the answer carries no total.
 |===
 
 === Resource table
 
-`{ehr}` is `/ehr/{ehr_id}`. "IM" means `If-Match` is required.
+"IM" means `If-Match` is required.
 
 [cols="3,2,3,2"]
 |===
 |Method and path |Operation |Body |Success
 
-|`POST /definition/proc` |`load_definition` |`WORK_PLAN` or `TASK_DEFINITION` |`201`, `Location: /definition/proc/{definition_id}`; `200` when the same content is loaded
+|`POST /definition` |`load_definition` |`WORK_PLAN` or `TASK_DEFINITION` |`201`, `Location: /definition/{definition_id}`; `200` when the same content is loaded
 |`POST /definition/validation` |`validate_definition` |the definition |`200`, `VALIDATION_REPORT`
-|`GET /definition/proc` |`list_definitions` |none; `namespace`, `concept`, `class`, `lifecycle_state` |`200`
-|`GET /definition/proc/{definition_id}` |`get_definition` |none |`200`
-|`PUT /definition/proc/{definition_id}/lifecycle_state` |`set_lifecycle_state` |the state; IM |`200` or `204`
-|`POST {ehr}/work_plan_execution` |`create_execution`, an individual subject |`CREATE_WORK_PLAN_EXECUTION` |`201`
+|`GET /definition` |`list_definitions` |none; `namespace`, `concept`, `class`, `lifecycle_state` |`200`
+|`GET /definition/{definition_id}` |`get_definition` |none |`200`
+|`PUT /definition/{definition_id}/lifecycle_state` |`set_lifecycle_state` |the state; IM |`200` or `204`
+|`POST /work_plan_execution` with `openehr-ehr-id` |`create_execution`, an individual subject |`CREATE_WORK_PLAN_EXECUTION` |`201`
 |`POST /work_plan_execution` |`create_execution`, a group subject |`CREATE_WORK_PLAN_EXECUTION` with `subject` |`201`
-|`POST {ehr}/work_plan_execution` with `replaces` |`replace_execution` |`CREATE_WORK_PLAN_EXECUTION`; IM on the old execution |`201`
-|`GET /work_plan_execution/{uid}`, `GET {ehr}/work_plan_execution/{uid}` |`get_execution` |none |`200`
-|`GET {ehr}/work_plan_execution`, `GET /work_plan_execution`, `POST /work_plan_execution/query` |`list_executions` |`POPULATION_FILTER` (POST) |`200`
+|`POST /work_plan_execution` with `replaces` |`replace_execution` |`CREATE_WORK_PLAN_EXECUTION`; IM on the old execution |`201`
+|`GET /work_plan_execution/{uid}` |`get_execution` |none |`200`
+|`GET /work_plan_execution` |`list_executions`; `query_population` with `view=population` |none; the `POPULATION_FILTER` members, `ehr_id`, `view` |`200`; `List<POPULATION_COUNT>` with `view=population`
 |`PUT /work_plan_execution/{uid}` |`update_execution` |the `WORK_PLAN_EXECUTION` with its new fields; IM |`200` or `204`
 |`POST /work_plan_execution/{uid}/status` |`activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution`, `mark_execution_in_error` |`UPDATE_EXECUTION_STATUS`; IM |`201`
 |`POST /work_plan_execution/{uid}/notification` |`notify` |`UPDATE_NOTIFICATION` |`201`
 |`GET /work_plan_execution/{uid}/history` |`read_history` |none; `from_sequence`, `to_sequence`, `segment` |`200`, `List<EXECUTION_EVENT>`
 |`GET /work_plan_execution/{uid}/history/{sequence}` |one event |none |`200`
-|`GET /history_segment/{uid}` |one segment |none |`200`
 |`GET /task_plan_execution/{uid}`, `GET /group_execution/{uid}` |read |none |`200`
 |`POST /group_execution/{uid}/branch_choice` |`choose_branch` |`UPDATE_BRANCH_CHOICE`; IM |`201`
 |`POST /group_execution/{uid}/discretionary_item` |`add_discretionary_item` |`{"item_id": …}`; IM |`201`, the new item execution
-|`GET /task_execution/{uid}`, `GET {ehr}/task_execution/{uid}` |read |none |`200`
+|`GET /task_execution/{uid}` |read |none |`200`
 |`POST /task_execution/{uid}/transition` |`transition` |`UPDATE_TASK_TRANSITION`; IM |`201`
 |`POST /task_execution/{uid}/allocation` |`claim`, `release`, `assign`, `reassign` |`UPDATE_ALLOCATION`; IM |`201`
 |`POST /task_execution` with `retry_of` |`retry` |`{"retry_of": …}`; IM on the old task |`201`, the new task execution
-|`PUT /task_execution/{uid}/priority` |`set_priority` |`Terminology_code`; IM |`200` or `204`
-|`DELETE /task_execution/{uid}/priority` |`set_priority` with no code: clears the pin |none; IM |`204`
-|`PUT /task_execution/{uid}/business_status` |`set_business_status` |`DV_CODED_TEXT`; IM |`200` or `204`
+|`PATCH /task_execution/{uid}` |`set_priority` (`null` clears the pin), `set_business_status` |a merge patch of `priority` or `business_status`; IM |`200` or `204`
 |`POST /change_set` |`create_execution` for several subjects, `bulk_transition`, `bulk_assign` |`CHANGE_SET` |`201`, `Location: /change_set/{uid}`
 |`GET /change_set/{uid}` |read |none |`200`
 |`POST /callback_notification` |`callback` |`CALLBACK_NOTIFICATION` |`204`; the answer names no execution
@@ -3227,7 +3226,6 @@ The terminology `openehr_proc` holds these codes, and the definition rules
 |`POST /proposal/{uid}/decision` |`confirm_move`, `reject_move` |`UPDATE_PROPOSAL_DECISION`; IM |`201`
 |`POST /hold/{uid}/acknowledgement` |`acknowledge_hold` |`{}` or `{"comment": …}`; IM |`201`
 |`GET /worklist`, `POST /worklist` |`query_worklist` |`WORKLIST_FILTER` (POST) |`200`, `WORKLIST_RESULT`
-|`GET /population`, `POST /population` |`query_population` |`POPULATION_FILTER` (POST) |`200`, `List<POPULATION_COUNT>`
 |`POST /subscription` |`subscribe` |`SUBSCRIPTION` |`201`, `Location: /subscription/{uid}`
 |`GET /subscription/{uid}`, `DELETE /subscription/{uid}` |read, end |none |`200`, `204`
 |===
@@ -3335,7 +3333,7 @@ h|Attribute h|Type h|Card. h|Meaning
 4+|A `create_execution` or `replace_execution` request for one subject.
 h|Attribute h|Type h|Card. h|Meaning
 |`definition` |`DEFINITION_ID` |1..1 |The work plan definition.
-|`subject` |`PARTY_PROXY` |0..1 |The subject; absent under `/ehr/{ehr_id}`, where the EHR's subject is meant.
+|`subject` |`PARTY_PROXY` |0..1 |The subject; for an individual subject, the subject of the EHR `openehr-ehr-id` names, which it may leave out (rule R9).
 |`time_zone` |`String` |0..1 |The IANA time zone; absent, the deployment's default.
 |`parameters` |`List<PARAMETER_VALUE>` |0..1 |The parameter values.
 |`based_on` |`List<LOCATABLE_REF>` |0..1 |The authorising entries.
@@ -3405,7 +3403,7 @@ h|Attribute h|Type h|Card. h|Meaning
 [cols="2,3,1,5"]
 |===
 4+h|*WORKLIST_RESULT*
-4+|One page of a worklist, after the Query API's `RESULT_SET`. It carries no total, so a count never reveals an item the caller may not see.
+4+|One page of a worklist, after the Query API's `RESULT_SET`. It carries no total; `count=true` asks for one, which counts only the entries the caller may see.
 h|Attribute h|Type h|Card. h|Meaning
 |`offset` |`Integer` |1..1 |The position of the first entry.
 |`fetch` |`Integer` |1..1 |The page size asked for.
@@ -3755,66 +3753,15 @@ and the plan's subject is one patient.
 
 [source,json]
 ----
-{
-  "_type": "WORK_PLAN",
-  "definition_id": { "_type": "DEFINITION_ID",
-    "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0-alpha" },
-  "name": { "_type": "DV_TEXT", "value": "Sepsis screening" },
-  "original_language": { "_type": "CODE_PHRASE",
-    "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "ISO_639-1" }, "code_string": "en" },
-  "description": { "_type": "RESOURCE_DESCRIPTION", "lifecycle_state": "development", "...": "authors and purpose" },
-  "context": [
-    { "_type": "LOCAL_VARIABLE", "name": "sepsis_likely", "type": "Boolean" },
-    { "_type": "LOCAL_VARIABLE", "name": "screen_priority", "type": "Terminology_code" },
-    { "_type": "LOCAL_VARIABLE", "name": "screen_result", "type": "HIER_OBJECT_ID" }
-  ],
-  "plans": [ {
-    "_type": "TASK_PLAN", "id": "screening",
-    "name": { "_type": "DV_TEXT", "value": "Screening plan" },
-    "performer": { "_type": "PERFORMER_SPEC", "roles": [ { "_type": "DV_CODED_TEXT", "value": "Ward nurse",
-      "defining_code": { "_type": "CODE_PHRASE",
-        "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "local" }, "code_string": "at10" } } ] },
-    "body": { "_type": "TASK_GROUP", "id": "steps",
-      "name": { "_type": "DV_TEXT", "value": "Screening steps" },
-      "members": [
-        { "_type": "DECISION_TASK", "id": "screen",
-          "name": { "_type": "DV_TEXT", "value": "Evaluate the sepsis screen" },
-          "call": { "_type": "DECISION_CALL",
-            "module": { "_type": "MODULE_ID", "value": "org.example::sepsis_screen.v1.2.0" },
-            "output_map": [
-              { "_type": "PARAMETER_MAPPING", "parameter": "sepsis_likely", "variable": "sepsis_likely" },
-              { "_type": "PARAMETER_MAPPING", "parameter": "suggested_priority", "variable": "screen_priority" } ],
-            "result_variable": "screen_result" } },
-        { "_type": "CHOICE_GROUP", "id": "if_likely",
-          "name": { "_type": "DV_TEXT", "value": "If sepsis is likely" },
-          "choice_kind": "condition",
-          "branches": [ { "_type": "CHOICE_BRANCH", "id": "likely",
-            "condition": { "_type": "CONTEXT_EXPRESSION", "expression": "sepsis_likely" },
-            "body": { "_type": "TASK_GROUP", "id": "bundle",
-              "name": { "_type": "DV_TEXT", "value": "First-hour bundle" },
-              "members": [
-                { "_type": "PERFORMABLE_TASK", "id": "blood_cultures",
-                  "name": { "_type": "DV_TEXT", "value": "Take blood cultures" },
-                  "priority": { "_type": "CONTEXT_EXPRESSION", "expression": "screen_priority" },
-                  "action": { "_type": "ENTRY_ACTION", "template_id": { "_type": "TEMPLATE_ID",
-                    "value": "org.example.hospital::openEHR-EHR-COMPOSITION.specimen_collection.v1.0.0" } },
-                  "timeout": { "_type": "TIMEOUT_SPEC",
-                    "after": { "_type": "Iso8601_duration", "value": "PT1H" }, "outcome": "notify" } },
-                { "_type": "PERFORMABLE_TASK", "id": "first_antibiotic",
-                  "name": { "_type": "DV_TEXT", "value": "Give the first antibiotic dose" },
-                  "start": { "_type": "START_SPEC", "related": [ { "_type": "RELATED_TIMING",
-                    "target_id": "blood_cultures", "relationship": "after_end",
-                    "offset_min": { "_type": "Iso8601_duration", "value": "PT30M" },
-                    "offset_max": { "_type": "Iso8601_duration", "value": "PT60M" } } ] },
-                  "action": { "_type": "ENTRY_ACTION", "template_id": { "_type": "TEMPLATE_ID",
-                    "value": "org.example.hospital::openEHR-EHR-COMPOSITION.medication_administration.v1.0.0" } } }
-              ] } } ] } ] } } ]
-}
+include::examples/sepsis_screening.work_plan.json[]
 ----
 
-The `"..."` member stands for the authors and purpose texts every authored
-resource carries; it is not a member of the model. No `archetype_node_id`
-is written, since no archetype constrains this plan.
+The plan is `examples/sepsis_screening.work_plan.json` beside this draft.
+The root carries no `archetype_node_id`, since no archetype constrains the
+plan. Task plans and plan items inherit `LOCATABLE`, whose
+`archetype_node_id` is mandatory, so the author gives each an ADL2 node id
+unique in the plan, `id2` onward in document order. `original_language` is
+a `Terminology_code`, as BASE `AUTHORED_RESOURCE` types it.
 
 What the loader derives: `sepsis_likely` and `screen_priority` are
 patient-derived, since a decision call writes them; `screen_result` is not.

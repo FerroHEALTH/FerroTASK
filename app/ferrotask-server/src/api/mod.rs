@@ -444,7 +444,6 @@ pub fn routes() -> Routes {
     .records()
     .evaluations()
     .decisions()
-    .user_mappings()
 }
 
 impl Routes {
@@ -558,8 +557,8 @@ impl Routes {
             )
             .route(
                 &Method::POST,
-                "/setting/{group}/change_request",
-                "propose_setting",
+                "/change_request",
+                "propose_change",
                 settings::propose,
             )
             .route(

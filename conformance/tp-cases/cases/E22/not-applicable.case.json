@@ -29,9 +29,7 @@
           "task_transition",
           {
             "decision": "0c9d1e7f-5a2b-4d68-8f41-3b7e6a2c9d55"
-          },
-          "context sepsis_likely set",
-          "context screen_result set"
+          }
         ]
       }
     }

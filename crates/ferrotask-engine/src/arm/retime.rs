@@ -170,7 +170,6 @@ pub fn check(
                 Occurrence {
                     item_execution: Some(task.uid.clone()),
                     item_id: Some(task.item_id.clone()),
-                    instant: Some(timeline.text(p)),
                     ..Occurrence::of(OccurrenceKind::TimingViolated)
                 },
             )?);
