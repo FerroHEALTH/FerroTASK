@@ -738,6 +738,7 @@ async fn reread_due(case: &Case, step: &Value, got: &mut serde_json::Map<String,
         )
         .unwrap()
         .remove(0);
+        let definition = crate::records::definition(&case.store).await;
         reread::reread(
             case.store.pool(),
             &cdr,
@@ -747,7 +748,7 @@ async fn reread_due(case: &Case, step: &Value, got: &mut serde_json::Map<String,
                 due: entry,
                 variable,
                 spec: &spec,
-                artefact_hash: &crate::records::DEFINITION,
+                artefact_hash: &definition,
                 inputs: &BTreeMap::new(),
                 now: &now,
             },

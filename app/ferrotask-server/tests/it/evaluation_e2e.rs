@@ -215,7 +215,7 @@ async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
             let module = loaded(&adapter).await;
             let hash = module.content_hash();
             let stores = stores().await;
-            approve(&stores, &hash, &TEMPLATE_HASH, "approved").await;
+            approve(&stores, module.canonical(), &TEMPLATE_HASH, "approved").await;
             let queries: Vec<_> = module
                 .requirements()
                 .iter()

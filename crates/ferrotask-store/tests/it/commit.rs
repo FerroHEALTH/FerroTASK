@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::support::{admitted, login_as, migrated, run};
 
-const ARTEFACT: [u8; 32] = [0xaa; 32];
+const ARTEFACT: [u8; 32] = crate::support::EMPTY_OBJECT;
 
 /// No halt in force.
 const CALM: Halts = Halts {
@@ -45,7 +45,7 @@ async fn executions(owner: &Store) {
     run(
         owner,
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-         VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
+         VALUES (decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
     )
     .await
     .unwrap();
@@ -54,7 +54,7 @@ async fn executions(owner: &Store) {
             owner,
             format!(
                 "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
-                 VALUES ('{execution}', decode(repeat('aa', 32), 'hex'), 'group', 'planned', '{{}}'::jsonb)"
+                 VALUES ('{execution}', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'group', 'planned', '{{}}'::jsonb)"
             ),
         )
         .await

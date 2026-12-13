@@ -64,6 +64,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::appointment::{self, Booked};
+use crate::artefact::ArtefactError;
 use crate::execution::{self, Change, ExecutionError, Write};
 use crate::executor::{ExecutorError, minter, pending};
 use crate::history::Head;
@@ -291,16 +292,18 @@ async fn named_definitions(
         return Ok(Vec::new());
     }
     let named: Vec<String> = named.into_iter().collect();
-    let rows: Vec<Vec<u8>> = sqlx::query_scalar(
-        "SELECT canonical FROM artefact WHERE kind = 'tp' AND declared_id = ANY($1) \
-         ORDER BY uploaded_at, content_hash",
-    )
-    .bind(&named)
-    .fetch_all(&mut *tx)
-    .await?;
-    rows.iter()
-        .map(|canonical| serde_json::from_slice(canonical).map_err(ExecutorError::TaskDefinition))
-        .collect()
+    let found =
+        crate::library::task_definitions(tx, &named)
+            .await
+            .map_err(|error| match error {
+                ArtefactError::Definition(error) => ExecutorError::TaskDefinition(error),
+                ArtefactError::Store(error) => ExecutorError::Store(error),
+                _ => ExecutorError::Execution(ExecutionError::Inconsistent),
+            })?;
+    Ok(found
+        .iter()
+        .map(|definition| TaskDefinition::clone(definition))
+        .collect())
 }
 
 fn group_refs(group: &TaskGroup, named: &mut BTreeSet<String>) {

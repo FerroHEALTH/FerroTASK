@@ -73,7 +73,9 @@ async fn intend_output(
 use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase, stores};
 
 /// The content hash of the work plan definition.
-pub(crate) const DEFINITION: [u8; 32] = [0xe1; 32];
+pub(crate) fn definition() -> [u8; 32] {
+    crate::deploy_e2e::content_hash(&serde_json::to_vec(&work_plan()).unwrap())
+}
 
 /// The execution of every case.
 pub(crate) const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_c690);
@@ -329,7 +331,7 @@ pub(crate) async fn case() -> Case {
     adapter.register_query(&point::key_query()).await.unwrap();
     let (template, flat) = template(&adapter).await;
     let stores = stores().await;
-    let definition = hex::encode(DEFINITION);
+    let definition = hex::encode(definition());
     let canonical = hex::encode(serde_json::to_vec(&work_plan()).unwrap());
     run(
         &stores.owner,
@@ -507,13 +509,13 @@ async fn system_output() {
         &case.subject,
         &Output {
             execution: EXECUTION,
-            artefact_hash: &DEFINITION,
+            artefact_hash: &definition(),
             task: &read.task,
             home: read.home.as_ref(),
             ehr: &case.ehr,
             template: &case.template,
             flat: &case.flat,
-            audit: &EngineAudit::new("order", hex::encode(DEFINITION)),
+            audit: &EngineAudit::new("order", hex::encode(definition())),
         },
         AT.parse().unwrap(),
     )
@@ -547,13 +549,13 @@ async fn system_output() {
                 &case.subject,
                 &Output {
                     execution: EXECUTION,
-                    artefact_hash: &DEFINITION,
+                    artefact_hash: &definition(),
                     task: &read.task,
                     home: read.home.as_ref(),
                     ehr: &other,
                     template: &case.template,
                     flat: &case.flat,
-                    audit: &EngineAudit::new("order", hex::encode(DEFINITION)),
+                    audit: &EngineAudit::new("order", hex::encode(definition())),
                 },
                 AT.parse().unwrap(),
             )

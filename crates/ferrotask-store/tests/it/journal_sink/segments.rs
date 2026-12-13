@@ -22,7 +22,7 @@ async fn segments_expire_oldest_first_and_the_chain_verifies_from_the_oldest_anc
         .unwrap();
     sqlx::query(
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, \
-         uploader, journal_entry) VALUES (decode(repeat('aa', 32), 'hex'), 'cds', 'g', '1', '\\x7b7d', \
+         uploader, journal_entry) VALUES (decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'cds', 'g', '1', '\\x7b7d', \
          ARRAY['author'], 'uploader', $1)",
     )
     .bind(upload.entry_hash.as_slice())
@@ -31,7 +31,7 @@ async fn segments_expire_oldest_first_and_the_chain_verifies_from_the_oldest_anc
     .unwrap();
     sqlx::query(
         "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, \
-         action_classes, template_hashes, journal_entry) VALUES (decode(repeat('aa', 32), 'hex'), \
+         action_classes, template_hashes, journal_entry) VALUES (decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), \
          'approved', 'approver', 'clinical', 'safe', 'risk-1', '{}'::jsonb, ARRAY[]::bytea[], $1)",
     )
     .bind(approval.entry_hash.as_slice())

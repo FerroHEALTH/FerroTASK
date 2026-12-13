@@ -259,7 +259,7 @@ async fn upload(owner: &Store) {
     run(
         owner,
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-         VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
+         VALUES (decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
     )
     .await
     .unwrap();
@@ -346,7 +346,7 @@ async fn an_index_or_a_sealed_value_under_an_unknown_algorithm_is_refused() {
     let instance = |seal: &str| {
         format!(
             "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm) \
-             VALUES ('00000000-0000-4000-8000-0000000000a1', decode(repeat('aa', 32), 'hex'), 'individual', 'active', {key}, \
+             VALUES ('00000000-0000-4000-8000-0000000000a1', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'individual', 'active', {key}, \
              decode(repeat('cc', 40), 'hex'), '{seal}')"
         )
     };
@@ -363,7 +363,7 @@ async fn an_index_or_a_sealed_value_under_an_unknown_algorithm_is_refused() {
              key_id, ehr_id_sealed, composition_sealed, commit_state, composition_uid_sealed, \
              seal_algorithm) \
              VALUES (gen_random_uuid(), '00000000-0000-4000-8000-0000000000a1', \
-             decode(repeat('aa', 32), 'hex'), '{key}', 't.v1', {KEY}, \
+             decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), '{key}', 't.v1', {KEY}, \
              decode(repeat('cc', 40), 'hex'), decode(repeat('cc', 40), 'hex'), '{state}', {version}, '{seal}')"
         )
     };

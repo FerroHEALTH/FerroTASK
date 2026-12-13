@@ -22,7 +22,7 @@ use ferrotask_store::store::Store;
 use crate::journal_sink::{POLICY, UNREAD, application, highest, keyring, sink};
 use crate::support::{Served, admitted, login_as, migrated, run};
 
-const ARTEFACT: [u8; 32] = [0xaa; 32];
+const ARTEFACT: [u8; 32] = crate::support::EMPTY_OBJECT;
 const TEMPLATE: [u8; 32] = [0xbb; 32];
 
 /// Stores the draft artefact compiled against one template, as an upload

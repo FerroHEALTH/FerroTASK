@@ -204,7 +204,7 @@ pub(crate) async fn connect(
 pub(crate) async fn instances(owner: &Store, count: usize) -> Result<Vec<Uuid>, BenchError> {
     sqlx::query(
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-         VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'bench-plan', '1.0.0', '\\x7b7d', ARRAY['bench'], 'bench', decode(repeat('ee', 32), 'hex')) \
+         VALUES (sha256('\\x7b7d'::bytea), 'tp', 'bench-plan', '1.0.0', '\\x7b7d', ARRAY['bench'], 'bench', decode(repeat('ee', 32), 'hex')) \
          ON CONFLICT DO NOTHING",
     )
     .execute(owner.pool())
@@ -212,7 +212,7 @@ pub(crate) async fn instances(owner: &Store, count: usize) -> Result<Vec<Uuid>, 
     let count = i64::try_from(count)?;
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
-         SELECT gen_random_uuid(), decode(repeat('aa', 32), 'hex'), 'group', 'active', '{}' \
+         SELECT gen_random_uuid(), sha256('\\x7b7d'::bytea), 'group', 'active', '{}' \
          FROM generate_series(1, $1) RETURNING execution_id",
     )
     .bind(count)

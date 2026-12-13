@@ -51,7 +51,7 @@ async fn artefact(application: &Store) {
     run(
         application,
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-         VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
+         VALUES (decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
     )
     .await
     .unwrap();
@@ -68,7 +68,7 @@ async fn instance(application: &Store, key: &SubjectKey, ehr: &str, state: &str,
         .unwrap();
     sqlx::query(
         "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm) \
-         VALUES ($1, decode(repeat('aa', 32), 'hex'), 'individual', $4, $2, $3, 'aes-256-gcm')",
+         VALUES ($1, decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'individual', $4, $2, $3, 'aes-256-gcm')",
     )
     .bind(instance)
     .bind(key.key_id())
@@ -90,7 +90,7 @@ async fn instance(application: &Store, key: &SubjectKey, ehr: &str, state: &str,
              SELECT gen_random_uuid(), '{instance}', scope_id, 'wait', now(), '{instance}-t1' \
              FROM scope WHERE execution_id = '{instance}'; \
              INSERT INTO worklist_priority (execution_id, task_execution_id, priority, artefact_hash, decision_record, grant_id, template_hashes) \
-             VALUES ('{instance}', '{instance}', 'urgent', decode(repeat('aa', 32), 'hex'), 'd1', 1, ARRAY[]::bytea[])"
+             VALUES ('{instance}', '{instance}', 'urgent', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'd1', 1, ARRAY[]::bytea[])"
         ),
     )
     .await

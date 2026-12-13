@@ -5,14 +5,19 @@
 //! grows: a `commence` and a `finish` of one task in a parallel group with
 //! 1, 16 and 64 other tasks, counted by `pg_stat_statements` for the
 //! application's role. The count is the perf gate's measure; no
-//! specification governs it: our own design. The case says it skipped and
-//! returns at once without `FERROTASK_E2E=1`.
+//! specification governs it: our own design. A warm read of an execution's
+//! definitions finds them parsed and reads no canonical bytes. Each case
+//! says it skipped and returns at once without `FERROTASK_E2E=1`.
+
+use std::sync::Arc;
 
 use ferrotask_engine::execution::{Act, Loaded};
 use ferrotask_engine::phase::Create;
 use ferrotask_store::executor::{self, Transitioning};
+use ferrotask_store::library;
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
+use ferrotask_store::timing;
 use ferrotask_testkit::cdr::FixtureCdr;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
@@ -22,7 +27,10 @@ use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 use uuid::Uuid;
 
-use crate::executor::{at, group, nurse, recording, task, work_plan};
+use crate::executor::{
+    EXECUTION, activate, at, create, group, nurse, recording, refining, task, task_definition,
+    work_plan,
+};
 use crate::records::EHR;
 use crate::support::{admitted, bytea, login_as, migrated, run};
 
@@ -207,4 +215,54 @@ async fn a_transition_runs_as_many_statements_at_every_size() {
             "{verb:?} ran {counts:?} statements"
         );
     }
+}
+
+#[tokio::test]
+async fn a_warm_read_finds_its_definitions_parsed_and_reads_no_canonical_bytes() {
+    if !admitted("a_warm_read_finds_its_definitions_parsed_and_reads_no_canonical_bytes") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    run(&owner, "CREATE EXTENSION pg_stat_statements")
+        .await
+        .unwrap();
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    task_definition(&store, "cached_check", "urgent").await;
+    let key = crate::support::subject_key();
+    let plan = work_plan(&group(
+        "body",
+        "parallel",
+        &[refining("checked", "cached_check"), task("bare")],
+    ));
+    create(&store, &plan, &key).await.unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+    let mut conn = store.pool().acquire().await.unwrap();
+    let named = ["org.example.ward::openEHR-PROC-TASK_DEFINITION.cached_check.v1.0.0".to_owned()];
+    let first = library::task_definitions(&mut conn, &named).await.unwrap();
+    run(&owner, "SELECT pg_stat_statements_reset()")
+        .await
+        .unwrap();
+    let again = library::task_definitions(&mut conn, &named).await.unwrap();
+    let (_, plan_again) = library::work_plan_of(&mut conn, EXECUTION)
+        .await
+        .unwrap()
+        .unwrap();
+    let refined = timing::task_definitions(&mut conn, &[&*plan_again])
+        .await
+        .unwrap();
+    let canonical_reads: i64 = sqlx::query_scalar(
+        "SELECT coalesce(sum(s.calls), 0)::bigint FROM pg_stat_statements s \
+         JOIN pg_roles r ON r.oid = s.userid \
+         WHERE r.rolname = 'ferrotask_application_login' AND s.query LIKE '%canonical FROM artefact%'",
+    )
+    .fetch_one(owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(0, canonical_reads, "a warm read fetched canonical bytes");
+    assert_eq!(1, again.len());
+    assert!(
+        first.iter().zip(&again).all(|(a, b)| Arc::ptr_eq(a, b)),
+        "the task definition was parsed again"
+    );
+    assert_eq!(1, refined.len());
 }

@@ -45,14 +45,14 @@ use wiremock::MockServer;
 use crate::deploy_e2e::run as sql;
 use crate::recovery_e2e::adapter as stub_adapter;
 use crate::restore_drill_e2e::{
-    ARTEFACT, EXECUTION, POLICY, activated, anchored, count, file_sink, kek, keyring, kinds,
-    lookup, privacy_key, signer,
+    EXECUTION, POLICY, activated, anchored, count, file_sink, kek, keyring, kinds, lookup,
+    privacy_key, signer,
 };
 use crate::restored::{copy, maintenance, restore};
 use crate::settings_e2e::{Stores, admin, admitted, seeded};
 
 /// The draft artefact the window approves.
-const DRAFT: [u8; 32] = [0xd7; 32];
+const DRAFT: [u8; 32] = crate::deploy_e2e::EMPTY_OBJECT;
 
 /// The decision record whose priority the window contests.
 const DECISION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_d0c1);
@@ -119,6 +119,11 @@ async fn lift(stores: &Stores, lane: &Arc<Lane>) {
     .unwrap();
 }
 
+/// The content hash of the drill's plan, the SHA-256 of its canonical bytes.
+pub(crate) fn artefact() -> [u8; 32] {
+    crate::deploy_e2e::content_hash(&serde_json::to_vec(&crate::restore_drill_e2e::plan()).unwrap())
+}
+
 /// Stores [`DRAFT`] as an upload leaves it.
 async fn draft(stores: &Stores) {
     sql(
@@ -154,7 +159,7 @@ async fn an_approval_a_grant_withdrawal_and_a_user_mapping_retirement_hold_again
             lane.signer(),
             lane.view(),
             &Enabling {
-                artefact: &ARTEFACT,
+                artefact: &artefact(),
                 actions: &actions,
                 approver: "approver-2",
                 reason: "safe",
@@ -345,7 +350,7 @@ async fn a_reset_a_pin_clear_a_contest_and_its_outcome_hold_again() {
             &Applying {
                 subject: &key,
                 code: Priority::Urgent,
-                artefact_hash: &ARTEFACT,
+                artefact_hash: &artefact(),
                 grant_id: 7,
                 template_hashes: &[[0x0c; 32]],
                 decision_record: &decision,

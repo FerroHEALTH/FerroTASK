@@ -26,7 +26,7 @@ use uuid::Uuid;
 
 use crate::executor::{EXECUTION, activate, create, group, task, work_plan};
 use crate::journal_sink::{UNREAD, application};
-use crate::records::{DEFINITION, EHR};
+use crate::records::EHR;
 use crate::support::{admitted, application_store};
 
 pub(crate) fn kek() -> Kek {
@@ -101,13 +101,14 @@ pub(crate) fn codes(found: &[(String, Option<String>, Uuid)]) -> Vec<(&str, Opti
 async fn act(store: &Store, key: &SubjectKey, code: Priority) -> Vec<Uuid> {
     let now = at("2027-01-04T13:00:00+00:00[UTC]");
     let service = party("ferrotask-service");
+    let definition = crate::records::definition(store).await;
     let mut tx = store.pool().begin().await.unwrap();
     let set = priority::apply(
         &mut tx,
         &Applying {
             subject: key,
             code,
-            artefact_hash: &DEFINITION,
+            artefact_hash: &definition,
             grant_id: 7,
             template_hashes: &[[0x0c; 32]],
             decision_record: "0196f1f4-8c3a-7d2e-9b1a-3c5d7e9fd701",
@@ -332,11 +333,12 @@ async fn a_reset_needs_an_automated_priority_and_a_clear_needs_a_pin() {
 /// Replays a reset or pin clear entry of `kind` for the task `item` under
 /// the journal entry hash `hash`.
 async fn replayed(store: &Store, kind: EntryType, item: Uuid, hash: u8) -> bool {
+    let definition = crate::records::definition(store).await;
     let entry = serde_json::json!({
         "type": kind.name(),
         "execution": EXECUTION,
         "task": item,
-        "artefact_hash": hex::encode(DEFINITION),
+        "artefact_hash": hex::encode(definition),
         "decision_record": "0196f1f4-8c3a-7d2e-9b1a-3c5d7e9fd701",
         "priority": null,
         "by": "nurse-c"

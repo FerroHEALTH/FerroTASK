@@ -43,6 +43,7 @@ use sqlx::query::Query;
 use sqlx::{PgPool, Row as _};
 use uuid::Uuid;
 
+use crate::artefact::ArtefactError;
 use crate::execution::{self, ExecutionError, ItemRow, WorkPlanRow};
 use crate::executor::ExecutorError;
 use crate::seal::{CLEAR_INDEX_ALGORITHM, INDEX_ALGORITHM, Kek, SubjectKey, clear_index};
@@ -317,8 +318,8 @@ pub async fn definitions(
     pool: &PgPool,
     states: &[TaskState],
 ) -> Result<Definitions, WorklistError> {
-    let rows: Vec<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
-        "SELECT a.content_hash, a.canonical FROM artefact a \
+    let rows: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT a.content_hash FROM artefact a \
          WHERE a.kind = 'tp' AND EXISTS (SELECT 1 FROM work_plan_execution w \
            JOIN item_execution i ON i.execution_id = w.execution_id \
            WHERE w.artefact_hash = a.content_hash AND NOT i.is_group AND i.state = ANY($1)) \
@@ -328,10 +329,23 @@ pub async fn definitions(
     .fetch_all(pool)
     .await?;
     let mut plans = BTreeMap::new();
-    for (hash, canonical) in rows {
-        let plan = crate::library::parsed(&canonical).map_err(WorklistError::Definition)?;
+    let mut conn = pool.acquire().await?;
+    for hash in rows {
+        let key: [u8; 32] = hash
+            .as_slice()
+            .try_into()
+            .map_err(|_length| ExecutionError::Inconsistent)?;
+        let plan =
+            crate::library::work_plan(&mut conn, &key)
+                .await
+                .map_err(|error| match error {
+                    ArtefactError::Definition(error) => WorklistError::Definition(error),
+                    ArtefactError::Store(error) => WorklistError::Store(error),
+                    _ => WorklistError::Execution(ExecutionError::Inconsistent),
+                })?;
         plans.insert(hash, plan);
     }
+    drop(conn);
     let task_definitions = if plans.is_empty() {
         Vec::new()
     } else {

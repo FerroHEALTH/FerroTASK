@@ -13,8 +13,7 @@ use uuid::Uuid;
 
 use crate::events;
 use crate::records::{
-    self, DEFINITION, created, item_created, pending, plan_created, plan_of, recording, seed, task,
-    task_of,
+    self, created, item_created, pending, plan_created, plan_of, recording, seed, task, task_of,
 };
 use crate::support::{admitted, constraint, login_as, migrated, run};
 
@@ -175,14 +174,14 @@ async fn a_creation_whose_events_do_not_record_it_stores_nothing() {
     }
     let (postgres, owner) = migrated().await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
-    records::definition(&application).await;
+    let definition = records::definition(&application).await;
     let refused = |events, record_status: &'static str| {
         let application = application.clone();
         async move {
             let mut tx = application.pool().begin().await.unwrap();
             execution::create(
                 &mut tx,
-                &DEFINITION,
+                &definition,
                 &records::work_plan(EXECUTION, record_status, false),
                 pending(events),
                 recording(None),

@@ -13,7 +13,7 @@ use serde_json::value::RawValue;
 
 use crate::support::{admitted, login_as, migrated, run, signer};
 
-const ARTEFACT: [u8; 32] = [0xaa; 32];
+const ARTEFACT: [u8; 32] = crate::support::EMPTY_OBJECT;
 const TEMPLATE: [u8; 32] = [0xbb; 32];
 const OTHER_TEMPLATE: [u8; 32] = [0xcc; 32];
 

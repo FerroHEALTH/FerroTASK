@@ -23,7 +23,14 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::settings_e2e::{Stores, admitted, stores};
 
-const ARTEFACT: [u8; 32] = [0xaa; 32];
+/// The content hash of the canonical bytes `{}`: their SHA-256, the hash
+/// an artefact seeded with them is stored under.
+pub(crate) const EMPTY_OBJECT: [u8; 32] = [
+    0x44, 0x13, 0x6f, 0xa3, 0x55, 0xb3, 0x67, 0x8a, 0x11, 0x46, 0xad, 0x16, 0xf7, 0xe8, 0x64, 0x9e,
+    0x94, 0xfb, 0x4f, 0xc2, 0x1f, 0xe7, 0x7e, 0x83, 0x10, 0xc0, 0x60, 0xf6, 0x1c, 0xaa, 0xff, 0x8a,
+];
+
+const ARTEFACT: [u8; 32] = EMPTY_OBJECT;
 const TEMPLATE: [u8; 32] = [0xbb; 32];
 
 pub(crate) async fn run(store: &Store, statement: String) {
@@ -35,24 +42,28 @@ pub(crate) async fn run(store: &Store, statement: String) {
 
 /// Uploads the artefact and approves it for `TEMPLATE` as `state`.
 async fn approved(stores: &Stores, state: &str) {
-    approve(stores, &ARTEFACT, &TEMPLATE, state).await;
+    approve(stores, b"{}", &TEMPLATE, state).await;
 }
 
-/// Uploads the artefact `artefact` and approves it for the template
-/// `template` as `state`.
-pub(crate) async fn approve(
-    stores: &Stores,
-    artefact: &[u8; 32],
-    template: &[u8; 32],
-    state: &str,
-) {
-    let artefact = hex::encode(artefact);
-    let template = hex::encode(template);
+/// The content hash of `canonical` bytes: their SHA-256, as an upload
+/// computes it.
+pub(crate) fn content_hash(canonical: &[u8]) -> [u8; 32] {
+    aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, canonical)
+        .as_ref()
+        .try_into()
+        .unwrap()
+}
+
+/// Uploads an artefact of `canonical` bytes under their content hash and
+/// approves it for the template `template` as `state`.
+pub(crate) async fn approve(stores: &Stores, canonical: &[u8], template: &[u8; 32], state: &str) {
+    let artefact = hex::encode(content_hash(canonical));
+    let (canonical, template) = (hex::encode(canonical), hex::encode(template));
     run(
         &stores.owner,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-             VALUES (decode('{artefact}', 'hex'), 'cds', 'demo', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))"
+             VALUES (decode('{artefact}', 'hex'), 'cds', 'demo', '1.0.0', decode('{canonical}', 'hex'), ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))"
         ),
     )
     .await;

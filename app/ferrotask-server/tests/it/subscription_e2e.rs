@@ -85,7 +85,7 @@ async fn execution(stores: &Stores) -> Uuid {
         &stores.owner,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-             VALUES (sha256('{id}'::bytea), 'tp', '{DEFINITION}', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
+             VALUES (sha256('{id}'::bytea), 'tp', '{DEFINITION}', '1.0.0', '{id}'::bytea, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
              INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
              VALUES ('{id}', sha256('{id}'::bytea), 'group', 'active', '{{}}')"
         ),

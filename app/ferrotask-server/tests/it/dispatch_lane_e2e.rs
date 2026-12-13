@@ -25,7 +25,7 @@ use crate::callback_e2e::{
     LAB, body, callbacks, configure_at, dispatch_state, lab_channel, notification, operations,
 };
 use crate::settings_e2e::admitted;
-use crate::task_e2e::{Case, DEFINITION, case, kek};
+use crate::task_e2e::{Case, case, definition, kek};
 
 /// The signature the laboratory's `order` operation is declared with.
 const SIGNATURE: &str = "order(ward: String) -> ()";
@@ -40,7 +40,7 @@ async fn approve(case: &Case, class: &str, signature: &str) {
          VALUES ($1, 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', $2, $3, \
          decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[])",
     )
-    .bind(DEFINITION.as_slice())
+    .bind(definition().as_slice())
     .bind(json!({ operation: class }))
     .bind(json!({ operation: signature }))
     .execute(case.stores.owner.pool())
