@@ -790,7 +790,7 @@ fn task_definition_id(name: &str) -> Value {
 
 /// Stores the task definition `name` with the priority code `priority`
 /// as the Task Planning artefact with content hash `hash`.
-async fn task_definition(store: &Store, name: &str, priority: &str, hash: &str) {
+pub(crate) async fn task_definition(store: &Store, name: &str, priority: &str, hash: &str) {
     let definition = json!({
         "_type": "TASK_DEFINITION",
         "definition_id": task_definition_id(name),
@@ -825,7 +825,7 @@ async fn task_definition(store: &Store, name: &str, priority: &str, hash: &str) 
 }
 
 /// A task `id` that refines the task definition `name`.
-fn refining(id: &str, name: &str) -> Value {
+pub(crate) fn refining(id: &str, name: &str) -> Value {
     let mut item = task(id);
     item["definition_ref"] = task_definition_id(name);
     item

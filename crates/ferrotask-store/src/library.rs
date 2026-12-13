@@ -11,13 +11,17 @@
 //! the OPT hashes the latest approval names, and [`templates`] the OPTs
 //! stored under those hashes. [`work_plan_of`] reads the work plan an
 //! execution runs through [`parsed`], which parses each definition once per
-//! SHA-256 of its bytes per process, so a parsed one never goes stale. No specification governs this: our own
-//! design.
+//! SHA-256 of its bytes per process, so a parsed one never goes stale;
+//! [`task_definitions`] does the same for Task Planning definitions. Both
+//! find a parse by the stored digest and read the bytes only on a miss. No
+//! specification governs this: our own design.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
+use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 
@@ -303,8 +307,40 @@ pub async fn templates(
     Ok(Some(found))
 }
 
-/// The work plans parsed so far, by the SHA-256 of their canonical bytes.
-static PARSED: LazyLock<Mutex<BTreeMap<[u8; 32], Arc<WorkPlan>>>> = LazyLock::new(Mutex::default);
+/// Definitions parsed so far, by the SHA-256 of their canonical bytes.
+type Parsed<T> = LazyLock<Mutex<BTreeMap<[u8; 32], Arc<T>>>>;
+
+/// The work plans parsed so far.
+static PARSED: Parsed<WorkPlan> = LazyLock::new(Mutex::default);
+
+/// The Task Planning definitions parsed so far.
+static TASK_DEFINITIONS: Parsed<TaskDefinition> = LazyLock::new(Mutex::default);
+
+/// The definition `cache` holds under `digest`, if it parsed one.
+fn cached<T>(cache: &Parsed<T>, digest: &[u8; 32]) -> Option<Arc<T>> {
+    cache
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(digest)
+        .map(Arc::clone)
+}
+
+/// The definition `canonical` holds, parsed into `cache` the first time.
+fn parse<T: DeserializeOwned>(
+    cache: &Parsed<T>,
+    canonical: &[u8],
+) -> Result<Arc<T>, serde_json::Error> {
+    let digest: [u8; 32] = Sha256::digest(canonical).into();
+    if let Some(found) = cached(cache, &digest) {
+        return Ok(found);
+    }
+    let found: Arc<T> = Arc::new(serde_json::from_slice(canonical)?);
+    cache
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(digest, Arc::clone(&found));
+    Ok(found)
+}
 
 /// The work plan `canonical` holds, parsed the first time the process
 /// meets its content hash.
@@ -313,14 +349,62 @@ static PARSED: LazyLock<Mutex<BTreeMap<[u8; 32], Arc<WorkPlan>>>> = LazyLock::ne
 ///
 /// Returns the parse error for bytes that hold no work plan.
 pub fn parsed(canonical: &[u8]) -> Result<Arc<WorkPlan>, serde_json::Error> {
-    let hash: [u8; 32] = Sha256::digest(canonical).into();
-    let mut parsed = PARSED.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(plan) = parsed.get(&hash) {
-        return Ok(Arc::clone(plan));
+    parse(&PARSED, canonical)
+}
+
+/// A stored digest as 32 bytes.
+fn digest(stored: &[u8]) -> Result<[u8; 32], ArtefactError> {
+    <[u8; 32]>::try_from(stored)
+        .map_err(|_length| ArtefactError::State("an artefact hash of another length".to_owned()))
+}
+
+/// The Task Planning definitions declaring a complete `DEFINITION_ID`
+/// among `named`, in upload order, each parsed once per process.
+///
+/// # Errors
+///
+/// Returns [`ArtefactError::Store`] when a read fails,
+/// [`ArtefactError::State`] for a digest of another length and
+/// [`ArtefactError::Definition`] for a definition that does not read.
+pub async fn task_definitions(
+    conn: &mut PgConnection,
+    named: &[String],
+) -> Result<Vec<Arc<TaskDefinition>>, ArtefactError> {
+    let rows: Vec<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
+        "SELECT content_hash, canonical_digest FROM artefact \
+         WHERE kind = 'tp' AND declared_id = ANY($1) ORDER BY uploaded_at, content_hash",
+    )
+    .bind(named)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut found = Vec::with_capacity(rows.len());
+    let mut missing = Vec::new();
+    for (hash, stored) in &rows {
+        let definition = cached(&TASK_DEFINITIONS, &digest(stored)?);
+        if definition.is_none() {
+            missing.push(hash.clone());
+        }
+        found.push(definition);
     }
-    let plan = Arc::new(serde_json::from_slice(canonical)?);
-    parsed.insert(hash, Arc::clone(&plan));
-    Ok(plan)
+    if !missing.is_empty() {
+        let read: Vec<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
+            "SELECT content_hash, canonical FROM artefact WHERE content_hash = ANY($1)",
+        )
+        .bind(&missing)
+        .fetch_all(&mut *conn)
+        .await?;
+        let read: BTreeMap<Vec<u8>, Vec<u8>> = read.into_iter().collect();
+        for ((hash, _), slot) in rows.iter().zip(&mut found) {
+            if slot.is_none() {
+                let canonical = read.get(hash).ok_or_else(|| {
+                    ArtefactError::State("an artefact went while it was read".to_owned())
+                })?;
+                *slot =
+                    Some(parse(&TASK_DEFINITIONS, canonical).map_err(ArtefactError::Definition)?);
+            }
+        }
+    }
+    Ok(found.into_iter().flatten().collect())
 }
 
 /// Returns the content hash and the work plan the execution `execution_id`
@@ -337,18 +421,27 @@ pub async fn work_plan_of(
     execution_id: uuid::Uuid,
 ) -> Result<Option<([u8; 32], Arc<WorkPlan>)>, ArtefactError> {
     let row: Option<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
-        "SELECT a.content_hash, a.canonical FROM artefact a \
+        "SELECT a.content_hash, a.canonical_digest FROM artefact a \
          JOIN work_plan_execution w ON w.artefact_hash = a.content_hash \
          WHERE w.execution_id = $1",
     )
     .bind(execution_id)
-    .fetch_optional(conn)
+    .fetch_optional(&mut *conn)
     .await?;
-    row.map(|(hash, canonical)| {
-        let hash = <[u8; 32]>::try_from(hash.as_slice()).map_err(|_length| {
-            ArtefactError::State("an artefact hash of another length".to_owned())
-        })?;
-        Ok((hash, parsed(&canonical).map_err(ArtefactError::Definition)?))
-    })
-    .transpose()
+    let Some((hash, stored)) = row else {
+        return Ok(None);
+    };
+    let hash = digest(&hash)?;
+    if let Some(plan) = cached(&PARSED, &digest(&stored)?) {
+        return Ok(Some((hash, plan)));
+    }
+    let canonical: Vec<u8> =
+        sqlx::query_scalar("SELECT canonical FROM artefact WHERE content_hash = $1")
+            .bind(hash.as_slice())
+            .fetch_one(conn)
+            .await?;
+    Ok(Some((
+        hash,
+        parsed(&canonical).map_err(ArtefactError::Definition)?,
+    )))
 }
