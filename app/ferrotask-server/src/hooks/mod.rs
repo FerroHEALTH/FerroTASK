@@ -354,7 +354,7 @@ async fn answer(
     // NOTE: docs/architecture.md section 25.6: the client's permit is held until its cards are answered.
     let _permit = hooks
         .limiter
-        .admit(crate::limits::Client::Cds(client.issuer().to_owned()))
+        .admit(&crate::limits::Client::Cds(client.issuer().to_owned()))
         .map_err(|_busy| Failure::Busy)?;
     let snapshot = hooks
         .settings
