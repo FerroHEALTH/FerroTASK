@@ -97,10 +97,9 @@ impl<'c> Unit<'c> {
         if let Some((_, state)) = self.kept(execution_id) {
             return Ok(Arc::clone(&state.definition));
         }
-        let definition = crate::rearm::definition(self.conn, execution_id)
+        crate::rearm::definition(self.conn, execution_id)
             .await
-            .map_err(|error| ExecutorError::Read(Box::new(error)))?;
-        Ok(Arc::new(definition))
+            .map_err(|error| ExecutorError::Read(Box::new(error)))
     }
 
     /// Stores `change` with its `events` as [`execution::write`] does, and
@@ -168,7 +167,7 @@ impl State {
             work_plan,
             plans,
             items,
-            definition: Arc::new(definition),
+            definition,
             task_definitions: task_definitions.into(),
             timeline,
         })
