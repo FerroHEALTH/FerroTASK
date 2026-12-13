@@ -172,8 +172,8 @@ pub async fn execution(
             Ok(LiveItem { record, reached })
         })
         .collect::<Result<Vec<_>, RearmError>>()?;
-    let timeline =
-        Timeline::of(&state.work_plan.record).map_err(|error| RearmError::Arm(execution_id, error))?;
+    let timeline = Timeline::of(&state.work_plan.record)
+        .map_err(|error| RearmError::Arm(execution_id, error))?;
     let booked = Booked::read(tx, execution_id, &state.definition, keys.subject()).await?;
     let armed = arm::rederive(&state.definition, &plans, &live_items, &timeline, &booked)
         .map_err(|error| RearmError::Arm(execution_id, error))?;
