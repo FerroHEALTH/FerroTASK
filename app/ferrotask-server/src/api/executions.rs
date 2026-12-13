@@ -17,6 +17,8 @@
 //! `404`, and an item or event of another patient the caller may not read
 //! is absent from the answer.
 
+use std::sync::Arc;
+
 use axum::body::Bytes;
 use axum::extract::{Path, RawQuery};
 use axum::http::HeaderMap;
@@ -123,13 +125,6 @@ pub(crate) fn caller(principal: &Principal) -> Caller {
         source: Source::Performer,
         actor: principal.actor.clone(),
     }
-}
-
-/// The work plan `stored` holds, or the refusal of an artefact that is no
-/// work plan.
-pub(crate) fn work_plan(canonical: &[u8]) -> Result<WorkPlan, ApiError> {
-    serde_json::from_slice(canonical)
-        .map_err(|_not_a_plan| ApiError::new(proc::DEFINITION, "the definition is no WORK_PLAN"))
 }
 
 /// The time zone `given`, else the deployment's default, checked as an
@@ -268,7 +263,9 @@ async fn definition(
                 "no definition is loaded under the identifier",
             )
         })?;
-    Ok((stored.content_hash, work_plan(&stored.canonical)?))
+    let plan = library::parsed(&stored.canonical)
+        .map_err(|_not_a_plan| ApiError::new(proc::DEFINITION, "the definition is no WORK_PLAN"))?;
+    Ok((stored.content_hash, plan.as_ref().clone()))
 }
 
 /// Whether `principal`'s grant covers the route on the work plan
@@ -739,7 +736,7 @@ pub(crate) struct Running {
     /// The execution's sealing key, when it has one.
     pub(crate) key: Option<SubjectKey>,
     /// Its definition.
-    pub(crate) plan: WorkPlan,
+    pub(crate) plan: Arc<WorkPlan>,
     /// The task definitions its tasks refine.
     pub(crate) refined:
         Vec<openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition>,
@@ -805,12 +802,11 @@ impl Api {
             .acquire()
             .await
             .map_err(|error| ApiError::store(&error))?;
-        let (_, canonical) = library::definition_of(&mut conn, execution_id)
+        let (_, plan) = library::work_plan_of(&mut conn, execution_id)
             .await
             .map_err(|error| ApiError::store(&error))?
             .ok_or_else(not_found)?;
-        let plan = work_plan(&canonical)?;
-        let refined = ferrotask_store::timing::task_definitions(&mut conn, &[&plan])
+        let refined = ferrotask_store::timing::task_definitions(&mut conn, &[&*plan])
             .await
             .map_err(executor_error)?;
         Ok(Running { key, plan, refined })

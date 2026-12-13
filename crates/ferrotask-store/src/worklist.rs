@@ -22,6 +22,7 @@
 //! records of the page. No specification governs the read: our own design.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use ferrotask_engine::worklist::{self as rules, Priority};
 use ferrotask_engine::{items, perform, phase};
@@ -274,7 +275,7 @@ struct Fact {
 /// for, with the task definitions they refine.
 #[derive(Debug)]
 pub struct Definitions {
-    plans: BTreeMap<Vec<u8>, WorkPlan>,
+    plans: BTreeMap<Vec<u8>, Arc<WorkPlan>>,
     refined: Vec<TaskDefinition>,
     facts: Vec<Fact>,
 }
@@ -328,17 +329,19 @@ pub async fn definitions(
     .await?;
     let mut plans = BTreeMap::new();
     for (hash, canonical) in rows {
-        let plan: WorkPlan =
-            serde_json::from_slice(&canonical).map_err(WorklistError::Definition)?;
+        let plan = crate::library::parsed(&canonical).map_err(WorklistError::Definition)?;
         plans.insert(hash, plan);
     }
     let task_definitions = if plans.is_empty() {
         Vec::new()
     } else {
         let mut conn = pool.acquire().await?;
-        crate::timing::task_definitions(&mut conn, &plans.values().collect::<Vec<_>>())
-            .await
-            .map_err(|error| WorklistError::TaskDefinition(Box::new(error)))?
+        crate::timing::task_definitions(
+            &mut conn,
+            &plans.values().map(AsRef::as_ref).collect::<Vec<_>>(),
+        )
+        .await
+        .map_err(|error| WorklistError::TaskDefinition(Box::new(error)))?
     };
     let mut facts = Vec::new();
     for (hash, plan) in &plans {
@@ -882,6 +885,7 @@ fn row_offering(
         .plans
         .get(&artefact)
         .ok_or(ExecutionError::Inconsistent)?
+        .as_ref()
         .clone();
     Ok(Offering {
         execution: stored.record,

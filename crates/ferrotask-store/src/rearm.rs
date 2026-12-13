@@ -20,6 +20,7 @@
 //! our own design.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use ferrotask_engine::arm::{self, ArmError, LiveItem, NoAppointments, Slot, Timeline};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -31,6 +32,7 @@ use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitio
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::artefact::ArtefactError;
 use crate::execution::{self, ExecutionError};
 use crate::history::{self, BODY_COLUMN};
 use crate::scope::{self, ScopeError, ScopeId, ScopeKind};
@@ -54,9 +56,9 @@ pub enum RearmError {
     /// The scopes could not be read.
     #[error(transparent)]
     Scope(#[from] ScopeError),
-    /// The definition the execution runs is no `WORK_PLAN`.
-    #[error("the definition of execution {0} is no WORK_PLAN")]
-    Definition(Uuid, #[source] serde_json::Error),
+    /// The definition the execution runs does not read.
+    #[error("the definition of execution {0} does not read")]
+    Definition(Uuid, #[source] ArtefactError),
     /// A creation event does not read.
     #[error("a creation event of execution {0} does not read")]
     Event(Uuid, #[source] serde_json::Error),
@@ -227,20 +229,16 @@ fn item_uid(item: &ItemExecution) -> &HierObjectId {
     }
 }
 
-/// The definition `execution_id` runs, from its artefact's canonical bytes.
+/// The definition `execution_id` runs, parsed once per content hash.
 pub(crate) async fn definition(
     tx: &mut PgConnection,
     execution_id: Uuid,
-) -> Result<WorkPlan, RearmError> {
-    let canonical: Vec<u8> = sqlx::query_scalar(
-        "SELECT a.canonical FROM artefact a \
-         JOIN work_plan_execution w ON w.artefact_hash = a.content_hash \
-         WHERE w.execution_id = $1",
-    )
-    .bind(execution_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    serde_json::from_slice(&canonical).map_err(|error| RearmError::Definition(execution_id, error))
+) -> Result<Arc<WorkPlan>, RearmError> {
+    crate::library::work_plan_of(tx, execution_id)
+        .await
+        .map_err(|error| RearmError::Definition(execution_id, error))?
+        .map(|(_, plan)| plan)
+        .ok_or(RearmError::Execution(ExecutionError::Unknown))
 }
 
 /// The instant each item execution of `execution_id` was reached, by uid.

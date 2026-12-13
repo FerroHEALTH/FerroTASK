@@ -108,6 +108,9 @@ pub enum ArtefactError {
     /// An approval's action classes do not read.
     #[error("an approval's action classes do not read")]
     Classes(#[source] serde_json::Error),
+    /// A stored definition a work plan execution runs is no work plan.
+    #[error("the stored definition is no WORK_PLAN")]
+    Definition(#[source] serde_json::Error),
 }
 
 /// Takes the artefact's lock for the transaction: shared for an admission,
