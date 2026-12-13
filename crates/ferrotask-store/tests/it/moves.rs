@@ -10,6 +10,7 @@ use ferrotask_engine::history::Pending;
 use ferrotask_store::history;
 use ferrotask_store::moves::{self, MoveError};
 use ferrotask_store::store::Store;
+use ferrotask_store::timer::ClaimInstant;
 use ferrotask_store::transition::Recording;
 use jiff::Timestamp;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -255,11 +256,15 @@ async fn a_hold_is_open_once_per_task_found_when_due_and_ended_once() {
     let early: Timestamp = "2027-01-04T12:04:59Z".parse().unwrap();
     assert_eq!(
         Vec::<ferrotask_store::execution::Stored<Hold>>::new(),
-        moves::due_holds(&mut tx, early, 10).await.unwrap(),
+        moves::due_holds(&mut tx, ClaimInstant::At(early), 10)
+            .await
+            .unwrap(),
         "a hold is not due before its hold_until"
     );
     let due: Timestamp = "2027-01-04T12:05:00Z".parse().unwrap();
-    let found = moves::due_holds(&mut tx, due, 10).await.unwrap();
+    let found = moves::due_holds(&mut tx, ClaimInstant::At(due), 10)
+        .await
+        .unwrap();
     assert_eq!(1, found.len());
     assert_eq!(opened, found[0].record);
     assert_eq!(INSTANCE, found[0].execution_id);
@@ -280,7 +285,10 @@ async fn a_hold_is_open_once_per_task_found_when_due_and_ended_once() {
         "{again:?}"
     );
     assert!(
-        moves::due_holds(&mut tx, due, 10).await.unwrap().is_empty(),
+        moves::due_holds(&mut tx, ClaimInstant::At(due), 10)
+            .await
+            .unwrap()
+            .is_empty(),
         "an ended hold is no longer due"
     );
     tx.rollback().await.unwrap();
