@@ -639,8 +639,7 @@ CREATE TABLE poll_position (
 );
 
 -- The worklist index of section 7.7: one row per open task execution or
--- pending proposal, rebuilt from runtime state, each A2b priority
--- re-attached from worklist_priority.
+-- pending proposal, rebuilt from runtime state.
 CREATE TABLE worklist_item (
   execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
   item_uid uuid PRIMARY KEY,
@@ -649,45 +648,6 @@ CREATE TABLE worklist_item (
   item_state text NOT NULL CHECK (item_state <> '')
 );
 
--- Append only; the current value is the latest row per task execution
--- (section 10.1). A computed value, written by the application role under
--- an A2b grant, carries the `task priority` code it sets (CDS 3.0.0 draft
--- master09, Priority_class), the priority the task held before it and the
--- grant and OPT hashes it ran under; a revert names the change that ended
--- that authorisation and sets the prior priority back. Any other row is a
--- control-plane change and names its journal entry. A reset or a contest
--- pins the task until a clinician clears it (section 10.2).
-CREATE TABLE worklist_priority (
-  priority_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
-  task_execution_id uuid NOT NULL,
-  priority text,
-  prior_priority text,
-  artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
-  grant_id bigint,
-  template_hashes bytea[],
-  decision_record text NOT NULL CHECK (decision_record <> ''),
-  computed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  pins boolean NOT NULL DEFAULT false,
-  kind text NOT NULL DEFAULT 'value'
-    CHECK (kind IN ('value', 'revert', 'reset', 'contest', 'review', 'pin_clear')),
-  cause text CHECK (
-    cause IN (
-      'withdrawal', 'lapse', 'halt', 'retirement', 'ceiling', 'switch', 'declaration', 'contest'
-    )
-  ),
-  journal_entry bytea CHECK (octet_length(journal_entry) = 32),
-  CONSTRAINT worklist_priority_journalled CHECK ((kind IN ('value', 'revert')) = (journal_entry IS NULL)),
-  CONSTRAINT worklist_priority_value CHECK (kind <> 'value' OR priority IS NOT NULL),
-  CONSTRAINT worklist_priority_code CHECK (priority IN ('routine', 'urgent', 'asap', 'stat')),
-  CONSTRAINT worklist_priority_prior_code CHECK (prior_priority IN ('routine', 'urgent', 'asap', 'stat')),
-  CONSTRAINT worklist_priority_granted CHECK (
-    (kind = 'value') = (grant_id IS NOT NULL) AND (kind = 'value') = (template_hashes IS NOT NULL)
-  ),
-  CONSTRAINT worklist_priority_revert_cause CHECK ((kind = 'revert') = (cause IS NOT NULL))
-);
-CREATE INDEX worklist_priority_by_task ON worklist_priority (task_execution_id, priority_id);
-
 -- A data subject's contest of one A2b output of one decision record under
 -- GDPR Art 22(3) (section 10.2), recorded by the controller's staff; insert
 -- only, with its journal entry. The statement joins the decision record as
@@ -695,7 +655,7 @@ CREATE INDEX worklist_priority_by_task ON worklist_priority (task_execution_id, 
 CREATE TABLE contest (
   contest_id uuid PRIMARY KEY,
   decision_record uuid NOT NULL,
-  output text NOT NULL CHECK (output IN ('worklist_priority', 'score')),
+  output text NOT NULL CHECK (output = 'score'),
   recorded_by text NOT NULL CHECK (recorded_by <> ''),
   contested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   journal_entry bytea NOT NULL CHECK (octet_length(journal_entry) = 32),
@@ -703,13 +663,12 @@ CREATE TABLE contest (
 );
 
 -- The reviewing role's outcome on one contest, at most one; insert only,
--- with its journal entry. A contested priority is upheld or rejected, and
--- a contested score upheld or superseded by the entry the reviewer
--- committed. The reason joins the decision record, sealed like the
+-- with its journal entry. A contested score is upheld or superseded by the
+-- entry the reviewer committed. The reason joins the decision record, sealed like the
 -- statement.
 CREATE TABLE contest_outcome (
   contest_id uuid PRIMARY KEY REFERENCES contest (contest_id),
-  outcome text NOT NULL CHECK (outcome IN ('upheld', 'rejected', 'superseded')),
+  outcome text NOT NULL CHECK (outcome IN ('upheld', 'superseded')),
   superseding_entry text CHECK (superseding_entry <> ''),
   reviewer text NOT NULL CHECK (reviewer <> ''),
   reviewed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -935,8 +894,8 @@ DECLARE
 BEGIN
   FOREACH table_name IN ARRAY ARRAY[
     'task_plan_execution', 'item_execution', 'context_value', 'scope', 'timer',
-    'subscription', 'occurrence', 'watch', 'watch_reread', 'worklist_item', 'worklist_priority',
-    'proposal', 'hold', 'appointment', 'dispatch', 'suspension', 'change_set_member'
+    'subscription', 'occurrence', 'watch', 'watch_reread', 'worklist_item', 'proposal',
+    'hold', 'appointment', 'dispatch', 'suspension', 'change_set_member'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', table_name);
     EXECUTE format(

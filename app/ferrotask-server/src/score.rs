@@ -6,8 +6,7 @@
 //! ceiling and action classes", and master09, `OUTPUT_TARGET`).
 //!
 //! [`Scores::prepare`] runs the run-time checks of section 10.3 for one
-//! present `score` value, the ones a `worklist_priority` act runs, then
-//! builds the composition its target names through the approved OPT, with
+//! present `score` value, then builds the composition its target names through the approved OPT, with
 //! the module in `guideline_id` and the key `<decision>::<output>::score::1`
 //! in `workflow_id`, and re-checks its entries by action class and RM class
 //! (`automation::commit`, `Mode::Score`). A value that passes is a commit
@@ -41,9 +40,9 @@ use openehr_cds::draft::cds_3_0::result::unattended_act_kind::UnattendedActKind;
 use openehr_cds::draft::cds_3_0::result::unattended_act_record::UnattendedActRecord;
 use uuid::Uuid;
 
+use crate::authority::{Authority, Unmet};
 use crate::commit::{Composed, Scored};
 use crate::hooks::catalog::Deployed;
-use crate::priority::{Priorities, Unmet};
 use crate::settings::schema::Locale;
 
 /// The commit point name of an unattended score.
@@ -55,7 +54,7 @@ pub const POINT: &str = "score";
 pub enum ScoreError {
     /// A run-time check could not be read.
     #[error(transparent)]
-    Checks(#[from] crate::priority::ServiceError),
+    Checks(#[from] crate::authority::ServiceError),
     /// The approved classes could not be read.
     #[error(transparent)]
     Artefact(#[from] artefact::ArtefactError),
@@ -111,7 +110,7 @@ pub enum Prepared {
 #[derive(Clone)]
 pub struct Scores {
     store: Store,
-    priorities: Priorities,
+    authority: Authority,
     client_id: String,
 }
 
@@ -124,13 +123,13 @@ impl std::fmt::Debug for Scores {
 }
 
 impl Scores {
-    /// The service over `store`, checking through `priorities`, acting as
+    /// The service over `store`, checking through `authority`, acting as
     /// the service identity `client_id`.
     #[must_use]
-    pub fn new(store: Store, priorities: Priorities, client_id: &str) -> Self {
+    pub fn new(store: Store, authority: Authority, client_id: &str) -> Self {
         Self {
             store,
-            priorities,
+            authority,
             client_id: client_id.to_owned(),
         }
     }
@@ -221,10 +220,9 @@ impl Scores {
     ) -> Result<Result<Checked, Prepared>, ScoreError> {
         let mut tx = self.store.pool().begin().await?;
         let grant = match self
-            .priorities
+            .authority
             .standing(
                 &mut tx,
-                A2bAction::Score,
                 (artefact_hash, &scoring.module.template_hashes),
                 scoring.inputs_present,
             )

@@ -117,14 +117,8 @@ pub enum EntryType {
     SettingsMigration,
     /// An erasure request from a CDR `erase` event.
     ErasureRequestFromEvent,
-    /// A `worklist_priority` reset.
-    PriorityReset,
-    /// A `worklist_priority` pin clear.
-    PinClear,
     /// A contest of a score.
     Contest,
-    /// A reviewer's outcome.
-    ReviewOutcome,
     /// A reviewer's outcome on a contested score.
     ContestedScoreReview,
     /// A privacy-role erasure request.

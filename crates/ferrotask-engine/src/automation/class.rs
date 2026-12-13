@@ -23,24 +23,22 @@ pub fn never_unattended(class: &ActionClass) -> bool {
             | ActionClass::OrderCancel
             | ActionClass::DischargeTransfer
             | ActionClass::DoseChange
-            | ActionClass::TaskCancel
             | ActionClass::Other(_)
     )
 }
 
-/// Returns the A2b action `class` names, for `score` and
-/// `worklist_priority`, the only two classes that may act without a person
-/// (CDS 3.0.0 draft master03, "What may run without a person").
+/// Returns the A2b action `class` names: only `score`, the one class whose
+/// output may act without a person (CDS 3.0.0 draft master03, "What may run
+/// without a person").
 #[must_use]
 pub fn a2b(class: &ActionClass) -> Option<A2bAction> {
     match class {
         ActionClass::Score => Some(A2bAction::Score),
-        ActionClass::WorklistPriority => Some(A2bAction::WorklistPriority),
         _ => None,
     }
 }
 
-/// One of the exactly two actions A2b covers (owner decision 9).
+/// The action A2b covers (owner decision 9).
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
@@ -49,9 +47,6 @@ pub enum A2bAction {
     /// An unattended commit of an output classified `score`, as an
     /// `OBSERVATION` or `EVALUATION`.
     Score,
-    /// Reprioritising the worklist from an output classified
-    /// `worklist_priority`.
-    WorklistPriority,
 }
 
 impl A2bAction {
@@ -60,7 +55,6 @@ impl A2bAction {
     pub fn class(self) -> ActionClass {
         match self {
             Self::Score => ActionClass::Score,
-            Self::WorklistPriority => ActionClass::WorklistPriority,
         }
     }
 }
@@ -168,21 +162,19 @@ impl Never {
 mod tests {
     use super::*;
 
-    const ALL: [ActionClass; 10] = [
+    const ALL: [ActionClass; 8] = [
         ActionClass::Order,
         ActionClass::OrderCancel,
         ActionClass::DischargeTransfer,
         ActionClass::DoseChange,
-        ActionClass::TaskCancel,
         ActionClass::Score,
-        ActionClass::WorklistPriority,
         ActionClass::ObservationNote,
         ActionClass::Logistics,
         ActionClass::OtherClinical,
     ];
 
     #[test]
-    fn the_never_unattended_classes_are_the_five_of_master03() {
+    fn the_never_unattended_classes_are_the_four_of_master03() {
         let never: Vec<_> = ALL.iter().filter(|c| never_unattended(c)).collect();
         assert_eq!(
             never,
@@ -191,7 +183,6 @@ mod tests {
                 &ActionClass::OrderCancel,
                 &ActionClass::DischargeTransfer,
                 &ActionClass::DoseChange,
-                &ActionClass::TaskCancel,
             ]
         );
     }
@@ -199,14 +190,22 @@ mod tests {
     #[test]
     fn a_class_outside_the_closed_list_is_never_unattended() {
         assert!(never_unattended(&ActionClass::from_wire("Order")));
+        assert!(never_unattended(&ActionClass::from_wire(
+            "worklist_priority"
+        )));
+        assert!(never_unattended(&ActionClass::from_wire("task_cancel")));
         assert_eq!(None, a2b(&ActionClass::from_wire("score ")));
     }
 
     #[test]
-    fn a2b_admits_exactly_score_and_worklist_priority() {
+    fn a2b_admits_exactly_score() {
         for class in ALL {
-            let expected = matches!(class, ActionClass::Score | ActionClass::WorklistPriority);
-            assert_eq!(a2b(&class).is_some(), expected, "{}", class.as_str());
+            assert_eq!(
+                a2b(&class).is_some(),
+                class == ActionClass::Score,
+                "{}",
+                class.as_str()
+            );
             if let Some(action) = a2b(&class) {
                 assert_eq!(class, action.class());
             }

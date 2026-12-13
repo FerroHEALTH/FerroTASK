@@ -17,9 +17,8 @@
 //! master03, "What authorises an unattended act"); the engine's
 //! [`Grant::enable`] holds those checks. A named author is matched to a
 //! token subject through the `roles.authors` table. A withdrawal ends the
-//! grant at once: every A2b priority an unattended act set under it reverts
-//! once it commits (section 10.1). No specification governs the binding:
-//! our own design.
+//! grant at once (section 10.1). No specification governs the binding: our
+//! own design.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -66,7 +65,7 @@ pub struct Basis {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Enable {
-    /// The A2b actions granted: `score`, `worklist_priority`.
+    /// The A2b actions granted: `score`.
     pub actions: Vec<A2bAction>,
     /// Why it is granted.
     pub reason: String,
@@ -124,7 +123,6 @@ impl Described {
 const fn action_name(action: A2bAction) -> &'static str {
     match action {
         A2bAction::Score => "score",
-        A2bAction::WorklistPriority => "worklist_priority",
     }
 }
 
@@ -349,9 +347,8 @@ fn grant_id(text: &str) -> Result<i64, ApiError> {
 /// `DELETE /definition/{id}/automation_grant/{grant}`: withdraws a grant.
 ///
 /// The grant in force is withdrawn under `If-Match` with its signed journal
-/// entry, its reason the `openehr-audit-details` description, then every
-/// A2b priority an unattended act set under it reverts. The grant and its
-/// withdrawal stay.
+/// entry, its reason the `openehr-audit-details` description. The grant
+/// and its withdrawal stay.
 ///
 /// # Errors
 ///
@@ -395,7 +392,6 @@ pub async fn withdraw(
     .map_err(refusal)?;
     tx.commit().await.map_err(|error| ApiError::store(&error))?;
     api.lane.committed();
-    api.after_change().await;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

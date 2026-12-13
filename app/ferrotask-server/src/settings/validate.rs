@@ -10,7 +10,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ferrotask_engine::expression::types::parse_type;
 use ferrotask_engine::system_call::{BuiltIn, Parameter, SystemCatalogue};
-use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 
 use crate::settings::schema::{
     Cdr, CdsClient, Groups, Journal, Limits, Locale, Operation, Organisation, Retention, Roles,
@@ -478,17 +477,11 @@ fn operations(system: &System, at: &str, fail: &mut impl FnMut(String, &'static 
         if !is_https(&operation.endpoint) {
             fail(format!("{at}.endpoint"), "an https URL");
         }
-        // NOTE: docs/architecture.md section 10.1: an operation carries one class of the closed list, never worklist_priority.
-        match operation.action_class() {
-            None => fail(
+        if operation.action_class().is_none() {
+            fail(
                 format!("{at}.class"),
                 "an action class of docs/architecture.md section 10.1",
-            ),
-            Some(ActionClass::WorklistPriority) => fail(
-                format!("{at}.class"),
-                "an action class other than worklist_priority",
-            ),
-            Some(_) => {}
+            );
         }
         signature(&operation.parameters, &format!("{at}.parameters"), fail);
         signature(&operation.outputs, &format!("{at}.outputs"), fail);

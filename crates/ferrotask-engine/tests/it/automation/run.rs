@@ -2,20 +2,17 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The run-time checks of `docs/architecture.md` section 10.3: an A2b action
-//! with and without each of its conditions, the read-time priority check,
-//! and cancellations by the PROC 2.0.0 draft's rules (section 10.4 items 6
+//! with and without each of its conditions, and cancellations by the PROC 2.0.0 draft's rules (section 10.4 items 6
 //! and 7).
 
 use std::collections::BTreeMap;
 
 use ferrotask_engine::automation::class::{A2bAction, Never};
 use ferrotask_engine::automation::run::{
-    A2bCheck, A2bVerdict, CancelVerdict, Cancellation, Deployment, GrantStanding, HeldGrant,
-    InputState, Revert, RevertCause, Standing, Unmet, authorise, cancellation, revert_cause,
-    reverted,
+    A2bCheck, A2bVerdict, CancelVerdict, Cancellation, Deployment, HeldGrant, InputState, Unmet,
+    authorise, cancellation,
 };
 use ferrotask_engine::automation::trigger::{Firing, Trigger};
-use ferrotask_engine::worklist::Priority;
 
 use crate::automation::{grant_on, key};
 
@@ -126,14 +123,7 @@ fn without_the_cdr_declaration_the_a2b_action_is_a_proposal() {
 }
 
 #[test]
-fn a_grant_on_another_action_or_a_changed_hash_does_not_cover_it() {
-    let other_action = held(&[A2bAction::WorklistPriority]);
-    assert_eq!(
-        verdict(Some(&other_action), ON, &present()),
-        A2bVerdict::Propose {
-            unmet: vec![Unmet::Grant]
-        }
-    );
+fn a_grant_on_a_changed_hash_does_not_cover_it() {
     let changed = HeldGrant {
         id: "grant-7".to_owned(),
         grant: grant_on(key("artefact-0", "opt-1"), &[A2bAction::Score]),
@@ -156,7 +146,7 @@ fn an_absent_or_unknown_input_withholds_the_action_and_names_it() {
         ]);
         let key = key("artefact-1", "opt-1");
         let verdict = authorise(&A2bCheck {
-            action: A2bAction::WorklistPriority,
+            action: A2bAction::Score,
             key: &key,
             grant: Some(&grant),
             deployment: ON,
@@ -170,124 +160,6 @@ fn an_absent_or_unknown_input_withholds_the_action_and_names_it() {
             "{state:?}"
         );
     }
-}
-
-const STANDING: Standing = Standing {
-    grant: GrantStanding::Held,
-    halted: false,
-    ceilings: true,
-    deployment: ON,
-};
-
-#[test]
-fn an_applied_priority_stands_only_while_every_condition_holds() {
-    assert_eq!(None, revert_cause(STANDING));
-    for (standing, cause) in [
-        (
-            Standing {
-                grant: GrantStanding::Withdrawn,
-                ..STANDING
-            },
-            RevertCause::Withdrawal,
-        ),
-        (
-            Standing {
-                grant: GrantStanding::Lapsed,
-                ..STANDING
-            },
-            RevertCause::Lapse,
-        ),
-        (
-            Standing {
-                grant: GrantStanding::Retired,
-                ..STANDING
-            },
-            RevertCause::Retirement,
-        ),
-        (
-            Standing {
-                halted: true,
-                ..STANDING
-            },
-            RevertCause::Halt,
-        ),
-        (
-            Standing {
-                ceilings: false,
-                ..STANDING
-            },
-            RevertCause::Ceiling,
-        ),
-        (
-            Standing {
-                deployment: Deployment {
-                    unattended_clinical: false,
-                    ..ON
-                },
-                ..STANDING
-            },
-            RevertCause::Switch,
-        ),
-        (
-            Standing {
-                deployment: Deployment {
-                    cdr_binds_system_caller: false,
-                    ..ON
-                },
-                ..STANDING
-            },
-            RevertCause::Declaration,
-        ),
-    ] {
-        assert_eq!(Some(cause), revert_cause(standing), "{cause:?}");
-    }
-}
-
-#[test]
-fn the_grant_is_judged_before_the_halt_the_ceilings_the_switch_and_the_declaration() {
-    let everything_ended = Standing {
-        grant: GrantStanding::Retired,
-        halted: true,
-        ceilings: false,
-        deployment: Deployment {
-            unattended_clinical: false,
-            cdr_binds_system_caller: false,
-        },
-    };
-    assert_eq!(
-        Some(RevertCause::Retirement),
-        revert_cause(everything_ended)
-    );
-    assert_eq!(
-        RevertCause::ALL.len(),
-        RevertCause::ALL
-            .iter()
-            .map(|cause| cause.code())
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        "every cause has its own code"
-    );
-}
-
-#[test]
-fn a_revert_sets_back_the_prior_priority_only_while_the_act_s_value_stands() {
-    let urgent = Priority::Urgent.coded();
-    let stat = Priority::Stat.coded();
-    assert_eq!(
-        Revert::SetBack(Some(Priority::Routine)),
-        reverted(Some(&urgent), Priority::Urgent, Some(Priority::Routine))
-    );
-    assert_eq!(
-        Revert::SetBack(None),
-        reverted(Some(&urgent), Priority::Urgent, None),
-        "a task with no priority before the act has none after its revert"
-    );
-    assert_eq!(
-        Revert::Stays,
-        reverted(Some(&stat), Priority::Urgent, Some(Priority::Routine)),
-        "a performer's priority since the act stays"
-    );
-    assert_eq!(Revert::Stays, reverted(None, Priority::Urgent, None));
 }
 
 #[test]
@@ -375,7 +247,16 @@ fn a_stored_grant_authorises_only_the_actions_it_names_with_the_switch_and_the_d
         A2bVerdict::Propose {
             unmet: vec![Unmet::Grant]
         },
-        authorise_stored(A2bAction::WorklistPriority, grant(), on, &present()),
+        authorise_stored(
+            A2bAction::Score,
+            Some(StoredGrant {
+                id: "7",
+                actions: &[],
+                approver: "clinician-b",
+            }),
+            on,
+            &present()
+        ),
         "a grant names the action"
     );
     assert_eq!(
