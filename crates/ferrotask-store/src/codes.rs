@@ -5,20 +5,17 @@
 //! PROC 2.0.0 draft ("Task operations").
 //!
 //! [`set_in`] writes the code on an open task execution under the row
-//! version its caller read, with the `STRUCTURE_EVENT` of kind
-//! `business_status_set` or `priority_set` that names it, inside the
-//! caller's transaction. A terminal task is refused. No specification
+//! version its caller read, with the `RECORD_EVENT` that sets it, inside
+//! the caller's transaction. A terminal task is refused. No specification
 //! governs the store: our own design.
 
-use ferrotask_engine::history::{Attribution, Header, Pending};
+use ferrotask_engine::history::{self, Attribution, Header};
 use ferrotask_engine::lifecycle;
 use jiff::ZonedDateTime;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event::StructureEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
+use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use sqlx::PgConnection;
@@ -59,7 +56,7 @@ pub enum CodeError {
     State(#[source] lifecycle::Refusal),
     /// The history model refused the event.
     #[error(transparent)]
-    Event(#[from] ferrotask_engine::history::EventRefusal),
+    Event(#[from] history::EventRefusal),
     /// The record could not be read or written.
     #[error(transparent)]
     Execution(#[from] ExecutionError),
@@ -120,30 +117,27 @@ pub async fn set_in(
         setting.now,
         Attribution::new(setting.source.clone(), Some(setting.actor.clone()))?,
     );
-    let kind = match setting.field {
-        Field::BusinessStatus => StructureEventKind::BusinessStatusSet,
-        Field::Priority => StructureEventKind::PrioritySet,
+    let header = match setting.reason {
+        Some(reason) => header.with_reason(reason.clone()),
+        None => header,
     };
-    let code = setting.code.map(|code| Box::new(code.clone()));
-    let event = StructureEvent {
-        sequence: 0,
-        time: header.time().clone(),
-        source: setting.source,
-        actor: Some(Box::new(setting.actor.clone())),
-        reason: setting.reason.map(|reason| Box::new(reason.clone())),
-        comment: None,
-        kind,
-        item_execution: Some(task.uid.clone()),
-        item_id: Some(task.item_id.clone()),
-        record: None,
-        code: code.clone(),
-        instant: None,
-    };
-    let mut task = *task;
+    let mut set = (*task).clone();
     match setting.field {
-        Field::BusinessStatus => task.business_status = code,
-        Field::Priority => task.priority = code,
+        Field::BusinessStatus => set.business_status = setting.code.map(|code| Box::new(code.clone())),
+        // TODO(#904): a task's priority as the plan's own expression, with its pin.
+        Field::Priority => {
+            set.priority = setting.code.map(|code| {
+                Box::new(TerminologyCode {
+                    terminology_id: code.defining_code.terminology_id.value.clone(),
+                    terminology_version: None,
+                    code_string: code.defining_code.code_string.clone(),
+                    uri: None,
+                })
+            });
+        }
     }
+    let event = history::changed(header, &*task, &set)?;
+    let task = set;
     let record = ItemExecution::from(task);
     match execution::write(
         tx,
@@ -155,7 +149,7 @@ pub async fn set_in(
             }],
             ..Change::default()
         },
-        vec![Pending::new(ExecutionEvent::from(event))?],
+        vec![event],
         recording,
     )
     .await

@@ -67,7 +67,7 @@ use uuid::Uuid;
 use crate::appointment::{self, Booked};
 use crate::artefact::ArtefactError;
 use crate::execution::{self, Change, ExecutionError, Write};
-use crate::executor::{ExecutorError, minter, pending};
+use crate::executor::{ExecutorError, minter};
 use crate::history::Head;
 use crate::keys::Keys;
 use crate::scope::{self, ScopeId, ScopeKind};
@@ -1437,7 +1437,7 @@ async fn iterate<C: CdrPort + Sync>(
         .map(ItemExecution::from)
         .chain(next.reached.tasks.into_iter().map(ItemExecution::from))
         .collect();
-    let mut events = pending(created_events)?;
+    let mut events = created_events;
     events.extend(next.events);
     create(tx, execution_id, &items, &bound, events, recording).await?;
     let key = recording.subject;

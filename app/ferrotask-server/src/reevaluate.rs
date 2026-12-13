@@ -39,7 +39,6 @@ use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 use openehr_cds::draft::cds_3_0::result::evaluation_message::EvaluationMessage;
 use openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult;
 use openehr_cds::draft::cds_3_0::result::message_severity::MessageSeverity;
-use openehr_cds::draft::cds_3_0::result::unattended_act_record::UnattendedActRecord;
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use uuid::Uuid;
 
@@ -429,16 +428,4 @@ fn refuse(result: &mut EvaluationResult, output: &str, code: &str, detail: &str)
             subject: Some(output.to_owned()),
             detail: Some(detail.to_owned()),
         });
-}
-
-/// Returns the RFC 8785 bytes of `act`.
-#[expect(
-    clippy::disallowed_types,
-    reason = "an act record's JSON form is the seam its canonical bytes are taken over"
-)]
-pub(crate) fn canonical_act(
-    act: &UnattendedActRecord,
-) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
-    let value: serde_json::Value = serde_json::to_value(act)?;
-    Ok(ferrotask_cds::canonical::jcs_data(&value)?)
 }

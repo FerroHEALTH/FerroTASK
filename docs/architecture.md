@@ -596,7 +596,7 @@ the records it creates or changes, with their history events in order.
   a halted, unloaded or unusable definition, a subject of the wrong kind or
   EHR, and a parameter that is unknown, supplied twice, ill-typed or
   missing. It creates the execution in `planned`, with its first event and
-  one `CONTEXT_EVENT` of kind `set` per parameter, never the value. Until
+  one `RECORD_EVENT` per parameter's `CONTEXT_VALUE`, never the value. Until
   activation, `update_execution` may change the parameters, `based_on`,
   `encounter` and `timeline_origin`, each change recorded.
 - **Activation.** `activate` moves a `planned` execution to `active`. It
@@ -623,7 +623,7 @@ definition is neither created nor activated, hands the records to the pure
 function, and stores what it returns with its events. Creation stores
 each supplied parameter as a `CONTEXT_VALUE`, sealed under the subject's
 key for an individual. A discretionary item a performer adds is recorded
-by its `STRUCTURE_EVENT` `discretionary_added` naming that performer, and
+by the `RECORD_EVENT` of the group's `added_items` naming that performer, and
 its execution is created when the group reaches it: at once in a
 parallel group, after the members before it in a sequential one.
 
@@ -680,7 +680,7 @@ the generated `PROPOSAL` and `HOLD`, by the draft's class rules.
 `confirm_move` and `reject_move` are refused for a caller who is neither a
 performer of the target nor holds the deployment's confirming role. A
 confirmation is refused when the table no longer admits the move in the
-target's state. Each step returns the `STRUCTURE_EVENT` of its kind, and
+target's state. Each step returns the `RECORD_EVENT` of its change, and
 `ferrotask_store::moves` writes the record and its history records in the
 caller's transaction.
 
@@ -730,13 +730,13 @@ unknown ("The expression profile"). A choice derived from patient data is a
 the group's scope under the scope's row lock and row version, so a second or
 concurrent choice is refused, and leaves the unchosen branches' scopes,
 which disarms their arms (section 7.5). The history records a
-`STRUCTURE_EVENT` of kind `branch_chosen`, or `branch_overridden` with the
-reason. FerroTASK's own design for the store mechanics.
+`RECORD_EVENT` that sets the group's `chosen_branch`, with the reason of an
+override. FerroTASK's own design for the store mechanics.
 
 **Discretionary items** are admitted by the draft's `DISCRETIONARY_ITEM`
 rules (`applicability`, `authorised_roles`, `max_additions`) through
-`add_discretionary_item`, and recorded by a `STRUCTURE_EVENT` of kind
-`discretionary_added` with the performer as actor.
+`add_discretionary_item`, and recorded by the `RECORD_EVENT` of the group's
+`added_items` with the performer as actor.
 
 ### 7.5 Timing, events, scopes and timers
 
@@ -793,7 +793,7 @@ own design over the draft's rules.
 `ferrotask_engine::exit` applies an exit that triggered, or that a person
 confirmed through its `PROPOSAL`, to the open tasks of the exited item's
 scope by the scope-exit table below, and settles the exited item with its
-`STRUCTURE_EVENT` of kind `exited` once nothing in its scope is open; an
+`OCCURRENCE_EVENT` of kind `exit` once nothing in its scope is open; an
 exit armed on a task plan ends the whole plan.
 `ferrotask_engine::repeat::instances` creates the instances of a parallel
 repeat when it is reached, and a parallel repeat with fewer instances than
@@ -1205,10 +1205,12 @@ in the task's patient's EHR (`Inv_entries_per_patient`).
 Every operation of `ferrotask_engine::phase` and
 `ferrotask_engine::execution` is stored the same way, through
 `ferrotask_store::execution`: the records it creates or changes and their
-events, admitted by the history model, in one transaction. The store
-refuses a write whose events do not record it: a record created with no
-creation event, a status or state moved with no event of that move, or an
-event naming a record or move the write does not hold (rule H1).
+events, admitted by the history model, in one transaction. The store folds
+each target's events with `ferrotask_engine::history::apply`, the fold a
+reader rebuilds records with, and refuses a write whose fold disagrees with
+what it stores: a record created whose fold is not the record, a record
+changed that lacks an attribute its events set or keeps one they cleared,
+or an event naming a record the write does not hold (rule H1).
 
 ### 8.3 Durable timers
 
@@ -1325,15 +1327,22 @@ A work plan execution's chain is the PROC 2.0.0 draft's history ("History
 model"): each row is one `EXECUTION_EVENT` of the generated
 `openehr_proc::draft::proc_2_0` classes as canonical JSON, the row's
 event kind its class name and its sequence number the event's `sequence`,
-so the sequence starts at 1 with no gap (rule H2). The engine builds each
-event from the move that causes it (`ferrotask_engine::history`, the
-lifecycle move through the transition table), and the store fills the
-sequence number under the append lock. An event that names an EHR or the
-subject (a work plan execution's creation, an item execution's creation
-with an `ehr_id`, a `focus` or `entries`, a move with `entries`, a context
-change with a `source_entry`) is sealed under the subject's key, so an
-erasure shreds exactly those (8.5); every other event is stored in the
-clear and names records by id only. The `history_segment` table holds the
+so the sequence starts at 1 with no gap (rule H2). Every event names the
+record it changes in `target` and carries the attributes it set in
+`change` and those it made absent in `cleared` ("History model", rules 5
+and 6): a `RECORD_EVENT` for a plain change, creation included, an
+event of its own class for a move with a verb, and an `OCCURRENCE_EVENT`
+for what changed no record. `ferrotask_engine::history` builds every
+change the same way, by comparing a record's canonical JSON before and
+after the move, so a new attribute of a record class needs no new event
+code; the lifecycle move is checked against the transition table first.
+The store fills the sequence number under the append lock. An event whose
+change sets an attribute that names a patient (`ehr_id`, `focus`,
+`entries`, `reported_entries`, `based_on`, `encounter`, or a context
+value's `source`) is sealed under the subject's key, so an erasure shreds
+exactly those (8.5); every other event is stored in the clear and names
+records by id only. A `CONTEXT_VALUE` has one uid per variable and scope,
+`<root>::<variable>`, so every set of it changes the same record. The `history_segment` table holds the
 draft's `HISTORY_SEGMENT` records: the first opens at sequence 1, each
 closes when the next opens at 10,000 events or when the execution's
 terminal status event is appended, each names the one before it, and a
@@ -2084,7 +2093,7 @@ them, by its index under every retained lookup key, and records each match
 once per contribution in `watch_reread`, the variable to read again. A
 change of an archetype no watch names records nothing and reads nothing
 (`ferrotask_server::watch`). The re-read below reads the variable again,
-records its `CONTEXT_EVENT` and evaluates the conditions that read it. The
+records its `RECORD_EVENT` and evaluates the conditions that read it. The
 storage is FerroTASK's own design.
 
 **The re-read.** A variable is due when a re-read of it is pending or a
@@ -2096,7 +2105,7 @@ requirement with a `currency` it then runs the requirement's stored query,
 takes the newest matching entry's anchor time (CDS 3.0.0 draft master06,
 "Time window and anchor") and keeps in the watch's `stale_at` the instant
 that entry passes the currency, or nothing when it already has. One
-transaction stores the value with its `CONTEXT_EVENT`, removes the re-reads
+transaction stores the value with its `RECORD_EVENT`, removes the re-reads
 the read answered and marks `stale_at`. A read that fails writes nothing,
 so its re-reads stay pending for the next pass. The engine then
 re-evaluates only the armed conditions that read the variable, directly or
@@ -4472,7 +4481,7 @@ recorded:
    tasks done in the lost window, it reads each execution not ended in its
    own transaction: the definition its artefact holds, its live task plan,
    group and task scopes, and the instant each record was reached (a task
-   plan's `start_time`, an item's `ITEM_EXECUTION_CREATED_EVENT`). It
+   plan's `start_time`, the time of an item's creation event). It
    derives their timers with the computation activation arms with, a
    `planned` task's `earliest_start` included, disarms every unfired,
    unclaimed timer of the execution and arms the derived set in its place.

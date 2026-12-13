@@ -115,6 +115,7 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("template", &["INSERT", "SELECT"]),
     ("timer", &["DELETE", "INSERT", "SELECT", "UPDATE"]),
     ("timer_rearm", &["INSERT", "SELECT"]),
+    ("unattended_act", &["INSERT", "SELECT"]),
     ("user_mapping", &["INSERT", "SELECT"]),
     ("watch", &["INSERT", "SELECT"]),
     ("watch.disarmed_at", &["UPDATE"]),

@@ -9,7 +9,7 @@
 //! execution's `ehr_id` or the scoping item execution's, and the value the
 //! variable holds; makes the call through
 //! [`ferrotask_engine::populate::populate`] with no transaction open; and
-//! stores the value with its `CONTEXT_EVENT` through [`execution::write()`],
+//! stores the value with its `RECORD_EVENT` through [`execution::write()`],
 //! sealed under the subject's key for an individual. A call that sets no
 //! value writes nothing, so the stored value stays as it was. No
 //! specification governs the transaction boundaries: our own design.
@@ -55,7 +55,7 @@ pub struct Populating<'a> {
 pub struct Stored {
     /// The value as it is now stored.
     pub value: ContextValue,
-    /// The history head after its `CONTEXT_EVENT`.
+    /// The history head after its `RECORD_EVENT`.
     pub head: Head,
 }
 
@@ -86,7 +86,7 @@ where
 }
 
 /// Reads `populating.variable` through its populating call on `cdr` or
-/// `systems` and stores the value with its `CONTEXT_EVENT`.
+/// `systems` and stores the value with its `RECORD_EVENT`.
 ///
 /// # Errors
 ///

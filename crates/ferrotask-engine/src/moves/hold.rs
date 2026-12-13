@@ -276,12 +276,12 @@ pub fn open(
         hold_until.map(|until| *until),
         stamp.time(),
     );
-    let event = event(None, &hold, source, actor, stamp)?;
+    let event = event(None, &hold, source, actor, None, stamp)?;
     Ok(Opened { hold, event })
 }
 
-/// Ends `hold` on `answerer`'s `acknowledge_hold` by `actor`, applying its
-/// outcome to the task `task` in `state`.
+/// Ends `hold` on `answerer`'s `acknowledge_hold` by `actor` with the
+/// caller's `comment`, applying its outcome to the task `task` in `state`.
 ///
 /// # Errors
 ///
@@ -292,6 +292,7 @@ pub fn acknowledge(
     hold: &Hold,
     answerer: Answerer,
     actor: PartyProxy,
+    comment: Option<String>,
     task: Task,
     state: &TaskState,
     stamp: Stamp<'_>,
@@ -307,6 +308,7 @@ pub fn acknowledge(
         &ended,
         EventSource::Performer,
         Some(actor),
+        comment,
         stamp,
     )?;
     Ok(Ended {
@@ -345,7 +347,7 @@ pub fn expire(
     }
     let applied = apply(hold, task, state)?;
     let ended = end(hold, HoldState::Expired, stamp);
-    let event = event(Some(hold), &ended, EventSource::Timer, None, stamp)?;
+    let event = event(Some(hold), &ended, EventSource::Timer, None, None, stamp)?;
     Ok(Ended {
         hold: ended,
         event,
@@ -362,7 +364,7 @@ pub fn expire(
 pub fn release(hold: &Hold, stamp: Stamp<'_>) -> Result<Ended, HoldRefusal> {
     is_open(hold)?;
     let ended = end(hold, HoldState::Released, stamp);
-    let event = event(Some(hold), &ended, EventSource::System, None, stamp)?;
+    let event = event(Some(hold), &ended, EventSource::System, None, None, stamp)?;
     Ok(Ended {
         hold: ended,
         event,
@@ -405,8 +407,13 @@ fn event(
     after: &Hold,
     source: EventSource,
     actor: Option<PartyProxy>,
+    comment: Option<String>,
     stamp: Stamp<'_>,
 ) -> Result<Pending, EventRefusal> {
     let header = Header::at(stamp.time(), Attribution::new(source, actor)?);
+    let header = match comment {
+        Some(comment) => header.with_caller_comment(comment),
+        None => header,
+    };
     history::record(header, before, after)?.ok_or(EventRefusal::Unchanged)
 }

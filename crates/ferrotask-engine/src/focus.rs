@@ -8,7 +8,7 @@
 //! [`evaluate`] evaluates a task's `TASK._focus_` over the plan context and
 //! the values the execution holds. [`resolve`] asks the CDR for the EHR of
 //! a focus that names a person, and [`apply`] writes the [`Resolution`]
-//! into the item execution and its `ITEM_EXECUTION_CREATED_EVENT`: the
+//! into the item execution and its creation event: the
 //! focus, and the patient's `ehr_id` when the focus names one. A focus on a
 //! person whose EHR the CDR does not resolve fails the execution: it is
 //! created in `planned` and moved to `failed` with the coded reason

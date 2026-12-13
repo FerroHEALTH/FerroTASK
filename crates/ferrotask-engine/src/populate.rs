@@ -8,7 +8,7 @@
 //! [`populate`] makes the variable's `QUERY_CALL` through the [`CdrPort`]
 //! or its non-decision `SYSTEM_CALL` through the [`SystemCaller`] port,
 //! takes the call's output the variable's `output` names, and returns the
-//! `CONTEXT_VALUE` it becomes with the `CONTEXT_EVENT` that records it. A
+//! `CONTEXT_VALUE` it becomes with the `RECORD_EVENT` that records it. A
 //! `QUERY_CALL` runs the stored query it names at its version, with the AQL
 //! parameter `ehr_id` bound to the EHR the value is read against and the
 //! others from `input_map`; its outputs are the result's columns by alias.

@@ -32,12 +32,14 @@ use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_cds::draft::cds_3_0::module::content_digest::ContentDigest;
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 use openehr_cds::draft::cds_3_0::output::output_definition::OutputDefinition;
 use openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult;
-use openehr_cds::draft::cds_3_0::result::unattended_act_kind::UnattendedActKind;
 use openehr_cds::draft::cds_3_0::result::unattended_act_record::UnattendedActRecord;
+use serde_json::value::RawValue;
 use uuid::Uuid;
 
 use crate::authority::{Authority, Unmet};
@@ -288,32 +290,96 @@ impl Scores {
         }))
     }
 
-    /// The act's `UNATTENDED_ACT_RECORD` as canonical JSON, its committed
-    /// version left for the commit lane.
+    /// The act as the commit point keeps it until the CDR holds its
+    /// composition.
     fn act(
         &self,
         scoring: &Scoring<'_>,
         grant_id: i64,
         approver: String,
     ) -> Result<Vec<u8>, ScoreError> {
-        let grant = HierObjectId::new(format!("ferrotask.eu::automation_grant.{grant_id}"))
-            .map_err(|error| ScoreError::Encode(Box::new(error)))?;
-        let record = UnattendedActRecord {
+        let encode = |error: Box<dyn std::error::Error + Send + Sync>| ScoreError::Encode(error);
+        let pending = PendingAct {
+            uid: HierObjectId::new(Uuid::now_v7().to_string()).map_err(|e| encode(Box::new(e)))?,
+            subject: scoring.result.subject.clone(),
             result: scoring.result.uid.clone(),
             output: scoring.output.name.clone(),
-            kind: UnattendedActKind::Commit,
-            grant,
-            approver,
+            authorisation: format!("ferrotask.eu::automation_grant.{grant_id}"),
+            authorised_by: approver,
             module_digest: scoring.result.module_digest.clone(),
-            value: scoring.written.to_owned(),
-            committed_version: None,
-            worklist_items: None,
+            value: RawValue::from_string(scoring.written.to_owned())
+                .map_err(|e| encode(Box::new(e)))?,
             time: Iso8601DateTime {
                 value: scoring.now.timestamp().to_string(),
             },
             actor: self.client_id.clone(),
         };
-        crate::reevaluate::canonical_act(&record).map_err(ScoreError::Encode)
+        serde_json::to_vec(&pending).map_err(|e| encode(Box::new(e)))
+    }
+}
+
+/// An unattended `score` act before the CDR holds its composition: its
+/// `UNATTENDED_ACT_RECORD` but the committed version, which the commit lane
+/// adds (CDS 3.0.0 draft master10).
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct PendingAct {
+    /// The record's identifier.
+    pub uid: HierObjectId,
+    /// The EHR committed to.
+    pub subject: HierObjectId,
+    /// The evaluation result whose output is committed.
+    pub result: HierObjectId,
+    /// The output's name.
+    pub output: String,
+    /// The grant the act runs under.
+    pub authorisation: String,
+    /// The person who approved that grant.
+    pub authorised_by: String,
+    /// The digest of the module acted for.
+    pub module_digest: ContentDigest,
+    /// The value committed, its canonical JSON.
+    pub value: Box<RawValue>,
+    /// When the act happened.
+    pub time: Iso8601DateTime,
+    /// The system identity that acts.
+    pub actor: String,
+}
+
+impl std::fmt::Debug for PendingAct {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PendingAct")
+            .field("output", &self.output)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PendingAct {
+    /// Returns the act's record, naming `version` as the version committed.
+    ///
+    /// # Errors
+    ///
+    /// Returns the failure to read the value.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "UNATTENDED_ACT_RECORD.value is Any, which the generated record holds as JSON"
+    )]
+    pub fn committed(
+        self,
+        version: ObjectVersionId,
+    ) -> Result<UnattendedActRecord, serde_json::Error> {
+        Ok(UnattendedActRecord {
+            uid: self.uid,
+            subject: self.subject,
+            result: self.result,
+            output: self.output,
+            authorisation: self.authorisation,
+            authorised_by: self.authorised_by,
+            module_digest: self.module_digest,
+            value: serde_json::from_str::<serde_json::Value>(self.value.get())?,
+            committed_version: version,
+            time: self.time,
+            actor: self.actor,
+        })
     }
 }
 

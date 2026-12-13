@@ -18,9 +18,7 @@
 
 use std::fmt;
 
-use ferrotask_engine::history::{
-    self, Attribution, EventRefusal, Header, ItemExecution as EventItem, Move,
-};
+use ferrotask_engine::history::{self, Attribution, EventRefusal, Header, Move};
 use ferrotask_engine::lifecycle::{Cause, Commits, Item, Task, WorkedBy};
 use sqlx::PgPool;
 
@@ -201,31 +199,26 @@ fn completed(
         "id": { "_type": "OBJECT_VERSION_ID", "value": commit.version },
     }))
     .map_err(DecideError::Version)?;
-    let event_item = EventItem {
-        uid: task.uid.clone(),
-        item_id: task.item_id.clone(),
-        execution_number: task.execution_number,
-    };
     // NOTE: docs/architecture.md section 25.1, step 4: the key proves the task committed to the EHR; who worked it the CDR's audit names.
     let item = Item::Task(Task {
         worked_by: WorkedBy::Person,
         commits: Commits::ToEhr,
     });
-    let (to, pending) = history::transition(
-        &event_item,
+    let header = Header::new(now, Attribution::system()).with_comment(COMMENT);
+    let step = history::transition(
         &Move {
             item,
             from: &task.state,
             verb: &verb,
             cause: &Cause::Recovered,
         },
-        Header::new(now, Attribution::system()).with_comment(COMMENT),
-        vec![entry.clone()],
+        &header,
         None,
     )?;
     let mut record = task.clone();
-    record.state = to;
+    record.state = step.to().clone();
     record.entries.get_or_insert_with(Vec::new).push(entry);
+    let pending = step.event(header, &**task, &record)?;
     Ok(Step {
         record: ItemExecution::TaskExecution(record),
         events: vec![pending],

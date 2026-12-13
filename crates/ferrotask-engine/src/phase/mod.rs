@@ -295,8 +295,8 @@ pub struct Updated {
 /// Changes a `planned` execution's parameters, `based_on`, `encounter` and
 /// `timeline_origin` ("Phases", Creation; rule E28).
 ///
-/// Each parameter set is recorded as a `CONTEXT_EVENT` of kind `set`, never
-/// its value, and the other fields in one `EXECUTION_UPDATED_EVENT` holding
+/// Each parameter set is recorded as a `RECORD_EVENT` of its context value,
+/// never its value, and the other fields in one `RECORD_EVENT` holding
 /// each field changed. A `timeline_origin` set so is kept at activation.
 ///
 /// # Errors

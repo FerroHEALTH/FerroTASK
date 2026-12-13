@@ -2580,7 +2580,7 @@
             "$ref": "#/components/responses/Unavailable"
           },
           "201": {
-            "description": "The STRUCTURE_EVENT branch_chosen or branch_overridden is recorded; Location names it in the history and ETag is the group's.",
+            "description": "The RECORD_EVENT of the group's chosen_branch is recorded; Location names it in the history and ETag is the group's.",
             "headers": {
               "Location": {
                 "description": "Where the created record or event is.",
@@ -2698,7 +2698,7 @@
             "$ref": "#/components/responses/Unavailable"
           },
           "201": {
-            "description": "The STRUCTURE_EVENT discretionary_added is recorded; Location names it in the history and ETag is the group's.",
+            "description": "The RECORD_EVENT of the group's added_items is recorded; Location names it in the history and ETag is the group's.",
             "headers": {
               "Location": {
                 "description": "Where the created record or event is.",
@@ -3256,7 +3256,7 @@
             "$ref": "#/components/responses/Unavailable"
           },
           "201": {
-            "description": "The STRUCTURE_EVENT hold_acknowledged is recorded; Location names it in the history and ETag is the hold's.",
+            "description": "The RECORD_EVENT that ends the hold is recorded; Location names it in the history and ETag is the hold's.",
             "headers": {
               "Location": {
                 "description": "Where the created record or event is.",
@@ -3455,7 +3455,7 @@
             "$ref": "#/components/responses/Unavailable"
           },
           "201": {
-            "description": "The STRUCTURE_EVENT proposal_confirmed or proposal_rejected is recorded; Location names it in the history and ETag is the proposal's.",
+            "description": "The RECORD_EVENT that decides the proposal is recorded; Location names it in the history and ETag is the proposal's.",
             "headers": {
               "Location": {
                 "description": "Where the created record or event is.",
@@ -5638,7 +5638,7 @@
             "$ref": "#/components/responses/Unavailable"
           },
           "201": {
-            "description": "The STRUCTURE_EVENT notification_received is recorded; Location names it in the history.",
+            "description": "The OCCURRENCE_EVENT of kind notification is recorded; Location names it in the history.",
             "headers": {
               "Location": {
                 "description": "Where the created record or event is.",
@@ -5759,7 +5759,7 @@
             "$ref": "#/components/responses/Unavailable"
           },
           "201": {
-            "description": "The EXECUTION_STATUS_EVENT is recorded; Location names it in the history and ETag is the execution's. The body follows Prefer: none under return=minimal, {\"work_plan_execution\": …, \"sequence\": n} under return=identifier, the WORK_PLAN_EXECUTION under return=representation.",
+            "description": "The RECORD_EVENT of the status change is recorded; Location names it in the history and ETag is the execution's. The body follows Prefer: none under return=minimal, {\"work_plan_execution\": …, \"sequence\": n} under return=identifier, the WORK_PLAN_EXECUTION under return=representation.",
             "headers": {
               "Location": {
                 "description": "Where the created record or event is.",

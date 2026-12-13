@@ -574,7 +574,7 @@ pub fn plan_status(body: &TaskState) -> Result<ExecutionStatus, AdvanceError> {
 }
 
 /// Moves the started task plan execution `plan` to the status its body's
-/// `state` gives at `now`, with its `EXECUTION_STATUS_EVENT`; `None` when
+/// `state` gives at `now`, with its `RECORD_EVENT`; `None` when
 /// its status does not change.
 ///
 /// # Errors

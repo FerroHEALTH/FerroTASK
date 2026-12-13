@@ -26,9 +26,7 @@ use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::{
-    TaskTransitionEvent, TaskTransitionEventData,
-};
+use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -107,22 +105,23 @@ pub(super) async fn end(connection: &mut PgConnection) -> Result<usize, ErasureE
                     subject: None,
                 },
                 |sequence| {
-                    ExecutionEvent::from(TaskTransitionEvent::from(TaskTransitionEventData {
+                    ExecutionEvent::from(TaskTransitionEvent {
                         sequence,
                         time: time.clone(),
                         source: EventSource::System,
                         actor: None,
                         reason: Some(Box::new(reason.clone())),
                         comment: None,
-                        item_execution: id.into(),
-                        item_id: item_id.clone(),
-                        execution_number: number,
-                        transition: Some(TaskTransition::Abandon),
-                        from_state: Some(from.clone()),
-                        to_state: TaskState::Abandoned,
-                        entries: None,
+                        authorisation: None,
+                        target: Some(id.into()),
+                        change: Some(Box::new(serde_json::json!({
+                            "_type": if is_group { "GROUP_EXECUTION" } else { "TASK_EXECUTION" },
+                            "state": TaskState::Abandoned.as_str(),
+                        }))),
+                        cleared: None,
+                        transition: TaskTransition::Abandon,
                         proposal: None,
-                    }))
+                    })
                 },
             )
             .await?;

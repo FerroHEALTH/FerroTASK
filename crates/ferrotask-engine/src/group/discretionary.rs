@@ -5,7 +5,7 @@
 //!
 //! [`admit`] checks a performer's `add_discretionary_item` against the
 //! offer's applicability, authorised roles and count, and [`added`] writes
-//! the `STRUCTURE_EVENT` of kind `discretionary_added` that records the
+//! the `RECORD_EVENT` of the group's `added_items` that records the
 //! addition with its actor. An added item joins the group execution after
 //! its existing members.
 
