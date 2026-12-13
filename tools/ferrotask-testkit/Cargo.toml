@@ -38,6 +38,8 @@ reqsign-crypto-rustcrypto.workspace = true
 reqwest = { workspace = true, features = ["rustls"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
+# The count gates read pg_stat_statements.
+sqlx.workspace = true
 testcontainers.workspace = true
 thiserror.workspace = true
 # The seeder holds a bounded number of ITS-REST calls in flight on tasks.

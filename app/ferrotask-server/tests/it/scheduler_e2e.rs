@@ -20,6 +20,7 @@ use ferrotask_store::journal::check::Finding;
 use ferrotask_store::scope::{self, NewScope, ScopeKind};
 use ferrotask_store::store::Store;
 use ferrotask_store::timer::{self, ClaimInstant, FireError, NewTimer};
+use ferrotask_testkit::statements;
 use jiff::{SignedDuration, Timestamp};
 use sqlx::AssertSqlSafe;
 use tokio::sync::watch;
@@ -270,4 +271,22 @@ async fn a_scheduler_without_a_service_identity_applies_no_timer() {
         .await
         .unwrap();
     assert_eq!(0, fired, "the refused timer stays for a later tick");
+}
+
+#[tokio::test]
+async fn a_tick_that_fires_64_timers_stays_within_its_statements() {
+    if !admitted("a_tick_that_fires_64_timers_stays_within_its_statements") {
+        return;
+    }
+    let stores = seeded().await;
+    armed(&stores, 64).await;
+    let (scheduler, _) = scheduler(&stores, "replica-1");
+    let (_stop, running) = watch::channel(false);
+    statements::reset(stores.owner.pool()).await.unwrap();
+    let ticked = scheduler.tick(ClaimInstant::At(noon()), &running).await;
+    let counted = statements::count(stores.owner.pool(), "task_app")
+        .await
+        .unwrap();
+    assert_eq!(64, ticked.fired.len(), "one tick fires every due timer");
+    statements::within("scheduler_tick_64", counted).unwrap();
 }

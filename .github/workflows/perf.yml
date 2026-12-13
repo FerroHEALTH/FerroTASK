@@ -3,14 +3,19 @@
 
 # The timed gates of the perf gate (#97, docs/architecture.md section 16):
 # each budget a time can only be judged against on a runner that runs nothing
-# else. A time depends on the runner's load, so the timed gates run here, in
-# one job with one test at a time, and the container suites of ci.yml skip
-# them (FERROTASK_PERF) and check the same paths by count. It runs each week,
-# on dispatch, and on the release lane, where a breach refuses the release.
-# The gates and their budgets:
+# else. The count gates run in the container suites of ci.yml on every pull
+# request; a time depends on the runner's load, so the timed gates run here,
+# in one job with one test at a time, and the container suites skip them
+# (FERROTASK_PERF). It runs each week, on dispatch, and on the release lane,
+# where a breach refuses the release. The gates and their budgets:
+#   - a page of 20 of the worklist: the same statements at 1,000, 10,000 and
+#     50,000 executions, p99 under 200 ms at 50,000 (#812);
+#   - a task transition at 64 tasks in the execution: p99 under 50 ms;
 #   - a cold CDS Hooks call, a token exchange and its evaluation included:
 #     p99 within 400 ms at the service (#150, CDS Hooks 2.0.1 "on the order
-#     of 500 ms").
+#     of 500 ms");
+#   - the commit lane, with a CDR answering each call in 50 ms: 8 attempts
+#     in flight commit at least 6 times the points a second of 1 (#817).
 # No specification governs the gate: our own design.
 name: Perf
 
@@ -53,4 +58,4 @@ jobs:
         run: >-
           cargo nextest run --locked --release -p ferrotask-store -p ferrotask-server
           --test-threads 1 --no-fail-fast --success-output immediate
-          -E 'test(/within_[0-9]+_ms_at_p99/)'
+          -E 'test(/within_[0-9]+_ms_at_p99|six_times_the_points_a_second/)'
