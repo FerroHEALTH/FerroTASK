@@ -10,8 +10,8 @@
 //! FerroTASK issued to that same `iss` through that service, naming only
 //! suggestions the card carried; any other item is refused and logged. A
 //! recorded item joins the card's decision record, sealed into its chain
-//! with the user's comment, and the card's outcome counts toward its
-//! artefact's acceptance and override rates (`ferrotask_store::hook::rates`).
+//! with the user's comment, so the card's outcome stays on record against
+//! the artefact that issued it.
 //!
 //! A Feedback object names no user, so it is no person's act, while a
 //! `draft_entry` is committed only by a clinician under their own identity
