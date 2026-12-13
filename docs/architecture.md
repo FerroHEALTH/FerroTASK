@@ -4097,9 +4097,9 @@ its own form (master11, master13).
 - **Performance** is measured against the previous release before v0.1.0
   and every stable release after it (the family's perf gate), and the gate
   holds the CDS Hooks latency budget of section 11.2 (p99 400 ms at the
-  service). A latency test holds a cold call, with an empty token cache so
-  the call signs an assertion and pays a token exchange, plus its
-  evaluation, within that p99 400 ms on the reference setup.
+  service): `perf.yml`, on a runner alone, holds a cold call, with an empty
+  token cache so it signs an assertion and pays a token exchange, plus its
+  evaluation, within that p99; CI holds the call's exchange and CDR calls.
 
 ## 17. Supply chain and release
 

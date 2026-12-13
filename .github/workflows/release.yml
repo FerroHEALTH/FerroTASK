@@ -392,11 +392,20 @@ jobs:
       digest: ${{ needs.build-image.outputs.digest }}
       tags: ${{ needs.build-image.outputs.tags }}
 
+  # ---- perf: the timed gates on the release commit (#97) ---------------------
+  # A call and nothing else: a breach of a time budget refuses the release.
+  perf:
+    name: perf gate
+    needs: plan
+    permissions:
+      contents: read # check out the release commit
+    uses: ./.github/workflows/perf.yml
+
   # ---- finalize-release: verify the asset set, then PUBLISH -----------------
 
   finalize-release:
     name: github release (publish)
-    needs: [plan, github-release, build-binaries, build-image, vulnerability-record]
+    needs: [plan, github-release, build-binaries, build-image, vulnerability-record, perf]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

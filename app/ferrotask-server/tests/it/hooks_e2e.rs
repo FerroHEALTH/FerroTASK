@@ -49,6 +49,7 @@ use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_testkit::containers::cdr;
 use ferrotask_testkit::issuer::{AUDIENCE as ISSUED_AUDIENCE, TestIssuer};
 use ferrotask_testkit::seed::{SUBJECT_NAMESPACE, TEMPLATE_ID};
+use ferrotask_testkit::timed::{P99_SAMPLES, p99, timed_enabled};
 use ferrotask_tp::source::DefinitionSource;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde_json::{Value, json};
@@ -720,11 +721,57 @@ fn switchable(at: Arc<std::sync::Mutex<url::Url>>) -> ItsRestCdr {
     .unwrap()
 }
 
+/// The CDR calls one cold call makes, each written as an access record.
+const COLD_CALL_CDR_CALLS: usize = 5;
+
+// NOTE: docs/architecture.md sections 11.2 and 16: CI holds a cold call's round trips; its p99 400 ms is held by the perf lane alone.
+#[tokio::test]
+async fn every_cold_call_pays_one_token_exchange_and_the_same_cdr_calls() {
+    if !admitted("every_cold_call_pays_one_token_exchange_and_the_same_cdr_calls") {
+        return;
+    }
+    // NOTE: EHRbase's EHR answer has no ehr_access (#657), and its stored query name carries the version (#655).
+    deviates_on_ehrbase(
+        &[655],
+        "every_cold_call_pays_one_token_exchange_and_the_same_cdr_calls",
+        async move {
+            let cdr = cdr().await.unwrap();
+            let seed = seeded(&cdr, 1, 3).await;
+            let bed = Bed::new(adapter(&cdr), true, Exchange).await;
+            let patient = seed.ehrs[0].subject.id().to_owned();
+            cards(
+                bed.call(0, &patient, Some(USER), &Uuid::new_v4().to_string())
+                    .await,
+            )
+            .await;
+            for _ in 0..3 {
+                bed.onward.forget(CLINICIAN);
+                let exchanged = exchanges(&bed.authorization).await;
+                let called = bed.records.records().len();
+                let answered = bed
+                    .call(0, &patient, Some(USER), &Uuid::new_v4().to_string())
+                    .await;
+                assert_eq!(1, cards(answered).await.len());
+                assert_eq!(
+                    (exchanged + 1, called + COLD_CALL_CDR_CALLS),
+                    (
+                        exchanges(&bed.authorization).await,
+                        bed.records.records().len()
+                    ),
+                    "a cold call pays one token exchange and its CDR calls"
+                );
+            }
+        },
+    )
+    .await;
+}
+
 // NOTE: docs/architecture.md sections 11.2 and 16: a cold call, which signs an assertion and
 // pays a token exchange, plus its evaluation, stays within p99 400 ms at the service.
 #[tokio::test]
 async fn a_cold_exchange_and_an_evaluation_stay_within_400_ms_at_p99() {
-    if !admitted("a_cold_exchange_and_an_evaluation_stay_within_400_ms_at_p99") {
+    if !admitted("a_cold_exchange_and_an_evaluation_stay_within_400_ms_at_p99") || !timed_enabled()
+    {
         return;
     }
     // NOTE: EHRbase's EHR answer has no ehr_access (#657), and its stored query name carries the version (#655).
@@ -741,8 +788,8 @@ async fn a_cold_exchange_and_an_evaluation_stay_within_400_ms_at_p99() {
                     .await,
             )
             .await;
-            let mut took = Vec::with_capacity(100);
-            for _ in 0..100 {
+            let mut took = Vec::with_capacity(P99_SAMPLES);
+            for _ in 0..P99_SAMPLES {
                 bed.onward.forget(CLINICIAN);
                 let exchanged = exchanges(&bed.authorization).await;
                 let started = std::time::Instant::now();
@@ -757,8 +804,7 @@ async fn a_cold_exchange_and_an_evaluation_stay_within_400_ms_at_p99() {
                     "a cold exchange"
                 );
             }
-            took.sort();
-            let p99 = took[98];
+            let p99 = p99(&took).unwrap();
             assert!(
                 p99 <= Duration::from_millis(400),
                 "p99 {p99:?} over the 400 ms budget"
