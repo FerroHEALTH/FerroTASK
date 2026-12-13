@@ -15,6 +15,7 @@
 //! A failed call is kept as its answer and fails the effect as it did. No
 //! specification governs this: our own design.
 
+use std::cell::Cell;
 use std::future::{Future, ready};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -22,6 +23,25 @@ use ferrotask_engine::cdr::{
     CdrPort, Commit, CompositionVersion, ContributionUid, EhrId, QueryRequest, Rows, StoredQuery,
     Subject, Template, TemplateId, VersionUid,
 };
+
+tokio::task_local! {
+    /// The calls the claim this task runs missed an answer for.
+    static MISSED: Cell<usize>;
+}
+
+/// Runs `claim` counting the calls it misses an answer for, which
+/// [`missed`] reads inside it; each claim of a scheduler runs in a count of
+/// its own, so claims side by side never see each other's misses.
+pub async fn counting<F: Future>(claim: F) -> F::Output {
+    MISSED.scope(Cell::new(0), claim).await
+}
+
+/// The calls the counted claim this task runs has missed an answer for so
+/// far; 0 outside one.
+#[must_use]
+pub fn missed() -> usize {
+    MISSED.try_with(Cell::get).unwrap_or(0)
+}
 
 /// One CDR call an effect made.
 #[derive(Clone, PartialEq)]
@@ -94,16 +114,6 @@ where
         }
     }
 
-    /// How many calls wait for [`Self::fetch`], which tells a caller
-    /// whether the effect it ran needed one.
-    #[must_use]
-    pub fn waiting(&self) -> usize {
-        self.needed
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len()
-    }
-
     /// Forgets every answer, so the next claim reads the CDR afresh.
     pub fn clear(&self) {
         self.known
@@ -156,6 +166,10 @@ where
             return reply.clone().map_err(AnswerError::Failed);
         }
         drop(known);
+        // NOTE: no specification governs this: our own design; outside a counted claim no caller asks how many calls it missed.
+        MISSED
+            .try_with(|missed| missed.set(missed.get() + 1))
+            .unwrap_or(());
         self.needed
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

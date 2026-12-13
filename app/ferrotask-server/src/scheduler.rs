@@ -63,6 +63,10 @@ pub const FIRINGS_PER_TICK: usize = 256;
 /// of its own (`timer::fire_batch`).
 pub const BATCH: usize = 64;
 
+/// The batches one replica fires side by side, each a transaction and a
+/// pooled connection of its own.
+pub const PARALLEL_BATCHES: usize = 4;
+
 /// The most times one tick fetches the CDR answers its effects wait for,
 /// so an effect that keeps asking for new ones never holds the loop.
 pub const FETCHES_PER_TICK: usize = 16;
@@ -87,7 +91,7 @@ pub type FetchFuture<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
 /// the firing record it returns is stored with the timer.
 ///
 /// An effect makes no CDR call while the claim's transaction is open: a
-/// call it has no answer for counts in [`Self::waiting`], the scheduler
+/// call it has no answer for counts in [`answers::missed`], the scheduler
 /// rolls the effect back and releases the claim, makes the calls through
 /// [`Self::fetch`] once the transaction has committed, and claims the timer
 /// again.
@@ -113,11 +117,6 @@ pub trait TimerEffect: Send + Sync {
         _at: ClaimInstant,
     ) -> ExpiryFuture<'a> {
         Box::pin(async { Err(EffectError(Box::new(AppliedError::NoServiceIdentity))) })
-    }
-
-    /// The CDR calls the effects run so far wait for.
-    fn waiting(&self) -> usize {
-        0
     }
 
     /// Makes the CDR calls the effects wait for; the caller holds no
@@ -451,10 +450,6 @@ impl TimerEffect for Applied {
         })
     }
 
-    fn waiting(&self) -> usize {
-        self.answers.as_ref().map_or(0, Answers::waiting)
-    }
-
     fn fetch(&self) -> FetchFuture<'_> {
         Box::pin(async move {
             if let Some(answers) = &self.answers {
@@ -489,6 +484,30 @@ struct FiringRecord<'a> {
     claimant: &'a str,
     kind: &'a str,
     due_at: jiff::Timestamp,
+}
+
+/// One batch of up to `limit` timers due at `at`, fired with `effect` as
+/// `claimant`: a timer whose effect missed a CDR answer is deferred.
+async fn fire_one(
+    pool: sqlx::PgPool,
+    claimant: String,
+    effect: Arc<dyn TimerEffect>,
+    at: ClaimInstant,
+    limit: usize,
+) -> Result<timer::Batch<EffectError>, FireError<EffectError>> {
+    timer::fire_batch(&pool, &claimant, at, limit, |tx, due, claimed| {
+        let effect = Arc::clone(&effect);
+        Box::pin(async move {
+            let batch: Vec<Uuid> = claimed.iter().map(|timer| timer.execution_id).collect();
+            let missed = answers::missed();
+            let firing = effect.fire(tx, due, &batch, at).await;
+            if answers::missed() > missed {
+                return Ok(None);
+            }
+            firing.map(Some)
+        })
+    })
+    .await
 }
 
 /// What one tick did.
@@ -687,7 +706,9 @@ impl Scheduler {
         true
     }
 
-    /// The timer step of [`Self::tick`]: the timers fired, why it stopped
+    /// The timer step of [`Self::tick`]: up to [`PARALLEL_BATCHES`] batches
+    /// side by side, each its own transaction and count of missed CDR
+    /// answers, round after round. Returns the timers fired, why it stopped
     /// early, and whether it ran out of due timers.
     async fn fire(
         &self,
@@ -697,50 +718,58 @@ impl Scheduler {
     ) -> (Vec<DueTimer>, Option<FireError<EffectError>>, bool) {
         let mut fired = Vec::new();
         while fired.len() < FIRINGS_PER_TICK && !*stop.borrow() {
-            let effect = Arc::clone(&self.effect);
-            let limit = BATCH.min(FIRINGS_PER_TICK - fired.len());
-            let batch = timer::fire_batch(
-                self.store.pool(),
-                &self.claimant,
-                at,
-                limit,
-                |tx, due, claimed| {
-                    let effect = Arc::clone(&effect);
-                    Box::pin(async move {
-                        let batch: Vec<Uuid> =
-                            claimed.iter().map(|timer| timer.execution_id).collect();
-                        let waiting = effect.waiting();
-                        let firing = effect.fire(tx, due, &batch, at).await;
-                        if effect.waiting() > waiting {
-                            return Ok(None);
+            let mut room = FIRINGS_PER_TICK - fired.len();
+            let mut round = tokio::task::JoinSet::new();
+            while room > 0 && round.len() < PARALLEL_BATCHES {
+                let limit = BATCH.min(room);
+                room -= limit;
+                let (pool, claimant, effect) = (
+                    self.store.pool().clone(),
+                    self.claimant.clone(),
+                    Arc::clone(&self.effect),
+                );
+                round.spawn(async move {
+                    let batch =
+                        answers::counting(fire_one(pool, claimant, effect, at, limit)).await;
+                    (limit, batch)
+                });
+            }
+            let mut drained = true;
+            let mut deferred = false;
+            let mut stopped = None;
+            while let Some(joined) = round.join_next().await {
+                match joined {
+                    Ok((limit, Ok(batch))) => {
+                        drained &= batch.fired.len() + batch.deferred.len() < limit;
+                        deferred |= !batch.deferred.is_empty();
+                        fired.extend(batch.fired);
+                        if let Some(error) = batch.stopped {
+                            tracing::warn!(error = %error, "a timer did not fire; it stays for the next tick");
+                            stopped = Some(error);
                         }
-                        firing.map(Some)
-                    })
-                },
-            )
-            .await;
-            match batch {
-                Ok(batch) => {
-                    let drained = batch.fired.len() + batch.deferred.len() < limit;
-                    fired.extend(batch.fired);
-                    if let Some(error) = batch.stopped {
-                        tracing::warn!(error = %error, "a timer did not fire; it stays for the next tick");
-                        return (fired, Some(error), false);
                     }
-                    if !batch.deferred.is_empty() {
-                        if self.fetched(fetches).await {
-                            continue;
-                        }
-                        return (fired, None, false);
+                    Ok((_, Err(error))) => {
+                        tracing::warn!(error = %error, "a timer batch did not commit; its timers stay for the next tick");
+                        stopped = Some(error);
                     }
-                    if drained {
-                        return (fired, None, true);
+                    Err(error) => {
+                        tracing::warn!(error = %error, "a timer batch did not finish; its timers stay for the next tick");
+                        drained = false;
                     }
                 }
-                Err(error) => {
-                    tracing::warn!(error = %error, "a timer batch did not commit; its timers stay for the next tick");
-                    return (fired, Some(error), false);
+            }
+            fired.sort_by_key(|timer| (timer.due_at, timer.id));
+            if stopped.is_some() {
+                return (fired, stopped, false);
+            }
+            if deferred {
+                if self.fetched(fetches).await {
+                    continue;
                 }
+                return (fired, None, false);
+            }
+            if drained {
+                return (fired, None, true);
             }
         }
         (fired, None, false)
@@ -762,7 +791,7 @@ impl Scheduler {
         let mut expired = Vec::new();
         while expired.len() < FIRINGS_PER_TICK && !*stop.borrow() {
             let limit = BATCH.min(FIRINGS_PER_TICK - expired.len());
-            let ended = match self.expire_batch(at, limit).await {
+            let ended = match answers::counting(self.expire_batch(at, limit)).await {
                 Ok(ended) => ended,
                 Err((ended, error)) => {
                     tracing::warn!(error = %error, "a hold did not expire; it stays for the next tick");
@@ -808,9 +837,9 @@ impl Scheduler {
         };
         for hold in &due {
             let mut savepoint = sqlx::Acquire::begin(&mut *tx).await.map_err(fail)?;
-            let waiting = self.effect.waiting();
+            let missed = answers::missed();
             let ended = self.effect.expire(&mut savepoint, hold, &batch, at).await;
-            if self.effect.waiting() > waiting {
+            if answers::missed() > missed {
                 savepoint.rollback().await.map_err(fail)?;
                 done.deferred += 1;
                 continue;

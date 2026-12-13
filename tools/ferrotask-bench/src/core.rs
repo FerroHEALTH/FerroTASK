@@ -242,10 +242,6 @@ impl TimerEffect for Logged {
         })
     }
 
-    fn waiting(&self) -> usize {
-        self.applied.waiting()
-    }
-
     fn fetch(&self) -> FetchFuture<'_> {
         self.applied.fetch()
     }
