@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 
 use ferrohealth_smart::client::ClientAuth;
+use ferrohealth_smart::config::ConfigError;
 use ferrohealth_smart::scope::ScopeSet;
 use ferrotask_server::config::Config;
 use ferrotask_server::config::credentials::EXISTENCE_SCOPE;
@@ -28,8 +29,9 @@ const AUDIT: &str = "[audit]\nspool_dir = \"/nonexistent/ferrotask-audit\"\n\
 
 fn table(endpoint: &str, key: &str, roots: &str) -> String {
     format!(
-        "profile = \"development\"\n{AUDIT}{STORE}[credentials.privacy_cdr]\n{endpoint}\nclient_id = \"ferrotask-privacy\"\n\
-         assertion_key_file = \"{key}\"\ncdr_trust_roots_file = \"{roots}\"\n"
+        "profile = \"development\"\n{AUDIT}{STORE}[credentials.privacy_cdr.oauth]\n{endpoint}\n\
+         client_id = \"ferrotask-privacy\"\nclient_auth = \"private_key_jwt\"\nprivate_key_file = \"{key}\"\n\
+         [credentials.privacy_cdr.tls]\ntrust_roots_file = \"{roots}\"\n"
     )
 }
 
@@ -85,7 +87,7 @@ fn the_privacy_identity_refuses_an_unsafe_or_ambiguous_endpoint_and_unreadable_m
         &roots,
     );
     assert!(
-        matches!(&plain, Error::Value { key, .. } if key == "credentials.privacy_cdr.token_endpoint"),
+        matches!(&plain, Error::Value { key, .. } if key == "credentials.privacy_cdr.oauth.token_endpoint"),
         "{plain}"
     );
     let both = refused(
@@ -94,17 +96,19 @@ fn the_privacy_identity_refuses_an_unsafe_or_ambiguous_endpoint_and_unreadable_m
         &roots,
     );
     assert!(
-        matches!(&both, Error::Value { key, .. } if key == "credentials.privacy_cdr.issuer"),
+        matches!(&both, Error::Oauth { key, source } if key == "credentials.privacy_cdr.oauth"
+            && matches!(**source, ConfigError::Exclusive { .. })),
         "{both}"
     );
     let not_a_key = refused("issuer = \"https://auth.example\"", &roots, &roots);
     assert!(
-        matches!(&not_a_key, Error::Value { key, .. } if key == "credentials.privacy_cdr.assertion_key_file"),
+        matches!(&not_a_key, Error::Oauth { key, source } if key == "credentials.privacy_cdr.oauth"
+            && matches!(**source, ConfigError::Key { .. })),
         "{not_a_key}"
     );
     let not_roots = refused("issuer = \"https://auth.example\"", &key, &key);
     assert!(
-        matches!(&not_roots, Error::Value { key, .. } if key == "credentials.privacy_cdr.cdr_trust_roots_file"),
+        matches!(&not_roots, Error::Tls { key, .. } if key == "credentials.privacy_cdr.tls"),
         "{not_roots}"
     );
 }
@@ -171,8 +175,9 @@ fn a_decision_refuses_an_empty_reference_reason_or_decider() {
 fn onward_table(key: &str, roots: &str, service: bool, extra: &str) -> String {
     let service = if service {
         format!(
-            "[credentials.service_cdr]\ntoken_endpoint = \"https://auth.example/token\"\n\
-             client_id = \"ferrotask\"\nassertion_key_file = \"{key}\"\ncdr_trust_roots_file = \"{roots}\"\n"
+            "[credentials.service_cdr.oauth]\ntoken_endpoint = \"https://auth.example/token\"\n\
+             client_id = \"ferrotask\"\nclient_auth = \"private_key_jwt\"\nprivate_key_file = \"{key}\"\n\
+             [credentials.service_cdr.tls]\ntrust_roots_file = \"{roots}\"\n"
         )
     } else {
         String::new()
@@ -222,12 +227,13 @@ fn the_token_exchange_authenticates_as_the_service_identity_and_takes_no_scope()
 }
 
 /// The `[credentials.service_cdr]` table over `key` and `roots` with
-/// `extra` lines.
-fn service_table(key: &str, roots: &str, extra: &str) -> String {
+/// `oauth` lines in its `oauth` table and `tls` lines in its `tls` table.
+fn service_table(key: &str, roots: &str, oauth: &str, tls: &str) -> String {
     format!(
-        "profile = \"development\"\n{AUDIT}{STORE}[credentials.service_cdr]\n\
+        "profile = \"development\"\n{AUDIT}{STORE}[credentials.service_cdr.oauth]\n\
          token_endpoint = \"https://auth.example/token\"\nclient_id = \"ferrotask\"\n\
-         assertion_key_file = \"{key}\"\ncdr_trust_roots_file = \"{roots}\"\n{extra}"
+         client_auth = \"private_key_jwt\"\nprivate_key_file = \"{key}\"\n{oauth}\
+         [credentials.service_cdr.tls]\ntrust_roots_file = \"{roots}\"\n{tls}"
     )
 }
 
@@ -237,9 +243,9 @@ fn a_classical_client_assertion_key_stops_config_check_for_both_identities() {
     let roots = roots.path().display().to_string();
     let classical = file(&rcgen::KeyPair::generate().unwrap().serialize_pem());
     let classical = classical.path().display().to_string();
-    let service = resolved(&service_table(&classical, &roots, "")).unwrap_err();
+    let service = resolved(&service_table(&classical, &roots, "", "")).unwrap_err();
     assert!(
-        matches!(&service, Error::Value { key, rule } if key == "credentials.service_cdr.assertion_key_file" && rule.contains("ML-DSA-65")),
+        matches!(&service, Error::Value { key, rule } if key == "credentials.service_cdr.oauth.private_key_file" && rule.contains("ML-DSA-65")),
         "{service:?}"
     );
     let privacy = resolved(&table(
@@ -249,22 +255,53 @@ fn a_classical_client_assertion_key_stops_config_check_for_both_identities() {
     ))
     .unwrap_err();
     assert!(
-        matches!(&privacy, Error::Value { key, .. } if key == "credentials.privacy_cdr.assertion_key_file"),
+        matches!(&privacy, Error::Value { key, rule } if key == "credentials.privacy_cdr.oauth.private_key_file" && rule.contains("ML-DSA-65")),
         "{privacy:?}"
     );
 }
 
 #[test]
-fn the_service_identity_takes_no_client_secret() {
+fn the_service_identity_takes_no_client_secret_scope_or_other_client_auth() {
     let (key, roots) = material();
-    let text = service_table(
-        &key.path().display().to_string(),
-        &roots.path().display().to_string(),
-        "client_secret = \"shared\"\n",
+    let (key, roots) = (
+        key.path().display().to_string(),
+        roots.path().display().to_string(),
     );
-    let refused = Config::from_sources(Some(&text), &BTreeMap::new())
-        .expect_err("a client secret is no key of the table");
-    assert!(refused.to_string().contains("client_secret"), "{refused}");
+    for (oauth, refused_key) in [
+        (
+            "client_secret = \"shared\"\n",
+            "credentials.service_cdr.oauth.client_secret",
+        ),
+        (
+            "scope = \"user/*.rs\"\n",
+            "credentials.service_cdr.oauth.scope",
+        ),
+        (
+            "certificate_bound = true\n",
+            "credentials.service_cdr.oauth.certificate_bound",
+        ),
+    ] {
+        let refused = resolved(&service_table(&key, &roots, oauth, "")).unwrap_err();
+        assert!(
+            matches!(&refused, Error::Value { key, .. } if key == refused_key),
+            "{refused:?}"
+        );
+    }
+    let basic = resolved(&service_table(&key, &roots, "", "").replace(
+        "client_auth = \"private_key_jwt\"",
+        "client_auth = \"client_secret_basic\"",
+    ))
+    .unwrap_err();
+    assert!(
+        matches!(&basic, Error::Value { key, .. } if key == "credentials.service_cdr.oauth.client_auth"),
+        "{basic:?}"
+    );
+    let lowered =
+        resolved(&service_table(&key, &roots, "", "min_version = \"1.2\"\n")).unwrap_err();
+    assert!(
+        matches!(&lowered, Error::Value { key, .. } if key == "credentials.service_cdr.tls.min_version"),
+        "{lowered:?}"
+    );
 }
 
 #[test]
@@ -281,14 +318,17 @@ fn a_client_certificate_binds_the_service_identity_to_mutual_tls() {
         .unwrap()
         .self_signed(&client_key)
         .unwrap();
+    let identity_file = file(&format!(
+        "{}{}",
+        certificate.pem(),
+        client_key.serialize_pem()
+    ));
     let certificate_file = file(&certificate.pem());
-    let key_file = file(&client_key.serialize_pem());
     let extra = format!(
-        "client_certificate_file = \"{}\"\nclient_key_file = \"{}\"\n",
-        certificate_file.path().display(),
-        key_file.path().display()
+        "client_identity_file = \"{}\"\n",
+        identity_file.path().display()
     );
-    let settings = resolved(&service_table(&key, &roots, &extra)).unwrap();
+    let settings = resolved(&service_table(&key, &roots, "", &extra)).unwrap();
     let identity = settings.credentials.service_cdr.expect("configured");
     assert!(identity.mutual_tls);
     assert!(matches!(
@@ -301,12 +341,12 @@ fn a_client_certificate_binds_the_service_identity_to_mutual_tls() {
         ClientAuth::PrivateKeyJwt
     ));
     let half = format!(
-        "client_certificate_file = \"{}\"\n",
+        "client_identity_file = \"{}\"\n",
         certificate_file.path().display()
     );
-    let refused = resolved(&service_table(&key, &roots, &half)).unwrap_err();
+    let refused = resolved(&service_table(&key, &roots, "", &half)).unwrap_err();
     assert!(
-        matches!(&refused, Error::Value { key, .. } if key == "credentials.service_cdr.client_certificate_file"),
+        matches!(&refused, Error::Tls { key, .. } if key == "credentials.service_cdr.tls"),
         "{refused:?}"
     );
 }
@@ -319,7 +359,10 @@ fn a_cdr_identity_without_the_access_record_lane_is_refused() {
         roots.path().display().to_string(),
     );
     for (text, identity) in [
-        (service_table(&key, &roots, ""), "credentials.service_cdr"),
+        (
+            service_table(&key, &roots, "", ""),
+            "credentials.service_cdr",
+        ),
         (
             table(
                 "token_endpoint = \"https://auth.example/token\"",

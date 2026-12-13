@@ -65,7 +65,7 @@ use uuid::Uuid;
 use crate::appointment::Booked;
 use crate::execution::{self, Change, ExecutionError, Replacement, Write};
 use crate::halt::{self, HaltError};
-use crate::history::Head;
+use crate::history::{self, Head};
 use crate::moves::{self as store_moves, MoveError};
 use crate::scope::{self, ScopeError};
 use crate::seal::{IdSource, SealError, SubjectKey, random_id};
@@ -458,7 +458,7 @@ pub async fn activate<C: CdrPort + Sync>(
     definition: &WorkPlan,
     act: Act<'_>,
     recording: Recording<'_>,
-) -> Result<Head, ExecutorError> {
+) -> Result<i64, ExecutorError> {
     let mut tx = pool.begin().await?;
     let stored = execution::work_plan(&mut tx, execution_id, recording.subject).await?;
     if let Some(expected) = expected
@@ -530,11 +530,17 @@ pub async fn activate<C: CdrPort + Sync>(
     };
     let mut events = activated.events;
     events.append(&mut activated.reached.events);
+    let events = pending(events)?;
+    let back = history::from_end(&events, |event| {
+        history::moves_status_of(event, execution_id)
+    })?;
     let mut tx = pool.begin().await?;
     let mut unit = Unit::new(&mut tx);
-    let head = unit
-        .write(execution_id, &change, pending(events)?, recording)
-        .await?;
+    let status = unit
+        .write(execution_id, &change, events, recording)
+        .await?
+        .seq
+        .saturating_sub(back);
     crate::arming::arm_timers(&mut unit, execution_id, &armed).await?;
     let reached: Vec<HierObjectId> = activated
         .reached
@@ -546,17 +552,9 @@ pub async fn activate<C: CdrPort + Sync>(
         crate::advance::enable_reached(&mut unit, execution_id, &reached, &now, recording).await?;
     enabled
         .extend(crate::choice::settle_open(&mut unit, cdr, execution_id, &now, recording).await?);
-    if enabled.is_empty() {
-        tx.commit().await?;
-        return Ok(head);
-    }
     after_moves(&mut unit, cdr, execution_id, enabled, &now, recording).await?;
-    let head = crate::history::last(&mut unit, execution_id)
-        .await
-        .map_err(ExecutionError::from)?
-        .unwrap_or(head);
     tx.commit().await?;
-    Ok(head)
+    Ok(status)
 }
 
 /// The stored execution-wide values as the engine reads them.
@@ -679,7 +677,7 @@ pub async fn add_discretionary(
     pool: &PgPool,
     addition: Addition<'_>,
     recording: Recording<'_>,
-) -> Result<Head, ExecutorError> {
+) -> Result<i64, ExecutorError> {
     let key = recording.subject;
     let mut tx = pool.begin().await?;
     let stored = execution::item(&mut tx, addition.group, key).await?;
@@ -759,6 +757,7 @@ pub async fn add_discretionary(
     }];
     writes.extend(items.iter().map(Write::New));
     events.extend(pending(reached.events)?);
+    let back = i64::try_from(events.len().saturating_sub(1)).unwrap_or(i64::MAX);
     let head = execution::write(
         &mut tx,
         stored.execution_id,
@@ -771,7 +770,7 @@ pub async fn add_discretionary(
     )
     .await?;
     tx.commit().await?;
-    Ok(head)
+    Ok(head.seq.saturating_sub(back))
 }
 
 /// Whether every member execution of the group `group` has ended.
@@ -1092,7 +1091,7 @@ pub async fn end(
     classify: Classify<'_>,
     act: Act<'_>,
     recording: Recording<'_>,
-) -> Result<Head, ExecutorError> {
+) -> Result<i64, ExecutorError> {
     if matches!(ending, Ending::Replace(_)) {
         return Err(ExecutorError::NotAnEnd);
     }
@@ -1124,17 +1123,15 @@ pub async fn end(
             .await
             .map_err(|error| ExecutionError::Hold(Box::new(error)))?;
     }
-    let head = execution::write(
-        &mut tx,
-        execution_id,
-        &end_change(&read, &ended, &tasks),
-        pending(ended.events.clone())?,
-        recording,
-    )
-    .await?;
+    let events = pending(ended.events.clone())?;
+    let back = history::from_end(&events, |event| {
+        history::moves_status_of(event, execution_id)
+    })?;
+    let change = end_change(&read, &ended, &tasks);
+    let head = execution::write(&mut tx, execution_id, &change, events, recording).await?;
     leave_scopes(&mut tx, execution_id, head.seq).await?;
     tx.commit().await?;
-    Ok(head)
+    Ok(head.seq.saturating_sub(back))
 }
 
 /// A `replace_execution` of a running execution by one of a newer version
@@ -1415,7 +1412,7 @@ pub async fn transition_in<C: CdrPort + Sync>(
         }
         Err(error) => return Err(error),
     };
-    let head = after_move(
+    let last = after_move(
         tx,
         cdr,
         &Moved {
@@ -1429,7 +1426,8 @@ pub async fn transition_in<C: CdrPort + Sync>(
     .unwrap_or(head);
     Ok(Applied {
         row_version: expected.saturating_add(1),
-        head,
+        head: last,
+        event: head.seq,
     })
 }
 
@@ -1511,7 +1509,7 @@ pub async fn after_move<C: CdrPort + Sync>(
             .await?,
         );
     }
-    Ok(crate::history::last(tx, moved.execution_id)
+    Ok(history::last(tx, moved.execution_id)
         .await
         .map_err(ExecutionError::from)?
         .or(head))

@@ -182,6 +182,7 @@ fn cdr_lanes(
         access.cloned(),
         stop.subscribe(),
     );
+    let kek_for_deliveries = kek.clone();
     let commits = crate::commit::start(
         store,
         cache,
@@ -190,9 +191,16 @@ fn cdr_lanes(
         access.cloned(),
         stop.subscribe(),
     );
+    let deliveries = crate::subscription::start(
+        store,
+        credentials.outbound.as_deref(),
+        kek_for_deliveries,
+        stop.subscribe(),
+    );
     [
         recovering.map(|task| (task, "the recovery lane")),
         commits.map(|task| (task, "the commit lane")),
+        deliveries.map(|task| (task, "the subscription delivery lane")),
     ]
     .into_iter()
     .flatten()
@@ -485,8 +493,9 @@ fn rest_api(parts: &RestApi<'_>) -> Router {
         tracing::error!("the REST API's CDR client does not build; the REST API is not served");
         return Router::new();
     };
+    let onward = crate::cdr::onward(onward, Arc::clone(parts.cache));
     let admit = crate::api::onward::Onward::new(
-        crate::cdr::onward(onward, Arc::clone(parts.cache)),
+        onward.clone(),
         base.into_cdr(),
         access.clone(),
         crate::cdr::location(Arc::clone(parts.cache)),
@@ -504,7 +513,12 @@ fn rest_api(parts: &RestApi<'_>) -> Router {
             lookup: Arc::clone(&parts.lookup),
         },
     )
-    .with_operations(operations(parts, (identity, &kek), access, held_cdr))
+    .with_operations(operations(
+        parts,
+        (identity, &kek),
+        (access, onward),
+        held_cdr,
+    ))
     .with_priorities(Priorities::new(
         parts.store.clone(),
         Arc::clone(&kek),
@@ -512,6 +526,12 @@ fn rest_api(parts: &RestApi<'_>) -> Router {
         parts.acting.declaration.clone(),
     ))
     .with_module_trust(parts.acting.module_trust.clone());
+    // NOTE: docs/architecture.md section 11.1: a subscription is taken only where the delivery lane runs.
+    let api = if parts.acting.credentials.outbound.is_some() {
+        api.with_subscriptions()
+    } else {
+        api
+    };
     Router::new().nest(crate::api::BASE, crate::api::routes().router(api))
 }
 
@@ -522,7 +542,7 @@ fn rest_api(parts: &RestApi<'_>) -> Router {
 fn operations(
     parts: &RestApi<'_>,
     (identity, kek): (&PrivacyCdr, &Arc<Kek>),
-    access: &AccessLog,
+    (access, onward): (&AccessLog, ferrotask_cdr::onward::CdrOnward),
     cdr: Recorded<ItsRestCdr>,
 ) -> crate::api::Operations {
     let priorities = Priorities::new(
@@ -550,6 +570,18 @@ fn operations(
             Arc::clone(parts.lane),
             cdr,
             Arc::clone(kek),
+        ),
+        mappings: crate::user_mapping::UserMappings::new(
+            parts.store.clone(),
+            Arc::clone(parts.lane),
+            Some(onward),
+        ),
+        contests: crate::contest::Contests::new(
+            parts.store.clone(),
+            Arc::clone(kek),
+            Arc::clone(parts.lane),
+            access.clone(),
+            &identity.grant.client_id,
         ),
     }
 }

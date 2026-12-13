@@ -12,10 +12,8 @@
 //! `FERROTASK_E2E=1`.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use ferrohealth_smart::client::{ClientCredentials, Endpoint};
-use ferrotask_cdr::adapter::{Config, client_tls};
 use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_cdr::feed::{ItsRestFeed, Reader};
 use ferrotask_engine::change::FeedDomain;
@@ -24,10 +22,10 @@ use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::watch::Watches;
 use ferrotask_store::feed::{self, Position};
 use ferrotask_store::seal::{LookupKey, LookupKeys};
-use openehr_its::rest::client::RetryPolicy;
 use wiremock::matchers::{method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use crate::cdr::one_try_config;
 use crate::settings_e2e::{Stores, admitted, stores};
 
 pub(crate) const READ: &str = "/extensions/v1/admin/outbox/ferrotask";
@@ -52,13 +50,7 @@ async fn token_endpoint(server: &MockServer) {
 /// The service identity's adapter at `server`, with its token endpoint.
 async fn cdr(server: &MockServer) -> ServiceCdr {
     token_endpoint(server).await;
-    let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
-        .with_timeout(Duration::from_secs(5))
-        .with_retry(RetryPolicy {
-            max_attempts: 1,
-            initial_backoff: Duration::from_millis(1),
-            max_backoff: Duration::from_millis(1),
-        });
+    let config = one_try_config();
     let endpoint = Endpoint::Token(url::Url::parse(&format!("{}/token", server.uri())).unwrap());
     let token = ServiceToken::new(ClientCredentials::new(
         endpoint,
@@ -100,6 +92,39 @@ pub(crate) fn page(seqs: &[u64]) -> String {
     )
 }
 
+/// What a mocked read asks of its `after` parameter.
+#[derive(Clone, Copy)]
+enum After {
+    /// Any value or none.
+    Any,
+    /// No `after`: the read from the reader's position.
+    Missing,
+    /// This sequence.
+    Seq(&'static str),
+}
+
+/// A read of the change feed in `domain` (any when `None`) with `after`,
+/// answered with the page of `seqs`.
+fn read(domain: Option<&str>, after: After, seqs: &[u64]) -> Mock {
+    let mut read = Mock::given(method("GET")).and(path(READ));
+    if let Some(domain) = domain {
+        read = read.and(query_param("domain", domain));
+    }
+    read = match after {
+        After::Any => read,
+        After::Missing => read.and(query_param_is_missing("after")),
+        After::Seq(seq) => read.and(query_param("after", seq)),
+    };
+    read.respond_with(ResponseTemplate::new(200).set_body_raw(page(seqs), "application/json"))
+}
+
+/// An acknowledgement of the change feed, answered with `status`.
+fn ack(status: u16) -> Mock {
+    Mock::given(method("POST"))
+        .and(path(format!("{READ}/ack")))
+        .respond_with(ResponseTemplate::new(status))
+}
+
 #[tokio::test]
 async fn a_round_applies_after_the_position_then_acknowledges() {
     if !admitted("a_round_applies_after_the_position_then_acknowledges") {
@@ -107,26 +132,12 @@ async fn a_round_applies_after_the_position_then_acknowledges() {
     }
     let stores = stores().await;
     let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path(READ))
-        .and(query_param("domain", "clinical"))
-        .and(query_param_is_missing("after"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[1, 2]), "application/json"))
+    read(Some("clinical"), After::Missing, &[1, 2])
         .expect(1)
         .mount(&server)
         .await;
-    Mock::given(method("GET"))
-        .and(path(READ))
-        .and(query_param("after", "2"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[]), "application/json"))
-        .mount(&server)
-        .await;
-    Mock::given(method("POST"))
-        .and(path(format!("{READ}/ack")))
-        .respond_with(ResponseTemplate::new(204))
-        .expect(1)
-        .mount(&server)
-        .await;
+    read(None, After::Seq("2"), &[]).mount(&server).await;
+    ack(204).expect(1).mount(&server).await;
     let (lane, source) = lane(&stores, &server).await;
     let round = lane.round(&source, FeedDomain::Clinical).await.unwrap();
     assert_eq!(
@@ -198,23 +209,9 @@ async fn a_refused_acknowledgement_fails_the_round_and_leaves_the_position_moved
     }
     let stores = stores().await;
     let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path(READ))
-        .and(query_param_is_missing("after"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[7]), "application/json"))
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path(READ))
-        .and(query_param("after", "7"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[]), "application/json"))
-        .mount(&server)
-        .await;
-    Mock::given(method("POST"))
-        .and(path(format!("{READ}/ack")))
-        .respond_with(ResponseTemplate::new(409))
-        .mount(&server)
-        .await;
+    read(None, After::Missing, &[7]).mount(&server).await;
+    read(None, After::Seq("7"), &[]).mount(&server).await;
+    ack(409).mount(&server).await;
     let (lane, source) = lane(&stores, &server).await;
     let refused = lane.round(&source, FeedDomain::Clinical).await;
     assert!(
@@ -244,30 +241,12 @@ async fn after_a_restore_the_reader_scans_then_acknowledges_only_above_the_floor
     let pool = stores.application.pool();
     // The restored position is 5; the CDR's cursor stood at 7 before the
     // restore, so a read after the cursor serves 8 first.
-    Mock::given(method("GET"))
-        .and(path(READ))
-        .and(query_param("domain", "clinical"))
-        .and(query_param("after", "5"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[6, 7]), "application/json"))
+    read(Some("clinical"), After::Seq("5"), &[6, 7])
         .mount(&server)
         .await;
-    Mock::given(method("GET"))
-        .and(path(READ))
-        .and(query_param("after", "7"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[8]), "application/json"))
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path(READ))
-        .and(query_param("after", "8"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[]), "application/json"))
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path(READ))
-        .and(query_param("domain", "clinical"))
-        .and(query_param_is_missing("after"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[8]), "application/json"))
+    read(None, After::Seq("7"), &[8]).mount(&server).await;
+    read(None, After::Seq("8"), &[]).mount(&server).await;
+    read(Some("clinical"), After::Missing, &[8])
         .mount(&server)
         .await;
     Mock::given(method("POST"))
@@ -279,12 +258,7 @@ async fn after_a_restore_the_reader_scans_then_acknowledges_only_above_the_floor
         .expect(1)
         .mount(&server)
         .await;
-    Mock::given(method("POST"))
-        .and(path(format!("{READ}/ack")))
-        .respond_with(ResponseTemplate::new(409))
-        .expect(0)
-        .mount(&server)
-        .await;
+    ack(409).expect(0).mount(&server).await;
     sqlx::query("INSERT INTO feed_position (feed_domain, processed_seq, acknowledged_seq) VALUES ('clinical', 5, 5)")
         .execute(stores.owner.pool())
         .await
@@ -342,24 +316,13 @@ async fn after_a_restore_a_cdr_that_serves_only_after_its_cursor_is_found_unposi
     let pool = stores.application.pool();
     // The restored position is 5 and the CDR's cursor stood at 7: this CDR
     // ignores the position and serves 8 first, whatever it is asked.
-    Mock::given(method("GET"))
-        .and(path(READ))
-        .and(query_param("domain", "clinical"))
-        .and(query_param("after", "8"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[]), "application/json"))
+    read(Some("clinical"), After::Seq("8"), &[])
         .mount(&server)
         .await;
-    Mock::given(method("GET"))
-        .and(path(READ))
-        .and(query_param("domain", "clinical"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[8]), "application/json"))
+    read(Some("clinical"), After::Any, &[8])
         .mount(&server)
         .await;
-    Mock::given(method("POST"))
-        .and(path(format!("{READ}/ack")))
-        .respond_with(ResponseTemplate::new(204))
-        .mount(&server)
-        .await;
+    ack(204).mount(&server).await;
     sqlx::query("INSERT INTO feed_position (feed_domain, processed_seq, acknowledged_seq) VALUES ('clinical', 5, 5)")
         .execute(stores.owner.pool())
         .await

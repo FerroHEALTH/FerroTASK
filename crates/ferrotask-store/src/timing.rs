@@ -1771,9 +1771,11 @@ pub struct Notification<'a> {
     pub appointment: Option<&'a appointment::Report>,
 }
 
-/// Runs `notify` on the execution `execution_id` in one transaction and
-/// returns the history head and how many tasks moved (PROC 2.0.0 draft,
-/// "Task operations", `notify`, and `NOTIFICATION_EVENT`).
+/// Runs `notify` on the execution `execution_id` in one transaction (PROC
+/// 2.0.0 draft, "Task operations", `notify`, and `NOTIFICATION_EVENT`).
+///
+/// Returns the history head of its `notification_received` event and how
+/// many tasks moved.
 ///
 /// The notification is recorded as `notification_received`, a reported
 /// appointment derives the timers again (`crate::appointment`), and every
@@ -1887,10 +1889,6 @@ pub async fn notify<C: CdrPort + Sync>(
     }
     let count =
         crate::executor::after_moves(&mut unit, cdr, execution_id, moved, now, recording).await?;
-    let head = crate::history::last(&mut unit, execution_id)
-        .await
-        .map_err(ExecutionError::from)?
-        .unwrap_or(head);
     tx.commit().await?;
     Ok((head, count))
 }

@@ -23,17 +23,13 @@ use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::cdr::{CdrPort as _, Template, TemplateId};
 use ferrotask_server::api::grant::Grant;
-use ferrotask_server::api::{Admission, Admit, Api, BASE, Keys, Operations, Principal, routes};
+use ferrotask_server::api::{Admission, Admit, Api, BASE, Keys, Principal, routes};
 use ferrotask_server::audit::AccessLog;
 use ferrotask_server::audit::cdr::Recorder;
-use ferrotask_server::commit::HeldPoints;
-use ferrotask_server::declaration::CdrDeclaration;
-use ferrotask_server::halt::HaltService;
 use ferrotask_server::scheduler::Service;
 use ferrotask_server::settings::migrate::run as seed_settings;
 use ferrotask_server::settings::rights::Person;
 use ferrotask_server::settings::rights::Role;
-use ferrotask_server::settings::service::SettingsService;
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_testkit::containers::{Cdr, cdr};
@@ -201,20 +197,22 @@ pub(crate) fn code(body: &Value) -> &str {
 
 pub(crate) struct Case {
     pub(crate) stores: Stores,
-    client: reqwest::Client,
-    base: String,
+    pub(crate) client: reqwest::Client,
+    pub(crate) base: String,
     subject_id: String,
     namespace: String,
-    ehr_id: String,
+    pub(crate) ehr_id: String,
     outsider: String,
-    admin: String,
-    second: String,
+    pub(crate) admin: String,
+    pub(crate) second: String,
     corrector: String,
     servers: Vec<tokio::task::JoinHandle<()>>,
     records: Arc<crate::access::Memory>,
+    pub(crate) service: Service,
+    pub(crate) log: AccessLog,
     _nowhere: MockServer,
     _token: MockServer,
-    _cdr: Cdr,
+    pub(crate) cdr: Cdr,
 }
 
 impl Drop for Case {
@@ -386,7 +384,7 @@ async fn serve(
 
 /// Serves the API as [`serve`] does, for `nurse`, with the settings and
 /// halt routes' services.
-async fn serve_as(
+pub(crate) async fn serve_as(
     stores: &Stores,
     service: Service,
     (cdr, trust): (ItsRestCdr, Keyring),
@@ -403,22 +401,7 @@ async fn serve_as(
     let cache = SettingsCache::new(stores.application.clone());
     cache.refresh().await;
     let kek = Arc::new(Kek::new("kek-a", &[0x4b; 32]).unwrap());
-    let operations = Operations {
-        settings: SettingsService::new(
-            stores.application.clone(),
-            Arc::clone(&lane),
-            "ferrotask-admin",
-            CdrDeclaration::default(),
-            log.clone(),
-        ),
-        halts: HaltService::new(stores.application.clone(), Arc::clone(&lane), log.clone()),
-        held: HeldPoints::new(
-            stores.application.clone(),
-            Arc::clone(&lane),
-            service.cdr().clone(),
-            Arc::clone(&kek),
-        ),
-    };
+    let operations = crate::cds_binding_e2e::operations(stores, &lane, (&service, &kek), log);
     let api = Api::new(
         Arc::new(Fixed(Principal {
             person: nurse,
@@ -430,7 +413,7 @@ async fn serve_as(
             cdr: recorder.wrap(cdr),
             grant: Grant::from_claim(
                 "user/plan-*.cruds user/module-*.cruds user/execution-*.cruds user/task-*.cruds \
-                 user/evaluation-*.cruds",
+                 user/evaluation-*.cruds user/admin-subscription.cruds",
                 Honoured::default(),
                 None,
             ),
@@ -445,11 +428,11 @@ async fn serve_as(
                 LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap(),
             ),
         },
-    );
-    let app = Router::new().nest(
-        BASE,
-        routes().router(api.with_operations(operations).with_module_trust(trust)),
-    );
+    )
+    .with_operations(operations)
+    .with_module_trust(trust)
+    .with_subscriptions();
+    let app = Router::new().nest(BASE, routes().router(api));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {
@@ -495,6 +478,7 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
         Ok(Template::Adl14(xml)) => xml.into_bytes(),
         _ => ferrotask_testkit::seed::TEMPLATE.as_bytes().to_vec(),
     };
+    let case_service = service.clone();
     let (base, server) = serve(&stores, service.clone(), (adapter(&cdr), trust(&opt)), &log).await;
     let nowhere = MockServer::start().await;
     Mock::given(any())
@@ -551,7 +535,9 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
         records,
         _nowhere: nowhere,
         _token: token,
-        _cdr: cdr,
+        service: case_service,
+        log,
+        cdr,
     }
 }
 
@@ -914,7 +900,7 @@ async fn the_settings_and_halts_are_governed_through_the_api() {
 /// A request of `method` on `path` of `base` with `If-Match` and the
 /// `openehr-audit-details` header when given, answering its status, its
 /// `ETag` and its body.
-async fn send(
+pub(crate) async fn send(
     case: &Case,
     base: &str,
     request: (reqwest::Method, &str),
