@@ -1,0 +1,246 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The activation case.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
+)]
+
+use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
+use ferrotask_engine::phase::{Create, Supplied};
+use ferrotask_store::executor;
+use ferrotask_store::seal::SubjectKey;
+use ferrotask_store::store::Store;
+use ferrotask_store::transition::Recording;
+use ferrotask_testkit::cdr::FixtureCdr;
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
+use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use openehr_rm::v1_2::common::generic::party_self::PartySelf;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::support::{self, admitted, bytea, login_as, migrated, run};
+
+/// The most statements the activation of 64 tasks may run (1,196 measured).
+const STATEMENTS: i64 = 1_250;
+
+/// The most allocations the activation of 64 tasks may make (42,708
+/// measured; 148,018 while the plan and the record set were cloned).
+const ALLOCATIONS: u64 = 55_000;
+
+/// How much more the activation of 64 tasks may cost than that of 16, in
+/// tenths: 4x the tasks, so 50 allows a quarter over linear growth.
+const GROWTH: u64 = 50;
+
+fn at() -> Iso8601DateTime {
+    Iso8601DateTime {
+        value: "2027-01-04T12:00:00Z".to_owned(),
+    }
+}
+
+fn caller() -> Caller {
+    Caller {
+        source: Source::Performer,
+        actor: PartyProxy::PartyIdentified(
+            PartyIdentifiedData {
+                external_ref: None,
+                name: Some("nurse-a".to_owned()),
+                identifiers: None,
+            }
+            .into(),
+        ),
+    }
+}
+
+fn task(id: &str) -> Value {
+    json!({
+        "_type": "PERFORMABLE_TASK",
+        "id": id,
+        "archetype_node_id": "id9",
+        "name": {"_type": "DV_TEXT", "value": id},
+        "required": true
+    })
+}
+
+/// A work plan of one plan whose body is a parallel group of `size` tasks.
+fn fan_out(size: usize) -> WorkPlan {
+    let members: Vec<Value> = (0..size).map(|n| task(&format!("t{n}"))).collect();
+    serde_json::from_value(json!({
+        "_type": "WORK_PLAN",
+        "definition_id": {
+            "_type": "DEFINITION_ID",
+            "value": format!("org.example.hospital::openEHR-PROC-WORK_PLAN.fan_{size}.v1.0.0")
+        },
+        "name": {"_type": "DV_TEXT", "value": "fan out"},
+        "archetype_node_id": "id1",
+        "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+        },
+        "subject_kind": "individual",
+        "plans": [{
+            "_type": "TASK_PLAN",
+            "id": "p1",
+            "archetype_node_id": "id2",
+            "name": {"_type": "DV_TEXT", "value": "plan"},
+            "body": {
+                "_type": "TASK_GROUP",
+                "id": "body",
+                "archetype_node_id": "id8",
+                "name": {"_type": "DV_TEXT", "value": "body"},
+                "required": true,
+                "ordering": "parallel",
+                "join": "all",
+                "members": members
+            }
+        }]
+    }))
+    .unwrap()
+}
+
+/// Uploads and approves `plan` under its SHA-256, and returns the hash.
+async fn approved(owner: &Store, plan: &WorkPlan) -> String {
+    let canonical = bytea(&serde_json::to_vec(plan).unwrap());
+    run(
+        owner,
+        format!(
+            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+             VALUES (sha256({canonical}), 'tp', 'plan', '1.0.0', {canonical}, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
+             INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
+             VALUES (sha256({canonical}), 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{}}', decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[])"
+        ),
+    )
+    .await
+    .unwrap();
+    let hash: Vec<u8> =
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT sha256({canonical})")))
+            .fetch_one(owner.pool())
+            .await
+            .unwrap();
+    hex::encode(hash)
+}
+
+/// What one activation cost.
+#[derive(Debug, Clone, Copy)]
+struct Cost {
+    statements: i64,
+    allocations: u64,
+}
+
+/// Creates the execution `id` of a parallel group of `size` tasks, then
+/// activates it and returns what the activation cost.
+async fn activation(
+    (owner, store): (&Store, &Store),
+    size: usize,
+    (id, key): (Uuid, &SubjectKey),
+) -> Cost {
+    let plan = fan_out(size);
+    let hash = approved(owner, &plan).await;
+    let (caller, at) = (caller(), at());
+    let subject = PartyProxy::PartySelf(PartySelf { external_ref: None });
+    let act = || Act {
+        caller: &caller,
+        at: &at,
+        reason: None,
+    };
+    let recording = || Recording {
+        data_category: "default",
+        subject: Some(key),
+        service: Some(support::SERVICE),
+        keyring: None,
+    };
+    let none: [Supplied; 0] = [];
+    executor::create(
+        store.pool(),
+        &Create {
+            definition: &plan,
+            content_hash: &hash,
+            loaded: Loaded::Usable,
+            manifest: None,
+            modules: None,
+            subject_kind: &SubjectKind::Individual,
+            subject: &subject,
+            ehr_id: Some(HierObjectId::new("7d44b88c-4199-4bad-97dc-d78268e01398").unwrap()),
+            time_zone: "Europe/Amsterdam",
+            encounter: None,
+            based_on: None,
+            part_of: None,
+            parameters: &none,
+            uid: id.into(),
+            history_head: Uuid::nil().into(),
+            act: act(),
+        },
+        recording(),
+    )
+    .await
+    .unwrap();
+    run(owner, "SELECT pg_stat_statements_reset()")
+        .await
+        .unwrap();
+    let before = dhat::HeapStats::get().total_blocks;
+    executor::activate(
+        store.pool(),
+        &FixtureCdr::default(),
+        id,
+        None,
+        &plan,
+        act(),
+        recording(),
+    )
+    .await
+    .unwrap();
+    let allocations = dhat::HeapStats::get().total_blocks - before;
+    let statements = sqlx::query_scalar(
+        "SELECT coalesce(sum(s.calls), 0)::bigint FROM pg_stat_statements s \
+         JOIN pg_roles r ON r.oid = s.userid WHERE r.rolname = 'ferrotask_application_login'",
+    )
+    .fetch_one(owner.pool())
+    .await
+    .unwrap();
+    Cost {
+        statements,
+        allocations,
+    }
+}
+
+#[tokio::test]
+async fn an_activation_of_64_tasks_stays_under_its_bounds() {
+    if !admitted("an_activation_of_64_tasks_stays_under_its_bounds") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    run(&owner, "CREATE EXTENSION pg_stat_statements")
+        .await
+        .unwrap();
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let key = support::subject_key();
+    let _profiler = dhat::Profiler::builder().testing().build();
+    let small = activation((&owner, &store), 16, (Uuid::from_u128(0x0a16), &key)).await;
+    let large = activation((&owner, &store), 64, (Uuid::from_u128(0x0a64), &key)).await;
+    assert!(
+        large.statements <= STATEMENTS,
+        "64 tasks ran {} statements",
+        large.statements
+    );
+    assert!(
+        large.allocations <= ALLOCATIONS,
+        "64 tasks made {} allocations",
+        large.allocations
+    );
+    assert!(
+        large.allocations * 10 <= small.allocations * GROWTH,
+        "allocations grew from {small:?} to {large:?}"
+    );
+    assert!(
+        u64::try_from(large.statements).unwrap() * 10
+            <= u64::try_from(small.statements).unwrap() * GROWTH,
+        "statements grew from {small:?} to {large:?}"
+    );
+}

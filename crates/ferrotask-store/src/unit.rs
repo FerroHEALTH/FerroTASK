@@ -122,8 +122,9 @@ pub(crate) struct State {
     pub(crate) work_plan: Stored<WorkPlanExecution>,
     /// Its task plan executions.
     pub(crate) plans: Vec<Stored<TaskPlanExecution>>,
-    /// Its group and task executions.
-    pub(crate) items: Vec<Stored<ItemExecution>>,
+    /// Its group and task executions, each shared so that a copy of the
+    /// state copies no record.
+    pub(crate) items: Vec<Arc<Stored<ItemExecution>>>,
     /// The definition it runs.
     pub(crate) definition: Arc<WorkPlan>,
     /// The task definitions the definition's tasks refine.
@@ -146,7 +147,11 @@ impl State {
         let keys = keys.into();
         let work_plan = execution::work_plan(tx, execution_id, keys.subject()).await?;
         let plans = execution::plans(tx, execution_id).await?;
-        let items = execution::items(tx, execution_id, keys).await?;
+        let items = execution::items(tx, execution_id, keys)
+            .await?
+            .into_iter()
+            .map(Arc::new)
+            .collect();
         let definition = crate::rearm::definition(tx, execution_id)
             .await
             .map_err(|error| ExecutorError::Read(Box::new(error)))?;
@@ -230,10 +235,8 @@ impl State {
     }
 
     /// The group execution `uid`, with its row version.
-    pub(crate) fn group(&self, uid: &HierObjectId) -> Option<(GroupExecution, i64)> {
-        self.groups()
-            .find(|(group, _)| &group.uid == uid)
-            .map(|(group, row_version)| (group.clone(), row_version))
+    pub(crate) fn group(&self, uid: &HierObjectId) -> Option<(&GroupExecution, i64)> {
+        self.groups().find(|(group, _)| &group.uid == uid)
     }
 
     /// The group executions that enclose `parent`, `parent` first.
@@ -279,26 +282,38 @@ impl State {
             (&a.record.plan_id, a.record.execution_number)
                 .cmp(&(&b.record.plan_id, b.record.execution_number))
         });
+        let mut added = false;
         for item in &change.items {
-            put(&mut self.items, execution_id, *item, |item| {
-                item_head(item).uid
-            });
+            let (stored, new) = stored(execution_id, *item);
+            let uid = item_head(&stored.record).uid;
+            match self
+                .items
+                .iter_mut()
+                .find(|other| item_head(&other.record).uid == uid)
+            {
+                Some(slot) => *slot = Arc::new(stored),
+                None => self.items.push(Arc::new(stored)),
+            }
+            added |= new;
         }
-        let mut keyed = std::mem::take(&mut self.items)
-            .into_iter()
-            .map(|stored| {
-                let head = item_head(&stored.record);
-                let plan_execution = execution::uuid(head.plan_execution)?;
-                let key = (
-                    plan_execution,
-                    head.item_id.to_owned(),
-                    head.execution_number,
-                );
-                Ok((key, stored))
-            })
-            .collect::<Result<Vec<_>, ExecutionError>>()?;
-        keyed.sort_by(|a, b| a.0.cmp(&b.0));
-        self.items = keyed.into_iter().map(|(_, stored)| stored).collect();
+        // NOTE: a changed record keeps its sort key, so only a new one moves the order.
+        if added {
+            let mut keyed = std::mem::take(&mut self.items)
+                .into_iter()
+                .map(|stored| {
+                    let head = item_head(&stored.record);
+                    let plan_execution = execution::uuid(head.plan_execution)?;
+                    let key = (
+                        plan_execution,
+                        head.item_id.to_owned(),
+                        head.execution_number,
+                    );
+                    Ok((key, stored))
+                })
+                .collect::<Result<Vec<_>, ExecutionError>>()?;
+            keyed.sort_by(|a, b| a.0.cmp(&b.0));
+            self.items = keyed.into_iter().map(|(_, stored)| stored).collect();
+        }
         Ok(())
     }
 }
@@ -311,25 +326,33 @@ fn put<T: Clone>(
     write: Write<'_, T>,
     uid: impl Fn(&T) -> &HierObjectId,
 ) {
-    let (record, row_version) = match write {
-        Write::New(record) => (record, 0),
-        Write::Changed {
-            record,
-            row_version,
-        } => (record, row_version.saturating_add(1)),
-    };
-    let stored = Stored {
-        execution_id,
-        record: record.clone(),
-        row_version,
-    };
+    let (stored, _) = stored(execution_id, write);
     match records
         .iter_mut()
-        .find(|other| uid(&other.record) == uid(record))
+        .find(|other| uid(&other.record) == uid(&stored.record))
     {
         Some(slot) => *slot = stored,
         None => records.push(stored),
     }
+}
+
+/// The record `write` stores, and whether it is new.
+fn stored<T: Clone>(execution_id: Uuid, write: Write<'_, T>) -> (Stored<T>, bool) {
+    let (record, row_version, new) = match write {
+        Write::New(record) => (record, 0, true),
+        Write::Changed {
+            record,
+            row_version,
+        } => (record, row_version.saturating_add(1), false),
+    };
+    (
+        Stored {
+            execution_id,
+            record: record.clone(),
+            row_version,
+        },
+        new,
+    )
 }
 
 /// The timeline of `record`, `None` before activation sets its origin, which

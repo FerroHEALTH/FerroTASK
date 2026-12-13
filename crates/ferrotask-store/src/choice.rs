@@ -135,7 +135,7 @@ pub(crate) async fn occurred<C: CdrPort + Sync>(
     let Some((group, _)) = state.group(uid) else {
         return Ok(Vec::new());
     };
-    let choice = definition(&state, &group).ok_or(ExecutorError::NotInDefinition)?;
+    let choice = definition(&state, group).ok_or(ExecutorError::NotInDefinition)?;
     if group.chosen_branch.is_some()
         || ended(&group.state)?
         || state.work_plan.record.status != ExecutionStatus::Active
@@ -158,7 +158,7 @@ pub(crate) async fn occurred<C: CdrPort + Sync>(
                 tx,
                 cdr,
                 &state,
-                &group,
+                group,
                 choice,
                 &chosen,
                 guarded.origin,
@@ -184,7 +184,7 @@ async fn settle<C: CdrPort + Sync>(
     let Some((group, row_version)) = state.group(uid) else {
         return Ok(Vec::new());
     };
-    let choice = definition(&state, &group).ok_or(ExecutorError::NotInDefinition)?;
+    let choice = definition(&state, group).ok_or(ExecutorError::NotInDefinition)?;
     if group.chosen_branch.is_some() || ended(&group.state)? {
         return Ok(Vec::new());
     }
@@ -207,7 +207,7 @@ async fn settle<C: CdrPort + Sync>(
                 moved_group(
                     tx,
                     execution_id,
-                    &group,
+                    group,
                     row_version,
                     TaskState::Available,
                     now,
@@ -221,7 +221,7 @@ async fn settle<C: CdrPort + Sync>(
             moved_group(
                 tx,
                 execution_id,
-                &group,
+                group,
                 row_version,
                 TaskState::Cancelled,
                 now,
@@ -246,7 +246,7 @@ async fn settle<C: CdrPort + Sync>(
                 tx,
                 cdr,
                 &state,
-                &group,
+                group,
                 choice,
                 &branch,
                 guarded.origin,
@@ -450,7 +450,7 @@ pub(crate) async fn apply<C: CdrPort + Sync>(
     let (group, row_version) = state
         .group(applying.group)
         .ok_or(ExecutionError::Inconsistent)?;
-    let choice = definition(&state, &group).ok_or(ExecutorError::NotInDefinition)?;
+    let choice = definition(&state, group).ok_or(ExecutorError::NotInDefinition)?;
     let body = choice
         .branches
         .iter()
