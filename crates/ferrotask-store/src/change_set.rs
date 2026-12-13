@@ -9,8 +9,8 @@
 //!
 //! The members are applied in order in one transaction. A transition or an
 //! allocation names a task with the row version its caller read and is
-//! applied as the bulk operations of [`crate::bulk`] apply it, to a
-//! coordination task only; a creation runs [`executor::create_in`]. The
+//! applied to a coordination task only ([`ferrotask_engine::bulk::admit`]),
+//! under its own row version and its own subject's key; a creation runs [`executor::create_in`]. The
 //! first member that is refused or stale rolls the whole set back and the
 //! error names its position. Each member's record, with the record or
 //! event it made, is kept sealed under its execution's subject key, so an
@@ -18,29 +18,30 @@
 //! design over the draft's all-or-none rule.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use ferrotask_engine::allocation::{Caller, Operation};
 use ferrotask_engine::bulk::{self, BulkRefusal, Member};
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::execution::Act;
-use ferrotask_engine::perform::Rights;
+use ferrotask_engine::perform::{self, Rights};
 use ferrotask_engine::phase::Create;
 use jiff::ZonedDateTime;
 use openehr_proc::draft::proc_2_0::definition::performer_spec::PerformerSpec;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::allocation::{self, Request};
-use crate::bulk::{MemberError, admitted};
+use crate::allocation::{self, AllocationError, Request};
 use crate::execution;
 use crate::executor::{self, ExecutorError, Transitioning};
 use crate::history;
 use crate::seal::{SEAL_ALGORITHM, SealError, SubjectKey};
 use crate::transition::Recording;
-use crate::unit::Unit;
+use crate::unit::{State, Unit};
 
 /// The column a member's sealed record is bound to.
 const COLUMN: &str = "change_set_member.record";
@@ -134,6 +135,43 @@ pub struct Applied {
     /// `HIER_OBJECT_ID` value: an execution's uid, or the execution's uid
     /// and the event's sequence as `uid::sequence`.
     pub result: String,
+}
+
+/// Why a member was not applied.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum MemberError {
+    /// The task is no coordination task.
+    #[error(transparent)]
+    Refused(#[from] BulkRefusal),
+    /// The transition was refused, the task was stale, or a read or write
+    /// failed.
+    #[error(transparent)]
+    Transition(#[from] ExecutorError),
+    /// The allocation was refused, the task was stale, or a read or write
+    /// failed.
+    #[error(transparent)]
+    Allocation(#[from] AllocationError),
+}
+
+/// Reads the state of the execution that holds the task `item` and checks
+/// that a change set admits the task.
+async fn admitted(
+    tx: &mut Unit<'_>,
+    item: Uuid,
+    subject: Option<&SubjectKey>,
+) -> Result<Arc<State>, MemberError> {
+    let stored = execution::item(tx, item, subject)
+        .await
+        .map_err(ExecutorError::from)?;
+    let ItemExecution::TaskExecution(task) = &stored.record else {
+        return Err(ExecutorError::NotATask.into());
+    };
+    let state = tx.state(stored.execution_id, subject).await?;
+    let work = perform::work_of(&state.definition, &state.task_definitions, &task.item_id)
+        .ok_or(ExecutorError::NotInDefinition)?;
+    bulk::admit(&work)?;
+    Ok(state)
 }
 
 /// A change set that applied nothing.

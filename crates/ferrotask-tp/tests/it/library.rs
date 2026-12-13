@@ -48,7 +48,7 @@ fn task_definition(kind: &str) -> Value {
 
 #[test]
 fn the_worked_example_loads_keyed_by_its_content_hash() {
-    let mut library = Library::new();
+    let mut library = Library::default();
     let modules = Modules::example();
     let hash = library
         .load(EXAMPLE, &modules, &ProcExpressions, &Templates::default())
@@ -73,7 +73,7 @@ fn the_worked_example_loads_keyed_by_its_content_hash() {
 
 #[test]
 fn d8_other_content_under_a_loaded_identifier_is_refused() {
-    let mut library = Library::new();
+    let mut library = Library::default();
     let modules = Modules::example();
     library
         .load(EXAMPLE, &modules, &ProcExpressions, &Templates::default())
@@ -98,7 +98,7 @@ fn d8_other_content_under_a_loaded_identifier_is_refused() {
 
 #[test]
 fn d8_published_moves_to_deprecated() {
-    let mut library = Library::new();
+    let mut library = Library::default();
     library
         .load(
             EXAMPLE,
@@ -118,7 +118,7 @@ fn d8_published_moves_to_deprecated() {
 
 #[test]
 fn d8_a_move_that_changes_the_required_modifier_is_refused() {
-    let mut library = Library::new();
+    let mut library = Library::default();
     let mut candidate = example();
     candidate["definition_id"]["value"] = format!("{ID}-rc.1").into();
     candidate["description"]["lifecycle_state"] = "release_candidate".into();
@@ -143,7 +143,7 @@ fn d8_a_move_that_changes_the_required_modifier_is_refused() {
 
 #[test]
 fn a_task_refines_a_loaded_task_definition_of_its_class() {
-    let mut library = Library::new();
+    let mut library = Library::default();
     let modules = Modules::example();
     library
         .load(
@@ -161,7 +161,7 @@ fn a_task_refines_a_loaded_task_definition_of_its_class() {
 
 #[test]
 fn d5_a_task_of_another_class_than_its_definition_is_refused() {
-    let mut library = Library::new();
+    let mut library = Library::default();
     let modules = Modules::example();
     library
         .load(
@@ -186,14 +186,14 @@ fn d5_a_task_definition_that_is_not_loaded_is_refused() {
     at(&mut plan, CULTURES)["definition_ref"] =
         json!({"_type": "DEFINITION_ID", "value": TAKE_BLOODS});
     assert_eq!(
-        refused_rule(validate_in(&Library::new(), &Modules::example(), &plan)),
+        refused_rule(validate_in(&Library::default(), &Modules::example(), &plan)),
         Rule::D5
     );
 }
 
 #[test]
 fn d1_a_task_definition_for_a_hand_off_is_refused() {
-    let library = Library::new();
+    let library = Library::default();
     let result = library.validate(
         &bytes(&task_definition("HAND_OFF_TASK")),
         &Modules::default(),

@@ -52,10 +52,6 @@ pub enum RecoveryError {
     Count(#[source] std::num::TryFromIntError),
 }
 
-fn instant(micros: i64) -> Result<Timestamp, RecoveryError> {
-    Timestamp::from_microsecond(micros).map_err(RecoveryError::Instant)
-}
-
 /// The restore epoch of `mode`: its id, restore point, the end of the lost
 /// window and the roots it superseded.
 async fn epoch_of(
@@ -75,8 +71,9 @@ async fn epoch_of(
     row.map(|(epoch_id, restore_point, window_end, superseded)| {
         Ok(Epoch {
             id: epoch_id,
-            restore_point: instant(restore_point)?,
-            window_end: instant(window_end)?,
+            restore_point: Timestamp::from_microsecond(restore_point)
+                .map_err(RecoveryError::Instant)?,
+            window_end: Timestamp::from_microsecond(window_end).map_err(RecoveryError::Instant)?,
             superseded: superseded.iter().map(hex::encode).collect(),
         })
     })
@@ -405,7 +402,7 @@ pub async fn report(pool: &PgPool) -> Result<Option<Report>, RecoveryError> {
     .collect();
     Ok(Some(Report {
         safe_mode: mode,
-        entered_at: instant(entered_at)?,
+        entered_at: Timestamp::from_microsecond(entered_at).map_err(RecoveryError::Instant)?,
         epoch,
         lost_record_signed,
         replayed,

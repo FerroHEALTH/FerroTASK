@@ -25,7 +25,7 @@ use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, Template, TemplateId};
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::perform::Rights;
 use ferrotask_engine::phase::{Create, Supplied};
-use ferrotask_server::commit::{Committer, Ended};
+use ferrotask_server::commit::{CommitError, Committer, Ended};
 use ferrotask_server::task::{self, Output, PerformerCommit, Request, TaskError};
 use ferrotask_store::execution;
 use ferrotask_store::executor;
@@ -52,6 +52,24 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::deploy_e2e::run;
+
+/// Checks the system task output `output` and writes its commit point under
+/// `subject` in a transaction of its own, as the callback lane does in its
+/// own.
+async fn intend_output(
+    store: &ferrotask_store::store::Store,
+    subject: &SubjectKey,
+    output: &Output<'_>,
+    now: jiff::Timestamp,
+) -> Result<Uuid, TaskError> {
+    let composed = task::output_point(output, now)?;
+    let mut tx = store.pool().begin().await.map_err(CommitError::from)?;
+    let id = ferrotask_store::commit::record(&mut tx, subject, &composed.point())
+        .await
+        .map_err(CommitError::from)?;
+    tx.commit().await.map_err(CommitError::from)?;
+    Ok(id)
+}
 use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase, stores};
 
 /// The content hash of the work plan definition.
@@ -445,7 +463,7 @@ async fn system_output() {
     )
     .await
     .unwrap();
-    let id = task::intend_output(
+    let id = intend_output(
         &case.stores.application,
         &case.subject,
         &Output {
@@ -485,7 +503,7 @@ async fn system_output() {
     let other = EhrId::new("0a0b0c0d-0000-4000-8000-000000000001");
     assert!(
         matches!(
-            task::intend_output(
+            intend_output(
                 &case.stores.application,
                 &case.subject,
                 &Output {

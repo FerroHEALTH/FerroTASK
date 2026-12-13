@@ -215,7 +215,7 @@ impl KeysSection {
                 })
             })
             .transpose()?;
-        let mut module_trust = ferrotask_cds::trust::Keyring::new();
+        let mut module_trust = ferrotask_cds::trust::Keyring::default();
         for (index, entry) in self.module_trust.iter().enumerate() {
             let key = format!("keys.module_trust.{index}");
             if entry.namespace.is_empty() {

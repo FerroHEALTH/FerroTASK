@@ -45,7 +45,7 @@ use ferrotask_engine::change::FeedDomain;
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_server::change::ChangeLane;
-use ferrotask_server::commit::{Committer, Ended, Intent, intend};
+use ferrotask_server::commit::{Committer, Ended, Intent};
 use ferrotask_server::config::keys::{JournalKey, journal_user_id};
 use ferrotask_server::halt::{HaltService, Refusal as HaltRefusal};
 use ferrotask_server::journal::Lane;
@@ -95,7 +95,7 @@ use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::change_e2e::{READ as FEED, RUN, page, result_set};
-use crate::commit_e2e::{seeded, template};
+use crate::commit_e2e::{intend, seeded, template};
 use crate::deploy_e2e::run as sql;
 use crate::halt_e2e::SignerKey;
 use crate::recovery_e2e::adapter as stub_adapter;
