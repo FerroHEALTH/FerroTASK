@@ -6751,8 +6751,8 @@
         "description": "The binding's UPDATE_NOTIFICATION.",
         "properties": {
           "kind": {
-            "type": "string",
-            "description": "The code of the notification kind."
+            "$ref": "#/components/schemas/Rm",
+            "description": "The DV_CODED_TEXT of the notification kind, matched by its code."
           },
           "reason": {
             "$ref": "#/components/schemas/Rm"

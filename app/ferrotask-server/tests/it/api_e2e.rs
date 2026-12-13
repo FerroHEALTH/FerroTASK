@@ -1480,7 +1480,9 @@ async fn operations() {
         Method::POST,
         &format!("{path}/notification"),
         None,
-        Some(&json!({"kind": "at1"})),
+        Some(&json!({"kind": {"_type": "DV_CODED_TEXT", "value": "at1", "defining_code":
+            {"_type": "CODE_PHRASE", "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"},
+            "code_string": "at1"}}})),
     )
     .await;
     assert_eq!(StatusCode::CREATED, status, "{notified}");
