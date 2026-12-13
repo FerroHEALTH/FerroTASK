@@ -46,7 +46,8 @@ use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 
 use crate::lifecycle::{
-    self, Cause, Commits, Enclosing, EngineMove, Item, Refusal, RetryRefusal, Task, WorkedBy,
+    self, Cause, Commits, Enclosing, EngineMove, Item, Necessity, Refusal, RetryRefusal, Task,
+    WorkedBy,
 };
 use crate::moves::hold::{self, ExecutionEnd, Subject};
 
@@ -208,12 +209,29 @@ pub fn retry(retry: &Retry<'_>) -> Result<Retried, RetryError> {
             old: retry.old.execution_number,
         });
     }
-    let old = retry.old;
+    Ok(renewed(
+        retry.old,
+        retry.uid.clone(),
+        retry.number,
+        state,
+        retry.act.header(),
+    ))
+}
+
+/// The new execution of `old`'s item, numbered `number`, in `state`, with
+/// `retry_of` naming `old` and the event `header` attributes.
+fn renewed(
+    old: &TaskExecution,
+    uid: HierObjectId,
+    number: i32,
+    state: TaskState,
+    header: Header,
+) -> Retried {
     let execution = TaskExecution {
-        uid: retry.uid.clone(),
+        uid,
         plan_execution: old.plan_execution.clone(),
         item_id: old.item_id.clone(),
-        execution_number: retry.number,
+        execution_number: number,
         iteration: old.iteration,
         parent: old.parent.clone(),
         retry_of: Some(old.uid.clone()),
@@ -235,7 +253,6 @@ pub fn retry(retry: &Retry<'_>) -> Result<Retried, RetryError> {
         decision_result: None,
         started_execution: None,
     };
-    let header = retry.act.header();
     let event = ItemExecutionCreatedEvent {
         sequence: 0,
         time: header.time,
@@ -263,7 +280,68 @@ pub fn retry(retry: &Retry<'_>) -> Result<Retried, RetryError> {
         earliest_start: None,
         due_time: None,
     };
-    Ok(Retried { execution, event })
+    Retried { execution, event }
+}
+
+/// A required item execution marked `entered_in_error`, to create again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Recreate<'a> {
+    /// The execution marked `entered_in_error`.
+    pub old: &'a TaskExecution,
+    /// The status of its work plan execution.
+    pub execution: &'a ExecutionStatus,
+    /// Whether its item is required.
+    pub required: Necessity,
+    /// Whether its enclosing group execution is open.
+    pub enclosing: Enclosing,
+    /// The next execution number of the item within its plan execution.
+    pub number: i32,
+    /// The new execution's `uid`.
+    pub uid: HierObjectId,
+    /// The instant of the mark.
+    pub at: &'a Iso8601DateTime,
+}
+
+/// Creates the new execution the engine makes for an item execution
+/// marked `entered_in_error`, or `None` when it makes none.
+///
+/// A required item whose enclosing group is open gets a new execution in
+/// `planned`, as for a retry, recorded with `source` `system`; an optional
+/// item, or one whose group has ended, gets none, and nothing is created
+/// while the work plan execution is not active.
+///
+/// # Errors
+///
+/// Returns [`RetryError::Number`] for a number that does not follow the old
+/// one's.
+pub fn recreate(recreate: &Recreate<'_>) -> Result<Option<Retried>, RetryError> {
+    // NOTE: PROC 2.0.0 draft, "Entered in error": a required item is created again while its group is open.
+    let Some(state) = lifecycle::after_entered_in_error(recreate.required, recreate.enclosing)
+    else {
+        return Ok(None);
+    };
+    if *recreate.execution != ExecutionStatus::Active {
+        return Ok(None);
+    }
+    if recreate.number <= recreate.old.execution_number {
+        return Err(RetryError::Number {
+            number: recreate.number,
+            old: recreate.old.execution_number,
+        });
+    }
+    let header = Header {
+        time: recreate.at.clone(),
+        source: EventSource::System,
+        actor: None,
+        reason: None,
+    };
+    Ok(Some(renewed(
+        recreate.old,
+        recreate.uid.clone(),
+        recreate.number,
+        state,
+        header,
+    )))
 }
 
 /// The operation that ends an execution.
