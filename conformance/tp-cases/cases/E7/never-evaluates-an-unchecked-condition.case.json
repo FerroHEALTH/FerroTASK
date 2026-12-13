@@ -1,0 +1,44 @@
+{
+  "rule": "E7",
+  "title": "PROC 2.0.0 draft, Conformance E7 and \"Engine moves, confirmation and the never-list\", item 6: a precondition that compares the Boolean sepsis_likely with a number does not type-check, so the definition does not load and the engine never evaluates it",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/0/body/members/0/start",
+            "value": {
+              "_type": "START_SPEC",
+              "override": "prohibited",
+              "confirmation": "required",
+              "preconditions": [
+                {
+                  "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+                  "expression": "$sepsis_likely > 2",
+                  "type": "Boolean"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D4",
+            "path": "/plans/0/body/members/1/branches/0/body/members/0/start/preconditions/0/expression"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -6,7 +6,9 @@
 //! runs stay flat in the size of the batch, the subject keys of a batch
 //! open in one statement, a tick that stops at its limit says so and the
 //! next drains the rest, `run` fires a backlog of more than one tick, and
-//! no CDR call runs while a claim's transaction is open. Each case says it
+//! no CDR call runs while a claim's transaction is open, in an individual
+//! execution and in a group execution whose reached task is sealed under
+//! its patient's key. Each case says it
 //! skipped and returns at once without `FERROTASK_E2E=1`.
 
 #![expect(
@@ -30,7 +32,7 @@ use ferrotask_server::settings::migrate::run as seed_settings;
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::executor;
 use ferrotask_store::store::Store;
-use ferrotask_store::subject;
+use ferrotask_store::subject::{self, Keyring};
 use ferrotask_store::timer::ClaimInstant;
 use ferrotask_store::transition::Recording;
 use ferrotask_testkit::cdr::FixtureCdr;
@@ -105,16 +107,17 @@ fn individual() -> WorkPlan {
     serde_json::from_value(plan("individual", &[timed("t1")])).unwrap()
 }
 
-/// A plan whose first, optional task times out, which reaches its second,
-/// focused on the mandatory `patient`, so the timeout's reach asks the CDR
-/// for the patient's EHR (PROC 2.0.0 draft, "Group subjects").
-fn focused() -> WorkPlan {
+/// A plan of `subject_kind` whose first, optional task times out, which
+/// reaches its second, focused on the mandatory `patient`, so the timeout's
+/// reach asks the CDR for the patient's EHR (PROC 2.0.0 draft, "Group
+/// subjects").
+fn focused(subject_kind: &str) -> WorkPlan {
     let mut second = task("t2");
     second["focus"] =
         json!({"_type": "CONTEXT_EXPRESSION", "expression": "patient", "type": "PARTY_REF"});
     let mut first = timed("t1");
     first["required"] = json!(false);
-    let mut definition = plan("individual", &[first, second]);
+    let mut definition = plan(subject_kind, &[first, second]);
     definition["context"] = json!([{
         "_type": "PARAMETER_VARIABLE", "name": "patient", "type": "PARTY_REF",
         "patient_derived": false, "is_mandatory": true
@@ -164,6 +167,7 @@ async fn fleet(
         value: activated.to_owned(),
     };
     let person = PartyProxy::PartySelf(PartySelf { external_ref: None });
+    let ring = keyring(stores);
     let mut ids = Vec::with_capacity(count);
     for _ in 0..count {
         let id = Uuid::new_v4();
@@ -171,11 +175,13 @@ async fn fleet(
         let key = subject::key_for(stores.application.pool(), &ehr, &lookup(), &kek())
             .await
             .unwrap();
-        // NOTE: docs/architecture.md section 8.5: a group execution seals nothing, as the API creates it with no subject key.
+        // NOTE: docs/architecture.md section 8.5: a group execution has no key of its own; each patient's records are sealed under theirs.
+        let individual = plan.subject_kind == SubjectKind::Individual;
         let recording = Recording {
             data_category: "default",
-            subject: (plan.subject_kind == SubjectKind::Individual).then_some(&key),
+            subject: individual.then_some(&key),
             service: Some(SERVICE),
+            keyring: (!individual).then_some(&ring),
         };
         executor::create(
             stores.application.pool(),
@@ -226,6 +232,15 @@ async fn fleet(
     ids
 }
 
+/// The keyring `serve` opens and makes subject keys with.
+fn keyring(stores: &Stores) -> Keyring {
+    Keyring::new(
+        stores.application.pool().clone(),
+        Arc::new(kek()),
+        Arc::new(lookup()),
+    )
+}
+
 /// A replica's scheduler as `serve` builds it, applying through the store
 /// as the service identity over the CDR at `cdr`, whose token endpoint is
 /// `token`.
@@ -247,7 +262,7 @@ fn replica(stores: &Stores, cdr: &str, token: &str) -> Scheduler {
         stores.application.clone(),
         SettingsCache::new(stores.application.clone()),
         stores.lane(&stores.application),
-        Some(Arc::new(kek())),
+        Some(keyring(stores)),
         Some(Service::new(
             SERVICE.to_owned(),
             service,
@@ -434,13 +449,13 @@ async fn ehr(State(seen): State<Seen>) -> http::StatusCode {
     http::StatusCode::NOT_FOUND
 }
 
-#[tokio::test]
-async fn no_cdr_call_runs_while_a_claim_s_transaction_is_open() {
-    if !admitted("no_cdr_call_runs_while_a_claim_s_transaction_is_open") {
-        return;
-    }
+/// Fires the timeouts of four executions of [`focused`] of `subject_kind`,
+/// whose reach asks the stub CDR for the patient's EHR, and asserts that no
+/// transaction of the application role was open during a CDR call and that
+/// the reached task is sealed under a patient's key.
+async fn reach_outside_claims(subject_kind: &str) {
     let stores = seeded().await;
-    let plan = focused();
+    let plan = focused(subject_kind);
     let parameters = vec![Supplied {
         name: "patient".to_owned(),
         r#type: "PARTY_REF".to_owned(),
@@ -472,13 +487,41 @@ async fn no_cdr_call_runs_while_a_claim_s_transaction_is_open() {
         )
         .await;
     server.abort();
-    assert!(tick.stopped.is_none(), "{:?}", tick.stopped);
-    assert_eq!(4, tick.fired.len(), "every timeout fired");
+    assert!(tick.stopped.is_none(), "{subject_kind}: {:?}", tick.stopped);
+    assert_eq!(4, tick.fired.len(), "{subject_kind}: every timeout fired");
     let open = seen.open.lock().unwrap().clone();
-    assert!(!open.is_empty(), "the reach asked the CDR");
+    assert!(!open.is_empty(), "{subject_kind}: the reach asked the CDR");
     assert!(
         open.iter().all(|count| *count == 0),
-        "no transaction of the application role was open during a CDR call: {open:?}"
+        "{subject_kind}: no transaction of the application role was open during a CDR call: {open:?}"
     );
     assert_eq!(4, fired(&stores, &ids).await);
+    let sealed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM item_execution \
+         WHERE execution_id = ANY($1) AND item_id = 't2' AND key_id IS NOT NULL",
+    )
+    .bind(&ids)
+    .fetch_one(stores.owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        4, sealed,
+        "{subject_kind}: each reached task is sealed under its patient's key"
+    );
+}
+
+#[tokio::test]
+async fn no_cdr_call_runs_while_a_claim_s_transaction_is_open() {
+    if !admitted("no_cdr_call_runs_while_a_claim_s_transaction_is_open") {
+        return;
+    }
+    reach_outside_claims("individual").await;
+}
+
+#[tokio::test]
+async fn no_cdr_call_runs_while_a_group_execution_s_claim_is_open() {
+    if !admitted("no_cdr_call_runs_while_a_group_execution_s_claim_is_open") {
+        return;
+    }
+    reach_outside_claims("group").await;
 }

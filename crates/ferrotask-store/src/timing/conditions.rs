@@ -113,7 +113,7 @@ pub(crate) async fn evaluate(
     if !any_armed(&*tx.definition(execution_id).await?) {
         return Ok(moved);
     }
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     if state.work_plan.record.status != ExecutionStatus::Active {
         return Ok(moved);
     }
@@ -136,7 +136,7 @@ async fn item(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     if state.work_plan.record.status != ExecutionStatus::Active {
         return Ok(Vec::new());
     }
@@ -218,6 +218,7 @@ async fn triggers(
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let execution_id = state.work_plan.execution_id;
     let uid = record.uid();
+    let mut any_true = false;
     for (among, trigger) in state_triggers(record, specs) {
         let policy = match among {
             Among::Start(_) => specs.start.map(|start| &start.confirmation),
@@ -232,6 +233,7 @@ async fn triggers(
         let true_mark = format!("trigger-true/{slot}");
         let seen = occurred(tx, scope, &armed_mark).await?;
         if seen && !reads(state, Some(&trigger.condition), variable)? {
+            any_true |= occurred(tx, scope, &true_mark).await?;
             continue;
         }
         let when = if seen {
@@ -252,6 +254,7 @@ async fn triggers(
         } else {
             unmark(tx, scope, &true_mark).await?;
         }
+        any_true |= is_true;
         if !occurs {
             continue;
         }
@@ -272,6 +275,19 @@ async fn triggers(
         if applied {
             return occur(tx, state, record, among, None, now, recording).await;
         }
+    }
+    if !any_true {
+        // NOTE: PROC 2.0.0 draft, PROPOSAL: a pending proposal whose condition no longer holds is withdrawn.
+        withdraw(
+            tx,
+            state,
+            uid,
+            &ProposalKind::Trigger,
+            Withdrawal::BasisGone,
+            now,
+            recording,
+        )
+        .await?;
     }
     Ok(Vec::new())
 }
@@ -298,7 +314,7 @@ pub(crate) async fn confirmed(
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let execution_id = execution::uuid(&proposal.work_plan_execution)?;
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     let record = state
         .record(execution::uuid(&proposal.target)?)
         .ok_or(ExecutionError::Inconsistent)?;
@@ -698,7 +714,7 @@ async fn withdraw_ended(
     if targets.is_empty() {
         return Ok(());
     }
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     for target in targets {
         let uid: Uuid = target.parse().map_err(|source| ExecutionError::Uid {
             uid: target.clone(),

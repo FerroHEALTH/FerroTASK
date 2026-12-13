@@ -17,6 +17,8 @@
 //! `404`, and an item or event of another patient the caller may not read
 //! is absent from the answer.
 
+use std::sync::Arc;
+
 use axum::body::Bytes;
 use axum::extract::{Path, RawQuery};
 use axum::http::HeaderMap;
@@ -54,6 +56,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::api::binding::{self, Created, Page, Prefer, Tag};
+use crate::api::entry::Entry;
 use crate::api::error::{ApiError, proc};
 use crate::api::tasks::event_created;
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
@@ -123,13 +126,6 @@ pub(crate) fn caller(principal: &Principal) -> Caller {
         source: Source::Performer,
         actor: principal.actor.clone(),
     }
-}
-
-/// The work plan `stored` holds, or the refusal of an artefact that is no
-/// work plan.
-pub(crate) fn work_plan(canonical: &[u8]) -> Result<WorkPlan, ApiError> {
-    serde_json::from_slice(canonical)
-        .map_err(|_not_a_plan| ApiError::new(proc::DEFINITION, "the definition is no WORK_PLAN"))
 }
 
 /// The time zone `given`, else the deployment's default, checked as an
@@ -268,7 +264,9 @@ async fn definition(
                 "no definition is loaded under the identifier",
             )
         })?;
-    Ok((stored.content_hash, work_plan(&stored.canonical)?))
+    let plan = library::parsed(&stored.canonical)
+        .map_err(|_not_a_plan| ApiError::new(proc::DEFINITION, "the definition is no WORK_PLAN"))?;
+    Ok((stored.content_hash, plan.as_ref().clone()))
 }
 
 /// Whether `principal`'s grant covers the route on the work plan
@@ -331,6 +329,7 @@ async fn make(
             data_category: DATA_CATEGORY,
             subject: prepared.key.as_ref(),
             service: Some(api.service.client_id()),
+            keyring: Some(&api.keyring),
         },
     )
     .await
@@ -739,7 +738,7 @@ pub(crate) struct Running {
     /// The execution's sealing key, when it has one.
     pub(crate) key: Option<SubjectKey>,
     /// Its definition.
-    pub(crate) plan: WorkPlan,
+    pub(crate) plan: Arc<WorkPlan>,
     /// The task definitions its tasks refine.
     pub(crate) refined:
         Vec<openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition>,
@@ -752,6 +751,7 @@ impl Running {
             data_category: DATA_CATEGORY,
             subject: self.key.as_ref(),
             service: Some(api.service.client_id()),
+            keyring: Some(&api.keyring),
         }
     }
 
@@ -805,11 +805,10 @@ impl Api {
             .acquire()
             .await
             .map_err(|error| ApiError::store(&error))?;
-        let (_, canonical) = library::definition_of(&mut conn, execution_id)
+        let (_, plan) = library::work_plan_of(&mut conn, execution_id)
             .await
             .map_err(|error| ApiError::store(&error))?
             .ok_or_else(not_found)?;
-        let plan = work_plan(&canonical)?;
         let refined = ferrotask_store::timing::task_definitions(&mut conn, &plan)
             .await
             .map_err(executor_error)?;
@@ -980,7 +979,7 @@ pub async fn get_in_ehr(
     read_execution(&api, &principal, uid(&text)?, Some(&ehr_id), &headers).await
 }
 
-/// The events of the execution the caller may see from sequence `first`
+/// The history of the execution the caller may see from sequence `first`
 /// to `last`, in sequence order, paged by `page`.
 pub(crate) async fn events(
     api: &Api,
@@ -988,7 +987,7 @@ pub(crate) async fn events(
     execution_id: Uuid,
     range: (i64, i64),
     page: Page,
-) -> Result<Vec<ExecutionEvent>, ApiError> {
+) -> Result<Vec<Entry>, ApiError> {
     let key = api.execution_key(principal, execution_id).await?;
     let stored = api.work_plan_of(execution_id, key.as_ref()).await?;
     authorised(principal, &stored.record)?;
@@ -996,20 +995,26 @@ pub(crate) async fn events(
         .await
         .map_err(|error| ApiError::store(&error))?;
     // NOTE: docs/architecture.md section 11.1: an event of a patient the caller does not read is absent from the answer.
-    let keys = api.readable_keys(principal, key_ids).await?;
-    let readable: Vec<Uuid> = keys.keys().copied().collect();
-    let slice = Slice::page(execution_id, range, &readable, (page.offset, page.fetch));
+    let (keys, erased) = api.history_keys(principal, key_ids).await?;
+    let readable: Vec<Uuid> = keys.keys().chain(&erased).copied().collect();
+    let slice = Slice::page(
+        execution_id,
+        range,
+        &readable,
+        (page.offset, Some(page.fetch)),
+    );
     let rows = history::slice(api.store.pool(), &slice)
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let mut events = Vec::with_capacity(rows.len());
+    let mut entries = Vec::with_capacity(rows.len());
     for row in &rows {
         let key = row.key_id.and_then(|key_id| keys.get(&key_id));
-        if let Some(event) = open(row, key)? {
-            events.push(event);
+        match row.key_id.filter(|key_id| erased.contains(key_id)) {
+            Some(_) => entries.push(Entry::erased(row)?),
+            None => entries.extend(open(row, key)?.map(Entry::Event)),
         }
     }
-    Ok(events)
+    Ok(entries)
 }
 
 /// `read_history`: the execution's events the caller may see, in sequence

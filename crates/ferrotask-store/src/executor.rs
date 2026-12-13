@@ -19,7 +19,7 @@ use ferrotask_engine::arm::{self, ArmError, NoAppointments, RecordTimers, Timeli
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::condition::outcome;
 use ferrotask_engine::execution::{
-    self as execution_ops, Act, Attempt, Concept, EndError, Ended, Ending, Loaded, OpenTask,
+    self as execution_ops, Act, Concept, EndError, Ended, Ending, Loaded, OpenTask,
     Replace as ExecutionReplace, ReplaceError, Retry as ExecutionRetry, RetryError, Work,
 };
 use ferrotask_engine::focus;
@@ -164,6 +164,12 @@ pub enum ExecutorError {
     /// A timer could not be armed.
     #[error("a timer could not be armed")]
     Timer(#[from] TimerError),
+    /// The watches a reached item needs could not be named.
+    #[error("the watches of a reached item could not be named")]
+    Arming(#[source] Box<ferrotask_engine::change::arming::ArmingError>),
+    /// A watch could not be armed.
+    #[error("a watch could not be armed")]
+    Watch(#[from] crate::watch::WatchError),
     /// The act's instant is no RFC 3339 instant.
     #[error("the act's instant is no instant")]
     Instant(#[source] jiff::Error),
@@ -539,7 +545,8 @@ pub async fn activate<C: CdrPort + Sync>(
         .await?
         .seq
         .saturating_sub(back);
-    arm_timers(&mut unit, execution_id, &armed).await?;
+    let key = recording.subject;
+    crate::watch::arm_reach(&mut unit, execution_id, definition, &armed, &items, key).await?;
     let reached: Vec<HierObjectId> = activated
         .reached
         .tasks
@@ -902,51 +909,14 @@ pub async fn retry(
     if stored.row_version != expected {
         return Err(ExecutorError::Conflict { expected });
     }
-    let work_plan = execution::work_plan(&mut tx, stored.execution_id, key).await?;
-    let items = execution::items(&mut tx, stored.execution_id, key).await?;
-    let heads: Vec<_> = items.iter().map(|item| item_parts(&item.record)).collect();
-    let enclosing = if let Some(parent) = &old.parent {
-        let state = heads
-            .iter()
-            .find(|head| head.0 == parent)
-            .map(|head| head.3)
-            .ok_or(ExecutionError::Inconsistent)?;
-        open_or_ended(state)?
-    } else {
-        let plans = execution::plans(&mut tx, stored.execution_id).await?;
-        let plan = plans
-            .iter()
-            .find(|plan| plan.record.uid == old.plan_execution)
-            .ok_or(ExecutionError::Inconsistent)?;
-        if matches!(
-            plan.record.status,
-            ExecutionStatus::Planned | ExecutionStatus::Active | ExecutionStatus::Suspended
-        ) {
-            Enclosing::Open
-        } else {
-            Enclosing::Ended
-        }
-    };
-    let attempt = if heads.iter().any(|head| head.4 == Some(&old.uid)) {
-        Attempt::Retried
-    } else {
-        Attempt::Latest
-    };
-    let number = heads
-        .iter()
-        .filter(|head| head.1 == &old.plan_execution && head.2 == old.item_id)
-        .map(|head| head.5)
-        .max()
-        .unwrap_or(old.execution_number)
-        .checked_add(1)
-        .ok_or(ExecutionError::Inconsistent)?;
+    let place = crate::recreate::retry_place(&mut tx, stored.execution_id, old, key).await?;
     let new_id = random_id().map_err(ExecutorError::Mint)?;
     let retried = execution_ops::retry(&ExecutionRetry {
         old,
-        execution: &work_plan.record.status,
-        enclosing,
-        attempt,
-        number,
+        execution: &place.status,
+        enclosing: place.enclosing,
+        attempt: place.attempt,
+        number: place.number,
         uid: new_id.into(),
         act,
     })?;
@@ -979,7 +949,7 @@ type ItemParts<'a> = (
     i32,
 );
 
-fn item_parts(item: &ItemExecution) -> ItemParts<'_> {
+pub(crate) fn item_parts(item: &ItemExecution) -> ItemParts<'_> {
     match item {
         ItemExecution::GroupExecution(group) => (
             &group.uid,
@@ -1000,7 +970,7 @@ fn item_parts(item: &ItemExecution) -> ItemParts<'_> {
     }
 }
 
-fn open_or_ended(state: &TaskState) -> Result<Enclosing, ExecutorError> {
+pub(crate) fn open_or_ended(state: &TaskState) -> Result<Enclosing, ExecutorError> {
     Ok(
         if lifecycle::outcome(state)
             .map_err(ExecutorError::State)?
@@ -1413,7 +1383,7 @@ pub async fn transition_in<C: CdrPort + Sync>(
     recording: Recording<'_>,
 ) -> Result<Applied, ExecutorError> {
     let expected = transitioning.expected;
-    let stored = execution::item(tx, transitioning.task, recording.subject).await?;
+    let stored = execution::item(tx, transitioning.task, recording.keys()).await?;
     if stored.row_version != expected {
         return Err(ExecutorError::Conflict { expected });
     }
@@ -1528,6 +1498,16 @@ pub async fn after_move<C: CdrPort + Sync>(
                 release_hold(tx, moved.execution_id, &task, moved.now, recording).await?
         {
             head = Some(released);
+        }
+        if task.state == TaskState::EnteredInError {
+            Box::pin(crate::recreate::recreate_in_error(
+                tx,
+                moved.execution_id,
+                &task,
+                moved.now,
+                recording,
+            ))
+            .await?;
         }
         queue.extend(
             crate::timing::after(tx, cdr, moved.execution_id, &task, moved.now, recording).await?,

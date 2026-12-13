@@ -390,3 +390,185 @@ pub async fn with_ehr<'e>(
     let ehr_id = String::from_utf8(ehr_id.to_vec()).map_err(|_not_text| SubjectError::Malformed)?;
     Ok(Some((key, ehr_id)))
 }
+
+/// What a party-keyed subject's index is made of: a prefix no EHR id
+/// carries, the `PARTY_REF`'s namespace and its id.
+const PARTY: &str = "party|";
+
+/// The identity a `PARTY_REF` of `namespace` and `id` is indexed by, so its
+/// subject key is found and erased as an EHR's is.
+#[must_use]
+pub fn party_identity(namespace: &str, id: &str) -> String {
+    format!("{PARTY}{namespace}|{id}")
+}
+
+/// The keys of the patients a record names, opened or made on first use
+/// under the key-encryption key (`docs/architecture.md` section 8.5).
+///
+/// An individual execution seals under its one subject key; a group
+/// execution seals each record that names a patient under that patient's
+/// key: the key of the EHR the record names, or, for a focus that resolved
+/// to no EHR, the key of the `PARTY_REF` itself ([`party_identity`]).
+#[derive(Clone)]
+pub struct Keyring {
+    pool: PgPool,
+    kek: std::sync::Arc<Kek>,
+    lookup: Option<std::sync::Arc<LookupKeys>>,
+}
+
+impl std::fmt::Debug for Keyring {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Keyring").finish_non_exhaustive()
+    }
+}
+
+impl Keyring {
+    /// The keyring over `pool`, opening keys under `kek` and finding them by
+    /// `lookup`.
+    #[must_use]
+    pub fn new(pool: PgPool, kek: std::sync::Arc<Kek>, lookup: std::sync::Arc<LookupKeys>) -> Self {
+        Self {
+            pool,
+            kek,
+            lookup: Some(lookup),
+        }
+    }
+
+    /// The keyring over `pool` when the server holds the key-encryption
+    /// key `kek`, finding keys by `lookup`; `None` without one.
+    #[must_use]
+    pub fn of(
+        pool: &PgPool,
+        kek: Option<&std::sync::Arc<Kek>>,
+        lookup: &std::sync::Arc<LookupKeys>,
+    ) -> Option<Self> {
+        let kek = std::sync::Arc::clone(kek?);
+        Some(Self::new(pool.clone(), kek, std::sync::Arc::clone(lookup)))
+    }
+
+    /// The keyring over `pool` that only opens keys under `kek`, as a
+    /// recomputation of timers reads them; it makes none.
+    #[must_use]
+    pub fn opening(pool: PgPool, kek: std::sync::Arc<Kek>) -> Self {
+        Self {
+            pool,
+            kek,
+            lookup: None,
+        }
+    }
+
+    /// The key-encryption key every subject key is wrapped under.
+    #[must_use]
+    pub fn kek(&self) -> &std::sync::Arc<Kek> {
+        &self.kek
+    }
+
+    /// The lookup keys a key is found or made by.
+    fn lookup(&self) -> Result<&LookupKeys, SubjectError> {
+        self.lookup
+            .as_deref()
+            .ok_or(SubjectError::NoCurrentLookupKey)
+    }
+
+    /// The key of the EHR `ehr_id`, made on first use.
+    ///
+    /// # Errors
+    ///
+    /// As [`key_for`].
+    pub async fn ehr(&self, ehr_id: &str) -> Result<SubjectKey, SubjectError> {
+        key_for(&self.pool, ehr_id, self.lookup()?, &self.kek).await
+    }
+
+    /// The key of the `PARTY_REF` of `namespace` and `id`, made on first
+    /// use.
+    ///
+    /// # Errors
+    ///
+    /// As [`key_for`].
+    pub async fn party(&self, namespace: &str, id: &str) -> Result<SubjectKey, SubjectError> {
+        key_for(
+            &self.pool,
+            &party_identity(namespace, id),
+            self.lookup()?,
+            &self.kek,
+        )
+        .await
+    }
+
+    /// Links the key of the `PARTY_REF` of `namespace` and `id`, when one
+    /// was made for a focus that did not resolve, to `ehr`, the key of the
+    /// EHR it resolved to, so erasing the EHR's subject erases it too.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SubjectError`] when a statement fails.
+    pub async fn link(
+        &self,
+        conn: &mut PgConnection,
+        (namespace, id): (&str, &str),
+        ehr: &SubjectKey,
+    ) -> Result<(), SubjectError> {
+        sqlx::query(
+            "INSERT INTO subject_key_link (party_key_id, ehr_key_id) \
+             SELECT key_id, $2 FROM subject_key WHERE ehr_index = ANY($1) AND key_id <> $2 \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(self.lookup()?.indexes(&party_identity(namespace, id)))
+        .bind(ehr.key_id())
+        .execute(&mut *conn)
+        .await?;
+        Ok(())
+    }
+
+    /// Opens, in one statement, every key of `key_ids` the store still
+    /// holds; an erased key is left out.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SubjectError::KekMissing`] for a key wrapped under another
+    /// key-encryption key, and another [`SubjectError`] when the statement
+    /// fails or a key does not open.
+    pub async fn open(
+        &self,
+        conn: &mut PgConnection,
+        key_ids: &[Uuid],
+    ) -> Result<std::collections::BTreeMap<Uuid, SubjectKey>, SubjectError> {
+        let rows: Vec<(Uuid, Vec<u8>, String, String)> = sqlx::query_as(
+            "SELECT key_id, wrapped_key, wrap_algorithm, kek_id FROM subject_key \
+             WHERE key_id = ANY($1)",
+        )
+        .bind(key_ids)
+        .fetch_all(&mut *conn)
+        .await?;
+        let mut opened = std::collections::BTreeMap::new();
+        for (key_id, wrapped, algorithm, kek_id) in rows {
+            if kek_id != self.kek.id() {
+                return Err(SubjectError::KekMissing { key_id, kek_id });
+            }
+            opened.insert(key_id, self.kek.unwrap_key(key_id, &algorithm, &wrapped)?);
+        }
+        Ok(opened)
+    }
+}
+
+/// The keys of `key_ids` an erasure destroyed: those no `subject_key` row
+/// holds any longer.
+///
+/// # Errors
+///
+/// Returns [`SubjectError`] when the statement fails.
+pub async fn erased<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    key_ids: &[Uuid],
+) -> Result<std::collections::BTreeSet<Uuid>, SubjectError> {
+    let held: Vec<Uuid> =
+        sqlx::query_scalar("SELECT key_id FROM subject_key WHERE key_id = ANY($1)")
+            .bind(key_ids)
+            .fetch_all(executor)
+            .await?;
+    Ok(key_ids
+        .iter()
+        .copied()
+        .filter(|key_id| !held.contains(key_id))
+        .collect())
+}

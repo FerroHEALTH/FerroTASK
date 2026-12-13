@@ -94,9 +94,14 @@ async fn deployed(case: &Case) -> (String, String) {
         &served,
     )
     .await;
-    let settings =
-        serde_json::value::RawValue::from_string(json!({"data_category": "notes"}).to_string())
-            .unwrap();
+    let settings = serde_json::value::RawValue::from_string(
+        json!({"data_category": "notes", "triggers": [
+            {"_type": "TRIGGER_BINDING", "kind": "record_opened"},
+            {"_type": "TRIGGER_BINDING", "kind": "composition_edit", "template_ids": [TEMPLATE_ID]}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
     Bed::deploy(
         &case.stores,
         &port,
@@ -219,7 +224,101 @@ async fn evaluated() {
     .await;
     assert_eq!(StatusCode::OK, status, "{readouts}");
     assert_eq!("notes", readouts[0]["requirement"], "{readouts}");
+    triggered(&case, &officer).await;
     contested(&case, (&officer, &reviewer), &uid).await;
+}
+
+/// A trigger, the discovery and a card's feedback through the decision
+/// service (CDS 3.0.0 draft master14, rules C5 to C7).
+async fn triggered(case: &Case, officer: &str) {
+    let none = (None, None);
+    let ehr = &case.ehr_id;
+    let (status, _, listed) = send(
+        case,
+        officer,
+        (Method::GET, "/decision_service"),
+        none,
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{listed}");
+    assert_eq!(MODULE_ID, listed[0]["module"]["value"], "{listed}");
+    assert_eq!(
+        2,
+        listed[0]["triggers"].as_array().unwrap().len(),
+        "{listed}"
+    );
+    let draft: Value = serde_json::from_str(&ferrotask_testkit::seed::note(0)).unwrap();
+    let edit = json!({
+        "_type": "DECISION_TRIGGER",
+        "kind": "composition_edit",
+        "template_id": TEMPLATE_ID,
+        "composition": draft,
+        "instant": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00+01:00"},
+        "time_zone": "Europe/Amsterdam",
+        "clinical_use": true
+    });
+    let at = format!("/ehr/{ehr}/decision_trigger");
+    let (status, _, answered) = send(case, officer, (Method::POST, &at), none, Some(&edit)).await;
+    assert_eq!(StatusCode::OK, status, "{answered}");
+    let result = &answered["results"][0];
+    assert_eq!(1, result["inputs"][0]["draft_index"], "{answered}");
+    assert_eq!(
+        "composition_edit", result["context"]["trigger"],
+        "{answered}"
+    );
+    assert!(
+        result["context"]["draft_compositions"].is_null(),
+        "{answered}"
+    );
+    let uid = result["uid"]["value"].as_str().unwrap();
+    let feedback = format!("/ehr/{ehr}/evaluation/{uid}/feedback");
+    let item = |card: &str| {
+        json!({
+            "_type": "CARD_FEEDBACK",
+            "card": card,
+            "outcome": "accepted",
+            "accepted_suggestions": [crate::hooks_module::SUGGESTION],
+            "outcome_time": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:01:00+01:00"}
+        })
+    };
+    let (status, _, refused) = send(
+        case,
+        officer,
+        (Method::POST, &feedback),
+        none,
+        Some(&item("no_card")),
+    )
+    .await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    assert_eq!("B-CARD", code(&refused));
+    let (status, _, recorded) = send(
+        case,
+        officer,
+        (Method::POST, &feedback),
+        none,
+        Some(&item(crate::hooks_module::CARD)),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{recorded}");
+    let opened = json!({
+        "_type": "DECISION_TRIGGER",
+        "kind": "record_opened",
+        "instant": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00+01:00"},
+        "time_zone": "Europe/Amsterdam",
+        "clinical_use": true
+    });
+    let (status, _, answered) = send(case, officer, (Method::POST, &at), none, Some(&opened)).await;
+    assert_eq!(StatusCode::OK, status, "{answered}");
+    assert_eq!(
+        1,
+        answered["results"].as_array().unwrap().len(),
+        "{answered}"
+    );
+    let lacking = json!({"_type": "DECISION_TRIGGER", "kind": "composition_edit",
+        "instant": opened["instant"], "time_zone": "Europe/Amsterdam", "clinical_use": true});
+    let (status, _, refused) = send(case, officer, (Method::POST, &at), none, Some(&lacking)).await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "Kind_data: {refused}");
 }
 
 /// Appends a committed act to the result `uid`, then reads it and contests

@@ -71,10 +71,7 @@ async fn an_operational_change_is_effective_at_once_and_a_stale_version_refused(
     if !admitted("an_operational_change_is_effective_at_once_and_a_stale_version_refused") {
         return;
     }
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     let service = service(&stores, false);
     let seeded = version(&stores.application, Group::Limits).await;
     let committed = service
@@ -132,10 +129,7 @@ async fn a_security_change_waits_for_a_second_administrator() {
     if !admitted("a_security_change_waits_for_a_second_administrator") {
         return;
     }
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     let service = service(&stores, false);
     let seeded = version(&stores.application, Group::Cdr).await;
     let value = r#"{"base_url":"https://cdr.example/openehr/v1"}"#;
@@ -204,10 +198,7 @@ async fn a_proposal_is_withdrawn_by_its_proposer_or_refused() {
     if !admitted("a_proposal_is_withdrawn_by_its_proposer_or_refused") {
         return;
     }
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     let service = service(&stores, false);
     let new = version(&stores.application, Group::Cdr).await;
     let Committed::Proposed { proposal: second } = service
@@ -256,10 +247,7 @@ async fn a_refusal_names_its_refuser_in_the_row_and_the_signed_entry() {
     if !admitted("a_refusal_names_its_refuser_in_the_row_and_the_signed_entry") {
         return;
     }
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     let service = service(&stores, false);
     let seeded = version(&stores.application, Group::Cdr).await;
     let Committed::Proposed { proposal } = service
@@ -300,10 +288,7 @@ async fn concurrent_proposals_on_one_version_take_one_and_refuse_the_rest() {
     if !admitted("concurrent_proposals_on_one_version_take_one_and_refuse_the_rest") {
         return;
     }
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     let service = service(&stores, false);
     let seeded = version(&stores.application, Group::Limits).await;
     let racers: Vec<_> = (1..=6)
@@ -351,10 +336,7 @@ async fn a_changed_cluster_identity_refuses_the_change_and_enters_safe_mode() {
     if !admitted("a_changed_cluster_identity_refuses_the_change_and_enters_safe_mode") {
         return;
     }
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     sqlx::query(
         "UPDATE journal_head SET cluster_system_identifier = cluster_system_identifier + 1",
     )

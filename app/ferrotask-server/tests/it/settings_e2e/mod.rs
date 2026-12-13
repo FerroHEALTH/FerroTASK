@@ -228,6 +228,15 @@ pub(crate) async fn stores_on(postgres: Database) -> Stores {
     }
 }
 
+/// The stores with every settings group seeded by the migration run.
+pub(crate) async fn seeded() -> Stores {
+    let stores = stores().await;
+    run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
+    stores
+}
+
 pub(crate) fn service(stores: &Stores, declared: bool) -> SettingsService {
     recording(stores, declared, crate::access::memory().0)
 }

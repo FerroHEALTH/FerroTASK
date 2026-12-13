@@ -47,6 +47,7 @@ use ferrotask_store::sink::Sink;
 use ferrotask_store::sink::file::FileSink;
 use ferrotask_store::store::{Store, migrate};
 use ferrotask_store::subject;
+use ferrotask_store::subject::Keyring;
 use ferrotask_store::timer::{self, ClaimInstant, DueTimer, NewTimer};
 use ferrotask_store::transition::Recording as StoreRecording;
 use ferrotask_testkit::containers::{Postgres, postgres};
@@ -285,7 +286,10 @@ async fn replica(
         claimant: name.to_owned(),
         applied: Applied::new(
             name,
-            Some(Arc::clone(&shared.kek)),
+            Some(Keyring::opening(
+                store.pool().clone(),
+                Arc::clone(&shared.kek),
+            )),
             Some(shared.service.clone()),
         ),
     });
@@ -467,6 +471,7 @@ async fn seed_one(seeding: &Seeding, at: &str) -> Result<Uuid, CoreBenchError> {
         data_category: "default",
         subject: Some(&key),
         service: Some("ferrotask-bench"),
+        keyring: None,
     };
     let caller = Caller {
         source: Source::Performer,
@@ -853,7 +858,7 @@ pub(crate) async fn run(options_in: &Options) -> Result<bool, CoreBenchError> {
         replica(&postgres, "replica-1", &shared).await?,
         replica(&postgres, "replica-2", &shared).await?,
     ];
-    let burst = burst(&owner, replicas).await?;
+    let burst = Box::pin(burst(&owner, replicas)).await?;
     let activated = database_now(&owner).await? - SignedDuration::from_mins(2);
     seed_burst(&seeding, options_in.burst, activated, 2).await?;
     let replicas = [

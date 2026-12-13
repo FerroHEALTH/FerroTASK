@@ -279,6 +279,8 @@ pub mod cds {
     pub const LOST_IN_RESTORE: Code = cds("B-LOST-IN-RESTORE", StatusCode::GONE);
     /// The entity tag `If-Match` names is not the current one.
     pub const STALE: Code = cds("B-STALE", StatusCode::PRECONDITION_FAILED);
+    /// Feedback names a card the result did not emit.
+    pub const CARD: Code = cds("B-CARD", StatusCode::UNPROCESSABLE_ENTITY);
     /// The CDR refused or failed a call the operation needs.
     pub const CDR: Code = cds("B-CDR", StatusCode::BAD_GATEWAY);
     /// The engine could not read or write its store, or could not check

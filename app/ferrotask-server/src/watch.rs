@@ -28,6 +28,8 @@ use ferrotask_store::watch;
 use sqlx::PgConnection;
 use sqlx::PgPool;
 
+pub mod rereads;
+
 /// A stored operational template that does not read.
 #[derive(Debug, thiserror::Error)]
 #[error("the stored operational template {template_id} does not read")]

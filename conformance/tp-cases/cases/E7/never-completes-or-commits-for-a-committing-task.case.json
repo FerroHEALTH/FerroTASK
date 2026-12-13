@@ -1,0 +1,111 @@
+{
+  "rule": "E7",
+  "title": "PROC 2.0.0 draft, Conformance E7 and \"Engine moves, confirmation and the never-list\", item 1 and 2: a join any that completes beside a task committing to an EHR ends that task by cancel, never completed, and commits no entry on its performer's behalf",
+  "runner": "store",
+  "definition": {
+    "document": {
+      "_type": "WORK_PLAN",
+      "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+      },
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Fluids"
+      },
+      "archetype_node_id": "id1",
+      "original_language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "en"
+      },
+      "subject_kind": "individual",
+      "context": [],
+      "plans": [
+        {
+          "_type": "TASK_PLAN",
+          "id": "p1",
+          "archetype_node_id": "id2",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "plan"
+          },
+          "body": {
+            "_type": "TASK_GROUP",
+            "id": "body",
+            "archetype_node_id": "id8",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "body"
+            },
+            "required": true,
+            "ordering": "parallel",
+            "join": "any",
+            "members": [
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "a",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "a"
+                },
+                "required": true
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "chart",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "chart"
+                },
+                "required": true,
+                "action": {
+                  "_type": "ENTRY_ACTION",
+                  "template_id": {
+                    "_type": "TEMPLATE_ID",
+                    "value": "fluids.administration.v1"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "perform",
+      "item": "a",
+      "verb": "complete",
+      "at": "2027-01-04T12:10:00Z",
+      "expect": {
+        "outcome": "accepted",
+        "tasks": [
+          [
+            "a",
+            1,
+            "completed"
+          ],
+          [
+            "chart",
+            1,
+            "cancelled"
+          ]
+        ],
+        "entries": [
+          [
+            "a#1",
+            0
+          ],
+          [
+            "chart#1",
+            0
+          ]
+        ]
+      }
+    }
+  ]
+}

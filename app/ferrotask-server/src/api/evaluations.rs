@@ -27,13 +27,20 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::result::data_requirement_readout::DataRequirementReadout;
 use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
+use openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult;
 use serde::Serialize;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a FLAT draft is replaced by its canonical form on the request's JSON"
+)]
+use serde_json::Value;
 
 use crate::api::binding::{self, Created, Prefer};
 use crate::api::error::{ApiError, Code, Terminology, cds};
 use crate::api::{Principal, Routes, Shared};
-use crate::evaluation::{Deployed, Refusal, Results, Service, ServiceError, StoreResults};
+use crate::evaluation::StoreResults;
 use crate::hooks::terminology::Watched;
+use ferrotask_cds::service::{Deployed, Refusal, Results, Service, ServiceError};
 
 /// The identifier body of a created result.
 #[derive(Debug, Serialize)]
@@ -42,7 +49,8 @@ struct Identifier {
 }
 
 /// `POST /ehr/{ehr_id}/evaluation`: `evaluate` (master10) of the
-/// `EVALUATION_REQUEST` body for the EHR `ehr_id`.
+/// `EVALUATION_REQUEST` body for the EHR `ehr_id`, requested by the
+/// caller whatever the body says (master14).
 ///
 /// # Errors
 ///
@@ -50,6 +58,10 @@ struct Identifier {
 /// EHR of the path, `422` with the `R-` code of a refused request,
 /// `B-FORBIDDEN` for a caller whose grant does not cover the module, and
 /// `B-UNAVAILABLE` when the deployed modules or the store cannot be read.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a FLAT composition is replaced by its canonical form on the request's JSON"
+)]
 pub async fn evaluate(
     api: Shared,
     principal: Principal,
@@ -57,7 +69,16 @@ pub async fn evaluate(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    let request: EvaluationRequest = binding::json(&body).map_err(ApiError::in_cds)?;
+    let mut value: Value = binding::json(&body).map_err(ApiError::in_cds)?;
+    crate::api::decisions::flat(
+        &principal,
+        &headers,
+        &mut value,
+        "/context/draft_compositions",
+    )
+    .await?;
+    let mut request: EvaluationRequest = serde_json::from_value(value)
+        .map_err(|_unread| ApiError::new(cds::REQUEST, "the body is no EVALUATION_REQUEST"))?;
     if request.subject.value() != ehr_id {
         return Err(ApiError::new(
             cds::REQUEST,
@@ -67,6 +88,10 @@ pub async fn evaluate(
     principal
         .authorise(&request.module.value, Some(&ehr_id))
         .map_err(ApiError::in_cds)?;
+    principal
+        .person
+        .subject()
+        .clone_into(&mut request.requested_by);
     let service = service(&api, Some(&request.module.value)).await?;
     let snapshot = api.settings().map_err(ApiError::in_cds)?;
     let terminology = api.terminologies.current(&snapshot);
@@ -75,12 +100,11 @@ pub async fn evaluate(
         .evaluate(request, &principal.cdr, &watched)
         .await
         .map_err(|error| refused(&error))?;
-    let result = service
-        .results()
-        .get(uuid::Uuid::parse_str(uid.value()).map_err(|error| ApiError::store(&error))?)
-        .await
-        .map_err(|error| ApiError::store(&error).in_cds())?
-        .ok_or_else(|| ApiError::new(cds::UNAVAILABLE, "the kept result does not read"))?;
+    let result = kept(
+        &service,
+        uuid::Uuid::parse_str(uid.value()).map_err(|error| ApiError::store(&error))?,
+    )
+    .await?;
     Ok(Created {
         location: format!("/ehr/{ehr_id}/evaluation/{}", uid.value()),
         tag: None,
@@ -92,19 +116,37 @@ pub async fn evaluate(
     .answer(Prefer::of(&headers)))
 }
 
-/// `GET /ehr/{ehr_id}/evaluation/{uid}`: `get_result` (master10).
+/// The result `service` kept under `uid`.
 ///
 /// # Errors
 ///
-/// `404` with `R-RESULT-UNKNOWN` for a `uid` no result readable by the
-/// caller in the EHR `ehr_id` is kept under, `B-CDR` when the CDR does not
-/// answer the access check, and `B-UNAVAILABLE`.
-pub async fn get_result(
-    api: Shared,
-    principal: Principal,
-    Path((ehr_id, uid)): Path<(String, String)>,
-) -> Result<Response, ApiError> {
-    let service = service(&api, None).await?;
+/// `B-UNAVAILABLE` when it does not read.
+pub(crate) async fn kept(
+    service: &Service<StoreResults>,
+    uid: uuid::Uuid,
+) -> Result<EvaluationResult, ApiError> {
+    service
+        .results()
+        .get(uid)
+        .await
+        .map_err(|error| ApiError::store(&error).in_cds())?
+        .ok_or_else(|| ApiError::new(cds::UNAVAILABLE, "the kept result does not read"))
+}
+
+/// The result `uid` of the EHR `ehr_id` that the caller reads and whose
+/// module the caller's grant covers.
+///
+/// # Errors
+///
+/// `404` with `R-RESULT-UNKNOWN` for any other `uid`, `B-CDR` when the CDR
+/// does not answer the access check, and `B-UNAVAILABLE`.
+pub(crate) async fn readable(
+    api: &Shared,
+    principal: &Principal,
+    ehr_id: &str,
+    uid: &str,
+) -> Result<EvaluationResult, ApiError> {
+    let service = service(api, None).await?;
     let unknown = || {
         refused::<ferrotask_cdr::error::CdrError, crate::evaluation::StoreError>(
             &ServiceError::Refused(Refusal::ResultUnknown),
@@ -119,8 +161,24 @@ pub async fn get_result(
         return Err(unknown());
     }
     principal
-        .authorise(&result.module.value, Some(&ehr_id))
+        .authorise(&result.module.value, Some(ehr_id))
         .map_err(|_refused| unknown())?;
+    Ok(result)
+}
+
+/// `GET /ehr/{ehr_id}/evaluation/{uid}`: `get_result` (master10).
+///
+/// # Errors
+///
+/// `404` with `R-RESULT-UNKNOWN` for a `uid` no result readable by the
+/// caller in the EHR `ehr_id` is kept under, `B-CDR` when the CDR does not
+/// answer the access check, and `B-UNAVAILABLE`.
+pub async fn get_result(
+    api: Shared,
+    principal: Principal,
+    Path((ehr_id, uid)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let result = readable(&api, &principal, &ehr_id, &uid).await?;
     Ok(binding::read(&result, None))
 }
 
@@ -224,7 +282,10 @@ fn at(query: Option<&str>) -> Result<(jiff::Timestamp, jiff::tz::TimeZone), ApiE
 
 /// The evaluation service over the deployed modules, `only` the one named
 /// when given.
-async fn service(api: &Shared, only: Option<&str>) -> Result<Service<StoreResults>, ApiError> {
+pub(crate) async fn service(
+    api: &Shared,
+    only: Option<&str>,
+) -> Result<Service<StoreResults>, ApiError> {
     let deployed = api
         .catalog
         .deployed()
@@ -256,7 +317,7 @@ async fn service(api: &Shared, only: Option<&str>) -> Result<Service<StoreResult
 
 /// The refusal that answers a service error: `422` with the request's `R-`
 /// code, `404` for an unknown result.
-fn refused<C, R>(error: &ServiceError<C, R>) -> ApiError
+pub(crate) fn refused<C, R>(error: &ServiceError<C, R>) -> ApiError
 where
     C: std::error::Error + 'static,
     R: std::error::Error + 'static,
@@ -265,15 +326,15 @@ where
         ServiceError::Refused(refusal) => {
             let status = match refusal {
                 Refusal::ResultUnknown => StatusCode::NOT_FOUND,
-                Refusal::Module | Refusal::Request(_) => StatusCode::UNPROCESSABLE_ENTITY,
+                _ => StatusCode::UNPROCESSABLE_ENTITY,
             };
             ApiError::new(
                 Code::of(Terminology::Cds, refusal.code(), status),
                 refusal.to_string(),
             )
         }
-        ServiceError::Cdr(_) => ApiError::new(cds::CDR, "the CDR did not answer the access check"),
         ServiceError::Results(cause) => ApiError::store(cause).in_cds(),
+        _ => ApiError::new(cds::CDR, "the CDR did not answer the service's check"),
     }
 }
 

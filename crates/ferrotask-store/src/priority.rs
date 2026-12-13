@@ -239,6 +239,7 @@ pub async fn apply(
         data_category: applying.data_category,
         subject: Some(applying.subject),
         service: None,
+        keyring: None,
     };
     let templates: Vec<&[u8]> = applying
         .template_hashes
@@ -339,12 +340,11 @@ fn hash(bytes: Vec<u8>) -> Result<[u8; 32], PriorityError> {
 /// [`PriorityError::Code`] for a stored code or hash out of its form.
 pub async fn live_values(conn: &mut PgConnection) -> Result<Vec<LiveValue>, PriorityError> {
     let rows: Vec<ValueRow> = sqlx::query_as(
-        "SELECT p.priority_id, p.execution_id, p.task_execution_id, p.priority, p.prior_priority, \
-           p.artefact_hash, p.grant_id, p.template_hashes, p.decision_record \
-         FROM worklist_priority p \
-         WHERE p.kind = 'value' AND p.priority_id = (SELECT max(n.priority_id) \
-           FROM worklist_priority n WHERE n.task_execution_id = p.task_execution_id) \
-         ORDER BY p.priority_id",
+        "SELECT priority_id, execution_id, task_execution_id, priority, prior_priority, \
+           artefact_hash, grant_id, template_hashes, decision_record \
+         FROM (SELECT DISTINCT ON (task_execution_id) * FROM worklist_priority \
+           ORDER BY task_execution_id, priority_id DESC) latest \
+         WHERE kind = 'value' ORDER BY priority_id",
     )
     .fetch_all(conn)
     .await?;
@@ -551,6 +551,7 @@ pub async fn revert(
                     data_category: reverting.data_category,
                     subject: key.as_ref(),
                     service: None,
+                    keyring: None,
                 },
             )
             .await?;
@@ -687,6 +688,7 @@ pub async fn reset(
             data_category: reset.data_category,
             subject: key.as_ref(),
             service: None,
+            keyring: None,
         },
     )
     .await?;

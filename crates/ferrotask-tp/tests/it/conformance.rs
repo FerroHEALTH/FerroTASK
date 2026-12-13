@@ -31,8 +31,16 @@
 //! on a group to the open tasks within it, and `acknowledge_hold` and
 //! `expire_hold` end the hold an interrupting exit opened on a person's
 //! started task; a person's own end of a held task releases its hold, and
-//! an exit settles once its scope has no open task. A rule whose engine part has not landed is a `pending` line of
-//! the pass list naming the issue that builds it.
+//! an exit settles once its scope has no open task. `perform` applies a
+//! performer's verb through the task operation `transition`, with the
+//! performer's checks; `aggregate` reads a group's state from its members;
+//! `override_choice` checks a performer's choice of another branch; and
+//! `add_discretionary` checks an addition against the offer. A case whose
+//! `runner` is `store` runs against PostgreSQL in `ferrotask-store`'s
+//! `tp_cases` test, which holds its line of the pass list; here its rule
+//! counts as covered and its line is kept as listed. A rule whose engine
+//! part has not landed is a `pending` line of the pass list naming the
+//! issue that builds it.
 //!
 //! The run is held to the committed list: a case that passes and is not
 //! listed, or a listed pass that fails, fails this test, and so does a rule
@@ -44,7 +52,7 @@
     reason = "a case is canonical JSON that the runner edits member by member"
 )]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use ferrotask_engine::expression::proc::ProcExpressions;
@@ -98,6 +106,7 @@ use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 
 use crate::support::Modules;
 
+mod group;
 mod timing;
 
 fn root() -> PathBuf {
@@ -253,6 +262,7 @@ struct Run {
     timing: timing::Timing,
     bound: Vec<ContextValue>,
     next_uid: u32,
+    additions: BTreeMap<(String, String), u32>,
 }
 
 /// An exit of a group whose scope still has an open task.
@@ -473,6 +483,10 @@ fn execute(run: &mut Run, step: &Value, action: &str) -> Result<Value, String> {
         "acknowledge_hold" => hold_step(run, step, true),
         "expire_hold" => hold_step(run, step, false),
         "commit" => commit_step(run, step),
+        "perform" => group::perform_step(run, step, &act),
+        "aggregate" => group::aggregate_step(run, step),
+        "override_choice" => group::override_step(run, step),
+        "add_discretionary" => group::discretionary_step(run, step),
         "tick" => timing::tick(run, step),
         "notify" => timing::notify(run, step),
         "appointment" => timing::appointment(run, step),
@@ -1359,8 +1373,9 @@ fn run(case: &Value) -> Result<(), String> {
                 step["state"].as_str().ok_or("no state")?,
             )),
             action @ ("create" | "activate" | "transition" | "retry" | "replace" | "update"
-            | "transition_table" | "commit" | "exit" | "join" | "acknowledge_hold"
-            | "expire_hold" | "tick" | "notify" | "appointment") => {
+            | "transition_table" | "commit" | "perform" | "aggregate"
+            | "override_choice" | "add_discretionary" | "exit" | "join"
+            | "acknowledge_hold" | "expire_hold" | "tick" | "notify" | "appointment") => {
                 execute(&mut execution, step, action)
                     .map_err(|error| format!("step {index}: {error}"))?
             }
@@ -1376,20 +1391,39 @@ fn run(case: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// The line a store case not yet listed is written with.
+const STORE_RUN: &str = "runs in ferrotask-store's tp_cases under FERROTASK_E2E=1";
+
 #[test]
 fn the_cases_hold_to_the_pass_list() {
     let files = pass_list::case_files(&corpus(), &corpus().join("cases"))
         .expect("the case directory reads");
     let mut outcome = pass_list::Run::default();
+    let mut stored = BTreeSet::new();
     for (path, file) in &files {
         let case: Value = serde_json::from_slice(&std::fs::read(file).expect("the case reads"))
             .unwrap_or_else(|error| panic!("{path} is no JSON: {error}"));
         outcome
             .covered
             .insert(case["rule"].as_str().unwrap_or_default().to_owned());
-        outcome.results.insert(path.clone(), run(&case));
+        if case["runner"] == "store" {
+            stored.insert(path.clone());
+        } else {
+            outcome.results.insert(path.clone(), run(&case));
+        }
     }
     let list_path = corpus().join("pass-list.txt");
+    let listed =
+        pass_list::PassList::read(&std::fs::read_to_string(&list_path).unwrap_or_default());
+    // NOTE: the case format's own: a store case runs in ferrotask-store's `tp_cases`, which holds its line.
+    for path in stored {
+        let result = match listed.fails.get(&path) {
+            Some(reason) => Err(reason.clone()),
+            None if listed.passes.contains(&path) => Ok(()),
+            None => Err(STORE_RUN.to_owned()),
+        };
+        outcome.results.insert(path, result);
+    }
     let problems =
         pass_list::hold(&list_path, &outcome, &draft_rules()).expect("the pass list writes");
     assert!(

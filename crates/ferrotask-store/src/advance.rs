@@ -33,10 +33,11 @@ use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use uuid::Uuid;
 
 use crate::execution::{Change, ExecutionError};
-use crate::executor::{ExecutorError, arm_timers, minter, pending};
+use crate::executor::{ExecutorError, minter, pending};
 use crate::timing::{self, Resolving};
 use crate::transition::Recording;
 use crate::unit::{State, Unit};
+use crate::watch::arm_reach;
 
 impl From<AdvanceError> for ExecutorError {
     fn from(error: AdvanceError) -> Self {
@@ -68,7 +69,7 @@ pub(crate) async fn after<C: CdrPort + Sync>(
     let mut current = moved.parent.cloned();
     let mut body_moved = false;
     while let Some(uid) = current {
-        let state = tx.state(execution_id, recording.subject).await?;
+        let state = tx.state(execution_id, recording.keys()).await?;
         if !running(&state.work_plan.record.status) {
             return Ok(more);
         }
@@ -268,7 +269,7 @@ pub(crate) async fn reach_member<C: CdrPort + Sync>(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     reach(
         tx,
         cdr,
@@ -358,7 +359,8 @@ async fn reach<C: CdrPort + Sync>(
         recording,
     )
     .await?;
-    arm_timers(tx, execution_id, &armed).await?;
+    let key = recording.subject;
+    arm_reach(tx, execution_id, &state.definition, &armed, &items, key).await?;
     let uids: Vec<HierObjectId> = reached.tasks.iter().map(|task| task.uid.clone()).collect();
     let mut moved = enable_reached(tx, execution_id, &uids, now, recording).await?;
     moved.append(&mut ended_tasks);
@@ -384,7 +386,7 @@ pub(crate) async fn enable_reached(
     if uids.is_empty() {
         return Ok(Vec::new());
     }
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     // NOTE: PROC 2.0.0 draft, "Aggregate state", Suspending an execution: while the execution is
     // suspended the engine enables nothing.
     if state.work_plan.record.status != ExecutionStatus::Active {
@@ -422,7 +424,7 @@ async fn follow_body(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<(), ExecutorError> {
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     let stored = state
         .plans
         .iter()

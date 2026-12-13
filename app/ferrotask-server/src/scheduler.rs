@@ -28,12 +28,13 @@ use std::time::Duration;
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::credentials::ServiceCdr;
 use ferrotask_store::acknowledge::{self, AcknowledgeError};
+use ferrotask_store::erasure::settle;
 use ferrotask_store::execution::Stored;
 use ferrotask_store::executor::ExecutorError;
 use ferrotask_store::moves::{self, MoveError};
-use ferrotask_store::seal::{Kek, SubjectKey};
+use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
-use ferrotask_store::subject::{self, ExecutionKey, SubjectError};
+use ferrotask_store::subject::{self, ExecutionKey, Keyring, SubjectError};
 use ferrotask_store::timer::{self, ClaimInstant, DueTimer, FireError};
 use ferrotask_store::timing::{self, Fired};
 use ferrotask_store::transition::Recording;
@@ -50,6 +51,7 @@ use crate::scheduler::answers::Answers;
 use crate::settings::snapshot::SettingsCache;
 
 pub mod answers;
+mod erased;
 
 /// The scheduler tick: how often a replica rereads the settings, runs the
 /// journal check and looks for due timers.
@@ -128,6 +130,19 @@ pub trait TimerEffect: Send + Sync {
     /// Forgets the subject keys and CDR answers the effects read, at the
     /// end of a tick.
     fn forget(&self) {}
+
+    /// Runs the step after an erasure ended the group member `erased`, in
+    /// `tx` at `at`, so its group's aggregate state follows
+    /// (`docs/architecture.md` section 8.5). An effect that applies nothing
+    /// leaves the member queued.
+    fn settle<'a>(
+        &'a self,
+        _tx: &'a mut PgConnection,
+        _erased: settle::Erased,
+        _at: ClaimInstant,
+    ) -> ExpiryFuture<'a> {
+        Box::pin(async { Err(EffectError(Box::new(AppliedError::NoServiceIdentity))) })
+    }
 }
 
 /// The effect that records the firing (the claimant, the timer's kind and
@@ -174,7 +189,7 @@ impl TimerEffect for Recorded {
 /// identity.
 pub struct Applied {
     claimant: String,
-    kek: Option<Arc<Kek>>,
+    keyring: Option<Keyring>,
     service: Option<Service>,
     answers: Option<Answers<audit::cdr::Recorded<ItsRestCdr>>>,
     keys: Mutex<BTreeMap<Uuid, ExecutionKey>>,
@@ -184,7 +199,7 @@ impl std::fmt::Debug for Applied {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Applied")
             .field("claimant", &self.claimant)
-            .field("kek", &self.kek.is_some())
+            .field("keyring", &self.keyring.is_some())
             .field("service", &self.service)
             .field("answers", &self.answers)
             .finish_non_exhaustive()
@@ -230,14 +245,14 @@ impl Service {
 }
 
 impl Applied {
-    /// The effect that applies each timer as `claimant`, opening sealed
-    /// records with subject keys wrapped under `kek` and acting as
+    /// The effect that applies each timer as `claimant`, opening and
+    /// making sealed records' subject keys through `keyring` and acting as
     /// `service`; without one every timer is refused.
     #[must_use]
-    pub fn new(claimant: &str, kek: Option<Arc<Kek>>, service: Option<Service>) -> Self {
+    pub fn new(claimant: &str, keyring: Option<Keyring>, service: Option<Service>) -> Self {
         Self {
             claimant: claimant.to_owned(),
-            kek,
+            keyring,
             answers: service
                 .as_ref()
                 .map(|service| Answers::new(service.cdr.clone())),
@@ -322,8 +337,12 @@ impl Applied {
             }
         };
         if !wanted.is_empty() {
-            let opened =
-                subject::keys_of_executions(&mut *tx, &wanted, self.kek.as_deref()).await?;
+            let opened = subject::keys_of_executions(
+                &mut *tx,
+                &wanted,
+                self.keyring.as_ref().map(|keyring| &**keyring.kek()),
+            )
+            .await?;
             self.keys
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -361,6 +380,7 @@ impl Applied {
                 data_category: DATA_CATEGORY,
                 subject: key.as_deref(),
                 service: Some(&service.client_id),
+                keyring: self.keyring.as_ref(),
             },
             &now,
         )
@@ -393,6 +413,7 @@ impl Applied {
                 data_category: DATA_CATEGORY,
                 subject: key.as_deref(),
                 service: Some(&service.client_id),
+                keyring: self.keyring.as_ref(),
             },
         )
         .await?;
@@ -466,6 +487,19 @@ impl TimerEffect for Applied {
         if let Some(answers) = &self.answers {
             answers.clear();
         }
+    }
+
+    fn settle<'a>(
+        &'a self,
+        tx: &'a mut PgConnection,
+        erased: settle::Erased,
+        at: ClaimInstant,
+    ) -> ExpiryFuture<'a> {
+        Box::pin(async move {
+            self.step_after(tx, erased, at)
+                .await
+                .map_err(|error| EffectError(Box::new(error)))
+        })
     }
 }
 
@@ -579,6 +613,7 @@ pub struct Scheduler {
     effect: Arc<dyn TimerEffect>,
     priorities: Option<Priorities>,
     reevaluator: Option<crate::reevaluate::Reevaluator>,
+    rereader: Option<Box<crate::watch::rereads::Rereader>>,
 }
 
 impl std::fmt::Debug for Scheduler {
@@ -618,6 +653,7 @@ impl Scheduler {
             effect,
             priorities: None,
             reevaluator: None,
+            rereader: None,
         }
     }
 
@@ -639,19 +675,29 @@ impl Scheduler {
         self
     }
 
+    /// The scheduler with every tick also reading again, under the service
+    /// identity, each watched variable a change or its currency made due,
+    /// through `rereader` (PROC 2.0.0 draft, "Data requirements and change
+    /// detection").
+    #[must_use]
+    pub fn with_rereads(mut self, rereader: crate::watch::rereads::Rereader) -> Self {
+        self.rereader = Some(Box::new(rereader));
+        self
+    }
+
     /// A scheduler whose timers apply their effect through the store, as
-    /// `serve` runs it, opening sealed records under `kek` and acting as the
+    /// `serve` runs it, opening sealed records through `keyring` and acting as the
     /// service identity `service`.
     #[must_use]
     pub fn applying(
         store: Store,
         settings: Arc<SettingsCache>,
         lane: Arc<Lane>,
-        kek: Option<Arc<Kek>>,
+        keyring: Option<Keyring>,
         service: Option<Service>,
     ) -> Self {
         let claimant = claimant();
-        let effect = Arc::new(Applied::new(&claimant, kek, service));
+        let effect = Arc::new(Applied::new(&claimant, keyring, service));
         Self::new(store, settings, lane, claimant, effect)
     }
 
@@ -680,8 +726,9 @@ impl Scheduler {
         let (fired, stopped, timers_drained) =
             self.fire(at, stop, (&mut fetches, &mut batches)).await;
         let (expired, expiry_stopped, holds_drained) = self.expire(at, stop, &mut fetches).await;
+        self.settle_erased(at, stop, &mut fetches).await;
         self.effect.forget();
-        if self.priorities.is_some() || self.reevaluator.is_some() {
+        if self.priorities.is_some() || self.reevaluator.is_some() || self.rereader.is_some() {
             match database_now(&self.store).await {
                 Ok(now) => self.a2b(&now).await,
                 Err(error) => {
@@ -827,7 +874,8 @@ impl Scheduler {
         (expired, None, false)
     }
 
-    /// One transaction of [`Self::expire`].
+    /// One transaction of [`Self::expire`]: the holds it ended, and the
+    /// failure that ended it early.
     async fn expire_batch(
         &self,
         at: ClaimInstant,
@@ -869,9 +917,16 @@ impl Scheduler {
         Ok(done)
     }
 
-    /// The A2b steps of a tick at `now`: the sweep of the priorities whose
-    /// authorisation ended, then the re-evaluation of the marked modules.
+    /// The steps of a tick at `now` that read the database clock: the
+    /// re-reads of the watched variables a change made due, the sweep of
+    /// the priorities whose authorisation ended, then the re-evaluation of
+    /// the marked modules.
     async fn a2b(&self, now: &jiff::ZonedDateTime) {
+        if let Some(rereader) = &self.rereader
+            && let Err(error) = Box::pin(rereader.drain(now)).await
+        {
+            tracing::warn!(error = %error, "the re-reads failed; they stay for the next tick");
+        }
         if let Some(priorities) = &self.priorities
             && let Err(error) = priorities.sweep(now).await
         {

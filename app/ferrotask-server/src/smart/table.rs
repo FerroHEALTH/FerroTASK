@@ -381,6 +381,13 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             Record,
         ),
         rule(
+            Method::GET,
+            "/versioned_deployment/{deployment_id}/revision_history",
+            Plan,
+            Read,
+            Record,
+        ),
+        rule(
             Method::POST,
             "/ehr/{ehr_id}/work_plan_execution",
             Execution,
@@ -587,6 +594,21 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             Read,
             Record,
         ),
+        rule(
+            Method::POST,
+            "/ehr/{ehr_id}/evaluation/{uid}/feedback",
+            Evaluation,
+            Create,
+            Record,
+        ),
+        rule(
+            Method::POST,
+            "/ehr/{ehr_id}/decision_trigger",
+            Evaluation,
+            Create,
+            Record,
+        ),
+        rule(Method::GET, "/decision_service", Evaluation, Search, Every),
         rule(
             Method::GET,
             "/ehr/{ehr_id}/unattended_act",

@@ -321,6 +321,7 @@ async fn execute(
         data_category: "default",
         subject: Some(&key),
         service: None,
+        keyring: None,
     };
     let (caller, at) = (caller(), at());
     let subject = PartyProxy::PartySelf(PartySelf { external_ref: None });
