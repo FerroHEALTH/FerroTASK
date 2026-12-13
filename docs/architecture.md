@@ -3830,7 +3830,7 @@ its own form (master11, master13).
 - **Unit and property tests** per crate. The transition table of section
   7.3 is tested exhaustively, one case per cell of the state and verb
   grid, each row against its "caused by" column
-  (`ferrotask-engine`, `tests/it/lifecycle.rs`). Evaluation is tested for
+  (`ferrotask-engine`, `tests/it/lifecycle/`). Evaluation is tested for
   determinism: two evaluations over the same request, data and terminology
   answers give equal results apart from the result's `uid` and the UUIDs
   derived from it (6.6).
