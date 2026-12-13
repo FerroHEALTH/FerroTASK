@@ -9,13 +9,13 @@
 use crate::fixture::{at, caller, execution, open, plan, task, uid};
 use ferrotask_engine::control::{self, ControlError, Records};
 use ferrotask_engine::execution::{Act, Caller, Source, Work};
+use ferrotask_engine::history::Pending;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
-use ferrotask_engine::history::Pending;
 
 use crate::fixture::{self, json, transitions};
 
@@ -85,11 +85,7 @@ fn suspend_suspends_a_persons_underway_task_and_leaves_system_work_underway() {
     assert_eq!(changed.tasks[0].state, TaskState::Suspended);
     assert_eq!(
         transitions(&changed.events),
-        vec![(
-            uid(1),
-            TaskTransition::Suspend,
-                        TaskState::Suspended
-        )]
+        vec![(uid(1), TaskTransition::Suspend, TaskState::Suspended)]
     );
     assert_eq!(
         statuses(&changed.events),
@@ -127,11 +123,7 @@ fn resume_resumes_only_the_suspended_tasks_given() {
     assert_eq!(changed.execution.status, ExecutionStatus::Active);
     assert_eq!(
         transitions(&changed.events),
-        vec![(
-            uid(1),
-            TaskTransition::Resume,
-                        TaskState::Underway
-        )]
+        vec![(uid(1), TaskTransition::Resume, TaskState::Underway)]
     );
     assert_eq!(changed.tasks.len(), 1);
 }
@@ -178,12 +170,12 @@ fn mark_in_error_moves_every_open_record_and_keeps_the_ended_ones() {
             (
                 uid(1),
                 TaskTransition::MarkInError,
-                                TaskState::EnteredInError
+                TaskState::EnteredInError
             ),
             (
                 uid(900),
                 TaskTransition::MarkInError,
-                                TaskState::EnteredInError
+                TaskState::EnteredInError
             ),
         ]
     );

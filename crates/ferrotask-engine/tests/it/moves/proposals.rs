@@ -48,7 +48,10 @@ fn a_trigger_proposal_is_recorded_from_its_state_trigger() {
         stamp(1, &now),
     )
     .unwrap();
-    assert_eq!(EventSource::StateTrigger.as_str(), json(&made.event)["source"]);
+    assert_eq!(
+        EventSource::StateTrigger.as_str(),
+        json(&made.event)["source"]
+    );
 }
 
 #[test]

@@ -290,16 +290,8 @@ mod ending {
             .unwrap();
             assert_eq!(
                 vec![
-                    (
-                        uid(1),
-                        TaskTransition::Cancel,
-                                                TaskState::Cancelled
-                    ),
-                    (
-                        uid(2),
-                        TaskTransition::Cancel,
-                                                TaskState::Cancelled
-                    ),
+                    (uid(1), TaskTransition::Cancel, TaskState::Cancelled),
+                    (uid(2), TaskTransition::Cancel, TaskState::Cancelled),
                 ],
                 moves(&ended),
                 "{ending:?}"
@@ -366,11 +358,7 @@ mod ending {
             assert_eq!(DispatchKind::CancelSent, sent.kind);
             assert_eq!("corr-1", sent.correlation_id);
             assert_eq!(
-                vec![(
-                    uid(1),
-                    TaskTransition::Cancel,
-                                        TaskState::Cancelled
-                )],
+                vec![(uid(1), TaskTransition::Cancel, TaskState::Cancelled)],
                 moves(&ended),
                 "{ending:?}"
             );
@@ -404,11 +392,7 @@ mod ending {
             ),
         ] {
             let ended = end_with(&ending, &[open(&sub_plan, Work::SubPlan)]).unwrap();
-            assert_eq!(
-                vec![(uid(1), verb, to)],
-                moves(&ended),
-                "{ending:?}"
-            );
+            assert_eq!(vec![(uid(1), verb, to)], moves(&ended), "{ending:?}");
         }
     }
 
@@ -418,11 +402,7 @@ mod ending {
         for ending in [Ending::Cancel, Ending::Abandon, Ending::Replace(uid(3))] {
             let ended = end_with(&ending, &[open(&deciding, Work::Decision)]).unwrap();
             assert_eq!(
-                vec![(
-                    uid(1),
-                    TaskTransition::Cancel,
-                                        TaskState::Cancelled
-                )],
+                vec![(uid(1), TaskTransition::Cancel, TaskState::Cancelled)],
                 moves(&ended),
                 "{ending:?}"
             );
@@ -447,7 +427,11 @@ mod ending {
         for event in &ended.events {
             let event = json(event);
             assert_eq!(
-                (&serde_json::json!("performer"), &actor, &serde_json::json!(at().value)),
+                (
+                    &serde_json::json!("performer"),
+                    &actor,
+                    &serde_json::json!(at().value)
+                ),
                 (&event["source"], &event["actor"], &event["time"]["value"])
             );
         }

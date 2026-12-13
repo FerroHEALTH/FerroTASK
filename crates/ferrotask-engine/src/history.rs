@@ -342,7 +342,10 @@ fn status_change(from: Option<&Value>, to: Option<&Value>) -> Result<(), EventRe
         return Ok(());
     };
     // NOTE: PROC 2.0.0 draft, "Enumerations", EXECUTION_STATUS: a terminal status changes only to entered_in_error, which never changes.
-    if from != to && TERMINAL.contains(&from) && (from == "entered_in_error" || to != "entered_in_error") {
+    if from != to
+        && TERMINAL.contains(&from)
+        && (from == "entered_in_error" || to != "entered_in_error")
+    {
         return Err(EventRefusal::Status {
             from: from.to_owned(),
             to: to.to_owned(),

@@ -16,16 +16,16 @@ use ferrotask_engine::group::choice::{
     self, Choice, ChoiceError, Guards, OverrideRefusal, Selector,
 };
 use ferrotask_engine::group::discretionary::{self, AdditionRefusal, Performs, Requester};
+use ferrotask_engine::history::{self, Attribution, Header};
 use ferrotask_engine::lifecycle::{Enclosing, Necessity, Refusal};
 use ferrotask_engine::moves::confirmation::Effect;
-use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::definition::choice_group::ChoiceGroup;
 use openehr_proc::draft::proc_2_0::definition::discretionary_item::DiscretionaryItem;
 use openehr_proc::draft::proc_2_0::definition::task_group::TaskGroup;
+use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use ferrotask_engine::history::{self, Attribution, Header};
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde_json::json;
@@ -886,7 +886,10 @@ mod additions {
         assert_eq!(EventSource::Performer, event.source);
         assert_eq!(Some(Box::new(actor)), event.actor);
         assert_eq!(Some(group.uid), event.target);
-        assert_eq!(json!(["extra"]), event.change.as_deref().unwrap()["added_items"]);
+        assert_eq!(
+            json!(["extra"]),
+            event.change.as_deref().unwrap()["added_items"]
+        );
         assert_eq!(7, event.sequence);
     }
 }

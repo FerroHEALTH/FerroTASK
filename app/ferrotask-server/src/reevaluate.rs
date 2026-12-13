@@ -262,7 +262,7 @@ impl Reevaluator {
             .outputs
             .iter()
             .flatten()
-            .filter(|output| output.action_class == ActionClass::Score)
+            .filter(|output| output.action_class == Some(ActionClass::Score))
         {
             let Some(written) = present(result, &output.name) else {
                 refuse(
@@ -365,15 +365,19 @@ struct On<'a> {
     now: &'a jiff::ZonedDateTime,
 }
 
-/// The written value of `output` in `result` when it is present.
+/// The written value of `output` in `result` when it is present, as its
+/// canonical JSON (master10, `OUTPUT_VALUE.value`).
 fn present(result: &EvaluationResult, output: &str) -> Option<String> {
-    result
+    let value = result
         .outputs
         .iter()
         .flatten()
         .find(|value| value.name == output)
-        .filter(|value| value.state == ValueState::Present)
-        .and_then(|value| value.value.clone())
+        .filter(|value| value.state == ValueState::Present)?
+        .value
+        .as_deref()?;
+    // NOTE: a value with no canonical form is no present value, which the act refuses with A-VALUE.
+    String::from_utf8(ferrotask_cds::canonical::jcs_data(value).ok()?).ok()
 }
 
 /// Whether `module` has an output of class `score`.
@@ -384,7 +388,7 @@ fn has_score(module: &Deployed) -> bool {
         .outputs
         .iter()
         .flatten()
-        .any(|output| output.action_class == ActionClass::Score)
+        .any(|output| output.action_class == Some(ActionClass::Score))
 }
 
 /// The code and text of a run-time check that failed: master13's where one

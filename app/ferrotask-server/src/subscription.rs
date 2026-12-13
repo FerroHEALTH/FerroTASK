@@ -266,7 +266,9 @@ fn selects(
     event: &ExecutionEvent,
 ) -> bool {
     if let Some(types) = &filter.event_types
-        && !types.iter().any(|name| name == event_history::class_of(event))
+        && !types
+            .iter()
+            .any(|name| name == event_history::class_of(event))
     {
         return false;
     }
