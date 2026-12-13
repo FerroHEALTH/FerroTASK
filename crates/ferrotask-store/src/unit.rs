@@ -67,6 +67,26 @@ impl<'c> Unit<'c> {
         Self { conn, kept: None }
     }
 
+    /// A unit over `conn` that starts from `read`, the state a caller read
+    /// before the transaction began, so its first step reads nothing again.
+    pub fn from_read(conn: &'c mut PgConnection, read: &crate::executor::TransitionRead) -> Self {
+        Self {
+            conn,
+            kept: Some((read.key_id, Arc::clone(&read.state))),
+        }
+    }
+
+    /// The kept item execution `uid`, when the unit holds its state.
+    pub(crate) fn kept_item(&self, uid: Uuid) -> Option<Arc<Stored<ItemExecution>>> {
+        let (_, state) = self.kept.as_ref()?;
+        let wanted = uid.to_string();
+        state
+            .items
+            .iter()
+            .find(|stored| item_head(&stored.record).uid.value() == wanted)
+            .cloned()
+    }
+
     /// The kept state of `execution_id` and the key it was opened with.
     fn kept(&mut self, execution_id: Uuid) -> Option<&mut (Option<Uuid>, Arc<State>)> {
         self.kept

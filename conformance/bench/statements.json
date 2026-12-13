@@ -5,6 +5,7 @@
     "cds_hook_cdr_calls": 5,
     "commit_pass_1": 15,
     "commit_pass_4": 42,
+    "http_transition": 31,
     "scheduler_tick_64": 118,
     "worklist_query": 3
   }
