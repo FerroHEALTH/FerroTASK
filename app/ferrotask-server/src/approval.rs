@@ -55,7 +55,8 @@ pub fn declared(kind: ArtefactKind, canonical: &[u8]) -> Result<ArtefactDecl, Un
 
 /// The outputs of `module`.
 fn module_decl(module: &DecisionModule) -> ArtefactDecl {
-    let derived = module.intended_use.automation_ceiling == AutomationCeiling::UnattendedDerived;
+    // NOTE: CDS 3.0.0 draft master03: an absent ceiling is proposal, and an absent action class observation_note.
+    let derived = module.automation_ceiling == Some(AutomationCeiling::UnattendedDerived);
     let outputs = module
         .outputs
         .as_deref()
@@ -63,11 +64,15 @@ fn module_decl(module: &DecisionModule) -> ArtefactDecl {
         .iter()
         .enumerate()
         .map(|(index, output)| {
-            let unattended = derived && output.action_class == ActionClass::Score;
+            let class = output
+                .action_class
+                .clone()
+                .unwrap_or(ActionClass::ObservationNote);
+            let unattended = derived && class == ActionClass::Score;
             OutputDecl {
                 id: output.name.clone(),
                 path: format!("/outputs/{index}"),
-                class: output.action_class.clone(),
+                class,
                 rm_class: output
                     .rm_class
                     .as_ref()

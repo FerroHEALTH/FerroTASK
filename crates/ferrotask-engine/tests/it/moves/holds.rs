@@ -161,8 +161,14 @@ fn the_owner_acknowledges_a_hold_and_its_outcome_applies() {
     assert_eq!(HoldState::Acknowledged, ended.hold.state);
     assert!(ended.hold.ended_time.is_some());
     assert_eq!("acknowledged", json(&ended.event)["change"]["state"]);
-    assert_eq!(EventSource::Performer.as_str(), json(&ended.event)["source"]);
-    assert_eq!(serde_json::to_value(person()).unwrap(), json(&ended.event)["actor"]);
+    assert_eq!(
+        EventSource::Performer.as_str(),
+        json(&ended.event)["source"]
+    );
+    assert_eq!(
+        serde_json::to_value(person()).unwrap(),
+        json(&ended.event)["actor"]
+    );
 }
 
 #[test]

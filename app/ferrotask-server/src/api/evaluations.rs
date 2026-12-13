@@ -8,7 +8,10 @@
 //! `POST /evaluation` evaluates a deployed module for the EHR the request's
 //! `subject` names under the caller's own CDR access and answers `201` with
 //! the result's `Location`, whatever its status; a request the module
-//! refuses answers `422` with its `R-` code and keeps nothing. `GET
+//! refuses answers `422` with its `R-` code and keeps nothing. A request
+//! that names no module and carries a `context.trigger` evaluates every
+//! deployment the trigger binds and answers `200` with one
+//! `EVALUATION_ANSWER` per deployment. `GET
 //! /evaluation/{uid}` answers the result to a caller who reads its EHR, and `404` with `R-RESULT-UNKNOWN` for an unknown and an
 //! unreadable `uid` alike. `GET /definition/{module_id}/data_requirement`
 //! answers each data requirement of a deployed module's import closure with
@@ -26,6 +29,7 @@ use http::{HeaderMap, Method, StatusCode};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::result::data_requirement_readout::DataRequirementReadout;
+use openehr_cds::draft::cds_3_0::result::evaluation_answer::EvaluationAnswer;
 use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
 use openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult;
 use serde::Serialize;
@@ -38,7 +42,7 @@ use serde_json::Value;
 use crate::api::binding::{self, Created, Prefer};
 use crate::api::error::{ApiError, Code, Terminology, cds};
 use crate::api::{Principal, Routes, Shared};
-use crate::evaluation::StoreResults;
+use crate::evaluation::{StoreResults, for_module, matches, trigger_data};
 use crate::hooks::terminology::Watched;
 use ferrotask_cds::service::{Deployed, Refusal, Results, Service, ServiceError};
 
@@ -79,14 +83,17 @@ pub async fn evaluate(
     let mut request: EvaluationRequest = serde_json::from_value(value)
         .map_err(|_unread| ApiError::new(cds::REQUEST, "the body is no EVALUATION_REQUEST"))?;
     principal
-        .authorise(&request.module.value, Some(request.subject.value()))
-        .map_err(ApiError::in_cds)?;
-    readable_ehr(&principal, request.subject.value()).await?;
-    principal
         .person
         .subject()
         .clone_into(&mut request.requested_by);
-    let service = service(&api, Some(&request.module.value)).await?;
+    let Some(module) = request.module.clone() else {
+        return triggered(&api, &principal, request).await;
+    };
+    principal
+        .authorise(&module.value, Some(request.subject.value()))
+        .map_err(ApiError::in_cds)?;
+    readable_ehr(&principal, request.subject.value()).await?;
+    let service = service(&api, Some(&module.value)).await?;
     let snapshot = api.settings().map_err(ApiError::in_cds)?;
     let terminology = api.terminologies.current(&snapshot);
     let watched = Watched::new(terminology.as_ref());
@@ -108,6 +115,82 @@ pub async fn evaluate(
         representation: result,
     }
     .answer(Prefer::of(&headers)))
+}
+
+/// `evaluate` of a request that names no module (master10, "The
+/// evaluation service"): each deployment whose `TRIGGER_BINDING` matches
+/// `context.trigger` and the caller's grant covers is evaluated, in
+/// deployment order, and the answer is `200` with one `EVALUATION_ANSWER`
+/// per deployment, a refused request answered by its `R-` code.
+///
+/// # Errors
+///
+/// `B-REQUEST` for a request with no trigger or a context that lacks the
+/// data its trigger needs (`Inv_module_or_trigger`, `Inv_trigger_data`),
+/// `B-NOT-FOUND` for an EHR the caller does not read, `B-CDR` and
+/// `B-UNAVAILABLE`.
+async fn triggered(
+    api: &Shared,
+    principal: &Principal,
+    request: EvaluationRequest,
+) -> Result<Response, ApiError> {
+    let context = request
+        .context
+        .as_deref()
+        .filter(|context| context.trigger.is_some())
+        .ok_or_else(|| ApiError::new(cds::REQUEST, "a request names a module or a trigger"))?;
+    if !trigger_data(context) {
+        return Err(ApiError::new(
+            cds::REQUEST,
+            "the context lacks the data its trigger needs",
+        ));
+    }
+    let ehr_id = request.subject.value().to_owned();
+    readable_ehr(principal, &ehr_id).await?;
+    let deployed = api
+        .catalog
+        .deployed()
+        .await
+        .map_err(|error| ApiError::store(&error).in_cds())?;
+    let service = service(api, None).await?;
+    let snapshot = api.settings().map_err(ApiError::in_cds)?;
+    let terminology = api.terminologies.current(&snapshot);
+    let watched = Watched::new(terminology.as_ref());
+    let mut answers = Vec::new();
+    for deployment in deployed.iter().filter(|deployment| {
+        deployment
+            .settings
+            .triggers
+            .iter()
+            .any(|binding| matches(binding, context))
+    }) {
+        let module = &deployment.module.module().id;
+        if principal.authorise(&module.value, Some(&ehr_id)).is_err() {
+            continue;
+        }
+        let asked = for_module(&request, module);
+        let answer = match service.evaluate(asked, &principal.cdr, &watched).await {
+            Ok(uid) => {
+                let kept_uid = uuid::Uuid::parse_str(uid.value())
+                    .map_err(|error| ApiError::store(&error).in_cds())?;
+                EvaluationAnswer {
+                    module: module.clone(),
+                    result: Some(Box::new(kept(&service, kept_uid).await?)),
+                    refusal: None,
+                }
+            }
+            Err(error) => match error.refusal() {
+                Some(refusal) => EvaluationAnswer {
+                    module: module.clone(),
+                    result: None,
+                    refusal: Some(refusal.code().to_owned()),
+                },
+                None => return Err(refused(&error)),
+            },
+        };
+        answers.push(answer);
+    }
+    Ok(binding::read(&answers, None))
 }
 
 /// Whether `principal` reads the EHR `ehr_id`: `B-NOT-FOUND` otherwise,

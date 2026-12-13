@@ -27,15 +27,9 @@ use ferrotask_store::appointment::{self, Points, Report};
 use ferrotask_store::executor::{self, Updating};
 use ferrotask_store::timing::{self, Notification};
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
-use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
 use openehr_proc::draft::proc_2_0::binding::update_notification::UpdateNotification;
-use openehr_proc::draft::proc_2_0::definition::plan_event::PlanEvent;
-use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
-use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
-use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde::{Deserialize, Serialize};
 
 use crate::api::binding::{self, Created, Prefer, Return, Tag};
@@ -202,7 +196,7 @@ fn report(body: &Notified) -> Result<Option<Report>, ApiError> {
             .parse::<jiff::Timestamp>()
             .map_err(|_unread| refuse("an appointment instant is no RFC 3339 instant"))
     };
-    let kind = body.notification.kind.as_str();
+    let kind = body.notification.kind.defining_code.code_string.as_str();
     let Some(notice) = &body.appointment else {
         if [appointment::SET, appointment::MOVED, appointment::CANCELLED].contains(&kind) {
             return Err(refuse("an appointment notification names its appointment"));
@@ -233,78 +227,6 @@ fn report(body: &Notified) -> Result<Option<Report>, ApiError> {
     }))
 }
 
-/// The `NOTIFICATION_EVENT` kind of `plan` whose code is `kind`, or a local
-/// code of that name when the definition declares none, which no event
-/// waits for.
-fn kind_of(plan: &WorkPlan, kind: &str) -> DvCodedText {
-    let mut found = None;
-    let mut visit = |events: &[PlanEvent]| {
-        for event in events {
-            if let PlanEvent::NotificationEvent(event) = event
-                && event.kind.defining_code.code_string == kind
-            {
-                found.get_or_insert_with(|| event.kind.clone());
-            }
-        }
-    };
-    let mut pending: Vec<&PlanItem> = Vec::new();
-    for spec in &plan.plans {
-        let body = spec.body.as_ref();
-        if let Some(start) = body.start.as_deref() {
-            visit(start.events.as_deref().unwrap_or_default());
-        }
-        pending.extend(body.members.iter());
-        pending.extend(
-            body.discretionary_items
-                .iter()
-                .flatten()
-                .map(|offer| offer.item.as_ref()),
-        );
-        if let Some(start) = spec.start.as_deref() {
-            visit(start.events.as_deref().unwrap_or_default());
-        }
-        if let Some(exit) = spec.exit.as_deref() {
-            visit(exit.events.as_deref().unwrap_or_default());
-        }
-    }
-    while let Some(item) = pending.pop() {
-        if let Some(start) = ferrotask_engine::phase::start_of(item) {
-            visit(start.events.as_deref().unwrap_or_default());
-        }
-        match item {
-            PlanItem::TaskGroup(group) => {
-                pending.extend(group.members.iter());
-                pending.extend(
-                    group
-                        .discretionary_items
-                        .iter()
-                        .flatten()
-                        .map(|offer| offer.item.as_ref()),
-                );
-            }
-            PlanItem::ChoiceGroup(choice) => {
-                pending.extend(choice.branches.iter().map(|branch| branch.body.as_ref()));
-            }
-            _ => {}
-        }
-    }
-    found.unwrap_or_else(|| DvCodedText {
-        value: kind.to_owned(),
-        hyperlink: None,
-        formatting: None,
-        mappings: None,
-        language: None,
-        encoding: None,
-        defining_code: CodePhrase {
-            terminology_id: TerminologyId {
-                value: "local".to_owned(),
-            },
-            code_string: kind.to_owned(),
-            preferred_term: None,
-        },
-    })
-}
-
 /// `POST /work_plan_execution/{uid}/notification`: `notify`.
 ///
 /// # Errors
@@ -328,7 +250,7 @@ pub async fn notify(
     let body: Notified = binding::json(&body)?;
     let report = report(&body)?;
     let running = api.running(execution_id, key).await?;
-    let kind = kind_of(&running.plan, &body.notification.kind);
+    let kind = body.notification.kind.clone();
     let attribution = Attribution::new(EventSource::Notification, Some(principal.actor.clone()))
         .map_err(|error| ApiError::store(&error))?;
     let at = api.now().await?;

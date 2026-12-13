@@ -73,16 +73,12 @@ impl std::fmt::Debug for Authority {
     }
 }
 
-/// The module's intended use as its canonical bytes state it.
-#[derive(serde::Deserialize)]
-struct ModuleUse {
-    intended_use: ModuleCeiling,
-}
-
-/// The module's ceiling (CDS 3.0.0 draft master03, `INTENDED_USE`).
+/// The module's ceiling as its canonical bytes state it; `proposal` when
+/// absent (CDS 3.0.0 draft master03, `DECISION_MODULE.automation_ceiling`).
 #[derive(serde::Deserialize)]
 struct ModuleCeiling {
-    automation_ceiling: AutomationCeiling,
+    #[serde(default)]
+    automation_ceiling: Option<AutomationCeiling>,
 }
 
 /// The deployment's ceiling for the module it serves; `proposal` when its
@@ -136,8 +132,8 @@ impl Authority {
                 .bind(artefact.as_slice())
                 .fetch_one(&mut *tx)
                 .await?;
-        let module = serde_json::from_slice::<ModuleUse>(&canonical)?.intended_use;
-        if module.automation_ceiling != AutomationCeiling::UnattendedDerived
+        let module = serde_json::from_slice::<ModuleCeiling>(&canonical)?;
+        if module.automation_ceiling != Some(AutomationCeiling::UnattendedDerived)
             || deployed != Some(true)
         {
             unmet.push(Unmet::Ceiling);

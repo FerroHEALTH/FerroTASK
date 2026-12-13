@@ -685,84 +685,6 @@
         }
       }
     },
-    "/decision_trigger": {
-      "post": {
-        "operationId": "decision_trigger",
-        "summary": "Evaluate the deployments a trigger matches",
-        "description": "A DECISION_TRIGGER evaluates every deployment whose TRIGGER_BINDING matches it and the caller's grant covers, under the caller's CDR access; 200 with a DECISION_TRIGGER_RESULT, one result per deployment evaluated and one message per refused request (CDS master14 C5).",
-        "tags": [
-          "evaluations"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/evaluation-*.c"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "openehr-ehr-id",
-            "in": "header",
-            "required": true,
-            "description": "The EHR the trigger is evaluated for.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "openehr-template-id",
-            "in": "header",
-            "required": false,
-            "description": "The template of a FLAT composition the body carries; without it every composition is canonical JSON.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Rm"
-              },
-              "description": "The DECISION_TRIGGER."
-            }
-          }
-        },
-        "responses": {
-          "400": {
-            "$ref": "#/components/responses/CdsBadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/CdsUnauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/CdsForbidden"
-          },
-          "200": {
-            "description": "The DECISION_TRIGGER_RESULT.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            }
-          },
-          "422": {
-            "$ref": "#/components/responses/CdsUnprocessable"
-          },
-          "502": {
-            "$ref": "#/components/responses/CdsCdrFailed"
-          },
-          "503": {
-            "$ref": "#/components/responses/CdsUnavailable"
-          }
-        }
-      }
-    },
     "/definition": {
       "get": {
         "operationId": "list_definitions",
@@ -2293,8 +2215,8 @@
     "/evaluation": {
       "post": {
         "operationId": "evaluate",
-        "summary": "Evaluate a deployed module",
-        "description": "evaluate (CDS master10) of an EVALUATION_REQUEST for the EHR its subject names, under the caller's CDR access, requested by the caller; 201 with the result's Location whatever its status (master14 C3). The compositions of context.draft_compositions join the retrieve as the latest versions they edit, FLAT when openehr-template-id names their template. A refused request answers 422 with its R- code and keeps nothing.",
+        "summary": "Evaluate a module, or the modules a trigger binds",
+        "description": "evaluate (CDS master10) of an EVALUATION_REQUEST for the EHR its subject names, under the caller's CDR access, requested by the caller. A request that names its module answers 201 with the result's Location whatever its status (master14 C3); a refused one answers 422 with its R- code and keeps nothing. A request that names no module and carries a context.trigger evaluates every deployment whose TRIGGER_BINDING matches it and the caller's grant covers, and answers 200 with one EVALUATION_ANSWER per deployment, a refused request answered by its R- code. The compositions of context.draft_compositions join the retrieve as the latest versions they edit, FLAT when openehr-template-id names their template.",
         "tags": [
           "evaluations"
         ],
@@ -2366,6 +2288,16 @@
           },
           "422": {
             "$ref": "#/components/responses/CdsUnprocessable"
+          },
+          "200": {
+            "description": "One EVALUATION_ANSWER per deployment the trigger binds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
           }
         }
       }

@@ -21,7 +21,8 @@ use ferrotask_cds::set::LoadedModule;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
-use openehr_cds::draft::cds_3_0::binding::decision_trigger::DecisionTrigger;
+use openehr_cds::draft::cds_3_0::result::evaluation_context::EvaluationContext;
+use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
 use openehr_cds::draft::cds_3_0::result::evaluation_status::EvaluationStatus;
 use openehr_cds::draft::cds_3_0::result::trigger_kind::TriggerKind;
 
@@ -79,28 +80,29 @@ where
     };
     let subject = HierObjectId::new(ask.ehr.map_or(NO_EHR, EhrId::as_str))
         .map_err(|_unread| Failure::Engine("the EHR id is no object id".to_owned()))?;
-    let trigger = DecisionTrigger {
-        kind: TriggerKind::CdsHook,
-        template_id: None,
-        composition: None,
-        version_uid: None,
-        task_execution: None,
-        hook: ask.hook.map(|(hook, _)| hook.to_owned()),
+    // NOTE: CDS 3.0.0 draft master14, "The CDS Hooks adapter": a hook call is the request of a `cds_hook` trigger, its hookInstance the request id.
+    let request = EvaluationRequest {
+        module: Some(ask.module.module().id.clone()),
+        subject,
         instant: now.clone(),
         time_zone: zone_name,
+        inputs: None,
+        parameters: None,
         clinical_use: true,
+        requested_by: ask.requested_by.clone(),
+        requested_time: now,
         request_id: ask.hook.map(|(_, instance)| instance.to_owned()),
+        record: None,
+        context: ask.hook.map(|(hook, _)| {
+            Box::new(EvaluationContext {
+                trigger: Some(TriggerKind::CdsHook),
+                template_id: None,
+                draft_compositions: None,
+                version_uid: None,
+                hook: Some(hook.to_owned()),
+            })
+        }),
     };
-    let mut request = crate::evaluation::request(
-        &trigger,
-        &ask.module.module().id,
-        subject,
-        &ask.requested_by,
-        now,
-    );
-    if ask.hook.is_none() {
-        request.context = None;
-    }
     let mut service = Service::new((), ask.engine.0, ask.engine.1);
     service.serve(
         Arc::clone(ask.module),

@@ -104,11 +104,13 @@ fn reached(plan: &WorkPlan) -> ferrotask_engine::phase::Reached {
 fn created_ehr(reached: &ferrotask_engine::phase::Reached) -> Option<String> {
     reached.events.iter().find_map(|event| {
         let change = ferrotask_engine::history::change(event.event())?;
-        (change.get("_type")? == "TASK_EXECUTION" && change.contains_key("plan_execution")).then(|| {
-            change
-                .get("ehr_id")
-                .map(|ehr| ehr["value"].as_str().unwrap().to_owned())
-        })
+        (change.get("_type")? == "TASK_EXECUTION" && change.contains_key("plan_execution")).then(
+            || {
+                change
+                    .get("ehr_id")
+                    .map(|ehr| ehr["value"].as_str().unwrap().to_owned())
+            },
+        )
     })?
 }
 
@@ -208,8 +210,10 @@ async fn a_person_whose_ehr_does_not_resolve_fails_the_execution_with_its_reason
     let task = &reached.tasks[0];
     assert_eq!(TaskState::Failed, task.state);
     assert_eq!(None, task.ehr_id);
-    let Some(ExecutionEvent::TaskTransitionEvent(failed)) =
-        reached.events.last().map(ferrotask_engine::history::Pending::event)
+    let Some(ExecutionEvent::TaskTransitionEvent(failed)) = reached
+        .events
+        .last()
+        .map(ferrotask_engine::history::Pending::event)
     else {
         panic!("the failure is recorded last");
     };

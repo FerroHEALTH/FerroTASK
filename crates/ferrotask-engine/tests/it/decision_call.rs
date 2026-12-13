@@ -26,9 +26,9 @@ use openehr_cds::draft::cds_3_0::result::named_value::NamedValue;
 use openehr_cds::draft::cds_3_0::result::output_value::OutputValue;
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_proc::draft::proc_2_0::definition::decision_call::DecisionCall;
+use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
-use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 
 const EHR: &str = "7d44b88c-4199-4bad-97dc-d78268e01398";
@@ -148,7 +148,9 @@ fn output(name: &str, state: ValueState, value: Option<&str>) -> OutputValue {
     OutputValue {
         name: name.to_owned(),
         state,
-        value: value.map(|value| Box::new(serde_json::from_str(value).unwrap_or_else(|_| serde_json::json!(value)))),
+        value: value.map(|value| {
+            Box::new(serde_json::from_str(value).unwrap_or_else(|_| serde_json::json!(value)))
+        }),
         reasons: None,
     }
 }

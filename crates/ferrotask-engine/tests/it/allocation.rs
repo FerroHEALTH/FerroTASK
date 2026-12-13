@@ -629,7 +629,10 @@ fn the_event_sets_the_new_owner_or_clears_the_old_as_its_kind_requires() {
         Operation::Claim(Match::Matches),
     )
     .unwrap();
-    assert_eq!(Some(Box::new(party("nurse-c"))), set_owner(&event_of(&claimed)));
+    assert_eq!(
+        Some(Box::new(party("nurse-c"))),
+        set_owner(&event_of(&claimed))
+    );
     for made in [reassigned, released, claimed] {
         Pending::new(event_of(&made)).unwrap();
     }

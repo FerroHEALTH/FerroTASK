@@ -172,7 +172,7 @@ impl Rereader {
             };
             let maps = match &variable.populating_call {
                 Call::QueryCall(call) => call.input_map.as_ref(),
-                Call::SystemCall(_) => None,
+                Call::SystemCall(_) | Call::DecisionCall(_) => None,
             };
             if maps.is_some_and(|inputs| !inputs.is_empty()) {
                 return Err(RereadsError::Inputs(entry.variable.clone()));

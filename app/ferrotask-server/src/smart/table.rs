@@ -494,13 +494,6 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             Create,
             Record,
         ),
-        rule(
-            Method::POST,
-            "/decision_trigger",
-            Evaluation,
-            Create,
-            Record,
-        ),
         rule(Method::GET, "/decision_service", Evaluation, Search, Every),
         rule(Method::GET, "/unattended_act", Evaluation, Read, Record),
         rule(

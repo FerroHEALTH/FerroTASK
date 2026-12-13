@@ -12,18 +12,18 @@ use ferrotask_engine::history::{
 };
 use ferrotask_engine::lifecycle::{Cause, Commits, EngineMove, Item, TABLE, Task, WorkedBy};
 use jiff::ZonedDateTime;
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_cds::draft::cds_3_0::result::evaluation_status::EvaluationStatus;
 use openehr_proc::draft::proc_2_0::definition::exit_outcome::ExitOutcome;
 use openehr_proc::draft::proc_2_0::definition::timeout_outcome::TimeoutOutcome;
 use openehr_proc::draft::proc_2_0::execution::callback_outcome::CallbackOutcome;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
-use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
-use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
-use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
+use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
+use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
+use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 
@@ -322,7 +322,10 @@ fn a_creation_carries_every_attribute_and_a_change_only_what_it_set_and_cleared(
     .at(1);
     let mut record = serde_json::Map::new();
     history::apply(&mut record, &event);
-    assert_eq!(serde_json::to_value(&before).unwrap(), serde_json::Value::Object(record.clone()));
+    assert_eq!(
+        serde_json::to_value(&before).unwrap(),
+        serde_json::Value::Object(record.clone())
+    );
 
     let mut after = before.clone();
     after.owner = None;
@@ -334,7 +337,10 @@ fn a_creation_carries_every_attribute_and_a_change_only_what_it_set_and_cleared(
     assert_eq!(2, change.len(), "only _type and state: {change:?}");
     assert_eq!(["owner".to_owned()], history::cleared(&changed));
     history::apply(&mut record, &changed);
-    assert_eq!(serde_json::to_value(&after).unwrap(), serde_json::Value::Object(record));
+    assert_eq!(
+        serde_json::to_value(&after).unwrap(),
+        serde_json::Value::Object(record)
+    );
 }
 
 #[test]
@@ -348,7 +354,11 @@ fn a_context_values_value_and_the_history_head_are_in_no_change() {
     )
     .unwrap()
     .at(1);
-    assert!(!history::change(&event).unwrap().contains_key("history_head"));
+    assert!(
+        !history::change(&event)
+            .unwrap()
+            .contains_key("history_head")
+    );
     let before = execution.clone();
     execution.history_head = fixture::uid(5);
     assert_eq!(None, Delta::of(Some(&before), &execution).unwrap());
@@ -380,7 +390,10 @@ fn an_attribute_added_later_is_carried_and_rebuilt_by_the_generic_path() {
         added_later,
     };
     let header = || Header::new(&time(), Attribution::system());
-    let created = history::record(header(), None, &later(None)).unwrap().unwrap().at(1);
+    let created = history::record(header(), None, &later(None))
+        .unwrap()
+        .unwrap()
+        .at(1);
     let set = history::changed(header(), &later(None), &later(Some("set")))
         .unwrap()
         .at(2);
@@ -388,7 +401,10 @@ fn an_attribute_added_later_is_carried_and_rebuilt_by_the_generic_path() {
     let mut record = serde_json::Map::new();
     history::apply(&mut record, &created);
     history::apply(&mut record, &set);
-    assert_eq!(serde_json::to_value(later(Some("set"))).unwrap(), serde_json::Value::Object(record));
+    assert_eq!(
+        serde_json::to_value(later(Some("set"))).unwrap(),
+        serde_json::Value::Object(record)
+    );
 }
 
 #[test]
@@ -510,7 +526,10 @@ fn each_class_invariant_refuses_its_negative_case() {
     );
     refused("ALLOCATION_EVENT", serde_json::json!({"cleared": null}));
     refused("ALLOCATION_EVENT", serde_json::json!({"kind": "claimed"}));
-    refused("DISPATCH_EVENT", serde_json::json!({"outcome": "completed"}));
+    refused(
+        "DISPATCH_EVENT",
+        serde_json::json!({"outcome": "completed"}),
+    );
     refused(
         "DISPATCH_EVENT",
         serde_json::json!({"kind": "callback", "outcome": "completed"}),
@@ -519,5 +538,8 @@ fn each_class_invariant_refuses_its_negative_case() {
         "OCCURRENCE_EVENT",
         serde_json::json!({"target": {"_type": "HIER_OBJECT_ID", "value": ITEM}}),
     );
-    refused("OCCURRENCE_EVENT", serde_json::json!({"kind": "notification"}));
+    refused(
+        "OCCURRENCE_EVENT",
+        serde_json::json!({"kind": "notification"}),
+    );
 }

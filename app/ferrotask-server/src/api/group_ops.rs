@@ -31,6 +31,7 @@ use ferrotask_store::moves;
 use ferrotask_store::scope::{self, ScopeError};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::transition::Recording;
+use openehr_proc::draft::proc_2_0::definition::group_ordering::GroupOrdering;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::task_group::TaskGroup;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
@@ -273,7 +274,10 @@ pub async fn add_discretionary_item(
         api.store.pool(),
         Addition {
             group: group_id,
-            ordering: &definition.ordering,
+            ordering: definition
+                .ordering
+                .as_ref()
+                .unwrap_or(&GroupOrdering::Sequential),
             offer,
             scope_version: read.scope_version,
             requester: Requester {
