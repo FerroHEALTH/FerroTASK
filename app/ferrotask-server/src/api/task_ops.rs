@@ -291,6 +291,7 @@ pub async fn retry(
 fn code_refused(error: CodeError) -> ApiError {
     match error {
         CodeError::NotATask => not_found(),
+        refusal @ CodeError::NotPinned => ApiError::new(proc::NOT_FOUND, refusal.to_string()),
         CodeError::Conflict { .. } => stale(),
         refusal @ CodeError::Terminal(_) => ApiError::new(proc::STATE, refusal.to_string()),
         error => ApiError::store(&error),
