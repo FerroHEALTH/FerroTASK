@@ -7,20 +7,19 @@
 //! one case per rule and per refusal of "Execution operations" and "Task
 //! operations".
 
+use crate::fixture::{at, caller, execution, open, plan, task, uid};
 use ferrotask_engine::execution::{
     Act, Attempt, Caller, Concept, EndError, Ended, Ending, Loaded, OpenTask, Replace,
     ReplaceError, Retry, RetryError, Source, Work, end, replace, retry,
 };
-use ferrotask_engine::lifecycle::{Commits, Enclosing, RetryRefusal};
+use ferrotask_engine::lifecycle::{Enclosing, RetryRefusal};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
-use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::hold_cause::HoldCause;
 use openehr_proc::draft::proc_2_0::execution::hold_state::HoldState;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
-use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
@@ -30,106 +29,8 @@ use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
 use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
 use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
-use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
-use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 
-const WORK_PLAN: &str = "org.example.ward::openEHR-PROC-WORK_PLAN.sepsis_bundle.v1.2.0";
 const NEWER: &str = "org.example.ward::openEHR-PROC-WORK_PLAN.sepsis_bundle.v1.3.0";
-
-fn uid(n: u32) -> HierObjectId {
-    HierObjectId::new(format!("6f1d2a3b-0000-4000-8000-{n:012}")).unwrap()
-}
-
-fn at() -> Iso8601DateTime {
-    Iso8601DateTime {
-        value: "2027-01-04T12:00:00Z".to_owned(),
-    }
-}
-
-fn caller(source: Source) -> Caller {
-    Caller {
-        source,
-        actor: PartyProxy::PartySelf(PartySelf { external_ref: None }),
-    }
-}
-
-/// A task execution of item `item` in state `state`, number 1, in group 900.
-fn task(n: u32, item: &str, state: TaskState) -> TaskExecution {
-    TaskExecution {
-        uid: uid(n),
-        plan_execution: uid(800),
-        item_id: item.to_owned(),
-        execution_number: 1,
-        iteration: Some(2),
-        parent: Some(uid(900)),
-        retry_of: None,
-        discretionary: false,
-        focus: None,
-        ehr_id: None,
-        state,
-        available_time: None,
-        earliest_start: None,
-        due_time: None,
-        start_time: None,
-        end_time: None,
-        owner: None,
-        business_status: None,
-        priority: None,
-        correlation_id: None,
-        entries: None,
-        reported_entries: None,
-        decision_result: None,
-        started_execution: None,
-    }
-}
-
-fn execution(status: ExecutionStatus) -> WorkPlanExecution {
-    WorkPlanExecution {
-        uid: uid(700),
-        definition: DefinitionId {
-            value: WORK_PLAN.to_owned(),
-        },
-        manifest: None,
-        modules: None,
-        subject_kind: SubjectKind::Individual,
-        subject: Box::new(PartyProxy::PartySelf(PartySelf { external_ref: None })),
-        ehr_id: Some(uid(701)),
-        time_zone: "Europe/Amsterdam".to_owned(),
-        encounter: None,
-        based_on: None,
-        part_of: None,
-        replaces: None,
-        replaced_by: None,
-        status,
-        created_time: at(),
-        activation_time: None,
-        timeline_origin: None,
-        termination_time: None,
-        history_head: uid(702),
-    }
-}
-
-fn plan(n: u32, status: ExecutionStatus) -> TaskPlanExecution {
-    TaskPlanExecution {
-        uid: uid(n),
-        work_plan_execution: uid(700),
-        plan_id: format!("plan{n}"),
-        execution_number: 1,
-        started_by: None,
-        performer: None,
-        status,
-        start_time: None,
-        end_time: None,
-    }
-}
-
-fn open(execution: &TaskExecution, work: Work) -> OpenTask<'_> {
-    OpenTask {
-        execution,
-        work,
-        commits: Commits::NotToEhr,
-    }
-}
 
 /// A retry of `old` in an active execution and an open group, number 5.
 fn retry_of<'a>(old: &'a TaskExecution, caller: &'a Caller, at: &'a Iso8601DateTime) -> Retry<'a> {
