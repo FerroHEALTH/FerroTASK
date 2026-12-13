@@ -102,6 +102,10 @@ where
     /// upstream status.
     #[error("the system did not answer the call")]
     System(#[source] S),
+    /// The stored query selected more rows than a `QUERY_CALL` reads
+    /// whole.
+    #[error("the stored query selects more than {} rows", crate::cdr::PAGE_ROWS - 1)]
+    TooManyRows,
     /// The result set has no column the variable's `output` names.
     #[error("the result has no column {output}")]
     NoColumn {
@@ -147,6 +151,10 @@ where
                 .query(&query_request(call, read)?)
                 .await
                 .map_err(PopulateError::Query)?;
+            // NOTE: no specification governs this: our own design; a plan's stored query has no order to page by, so a full page is refused, never read as the whole.
+            if u32::try_from(rows.rows.len()).map_or(true, |n| n >= crate::cdr::PAGE_ROWS) {
+                return Err(PopulateError::TooManyRows);
+            }
             column(&rows, &variable.output, is_list(&variable.r#type))?
         }
         Call::SystemCall(call) => {
@@ -204,6 +212,7 @@ where
         EHR_PARAMETER.to_owned(),
         Parameter::Text(read.ehr.as_str().to_owned()),
     );
+    request.fetch = Some(crate::cdr::PAGE_ROWS);
     Ok(request)
 }
 

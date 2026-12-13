@@ -18,12 +18,14 @@
 use openehr_query::ast::Primitive;
 use openehr_query::ast::{
     ClassExprOperand, ColumnExpr, CompareOperand, ContainsConstraint, ContainsExpr, IdentifiedExpr,
-    SelectClause, SelectExpr, SelectQuery, Terminal, WhereExpr,
+    OrderByExpr, SelectClause, SelectExpr, SelectQuery, Terminal, WhereExpr,
 };
 use openehr_query::lexer::CompOp;
 use uuid::Uuid;
 
-use ferrotask_engine::cdr::{CdrPort, Parameter, QueryRequest, Rows, StoredQuery, VersionUid};
+use ferrotask_engine::cdr::{
+    CdrPort, PagedError, Parameter, QueryRequest, Rows, StoredQuery, VersionUid,
+};
 
 use crate::commit::key::{CommitKey, NAMESPACE, SCHEME};
 use crate::commit::point::{self, path};
@@ -42,6 +44,22 @@ pub enum LostError {
     /// A row is no commit key.
     #[error("a row of the lost-execution query is no commit key")]
     Unread,
+    /// The query's rows reached the largest offset a page request carries.
+    #[error("the lost-execution query selects more rows than a paged read reaches")]
+    TooMany,
+}
+
+/// Runs the lost-execution query from `since` through `port`, page by page.
+async fn rows<P>(port: &P, since: jiff::Timestamp) -> Result<Rows, LostError>
+where
+    P: CdrPort<Error = CdrError>,
+{
+    ferrotask_engine::cdr::query_all(port, &request(since))
+        .await
+        .map_err(|failed| match failed {
+            PagedError::Cdr(error) => LostError::Cdr(error),
+            PagedError::TooMany => LostError::TooMany,
+        })
 }
 
 /// Returns the stored query that lists every commit key committed at or
@@ -73,8 +91,7 @@ pub async fn executions<P>(port: &P, since: jiff::Timestamp) -> Result<Vec<Uuid>
 where
     P: CdrPort<Error = CdrError>,
 {
-    let rows = port.query(&request(since)).await?;
-    read(&rows)
+    read(&rows(port, since).await?)
 }
 
 /// One commit of the lost window: the key its entries carry and the
@@ -101,7 +118,7 @@ pub async fn commits<P>(port: &P, since: jiff::Timestamp) -> Result<Vec<Committe
 where
     P: CdrPort<Error = CdrError>,
 {
-    let rows = port.query(&request(since)).await?;
+    let rows = rows(port, since).await?;
     let mut commits = std::collections::BTreeMap::new();
     for row in &rows.rows {
         let (Some(key), Some(version), Some(archetype)) = (row.first(), row.get(1), row.get(2))
@@ -213,7 +230,15 @@ fn select() -> SelectQuery {
             Box::new(WhereExpr::And(Box::new(namespace), Box::new(scheme))),
             Box::new(since),
         )),
-        order_by: Vec::new(),
+        // NOTE: CDS 3.0.0 draft master06, Paging: an order over every selected column, so the pages never shift.
+        order_by: [
+            path("n", &["workflow_id", "id", "value"]),
+            path("c", &["uid", "value"]),
+            path("n", &["archetype_node_id"]),
+        ]
+        .into_iter()
+        .map(|path| OrderByExpr { path, order: None })
+        .collect(),
         limit: None,
     }
 }

@@ -77,6 +77,10 @@ pub enum AttemptError {
     /// A row of the key query is not the version uid it selects.
     #[error("a row of the key query is no version uid")]
     Unread,
+    /// The key query's rows reached the largest offset a page request
+    /// carries.
+    #[error("the key query selects more rows than a paged read reaches")]
+    TooMany,
 }
 
 /// One commit: its key, the EHR, the composition and its audit.
@@ -150,7 +154,12 @@ pub async fn lookup<P>(
 where
     P: CdrPort<Error = CdrError>,
 {
-    let rows = port.query(&key_request(ehr, key)).await?;
+    let rows = ferrotask_engine::cdr::query_all(port, &key_request(ehr, key))
+        .await
+        .map_err(|failed| match failed {
+            ferrotask_engine::cdr::PagedError::Cdr(error) => AttemptError::Cdr(error),
+            ferrotask_engine::cdr::PagedError::TooMany => AttemptError::TooMany,
+        })?;
     versions(&rows)
 }
 
@@ -277,7 +286,11 @@ fn key_select() -> SelectQuery {
         },
         from: ehr,
         where_: Some(WhereExpr::And(Box::new(namespace), Box::new(key))),
-        order_by: Vec::new(),
+        // NOTE: CDS 3.0.0 draft master06, Paging: the one selected column orders the pages.
+        order_by: vec![openehr_query::ast::OrderByExpr {
+            path: path("c", &["uid", "value"]),
+            order: None,
+        }],
         limit: None,
     }
 }
