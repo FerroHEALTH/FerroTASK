@@ -19,6 +19,7 @@
 //! deployment maps (`docs/architecture.md` section 7.7): no specification
 //! governs that mapping, our own design.
 
+use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use std::cmp::Ordering;
 
 use jiff::Timestamp;
@@ -88,9 +89,9 @@ impl Priority {
     /// Returns the code `coded` carries, `None` for a code of another
     /// terminology or outside the group.
     #[must_use]
-    pub fn of(coded: &DvCodedText) -> Option<Self> {
-        (coded.defining_code.terminology_id.value == PRIORITY_TERMINOLOGY)
-            .then(|| Self::from_code(&coded.defining_code.code_string))
+    pub fn of(coded: &TerminologyCode) -> Option<Self> {
+        (coded.terminology_id == PRIORITY_TERMINOLOGY)
+            .then(|| Self::from_code(&coded.code_string))
             .flatten()
     }
 
@@ -117,7 +118,7 @@ impl Priority {
 
 /// The rank of a priority in the draft's order: the four codes first, then
 /// any other code and none, which rank equal.
-fn rank(priority: Option<&DvCodedText>) -> usize {
+fn rank(priority: Option<&TerminologyCode>) -> usize {
     priority
         .and_then(Priority::of)
         .and_then(|priority| Priority::ALL.iter().position(|code| *code == priority))
@@ -315,6 +316,7 @@ impl<'a> Offered<'a> {
             is_coordination: self.is_coordination(),
             pending_proposal: self.pending_proposal.cloned(),
             open_hold: self.open_hold.cloned(),
+            dispatch_refusal: task.dispatch_refusal.clone(),
         }
     }
 }
@@ -418,9 +420,12 @@ pub fn matches(filter: &WorklistFilter, offered: &Offered<'_>) -> Result<bool, W
         .as_ref()
         .is_none_or(|wanted| wanted.contains(&offered.execution.definition));
     let priority = filter.priorities.as_ref().is_none_or(|wanted| {
-        task.priority
-            .as_deref()
-            .is_some_and(|priority| wanted.iter().any(|want| same_code(priority, want)))
+        task.priority.as_deref().is_some_and(|priority| {
+            wanted.iter().any(|want| {
+                want.terminology_id == priority.terminology_id
+                    && want.code_string == priority.code_string
+            })
+        })
     });
     let due = match filter.due_before.as_deref() {
         None => true,

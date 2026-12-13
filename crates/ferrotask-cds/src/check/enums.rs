@@ -162,7 +162,10 @@ fn outputs(
 ) {
     for (i, o) in items(&module.outputs).iter().enumerate() {
         if let Some(class) = &o.action_class {
-            see(Closed::is_other(class), format!("/outputs/{i}/action_class"));
+            see(
+                Closed::is_other(class),
+                format!("/outputs/{i}/action_class"),
+            );
         }
         if let Some(rm_class) = &o.rm_class {
             see(Closed::is_other(rm_class), format!("/outputs/{i}/rm_class"));

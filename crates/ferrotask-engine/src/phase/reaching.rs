@@ -14,8 +14,8 @@ use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::task_group::TaskGroup;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
-use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 
 /// What every item a reach creates shares: the task definitions its tasks
 /// refine and the act that reaches them.
@@ -150,7 +150,11 @@ pub(super) fn start_group(
         parent: Some(execution),
     };
     // NOTE: PROC 2.0.0 draft, TASK_GROUP.ordering: absent is sequential.
-    let first = match group.ordering.as_ref().unwrap_or(&GroupOrdering::Sequential) {
+    let first = match group
+        .ordering
+        .as_ref()
+        .unwrap_or(&GroupOrdering::Sequential)
+    {
         GroupOrdering::Sequential => 1,
         _ => group.members.len(),
     };

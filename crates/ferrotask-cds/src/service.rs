@@ -206,7 +206,13 @@ impl<R> Service<R> {
     {
         let (module, deployed) = self
             .modules
-            .get(&request.module.value)
+            .get(
+                request
+                    .module
+                    .as_ref()
+                    .map(|module| module.value.as_str())
+                    .ok_or(Refusal::Module)?,
+            )
             .ok_or(Refusal::Module)?;
         let subject = EhrId::new(request.subject.value());
         let admitted = admit(module, request, &deployed.parameters).map_err(Refusal::from)?;

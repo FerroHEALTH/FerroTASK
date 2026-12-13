@@ -95,8 +95,12 @@ pub fn work(item: &PlanItem, definition: Option<&TaskDefinition>) -> Option<Work
         task: Task { worked_by, commits },
         // NOTE: PROC 2.0.0 draft, PLAN_ITEM.required and START_SPEC.override: absent is True and prohibited.
         required: required.unwrap_or(true),
-        start_override: phase::start_of(item)
-            .map(|start| start.r#override.clone().unwrap_or(OverridePolicy::Prohibited)),
+        start_override: phase::start_of(item).map(|start| {
+            start
+                .r#override
+                .clone()
+                .unwrap_or(OverridePolicy::Prohibited)
+        }),
         template,
     })
 }

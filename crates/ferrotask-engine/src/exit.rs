@@ -25,11 +25,11 @@ use openehr_proc::draft::proc_2_0::definition::exit_spec::ExitSpec;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::hold::Hold;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
-use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::history::dispatch_kind::DispatchKind;
 use openehr_proc::draft::proc_2_0::history::occurrence_kind::OccurrenceKind;
 
@@ -270,9 +270,7 @@ fn interrupt(
                 .correlation_id
                 .clone()
                 .ok_or_else(|| ExitError::NoCorrelation(task.uid.clone()))?;
-            exiting
-                .events
-                .push(cancel_sent(correlation_id, exit.now)?);
+            exiting.events.push(cancel_sent(correlation_id, exit.now)?);
             let wait = Cause::Engine(EngineMove::CallbackWaitEnded);
             let system = Header::new(exit.now, Attribution::system());
             let moved = moved(
@@ -439,7 +437,10 @@ pub(crate) fn moved(
 
 /// Records the cancellation the engine sends a dispatch task's target when
 /// it ends the task's wait at `now`, as its `cancel_sent` `DISPATCH_EVENT`.
-pub(crate) fn cancel_sent(correlation_id: String, now: &ZonedDateTime) -> Result<Pending, EventRefusal> {
+pub(crate) fn cancel_sent(
+    correlation_id: String,
+    now: &ZonedDateTime,
+) -> Result<Pending, EventRefusal> {
     history::event(
         Header::new(now, Attribution::system()),
         Verb::Dispatch {

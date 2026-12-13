@@ -25,8 +25,8 @@ use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 
-use crate::lifecycle::{self, Cause, EngineMove, Item, Necessity, Refusal};
 use crate::history::{self, EventRefusal, Header, Pending};
+use crate::lifecycle::{self, Cause, EngineMove, Item, Necessity, Refusal};
 use crate::moves::{Move, Stamp};
 
 /// The target of a proposal as it stands when a step is asked for.
@@ -387,7 +387,8 @@ pub fn withdraw(
 ) -> Result<Decided, ProposalRefusal> {
     pending(proposal)?;
     let decided = decide(proposal, ProposalState::Withdrawn, None, stamp);
-    let header = Header::at(stamp.time(), history::Attribution::system()).with_comment(why.comment());
+    let header =
+        Header::at(stamp.time(), history::Attribution::system()).with_comment(why.comment());
     let event = history::changed(header, proposal, &decided)?;
     Ok(Decided {
         proposal: decided,

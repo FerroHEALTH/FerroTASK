@@ -403,7 +403,7 @@ impl<'a> Run<'a> {
                 &Vec::new(),
                 &mut Reasons::new(),
             )?;
-            inputs.insert(binding.input.clone(), state);
+            inputs.insert(binding.target.clone(), state);
         }
         let run = Rc::new(crate::evaluate::start(
             module,

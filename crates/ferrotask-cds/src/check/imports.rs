@@ -104,9 +104,7 @@ fn imports(ctx: &mut Ctx<'_>) {
 }
 
 /// The module pins of the manifest with their index in `artefacts`.
-fn module_pins(
-    module: &DecisionModule,
-) -> impl Iterator<Item = (usize, &ArtefactPin)> {
+fn module_pins(module: &DecisionModule) -> impl Iterator<Item = (usize, &ArtefactPin)> {
     items(&module.dependencies.artefacts)
         .iter()
         .enumerate()
