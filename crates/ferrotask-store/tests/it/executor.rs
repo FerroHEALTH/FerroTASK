@@ -162,7 +162,7 @@ fn subject() -> PartyProxy {
     PartyProxy::PartySelf(PartySelf { external_ref: None })
 }
 
-fn volume() -> Supplied {
+pub(crate) fn volume() -> Supplied {
     Supplied {
         name: "target_volume".to_owned(),
         r#type: "Integer".to_owned(),
