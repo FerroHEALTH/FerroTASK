@@ -19,6 +19,7 @@ mod terminology;
 use ferrotask_engine::retrieve::compile::CompiledRequirement;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 
+use crate::lifecycle::LifecycleState;
 use crate::load::LoadContext;
 use crate::refusal::{Findings, LoadCode};
 use crate::set::ModuleSet;
@@ -29,6 +30,7 @@ use ferrotask_tp::id::{ModuleIdParts, module_id};
 pub(crate) struct Ctx<'a> {
     pub(crate) module: &'a DecisionModule,
     pub(crate) id: Option<ModuleIdParts>,
+    pub(crate) state: Option<LifecycleState>,
     pub(crate) canonical: &'a [u8],
     pub(crate) context: &'a LoadContext<'a>,
     pub(crate) loaded: &'a ModuleSet,
@@ -48,6 +50,7 @@ impl<'a> Ctx<'a> {
         Self {
             module,
             id: module_id(&module.id.value).ok(),
+            state: LifecycleState::of(module),
             canonical,
             context,
             loaded,
@@ -163,7 +166,6 @@ pub(crate) fn run(ctx: &mut Ctx<'_>) -> (expr::Expressions, Vec<CompiledRequirem
 
 /// `L-KIND`: the shape invariants of master03, `DECISION_MODULE`.
 fn kind(ctx: &mut Ctx<'_>) {
-    use openehr_cds::draft::cds_3_0::logic::visibility::Visibility;
     use openehr_cds::draft::cds_3_0::module::module_kind::ModuleKind;
     let module = ctx.module;
     let outputs = !items(&module.outputs).is_empty();
@@ -171,10 +173,10 @@ fn kind(ctx: &mut Ctx<'_>) {
     let rules = !items(&module.rule_sets).is_empty();
     let public = items(&module.definitions)
         .iter()
-        .any(|definition| definition.visibility == Visibility::Public)
+        .any(|definition| definition.public == Some(true))
         || items(&module.functions)
             .iter()
-            .any(|function| function.visibility == Visibility::Public);
+            .any(|function| function.public == Some(true));
     let broken = match &module.kind {
         ModuleKind::Library => (outputs || emitting || rules)
             .then_some("a library has no outputs, actions, cards or rule sets")

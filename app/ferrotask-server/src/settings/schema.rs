@@ -297,7 +297,7 @@ pub struct Operation {
     pub name: String,
     /// Where the call is sent, `https`.
     pub endpoint: String,
-    /// The action class of section 10.1, `worklist_priority` excepted.
+    /// The action class of section 10.1.
     pub class: String,
     /// The operation's inputs, each name once.
     #[serde(default)]

@@ -16,9 +16,8 @@
 //! operation a definition calls, and the approval records them. A
 //! confirmation that differs from what the artefact carries is refused. The
 //! approver holds the clinical approver role and neither uploaded nor
-//! authored the artefact. A retirement stops every grant on the artefact,
-//! so every A2b priority set under one reverts once it commits. No
-//! specification governs the binding: our own design.
+//! authored the artefact. A retirement stops every grant on the artefact.
+//! No specification governs the binding: our own design.
 
 use std::collections::BTreeMap;
 
@@ -410,8 +409,7 @@ pub async fn approve(
 }
 
 /// `POST /definition/{id}/retirement`: retires the approved
-/// artefact with its signed journal entry, then reverts every A2b priority
-/// set under a grant on it; the artefact stays readable.
+/// artefact with its signed journal entry; the artefact stays readable.
 ///
 /// # Errors
 ///
@@ -469,7 +467,6 @@ pub async fn retire(
         .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the retirement did not store"))?;
     tx.commit().await.map_err(|error| ApiError::store(&error))?;
     api.lane.committed();
-    api.after_change().await;
     let described = Described::of(row.clone())?;
     Ok(created(&id, &row, described, &headers))
 }

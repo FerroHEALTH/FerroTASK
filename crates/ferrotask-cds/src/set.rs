@@ -16,13 +16,13 @@ use openehr_cds::draft::cds_3_0::data::data_requirement::DataRequirement;
 use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
 use openehr_cds::draft::cds_3_0::module::content_digest::ContentDigest;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
-use openehr_cds::draft::cds_3_0::module::module_lifecycle_state::ModuleLifecycleState;
 use openehr_cds::draft::cds_3_0::module::module_signature::ModuleSignature;
 use openehr_cds::draft::cds_3_0::module::signature_item::SignatureItem;
 
 use crate::canonical::{DigestAlgorithm, authentication_bytes, module_bytes};
 use crate::check::expr::Expressions;
 use crate::check::{Ctx, items, run};
+use crate::lifecycle::LifecycleState;
 use crate::load::{Deployment, LoadContext};
 use crate::read::read;
 use crate::refusal::{Findings, LoadCode, LoadError};
@@ -33,6 +33,7 @@ use ferrotask_tp::id::ModuleIdParts;
 pub struct LoadedModule {
     module: DecisionModule,
     id: ModuleIdParts,
+    state: LifecycleState,
     canonical: Vec<u8>,
     authentication: Option<Vec<u8>>,
     expressions: Expressions,
@@ -51,6 +52,12 @@ impl LoadedModule {
     #[must_use]
     pub fn id(&self) -> &ModuleIdParts {
         &self.id
+    }
+
+    /// Returns the module's lifecycle state.
+    #[must_use]
+    pub fn state(&self) -> LifecycleState {
+        self.state
     }
 
     /// Returns the canonical bytes of the module (master12, Canonical form).
@@ -112,7 +119,7 @@ impl LoadedModule {
             .map(|input| SignatureItem {
                 name: input.name.clone(),
                 r#type: input.r#type.clone(),
-                min: input.min,
+                min: input.min.unwrap_or(0),
                 max: input.max,
                 data_requirement: input.data_requirement.clone(),
                 element: input.element.clone(),
@@ -226,8 +233,9 @@ impl ModuleSet {
         let mut ctx = Ctx::new(&read.module, &canonical, context, self, &none);
         let (expressions, requirements) = run(&mut ctx);
         let parts = ctx.id.clone();
+        let state = ctx.state;
         let findings = ctx.into_findings();
-        let Some(parts) = parts.filter(|_| findings.is_clean()) else {
+        let (Some(parts), Some(state)) = (parts.filter(|_| findings.is_clean()), state) else {
             return Err(findings.refused().into());
         };
         let imports = items(&read.module.imports)
@@ -242,6 +250,7 @@ impl ModuleSet {
         let loaded = Arc::new(LoadedModule {
             module: read.module,
             id: parts,
+            state,
             canonical,
             authentication,
             expressions,
@@ -287,20 +296,19 @@ impl ModuleSet {
                 format!("the module declares no parameter `{name}`"),
             );
         }
-        let ceiling = &module.module.intended_use.automation_ceiling;
         if deployment.ceiling == AutomationCeiling::UnattendedDerived
-            && *ceiling != AutomationCeiling::UnattendedDerived
+            && module.module.automation_ceiling != Some(AutomationCeiling::UnattendedDerived)
         {
             ctx.refuse(
                 LoadCode::Ceiling,
-                "/intended_use/automation_ceiling",
+                "/automation_ceiling",
                 "the deployment's ceiling exceeds the module's",
             );
         }
-        if deployment.new && module.module.lifecycle_state == ModuleLifecycleState::Deprecated {
+        if deployment.new && module.state == LifecycleState::Deprecated {
             ctx.refuse(
                 LoadCode::Deprecated,
-                "/lifecycle_state",
+                "/description/lifecycle_state",
                 "a deprecated module is never deployed anew",
             );
         }

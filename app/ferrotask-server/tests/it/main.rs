@@ -68,6 +68,8 @@ mod evaluation;
 #[cfg(test)]
 mod evaluation_e2e;
 #[cfg(test)]
+mod executing;
+#[cfg(test)]
 mod external_request_e2e;
 #[cfg(test)]
 mod feedback_e2e;
@@ -95,8 +97,6 @@ mod plan_e2e;
 mod poll_scope;
 #[cfg(test)]
 mod post_quantum;
-#[cfg(test)]
-mod priority_e2e;
 #[cfg(test)]
 mod problems;
 #[cfg(test)]

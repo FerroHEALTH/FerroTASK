@@ -51,7 +51,7 @@ use wiremock::matchers::any;
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::deploy_e2e::run as sql;
-use crate::priority_e2e::{EXECUTION, executing, kek, lookup, work_plan};
+use crate::executing::{EXECUTION, executing, kek, lookup, work_plan};
 use crate::settings_e2e::{Stores, admitted, stores};
 
 /// The subject's EHR.

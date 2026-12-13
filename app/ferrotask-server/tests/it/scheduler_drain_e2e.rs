@@ -48,7 +48,7 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::deploy_e2e::run as sql;
-use crate::priority_e2e::{kek, lookup};
+use crate::executing::{kek, lookup};
 use crate::settings_e2e::{Stores, admitted, stores};
 
 /// FerroTASK's service identity.

@@ -24,7 +24,6 @@ use ferrotask_store::deployment::{
 use ferrotask_store::store::Store;
 
 use crate::journal::Lane;
-use crate::priority::Priorities;
 use serde_json::value::RawValue;
 
 /// One deployment to make: a new deployment, or a new version of one.
@@ -123,28 +122,13 @@ pub fn check_watched(
 pub struct Deployer {
     store: Store,
     lane: Arc<Lane>,
-    priorities: Option<Priorities>,
 }
 
 impl Deployer {
     /// Returns the deployer over `store`, journalling through `lane`.
     #[must_use]
     pub fn new(store: Store, lane: Arc<Lane>) -> Self {
-        Self {
-            store,
-            lane,
-            priorities: None,
-        }
-    }
-
-    /// The deployer with every version written also reverting each A2b
-    /// priority whose authorisation it ended, a lowered ceiling or a new
-    /// artefact among them, through `priorities` (`docs/architecture.md`
-    /// section 10.1).
-    #[must_use]
-    pub fn with_priorities(mut self, priorities: Priorities) -> Self {
-        self.priorities = Some(priorities);
-        self
+        Self { store, lane }
     }
 
     /// Makes `request`: checks readiness and registers its stored queries
@@ -211,9 +195,6 @@ impl Deployer {
         .await?;
         tx.commit().await.map_err(DeploymentError::Store)?;
         self.lane.committed();
-        if let Some(priorities) = &self.priorities {
-            priorities.after_change().await;
-        }
         Ok(written)
     }
 }

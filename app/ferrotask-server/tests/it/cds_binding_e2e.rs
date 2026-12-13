@@ -67,7 +67,6 @@ pub(crate) fn operations(
             Arc::clone(&kek),
             Arc::clone(&lane),
             log.clone(),
-            "ferrotask-service",
         ),
         mappings: ferrotask_server::user_mapping::UserMappings::new(
             stores.application.clone(),

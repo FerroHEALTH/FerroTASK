@@ -10,11 +10,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use openehr_cds::draft::cds_3_0::module::artefact_kind::ArtefactKind;
-use openehr_cds::draft::cds_3_0::module::module_lifecycle_state::ModuleLifecycleState;
+use openehr_cds::draft::cds_3_0::module::artefact_pin::ArtefactPin;
+use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_cds::draft::cds_3_0::output::action_kind::ActionKind;
 
 use crate::canonical::digest_matches;
 use crate::check::{Ctx, items};
+use crate::lifecycle::LifecycleState;
 use crate::refusal::LoadCode;
 use ferrotask_tp::id::{DefinitionClass, definition_id, module_id};
 
@@ -27,19 +29,15 @@ pub(crate) fn check(ctx: &mut Ctx<'_>) {
 
 /// Whether the module's state is `published` or `deprecated`.
 fn released(ctx: &Ctx<'_>) -> bool {
-    matches!(
-        ctx.module.lifecycle_state,
-        ModuleLifecycleState::Published | ModuleLifecycleState::Deprecated
-    )
+    ctx.state.is_some_and(LifecycleState::is_released)
 }
 
 /// Each import: no cycle, loaded at its pinned digest, no modifier in a
 /// released module, and bindings that name exactly the imported inputs.
 fn imports(ctx: &mut Ctx<'_>) {
     let module = ctx.module;
-    let pins: BTreeMap<&str, _> = items(&module.dependencies.modules)
-        .iter()
-        .map(|pin| (pin.module.value.as_str(), pin))
+    let pins: BTreeMap<&str, _> = module_pins(module)
+        .map(|(_, pin)| (pin.id.as_str(), pin))
         .collect();
     for (index, import) in items(&module.imports).iter().enumerate() {
         let at = format!("/imports/{index}");
@@ -78,18 +76,18 @@ fn imports(ctx: &mut Ctx<'_>) {
         }
         let inputs: BTreeMap<&str, i32> = items(&imported.module().inputs)
             .iter()
-            .map(|input| (input.name.as_str(), input.min))
+            .map(|input| (input.name.as_str(), input.min.unwrap_or(0)))
             .collect();
         let bound: BTreeSet<&str> = items(&import.input_bindings)
             .iter()
-            .map(|binding| binding.input.as_str())
+            .map(|binding| binding.target.as_str())
             .collect();
         for (i, binding) in items(&import.input_bindings).iter().enumerate() {
-            if !inputs.contains_key(binding.input.as_str()) {
+            if !inputs.contains_key(binding.target.as_str()) {
                 ctx.refuse(
                     LoadCode::ImportBinding,
-                    format!("{at}/input_bindings/{i}/input"),
-                    format!("`{id}` has no input `{}`", binding.input),
+                    format!("{at}/input_bindings/{i}/target"),
+                    format!("`{id}` has no input `{}`", binding.target),
                 );
             }
         }
@@ -103,6 +101,16 @@ fn imports(ctx: &mut Ctx<'_>) {
             }
         }
     }
+}
+
+/// The module pins of the manifest with their index in `artefacts`.
+fn module_pins(
+    module: &DecisionModule,
+) -> impl Iterator<Item = (usize, &ArtefactPin)> {
+    items(&module.dependencies.artefacts)
+        .iter()
+        .enumerate()
+        .filter(|(_, pin)| pin.kind == ArtefactKind::Module)
 }
 
 /// Whether the loaded module `from` imports `target`, directly or through
@@ -171,9 +179,9 @@ fn modules_manifest(ctx: &mut Ctx<'_>) {
         .map(|import| import.module.value.as_str())
         .collect();
     let mut pinned = BTreeSet::new();
-    for (index, pin) in items(&manifest.modules).iter().enumerate() {
-        let at = format!("/dependencies/modules/{index}");
-        let id = pin.module.value.as_str();
+    for (index, pin) in module_pins(module) {
+        let at = format!("/dependencies/artefacts/{index}");
+        let id = pin.id.as_str();
         if !pinned.insert(id) {
             ctx.refuse(
                 LoadCode::Manifest,
@@ -202,8 +210,8 @@ fn modules_manifest(ctx: &mut Ctx<'_>) {
     for id in closure.iter().filter(|id| !pinned.contains(id.as_str())) {
         ctx.refuse(
             LoadCode::Manifest,
-            "/dependencies/modules",
-            format!("`{id}` of the import closure has no pin"),
+            "/dependencies/artefacts",
+            format!("`{id}` of the import closure has no module pin"),
         );
     }
 }
@@ -231,11 +239,11 @@ fn artefacts_manifest(ctx: &mut Ctx<'_>) {
         }
     }
     for (index, output) in items(&module.outputs).iter().enumerate() {
-        if let Some(target) = &output.target {
+        if let Some(template) = &output.target_template_id {
             named.push((
                 ArtefactKind::OperationalTemplate,
-                &target.template_id,
-                format!("/outputs/{index}/target/template_id"),
+                template,
+                format!("/outputs/{index}/target_template_id"),
             ));
         }
     }
@@ -267,7 +275,7 @@ fn artefacts_manifest(ctx: &mut Ctx<'_>) {
             );
         }
     }
-    let published = module.lifecycle_state == ModuleLifecycleState::Published;
+    let published = ctx.state == Some(LifecycleState::Published);
     for (index, pin) in pins.iter().enumerate() {
         let at = format!("/dependencies/artefacts/{index}");
         match &pin.kind {
@@ -309,7 +317,7 @@ fn artefacts_manifest(ctx: &mut Ctx<'_>) {
                     );
                 }
             }
-            ArtefactKind::Archetype | ArtefactKind::Other(_) => {}
+            ArtefactKind::Archetype | ArtefactKind::Module | ArtefactKind::Other(_) => {}
         }
     }
 }

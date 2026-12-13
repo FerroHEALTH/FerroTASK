@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! A module's own test suites (CDS 3.0.0 draft master11).
+//! A module's own test cases (CDS 3.0.0 draft master11).
 //!
 //! Each case is evaluated at its instant and zone over its compositions,
 //! with its terminology answers as the server, and compared with its
@@ -11,8 +11,8 @@ use std::collections::BTreeMap;
 
 use ferrotask_engine::automation::unattended;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_cds::draft::cds_3_0::module::artefact_kind::ArtefactKind;
-use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
 use openehr_cds::draft::cds_3_0::module::content_digest::ContentDigest;
 use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
 use openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult;
@@ -24,7 +24,7 @@ use openehr_cds::draft::cds_3_0::test::terminology_function::TerminologyFunction
 use openehr_cds::draft::cds_3_0::test::test_case::TestCase;
 use uuid::Uuid;
 
-use crate::canonical::{DigestAlgorithm, module_bytes};
+use crate::canonical::DigestAlgorithm;
 use crate::check::items;
 use crate::evaluate::request::admit;
 use crate::evaluate::retrieve::Ehr;
@@ -35,8 +35,6 @@ use crate::set::LoadedModule;
 /// The outcome of one test case.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CaseReport {
-    /// The suite's name.
-    pub suite: String,
     /// The case's name.
     pub case: String,
     /// Each expectation that did not hold; empty when the case passes.
@@ -54,20 +52,17 @@ impl CaseReport {
     }
 }
 
-/// Runs every case of every suite of `module` (master11, "How a case
-/// runs"), with `engine` naming the engine and its time zone database.
+/// Runs every test case of `module` (master11, "How a case runs"), with
+/// `engine` naming the engine and its time zone database.
 pub async fn run(module: &LoadedModule, engine: &Engine) -> Vec<CaseReport> {
     let mut reports = Vec::new();
-    for suite in items(&module.module().test_suites) {
-        for case in &suite.cases {
-            let (failures, refusals) = run_case(module, case, engine).await;
-            reports.push(CaseReport {
-                suite: suite.name.clone(),
-                case: case.name.clone(),
-                failures,
-                refusals,
-            });
-        }
+    for case in items(&module.module().test_cases) {
+        let (failures, refusals) = run_case(module, case, engine).await;
+        reports.push(CaseReport {
+            case: case.name.clone(),
+            failures,
+            refusals,
+        });
     }
     reports
 }
@@ -80,7 +75,7 @@ async fn run_case(
     engine: &Engine,
 ) -> (Vec<String>, BTreeMap<String, &'static str>) {
     let request = EvaluationRequest {
-        module: module.module().id.clone(),
+        module: Some(module.module().id.clone()),
         subject: synthetic_subject(),
         instant: case.instant.clone(),
         time_zone: case.time_zone.clone(),
@@ -90,6 +85,7 @@ async fn run_case(
         requested_by: "test-suite".to_owned(),
         requested_time: case.instant.clone(),
         request_id: Some(case.name.clone()),
+        record: None,
         context: None,
     };
     let admitted = match admit(module, request, &BTreeMap::new()) {
@@ -110,8 +106,19 @@ async fn run_case(
         );
     }
     let mut ehr = Ehr::default();
-    for composition in items(&case.compositions) {
-        if let Err(error) = ehr.add(&composition.version_uid, &composition.content) {
+    for (index, composition) in items(&case.compositions).iter().enumerate() {
+        // NOTE: CDS 3.0.0 draft master11, TEST_CASE.compositions: each `uid` is the version's OBJECT_VERSION_ID.
+        let Some(version) = composition
+            .uid
+            .as_ref()
+            .and_then(|uid| ObjectVersionId::new(uid.value().to_owned()).ok())
+        else {
+            return (
+                vec![format!("composition {index} has no version id as its uid")],
+                BTreeMap::new(),
+            );
+        };
+        if let Err(error) = ehr.add(&version, composition) {
             return (vec![error.to_string()], BTreeMap::new());
         }
     }
@@ -125,44 +132,20 @@ async fn run_case(
     (failures, refusals)
 }
 
-/// The content digests a case's grant is bound to: the module's, computed
-/// with that case's `grant` member removed (master11, "Comparison rules",
-/// Unattended acts), under each algorithm master12 admits.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the module's JSON form is the seam its canonical form is taken over (master12)"
-)]
-fn granted_digests(module: &LoadedModule, case: &TestCase) -> Option<[ContentDigest; 2]> {
-    let mut form: serde_json::Value = serde_json::from_slice(module.canonical()).ok()?;
-    if case.grant.is_some() {
-        let cases = form
-            .get_mut("test_suites")?
-            .as_array_mut()?
-            .iter_mut()
-            .filter_map(|suite| suite.get_mut("cases")?.as_array_mut())
-            .flatten();
-        for found in cases {
-            if found.get("name").and_then(serde_json::Value::as_str) == Some(case.name.as_str())
-                && let Some(members) = found.as_object_mut()
-                && members.remove("grant").is_some()
-            {
-                break;
-            }
-        }
-    }
-    let bytes = module_bytes(&form).ok()?;
-    Some(
-        [DigestAlgorithm::Sha256, DigestAlgorithm::Sha3_512].map(|algorithm| ContentDigest {
-            algorithm: algorithm.name().to_owned(),
-            value: algorithm.hex(&bytes),
-        }),
-    )
+/// The module's content digest under each algorithm master12 admits.
+fn module_digests(module: &LoadedModule) -> [ContentDigest; 2] {
+    [DigestAlgorithm::Sha256, DigestAlgorithm::Sha3_512].map(|algorithm| ContentDigest {
+        algorithm: algorithm.name().to_owned(),
+        value: algorithm.hex(module.canonical()),
+    })
 }
 
 /// Compares the outputs the engine would act on without a person with the
 /// case's `expected_unattended` (master11, "Comparison rules", Unattended
-/// acts), judged by master03's checks against the case's ceiling and grant
-/// without acting, with the refusal each output that does not act met.
+/// acts): an authorisation covers exactly `authorised_outputs` and is bound
+/// to the module as loaded, and master03's checks run against the case's
+/// ceiling without acting, with the refusal each output that does not act
+/// met.
 fn unattended(
     module: &LoadedModule,
     case: &TestCase,
@@ -170,47 +153,30 @@ fn unattended(
     inputs_present: bool,
 ) -> (Vec<String>, BTreeMap<String, &'static str>) {
     let definition = module.module();
-    let Some(digests) = granted_digests(module, case) else {
-        return (
-            vec![
-                "the module's form with the case's grant removed has no canonical form".to_owned(),
-            ],
-            BTreeMap::new(),
-        );
-    };
-    let template_pins: Vec<_> = items(&definition.dependencies.artefacts)
+    let digests = module_digests(module);
+    let template_pins: Vec<Option<ContentDigest>> = items(&definition.dependencies.artefacts)
         .iter()
         .filter(|pin| pin.kind == ArtefactKind::OperationalTemplate)
         .map(|pin| pin.digest.clone())
         .collect();
-    let authors: Vec<String> = definition
-        .description
-        .iter()
-        .flat_map(|description| {
-            description
-                .original_author
-                .values()
-                .chain(items(&description.other_contributors))
-                .cloned()
-                .collect::<Vec<_>>()
-        })
-        .collect();
+    let template_digests: Vec<ContentDigest> = template_pins.iter().flatten().cloned().collect();
     let facts = unattended::Module {
         id: &definition.id,
         digests: &digests,
         template_pins: &template_pins,
-        ceiling: &definition.intended_use.automation_ceiling,
-        authors: &authors,
+        ceiling: definition.automation_ceiling.as_ref(),
     };
-    let ceiling = case
-        .deployment_ceiling
-        .clone()
-        .unwrap_or(AutomationCeiling::Proposal);
-    let grants: Vec<_> = case.grant.iter().map(|grant| (**grant).clone()).collect();
-    let deployment = unattended::Deployment {
-        ceiling: &ceiling,
-        deployer: None,
-        grants: &grants,
+    let outputs = items(&case.authorised_outputs).to_vec();
+    let authorisations = [unattended::Authorisation {
+        outputs: &outputs,
+        module: &definition.id,
+        module_digest: &digests[0],
+        template_digests: &template_digests,
+    }];
+    let authorised: &[unattended::Authorisation<'_>] = if outputs.is_empty() {
+        &[]
+    } else {
+        &authorisations
     };
     let mut acting = Vec::new();
     let mut refusals = BTreeMap::new();
@@ -221,12 +187,17 @@ fn unattended(
             .map_or(ValueState::Unknown, |found| found.state.clone());
         let act = unattended::Act {
             output: &output.name,
-            class: &output.action_class,
+            class: output.action_class.as_ref(),
             value: &value,
             inputs_present,
         };
-        match unattended::judge(&facts, &deployment, &act) {
-            Ok(_grant) => acting.push(output.name.clone()),
+        match unattended::judge(
+            &facts,
+            case.deployment_ceiling.as_ref(),
+            authorised,
+            &act,
+        ) {
+            Ok(_authorisation) => acting.push(output.name.clone()),
             Err(refusal) => {
                 refusals.insert(output.name.clone(), refusal.code());
             }

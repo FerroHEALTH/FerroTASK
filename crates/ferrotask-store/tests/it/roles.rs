@@ -201,9 +201,7 @@ async fn two_subjects(application: &Store) {
                  VALUES (gen_random_uuid(), '{instance}', 'work_plan', '{instance}'); \
                  INSERT INTO timer (timer_id, execution_id, scope_id, kind, due_at, idempotency_key) \
                  SELECT gen_random_uuid(), '{instance}', scope_id, 'wait', now(), '{instance}-t1' \
-                 FROM scope WHERE execution_id = '{instance}'; \
-                 INSERT INTO worklist_priority (execution_id, task_execution_id, priority, artefact_hash, decision_record, grant_id, template_hashes) \
-                 VALUES ('{instance}', '{instance}', 'urgent', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'd1', 1, ARRAY[]::bytea[])"
+                 FROM scope WHERE execution_id = '{instance}'"
             ),
         )
         .await
@@ -256,7 +254,7 @@ async fn the_privacy_role_erases_one_subject_and_keeps_the_history() {
              UPDATE work_plan_execution SET status = 'abandoned' WHERE key_id = '{key}'; \
              DELETE FROM item_execution; DELETE FROM task_plan_execution; DELETE FROM timer; \
              DELETE FROM commit_point; DELETE FROM subscription; DELETE FROM worklist_item; \
-             DELETE FROM worklist_priority; DELETE FROM scope; DELETE FROM subject_key WHERE key_id = '{key}'; \
+             DELETE FROM scope; DELETE FROM subject_key WHERE key_id = '{key}'; \
              DELETE FROM erasure_request WHERE key_id = '{key}'; \
              COMMIT"
         ),
@@ -268,7 +266,6 @@ async fn the_privacy_role_erases_one_subject_and_keeps_the_history() {
         "item_execution",
         "scope",
         "timer",
-        "worklist_priority",
         "subject_key",
     ] {
         assert_eq!(
@@ -419,8 +416,8 @@ async fn the_outbox_takes_entries_and_each_publisher_marks_them() {
 }
 
 #[tokio::test]
-async fn the_application_role_holds_no_candidate_and_no_priority_change() {
-    if !admitted("the_application_role_holds_no_candidate_and_no_priority_change") {
+async fn the_application_role_holds_no_candidate_and_no_contest_change() {
+    if !admitted("the_application_role_holds_no_candidate_and_no_contest_change") {
         return;
     }
     let (postgres, owner) = migrated().await;
@@ -436,27 +433,6 @@ async fn the_application_role_holds_no_candidate_and_no_priority_change() {
     run(&application, "DELETE FROM timer; DELETE FROM subscription")
         .await
         .unwrap();
-    refused(
-        &application,
-        "UPDATE worklist_priority SET priority = 'stat'",
-    )
-    .await;
-    let error = run(
-        &application,
-        "INSERT INTO worklist_priority (execution_id, task_execution_id, artefact_hash, decision_record, kind) \
-         VALUES ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a1', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'd2', 'reset')",
-    )
-    .await
-    .unwrap_err();
-    assert_eq!("23514", sqlstate(&error), "a reset names its journal entry");
-    run(
-        &application,
-        "INSERT INTO worklist_priority (execution_id, task_execution_id, artefact_hash, decision_record, kind, journal_entry) \
-         VALUES ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a1', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'd2', 'reset', \
-         decode(repeat('ee', 32), 'hex'))",
-    )
-    .await
-    .unwrap();
     run(
         &application,
         "UPDATE subject_key SET ehr_index = decode(repeat('33', 32), 'hex'), lookup_key_id = 'lookup-2', \
@@ -467,7 +443,6 @@ async fn the_application_role_holds_no_candidate_and_no_priority_change() {
     .unwrap();
     refused(&application, "UPDATE subject_key SET wrapped_key = '\\x02'").await;
     refused(&application, "DELETE FROM journal_head").await;
-    refused(&application, "DELETE FROM worklist_priority").await;
     refused(&application, "DELETE FROM contest").await;
     refused(
         &application,

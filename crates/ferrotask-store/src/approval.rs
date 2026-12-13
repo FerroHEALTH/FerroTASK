@@ -242,7 +242,7 @@ pub async fn replay_approval(
 pub struct Enabling<'a> {
     /// The artefact's content hash.
     pub artefact: &'a [u8; 32],
-    /// The A2b actions granted, `score` or `worklist_priority`.
+    /// The A2b actions granted: `score`.
     pub actions: &'a [String],
     /// Who enables it.
     pub approver: &'a str,

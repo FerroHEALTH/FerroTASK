@@ -26,9 +26,8 @@ use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 /// goes to a person.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, thiserror::Error)]
 pub enum AutomationRefusal {
-    /// `A-KIND`: not a `score` output committed or a `worklist_priority`
-    /// output applied; every action and card.
-    #[error("A-KIND: only a score or worklist priority output acts without a person")]
+    /// `A-KIND`: not a `score` output committed; every action and card.
+    #[error("A-KIND: only a score output acts without a person")]
     Kind,
     /// `A-CEILING`: the module's or the deployment's ceiling is `proposal`.
     #[error("A-CEILING: the module's or the deployment's ceiling is proposal")]
@@ -47,9 +46,8 @@ pub enum AutomationRefusal {
     /// reference, or its approver is an author or the deployer.
     #[error("A-GRANT-BASIS: the grant lacks its basis or its approver is not independent")]
     GrantBasis,
-    /// `A-VALUE`: the output's value is absent or unknown, or a
-    /// `worklist_priority` value names no `task priority` code.
-    #[error("A-VALUE: the output's value is absent, unknown or no task priority")]
+    /// `A-VALUE`: the output's value is absent or unknown.
+    #[error("A-VALUE: the output's value is absent or unknown")]
     Value,
     /// `A-INPUTS`: an input or data requirement was absent or unknown in
     /// the evaluation.
@@ -170,10 +168,7 @@ pub fn judge<'g>(
     deployment: &Deployment<'g>,
     act: &Act<'_>,
 ) -> Result<&'g AutomationGrant, AutomationRefusal> {
-    if !matches!(
-        act.class,
-        ActionClass::Score | ActionClass::WorklistPriority
-    ) {
+    if *act.class != ActionClass::Score {
         return Err(AutomationRefusal::Kind);
     }
     if *module.ceiling != AutomationCeiling::UnattendedDerived
