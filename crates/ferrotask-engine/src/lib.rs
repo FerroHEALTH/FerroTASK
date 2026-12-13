@@ -66,6 +66,7 @@ pub mod patient;
 pub mod perform;
 pub mod phase;
 pub mod populate;
+pub mod priority;
 pub mod quantity;
 pub mod repeat;
 pub mod retrieve;

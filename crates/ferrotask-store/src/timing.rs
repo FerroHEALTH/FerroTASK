@@ -24,6 +24,7 @@
 
 pub(crate) mod conditions;
 mod deferral;
+pub(crate) mod priority;
 
 use std::collections::{BTreeMap, BTreeSet};
 

@@ -117,6 +117,8 @@ pub(crate) async fn evaluate(
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     withdraw_ended(tx, execution_id, now, recording).await?;
+    // NOTE: PROC 2.0.0 draft, "Task priority": evaluated at creation and again whenever a variable it reads changes.
+    super::priority::evaluate(tx, execution_id, variable, now, recording).await?;
     let mut moved = Vec::new();
     let state = tx.state(execution_id, recording.keys()).await?;
     if !any_armed(&state.definition) || state.work_plan.record.status != ExecutionStatus::Active {
@@ -601,6 +603,7 @@ async fn propose(
             source: proposing.source,
             transition: proposing.transition,
             branch_id: None,
+            priority: None,
             basis: proposing.basis.variables.clone(),
         },
         &target,
@@ -669,7 +672,7 @@ pub(crate) async fn prior(
 }
 
 /// Withdraws each pending proposal of `kind` on `target` for `why`.
-async fn withdraw(
+pub(super) async fn withdraw(
     tx: &mut Unit<'_>,
     state: &State,
     target: &HierObjectId,
@@ -946,7 +949,17 @@ pub(crate) fn any_armed(definition: &WorkPlan) -> bool {
 /// Whether the specs of a plan of `definition`, or of an item within one,
 /// are `wanted`.
 pub(crate) fn any_item(definition: &WorkPlan, wanted: fn(Specs<'_>) -> bool) -> bool {
-    fn members(group: &TaskGroup, wanted: fn(Specs<'_>) -> bool) -> bool {
+    definition
+        .plans
+        .iter()
+        .any(|plan| wanted(Specs::of_plan(plan)) || wanted(Specs::of_group(&plan.body)))
+        || any_plan_item(definition, |item| wanted(Specs::of(item)))
+}
+
+/// Whether a member of a task plan's body of `definition`, at any depth and
+/// a discretionary item included, is `wanted`.
+pub(crate) fn any_plan_item(definition: &WorkPlan, wanted: impl Fn(&PlanItem) -> bool) -> bool {
+    fn members(group: &TaskGroup, wanted: &dyn Fn(&PlanItem) -> bool) -> bool {
         group
             .members
             .iter()
@@ -959,8 +972,8 @@ pub(crate) fn any_item(definition: &WorkPlan, wanted: fn(Specs<'_>) -> bool) -> 
             )
             .any(|member| within(member, wanted))
     }
-    fn within(item: &PlanItem, wanted: fn(Specs<'_>) -> bool) -> bool {
-        wanted(Specs::of(item))
+    fn within(item: &PlanItem, wanted: &dyn Fn(&PlanItem) -> bool) -> bool {
+        wanted(item)
             || match item {
                 PlanItem::TaskGroup(group) => members(group, wanted),
                 PlanItem::ChoiceGroup(choice) => choice
@@ -970,11 +983,10 @@ pub(crate) fn any_item(definition: &WorkPlan, wanted: fn(Specs<'_>) -> bool) -> 
                 _ => false,
             }
     }
-    definition.plans.iter().any(|plan| {
-        wanted(Specs::of_plan(plan))
-            || wanted(Specs::of_group(&plan.body))
-            || members(&plan.body, wanted)
-    })
+    definition
+        .plans
+        .iter()
+        .any(|plan| members(&plan.body, &wanted))
 }
 
 /// Whether `specs` arm a condition.

@@ -74,6 +74,7 @@ mod phase;
 mod populate;
 #[cfg(test)]
 mod precedence;
+mod priority;
 #[cfg(test)]
 mod quantity;
 #[cfg(test)]
