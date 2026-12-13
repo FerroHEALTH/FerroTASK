@@ -50,7 +50,6 @@ use ferrotask_store::seal::Kek;
 use ferrotask_store::store::Store;
 use jiff::Timestamp;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
-use openehr_cds::draft::cds_3_0::result::unattended_act_record::UnattendedActRecord;
 use openehr_rm::v1_2::common::generic::party_identified::{PartyIdentified, PartyIdentifiedData};
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::composition::composition::Composition;
@@ -239,7 +238,7 @@ impl std::fmt::Debug for Owned {
 pub struct Scored<'a> {
     /// The decision record's `uid`.
     pub decision: Uuid,
-    /// The act's `UNATTENDED_ACT_RECORD`, as canonical JSON.
+    /// The act as the point keeps it until the CDR holds its composition.
     pub act: &'a [u8],
     /// The module's content hash.
     pub artefact_hash: &'a [u8; 32],
@@ -482,14 +481,27 @@ struct AttemptRecord<'a> {
     request_id: Option<&'a str>,
 }
 
-/// Returns the act record `act` with `version` as its committed version,
-/// as canonical JSON (RFC 8785).
-fn committed_act(act: &[u8], version: &str) -> Result<Vec<u8>, CommitError> {
+/// Returns the uid of the pending act `act` and its record with `version`
+/// as its committed version, as canonical JSON (RFC 8785).
+fn committed_act(act: &[u8], version: &str) -> Result<(Uuid, Vec<u8>), CommitError> {
     let boxed = |error: Box<dyn std::error::Error + Send + Sync>| CommitError::Act(error);
-    let mut record: UnattendedActRecord = serde_json::from_slice(act)?;
-    record.committed_version =
-        Some(ObjectVersionId::new(version).map_err(|error| boxed(Box::new(error)))?);
-    crate::reevaluate::canonical_act(&record).map_err(boxed)
+    let pending: crate::score::PendingAct = serde_json::from_slice(act)?;
+    let uid = Uuid::try_parse(pending.uid.value()).map_err(|error| boxed(Box::new(error)))?;
+    let record = pending
+        .committed(ObjectVersionId::new(version).map_err(|error| boxed(Box::new(error)))?)?;
+    Ok((uid, canonical_act(&record).map_err(boxed)?))
+}
+
+/// Returns the RFC 8785 bytes of `act`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "an act record's JSON form is the seam its canonical bytes are taken over"
+)]
+fn canonical_act(
+    act: &openehr_cds::draft::cds_3_0::result::unattended_act_record::UnattendedActRecord,
+) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
+    let value: serde_json::Value = serde_json::to_value(act)?;
+    Ok(ferrotask_cds::canonical::jcs_data(&value)?)
 }
 
 /// The refusal class of a decision-keyed point held because its

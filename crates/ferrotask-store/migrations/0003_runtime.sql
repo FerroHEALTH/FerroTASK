@@ -648,6 +648,14 @@ CREATE TABLE worklist_item (
   item_state text NOT NULL CHECK (item_state <> '')
 );
 
+-- The decision record each UNATTENDED_ACT_RECORD joins, by the act's uid
+-- (CDS 3.0.0 draft master10), so an act is found by its uid alone; insert
+-- only. The act itself is sealed on the decision record's chain.
+CREATE TABLE unattended_act (
+  act_uid uuid PRIMARY KEY,
+  decision_record uuid NOT NULL
+);
+
 -- A data subject's contest of one A2b output of one decision record under
 -- GDPR Art 22(3) (section 10.2), recorded by the controller's staff; insert
 -- only, with its journal entry. The statement joins the decision record as
