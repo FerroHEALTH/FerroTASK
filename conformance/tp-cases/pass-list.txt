@@ -200,11 +200,11 @@ cases/W2/allocation-changes-only-the-owner.case.json
 cases/W3/a-committing-task-refuses-the-list.case.json
 cases/W5/hold-acknowledged-once-by-an-entitled-caller.case.json
 cases/W5/proposal-decided-once-by-an-entitled-caller.case.json
+cases/W6/stated-owner-roles.case.json
 pending D9: the approval of a published definition (#902)
 pending E11: the dispatch worker that mints each correlation id (#850)
 pending E30: dispatch proposals with frozen arguments (#905)
 pending S1: subscribe (#788)
 pending W1: the worklist (#834)
 pending W4: population counts (#834)
-pending W6: an assignment's stated owner roles (#873)
 total 207

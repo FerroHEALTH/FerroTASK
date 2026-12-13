@@ -543,3 +543,50 @@ pub trait CdrPort {
         commit: &Commit,
     ) -> impl Future<Output = Result<ContributionUid, Self::Error>> + Send;
 }
+
+/// The rows one page of a paged read asks for, at or below any page a CDR
+/// serves (CDS 3.0.0 draft master06, "Paging").
+pub const PAGE_ROWS: u32 = 1_000;
+
+/// Why a paged read stopped short of every row.
+#[derive(Debug, thiserror::Error)]
+pub enum PagedError<E: std::error::Error + 'static> {
+    /// The CDR failed a page.
+    #[error("the CDR failed a page of a paged read")]
+    Cdr(#[source] E),
+    /// The next page's offset leaves the range of an offset.
+    #[error("a paged read reached the largest offset a request carries")]
+    TooMany,
+}
+
+/// Runs `request` through `port` page by page and returns every row.
+///
+/// Pages of [`PAGE_ROWS`] rows run from offset 0, and the read ends at the
+/// first page shorter than that (CDS 3.0.0 draft master06, "Paging"). The
+/// query carries the order its pages follow.
+///
+/// # Errors
+///
+/// Returns [`PagedError::Cdr`] when a page fails, and
+/// [`PagedError::TooMany`] when the offset would overflow; no partial
+/// result is returned.
+pub async fn query_all<C: CdrPort + Sync>(
+    port: &C,
+    request: &QueryRequest,
+) -> Result<Rows, PagedError<C::Error>> {
+    let full = |rows: &Rows| u32::try_from(rows.rows.len()).map_or(true, |n| n >= PAGE_ROWS);
+    let mut page = request.clone();
+    page.fetch = Some(PAGE_ROWS);
+    page.offset = Some(0);
+    let mut all = port.query(&page).await.map_err(PagedError::Cdr)?;
+    let mut offset = 0_u32;
+    let mut last_full = full(&all);
+    while last_full {
+        offset = offset.checked_add(PAGE_ROWS).ok_or(PagedError::TooMany)?;
+        page.offset = Some(offset);
+        let read = port.query(&page).await.map_err(PagedError::Cdr)?;
+        last_full = full(&read);
+        all.rows.extend(read.rows);
+    }
+    Ok(all)
+}

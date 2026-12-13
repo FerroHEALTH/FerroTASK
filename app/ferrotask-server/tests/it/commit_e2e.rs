@@ -718,9 +718,10 @@ async fn a_commit_pass_stays_within_its_statements() {
     if !admitted("a_commit_pass_stays_within_its_statements") {
         return;
     }
-    let case = case().await;
-    let committer = case.committer();
     for (points, gate) in [(1, "commit_pass_1"), (4, "commit_pass_4")] {
+        // NOTE: no specification governs this: our own design; each gate runs in a store of its own, so a pass counts only its own points.
+        let case = case().await;
+        let committer = case.committer();
         for n in 0..points {
             case.intend(&key(&format!("{gate}-{n}"))).await;
         }
