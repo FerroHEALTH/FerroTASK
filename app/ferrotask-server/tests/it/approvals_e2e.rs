@@ -431,10 +431,7 @@ async fn a_published_module_uploaded_through_the_api_is_served_by_the_hooks_cata
     let (status, _, approved) = case
         .act(
             Some("approver"),
-            (
-                Method::POST,
-                &format!("/definition/{SIGNED_ID}/approval"),
-            ),
+            (Method::POST, &format!("/definition/{SIGNED_ID}/approval")),
             (None, None),
             Some(&json!({
                 "outputs": {"note_count": "observation_note"},
