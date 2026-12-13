@@ -1325,8 +1325,17 @@ const HYBRID_GROUPS: &str = " -c ssl_groups=X25519MLKEM768:X25519:prime256v1";
 
 /// Returns the shell line `image` starts with as a TLS-only PostgreSQL.
 fn tls_entrypoint(image: PinnedImage) -> String {
-    tls_entrypoint_with(image, TLS_HBA, "", "")
+    let settings = if image == POSTGRES || image == POSTGRES_18 {
+        STATEMENTS
+    } else {
+        ""
+    };
+    tls_entrypoint_with(image, TLS_HBA, "", settings)
 }
+
+/// Loads `pg_stat_statements` into the store's PostgreSQL, whose counts
+/// the statement gates read.
+const STATEMENTS: &str = " -c shared_preload_libraries=pg_stat_statements";
 
 /// Returns the shell line `image` starts with as a TLS-only PostgreSQL
 /// under `hba`, running `prepare` before the server starts and passing it

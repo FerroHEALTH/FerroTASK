@@ -25,6 +25,7 @@
 pub(crate) mod conditions;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use ferrotask_engine::arm::related::Window;
 use ferrotask_engine::arm::retime::{self, Target, Waiting};
@@ -71,6 +72,7 @@ use crate::scope::{self, ScopeId, ScopeKind};
 use crate::seal::SubjectKey;
 use crate::timer::{self, DueTimer, NewTimer};
 use crate::transition::Recording;
+use crate::unit::Unit;
 
 /// What a fired timer did, which its firing record keeps.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -89,6 +91,7 @@ pub struct Fired {
 
 /// The records of one work plan execution, read in the caller's
 /// transaction, with its definition.
+#[derive(Clone)]
 pub(crate) struct State {
     /// The work plan execution.
     pub(crate) work_plan: Stored<WorkPlanExecution>,
@@ -97,9 +100,9 @@ pub(crate) struct State {
     /// Its group and task executions.
     pub(crate) items: Vec<Stored<ItemExecution>>,
     /// The definition it runs.
-    pub(crate) definition: WorkPlan,
+    pub(crate) definition: Arc<WorkPlan>,
     /// The task definitions the definition's tasks refine.
-    pub(crate) task_definitions: Vec<TaskDefinition>,
+    pub(crate) task_definitions: Arc<[TaskDefinition]>,
     /// Its timeline.
     pub(crate) timeline: Timeline,
 }
@@ -133,7 +136,7 @@ impl State {
         execution_id: Uuid,
         key: Option<&SubjectKey>,
     ) -> Result<Self, ExecutorError> {
-        let work_plan = execution::work_plan(tx, execution_id, key).await?;
+        let work_plan = execution::stored_work_plan(tx, execution_id, key).await?;
         let plans = execution::plans(tx, execution_id).await?;
         let items = execution::items(tx, execution_id, key).await?;
         let definition = crate::rearm::definition(tx, execution_id)
@@ -145,8 +148,8 @@ impl State {
             work_plan,
             plans,
             items,
-            definition,
-            task_definitions,
+            definition: Arc::new(definition),
+            task_definitions: task_definitions.into(),
             timeline,
         })
     }
@@ -270,6 +273,15 @@ impl State {
             execution: task,
             work: work(item).ok_or(ExecutorError::NotATask)?,
             commits: self.facts(task)?.commits,
+        })
+    }
+
+    /// Whether an item execution is an iteration of a repeat, the only
+    /// record a deferral marks.
+    fn iterates(&self) -> bool {
+        self.items.iter().any(|stored| match &stored.record {
+            ItemExecution::TaskExecution(task) => task.iteration.is_some(),
+            ItemExecution::GroupExecution(group) => group.iteration.is_some(),
         })
     }
 
@@ -488,7 +500,7 @@ async fn timers_of(
 
 /// Writes the records and events one step changed.
 pub(crate) async fn write(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     execution_id: Uuid,
     plans: &[(TaskPlanExecution, i64)],
     items: &[(ItemExecution, Option<i64>)],
@@ -516,7 +528,7 @@ pub(crate) async fn write(
             .collect(),
         values: Vec::new(),
     };
-    Ok(execution::write(tx, execution_id, &change, events, recording).await?)
+    tx.write(execution_id, &change, events, recording).await
 }
 
 /// Stores the holds an engine step opened.
@@ -563,6 +575,7 @@ pub async fn fire<C: CdrPort + Sync>(
     recording: Recording<'_>,
     now: &ZonedDateTime,
 ) -> Result<Fired, ExecutorError> {
+    let tx = &mut Unit::new(tx);
     if due.kind == crate::allocation::LAPSE_KIND {
         return crate::allocation::lapse_fired(tx, due, recording, now).await;
     }
@@ -572,7 +585,7 @@ pub async fn fire<C: CdrPort + Sync>(
     }
     let execution_id = due.execution_id;
     let record_uid = scope_record(tx, execution_id, due.scope).await?;
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     let record = state
         .record(record_uid)
         .ok_or(ExecutionError::Inconsistent)?;
@@ -683,7 +696,7 @@ async fn scope_record(
 /// Applies the timeout of `record` to the open tasks of its item, after
 /// its `timer_fired` event.
 async fn timed_out(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     state: &State,
     record: &Record,
     fired: Pending,
@@ -731,7 +744,7 @@ async fn timed_out(
     reason = "one exit reads the records, the trigger and the history's recording"
 )]
 async fn exit_item(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     state: &State,
     record: &Record,
     index: usize,
@@ -801,14 +814,14 @@ async fn exit_item(
 /// A task that is open and no longer `planned` has its `before_*`
 /// relations checked once instead.
 async fn gate(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     execution_id: Uuid,
     uid: &HierObjectId,
     attribution: Attribution,
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Option<TaskExecution>, ExecutorError> {
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     // NOTE: PROC 2.0.0 draft, "Aggregate state", Suspending an execution: while the execution is
     // suspended the engine enables nothing.
     if state.work_plan.record.status != ExecutionStatus::Active {
@@ -820,11 +833,15 @@ async fn gate(
     if ended(&task.state)? {
         return Ok(None);
     }
+    let specs = state.specs(&task.plan_execution, &task.item_id);
+    let start = specs.and_then(|specs| specs.start);
+    // Only a start or a planned task's earliest start can retime or open the gate.
+    if start.is_none() && (task.earliest_start.is_none() || task.state != TaskState::Planned) {
+        return Ok(None);
+    }
     let Some(scope) = live_scope(tx, execution_id, uid).await? else {
         return Ok(None);
     };
-    let specs = state.specs(&task.plan_execution, &task.item_id);
-    let start = specs.and_then(|specs| specs.start);
     let earliest = task
         .earliest_start
         .as_deref()
@@ -1028,7 +1045,7 @@ async fn wake_at(
 /// gates of the waiting tasks of its plan read again, and the exits that
 /// waited on its scope settled. Returns the tasks those moved.
 pub(crate) async fn after<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     execution_id: Uuid,
     moved: &TaskExecution,
@@ -1049,13 +1066,13 @@ pub(crate) async fn after<C: CdrPort + Sync>(
 /// Reads the gate of every open task of the task plan execution
 /// `plan_execution` again, and returns the tasks it enabled.
 async fn regate(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     execution_id: Uuid,
     plan_execution: &HierObjectId,
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     let waiting: Vec<HierObjectId> = state
         .tasks()
         .filter(|(task, _)| &task.plan_execution == plan_execution)
@@ -1086,19 +1103,19 @@ async fn regate(
 /// every other open item of its task plan execution, when `moved` is the
 /// most recent execution of its item.
 async fn item_moved<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     execution_id: Uuid,
     moved: &TaskExecution,
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     if !state.latest(moved) {
         return Ok(Vec::new());
     }
     let mut more = Box::pin(until_moved(tx, cdr, &state, moved, now, recording)).await?;
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     let mut waiting = Vec::new();
     for (group, row_version) in state.groups() {
         if group.plan_execution == moved.plan_execution && !ended(&group.state)? {
@@ -1127,7 +1144,7 @@ async fn item_moved<C: CdrPort + Sync>(
                     }
                 }
                 Slot::Exit(index) => {
-                    let current = State::read(tx, execution_id, recording.subject).await?;
+                    let current = tx.state(execution_id, recording.subject).await?;
                     let Some(fresh) = current.record(execution::uuid(record.uid())?) else {
                         continue;
                     };
@@ -1187,7 +1204,7 @@ async fn item_moved<C: CdrPort + Sync>(
 /// further iteration still waiting at its gate is cancelled. Returns the
 /// tasks those moved.
 async fn until_moved<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     state: &State,
     moved: &TaskExecution,
@@ -1195,7 +1212,7 @@ async fn until_moved<C: CdrPort + Sync>(
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let execution_id = state.work_plan.execution_id;
-    let deferrals = deferrals(tx, execution_id).await?;
+    let deferrals = deferred_in(tx, state).await?;
     let records: Vec<(Iterated<'_>, &TaskState)> = state
         .items
         .iter()
@@ -1263,7 +1280,7 @@ async fn until_moved<C: CdrPort + Sync>(
         );
     }
     for (uid, parent) in waiting {
-        let current = State::read(tx, execution_id, recording.subject).await?;
+        let current = tx.state(execution_id, recording.subject).await?;
         more.extend(
             crate::advance::close(tx, execution_id, &current, &[uid], now, recording).await?,
         );
@@ -1354,7 +1371,7 @@ impl<'a> From<&'a GroupExecution> for Iterated<'a> {
 ///
 /// As [`fire`].
 pub async fn iterate_group<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     execution_id: Uuid,
     group: &GroupExecution,
@@ -1368,7 +1385,7 @@ pub async fn iterate_group<C: CdrPort + Sync>(
 /// `moved` just ended, with its timers and the one that wakes it at its
 /// gate.
 async fn iterate<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     execution_id: Uuid,
     moved: Iterated<'_>,
@@ -1378,7 +1395,7 @@ async fn iterate<C: CdrPort + Sync>(
     let Some(number) = moved.iteration else {
         return Ok(Vec::new());
     };
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     let Some(item) = phase::plan_item(&state.definition, moved.item_id) else {
         return Ok(Vec::new());
     };
@@ -1512,17 +1529,26 @@ async fn deferrals(
         .collect())
 }
 
-/// The ended iterations of `execution_id` whose repeat is deferred, which
-/// keep their repeated item open in its group's aggregate.
+/// The deferrals of the execution of `state`, none when no record of it
+/// iterates.
+async fn deferred_in(tx: &mut PgConnection, state: &State) -> Result<Vec<Deferral>, ExecutorError> {
+    if !state.iterates() {
+        return Ok(Vec::new());
+    }
+    deferrals(tx, state.work_plan.execution_id).await
+}
+
+/// The ended iterations of the execution of `state` whose repeat is
+/// deferred, which keep their repeated item open in its group's aggregate.
 ///
 /// # Errors
 ///
 /// Returns an [`ExecutorError`] when the read fails.
 pub(crate) async fn deferred(
     tx: &mut PgConnection,
-    execution_id: Uuid,
+    state: &State,
 ) -> Result<Vec<HierObjectId>, ExecutorError> {
-    Ok(deferrals(tx, execution_id)
+    Ok(deferred_in(tx, state)
         .await?
         .into_iter()
         .map(|deferral| HierObjectId::from(deferral.iteration))
@@ -1667,7 +1693,7 @@ fn iteration_of(state: &State, uid: Uuid) -> Result<ItemExecution, ExecutorError
 /// Applies the deferral timer `due`: the deferral it ends is recorded as
 /// fired and ended, and the repeated item ends as its iterations stand.
 async fn deferral_fired<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     due: &DueTimer,
     recording: Recording<'_>,
@@ -1684,7 +1710,7 @@ async fn deferral_fired<C: CdrPort + Sync>(
         .into_iter()
         .find(|deferral| deferral.iteration == iteration)
         .ok_or(ExecutionError::Inconsistent)?;
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     let record = iteration_of(&state, iteration)?;
     let ended = Iterated::from(&record);
     let fired_event = arm::fired(ended.uid, ended.item_id, now)?;
@@ -1736,9 +1762,29 @@ pub async fn reevaluate<C: CdrPort + Sync>(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<usize, ExecutorError> {
+    reevaluate_in(
+        &mut Unit::new(tx),
+        cdr,
+        execution_id,
+        variable,
+        now,
+        recording,
+    )
+    .await
+}
+
+/// Runs [`reevaluate`] in the unit `tx`.
+async fn reevaluate_in<C: CdrPort + Sync>(
+    tx: &mut Unit<'_>,
+    cdr: &C,
+    execution_id: Uuid,
+    variable: Option<&str>,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<usize, ExecutorError> {
     let mut moved = Vec::new();
     for deferral in deferrals(tx, execution_id).await? {
-        let state = State::read(tx, execution_id, recording.subject).await?;
+        let state = tx.state(execution_id, recording.subject).await?;
         // NOTE: PROC 2.0.0 draft, "Aggregate state", Suspending an execution: while it is
         // suspended the engine evaluates no until_condition.
         if state.work_plan.record.status != ExecutionStatus::Active {
@@ -1815,8 +1861,8 @@ pub async fn reevaluate<C: CdrPort + Sync>(
         ))
         .await?,
     );
-    if conditions::any_armed(tx, execution_id).await? {
-        let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
+    if conditions::any_armed(&state.definition) {
         for plan in &conditions::gated_by(&state, variable)? {
             moved.extend(regate(tx, execution_id, plan, now, recording).await?);
         }
@@ -1887,7 +1933,8 @@ pub async fn notify<C: CdrPort + Sync>(
     recording: Recording<'_>,
 ) -> Result<(Head, usize), ExecutorError> {
     let mut tx = pool.begin().await?;
-    let state = State::read(&mut tx, execution_id, recording.subject).await?;
+    let mut unit = Unit::new(&mut tx);
+    let state = unit.state(execution_id, recording.subject).await?;
     let records = open_records(&state)?;
     let waiting: Vec<events::Waiting<'_>> = records
         .iter()
@@ -1911,7 +1958,7 @@ pub async fn notify<C: CdrPort + Sync>(
         now,
     )?;
     let head = write(
-        &mut tx,
+        &mut unit,
         execution_id,
         &[],
         &[],
@@ -1928,9 +1975,9 @@ pub async fn notify<C: CdrPort + Sync>(
         match slot {
             Slot::Start(index) => {
                 if let (Record::Task(..), Some(scope)) =
-                    (record, live_scope(&mut tx, execution_id, uid).await?)
+                    (record, live_scope(&mut unit, execution_id, uid).await?)
                 {
-                    mark(&mut tx, execution_id, scope, &format!("start/{index}")).await?;
+                    mark(&mut unit, execution_id, scope, &format!("start/{index}")).await?;
                 }
             }
             // NOTE: PROC 2.0.0 draft, "Aggregate state", Suspending an execution: while it is suspended the engine evaluates no exit.
@@ -1938,7 +1985,7 @@ pub async fn notify<C: CdrPort + Sync>(
                 let attribution = notification.attribution.clone();
                 moved.extend(
                     notified_exit(
-                        &mut tx,
+                        &mut unit,
                         (execution_id, uid),
                         *index,
                         attribution,
@@ -1951,7 +1998,7 @@ pub async fn notify<C: CdrPort + Sync>(
             Slot::Branch(index) if active => {
                 moved.extend(
                     Box::pin(crate::choice::occurred(
-                        &mut tx,
+                        &mut unit,
                         cdr,
                         execution_id,
                         uid,
@@ -1970,11 +2017,11 @@ pub async fn notify<C: CdrPort + Sync>(
         }
     }
     for plan in active_plans(&state) {
-        moved.extend(regate(&mut tx, execution_id, &plan, now, recording).await?);
+        moved.extend(regate(&mut unit, execution_id, &plan, now, recording).await?);
     }
     let count =
-        crate::executor::after_moves(&mut tx, cdr, execution_id, moved, now, recording).await?;
-    let head = crate::history::last(&mut tx, execution_id)
+        crate::executor::after_moves(&mut unit, cdr, execution_id, moved, now, recording).await?;
+    let head = crate::history::last(&mut unit, execution_id)
         .await
         .map_err(ExecutionError::from)?
         .unwrap_or(head);
@@ -1995,14 +2042,14 @@ fn active_plans(state: &State) -> Vec<HierObjectId> {
 /// Lets the notified exit at `index` of the record `uid` of the execution
 /// end its item, unless the record has ended since.
 async fn notified_exit(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     (execution_id, uid): (Uuid, &HierObjectId),
     index: usize,
     attribution: Attribution,
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let current = State::read(tx, execution_id, recording.subject).await?;
+    let current = tx.state(execution_id, recording.subject).await?;
     let Some(fresh) = current.record(execution::uuid(uid)?) else {
         return Ok(Vec::new());
     };
@@ -2038,13 +2085,13 @@ async fn notified_exit(
 ///
 /// As [`reevaluate`].
 pub(crate) async fn wake<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     execution_id: Uuid,
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<usize, ExecutorError> {
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     let mut plans = Vec::new();
     for plan in &state.plans {
         if matches!(
@@ -2091,7 +2138,7 @@ pub(crate) async fn wake<C: CdrPort + Sync>(
         .await?,
     );
     let count = crate::executor::after_moves(tx, cdr, execution_id, moved, now, recording).await?;
-    let more = Box::pin(reevaluate(tx, cdr, execution_id, None, now, recording)).await?;
+    let more = Box::pin(reevaluate_in(tx, cdr, execution_id, None, now, recording)).await?;
     Ok(count.saturating_add(more))
 }
 
@@ -2103,7 +2150,7 @@ pub(crate) async fn wake<C: CdrPort + Sync>(
 /// Returns an [`ExecutorError`] when a read fails or a timeout does not
 /// compute.
 pub(crate) async fn deferral_timers(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     execution_id: Uuid,
     key: Option<&SubjectKey>,
 ) -> Result<Vec<(ScopeId, HierObjectId, Timer)>, ExecutorError> {
@@ -2111,7 +2158,7 @@ pub(crate) async fn deferral_timers(
     if deferrals.is_empty() {
         return Ok(Vec::new());
     }
-    let state = State::read(tx, execution_id, key).await?;
+    let state = tx.state(execution_id, key).await?;
     let reached = crate::rearm::reached(tx, execution_id, key)
         .await
         .map_err(|error| ExecutorError::Read(Box::new(error)))?;
@@ -2146,7 +2193,7 @@ pub(crate) async fn deferral_timers(
 /// The repeat's own events and conditions after the iteration `moved`:
 /// whether its `until` occurred, and its `until_condition` evaluated.
 async fn bounds(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     state: &State,
     repeat: &RepeatSpec,
     moved: &Iterated<'_>,
@@ -2333,7 +2380,7 @@ pub(crate) struct Resolving<'a> {
 ///
 /// Returns an [`ExecutorError`] when the write fails.
 pub(crate) async fn create(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     execution_id: Uuid,
     items: &[ItemExecution],
     values: &[ContextValue],
@@ -2346,7 +2393,7 @@ pub(crate) async fn create(
         items: items.iter().map(Write::New).collect(),
         values: values.iter().collect(),
     };
-    Ok(execution::write(tx, execution_id, &change, events, recording).await?)
+    tx.write(execution_id, &change, events, recording).await
 }
 
 /// The tasks `reached` holds that the reach ended, such as one whose
@@ -2384,22 +2431,26 @@ pub(crate) fn service(recording: Recording<'_>) -> Result<Caller, ExecutorError>
 /// a group or a plan takes the exit's outcome, and an exited task that
 /// `moved` ended records its `exited` event.
 async fn settle(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     execution_id: Uuid,
     moved: &TaskExecution,
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<(), ExecutorError> {
+    let state = tx.state(execution_id, recording.subject).await?;
+    if !conditions::any_item(&state.definition, |specs| specs.exit.is_some()) {
+        return Ok(());
+    }
     let waiting: Vec<(Uuid, String, Uuid)> = sqlx::query_as(
         "SELECT o.scope_id, o.mark, s.record_uid FROM occurrence o \
          JOIN scope s ON s.scope_id = o.scope_id \
          WHERE o.execution_id = $1 AND o.mark LIKE 'exit/%' ORDER BY o.occurred_at, o.mark",
     )
     .bind(execution_id)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await?;
     for (scope, mark, record_uid) in waiting {
-        let state = State::read(tx, execution_id, recording.subject).await?;
+        let state = tx.state(execution_id, recording.subject).await?;
         let Some(record) = state.record(record_uid) else {
             continue;
         };
@@ -2434,7 +2485,7 @@ async fn settle(
         sqlx::query("DELETE FROM occurrence WHERE scope_id = $1 AND mark = $2")
             .bind(scope)
             .bind(&mark)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         write(tx, execution_id, &plans, &items, settled.events, recording).await?;
     }

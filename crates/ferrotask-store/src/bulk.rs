@@ -28,7 +28,8 @@ use openehr_proc::draft::proc_2_0::definition::performer_spec::PerformerSpec;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
-use sqlx::{PgConnection, PgPool};
+use sqlx::PgPool;
+use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::allocation::{self, AllocationError, Request};
@@ -38,6 +39,7 @@ use crate::history::Head;
 use crate::seal::SubjectKey;
 use crate::timing::State;
 use crate::transition::Recording;
+use crate::unit::Unit;
 
 /// One member of a bulk operation: the task, the row version its caller
 /// read, and the key of the task's subject.
@@ -132,17 +134,17 @@ pub enum BulkError {
 /// Reads the state of the execution that holds the task `item` and checks
 /// that a bulk operation admits the task.
 pub(crate) async fn admitted(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     item: Uuid,
     subject: Option<&SubjectKey>,
-) -> Result<State, MemberError> {
+) -> Result<Arc<State>, MemberError> {
     let stored = execution::item(tx, item, subject)
         .await
         .map_err(ExecutorError::from)?;
     let ItemExecution::TaskExecution(task) = &stored.record else {
         return Err(ExecutorError::NotATask.into());
     };
-    let state = State::read(tx, stored.execution_id, subject).await?;
+    let state = tx.state(stored.execution_id, subject).await?;
     let work = perform::work_of(&state.definition, &state.task_definitions, &task.item_id)
         .ok_or(ExecutorError::NotInDefinition)?;
     bulk::admit(&work)?;
@@ -180,14 +182,15 @@ pub async fn bulk_transition<C: CdrPort + Sync>(
 ) -> Result<Vec<Done>, BulkError> {
     check(items)?;
     let mut tx = pool.begin().await.map_err(BulkError::Store)?;
+    let mut unit = Unit::new(&mut tx);
     let mut done = Vec::with_capacity(items.len());
     for (index, item) in items.iter().enumerate() {
         let task = item.member.task;
         let applied = async {
-            let state = admitted(&mut tx, task, item.subject).await?;
+            let state = admitted(&mut unit, task, item.subject).await?;
             Ok::<_, MemberError>(
                 executor::transition_in(
-                    &mut tx,
+                    &mut unit,
                     cdr,
                     Transitioning {
                         task,
@@ -260,14 +263,15 @@ pub async fn bulk_assign(
 ) -> Result<Vec<Done>, BulkError> {
     check(items)?;
     let mut tx = pool.begin().await.map_err(BulkError::Store)?;
+    let mut unit = Unit::new(&mut tx);
     let mut done = Vec::with_capacity(items.len());
     for (index, item) in items.iter().enumerate() {
         let task = item.member.task;
         let allocated = async {
-            admitted(&mut tx, task, item.subject).await?;
+            admitted(&mut unit, task, item.subject).await?;
             Ok::<_, MemberError>(
                 allocation::apply_in(
-                    &mut tx,
+                    &mut unit,
                     task,
                     item.member.preceding_version,
                     recorded.of(item.subject),

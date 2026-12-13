@@ -976,6 +976,26 @@ pub async fn work_plan(
     execution_id: Uuid,
     key: Option<&SubjectKey>,
 ) -> Result<Stored<WorkPlanExecution>, ExecutionError> {
+    let mut stored = stored_work_plan(conn, execution_id, key).await?;
+    let head: Option<Uuid> = sqlx::query_scalar(
+        "SELECT segment_id FROM history_segment WHERE instance_id = $1 \
+         ORDER BY first_seq DESC LIMIT 1",
+    )
+    .bind(execution_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    stored.record.history_head = head.ok_or(ExecutionError::Inconsistent)?.into();
+    Ok(stored)
+}
+
+/// Reads the work plan execution `execution_id` as [`work_plan`] does,
+/// with the `history_head` it was last written with, for a step that
+/// reads no history.
+pub(crate) async fn stored_work_plan(
+    conn: &mut PgConnection,
+    execution_id: Uuid,
+    key: Option<&SubjectKey>,
+) -> Result<Stored<WorkPlanExecution>, ExecutionError> {
     let row: Option<WorkPlanRow> = sqlx::query_as(
         "SELECT status, record::text, record_sealed, key_id, seal_algorithm, row_version \
              FROM work_plan_execution WHERE execution_id = $1",
@@ -985,7 +1005,7 @@ pub async fn work_plan(
     .await?;
     let (status, clear, sealed, key_id, seal_algorithm, row_version) =
         row.ok_or(ExecutionError::Unknown)?;
-    let mut record: WorkPlanExecution = decode(
+    let record: WorkPlanExecution = decode(
         Raw {
             clear,
             sealed,
@@ -999,14 +1019,6 @@ pub async fn work_plan(
     if record.status.as_str() != status || uuid(&record.uid)? != execution_id {
         return Err(ExecutionError::Inconsistent);
     }
-    let head: Option<Uuid> = sqlx::query_scalar(
-        "SELECT segment_id FROM history_segment WHERE instance_id = $1 \
-         ORDER BY first_seq DESC LIMIT 1",
-    )
-    .bind(execution_id)
-    .fetch_optional(&mut *conn)
-    .await?;
-    record.history_head = head.ok_or(ExecutionError::Inconsistent)?.into();
     Ok(Stored {
         execution_id,
         record,
@@ -1027,7 +1039,7 @@ pub async fn plans(
 ) -> Result<Vec<Stored<TaskPlanExecution>>, ExecutionError> {
     let rows: Vec<(String, String, i64)> = sqlx::query_as(
         "SELECT status, record::text, row_version FROM task_plan_execution \
-         WHERE execution_id = $1 ORDER BY plan_id, execution_number",
+         WHERE execution_id = $1 ORDER BY plan_id COLLATE \"C\", execution_number",
     )
     .bind(execution_id)
     .fetch_all(&mut *conn)
@@ -1206,7 +1218,7 @@ pub async fn items(
 ) -> Result<Vec<Stored<ItemExecution>>, ExecutionError> {
     let rows: Vec<ItemRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ITEM_COLUMNS} FROM item_execution WHERE execution_id = $1 \
-         ORDER BY plan_execution_id, item_id, execution_number"
+         ORDER BY plan_execution_id, item_id COLLATE \"C\", execution_number"
     )))
     .bind(execution_id)
     .fetch_all(&mut *conn)
@@ -1283,7 +1295,7 @@ pub async fn items_opened(
 ) -> Result<Vec<Stored<ItemExecution>>, ExecutionError> {
     let rows: Vec<ItemRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ITEM_COLUMNS} FROM item_execution WHERE execution_id = $1 \
-         ORDER BY plan_execution_id, item_id, execution_number"
+         ORDER BY plan_execution_id, item_id COLLATE \"C\", execution_number"
     )))
     .bind(execution_id)
     .fetch_all(&mut *conn)

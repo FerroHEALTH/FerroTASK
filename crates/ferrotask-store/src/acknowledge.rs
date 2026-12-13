@@ -32,8 +32,8 @@ use crate::execution::{self, Change, ExecutionError, Write};
 use crate::executor::{ExecutorError, Moved, after_move};
 use crate::history::Head;
 use crate::moves::{self as store_moves, MoveError};
-use crate::timing::State;
 use crate::transition::Recording;
+use crate::unit::Unit;
 
 /// An `acknowledge_hold` that was not applied; nothing is stored.
 #[derive(Debug, thiserror::Error)]
@@ -106,16 +106,17 @@ pub async fn acknowledge<C: CdrPort + Sync>(
         .begin()
         .await
         .map_err(|error| AcknowledgeError::from(ExecutorError::Store(error)))?;
-    let stored = store_moves::hold(&mut tx, acknowledging.hold)
+    let mut unit = Unit::new(&mut tx);
+    let stored = store_moves::hold(&mut unit, acknowledging.hold)
         .await
         .map_err(AcknowledgeError::Hold)?
         .ok_or(AcknowledgeError::NotFound)?;
     let task_id = execution::uuid(&stored.record.task_execution)?;
-    let item = execution::item(&mut tx, task_id, recording.subject).await?;
+    let item = execution::item(&mut unit, task_id, recording.subject).await?;
     let ItemExecution::TaskExecution(task) = item.record else {
         return Err(ExecutorError::NotATask.into());
     };
-    let state = State::read(&mut tx, item.execution_id, recording.subject).await?;
+    let state = unit.state(item.execution_id, recording.subject).await?;
     let facts = state.facts(&task)?;
     let answerer = if task.owner.as_deref() == Some(acknowledging.actor) {
         Answerer::Owner
@@ -139,7 +140,7 @@ pub async fn acknowledge<C: CdrPort + Sync>(
     .map_err(AcknowledgeError::Refused)?;
     ended.event.comment = acknowledging.comment.map(str::to_owned);
     match store_moves::end_hold(
-        &mut tx,
+        &mut unit,
         &ended.hold,
         stored.row_version,
         recording,
@@ -156,27 +157,29 @@ pub async fn acknowledge<C: CdrPort + Sync>(
         .ok_or(ExecutorError::from(ExecutionError::Inconsistent))?;
     let (moved, event) = outcome(*task, facts, &applied, acknowledging)?;
     let record = ItemExecution::from(moved.clone());
-    match execution::write(
-        &mut tx,
-        item.execution_id,
-        &Change {
-            items: vec![Write::Changed {
-                record: &record,
-                row_version: item.row_version,
-            }],
-            ..Change::default()
-        },
-        vec![event],
-        recording,
-    )
-    .await
+    match unit
+        .write(
+            item.execution_id,
+            &Change {
+                items: vec![Write::Changed {
+                    record: &record,
+                    row_version: item.row_version,
+                }],
+                ..Change::default()
+            },
+            vec![event],
+            recording,
+        )
+        .await
     {
         Ok(_) => {}
-        Err(ExecutionError::Conflict) => return Err(AcknowledgeError::Conflict),
+        Err(ExecutorError::Execution(ExecutionError::Conflict)) => {
+            return Err(AcknowledgeError::Conflict);
+        }
         Err(error) => return Err(error.into()),
     }
     after_move(
-        &mut tx,
+        &mut unit,
         cdr,
         &Moved {
             execution_id: item.execution_id,
@@ -186,7 +189,7 @@ pub async fn acknowledge<C: CdrPort + Sync>(
         recording,
     )
     .await?;
-    let head = crate::history::last(&mut tx, item.execution_id)
+    let head = crate::history::last(&mut unit, item.execution_id)
         .await
         .map_err(ExecutionError::from)?
         .ok_or(ExecutionError::Inconsistent)?;
