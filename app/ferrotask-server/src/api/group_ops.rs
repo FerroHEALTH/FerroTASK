@@ -36,15 +36,13 @@ use openehr_proc::draft::proc_2_0::definition::task_group::TaskGroup;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::hold::Hold;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::api::binding::{self, Created, Prefer, Tag};
+use crate::api::binding::{self, Tag};
 use crate::api::error::{ApiError, proc};
-use crate::api::executions::{appended, caller, head};
-use crate::api::tasks::EventIdentifier;
+use crate::api::executions::caller;
+use crate::api::tasks::event_created;
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
 
@@ -269,9 +267,8 @@ pub async fn add_discretionary_item(
         .and_then(|stored| stored.record.performer.as_deref())
         .filter(|performer| **performer == principal.actor)
         .map_or(Performs::Other, |_| Performs::Group);
-    let from = head(&api, execution_id).await?;
     let (at, who) = (api.now().await?, caller(&principal));
-    executor::add_discretionary(
+    let sequence = executor::add_discretionary(
         api.store.pool(),
         Addition {
             group: group_id,
@@ -296,19 +293,13 @@ pub async fn add_discretionary_item(
     )
     .await
     .map_err(addition_refused)?;
-    let kind = StructureEventKind::DiscretionaryAdded;
-    let sequence = structure_event(&api, execution_id, from, read.key.as_ref(), &kind).await?;
     let after = api.group(&principal, group_id).await?;
-    Ok(Created {
-        location: format!("/work_plan_execution/{execution_id}/history/{sequence}"),
-        tag: Some(Tag::new(group_id, after.scope_version)),
-        identifier: EventIdentifier {
-            work_plan_execution: execution_id.to_string(),
-            sequence,
-        },
-        representation: after.group.record,
-    }
-    .answer(Prefer::of(&headers)))
+    Ok(event_created(
+        (execution_id, sequence),
+        Tag::new(group_id, after.scope_version),
+        after.group.record,
+        &headers,
+    ))
 }
 
 /// The `TASK_GROUP` `id` of `plan`: a task plan's body or a group among
@@ -322,27 +313,6 @@ fn task_group<'a>(plan: &'a WorkPlan, id: &str) -> Option<&'a TaskGroup> {
             Some(PlanItem::TaskGroup(group)) => Some(group),
             _ => None,
         })
-}
-
-/// The sequence of the first `STRUCTURE_EVENT` of `kind` appended after
-/// `from`.
-async fn structure_event(
-    api: &Api,
-    execution_id: Uuid,
-    from: i64,
-    key: Option<&SubjectKey>,
-    kind: &StructureEventKind,
-) -> Result<i64, ApiError> {
-    appended(
-        api,
-        execution_id,
-        from,
-        "STRUCTURE_EVENT",
-        key,
-        |event| matches!(event, ExecutionEvent::StructureEvent(event) if &event.kind == kind),
-    )
-    .await?
-    .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the operation recorded no event"))
 }
 
 /// `GET /hold/{uid}`: the hold with its entity tag.
@@ -414,7 +384,6 @@ pub async fn acknowledge_hold(
     let (hold, key) = api.hold(&principal, hold_id).await?;
     Tag::new(hold_id, hold.row_version).check(&headers)?;
     let execution_id = hold.execution_id;
-    let from = head(&api, execution_id).await?;
     let now = api
         .now()
         .await?
@@ -422,7 +391,7 @@ pub async fn acknowledge_hold(
         .parse::<jiff::Timestamp>()
         .map_err(|error| ApiError::store(&error))?
         .to_zoned_datetime(jiff::tz::TimeZone::UTC);
-    acknowledge::acknowledge(
+    let sequence = acknowledge::acknowledge(
         api.store.pool(),
         api.service.cdr(),
         Acknowledging {
@@ -439,18 +408,13 @@ pub async fn acknowledge_hold(
         },
     )
     .await
-    .map_err(acknowledge_refused)?;
-    let kind = StructureEventKind::HoldAcknowledged;
-    let sequence = structure_event(&api, execution_id, from, key.as_ref(), &kind).await?;
+    .map_err(acknowledge_refused)?
+    .seq;
     let (after, _) = api.hold(&principal, hold_id).await?;
-    Ok(Created {
-        location: format!("/work_plan_execution/{execution_id}/history/{sequence}"),
-        tag: Some(Tag::new(hold_id, after.row_version)),
-        identifier: EventIdentifier {
-            work_plan_execution: execution_id.to_string(),
-            sequence,
-        },
-        representation: after.record,
-    }
-    .answer(Prefer::of(&headers)))
+    Ok(event_created(
+        (execution_id, sequence),
+        Tag::new(hold_id, after.row_version),
+        after.record,
+        &headers,
+    ))
 }

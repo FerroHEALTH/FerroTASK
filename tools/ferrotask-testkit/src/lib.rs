@@ -18,9 +18,9 @@
 //! standby behind one address and promotes the standby; [`cdr`] is the fixture CDR adapter, the CDR port answered from
 //! files (`docs/architecture.md` section 9.1), [`systems`] the fixture
 //! system caller a `SYSTEM_CALL` is made through, and [`issuer`] the issuer an
-//! authenticated reference CDR trusts. The corpus runners (section
-//! 14) join this crate as modules of their own with the issues that build
-//! them.
+//! authenticated reference CDR trusts. [`pass_list`] holds a conformance
+//! corpus (section 14) to its committed pass list, for the TP and CDS
+//! corpora alike.
 //!
 //! No specification governs the test topology: our own design, after
 //! FerroPIX's and FerroBRIDGE's testkits.
@@ -31,6 +31,7 @@ pub mod clock;
 pub mod containers;
 pub mod issuer;
 pub mod object_store;
+pub mod pass_list;
 pub mod pins;
 pub mod seed;
 pub mod standby;
