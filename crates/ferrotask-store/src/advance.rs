@@ -34,7 +34,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::execution::{self, Change, ExecutionError};
-use crate::executor::{ExecutorError, arm_timers, minter, pending};
+use crate::executor::{ExecutorError, arm_reach, minter, pending};
 use crate::timing::{self, Resolving, State};
 use crate::transition::Recording;
 
@@ -366,7 +366,8 @@ async fn reach<C: CdrPort + Sync>(
         recording,
     )
     .await?;
-    arm_timers(tx, execution_id, &armed).await?;
+    let key = recording.subject;
+    arm_reach(tx, execution_id, &state.definition, &armed, &items, key).await?;
     let uids: Vec<HierObjectId> = reached.tasks.iter().map(|task| task.uid.clone()).collect();
     let mut moved = enable_reached(tx, execution_id, &uids, now, recording).await?;
     moved.append(&mut ended_tasks);

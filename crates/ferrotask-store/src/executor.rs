@@ -163,6 +163,12 @@ pub enum ExecutorError {
     /// A timer could not be armed.
     #[error("a timer could not be armed")]
     Timer(#[from] TimerError),
+    /// The watches a reached item needs could not be named.
+    #[error("the watches of a reached item could not be named")]
+    Arming(#[source] Box<ferrotask_engine::change::arming::ArmingError>),
+    /// A watch could not be armed.
+    #[error("a watch could not be armed")]
+    Watch(#[from] crate::watch::WatchError),
     /// The act's instant is no RFC 3339 instant.
     #[error("the act's instant is no instant")]
     Instant(#[source] jiff::Error),
@@ -530,7 +536,8 @@ pub async fn activate<C: CdrPort + Sync>(
     let mut tx = pool.begin().await?;
     let head =
         execution::write(&mut tx, execution_id, &change, pending(events)?, recording).await?;
-    arm_timers(&mut tx, execution_id, &armed).await?;
+    let key = recording.subject;
+    arm_reach(&mut tx, execution_id, definition, &armed, &items, key).await?;
     let reached: Vec<HierObjectId> = activated
         .reached
         .tasks
@@ -601,6 +608,32 @@ pub(crate) async fn arm_timers(
         }
     }
     Ok(())
+}
+
+/// Arms the timers and the watches of the records a reach created, each in
+/// its record's scope, in the transaction that created them ("Timing and
+/// events", Arming; "Data requirements and change detection").
+///
+/// # Errors
+///
+/// As [`arm_timers`] and [`crate::watch::arm_reached`].
+pub(crate) async fn arm_reach(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    definition: &WorkPlan,
+    armed: &[RecordTimers],
+    items: &[ItemExecution],
+    key: Option<&SubjectKey>,
+) -> Result<(), ExecutorError> {
+    arm_timers(tx, execution_id, armed).await?;
+    Box::pin(crate::watch::arm_reached(
+        tx,
+        execution_id,
+        definition,
+        items,
+        key,
+    ))
+    .await
 }
 
 /// The stored execution-wide values as the engine reads them.
@@ -917,8 +950,54 @@ pub async fn retry(
     if stored.row_version != expected {
         return Err(ExecutorError::Conflict { expected });
     }
-    let work_plan = execution::work_plan(&mut tx, stored.execution_id, key).await?;
-    let items = execution::items(&mut tx, stored.execution_id, key).await?;
+    let place = retry_place(&mut tx, stored.execution_id, old, key).await?;
+    let new_id = random_id().map_err(ExecutorError::Mint)?;
+    let retried = execution_ops::retry(&ExecutionRetry {
+        old,
+        execution: &place.status,
+        enclosing: place.enclosing,
+        attempt: place.attempt,
+        number: place.number,
+        uid: new_id.into(),
+        act,
+    })?;
+    let record = ItemExecution::from(retried.execution);
+    execution::write(
+        &mut tx,
+        stored.execution_id,
+        &Change {
+            items: vec![Write::New(&record)],
+            ..Change::default()
+        },
+        vec![Pending::new(ExecutionEvent::from(
+            TaskTransitionEvent::from(retried.event),
+        ))?],
+        recording,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(new_id)
+}
+
+/// Where a new execution of `old`'s item goes: the status of its work plan
+/// execution, whether its enclosing group or plan is open, whether a later
+/// execution already retries it, and the next execution number.
+struct RetryPlace {
+    status: ExecutionStatus,
+    enclosing: Enclosing,
+    attempt: Attempt,
+    number: i32,
+}
+
+/// Reads in `tx` where a new execution of `old`'s item goes.
+async fn retry_place(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    old: &TaskExecution,
+    key: Option<&SubjectKey>,
+) -> Result<RetryPlace, ExecutorError> {
+    let work_plan = execution::work_plan(tx, execution_id, key).await?;
+    let items = execution::items(tx, execution_id, key).await?;
     let heads: Vec<_> = items.iter().map(|item| item_parts(&item.record)).collect();
     let enclosing = if let Some(parent) = &old.parent {
         let state = heads
@@ -928,7 +1007,7 @@ pub async fn retry(
             .ok_or(ExecutionError::Inconsistent)?;
         open_or_ended(state)?
     } else {
-        let plans = execution::plans(&mut tx, stored.execution_id).await?;
+        let plans = execution::plans(tx, execution_id).await?;
         let plan = plans
             .iter()
             .find(|plan| plan.record.uid == old.plan_execution)
@@ -955,32 +1034,66 @@ pub async fn retry(
         .unwrap_or(old.execution_number)
         .checked_add(1)
         .ok_or(ExecutionError::Inconsistent)?;
-    let new_id = random_id().map_err(ExecutorError::Mint)?;
-    let retried = execution_ops::retry(&ExecutionRetry {
-        old,
-        execution: &work_plan.record.status,
+    Ok(RetryPlace {
+        status: work_plan.record.status,
         enclosing,
         attempt,
         number,
-        uid: new_id.into(),
-        act,
-    })?;
-    let record = ItemExecution::from(retried.execution);
+    })
+}
+
+/// Creates again in `tx` the item of `task`, which a person marked
+/// `entered_in_error`, when the item is required and its group is open,
+/// and returns the new execution (PROC 2.0.0 draft, "Entered in error").
+///
+/// # Errors
+///
+/// Returns an [`ExecutorError`] when the records cannot be read or
+/// written, or the definition does not hold the item.
+pub(crate) async fn recreate_in_error(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    task: &TaskExecution,
+    now: &jiff::ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<Option<TaskExecution>, ExecutorError> {
+    let state = crate::timing::State::read(tx, execution_id, recording.subject).await?;
+    let item =
+        phase::plan_item(&state.definition, &task.item_id).ok_or(ExecutorError::NotInDefinition)?;
+    let place = retry_place(tx, execution_id, task, recording.subject).await?;
+    if place.attempt == Attempt::Retried {
+        return Ok(None);
+    }
+    let at = Iso8601DateTime {
+        value: now.timestamp().to_string(),
+    };
+    let Some(made) = execution_ops::recreate(&execution_ops::Recreate {
+        old: task,
+        execution: &place.status,
+        required: ferrotask_engine::advance::necessity(item),
+        enclosing: place.enclosing,
+        number: place.number,
+        uid: random_id().map_err(ExecutorError::Mint)?.into(),
+        at: &at,
+    })?
+    else {
+        return Ok(None);
+    };
+    let record = ItemExecution::from(made.execution.clone());
     execution::write(
-        &mut tx,
-        stored.execution_id,
+        tx,
+        execution_id,
         &Change {
             items: vec![Write::New(&record)],
             ..Change::default()
         },
         vec![Pending::new(ExecutionEvent::from(
-            TaskTransitionEvent::from(retried.event),
+            TaskTransitionEvent::from(made.event),
         ))?],
         recording,
     )
     .await?;
-    tx.commit().await?;
-    Ok(new_id)
+    Ok(Some(made.execution))
 }
 
 /// The uid, plan execution, item id, state, `retry_of` and number of an
@@ -1533,6 +1646,16 @@ pub async fn after_move<C: CdrPort + Sync>(
                 release_hold(tx, moved.execution_id, &task, moved.now, recording).await?
         {
             head = Some(released);
+        }
+        if task.state == TaskState::EnteredInError {
+            Box::pin(recreate_in_error(
+                tx,
+                moved.execution_id,
+                &task,
+                moved.now,
+                recording,
+            ))
+            .await?;
         }
         queue.extend(
             crate::timing::after(tx, cdr, moved.execution_id, &task, moved.now, recording).await?,

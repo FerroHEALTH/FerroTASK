@@ -25,6 +25,8 @@ mod arm;
 #[cfg(test)]
 mod armed;
 #[cfg(test)]
+mod arming;
+#[cfg(test)]
 mod automation;
 #[cfg(test)]
 mod boundary;
