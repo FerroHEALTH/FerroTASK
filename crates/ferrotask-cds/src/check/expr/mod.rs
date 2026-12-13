@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ferrotask_engine::expression::check as check_expression;
 use ferrotask_engine::expression::scope::Scope;
 use ferrotask_engine::expression::types::parse_type;
-use ferrotask_engine::expression::{Checked, ExpressionError, ExpressionErrorKind, check_boolean};
+use ferrotask_engine::expression::{Checked, ExpressionError, ExpressionErrorKind};
 use openehr_cds::draft::cds_3_0::logic::visibility::Visibility;
 use openehr_lang::v1_1::el::ast::{Expr, ExprKind};
 use openehr_lang::v1_1::el::types::ElType;
@@ -85,7 +85,7 @@ impl Pass<'_> {
         scope: &Scope,
     ) -> Option<ElType> {
         let result = match &site.expect {
-            Expect::Boolean => check_boolean(site.source, scope),
+            Expect::Boolean => check_expression(site.source, scope, &ElType::Boolean),
             Expect::Type(t) => check_expression(site.source, scope, t),
             Expect::Any => check_expression(site.source, scope, &ElType::Any),
         };

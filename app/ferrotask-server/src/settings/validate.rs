@@ -239,16 +239,10 @@ pub fn catalogue(value: &Systems) -> SystemCatalogue {
 }
 
 fn terminology(value: &Terminology, fail: &mut impl FnMut(String, &'static str)) {
-    if let Some(server) = &value.server {
-        if !is_https(&server.url) {
-            fail("server.url".to_owned(), "an https URL");
-        }
-        if server.fhir_version != "R4" {
-            fail(
-                "server.fhir_version".to_owned(),
-                "R4, the release FerroTASK speaks",
-            );
-        }
+    if let Some(server) = &value.server
+        && !is_https(&server.url)
+    {
+        fail("server.url".to_owned(), "an https URL");
     }
 }
 

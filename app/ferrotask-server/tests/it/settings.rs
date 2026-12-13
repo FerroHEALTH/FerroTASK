@@ -177,7 +177,7 @@ fn a_url_that_is_not_https_is_refused() {
         vec!["server.url"],
         refused(
             Group::Terminology,
-            r#"{"server":{"url":"http://tx.example/fhir","fhir_version":"R4"}}"#
+            r#"{"server":{"url":"http://tx.example/fhir"}}"#
         ),
         "the terminology server"
     );

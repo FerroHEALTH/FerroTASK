@@ -59,18 +59,6 @@ impl TestIssuer {
         Ok(Self { key })
     }
 
-    /// Returns an access token of the system client `client` holding the
-    /// space-separated `scope` and the `roles`, living ten minutes (RFC 9068
-    /// §2.2); the CDR reads the roles of an issuer its `[authz.rbac]
-    /// role_issuers` names, `e2e` for this one.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`IssuerError::Sign`] when the signature fails.
-    pub fn token(&self, client: &str, scope: &str, roles: &[&str]) -> Result<String, IssuerError> {
-        self.sign(client, scope, roles, None)
-    }
-
     /// Returns the access token [`TestIssuer::token`] returns, bound to the
     /// client certificate whose `x5t#S256` thumbprint is `thumbprint` by its
     /// `cnf` claim (RFC 8705 §3.1), so the CDR admits it only over mutual
@@ -86,7 +74,7 @@ impl TestIssuer {
         roles: &[&str],
         thumbprint: &str,
     ) -> Result<String, IssuerError> {
-        self.sign(client, scope, roles, Some(thumbprint))
+        self.token(client, scope, roles, Some(thumbprint))
     }
 
     /// Returns an access token for the person `subject`, as an RFC 8693
@@ -116,7 +104,17 @@ impl TestIssuer {
         self.key.sign("at+jwt", &claims).map_err(IssuerError::Sign)
     }
 
-    fn sign(
+    /// Returns an access token of the system client `client` holding the
+    /// space-separated `scope` and the `roles`, living ten minutes (RFC 9068
+    /// §2.2), bound by its `cnf` claim to the client certificate whose
+    /// `x5t#S256` thumbprint is `thumbprint` when one is given (RFC 8705
+    /// §3.1); the CDR reads the roles of an issuer its `[authz.rbac]
+    /// role_issuers` names, `e2e` for this one.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IssuerError::Sign`] when the signature fails.
+    pub fn token(
         &self,
         client: &str,
         scope: &str,
