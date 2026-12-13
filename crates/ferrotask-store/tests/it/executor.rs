@@ -44,7 +44,6 @@ use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
@@ -710,24 +709,32 @@ async fn a_discretionary_addition_is_stored_with_its_actor() {
         "a parallel group reaches the added item at once, marked discretionary"
     );
     let rows = history::rows(store.pool(), EXECUTION).await.unwrap();
-    let added = rows
+    let event = rows
         .iter()
-        .find(|row| row.event_kind == "STRUCTURE_EVENT")
+        .filter_map(|row| history::decode(&row.event_kind, &row.body).ok().flatten())
+        .find_map(|event| match event {
+            ExecutionEvent::RecordEvent(event)
+                if event
+                    .change
+                    .as_deref()
+                    .is_some_and(|change| change.get("added_items").is_some()) =>
+            {
+                Some(event)
+            }
+            _ => None,
+        })
         .expect("the addition is recorded");
-    let Some(ExecutionEvent::StructureEvent(event)) =
-        history::decode(&added.event_kind, &added.body).unwrap()
-    else {
-        panic!("a STRUCTURE_EVENT");
-    };
-    assert_eq!(StructureEventKind::DiscretionaryAdded, event.kind);
-    assert_eq!(Some("extra"), event.item_id.as_deref());
+    assert_eq!(
+        json!(["extra"]),
+        event.change.as_deref().unwrap()["added_items"]
+    );
     assert_eq!(
         Some(nurse().actor),
         event.actor.map(|actor| *actor),
         "the event names the performer who added the item"
     );
     assert_eq!(
-        "ITEM_EXECUTION_CREATED_EVENT",
+        "RECORD_EVENT",
         rows.last().unwrap().event_kind,
         "the added item's creation follows the addition"
     );
@@ -831,10 +838,9 @@ async fn priorities(
     store: &Store,
     key: &SubjectKey,
 ) -> (Vec<(String, Option<String>)>, Vec<(String, Option<String>)>) {
-    use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
     let code = |priority: Option<
-        Box<openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText>,
-    >| { priority.map(|priority| priority.defining_code.code_string) };
+        Box<openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode>,
+    >| { priority.map(|priority| priority.code_string) };
     let mut conn = store.pool().acquire().await.unwrap();
     let mut tasks: Vec<_> = execution::items(&mut conn, EXECUTION, Some(key))
         .await
@@ -855,12 +861,17 @@ async fn priorities(
                 .to_vec(),
             None => row.body.clone(),
         };
-        if let Some(ExecutionEvent::TaskTransitionEvent(event)) =
-            history::decode(&row.event_kind, &body).unwrap()
-            && let TaskTransitionEvent::ItemExecutionCreatedEvent(event) = *event
-            && !event.is_group
+        if let Some(event) = history::decode(&row.event_kind, &body).unwrap()
+            && let Some(change) = ferrotask_engine::history::change(&event)
+            && change.get("_type") == Some(&json!("TASK_EXECUTION"))
+            && change.contains_key("uid")
         {
-            created.push((event.item_id, code(event.priority)));
+            created.push((
+                change["item_id"].as_str().unwrap().to_owned(),
+                code(change.get("priority").map(|priority| {
+                    Box::new(serde_json::from_value(priority.clone()).unwrap())
+                })),
+            ));
         }
     }
     created.sort();
@@ -940,7 +951,6 @@ pub(crate) async fn move_task(store: &Store, key: &SubjectKey, item: &str, verb:
     let ItemExecution::TaskExecution(mut task) = stored.record else {
         panic!("found as a task execution")
     };
-    let from = task.state.as_str().to_owned();
     task.state = serde_json::from_value(json!(to)).unwrap();
     let id = execution::uuid(&task.uid).unwrap();
     let record = ItemExecution::TaskExecution(task);
@@ -1526,6 +1536,9 @@ const RESULT: Uuid = Uuid::from_u128(0x0000_0000_0000_7000_8000_0000_0000_0f0d);
 /// [`RESULT`], as a decision call's `result_variable` receives it.
 async fn hold_result(store: &Store, key: &SubjectKey) {
     let value = ContextValue {
+        uid: format!("6f1c2d3e-0000-4000-8000-000000000001::screen_result")
+            .parse()
+            .unwrap(),
         work_plan_execution: EXECUTION.into(),
         variable: "screen_result".to_owned(),
         scope: None,
@@ -1809,8 +1822,7 @@ async fn stored_task(store: &Store, key: &SubjectKey, item: &str) -> TaskExecuti
 async fn last_transition(
     store: &Store,
     key: &SubjectKey,
-) -> openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEventData {
-    use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
+) -> openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent {
     let rows = history::rows(store.pool(), EXECUTION).await.unwrap();
     let last = rows.last().unwrap();
     let body = match &last.seal_algorithm {
@@ -1825,10 +1837,7 @@ async fn last_transition(
     else {
         panic!("a TASK_TRANSITION_EVENT");
     };
-    let TaskTransitionEvent::TaskTransitionEvent(event) = *event else {
-        panic!("a move");
-    };
-    event
+    *event
 }
 
 /// Reads task `item`, number 1, which the engine enabled when it was
@@ -1955,8 +1964,8 @@ async fn a_performer_s_transition_stores_the_move_with_its_entries_under_the_row
     assert!(done.start_time.is_some() && done.end_time.is_some());
     let event = last_transition(&store, &key).await;
     assert_eq!(
-        Some(vec![entry()]),
-        event.entries,
+        serde_json::to_value(vec![entry()]).unwrap(),
+        event.change.as_deref().unwrap()["entries"],
         "finish records the entries"
     );
     assert_eq!(Some(nurse().actor), event.actor.map(|actor| *actor));

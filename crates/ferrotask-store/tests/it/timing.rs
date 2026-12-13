@@ -37,7 +37,6 @@ use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
@@ -176,7 +175,7 @@ pub(crate) async fn structure(store: &Store, key: &SubjectKey) -> Vec<String> {
         let change = ferrotask_engine::history::change(&event);
         let creates = |class: &str| {
             change.is_some_and(|change| {
-                change.get("_type").and_then(serde_json::Value::as_str) == Some(class)
+                change.get("_type").and_then(Value::as_str) == Some(class)
                     && change.contains_key("uid")
             })
         };
@@ -188,7 +187,7 @@ pub(crate) async fn structure(store: &Store, key: &SubjectKey) -> Vec<String> {
             _ if (creates("TASK_EXECUTION") || creates("GROUP_EXECUTION"))
                 && change
                     .and_then(|change| change.get("iteration"))
-                    .and_then(serde_json::Value::as_i64)
+                    .and_then(Value::as_i64)
                     .is_some_and(|iteration| iteration > 1) =>
             {
                 found.push("iteration".to_owned());
