@@ -322,7 +322,7 @@ impl Prepared<'_> {
     pub async fn read<C: CdrPort + Sync>(&self, cdr: &C) -> Result<Ehr, ReadError<C::Error>> {
         let subject = self.admitted.request.subject.value();
         let mut ehr = if subject == NO_EHR {
-            Ehr::new()
+            Ehr::default()
         } else {
             Ehr::read(self.module, &EhrId::new(subject), cdr).await?
         };

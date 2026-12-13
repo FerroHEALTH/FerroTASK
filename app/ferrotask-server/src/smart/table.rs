@@ -743,6 +743,27 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             Roles::ClinicalApproverOrAdministrator,
         ),
         admin(
+            Method::POST,
+            "/subscription",
+            Create,
+            "subscription",
+            Roles::Scoped,
+        ),
+        admin(
+            Method::GET,
+            "/subscription/{uid}",
+            Read,
+            "subscription",
+            Roles::Scoped,
+        ),
+        admin(
+            Method::DELETE,
+            "/subscription/{uid}",
+            Delete,
+            "subscription",
+            Roles::Scoped,
+        ),
+        admin(
             Method::GET,
             "/safe_mode",
             Read,

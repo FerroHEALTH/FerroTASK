@@ -108,11 +108,11 @@ fn load(module: &Value) -> Arc<LoadedModule> {
     ])
     .unwrap();
     let context = LoadContext {
-        keyring: &Keyring::new(),
+        keyring: &Keyring::default(),
         artefacts: &artefacts,
         definitions: &NoPlans,
     };
-    let mut set = ModuleSet::new();
+    let mut set = ModuleSet::default();
     set.load(&serde_json::to_string(module).unwrap(), &context)
         .unwrap()
 }

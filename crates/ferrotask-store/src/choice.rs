@@ -287,23 +287,22 @@ async fn take<C: CdrPort + Sync>(
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let execution_id = state.work_plan.execution_id;
     match choice::effect(choice, origin).map_err(ExecutorError::Choice)? {
-        Effect::AtOnce => {
-            apply(
-                tx,
-                cdr,
-                execution_id,
-                Applying {
-                    group: &group.uid,
-                    branch,
-                    attribution: Attribution::system(),
-                    kind: StructureEventKind::BranchChosen,
-                    reason: None,
-                    now,
-                },
-                recording,
-            )
-            .await
-        }
+        Effect::AtOnce => apply(
+            tx,
+            cdr,
+            execution_id,
+            Applying {
+                group: &group.uid,
+                branch,
+                attribution: Attribution::system(),
+                kind: StructureEventKind::BranchChosen,
+                reason: None,
+                now,
+            },
+            recording,
+        )
+        .await
+        .map(|(_, moved)| moved),
         Effect::Propose => {
             propose(
                 tx,
@@ -456,7 +455,7 @@ pub(crate) async fn apply<C: CdrPort + Sync>(
     execution_id: Uuid,
     applying: Applying<'_>,
     recording: Recording<'_>,
-) -> Result<Vec<TaskExecution>, ExecutorError> {
+) -> Result<(Head, Vec<TaskExecution>), ExecutorError> {
     let state = tx.state(execution_id, recording.subject).await?;
     let (group, row_version) = state
         .group(applying.group)
@@ -486,7 +485,7 @@ pub(crate) async fn apply<C: CdrPort + Sync>(
     )?;
     let mut chosen = group.clone();
     chosen.chosen_branch = Some(applying.branch.to_owned());
-    timing::write(
+    let head = timing::write(
         tx,
         execution_id,
         &[],
@@ -495,11 +494,7 @@ pub(crate) async fn apply<C: CdrPort + Sync>(
         recording,
     )
     .await?;
-    let seq = crate::history::last(tx, execution_id)
-        .await
-        .map_err(ExecutionError::from)?
-        .ok_or(ExecutionError::Inconsistent)?
-        .seq;
+    let seq = head.seq;
     if group.chosen_branch.is_some() {
         scope::redecide(tx, live.id, live.row_version, applying.branch).await?;
     } else {
@@ -535,6 +530,7 @@ pub(crate) async fn apply<C: CdrPort + Sync>(
         recording,
     )
     .await
+    .map(|moved| (head, moved))
 }
 
 /// A performer's `choose_branch`.
@@ -555,7 +551,7 @@ pub struct Choosing<'a> {
 }
 
 /// Runs `choose_branch` (PROC 2.0.0 draft, "Task operations") in one
-/// transaction and returns the history head it made.
+/// transaction and returns the history head of its branch event.
 ///
 /// A choice group that waits for a performer takes the branch at once, as
 /// `branch_chosen`. Any other choice is an override of the branch the rule
@@ -637,7 +633,7 @@ pub async fn choose_branch<C: CdrPort + Sync>(
         }
         StructureEventKind::BranchOverridden
     };
-    let moved = apply(
+    let (head, moved) = apply(
         &mut unit,
         cdr,
         execution_id,
@@ -654,10 +650,6 @@ pub async fn choose_branch<C: CdrPort + Sync>(
     .await?;
     crate::executor::after_moves(&mut unit, cdr, execution_id, moved, choosing.now, recording)
         .await?;
-    let head = crate::history::last(&mut unit, execution_id)
-        .await
-        .map_err(ExecutionError::from)?
-        .ok_or(ExecutionError::Inconsistent)?;
     tx.commit().await?;
     Ok(head)
 }
@@ -821,6 +813,7 @@ async fn act<C: CdrPort + Sync>(
                 recording,
             )
             .await?
+            .1
         }
         Some(ProposalAct::Task(step)) => {
             let (task, row_version) = state
@@ -889,6 +882,8 @@ async fn act<C: CdrPort + Sync>(
 /// transaction: the proposal is `confirmed`, with its `proposal_confirmed`
 /// event, and its move applied as the person's act.
 ///
+/// Returns the history head of the `proposal_confirmed` event.
+///
 /// # Errors
 ///
 /// Returns [`ExecutorError::Proposal`] for a proposal that is no longer
@@ -916,14 +911,10 @@ pub async fn confirm<C: CdrPort + Sync>(
         },
     )
     .map_err(ExecutorError::Proposal)?;
-    decide(
+    let head = decide(
         &mut unit, &stored, decided, &deciding, cdr, &state, recording,
     )
     .await?;
-    let head = crate::history::last(&mut unit, stored.execution_id)
-        .await
-        .map_err(ExecutionError::from)?
-        .ok_or(ExecutionError::Inconsistent)?;
     tx.commit().await?;
     Ok(head)
 }
@@ -956,20 +947,16 @@ pub async fn reject<C: CdrPort + Sync>(
         },
     )
     .map_err(ExecutorError::Proposal)?;
-    decide(
+    let head = decide(
         &mut unit, &stored, decided, &deciding, cdr, &state, recording,
     )
     .await?;
-    let head = crate::history::last(&mut unit, stored.execution_id)
-        .await
-        .map_err(ExecutionError::from)?
-        .ok_or(ExecutionError::Inconsistent)?;
     tx.commit().await?;
     Ok(head)
 }
 
-/// Stores the decision `decided` of `stored` under its row version and
-/// applies what it asks for.
+/// Stores the decision `decided` of `stored` under its row version,
+/// applies what it asks for, and returns the head of the decision's event.
 async fn decide<C: CdrPort + Sync>(
     tx: &mut Unit<'_>,
     stored: &Stored<Proposal>,
@@ -978,8 +965,8 @@ async fn decide<C: CdrPort + Sync>(
     cdr: &C,
     state: &State,
     recording: Recording<'_>,
-) -> Result<(), ExecutorError> {
-    store_moves::decide(
+) -> Result<Head, ExecutorError> {
+    let head = store_moves::decide(
         tx,
         &decided.proposal,
         stored.row_version,
@@ -997,5 +984,6 @@ async fn decide<C: CdrPort + Sync>(
         deciding,
         recording,
     )
-    .await
+    .await?;
+    Ok(head)
 }

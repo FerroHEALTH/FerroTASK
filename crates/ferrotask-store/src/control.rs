@@ -31,7 +31,7 @@ use crate::executor::{
     Classify, EndRead, ExecutorError, instant, leave_scopes, open_tasks, pending, read_for_end,
     release_hold,
 };
-use crate::history::Head;
+use crate::history;
 use crate::transition::Recording;
 use crate::unit::Unit;
 
@@ -96,7 +96,7 @@ fn moved_items(changed: &Changed) -> Vec<ItemExecution> {
 }
 
 /// Writes `changed` over `read`, mapping a concurrent change to
-/// [`ExecutorError::Conflict`].
+/// [`ExecutorError::Conflict`], and returns the sequence of its status event.
 async fn write(
     tx: &mut Unit<'_>,
     execution_id: Uuid,
@@ -104,18 +104,15 @@ async fn write(
     groups: &[(GroupExecution, i64)],
     changed: &Changed,
     recording: Recording<'_>,
-) -> Result<Head, ExecutorError> {
+) -> Result<i64, ExecutorError> {
     let items = moved_items(changed);
-    match tx
-        .write(
-            execution_id,
-            &change(read, groups, changed, &items),
-            pending(changed.events.clone())?,
-            recording,
-        )
-        .await
-    {
-        Ok(head) => Ok(head),
+    let events = pending(changed.events.clone())?;
+    let back = history::from_end(&events, |event| {
+        history::moves_status_of(event, execution_id)
+    })?;
+    let change = change(read, groups, changed, &items);
+    match tx.write(execution_id, &change, events, recording).await {
+        Ok(head) => Ok(head.seq.saturating_sub(back)),
         Err(ExecutorError::Execution(ExecutionError::Conflict)) => Err(ExecutorError::Conflict {
             expected: read.work_plan.row_version,
         }),
@@ -124,6 +121,7 @@ async fn write(
 }
 
 /// Runs `suspend_execution` on the `active` execution `execution_id`.
+/// Returns the sequence of its `EXECUTION_STATUS_EVENT`.
 ///
 /// Each underway task a person works is suspended, recorded in
 /// `suspension`, and each group enclosing one takes its aggregate state.
@@ -140,14 +138,14 @@ pub async fn suspend<C: CdrPort + Sync>(
     classify: Classify<'_>,
     act: Act<'_>,
     recording: Recording<'_>,
-) -> Result<Head, ExecutorError> {
+) -> Result<i64, ExecutorError> {
     let now = instant(act.at)?;
     let mut tx = pool.begin().await?;
     let mut unit = Unit::new(&mut tx);
     let read = read_for_end(&mut unit, execution_id, recording.subject).await?;
     let open = open_tasks(&read, classify)?;
     let changed = control::suspend(&read.work_plan.record, &open, &act)?;
-    let head = write(&mut unit, execution_id, &read, &[], &changed, recording).await?;
+    let status = write(&mut unit, execution_id, &read, &[], &changed, recording).await?;
     for task in &changed.tasks {
         sqlx::query("INSERT INTO suspension (execution_id, item_execution_id) VALUES ($1, $2)")
             .bind(execution_id)
@@ -170,15 +168,12 @@ pub async fn suspend<C: CdrPort + Sync>(
         )
         .await?;
     }
-    let head = crate::history::last(&mut unit, execution_id)
-        .await
-        .map_err(ExecutionError::from)?
-        .unwrap_or(head);
     tx.commit().await?;
-    Ok(head)
+    Ok(status)
 }
 
 /// Runs `resume_execution` on the `suspended` execution `execution_id`.
+/// Returns the sequence of its `EXECUTION_STATUS_EVENT`.
 ///
 /// The tasks the suspension suspended that are still `suspended` are
 /// resumed, and then the engine evaluates once what the suspension held
@@ -199,7 +194,7 @@ pub async fn resume<C: CdrPort + Sync>(
     classify: Classify<'_>,
     act: Act<'_>,
     recording: Recording<'_>,
-) -> Result<Head, ExecutorError> {
+) -> Result<i64, ExecutorError> {
     let now = instant(act.at)?;
     let mut tx = pool.begin().await?;
     let mut unit = Unit::new(&mut tx);
@@ -218,7 +213,7 @@ pub async fn resume<C: CdrPort + Sync>(
         })
         .collect();
     let changed = control::resume(&read.work_plan.record, &suspended, &act)?;
-    let head = write(&mut unit, execution_id, &read, &[], &changed, recording).await?;
+    let status = write(&mut unit, execution_id, &read, &[], &changed, recording).await?;
     crate::executor::after_moves(
         &mut unit,
         cdr,
@@ -229,16 +224,13 @@ pub async fn resume<C: CdrPort + Sync>(
     )
     .await?;
     crate::timing::wake(&mut unit, cdr, execution_id, &now, recording).await?;
-    let head = crate::history::last(&mut unit, execution_id)
-        .await
-        .map_err(ExecutionError::from)?
-        .unwrap_or(head);
     tx.commit().await?;
-    Ok(head)
+    Ok(status)
 }
 
 /// Runs `mark_execution_in_error` on `execution_id` for a caller who
 /// `may_correct` records.
+/// Returns the sequence of its `EXECUTION_STATUS_EVENT`.
 ///
 /// The execution and every open record in it take `entered_in_error`, an
 /// open hold on a task it moved is released, and every scope of the
@@ -257,7 +249,7 @@ pub async fn mark_in_error(
     may_correct: bool,
     act: Act<'_>,
     recording: Recording<'_>,
-) -> Result<Head, ExecutorError> {
+) -> Result<i64, ExecutorError> {
     let now = instant(act.at)?;
     let mut tx = pool.begin().await?;
     let mut unit = Unit::new(&mut tx);
@@ -276,7 +268,7 @@ pub async fn mark_in_error(
         may_correct,
         &act,
     )?;
-    let head = write(
+    let status = write(
         &mut unit,
         execution_id,
         &read,
@@ -292,11 +284,11 @@ pub async fn mark_in_error(
         .bind(execution_id)
         .execute(&mut *unit)
         .await?;
-    let head = crate::history::last(&mut unit, execution_id)
+    let head = history::last(&mut unit, execution_id)
         .await
         .map_err(ExecutionError::from)?
-        .unwrap_or(head);
+        .ok_or(ExecutionError::Inconsistent)?;
     leave_scopes(&mut unit, execution_id, head.seq).await?;
     tx.commit().await?;
-    Ok(head)
+    Ok(status)
 }

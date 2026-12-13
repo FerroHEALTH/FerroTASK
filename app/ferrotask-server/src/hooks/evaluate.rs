@@ -125,7 +125,7 @@ where
         Err(ReadError::Cdr { source, .. })
             if source.status() == Some(http::StatusCode::NOT_FOUND) =>
         {
-            Ehr::new()
+            Ehr::default()
         }
         Err(ReadError::Cdr { source, .. }) => return Err(Failure::Cdr(Box::new(source))),
         Err(other) => return Err(Failure::Engine(other.to_string())),

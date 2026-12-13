@@ -49,9 +49,10 @@ thiserror.workspace = true
 uuid = { workspace = true, features = ["v5", "v7"] }
 
 [dev-dependencies]
-aws-lc-rs.workspace = true
-# The service cases read the CDR the fixture adapter answers.
+# The pass list the conformance corpus is held to, shared with the TP corpus,
+# and the fixture CDR the service cases read.
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
+aws-lc-rs.workspace = true
 ferrotask-cds-hooks = { path = "../ferrotask-cds-hooks" }
 base64.workspace = true
 ferrohealth-openpgp-pq.workspace = true

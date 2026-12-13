@@ -26,8 +26,11 @@
 //! a person's calls reach the CDR under that person's identity (sections 9.5
 //! and 11.3); FerroTASK authenticates to it as the service identity's client,
 //! so it needs `[credentials.service_cdr]`, and its scope is the `cdr`
-//! runtime setting's ceiling, never a key of the table. No specification
-//! governs the keys: our own design.
+//! runtime setting's ceiling, never a key of the table.
+//! `[credentials.outbound]` is `ferrohealth-config`'s outbound TLS table for
+//! an `https` call to a peer the runtime names, an event subscription's
+//! endpoint (PROC 2.0.0 draft, rule R17): its own roots over TLS 1.3. No
+//! specification governs the keys: our own design.
 
 use std::sync::Arc;
 
@@ -63,6 +66,9 @@ pub struct CredentialsSection {
     /// The CDR authorization server's token exchange for a person's calls.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub onward: Option<OnwardSection>,
+    /// The TLS of an outbound `https` call to a peer the runtime names.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outbound: Option<TlsClientSection>,
 }
 
 /// A `[credentials.privacy_cdr]` or `[credentials.service_cdr]` table as
@@ -122,6 +128,8 @@ pub struct CredentialsSettings {
     pub service_cdr: Option<PrivacyCdr>,
     /// The token exchange for a person's calls, when one is configured.
     pub onward: Option<OnwardCdr>,
+    /// The client TLS of an outbound `https` call, when configured.
+    pub outbound: Option<Arc<rustls::ClientConfig>>,
 }
 
 impl CredentialsSection {
@@ -151,10 +159,12 @@ impl CredentialsSection {
             .as_ref()
             .map(|section| onward(section, service_cdr.as_ref()))
             .transpose()?;
+        let outbound = self.outbound.as_ref().map(outbound).transpose()?;
         Ok(CredentialsSettings {
             privacy_cdr,
             service_cdr,
             onward,
+            outbound,
         })
     }
 }
@@ -276,6 +286,35 @@ fn client(section: &CdrClientSection, table: &str, scope: &str) -> Result<Privac
         tls: Box::new(rustls::ClientConfig::clone(tls.config())),
         mutual_tls,
     })
+}
+
+/// Builds `[credentials.outbound]`: TLS 1.3 alone, against the table's own
+/// roots.
+fn outbound(tls: &TlsClientSection) -> Result<Arc<rustls::ClientConfig>, Error> {
+    let key = "credentials.outbound";
+    if tls.min_version != TlsVersion::Tls13 {
+        return Err(refused(
+            "outbound",
+            "min_version",
+            "an outbound peer is reached over TLS 1.3 alone",
+        ));
+    }
+    if tls.trust_roots_file.is_none() && tls.trust_roots_without_revocation_file.is_none() {
+        return Err(refused(
+            "outbound",
+            "trust_roots_file",
+            "an outbound peer's certificate is verified against the table's own roots",
+        ));
+    }
+    let tls_refused = |source| Error::Tls {
+        key: key.to_owned(),
+        source: Box::new(source),
+    };
+    let client = TlsClient::read(key, tls).map_err(tls_refused)?;
+    client
+        .client_config(rustls::RootCertStore::empty())
+        .map(Arc::new)
+        .map_err(tls_refused)
 }
 
 /// The TLS of the CDR calls of `table`: TLS 1.3 alone, trusting the

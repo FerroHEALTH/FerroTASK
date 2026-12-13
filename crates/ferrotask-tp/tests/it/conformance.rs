@@ -44,11 +44,11 @@
     reason = "a case is canonical JSON that the runner edits member by member"
 )]
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use ferrotask_engine::expression::proc::ProcExpressions;
+use ferrotask_testkit::pass_list;
 use ferrotask_tp::library::{Library, LoadError};
 use ferrotask_tp::template::Templates;
 use openehr_cds::draft::cds_3_0::module::module_kind::ModuleKind;
@@ -108,33 +108,13 @@ fn corpus() -> PathBuf {
     root().join("conformance/tp-cases")
 }
 
-/// Every `*.case.json` under `dir`, by its path relative to the corpus, in
-/// order.
-fn case_files(dir: &Path, out: &mut BTreeMap<String, PathBuf>) {
-    let mut entries: Vec<_> = std::fs::read_dir(dir)
-        .expect("the case directory reads")
-        .map(|entry| entry.expect("an entry reads").path())
-        .collect();
-    entries.sort();
-    for path in entries {
-        if path.is_dir() {
-            case_files(&path, out);
-        } else if path.to_string_lossy().ends_with(".case.json") {
-            let relative = path
-                .strip_prefix(corpus())
-                .expect("under the corpus")
-                .to_string_lossy()
-                .into_owned();
-            out.insert(relative, path);
-        }
-    }
-}
-
-/// The rule ids of the draft's Conformance tables, such as `D1` or `E27`.
+/// The rule ids of the draft's Conformance tables, such as `D1` or `E27`,
+/// and `L`, the case that the draft's worked example loads as a whole.
 fn draft_rules() -> BTreeSet<String> {
     let text = std::fs::read_to_string(root().join("docs/drafts/proc/openehr_proc.adoc"))
         .expect("the draft reads");
-    text.lines()
+    let mut rules: BTreeSet<String> = text
+        .lines()
         .filter_map(|line| {
             let id = line.strip_prefix('|')?.split(' ').next()?;
             let (letter, number) = id.split_at_checked(1)?;
@@ -143,7 +123,9 @@ fn draft_rules() -> BTreeSet<String> {
                 && number.bytes().all(|b| b.is_ascii_digit()))
             .then(|| id.to_owned())
         })
-        .collect()
+        .collect();
+    rules.insert("L".to_owned());
+    rules
 }
 
 /// Applies the JSON Patch operations `edits` to `document`.
@@ -1346,7 +1328,7 @@ fn run(case: &Value) -> Result<(), String> {
     })?;
     let templates = Templates::load(sources.iter().map(String::as_str))
         .map_err(|refusal| format!("the templates do not load: {refusal:?}"))?;
-    let mut library = Library::new();
+    let mut library = Library::default();
     let mut execution = Run::default();
     for (index, step) in case["steps"]
         .as_array()
@@ -1394,110 +1376,22 @@ fn run(case: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// The pass list as written: each case path with its listed result, the
-/// pending lines by rule, and the total.
-#[derive(Debug, Default)]
-struct PassList {
-    passes: BTreeSet<String>,
-    fails: BTreeMap<String, String>,
-    pending: BTreeMap<String, String>,
-    total: Option<usize>,
-}
-
-fn read_pass_list(text: &str) -> PassList {
-    let mut list = PassList::default();
-    for line in text
-        .lines()
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-    {
-        if let Some(total) = line.strip_prefix("total ") {
-            list.total = total.parse().ok();
-        } else if let Some(rest) = line.strip_prefix("fail ") {
-            let (path, reason) = rest.split_once(": ").unwrap_or((rest, ""));
-            list.fails.insert(path.to_owned(), reason.to_owned());
-        } else if let Some(rest) = line.strip_prefix("pending ") {
-            let (rule, reason) = rest.split_once(": ").unwrap_or((rest, ""));
-            list.pending.insert(rule.to_owned(), reason.to_owned());
-        } else {
-            list.passes.insert(line.to_owned());
-        }
-    }
-    list
-}
-
-fn write_pass_list(
-    results: &BTreeMap<String, Result<(), String>>,
-    pending: &BTreeMap<String, String>,
-) -> String {
-    let mut out = String::from(
-        "# SPDX-FileCopyrightText: Cadasto B.V.\n# SPDX-License-Identifier: BUSL-1.1\n",
-    );
-    for (path, result) in results {
-        match result {
-            Ok(()) => writeln!(out, "{path}"),
-            Err(reason) => writeln!(out, "fail {path}: {}", reason.replace('\n', " ")),
-        }
-        .expect("writes to a string");
-    }
-    for (rule, reason) in pending {
-        writeln!(out, "pending {rule}: {reason}").expect("writes to a string");
-    }
-    writeln!(out, "total {}", results.len() + pending.len()).expect("writes to a string");
-    out
-}
-
 #[test]
 fn the_cases_hold_to_the_pass_list() {
-    let mut files = BTreeMap::new();
-    case_files(&corpus().join("cases"), &mut files);
-    let mut results = BTreeMap::new();
-    let mut covered = BTreeSet::new();
+    let files = pass_list::case_files(&corpus(), &corpus().join("cases"))
+        .expect("the case directory reads");
+    let mut outcome = pass_list::Run::default();
     for (path, file) in &files {
         let case: Value = serde_json::from_slice(&std::fs::read(file).expect("the case reads"))
             .unwrap_or_else(|error| panic!("{path} is no JSON: {error}"));
-        covered.insert(case["rule"].as_str().unwrap_or_default().to_owned());
-        results.insert(path.clone(), run(&case));
+        outcome
+            .covered
+            .insert(case["rule"].as_str().unwrap_or_default().to_owned());
+        outcome.results.insert(path.clone(), run(&case));
     }
     let list_path = corpus().join("pass-list.txt");
-    let committed = std::fs::read_to_string(&list_path).unwrap_or_default();
-    let list = read_pass_list(&committed);
-    let expected = write_pass_list(&results, &list.pending);
-    if std::env::var("FERROTASK_PASS_LIST").as_deref() == Ok("write") {
-        std::fs::write(&list_path, &expected).expect("the pass list writes");
-        return;
-    }
-    let mut problems = Vec::new();
-    for (path, result) in &results {
-        match (result, list.passes.contains(path)) {
-            (Ok(()), false) => problems.push(format!("{path} passes and is not listed as a pass")),
-            (Err(reason), true) => {
-                problems.push(format!("{path} is listed as a pass and fails: {reason}"));
-            }
-            _ => {}
-        }
-    }
-    for listed in list.passes.iter().chain(list.fails.keys()) {
-        if !results.contains_key(listed) {
-            problems.push(format!("{listed} is listed and has no case file"));
-        }
-    }
-    for rule in list.pending.keys() {
-        if covered.contains(rule) {
-            problems.push(format!("{rule} has a case and is still pending"));
-        }
-    }
-    for rule in draft_rules() {
-        if !covered.contains(&rule) && !list.pending.contains_key(&rule) {
-            problems.push(format!("{rule} has neither a case nor a pending line"));
-        }
-    }
-    if list.total != Some(results.len() + list.pending.len()) {
-        problems.push(format!(
-            "the total {:?} is not the {} cases and pending rules",
-            list.total,
-            results.len() + list.pending.len()
-        ));
-    }
+    let problems =
+        pass_list::hold(&list_path, &outcome, &draft_rules()).expect("the pass list writes");
     assert!(
         problems.is_empty(),
         "the TP cases disagree with {}; rerun with FERROTASK_PASS_LIST=write after review:\n{}",

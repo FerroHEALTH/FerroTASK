@@ -341,7 +341,7 @@ fn load(
         artefacts: &artefacts,
         definitions,
     };
-    let mut set = ModuleSet::new();
+    let mut set = ModuleSet::default();
     let module = load_with_imports(&mut set, &deployment.declared_id, modules, &context, 0)?;
     if module.content_hash().as_slice() != deployment.artefact_hash.as_slice() {
         return Err("the stored module under its identifier is another upload".to_owned());
