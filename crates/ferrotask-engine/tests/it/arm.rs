@@ -14,6 +14,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::fixture::uid;
 use ferrotask_engine::arm::related::Window;
 use ferrotask_engine::arm::retime::{self, Target, Waiting};
 use ferrotask_engine::arm::timeout::{self, Notified, Timeout};
@@ -33,10 +34,6 @@ use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
 use serde_json::{Value, json};
-
-fn uid(n: u32) -> HierObjectId {
-    HierObjectId::new(format!("6f1d2a3b-0000-4000-8000-{n:012}")).unwrap()
-}
 
 fn at(text: &str) -> Timestamp {
     text.parse().unwrap()
