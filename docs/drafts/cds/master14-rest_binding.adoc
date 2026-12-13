@@ -85,7 +85,7 @@ A load refusal answers `422` with every `L-` code and its JSON pointer, a reques
 [[_the_cds_hooks_adapter]]
 == The CDS Hooks adapter
 
-An engine of the class *CDS Hooks engine* answers a CDS Hooks 2.0.1 service call through the decision service. It checks the client's JWT and the user it acts for as CDS Hooks requires, resolves `context.patientId` to an EHR, builds a `DECISION_TRIGGER` of kind `cds_hook` with the hook's name in `hook` and its `hookInstance` in `request_id`, evaluates every deployment whose binding names the hook, and renders each result's cards by <<_card_rendering_to_cds_hooks>>. Its discovery lists one CDS service per `TRIGGER_BINDING` that names a hook, so it is a view of `GET /decision_service`. A CDS Hooks feedback is recorded as the `CARD_FEEDBACK` of the result whose card it names. The CDS Hooks paths, shapes and status rules stay as CDS Hooks 2.0.1 defines them, outside this binding's base URL.
+An engine of the class *CDS Hooks engine* answers a CDS Hooks 2.0.1 service call through the decision service. It checks the client's JWT and the user it acts for as CDS Hooks requires, resolves `context.patientId` to an EHR, builds a `DECISION_TRIGGER` of kind `cds_hook` with the hook's name in `hook` and its `hookInstance` in `request_id`, evaluates every deployment whose binding names the hook, and renders each result's cards by <<_card_rendering_to_cds_hooks>>. Its discovery lists one CDS service per `TRIGGER_BINDING` that names a hook, so it is a view of `GET /decision_service`. A CDS Hooks feedback is recorded as the `CARD_FEEDBACK` of the result whose card it names: its card and suggestions by their names in the module, its `outcomeTimestamp` as `outcome_time`, its override reason as `override_reason` and the reason's `userComment` as `comment`. The CDS Hooks paths, shapes and status rules stay as CDS Hooks 2.0.1 defines them, outside this binding's base URL.
 
 == Authorisation
 
@@ -180,6 +180,10 @@ a|The triggers the deployment serves.
 h|*0..1*
 |*language*: `String`
 a|The default language of card text, an ISO 639-1 code.
+
+h|*1..1*
+|*data_category*: `Terminology_code`
+a|The category of electronic health data the deployment's results are retained as: one of the six categories of EHDS Regulation (EU) 2025/327 Art 14(1), as HL7 Europe's `EEHRxFDocumentPriorityCategoryCS` codes them (`terminology_id` its canonical URL), or a category national law adds, by the system and code that law names.
 
 h|*0..1*
 |*deployed_by*: `String`
@@ -327,7 +331,7 @@ a|The module deployed.
 
 h|*1..1*
 |*title*: `String`
-a|The module's title in the rendering language.
+a|The module's title in the rendering language (<<_intended_use>>), or the concept part of its identifier when it carries none.
 
 h|*0..1*
 |*description*: `String`
@@ -375,6 +379,10 @@ a|The reason given for an override.
 h|*1..1*
 |*outcome_time*: `Iso8601_date_time`
 a|When the person acted.
+
+h|*0..1*
+|*comment*: `String`
+a|The person's own words on the card, such as the comment a CDS Hooks override reason carries; kept with the result under the subject's protection.
 
 h|*Invariants*
 2+a|
