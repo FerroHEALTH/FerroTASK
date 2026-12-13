@@ -10,12 +10,12 @@
     reason = "the plan items are built as canonical JSON, the wire seam of the generated model"
 )]
 
+use crate::fixture::uid;
 use ferrotask_engine::execution::{Act, Caller, Source};
 use ferrotask_engine::history::EventRefusal;
 use ferrotask_engine::lifecycle::{Commits, Refusal, WorkedBy};
 use ferrotask_engine::perform::{Rights, Transition, TransitionRefusal, Work, transition, work};
 use jiff::ZonedDateTime;
-use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
@@ -30,10 +30,6 @@ use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde_json::{Value, json};
-
-fn uid(n: u32) -> HierObjectId {
-    HierObjectId::new(format!("6f1d2a3b-0000-4000-8000-{n:012}")).unwrap()
-}
 
 fn now() -> ZonedDateTime {
     "2027-01-04T12:00:00+00:00[UTC]".parse().unwrap()

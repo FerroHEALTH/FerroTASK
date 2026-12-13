@@ -22,9 +22,6 @@ use openehr_proc::draft::proc_2_0::execution::hold::Hold;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
-use openehr_proc::draft::proc_2_0::history::dispatch_event::DispatchEvent;
-use openehr_proc::draft::proc_2_0::history::dispatch_kind::DispatchKind;
-use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 
 use crate::execution::{OpenTask, Work};
 use crate::exit;
@@ -182,18 +179,11 @@ pub fn apply(
                 let (moved, event) =
                     exit::moved(task, exit::item(open), &verb, &cause, &header, None)?;
                 done.events.push(event);
-                done.events.push(Pending::new(DispatchEvent {
-                    sequence: 0,
-                    time: exit::header_time(timeout.now),
-                    source: EventSource::System,
-                    actor: None,
-                    reason: None,
-                    comment: None,
-                    task_execution: task.uid.clone(),
+                done.events.push(exit::cancel_sent(
+                    task.uid.clone(),
                     correlation_id,
-                    kind: DispatchKind::CancelSent,
-                    outcome: None,
-                })?);
+                    timeout.now,
+                )?);
                 done.tasks.push(moved);
             }
             // NOTE: PROC 2.0.0 draft, "Task lifecycle, Transitions": no row lets a timeout end a

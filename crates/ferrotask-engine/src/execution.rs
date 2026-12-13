@@ -472,7 +472,7 @@ pub fn end(
     act: &Act<'_>,
     hold_uid: &mut dyn FnMut() -> HierObjectId,
 ) -> Result<Ended, EndError> {
-    if !is_open(&execution.status)? {
+    if !status_open(&execution.status).map_err(EndError::NotAStatus)? {
         return Err(EndError::Ended(execution.status.clone()));
     }
     let status = ending.status();
@@ -487,7 +487,7 @@ pub fn end(
         end_task(open, ending, act, &mut ended, hold_uid)?;
     }
     for plan in plans {
-        if !is_open(&plan.status)? {
+        if !status_open(&plan.status).map_err(EndError::NotAStatus)? {
             continue;
         }
         let mut plan = plan.clone();
@@ -515,8 +515,9 @@ pub fn end(
     Ok(ended)
 }
 
-/// Whether an execution status is open.
-fn is_open(status: &ExecutionStatus) -> Result<bool, EndError> {
+/// Whether an execution status is open; the name of a status the draft
+/// does not define is the error.
+pub(crate) fn status_open(status: &ExecutionStatus) -> Result<bool, String> {
     match status {
         ExecutionStatus::Planned | ExecutionStatus::Active | ExecutionStatus::Suspended => Ok(true),
         ExecutionStatus::Completed
@@ -524,7 +525,7 @@ fn is_open(status: &ExecutionStatus) -> Result<bool, EndError> {
         | ExecutionStatus::Abandoned
         | ExecutionStatus::Failed
         | ExecutionStatus::EnteredInError => Ok(false),
-        ExecutionStatus::Other(status) => Err(EndError::NotAStatus(status.clone())),
+        ExecutionStatus::Other(status) => Err(status.clone()),
     }
 }
 
@@ -547,13 +548,7 @@ fn end_task(
     {
         return Err(EndError::NotOpen(task.uid.clone()));
     }
-    let item = Item::Task(Task {
-        worked_by: match open.work {
-            Work::Person => WorkedBy::Person,
-            Work::Dispatch | Work::SubPlan | Work::Decision => WorkedBy::System,
-        },
-        commits: open.commits,
-    });
+    let item = Item::Task(crate::exit::task_facts(open));
     let started = matches!(task.state, TaskState::Underway | TaskState::Suspended);
     let (verb, engine) = match (started, open.work) {
         (false, _) | (true, Work::Decision) => (

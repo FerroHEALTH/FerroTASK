@@ -332,30 +332,55 @@ pub async fn set_business_status(
     let (task_id, _, expected, key) = api.task_at(&principal, &text, &headers).await?;
     let code: DvCodedText = binding::json(&body)?;
     let now = zoned(&api.now().await?)?;
-    let mut tx = api
+    let tx = api
         .store
         .pool()
         .begin()
         .await
         .map_err(|error| ApiError::store(&error))?;
+    let at = (task_id, expected, key.as_ref());
+    set_code(
+        &api,
+        &principal,
+        tx,
+        at,
+        (Field::BusinessStatus, &code),
+        &now,
+        &headers,
+    )
+    .await
+}
+
+/// Sets `field` of the task at `at` (its id, the row version read and its
+/// subject key) to `code` in `tx` as the caller's own act, commits, and
+/// answers with the task as it now stands.
+async fn set_code(
+    api: &Api,
+    principal: &Principal,
+    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    (task_id, expected, key): (Uuid, i64, Option<&SubjectKey>),
+    (field, code): (Field, &DvCodedText),
+    now: &jiff::ZonedDateTime,
+    headers: &HeaderMap,
+) -> Result<Response, ApiError> {
     codes::set_in(
         &mut tx,
         Setting {
             task: task_id,
             expected,
-            field: Field::BusinessStatus,
-            code: Some(&code),
+            field,
+            code: Some(code),
             source: EventSource::Performer,
             actor: &principal.actor,
             reason: None,
-            now: &now,
+            now,
         },
-        api.task_recording(key.as_ref()),
+        api.task_recording(key),
     )
     .await
     .map_err(code_refused)?;
     tx.commit().await.map_err(|error| ApiError::store(&error))?;
-    changed(&api, task_id, key.as_ref(), &headers).await
+    changed(api, task_id, key, headers).await
 }
 
 /// `PUT /task_execution/{uid}/priority`: `set_priority`; on a task whose
@@ -389,24 +414,17 @@ pub async fn set_priority(
         .await
         .map_err(|error| ApiError::store(&error))?;
     if !automated {
-        codes::set_in(
-            &mut tx,
-            Setting {
-                task: task_id,
-                expected,
-                field: Field::Priority,
-                code: Some(&code),
-                source: EventSource::Performer,
-                actor: &principal.actor,
-                reason: None,
-                now: &now,
-            },
-            api.task_recording(key.as_ref()),
+        let at = (task_id, expected, key.as_ref());
+        return set_code(
+            &api,
+            &principal,
+            tx,
+            at,
+            (Field::Priority, &code),
+            &now,
+            &headers,
         )
-        .await
-        .map_err(code_refused)?;
-        tx.commit().await.map_err(|error| ApiError::store(&error))?;
-        return changed(&api, task_id, key.as_ref(), &headers).await;
+        .await;
     }
     let reset_to = Priority::of(&code).ok_or_else(|| {
         ApiError::new(
