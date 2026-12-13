@@ -68,6 +68,7 @@ pub mod dispatch;
 pub mod done;
 pub mod erasure;
 pub mod erasure_replay;
+pub mod event_subscription;
 pub mod execution;
 pub mod executor;
 pub mod feed;
