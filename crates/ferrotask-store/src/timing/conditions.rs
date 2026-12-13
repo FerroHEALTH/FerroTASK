@@ -175,7 +175,10 @@ async fn item(
                 target: uid,
                 kind: ProposalKind::Exit,
                 source: format!("{holder}/exit/condition"),
-                policy: &exit.confirmation,
+                policy: exit
+                    .confirmation
+                    .as_ref()
+                    .unwrap_or(&ConfirmationPolicy::Required),
             },
             verdict.verdict,
             &verdict.basis,
@@ -227,10 +230,11 @@ async fn triggers(
     let mut any_true = false;
     for (among, trigger) in state_triggers(record, specs) {
         let policy = match among {
-            Among::Start(_) => specs.start.map(|start| &start.confirmation),
-            Among::Exit(_) => specs.exit.map(|exit| &exit.confirmation),
+            Among::Start(_) => specs.start.map(|start| start.confirmation.as_ref()),
+            Among::Exit(_) => specs.exit.map(|exit| exit.confirmation.as_ref()),
         }
-        .ok_or(ExecutorError::NotInDefinition)?;
+        .ok_or(ExecutorError::NotInDefinition)?
+        .unwrap_or(&ConfirmationPolicy::Required);
         let slot = among.slot();
         if occurred(tx, scope, &slot).await? {
             continue;
@@ -466,7 +470,9 @@ fn open(record: &Record) -> Result<bool, ExecutorError> {
 /// `variable` is `None`.
 fn reads(
     state: &State,
-    condition: Option<&openehr_proc::draft::proc_2_0::definition::boolean_context_expression::BooleanContextExpression>,
+    condition: Option<
+        &openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression,
+    >,
     variable: Option<&str>,
 ) -> Result<bool, ExecutorError> {
     match (condition, variable) {
@@ -849,8 +855,14 @@ pub(super) async fn preconditions(
                 recording,
             )
             .await?;
-            let effect = confirmation::effect(&start.confirmation, verdict.basis.origin)
-                .map_err(|error| ExecutorError::Confirmation(Box::new(error)))?;
+            let effect = confirmation::effect(
+                start
+                    .confirmation
+                    .as_ref()
+                    .unwrap_or(&ConfirmationPolicy::Required),
+                verdict.basis.origin,
+            )
+            .map_err(|error| ExecutorError::Confirmation(Box::new(error)))?;
             match effect {
                 Effect::AtOnce => Ok(Gated::Open),
                 Effect::Propose => {

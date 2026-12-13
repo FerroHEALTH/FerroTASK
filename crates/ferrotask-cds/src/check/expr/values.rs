@@ -231,7 +231,7 @@ fn plan_parameter(ctx: &Ctx<'_>, plan: &str, name: &str) -> Option<ElType> {
 pub(crate) fn plan_checks(ctx: &mut Ctx<'_>, at: &str, action: &ActionDefinition, plan: &str) {
     match ctx.context.definitions.definition(plan) {
         Some(ProcDefinition::WorkPlan(work_plan)) => {
-            if work_plan.subject_kind == SubjectKind::Group {
+            if work_plan.subject_kind == Some(SubjectKind::Group) {
                 ctx.refuse(
                     LoadCode::Action,
                     format!("{at}/plan_id"),

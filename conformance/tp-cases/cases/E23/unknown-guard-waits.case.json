@@ -77,9 +77,8 @@
                     "id": "high",
                     "is_default": false,
                     "condition": {
-                      "_type": "BOOLEAN_CONTEXT_EXPRESSION",
-                      "expression": "$lactate > 2.0",
-                      "type": "Boolean"
+                      "_type": "CONTEXT_EXPRESSION",
+                      "expression": "$lactate > 2.0"
                     },
                     "body": {
                       "_type": "PERFORMABLE_TASK",

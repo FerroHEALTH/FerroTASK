@@ -20,7 +20,7 @@ CKM artefacts.
 The module is `published`, so it loads only with a signature that verifies
 under a key the deployment trusts (CDS draft, Digests and signatures). It is
 signed once with an ML-DSA-65 key generated for it: a detached, unencoded
-JWS (RFC 7515, RFC 7797) under the `kid` `example-content-2026` for the
+JWS (RFC 7515, RFC 7797) under the `kid` `example-content-2026-12` for the
 signer `org.example`. Only the public key and the signature are committed;
 the private key was discarded when the signature was made, so the module
 cannot be re-signed and a change to it needs a new example key. Check the

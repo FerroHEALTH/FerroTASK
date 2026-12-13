@@ -153,16 +153,8 @@
                       },
                       "required": true,
                       "priority": {
-                        "_type": "DV_CODED_TEXT",
-                        "value": "urgent",
-                        "defining_code": {
-                          "_type": "CODE_PHRASE",
-                          "terminology_id": {
-                            "_type": "TERMINOLOGY_ID",
-                            "value": "openehr"
-                          },
-                          "code_string": "urgent"
-                        }
+                        "_type": "CONTEXT_EXPRESSION",
+                        "expression": "[openehr::urgent]"
                       },
                       "action": {
                         "_type": "ENTRY_ACTION",

@@ -81,23 +81,31 @@ fn literals(chapter: &str, from: &str) -> Vec<String> {
         .collect()
 }
 
-/// Every rule the corpus answers for: the refusal codes of master13 and of
-/// the FerroHEALTH governance profile, which refines them, the statuses of
-/// master10, the hit policies of master08, and the allowed unattended act
-/// of master13, The conformance suite.
+/// Every rule the corpus answers for: the refusal codes of master13, the
+/// deployment load codes of the FerroHEALTH governance profile, the
+/// statuses of master10, the hit policies of master08, and the allowed
+/// unattended act of master13, The conformance suite. The profile's grant
+/// codes refine `A-NOT-AUTHORISED` over grants a test case cannot hold, so
+/// the server's tests cover them.
 fn draft_rules() -> BTreeSet<String> {
     let profile =
         std::fs::read_to_string(root().join("docs/governance/ferrohealth_governance_profile.adoc"))
             .expect("the governance profile reads");
+    let code = |line: &str| {
+        let rest = line.strip_prefix("|`")?;
+        let (code, _) = rest.split_once('`')?;
+        Some(code.to_owned())
+    };
     let mut rules: BTreeSet<String> = draft("master13-conformance.adoc")
         .lines()
-        .chain(profile.lines())
-        .filter_map(|line| {
-            let rest = line.strip_prefix("|`")?;
-            let (code, _) = rest.split_once('`')?;
-            (code.starts_with("L-") || code.starts_with("R-") || code.starts_with("A-"))
-                .then(|| code.to_owned())
-        })
+        .filter_map(code)
+        .filter(|code| code.starts_with("L-") || code.starts_with("R-") || code.starts_with("A-"))
+        .chain(
+            profile
+                .lines()
+                .filter_map(code)
+                .filter(|code| code.starts_with("L-")),
+        )
         .collect();
     rules.extend(
         literals("master10-result.adoc", "== Status")
@@ -193,7 +201,7 @@ fn module(spec: &Value, set: &ModuleSet) -> Result<Value, String> {
     if let Some(signatures) = spec.get("authenticate") {
         let canonical = module_bytes(&document).map_err(|e| e.to_string())?;
         document["authentication"] = json!({
-            "_type": "MODULE_AUTHENTICATION",
+            "_type": "ARTEFACT_AUTHENTICATION",
             "digest": {"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": DigestAlgorithm::Sha256.hex(&canonical)},
             "signatures": signatures
         });
@@ -202,11 +210,8 @@ fn module(spec: &Value, set: &ModuleSet) -> Result<Value, String> {
 }
 
 /// Replaces every `$sha256:file:<name>` string of an automation case's
-/// module by the SHA-256 of that fixture template, then every
-/// `$sha256:module` string by the module's own SHA-256 digest computed with
-/// each case's `grant` member removed (master11, "Comparison rules",
-/// Unattended acts).
-fn bind(document: &mut Value) -> Result<(), String> {
+/// module by the SHA-256 of that fixture template.
+fn bind(document: &mut Value) {
     fn walk(value: &mut Value, replace: &dyn Fn(&str) -> Option<String>) {
         match value {
             Value::String(text) => {
@@ -228,31 +233,6 @@ fn bind(document: &mut Value) -> Result<(), String> {
         .ok()?;
         Some(DigestAlgorithm::Sha256.hex(&bytes))
     });
-    let mut bare = document.clone();
-    for suite in bare["test_suites"].as_array_mut().into_iter().flatten() {
-        for case in suite["cases"].as_array_mut().into_iter().flatten() {
-            if let Some(members) = case.as_object_mut() {
-                members.remove("grant");
-            }
-        }
-    }
-    let mut scratch = ModuleSet::default();
-    let refused = load(&mut scratch, &bare)?;
-    if !refused.is_empty() {
-        return Err(format!(
-            "the module without its grants is refused: {refused:?}"
-        ));
-    }
-    let id = bare["id"]["value"].as_str().ok_or("no id")?;
-    let digest = scratch
-        .get(id)
-        .ok_or("the module is not loaded")?
-        .digest(DigestAlgorithm::Sha256)
-        .value;
-    walk(document, &|text| {
-        (text == "$sha256:module").then(|| digest.clone())
-    });
-    Ok(())
 }
 
 /// Runs an automation case's module and compares each test case's
@@ -371,13 +351,7 @@ fn deploy(set: &ModuleSet, id: &str, spec: &Value) -> Result<Vec<Value>, String>
 
 /// Whether the module witnesses a valid case's rule.
 fn witnesses(rule: &str, document: &Value) -> bool {
-    let cases = || {
-        document["test_suites"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .flat_map(|suite| suite["cases"].as_array().into_iter().flatten())
-    };
+    let cases = || document["test_cases"].as_array().into_iter().flatten();
     if let Some(status) = rule.strip_prefix("status:") {
         cases().any(|case| case["expected_status"] == status)
     } else if let Some(policy) = rule.strip_prefix("hit:") {
@@ -410,7 +384,7 @@ async fn run(case: &Value) -> Result<(), String> {
     }
     let mut document = module(&case["module"], &set)?;
     if case["suite"] == "automation" {
-        bind(&mut document)?;
+        bind(&mut document);
     }
     let refused = load(&mut set, &document)?;
     match case["suite"].as_str().unwrap_or_default() {
@@ -451,11 +425,10 @@ async fn run(case: &Value) -> Result<(), String> {
                 return Err("the module has no test case".to_owned());
             }
             let witnessed = if case["suite"] == "request" {
-                document["test_suites"]
+                document["test_cases"]
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .flat_map(|suite| suite["cases"].as_array().into_iter().flatten())
                     .all(|test| test["expected_refusal"] == rule)
             } else {
                 witnesses(rule, &document)

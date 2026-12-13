@@ -22,9 +22,8 @@
             "op": "replace",
             "path": "/plans/0/body/members/1/branches/0/condition",
             "value": {
-              "_type": "BOOLEAN_CONTEXT_EXPRESSION",
-              "expression": "True",
-              "type": "Boolean"
+              "_type": "CONTEXT_EXPRESSION",
+              "expression": "True"
             }
           }
         ]

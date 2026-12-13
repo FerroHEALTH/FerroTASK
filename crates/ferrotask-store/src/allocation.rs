@@ -180,7 +180,9 @@ where
         operation.clone(),
     )
     .map_err(AllocationError::Refused)?;
-    let time = Header::new(request.now, Attribution::system()).time().clone();
+    let time = Header::new(request.now, Attribution::system())
+        .time()
+        .clone();
     let (changed, events) = made.record(&task, &time).map_err(ExecutorError::from)?;
     let record = ItemExecution::from(changed);
     let change = Change {

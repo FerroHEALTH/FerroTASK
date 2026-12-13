@@ -3,7 +3,8 @@
   "rule": "R-DRAFT",
   "title": "master13 R-DRAFT: a composition being edited, valid against its template, whose uid names no composition of the subject's EHR is refused",
   "module": {
-    "base": "cha2ds2_vasc"
+    "base": "cha2ds2_vasc",
+    "edits": []
   },
   "drafts": [
     [

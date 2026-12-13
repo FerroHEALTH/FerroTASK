@@ -12,10 +12,10 @@
 use ferrotask_engine::history::{self, Attribution, Header};
 use ferrotask_engine::lifecycle;
 use jiff::ZonedDateTime;
+use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use sqlx::PgConnection;
@@ -123,7 +123,9 @@ pub async fn set_in(
     };
     let mut set = (*task).clone();
     match setting.field {
-        Field::BusinessStatus => set.business_status = setting.code.map(|code| Box::new(code.clone())),
+        Field::BusinessStatus => {
+            set.business_status = setting.code.map(|code| Box::new(code.clone()))
+        }
         // TODO(#904): a task's priority as the plan's own expression, with its pin.
         Field::Priority => {
             set.priority = setting.code.map(|code| {

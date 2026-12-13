@@ -388,15 +388,7 @@ async fn reach<C: CdrPort + Sync>(
         .map(ItemExecution::from)
         .chain(reached.tasks.iter().cloned().map(ItemExecution::from))
         .collect();
-    timing::create(
-        tx,
-        execution_id,
-        &items,
-        &bound,
-        events,
-        recording,
-    )
-    .await?;
+    timing::create(tx, execution_id, &items, &bound, events, recording).await?;
     let key = recording.subject;
     arm_reach(tx, execution_id, &state.definition, &armed, &items, key).await?;
     let uids: Vec<HierObjectId> = reached.tasks.iter().map(|task| task.uid.clone()).collect();

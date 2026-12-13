@@ -77,9 +77,8 @@
                     "id": "high",
                     "is_default": false,
                     "condition": {
-                      "_type": "BOOLEAN_CONTEXT_EXPRESSION",
-                      "expression": "$level > 2",
-                      "type": "Boolean"
+                      "_type": "CONTEXT_EXPRESSION",
+                      "expression": "$level > 2"
                     },
                     "body": {
                       "_type": "PERFORMABLE_TASK",
@@ -97,9 +96,8 @@
                     "id": "low",
                     "is_default": false,
                     "condition": {
-                      "_type": "BOOLEAN_CONTEXT_EXPRESSION",
-                      "expression": "$level < 1",
-                      "type": "Boolean"
+                      "_type": "CONTEXT_EXPRESSION",
+                      "expression": "$level < 1"
                     },
                     "body": {
                       "_type": "PERFORMABLE_TASK",

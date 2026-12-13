@@ -2248,6 +2248,7 @@ dependencies = [
  "ferrohealth-server",
  "ferrotask-engine",
  "ferrotask-testkit",
+ "ferrotask-tp",
  "hex",
  "hmac 0.13.0",
  "http",

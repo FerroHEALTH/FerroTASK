@@ -53,9 +53,8 @@ async fn the_example_module_passes_its_own_test_suites() {
 #[tokio::test]
 async fn a_case_with_a_wrong_expectation_fails() {
     let module = loaded(&crate::fixture::variant(|module| {
-        module["test_suites"][0]["cases"][0]["expected_outputs"][0]["value"] = "5".into();
-        module["test_suites"][0]["cases"][1]["expected_rule_outcomes"][0]["outcome"] =
-            "fired".into();
+        module["test_cases"][0]["expected_outputs"][0]["value"] = "5".into();
+        module["test_cases"][1]["expected_rule_outcomes"][0]["outcome"] = "fired".into();
     }));
     let reports = suite::run(&module, &engine()).await;
     let failed: Vec<&str> = reports
@@ -91,9 +90,9 @@ pub(crate) async fn evaluate_case_rendering(
     use ferrotask_cds::evaluate::retrieve::Ehr;
     use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
 
-    let case = &module.module().test_suites.as_ref().expect("suites")[0].cases[index];
+    let case = &module.module().test_cases.as_ref().expect("cases")[index];
     let request = EvaluationRequest {
-        module: module.module().id.clone(),
+        module: Some(module.module().id.clone()),
         subject: openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId::new(
             Uuid::nil().to_string(),
         )
@@ -106,13 +105,18 @@ pub(crate) async fn evaluate_case_rendering(
         requested_by: "test".to_owned(),
         requested_time: case.instant.clone(),
         request_id: None,
+        record: None,
         context: None,
     };
     let admitted = admit(module, request, &std::collections::BTreeMap::new()).expect("admitted");
     let mut ehr = Ehr::default();
     for composition in case.compositions.iter().flatten() {
-        ehr.add(&composition.version_uid, &composition.content)
-            .expect("a composition");
+        let version = composition.uid.as_ref().expect("a version uid").value();
+        let version = openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId::new(
+            version.to_owned(),
+        )
+        .expect("an OBJECT_VERSION_ID");
+        ehr.add(&version, composition).expect("a composition");
     }
     let answers = suite::Fixtures::of(case);
     ferrotask_cds::evaluate::evaluate_rendering(module, &admitted, &ehr, &answers, &engine()).await
@@ -164,7 +168,7 @@ async fn the_same_inputs_give_the_same_result() {
 #[tokio::test]
 async fn an_expected_refusal_is_honoured() {
     let module = loaded(&crate::fixture::variant(|module| {
-        let case = &mut module["test_suites"][0]["cases"][0];
+        let case = &mut module["test_cases"][0];
         case["clinical_use"] = true.into();
         case["expected_refusal"] = "R-NOT-CLINICAL".into();
         for key in [
@@ -176,7 +180,7 @@ async fn an_expected_refusal_is_honoured() {
         ] {
             case.as_object_mut().expect("a case").remove(key);
         }
-        module["test_suites"][0]["cases"][1]["clinical_use"] = true.into();
+        module["test_cases"][1]["clinical_use"] = true.into();
     }));
     let reports = suite::run(&module, &engine()).await;
     let failures: Vec<(&str, &[String])> = reports

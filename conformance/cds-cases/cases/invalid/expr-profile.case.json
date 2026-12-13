@@ -12,8 +12,7 @@
           "_type": "DEFINITION",
           "name": "seen",
           "type": "Boolean",
-          "expression": "there_exists diagnoses",
-          "visibility": "private"
+          "expression": "there_exists diagnoses"
         }
       },
       {

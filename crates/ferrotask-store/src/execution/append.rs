@@ -80,7 +80,8 @@ pub(super) async fn append(
         let agrees = if *new {
             *fold == spoken(record)
         } else {
-            fold.iter().all(|(name, value)| record.get(name) == Some(value))
+            fold.iter()
+                .all(|(name, value)| record.get(name) == Some(value))
                 && cleared.iter().all(|name| !record.contains_key(name))
         };
         if !agrees {

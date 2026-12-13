@@ -27,6 +27,7 @@ use std::sync::Arc;
 use ferrotask_engine::worklist::{self as rules, Priority};
 use ferrotask_engine::{items, perform, phase};
 use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
+use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::hold::Hold;
@@ -91,10 +92,19 @@ fn party_key(namespace: &str, id: &ObjectId) -> Result<Vec<u8>, serde_json::Erro
 
 /// A coded text as the worklist matches it: its terminology and code.
 fn code(coded: &DvCodedText) -> Result<String, serde_json::Error> {
-    serde_json::to_string(&(
+    term_code(
         &coded.defining_code.terminology_id.value,
         &coded.defining_code.code_string,
-    ))
+    )
+}
+
+/// The stored form of a task priority, the column `code` writes for a role.
+fn priority_code(priority: &TerminologyCode) -> Result<String, serde_json::Error> {
+    term_code(&priority.terminology_id, &priority.code_string)
+}
+
+fn term_code(terminology: &str, code_string: &str) -> Result<String, serde_json::Error> {
+    serde_json::to_string(&(terminology, code_string))
 }
 
 /// An instant as its second and nanosecond columns, and whether the time
@@ -186,7 +196,7 @@ pub(crate) fn task_columns(
         owner_ref_index,
         focus_index,
         index_algorithm: indexed.then_some(algorithm),
-        priority_code: priority.map(code).transpose()?,
+        priority_code: priority.map(priority_code).transpose()?,
         priority_rank: priority
             .and_then(Priority::of)
             .and_then(|priority| Priority::ALL.iter().position(|known| *known == priority))
@@ -590,7 +600,17 @@ impl Filtering {
                 .definitions
                 .as_ref()
                 .map(|wanted| wanted.iter().map(|id| id.value.clone()).collect()),
-            priorities: filter.priorities.as_deref().map(codes).transpose()?,
+            priorities: filter
+                .priorities
+                .as_deref()
+                .map(|wanted| {
+                    wanted
+                        .iter()
+                        .map(priority_code)
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(WorklistError::Json)
+                })
+                .transpose()?,
             coordination_only: filter.coordination_only == Some(true),
             ..Self::default()
         };

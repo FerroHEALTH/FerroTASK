@@ -27,9 +27,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::execution::{self, ExecutionError};
-use crate::executor::{
-    Classify, ExecutorError, instant, leave_scopes, open_tasks, release_hold,
-};
+use crate::executor::{Classify, ExecutorError, instant, leave_scopes, open_tasks, release_hold};
 use crate::history;
 use crate::transition::Recording;
 use crate::unit::{State, Unit};
