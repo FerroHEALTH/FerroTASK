@@ -72,9 +72,10 @@ where
     /// The scope the watches are armed in could not be read.
     #[error("the watches' scope could not be read")]
     Scope(#[source] ExecutionError),
-    /// A requirement's stored query was refused or failed.
-    #[error("a requirement's stored query did not answer")]
-    Requirement(#[source] Q),
+    /// A requirement's stored query was refused or failed, or no paged
+    /// read finishes it.
+    #[error("a requirement's stored query did not answer in full")]
+    Requirement(#[source] ferrotask_engine::cdr::PagedError<Q>),
     /// The instant an entry becomes stale leaves the range of a date-time.
     #[error("the instant an entry becomes stale is out of range")]
     StaleAt(#[source] OutOfRange),
@@ -178,8 +179,7 @@ where
         let request = requirement
             .request(rereading.artefact_hash, ehr, rereading.now)
             .map_err(RereadError::StaleAt)?;
-        let rows = cdr
-            .query(&request)
+        let rows = ferrotask_engine::cdr::query_all(cdr, &request)
             .await
             .map_err(RereadError::Requirement)?;
         let at = match newest(requirement, &rows, zone) {

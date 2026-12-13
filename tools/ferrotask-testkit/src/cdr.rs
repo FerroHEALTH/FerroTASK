@@ -407,10 +407,24 @@ impl CdrPort for FixtureCdr {
         request: &QueryRequest,
     ) -> impl Future<Output = Result<Rows, FixtureError>> + Send {
         ready(self.log(Call::Query(request.clone())).and_then(|()| {
-            self.queries
+            let mut rows = self
+                .queries
                 .get(&key(&request.query, request.ehr.as_ref()))
                 .cloned()
-                .ok_or(FixtureError::UnknownQuery)
+                .ok_or(FixtureError::UnknownQuery)?;
+            // NOTE: ITS-REST Release-1.1.0, Query API: `offset` skips rows and `fetch` bounds the page, as a CDR serves them.
+            let skip = request
+                .offset
+                .map_or(0, |offset| usize::try_from(offset).unwrap_or(usize::MAX));
+            rows.rows = rows
+                .rows
+                .into_iter()
+                .skip(skip)
+                .take(request.fetch.map_or(usize::MAX, |fetch| {
+                    usize::try_from(fetch).unwrap_or(usize::MAX)
+                }))
+                .collect();
+            Ok(rows)
         }))
     }
 

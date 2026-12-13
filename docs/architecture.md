@@ -2041,9 +2041,10 @@ that crate's canonical printer with no string joining, and it reads every
 candidate entry of the requirement's archetype in one EHR, parameterised by
 EHR id. Every path is checked at load against the deployment's operational
 templates. A window or a currency adds the draft's time predicate, whose
-literals each request fills at its instant; it only narrows what the CDR
-returns, and the engine applies the window, the currency, the selection,
-the uncertain-row rule, the order, the reduction and the cardinality.
+literals each request fills at its instant. The query is ordered by the
+version uid and read in pages until a short page (draft "Paging"); the
+engine applies the window, the currency, the selection, the uncertain-row
+rule, the order, the reduction and the cardinality.
 A terminology function in a selection is never compiled into AQL either:
 the engine evaluates the selection on each row after the read (5.4).
 
