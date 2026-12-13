@@ -213,6 +213,75 @@ pub async fn key_by_id<'e>(
     Ok(Some(kek.unwrap_key(key_id, &algorithm, &wrapped)?))
 }
 
+/// How the subject key of one work plan execution reads.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum ExecutionKey {
+    /// The execution seals nothing.
+    Unsealed,
+    /// The execution's key, opened under the key-encryption key.
+    Open(std::sync::Arc<SubjectKey>),
+    /// The execution is sealed and no key-encryption key was given.
+    Locked,
+    /// The execution's key was erased.
+    Erased,
+}
+
+/// The columns of an execution's key read: the execution, its key id, and
+/// the key's wrapped bytes, algorithm and key-encryption key.
+type ExecutionKeyRow = (
+    Uuid,
+    Option<Uuid>,
+    Option<Vec<u8>>,
+    Option<String>,
+    Option<String>,
+);
+
+/// Opens, in one statement, the subject key of each execution of
+/// `executions` under `kek`; an execution the store does not hold is left
+/// out.
+///
+/// # Errors
+///
+/// Returns [`SubjectError::KekMissing`] for a key wrapped under another
+/// key-encryption key, and another [`SubjectError`] when the statement fails
+/// or a key does not open.
+pub async fn keys_of_executions<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    executions: &[Uuid],
+    kek: Option<&Kek>,
+) -> Result<std::collections::BTreeMap<Uuid, ExecutionKey>, SubjectError> {
+    let rows: Vec<ExecutionKeyRow> = sqlx::query_as(
+        "SELECT p.execution_id, p.key_id, s.wrapped_key, s.wrap_algorithm, s.kek_id \
+             FROM work_plan_execution p LEFT JOIN subject_key s ON s.key_id = p.key_id \
+             WHERE p.execution_id = ANY($1)",
+    )
+    .bind(executions)
+    .fetch_all(executor)
+    .await?;
+    let mut keys = std::collections::BTreeMap::new();
+    for (execution, key_id, wrapped, algorithm, wrapped_under) in rows {
+        let key = match (key_id, wrapped, algorithm, wrapped_under, kek) {
+            (None, ..) => ExecutionKey::Unsealed,
+            (Some(_), _, _, _, None) => ExecutionKey::Locked,
+            (Some(key_id), Some(wrapped), Some(algorithm), Some(wrapped_under), Some(kek)) => {
+                if wrapped_under != kek.id() {
+                    return Err(SubjectError::KekMissing {
+                        key_id,
+                        kek_id: wrapped_under,
+                    });
+                }
+                ExecutionKey::Open(std::sync::Arc::new(
+                    kek.unwrap_key(key_id, &algorithm, &wrapped)?,
+                ))
+            }
+            (Some(_), ..) => ExecutionKey::Erased,
+        };
+        keys.insert(execution, key);
+    }
+    Ok(keys)
+}
+
 /// The columns of a `subject_key` row a rotation reads: the key id, the
 /// wrapped key with its algorithm and key-encryption key, and the sealed
 /// EHR id with its algorithm.

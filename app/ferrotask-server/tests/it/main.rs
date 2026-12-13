@@ -116,6 +116,8 @@ mod restored;
 #[cfg(test)]
 mod run;
 #[cfg(test)]
+mod scheduler_drain_e2e;
+#[cfg(test)]
 mod scheduler_e2e;
 #[cfg(test)]
 mod settings;
