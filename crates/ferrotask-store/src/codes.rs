@@ -55,6 +55,9 @@ pub enum CodeError {
     /// The task is terminal.
     #[error("a task in {} is terminal", .0.as_str())]
     Terminal(TaskState),
+    /// A clear of the pin on a task whose priority no person pinned.
+    #[error("the task's priority is not pinned")]
+    NotPinned,
     /// A state outside the `TASK_STATE` set.
     #[error("the task's state is outside TASK_STATE")]
     State(#[source] lifecycle::Refusal),
@@ -118,6 +121,9 @@ pub async fn set_in(
         .is_terminal()
     {
         return Err(CodeError::Terminal(task.state));
+    }
+    if setting.change == Coded::Priority(None) && task.priority_pinned != Some(true) {
+        return Err(CodeError::NotPinned);
     }
     let header = Header::new(
         setting.now,
