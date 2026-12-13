@@ -36,6 +36,7 @@ use crate::history::{self, BODY_COLUMN};
 use crate::scope::{self, ScopeError, ScopeId, ScopeKind};
 use crate::seal::{SealError, SubjectKey};
 use crate::timer::{self, NewTimer, TimerError};
+use crate::unit::Unit;
 
 /// The event kind whose `time` is the instant an item was reached.
 const CREATED: &str = "ITEM_EXECUTION_CREATED_EVENT";
@@ -101,7 +102,7 @@ pub async fn execution(
     key: Option<&SubjectKey>,
 ) -> Result<usize, RearmError> {
     let live = live_scopes(tx, execution_id).await?;
-    let deferrals = crate::timing::deferral_timers(tx, execution_id, key)
+    let deferrals = crate::timing::deferral_timers(&mut Unit::new(tx), execution_id, key)
         .await
         .map_err(|error| RearmError::Deferral(execution_id, Box::new(error)))?;
     let mut rows: Vec<(ScopeId, String, jiff::Timestamp, String)> = deferrals

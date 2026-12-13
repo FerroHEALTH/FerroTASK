@@ -45,8 +45,8 @@ use crate::commit::{CommitPointError, NewPoint};
 use crate::execution::{self, Change, ExecutionError, Write};
 use crate::executor::{self, ExecutorError, Moved};
 use crate::seal::SubjectKey;
-use crate::timing::State;
 use crate::transition::{Applied, Recording};
+use crate::unit::Unit;
 
 /// Who a dispatch went to, and so the one sender whose callbacks it
 /// accepts (section 7.6).
@@ -164,7 +164,7 @@ pub async fn prepare(
     let ItemExecution::TaskExecution(record) = stored.record else {
         return Err(DispatchError::NotADispatch);
     };
-    let read = resolved(&mut tx, stored.execution_id, &record, key).await?;
+    let read = resolved(&mut Unit::new(&mut tx), stored.execution_id, &record, key).await?;
     let artefact: Vec<u8> =
         sqlx::query_scalar("SELECT artefact_hash FROM work_plan_execution WHERE execution_id = $1")
             .bind(stored.execution_id)
@@ -212,12 +212,12 @@ struct Resolved {
 /// Resolves the dispatch task `task` of `execution_id` with its task
 /// definition, in `tx`.
 async fn resolved(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     execution_id: Uuid,
     task: &TaskExecution,
     key: Option<&SubjectKey>,
 ) -> Result<Resolved, DispatchError> {
-    let state = State::read(tx, execution_id, key).await?;
+    let state = tx.state(execution_id, key).await?;
     let item =
         phase::plan_item(&state.definition, &task.item_id).ok_or(ExecutorError::NotInDefinition)?;
     let (dispatch, reference) = match item {
@@ -294,8 +294,9 @@ pub async fn sent<C: CdrPort + Sync, E>(
     )?;
     let open = !lifecycle_ended(&task)?;
     let mut tx = pool.begin().await?;
+    let mut unit = Unit::new(&mut tx);
     let head = write(
-        &mut tx,
+        &mut unit,
         prepared.execution_id,
         &task,
         prepared.row_version,
@@ -327,10 +328,10 @@ pub async fn sent<C: CdrPort + Sync, E>(
     .bind(namespace)
     .bind(id)
     .bind(if open { "open" } else { "closed" })
-    .execute(&mut *tx)
+    .execute(&mut *unit)
     .await?;
     let head = after(
-        &mut tx,
+        &mut unit,
         cdr,
         prepared.execution_id,
         &task,
@@ -456,15 +457,16 @@ pub async fn callback<C: CdrPort + Sync>(
     recording: Recording<'_>,
 ) -> Result<CalledBack, DispatchError> {
     let mut tx = pool.begin().await?;
+    let mut unit = Unit::new(&mut tx);
     let found: Option<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT execution_id, task_execution_id FROM dispatch \
          WHERE correlation_id = $1 AND dispatch_state = 'open' FOR UPDATE",
     )
     .bind(calling.correlation_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut *unit)
     .await?;
     let (execution_id, task_execution) = found.ok_or(DispatchError::NoOpenDispatch)?;
-    let stored = execution::item(&mut tx, task_execution, recording.subject).await?;
+    let stored = execution::item(&mut unit, task_execution, recording.subject).await?;
     if stored.row_version != calling.expected {
         return Err(DispatchError::Conflict {
             expected: calling.expected,
@@ -473,7 +475,7 @@ pub async fn callback<C: CdrPort + Sync>(
     let ItemExecution::TaskExecution(task) = stored.record else {
         return Err(DispatchError::NotADispatch);
     };
-    let dispatchable = resolved(&mut tx, execution_id, &task, recording.subject)
+    let dispatchable = resolved(&mut unit, execution_id, &task, recording.subject)
         .await?
         .dispatchable;
     let mut dispatches = Dispatches::opened(
@@ -500,7 +502,7 @@ pub async fn callback<C: CdrPort + Sync>(
         calling.now,
     )?;
     let mut head = write(
-        &mut tx,
+        &mut unit,
         execution_id,
         &called,
         calling.expected,
@@ -514,11 +516,18 @@ pub async fn callback<C: CdrPort + Sync>(
             return Err(DispatchError::OutputUnfinished);
         }
         let subject = recording.subject.ok_or(ExecutionError::Unsealed)?;
-        crate::commit::record(&mut tx, subject, point).await?;
+        crate::commit::record(&mut unit, subject, point).await?;
     }
     if accepted.moved.is_some()
-        && let Some(after) =
-            after(&mut tx, cdr, execution_id, &called, calling.now, recording).await?
+        && let Some(after) = after(
+            &mut unit,
+            cdr,
+            execution_id,
+            &called,
+            calling.now,
+            recording,
+        )
+        .await?
     {
         head = after;
     }
@@ -535,7 +544,7 @@ pub async fn callback<C: CdrPort + Sync>(
 
 /// Writes `task` over its row at `expected` with `events`.
 async fn write(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     execution_id: Uuid,
     task: &TaskExecution,
     expected: i64,
@@ -543,30 +552,32 @@ async fn write(
     recording: Recording<'_>,
 ) -> Result<crate::history::Head, DispatchError> {
     let record = ItemExecution::from(task.clone());
-    match execution::write(
-        tx,
-        execution_id,
-        &Change {
-            items: vec![Write::Changed {
-                record: &record,
-                row_version: expected,
-            }],
-            ..Change::default()
-        },
-        events,
-        recording,
-    )
-    .await
+    match tx
+        .write(
+            execution_id,
+            &Change {
+                items: vec![Write::Changed {
+                    record: &record,
+                    row_version: expected,
+                }],
+                ..Change::default()
+            },
+            events,
+            recording,
+        )
+        .await
     {
         Ok(head) => Ok(head),
-        Err(ExecutionError::Conflict) => Err(DispatchError::Conflict { expected }),
+        Err(ExecutorError::Execution(ExecutionError::Conflict)) => {
+            Err(DispatchError::Conflict { expected })
+        }
         Err(error) => Err(error.into()),
     }
 }
 
 /// Runs the engine's moves after `task`'s move.
 async fn after<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     execution_id: Uuid,
     task: &TaskExecution,
