@@ -27,7 +27,7 @@ the `openEHR ITS-REST` row of docs/VERSIONS.md and a re-run of the script.
   Attribution-NoDerivs 3.0 Unported licence (CC BY-ND 3.0) and the
   computable artefacts (UML, XSD, JSON, BMM) under CC BY-SA 3.0.
 - Governing statement: CC BY-ND 3.0, the stricter of the statements, governs
-  the text (docs/architecture.md section 2.2; upstream report 12, issue #110). Using
+  the text (docs/architecture.md section 2.2; upstream report 2, issue #110). Using
   the text to implement it is permitted; publishing a modified copy is not,
   so these files stay verbatim and a correction is a patch applied only to
   an unpublished build copy.

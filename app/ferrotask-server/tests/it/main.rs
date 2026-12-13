@@ -64,6 +64,8 @@ mod feedback_e2e;
 #[cfg(test)]
 mod halt_e2e;
 #[cfg(test)]
+mod hold_expiry_e2e;
+#[cfg(test)]
 mod hooks_e2e;
 #[cfg(test)]
 mod hooks_module;

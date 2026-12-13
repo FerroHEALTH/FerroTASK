@@ -55,7 +55,7 @@ const DEPLOYMENT: &str = "4c3f0a1e-2b3d-4e5f-8a9b-0c1d2e3f4a51";
 /// The subject's EHR.
 const EHR: &str = "3b1f6a52-2c4d-4e8f-9a1b-0c2d3e4f5a71";
 /// The execution.
-const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_d800);
+pub(crate) const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_d800);
 
 pub(crate) fn kek() -> Kek {
     Kek::new("kek-a", &[0x4b; 32]).unwrap()
@@ -69,7 +69,7 @@ fn at(text: &str) -> ZonedDateTime {
     text.parse().unwrap()
 }
 
-fn work_plan() -> WorkPlan {
+pub(crate) fn work_plan() -> WorkPlan {
     let task = |id: &str| {
         json!({
             "_type": "PERFORMABLE_TASK", "id": id, "archetype_node_id": "id9",
