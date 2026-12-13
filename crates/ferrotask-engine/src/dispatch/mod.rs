@@ -21,6 +21,7 @@
 pub mod arguments;
 pub mod decision;
 pub mod exchange;
+pub mod outputs;
 pub mod record;
 pub mod resolve;
 
@@ -155,30 +156,30 @@ pub struct Request {
     /// What it sends, a hand-off's `part_of` filled in.
     pub target: Target,
     /// A system call's evaluated `input_map`.
-    pub arguments: Arguments,
+    pub arguments: Values,
 }
 
-/// The evaluated `input_map` of a `SYSTEM_CALL`: one canonical JSON value
-/// per input, by the signature's input name. Its `Debug` rendering names no
+/// The inputs or the outputs of a `SYSTEM_CALL`: one canonical JSON value
+/// per parameter, by the signature's name. Its `Debug` rendering names no
 /// value.
 #[derive(Clone, Default)]
-pub struct Arguments(BTreeMap<String, Box<RawValue>>);
+pub struct Values(BTreeMap<String, Box<RawValue>>);
 
-impl Arguments {
+impl Values {
     /// Takes `values`.
     #[must_use]
     pub fn new(values: BTreeMap<String, Box<RawValue>>) -> Self {
         Self(values)
     }
 
-    /// Returns the values by input name.
+    /// Returns the values by parameter name.
     #[must_use]
     pub fn values(&self) -> &BTreeMap<String, Box<RawValue>> {
         &self.0
     }
 }
 
-impl PartialEq for Arguments {
+impl PartialEq for Values {
     fn eq(&self, other: &Self) -> bool {
         self.0.len() == other.0.len()
             && self
@@ -191,17 +192,23 @@ impl PartialEq for Arguments {
     }
 }
 
-impl fmt::Debug for Arguments {
+impl fmt::Debug for Values {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("Arguments")
+        f.debug_tuple("Values")
             .field(&self.0.keys().collect::<Vec<_>>())
             .finish()
     }
 }
 
-impl serde::Serialize for Arguments {
+impl serde::Serialize for Values {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.0.serialize(serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Values {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        <BTreeMap<String, Box<RawValue>> as serde::Deserialize>::deserialize(deserializer).map(Self)
     }
 }
 

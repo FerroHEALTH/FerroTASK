@@ -210,13 +210,10 @@ fn cdr_lanes(
         acting,
         "the dispatch lane's identity does not build; no task is dispatched",
     );
-    let cancellations = crate::dispatch::start(
-        (store, cache),
-        &credentials.systems,
-        (dispatcher, subjects),
-        public_url,
-        stop.subscribe(),
-    );
+    let cancellations = crate::dispatch::channel((store, cache), &credentials.systems, public_url)
+        .map(|channel| {
+            crate::dispatch::start(store, channel, (dispatcher, subjects), stop.subscribe())
+        });
     [
         recovering.map(|task| (task, "the recovery lane")),
         commits.map(|task| (task, "the commit lane")),
@@ -553,6 +550,17 @@ fn rest_api(parts: &RestApi<'_>) -> Router {
         parts.acting.declaration.clone(),
     ))
     .with_module_trust(parts.acting.module_trust.clone());
+    let api = match crate::dispatch::channel(
+        (parts.store, parts.cache),
+        &parts.acting.credentials.systems,
+        parts.acting.public_url,
+    ) {
+        Some(channel) => api.with_external(crate::api::external::ExternalRequests::new(
+            channel,
+            Arc::clone(parts.cache),
+        )),
+        None => api,
+    };
     // NOTE: docs/architecture.md section 11.1: a subscription is taken only where the delivery lane runs.
     let api = if parts.acting.credentials.outbound.is_some() {
         api.with_subscriptions()
