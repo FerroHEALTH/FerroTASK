@@ -228,6 +228,17 @@ CREATE INDEX item_execution_by_execution ON item_execution (execution_id);
 -- The task executions query_worklist reads, by state.
 CREATE INDEX item_execution_tasks_by_state ON item_execution (state, execution_id)
   WHERE NOT is_group;
+-- The task executions in the order query_worklist offers them (PROC 2.0.0
+-- draft, "Worklist operations": priority, due time, available time, uid),
+-- which a page walks and leaves at its last task.
+CREATE INDEX item_execution_worklist_order ON item_execution (
+  priority_rank, due_second, due_nanosecond, available_second, available_nanosecond,
+  ((item_execution_id::text) COLLATE "C")
+) WHERE NOT is_group;
+-- The task executions with a time that is no instant, which refuse a
+-- worklist query that selects them (rule W1).
+CREATE INDEX item_execution_unread ON item_execution (item_execution_id)
+  WHERE NOT is_group AND (due_unread OR available_unread);
 
 -- An item execution keeps its place: its plan execution, item, number,
 -- parent and the execution it retries. A terminal one never changes state

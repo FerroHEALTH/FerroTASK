@@ -6389,6 +6389,14 @@
                   "$ref": "#/components/schemas/WorklistResult"
                 }
               }
+            },
+            "headers": {
+              "openehr-total-count": {
+                "description": "With count=true, the number of entries the caller may see that the filter selects.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
             }
           }
         },
@@ -6455,6 +6463,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "required": false,
+            "description": "true to count every entry the caller may see that the filter selects, named in the openehr-total-count header; the count reads every such entry.",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ]
       },
@@ -6507,6 +6524,14 @@
                   "$ref": "#/components/schemas/WorklistResult"
                 }
               }
+            },
+            "headers": {
+              "openehr-total-count": {
+                "description": "With count=true, the number of entries the caller may see that the filter selects.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
             }
           }
         },
@@ -6527,6 +6552,15 @@
             "description": "The page size; 50 when absent.",
             "schema": {
               "type": "integer"
+            }
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "required": false,
+            "description": "true to count every entry the caller may see that the filter selects, named in the openehr-total-count header; the count reads every such entry.",
+            "schema": {
+              "type": "boolean"
             }
           }
         ]
