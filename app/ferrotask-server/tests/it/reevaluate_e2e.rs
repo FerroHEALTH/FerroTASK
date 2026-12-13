@@ -232,18 +232,17 @@ async fn assert_act(stores: &Stores, key: &SubjectKey, uid: Uuid) -> String {
     );
     let acts = unattended_acts(stores, key, uid).await;
     assert_eq!(1, acts.len(), "one act record: {acts:?}");
-    let committed = acts.iter().find(|act| act["kind"] == "commit").unwrap();
+    let committed = &acts[0];
     assert_eq!(CLIENT, committed["actor"], "{committed}");
-    assert_eq!("clinician-b", committed["approver"], "{committed}");
+    assert_eq!("clinician-b", committed["authorised_by"], "{committed}");
     assert!(
-        committed["grant"]["value"]
+        committed["authorisation"]
             .as_str()
-            .unwrap()
-            .starts_with("ferrotask.eu::automation_grant."),
+            .is_some_and(|grant| grant.starts_with("ferrotask.eu::automation_grant.")),
         "{committed}"
     );
     assert_eq!(SCORE_OUTPUT, committed["output"], "{committed}");
-    assert_eq!(format!("{SCORE_TEXT:?}"), committed["value"], "{committed}");
+    assert_eq!(SCORE_TEXT, committed["value"], "{committed}");
     committed["committed_version"]["value"]
         .as_str()
         .unwrap_or_else(|| panic!("a commit names its version: {committed}"))
@@ -285,15 +284,10 @@ async fn a_score_whose_switch_is_turned_off_before_its_write_is_held_and_never_w
             (state.as_str(), class.as_deref()),
             "the point waits for an operator"
         );
-        let kinds: Vec<Value> = unattended_acts(&stores, &key, decision)
-            .await
-            .iter()
-            .map(|act| act["kind"].clone())
-            .collect();
         assert_eq!(
-            vec![Value::from("apply")],
-            kinds,
-            "no commit act joins the chain"
+            Vec::<Value>::new(),
+            unattended_acts(&stores, &key, decision).await,
+            "no act joins the chain"
         );
     })
     .await;
