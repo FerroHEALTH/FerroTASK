@@ -875,14 +875,13 @@ pub async fn list<K: Kinded>(
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let artefacts = library::list(&mut conn)
+    let artefacts = library::list(&mut conn, K::KIND, page.window())
         .await
         .map_err(|error| ApiError::store(&error))?
         .iter()
-        .filter(|stored| stored.kind == K::KIND)
         .map(Described::of)
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(binding::read(&page.apply(artefacts), None))
+    Ok(binding::read(&artefacts, None))
 }
 
 /// A load report: how the automation policy handles every output and
