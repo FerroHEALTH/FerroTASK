@@ -15,8 +15,10 @@
 //! [`load::LoadContext`]. [`evaluate`] evaluates a loaded module for one
 //! subject at one instant into its `EVALUATION_RESULT` (master10), and
 //! [`suite`] runs the module's own test suites (master11), and [`render`]
-//! renders the emitted cards as CDS Hooks cards (master09). [`priority`]
-//! reads the `task priority` code a `worklist_priority` output names.
+//! renders the emitted cards as CDS Hooks cards (master09). [`service`] is
+//! master10's evaluation service over a caller's CDR port, and
+//! [`priority`] reads the `task priority` code a `worklist_priority`
+//! output names.
 
 pub mod artefact;
 pub mod canonical;
@@ -29,6 +31,7 @@ pub mod priority;
 mod read;
 pub mod refusal;
 pub mod render;
+pub mod service;
 pub mod set;
 pub mod suite;
 pub mod trust;

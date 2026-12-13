@@ -1001,7 +1001,12 @@ pub(crate) async fn events(
     // NOTE: docs/architecture.md section 11.1: an event of a patient the caller does not read is absent from the answer.
     let (keys, erased) = api.history_keys(principal, key_ids).await?;
     let readable: Vec<Uuid> = keys.keys().chain(&erased).copied().collect();
-    let slice = Slice::page(execution_id, range, &readable, (page.offset, page.fetch));
+    let slice = Slice::page(
+        execution_id,
+        range,
+        &readable,
+        (page.offset, Some(page.fetch)),
+    );
     let rows = history::slice(api.store.pool(), &slice)
         .await
         .map_err(|error| ApiError::store(&error))?;

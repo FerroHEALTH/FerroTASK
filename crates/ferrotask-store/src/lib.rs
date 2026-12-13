@@ -80,6 +80,7 @@ pub mod library;
 pub mod lifecycle;
 pub mod merkle;
 pub mod moves;
+pub mod page;
 pub mod poll;
 pub mod populate;
 pub mod priority;

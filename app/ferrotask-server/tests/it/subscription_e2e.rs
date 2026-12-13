@@ -15,13 +15,9 @@
     reason = "a delivery's body and a history event are JSON on the wire"
 )]
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use axum::Router;
 use axum::http::StatusCode;
-use axum::routing::post;
-use ferrohealth_server::section::ServerSection;
 use ferrotask_server::subscription::Deliveries;
 use ferrotask_store::event_subscription::{self, NewSubscription};
 use ferrotask_store::history::{self, EventTarget};
@@ -29,7 +25,6 @@ use ferrotask_store::seal::Kek;
 use openehr_proc::draft::proc_2_0::execution::subscription_filter::SubscriptionFilter;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use serde_json::{Value, json};
-use tempfile::NamedTempFile;
 use uuid::Uuid;
 
 use reqwest::Method;
@@ -40,75 +35,6 @@ use crate::settings_e2e::{Stores, admitted, stores};
 
 /// The definition the execution runs.
 const DEFINITION: &str = "org.example::openEHR-PROC-WORK_PLAN.subscribed.v1.0.0";
-
-/// An `https` endpoint on the loopback that records every body posted to
-/// it and refuses the first `refusals` with `503`.
-struct Endpoint {
-    url: String,
-    received: Arc<Mutex<Vec<Value>>>,
-    tls: rustls::ClientConfig,
-    _files: (NamedTempFile, NamedTempFile),
-    _server: tokio::task::JoinHandle<()>,
-}
-
-async fn endpoint(refusals: usize) -> Endpoint {
-    let minted = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
-    let certificate = NamedTempFile::new().unwrap();
-    std::fs::write(certificate.path(), minted.cert.pem()).unwrap();
-    let key = NamedTempFile::new().unwrap();
-    std::fs::write(key.path(), minted.signing_key.serialize_pem()).unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let section: ServerSection = serde_json::from_value(json!({
-        "listen": format!("127.0.0.1:{port}"),
-        "tls": {
-            "certificate_file": certificate.path(),
-            "key_file": key.path()
-        }
-    }))
-    .unwrap();
-    let received = Arc::new(Mutex::new(Vec::new()));
-    let left = Arc::new(AtomicUsize::new(refusals));
-    let (seen, refusing) = (Arc::clone(&received), Arc::clone(&left));
-    let app = Router::new().route(
-        "/events",
-        post(move |body: axum::body::Bytes| {
-            let (seen, refusing) = (Arc::clone(&seen), Arc::clone(&refusing));
-            async move {
-                seen.lock()
-                    .unwrap()
-                    .push(serde_json::from_slice::<Value>(&body).unwrap());
-                if refusing
-                    .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-                    .is_ok()
-                {
-                    StatusCode::SERVICE_UNAVAILABLE
-                } else {
-                    StatusCode::NO_CONTENT
-                }
-            }
-        }),
-    );
-    let server = tokio::spawn(async move {
-        let _served = ferrohealth_server::serve::run(
-            listener,
-            app,
-            &section,
-            ferrohealth_health::lifecycle::Lifecycle::default(),
-            std::future::pending(),
-        )
-        .await;
-    });
-    let mut roots = rustls::RootCertStore::empty();
-    roots.add(minted.cert.der().clone()).unwrap();
-    Endpoint {
-        url: format!("https://localhost:{port}/events"),
-        received,
-        tls: ferrotask_cdr::adapter::client_tls(roots).unwrap(),
-        _files: (certificate, key),
-        _server: server,
-    }
-}
 
 /// An event of `class` at `sequence` from the engine, with `fields`.
 fn event(class: &str, sequence: i64, fields: &Value) -> ExecutionEvent {
@@ -199,7 +125,8 @@ async fn a_subscription_delivers_each_matching_event_after_it_in_order_until_it_
         return;
     }
     let stores = stores().await;
-    let endpoint = endpoint(1).await;
+    let peer = crate::https_stub::start(1).await;
+    let url = format!("{}/events", peer.base);
     let execution = execution(&stores).await;
     append(
         &stores,
@@ -219,7 +146,7 @@ async fn a_subscription_delivers_each_matching_event_after_it_in_order_until_it_
         &NewSubscription {
             id: subscription,
             subscriber: "subscriber-1",
-            endpoint: &endpoint.url,
+            endpoint: &url,
             filter: &filter,
             covered: Some(&[DEFINITION.to_owned()]),
             subjects: &[],
@@ -247,14 +174,14 @@ async fn a_subscription_delivers_each_matching_event_after_it_in_order_until_it_
     )
     .await;
     let kek = Arc::new(Kek::new("kek-a", &[0x4b; 32]).unwrap());
-    let lane = Deliveries::new(stores.application.clone(), kek, &endpoint.tls).unwrap();
+    let lane = Deliveries::new(stores.application.clone(), kek, &peer.tls).unwrap();
 
     assert_eq!(
         0,
         lane.round().await.unwrap(),
         "the endpoint refuses the first delivery"
     );
-    assert_eq!(1, endpoint.received.lock().unwrap().len());
+    assert_eq!(1, peer.posted().len());
     assert_eq!(
         0,
         lane.round().await.unwrap(),
@@ -262,7 +189,7 @@ async fn a_subscription_delivers_each_matching_event_after_it_in_order_until_it_
     );
     due_now(&stores).await;
     assert_eq!(1, lane.round().await.unwrap(), "the retry is answered 204");
-    let received = endpoint.received.lock().unwrap().clone();
+    let received: Vec<Value> = peer.posted().into_iter().map(|post| post.body).collect();
     assert_eq!(2, received.len(), "{received:?}");
     assert_eq!(
         received[0], received[1],
@@ -287,7 +214,7 @@ async fn a_subscription_delivers_each_matching_event_after_it_in_order_until_it_
     )
     .await;
     assert_eq!(1, lane.round().await.unwrap());
-    let third = endpoint.received.lock().unwrap().last().cloned().unwrap();
+    let third = peer.posted().last().cloned().unwrap().body;
     assert_eq!(vec![5], sequences(&third), "{third}");
 
     let version: i64 =
@@ -309,11 +236,11 @@ async fn a_subscription_delivers_each_matching_event_after_it_in_order_until_it_
         &[&|sequence| context(sequence, "after")],
     )
     .await;
-    let before = endpoint.received.lock().unwrap().len();
+    let before = peer.posted().len();
     assert_eq!(0, lane.round().await.unwrap());
     assert_eq!(
         before,
-        endpoint.received.lock().unwrap().len(),
+        peer.posted().len(),
         "an ended subscription delivers nothing"
     );
 }
