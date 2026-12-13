@@ -935,6 +935,24 @@ impl CdrPort for Stub {
     }
 }
 
+/// The application role's store with the pool `serve` opens by default
+/// (`store.pool_size`, 10).
+async fn serve_pool(case: &Case) -> ferrotask_store::store::Store {
+    let url = case.stores.postgres.url();
+    let (_, rest) = url.split_once('@').unwrap();
+    let options = ferrotask_store::transport::StoreOptions::from_url(
+        "store.url",
+        &ferrohealth_secret::secret_url::SecretUrl::new(format!(
+            "postgres://task_app:task_app@{rest}"
+        )),
+    )
+    .unwrap()
+    .with_root_certificate(case.stores.postgres.ca().as_bytes().to_vec());
+    ferrotask_store::store::Store::connect(&options, 10)
+        .await
+        .unwrap()
+}
+
 /// The seconds a pass of `points` new points takes at `in_flight`, over a
 /// CDR that answers every call after 50 ms.
 async fn timed_pass(case: &Case, points: usize, in_flight: usize) -> f64 {
@@ -942,7 +960,7 @@ async fn timed_pass(case: &Case, points: usize, in_flight: usize) -> f64 {
         case.intend(&key(&format!("scale-{in_flight}-{n}"))).await;
     }
     let committer = Committer::new(
-        case.stores.application.clone(),
+        serve_pool(case).await,
         Stub::default(),
         "ferrotask",
         Arc::new(kek()),
