@@ -25,14 +25,14 @@ use crate::fixture::plans;
 
 /// The worked module.
 const MODULE: &str =
-    include_str!("../../../../conformance/cds-cases/bases/sepsis_screen.module.json");
+    include_str!("../../../../docs/drafts/cds/examples/sepsis_screen.module.json");
 
 /// The operational template its paths resolve in and its manifest pins.
-const TEMPLATE: &[u8] = include_bytes!("../../../../conformance/cds-cases/bases/sepsis_screen.opt");
+const TEMPLATE: &[u8] = include_bytes!("../../../../docs/drafts/cds/examples/sepsis_screen.opt");
 
 /// The example signing key's public JSON Web Key.
 const KEY: &str =
-    include_str!("../../../../conformance/cds-cases/bases/sepsis_screen.public.jwk.json");
+    include_str!("../../../../docs/drafts/cds/examples/sepsis_screen.public.jwk.json");
 
 /// The PROC 2.0.0 draft's worked work plan.
 const PLAN: &str =

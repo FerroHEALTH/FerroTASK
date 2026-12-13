@@ -25,12 +25,12 @@ pub(crate) const EXAMPLE: &[u8] =
 
 /// The CDS 3.0.0 draft's worked module the worked example calls.
 const SCREEN_MODULE: &[u8] =
-    include_bytes!("../../../../conformance/cds-cases/bases/sepsis_screen.module.json");
+    include_bytes!("../../../../docs/drafts/cds/examples/sepsis_screen.module.json");
 
 /// The CDS 3.0.0 draft's other worked module, whose required inputs no data
 /// requirement fills.
 const CHA2DS2_MODULE: &[u8] =
-    include_bytes!("../../../../conformance/cds-cases/bases/cha2ds2_vasc.module.json");
+    include_bytes!("../../../../docs/drafts/cds/examples/cha2ds2_vasc.module.json");
 
 /// The id the worked example's decision call names.
 pub(crate) const SCREEN: &str = "org.example::sepsis_screen.v1.2.0";

@@ -16,7 +16,7 @@ use openehr_rm::Generation;
 use super::{compiled, requirement};
 
 const EXAMPLE: &str =
-    include_str!("../../../../../conformance/cds-cases/bases/cha2ds2_vasc.module.json");
+    include_str!("../../../../../docs/drafts/cds/examples/cha2ds2_vasc.module.json");
 
 fn refusal(json: &str, reader: Reader) -> (String, Fault) {
     let error = CompiledRequirement::compile(
