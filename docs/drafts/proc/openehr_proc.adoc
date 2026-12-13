@@ -1249,7 +1249,7 @@ follows, whichever operation ended the execution:
 * a decision task that is `underway` is cancelled, and the engine binds no
   output of its evaluation; the CDS evaluation service has no operation
   that withdraws a request, so a result the module engine still creates
-  stays a decision record of its own and is never read by the execution;
+  is never read by the execution;
 * a person's `underway` or `suspended` task is held
   (<<_interruption_of_underway_work>>), with the outcome `abandon` under
   `abandon_execution` and `cancel` under the other two.
