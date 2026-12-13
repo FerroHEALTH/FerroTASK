@@ -18,7 +18,7 @@ use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::api_e2e::{Case, case, code, send, serve_with};
+use crate::api_e2e::{Case, case, code, send, serve_as};
 use crate::commit_e2e::adapter;
 use crate::hooks_e2e::{Bed, uploaded};
 use crate::hooks_module::{MODULE_ID, signed};
@@ -59,12 +59,13 @@ async fn deployed(case: &Case) -> (String, String) {
         Person::new("privacy-1", [Role::PrivacyOfficer]),
         Person::new("reviewer-1", [Role::Reviewer]),
     ] {
-        let (base, _server) = serve_with(
+        let (base, _server) = serve_as(
             &case.stores,
-            (case.service.clone(), adapter(&case.cdr)),
+            case.service.clone(),
+            (adapter(&case.cdr), module.keyring.clone()),
             &case.log,
-            (person, Vec::new()),
-            module.keyring.clone(),
+            person,
+            Vec::new(),
         )
         .await;
         bases.push(base);

@@ -24,7 +24,7 @@ use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, EhrId, VersionUid};
 use ferrotask_server::audit::AccessLog;
 use ferrotask_server::audit::cdr::{Recorded, Recorder};
-use ferrotask_server::commit::Committer;
+use ferrotask_server::commit::{Committer, UNAUTHORISED};
 use ferrotask_server::declaration::{CdrDeclaration, Declaration};
 use ferrotask_server::hooks::catalog::StoreCatalog;
 use ferrotask_server::priority::Priorities;
@@ -104,6 +104,12 @@ fn committer(stores: &Stores, log: AccessLog, port: ItsRestCdr) -> Committer<Rec
         Arc::new(kek()),
         Backoff::default(),
     )
+    .with_authority(Priorities::new(
+        stores.application.clone(),
+        Arc::new(kek()),
+        CLIENT,
+        CdrDeclaration::new(Declaration::Declared),
+    ))
 }
 
 /// The re-evaluation over `stores` under [`CLIENT`], reading `port`, its
@@ -264,4 +270,64 @@ async fn assert_act(stores: &Stores, key: &SubjectKey, uid: &str) -> String {
         .as_str()
         .unwrap_or_else(|| panic!("a commit names its version: {committed}"))
         .to_owned()
+}
+
+// NOTE: docs/architecture.md section 10.3: a score's authorisation is checked again at its write.
+#[tokio::test]
+async fn a_score_whose_switch_is_turned_off_before_its_write_is_held_and_never_written() {
+    const CASE: &str =
+        "a_score_whose_switch_is_turned_off_before_its_write_is_held_and_never_written";
+    if !admitted(CASE) {
+        return;
+    }
+    // NOTE: EHRbase's EHR answer has no ehr_access (#657), and its stored query name carries the version (#655).
+    deviates_on_ehrbase(&[655, 657], CASE, async move {
+        let cdr = cdr().await.unwrap();
+        let seed = seeded(&cdr, 1, 2).await;
+        let (stores, module, _) = Box::pin(deployed(&adapter(&cdr))).await;
+        let ehr = seed.ehrs[0].ehr_id.as_str();
+        let key = subject::key_for(stores.application.pool(), ehr, &lookup(), &kek())
+            .await
+            .unwrap();
+        Box::pin(executing(&stores, ehr, &key)).await;
+        let (log, _records) = memory();
+        let reevaluator = reevaluator(&stores, adapter(&cdr), module.keyring, log.clone()).await;
+        let now = "2026-12-11T10:00:00+00:00[UTC]".parse().unwrap();
+        assert_eq!(1, reevaluator.drain(&now).await.unwrap().intended);
+        switch(&stores, false).await;
+        let attempted = committer(&stores, log, adapter(&cdr)).pass().await.unwrap();
+        assert_eq!(1, attempted.len(), "{attempted:?}");
+        let (state, class, decision): (String, Option<String>, Uuid) =
+            sqlx::query_as("SELECT commit_state, refusal_class, decision_uid FROM commit_point")
+                .fetch_one(stores.application.pool())
+                .await
+                .unwrap();
+        assert_eq!(
+            ("held", Some(UNAUTHORISED)),
+            (state.as_str(), class.as_deref()),
+            "the point waits for an operator"
+        );
+        let kinds: Vec<Value> = history::rows(stores.application.pool(), decision)
+            .await
+            .unwrap()
+            .iter()
+            .filter(|row| row.event_kind == decision::UNATTENDED_ACT)
+            .map(|row| {
+                let body = key
+                    .open(
+                        history::BODY_COLUMN,
+                        row.seal_algorithm.as_deref().unwrap(),
+                        &row.body,
+                    )
+                    .unwrap();
+                serde_json::from_slice::<Value>(&body).unwrap()["kind"].clone()
+            })
+            .collect();
+        assert_eq!(
+            vec![Value::from("apply")],
+            kinds,
+            "no commit act joins the chain"
+        );
+    })
+    .await;
 }

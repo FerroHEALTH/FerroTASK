@@ -20,6 +20,8 @@ use std::sync::Arc;
 use axum::Router;
 use ferrohealth_smart::resource::Honoured;
 use ferrotask_cdr::adapter::ItsRestCdr;
+use ferrotask_cds::trust::Keyring;
+use ferrotask_engine::cdr::{CdrPort as _, Template, TemplateId};
 use ferrotask_server::api::grant::Grant;
 use ferrotask_server::api::{Admission, Admit, Api, BASE, Keys, Operations, Principal, routes};
 use ferrotask_server::audit::AccessLog;
@@ -202,7 +204,7 @@ pub(crate) fn code(body: &Value) -> &str {
 pub(crate) struct Case {
     pub(crate) stores: Stores,
     pub(crate) client: reqwest::Client,
-    base: String,
+    pub(crate) base: String,
     subject_id: String,
     namespace: String,
     pub(crate) ehr_id: String,
@@ -367,17 +369,18 @@ async fn answer(response: reqwest::Response) -> (StatusCode, Value) {
 }
 
 /// Serves the API for a caller whose CDR port is `cdr`, each call that
-/// reaches patient data recorded in `log` in the caller's name.
+/// reaches patient data recorded in `log` in the caller's name, loading a
+/// `published` decision module under the keys of `trust`.
 async fn serve(
     stores: &Stores,
     service: Service,
-    cdr: ItsRestCdr,
+    (cdr, trust): (ItsRestCdr, Keyring),
     log: &AccessLog,
 ) -> (String, tokio::task::JoinHandle<()>) {
     serve_as(
         stores,
         service,
-        cdr,
+        (cdr, trust),
         log,
         Person::new(NURSE, []),
         Vec::new(),
@@ -387,32 +390,13 @@ async fn serve(
 
 /// Serves the API as [`serve`] does, for `nurse`, with the settings and
 /// halt routes' services.
-async fn serve_as(
+pub(crate) async fn serve_as(
     stores: &Stores,
     service: Service,
-    cdr: ItsRestCdr,
+    (cdr, trust): (ItsRestCdr, Keyring),
     log: &AccessLog,
     nurse: Person,
     roles: Vec<Value>,
-) -> (String, tokio::task::JoinHandle<()>) {
-    serve_with(
-        stores,
-        (service, cdr),
-        log,
-        (nurse, roles),
-        ferrotask_cds::trust::Keyring::default(),
-    )
-    .await
-}
-
-/// Serves the API as [`serve_as`] does, loading a published module under
-/// `keyring`.
-pub(crate) async fn serve_with(
-    stores: &Stores,
-    (service, cdr): (Service, ItsRestCdr),
-    log: &AccessLog,
-    (nurse, roles): (Person, Vec<Value>),
-    keyring: ferrotask_cds::trust::Keyring,
 ) -> (String, tokio::task::JoinHandle<()>) {
     let recorder = Recorder::new(
         log.clone(),
@@ -480,7 +464,7 @@ pub(crate) async fn serve_with(
     );
     let app = Router::new().nest(
         BASE,
-        routes().router(api.with_operations(operations).with_module_trust(keyring)),
+        routes().router(api.with_operations(operations).with_module_trust(trust)),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -491,6 +475,13 @@ pub(crate) async fn serve_with(
 }
 
 pub(crate) async fn case() -> Case {
+    Box::pin(trusting(|_served| Keyring::new())).await
+}
+
+/// A case whose caller's server loads a `published` decision module under
+/// the keys `trust` gives for the bytes the CDR serves as the seed's
+/// template.
+pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
     let cdr = cdr().await.unwrap();
     let seed = Seeder::new(cdr.base_url())
         .unwrap()
@@ -513,18 +504,31 @@ pub(crate) async fn case() -> Case {
         service,
         &crate::access::recorder(&log),
     );
+    let opt = match adapter(&cdr)
+        .template(&TemplateId::Adl14(TEMPLATE_ID.to_owned()))
+        .await
+    {
+        Ok(Template::Adl14(xml)) => xml.into_bytes(),
+        _ => ferrotask_testkit::seed::TEMPLATE.as_bytes().to_vec(),
+    };
     let case_service = service.clone();
-    let (base, server) = serve(&stores, service.clone(), adapter(&cdr), &log).await;
+    let (base, server) = serve(&stores, service.clone(), (adapter(&cdr), trust(&opt)), &log).await;
     let nowhere = MockServer::start().await;
     Mock::given(any())
         .respond_with(ResponseTemplate::new(404))
         .mount(&nowhere)
         .await;
-    let (outsider, other) = serve(&stores, service.clone(), adapter_at(&nowhere.uri()), &log).await;
+    let (outsider, other) = serve(
+        &stores,
+        service.clone(),
+        (adapter_at(&nowhere.uri()), Keyring::new()),
+        &log,
+    )
+    .await;
     let (admin, first) = serve_as(
         &stores,
         service.clone(),
-        adapter(&cdr),
+        (adapter(&cdr), Keyring::new()),
         &log,
         Person::new("admin-1", [Role::Administrator, Role::ClinicalApprover]),
         Vec::new(),
@@ -533,7 +537,7 @@ pub(crate) async fn case() -> Case {
     let (second, other_admin) = serve_as(
         &stores,
         service.clone(),
-        adapter(&cdr),
+        (adapter(&cdr), Keyring::new()),
         &log,
         Person::new("admin-2", [Role::Administrator]),
         Vec::new(),
@@ -542,7 +546,7 @@ pub(crate) async fn case() -> Case {
     let (corrector, third) = serve_as(
         &stores,
         service,
-        adapter(&cdr),
+        (adapter(&cdr), Keyring::new()),
         &log,
         Person::new(CORRECTOR, [Role::RecordCorrector, Role::Assigner]),
         vec![ward_nurse()],
@@ -562,10 +566,10 @@ pub(crate) async fn case() -> Case {
         corrector,
         servers: vec![server, other, first, other_admin, third],
         records,
-        service: case_service,
-        log,
         _nowhere: nowhere,
         _token: token,
+        service: case_service,
+        log,
         cdr,
     }
 }
