@@ -24,7 +24,8 @@ use serde_json::Value;
 use crate::fixture::plans;
 
 /// The worked module.
-const MODULE: &str = include_str!("../../../../conformance/cds-cases/bases/sepsis_screen.module.json");
+const MODULE: &str =
+    include_str!("../../../../conformance/cds-cases/bases/sepsis_screen.module.json");
 
 /// The operational template its paths resolve in and its manifest pins.
 const TEMPLATE: &[u8] = include_bytes!("../../../../conformance/cds-cases/bases/sepsis_screen.opt");
