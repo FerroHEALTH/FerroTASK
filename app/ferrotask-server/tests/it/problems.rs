@@ -13,6 +13,10 @@ use ferrohealth_server::stack::{self, StackPolicy};
 use ferrotask_server::api::error::{ApiError, proc};
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the problem is read as JSON, the wire seam it is answered at"
+)]
 async fn a_refusal_names_the_request_id_as_its_instance() {
     let lifecycle = Lifecycle::default();
     lifecycle.booted();
