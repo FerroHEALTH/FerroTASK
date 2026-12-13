@@ -302,7 +302,13 @@ pub fn acknowledge(
     }
     let applied = apply(hold, task, state)?;
     let ended = end(hold, HoldState::Acknowledged, stamp);
-    let event = event(Some(hold), &ended, EventSource::Performer, Some(actor), stamp)?;
+    let event = event(
+        Some(hold),
+        &ended,
+        EventSource::Performer,
+        Some(actor),
+        stamp,
+    )?;
     Ok(Ended {
         hold: ended,
         event,

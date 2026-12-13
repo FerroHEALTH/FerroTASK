@@ -15,7 +15,6 @@
 
 use openehr_proc::draft::proc_2_0::definition::choice_group::ChoiceGroup;
 use openehr_proc::draft::proc_2_0::definition::choice_kind::ChoiceKind;
-use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 

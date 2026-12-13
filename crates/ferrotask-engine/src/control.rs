@@ -17,12 +17,12 @@
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
-use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 
 use crate::execution::{Act, OpenTask, Work, status_open};
 use crate::history::{self, EventRefusal, Moved, Pending};
@@ -91,7 +91,8 @@ impl Changed {
     /// that ends it takes its `termination_time` when it has none.
     fn status(&mut self, act: &Act<'_>, to: ExecutionStatus) -> Result<(), ControlError> {
         let mut moved = self.execution.clone();
-        if !status_open(&to).map_err(ControlError::NotAStatus)? && moved.termination_time.is_none() {
+        if !status_open(&to).map_err(ControlError::NotAStatus)? && moved.termination_time.is_none()
+        {
             moved.termination_time = Some(Box::new(act.at.clone()));
         }
         moved.status = to;
@@ -224,13 +225,13 @@ pub fn mark_in_error(
             let mut marked = group.clone();
             marked.state = to.clone();
             marked.end_time = Some(Box::new(act.at.clone()));
-            changed.events.push(
-                Moved::checked(TaskTransition::MarkInError, to).event(
+            changed
+                .events
+                .push(Moved::checked(TaskTransition::MarkInError, to).event(
                     act.header(),
                     &ItemExecution::GroupExecution(Box::new(group.clone())),
                     &ItemExecution::GroupExecution(Box::new(marked.clone())),
-                )?,
-            );
+                )?);
             changed.groups.push(marked);
         }
     }
@@ -239,7 +240,9 @@ pub fn mark_in_error(
             let mut marked = plan.clone();
             marked.status = ExecutionStatus::EnteredInError;
             marked.end_time = Some(Box::new(act.at.clone()));
-            changed.events.push(history::changed(act.header(), plan, &marked)?);
+            changed
+                .events
+                .push(history::changed(act.header(), plan, &marked)?);
             changed.plans.push(marked);
         }
     }

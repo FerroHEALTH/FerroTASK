@@ -270,7 +270,9 @@ impl Allocation {
         };
         let mut moved = owned.clone();
         moved.state = to.clone();
-        events.push(Moved::checked(TaskTransition::Release, to.clone()).event(header, &owned, &moved)?);
+        events.push(
+            Moved::checked(TaskTransition::Release, to.clone()).event(header, &owned, &moved)?,
+        );
         Ok((moved, events))
     }
 }

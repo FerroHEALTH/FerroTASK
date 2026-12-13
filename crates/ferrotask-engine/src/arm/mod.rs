@@ -652,7 +652,11 @@ pub fn stamp(
                 .iter()
                 .map(|task| ItemRecord::TaskExecution(Box::new(task.clone()))),
         )
-        .filter(|record| stamped.iter().any(|(uid, _, _)| uid == history::Record::uid(record)))
+        .filter(|record| {
+            stamped
+                .iter()
+                .any(|(uid, _, _)| uid == history::Record::uid(record))
+        })
         .collect::<Vec<_>>();
     for event in events.iter_mut().chain(reached.events.iter_mut()) {
         for record in &records {

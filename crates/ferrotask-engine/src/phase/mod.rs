@@ -31,6 +31,7 @@ use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
+use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_lang::v1_1::el::value::ElValue;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
@@ -41,20 +42,19 @@ use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::task_group::TaskGroup;
 use openehr_proc::draft::proc_2_0::definition::task_plan::TaskPlan;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
-use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
-use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 
 use crate::arm::Timeline;
 use crate::execution::{Act, Loaded};
-use crate::history::{self, Attribution, EventRefusal, Header, Pending};
 use crate::focus::{self, FocusError};
 use crate::halt::{Halted, Halts};
+use crate::history::{self, Attribution, EventRefusal, Header, Pending};
 
 /// One parameter value a caller supplies, with the type it names.
 #[derive(Debug, Clone, PartialEq)]
@@ -869,6 +869,10 @@ pub fn terminate(
     let mut ended = execution.clone();
     ended.status = status;
     ended.termination_time = Some(Box::new(at.clone()));
-    let event = history::changed(Header::at(at.clone(), Attribution::system()), execution, &ended)?;
+    let event = history::changed(
+        Header::at(at.clone(), Attribution::system()),
+        execution,
+        &ended,
+    )?;
     Ok((ended, event))
 }

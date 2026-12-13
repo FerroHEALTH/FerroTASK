@@ -349,7 +349,7 @@ fn bindings(ctx: &mut Ctx<'_>, pass: &mut Pass<'_>) {
         for (j, binding) in items(&import.input_bindings).iter().enumerate() {
             let Some(input) = items(&imported.module().inputs)
                 .iter()
-                .find(|input| input.name == binding.input)
+                .find(|input| input.name == binding.target)
             else {
                 continue;
             };

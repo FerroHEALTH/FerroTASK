@@ -191,12 +191,7 @@ fn unattended(
             value: &value,
             inputs_present,
         };
-        match unattended::judge(
-            &facts,
-            case.deployment_ceiling.as_ref(),
-            authorised,
-            &act,
-        ) {
+        match unattended::judge(&facts, case.deployment_ceiling.as_ref(), authorised, &act) {
             Ok(_authorisation) => acting.push(output.name.clone()),
             Err(refusal) => {
                 refusals.insert(output.name.clone(), refusal.code());
@@ -406,24 +401,21 @@ fn output(expected: &OutputValue, actual: &OutputValue) -> Vec<String> {
     failures
 }
 
-/// Whether two written values are equal: numbers by value, RM values by
-/// their canonical JSON, others as written.
-fn same_value(expected: &str, actual: Option<&str>) -> bool {
+/// Whether two values in canonical JSON are equal by their RFC 8785 form,
+/// which writes a number by its value (master12, Reals).
+#[expect(
+    clippy::disallowed_types,
+    reason = "an OUTPUT_VALUE holds its value as canonical JSON (master10), the seam of the generated model"
+)]
+fn same_value(expected: &serde_json::Value, actual: Option<&serde_json::Value>) -> bool {
     let Some(actual) = actual else {
         return false;
     };
-    if let (Ok(a), Ok(b)) = (expected.parse::<f64>(), actual.parse::<f64>()) {
-        return a.to_bits() == b.to_bits();
-    }
     match (
-        serde_json::from_str(expected)
-            .ok()
-            .and_then(|v| crate::canonical::jcs_data(&v).ok()),
-        serde_json::from_str(actual)
-            .ok()
-            .and_then(|v| crate::canonical::jcs_data(&v).ok()),
+        crate::canonical::jcs_data(expected),
+        crate::canonical::jcs_data(actual),
     ) {
-        (Some(a), Some(b)) => a == b,
-        _ => expected == actual,
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
     }
 }

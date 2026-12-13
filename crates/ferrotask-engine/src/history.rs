@@ -533,7 +533,11 @@ impl Moved {
         before: &R,
         after: &R,
     ) -> Result<Pending, EventRefusal> {
-        event(header, Verb::Transition(self), Delta::of(Some(before), after)?)
+        event(
+            header,
+            Verb::Transition(self),
+            Delta::of(Some(before), after)?,
+        )
     }
 }
 
@@ -783,9 +787,13 @@ fn check(event: &ExecutionEvent) -> Result<(), EventRefusal> {
     if changes && target.is_none() {
         return Err(refusal("EXECUTION_EVENT", "Inv_change_has_target"));
     }
-    let class = change.and_then(|change| change.get(TYPE)).and_then(Value::as_str);
+    let class = change
+        .and_then(|change| change.get(TYPE))
+        .and_then(Value::as_str);
     if let Some(change) = change
-        && class.is_none_or(|class| !RECORDS.contains(&class) || change.keys().any(|name| silent(class, name)))
+        && class.is_none_or(|class| {
+            !RECORDS.contains(&class) || change.keys().any(|name| silent(class, name))
+        })
     {
         return Err(refusal("EXECUTION_EVENT", "Inv_change_is_record"));
     }
