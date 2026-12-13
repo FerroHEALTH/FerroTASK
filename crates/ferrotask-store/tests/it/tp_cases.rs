@@ -54,6 +54,7 @@ use ferrotask_store::history::{self, EventTarget};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use ferrotask_store::timing;
+use ferrotask_store::unit::Unit;
 use ferrotask_testkit::cdr::FixtureCdr;
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -327,7 +328,7 @@ async fn set(case: &Case, step: &Value) -> Value {
     .await
     .unwrap();
     timing::reevaluate(
-        &mut tx,
+        &mut Unit::new(&mut tx),
         &FixtureCdr::default(),
         EXECUTION,
         Some(variable),
