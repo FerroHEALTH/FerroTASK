@@ -391,9 +391,10 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
     /// most [`ATTEMPTS_PER_PASS`], up to the committer's in-flight bound
     /// side by side, and returns what each attempt ended in.
     ///
-    /// Each round claims its points by lease in a short transaction, calls
-    /// the CDR with no transaction open, and records each outcome in a
-    /// transaction of its own that holds the lease. Each attempt asks the
+    /// Whenever fewer points than the bound are in flight, a short
+    /// transaction claims more by lease; each attempt calls the CDR with no
+    /// transaction open and records its outcome in a transaction of its own
+    /// that holds the lease. Each attempt asks the
     /// CDR for the key before it writes, so a point is reconciled before
     /// every new attempt. A failed point waits by the backoff; once its
     /// budget runs out it moves to `commit pending` and is attempted again
@@ -408,27 +409,58 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
     pub async fn pass(&self) -> Result<Vec<Attempted>, CommitError> {
         let mut attempted: Vec<Attempted> = Vec::new();
         let mut ids: Vec<Uuid> = Vec::new();
-        while attempted.len() < ATTEMPTS_PER_PASS {
-            let limit = self.in_flight.min(ATTEMPTS_PER_PASS - attempted.len());
-            let (ready, until) = self.claim(&ids, limit).await?;
-            if ready.is_empty() {
-                break;
+        let mut running: Vec<Pin<Box<dyn Future<Output = Step> + Send + '_>>> = Vec::new();
+        let (mut attempting, mut claiming, mut exhausted) = (0_usize, false, false);
+        let mut failed = None;
+        loop {
+            let room = self
+                .in_flight
+                .saturating_sub(attempting)
+                .min(ATTEMPTS_PER_PASS.saturating_sub(attempted.len() + attempting));
+            if !claiming && !exhausted && failed.is_none() && room > 0 {
+                claiming = true;
+                let seen = ids.clone();
+                running.push(Box::pin(async move {
+                    Step::Claimed(room, self.claim(&seen, room).await)
+                }));
             }
-            let drained = ready.len() < limit;
-            ids.extend(ready.iter().map(|point| point.claimed.commit_id));
-            let lease = Lease {
-                claimant: &self.claimant,
-                until,
+            let Some(step) = next(&mut running).await else {
+                break;
             };
-            let ended = join_all(ready.into_iter().map(|point| self.attempt(point, lease))).await;
-            for one in ended {
-                attempted.push(one?);
-            }
-            if drained {
-                break;
+            match step {
+                Step::Claimed(room, Ok((ready, until))) => {
+                    claiming = false;
+                    exhausted |= ready.len() < room;
+                    ids.extend(ready.iter().map(|point| point.claimed.commit_id));
+                    for point in ready {
+                        attempting += 1;
+                        running.push(Box::pin(async move {
+                            let lease = Lease {
+                                claimant: &self.claimant,
+                                until,
+                            };
+                            Step::Attempted(self.attempt(point, lease).await)
+                        }));
+                    }
+                }
+                Step::Claimed(_, Err(error)) => {
+                    claiming = false;
+                    failed.get_or_insert(error);
+                }
+                Step::Attempted(Ok(one)) => {
+                    attempting -= 1;
+                    attempted.push(one);
+                }
+                Step::Attempted(Err(error)) => {
+                    attempting -= 1;
+                    failed.get_or_insert(error);
+                }
             }
         }
-        Ok(attempted)
+        match failed {
+            Some(error) => Err(error),
+            None => Ok(attempted),
+        }
     }
 
     /// Registers the key query once per committer; a failed registration
@@ -600,29 +632,30 @@ struct Ready {
     authorised: bool,
 }
 
-/// Runs `futures` side by side on the caller's task and returns their
-/// outputs in order.
-async fn join_all<F: Future>(futures: impl IntoIterator<Item = F>) -> Vec<F::Output> {
-    let mut running: Vec<Pin<Box<F>>> = futures.into_iter().map(Box::pin).collect();
-    let mut done: Vec<Option<F::Output>> = running.iter().map(|_| None).collect();
+/// One step of a pass: a claim of up to its room, or an attempt.
+enum Step {
+    Claimed(usize, Result<(Vec<Ready>, i64), CommitError>),
+    Attempted(Result<Attempted, CommitError>),
+}
+
+/// Polls `running` side by side on the caller's task until one ends,
+/// removes it and returns its output; `None` once none runs.
+async fn next<T>(running: &mut Vec<Pin<Box<dyn Future<Output = T> + Send + '_>>>) -> Option<T> {
+    if running.is_empty() {
+        return None;
+    }
     std::future::poll_fn(|cx| {
-        let mut pending = false;
-        for (future, slot) in running.iter_mut().zip(done.iter_mut()) {
-            if slot.is_none() {
-                match future.as_mut().poll(cx) {
-                    Poll::Ready(output) => *slot = Some(output),
-                    Poll::Pending => pending = true,
-                }
+        for index in 0..running.len() {
+            if let Some(future) = running.get_mut(index)
+                && let Poll::Ready(output) = future.as_mut().poll(cx)
+            {
+                drop(running.swap_remove(index));
+                return Poll::Ready(Some(output));
             }
         }
-        if pending {
-            Poll::Pending
-        } else {
-            Poll::Ready(())
-        }
+        Poll::Pending
     })
-    .await;
-    done.into_iter().flatten().collect()
+    .await
 }
 
 impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
