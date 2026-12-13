@@ -108,6 +108,7 @@ zeroize = "1.9.2"
 # The digests compare in constant time, and the digests and journal hashes
 # print as lower-case hexadecimal. Verified against crates.io on 2026-12-09.
 hex = "0.4.3"
+dhat = "0.3.3"
 subtle = "2.6.1"
 # The RFC 9980 ML-DSA-65+Ed25519 OpenPGP signatures of the anchors,
 # checkpoints, restore epochs and journal entries (docs/architecture.md

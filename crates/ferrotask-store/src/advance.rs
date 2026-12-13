@@ -15,7 +15,7 @@
 //! that caused it, reads the records again there, and lets
 //! [`ferrotask_engine::advance`] decide.
 
-use ferrotask_engine::advance::{self, AdvanceError};
+use ferrotask_engine::advance::{self, AdvanceError, Aggregated};
 use ferrotask_engine::arm::{self, NoAppointments};
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::execution::{Act, OpenTask};
@@ -25,6 +25,7 @@ use ferrotask_engine::phase::{self, HandOffs, Place};
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
+use openehr_proc::draft::proc_2_0::definition::task_group::TaskGroup;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
@@ -75,17 +76,17 @@ pub(crate) async fn after<C: CdrPort + Sync>(
         }
         let deferred = timing::deferred(tx, &state).await?;
         let (group, row_version) = state.group(&uid).ok_or(ExecutionError::Inconsistent)?;
-        let item = item_of(&state, &group)?;
+        let item = item_of(&state, group)?;
         let records = records_of(&state, &group.plan_execution);
         let mut changed = false;
         let mut group_now = group.clone();
         if !lifecycle::outcome(&group.state)
             .map_err(ExecutorError::State)?
             .is_terminal()
-            && let Some(aggregated) = advance::aggregate(&item, &group, &records, &deferred)?
+            && let Some(aggregated) = item.aggregate(group, &records, &deferred)?
         {
             more.extend(close(tx, execution_id, &state, &aggregated.close, now, recording).await?);
-            if let Some((group_moved, event)) = advance::group_moved(&group, aggregated.state, now)?
+            if let Some((group_moved, event)) = advance::group_moved(group, aggregated.state, now)?
             {
                 timing::write(
                     tx,
@@ -110,7 +111,7 @@ pub(crate) async fn after<C: CdrPort + Sync>(
             }
         }
         if state.work_plan.record.status == ExecutionStatus::Active
-            && let PlanItem::TaskGroup(definition) = &item
+            && let Some(definition) = item.task_group()
             && let Some(member) = advance::next(definition, &group_now, &records, &deferred)?
         {
             more.extend(
@@ -151,9 +152,41 @@ fn running(status: &ExecutionStatus) -> bool {
     matches!(status, ExecutionStatus::Active | ExecutionStatus::Suspended)
 }
 
+/// The plan item a group execution runs, borrowed from the definition.
+enum Item<'a> {
+    /// The body of a task plan.
+    Body(&'a TaskGroup),
+    /// A member of the definition.
+    Member(&'a PlanItem),
+}
+
+impl Item<'_> {
+    fn task_group(&self) -> Option<&TaskGroup> {
+        match self {
+            Self::Body(group) => Some(group),
+            Self::Member(PlanItem::TaskGroup(group)) => Some(group),
+            Self::Member(_) => None,
+        }
+    }
+
+    fn aggregate(
+        &self,
+        execution: &GroupExecution,
+        records: &[&ItemExecution],
+        deferred: &[HierObjectId],
+    ) -> Result<Option<Aggregated>, AdvanceError> {
+        match self {
+            Self::Body(group) => {
+                advance::aggregate_group(group, execution, records, deferred).map(Some)
+            }
+            Self::Member(item) => advance::aggregate(item, execution, records, deferred),
+        }
+    }
+}
+
 /// The plan item a group execution runs: a member of the definition, or
 /// the body of its task plan.
-fn item_of(state: &State, group: &GroupExecution) -> Result<PlanItem, ExecutorError> {
+fn item_of<'a>(state: &'a State, group: &GroupExecution) -> Result<Item<'a>, ExecutorError> {
     if group.parent.is_none() {
         let plan_id = state
             .plan_id(&group.plan_execution)
@@ -163,19 +196,19 @@ fn item_of(state: &State, group: &GroupExecution) -> Result<PlanItem, ExecutorEr
             .plans
             .iter()
             .find(|plan| plan.id == plan_id)
-            .map(|plan| PlanItem::TaskGroup(plan.body.clone()))
+            .map(|plan| Item::Body(&plan.body))
             .ok_or(ExecutorError::NotInDefinition);
     }
     phase::plan_item(&state.definition, &group.item_id)
-        .cloned()
+        .map(Item::Member)
         .ok_or(ExecutorError::NotInDefinition)
 }
 
-fn records_of(state: &State, plan_execution: &HierObjectId) -> Vec<ItemExecution> {
+fn records_of<'a>(state: &'a State, plan_execution: &HierObjectId) -> Vec<&'a ItemExecution> {
     state
         .items
         .iter()
-        .map(|stored| stored.record.clone())
+        .map(|stored| &stored.record)
         .filter(|record| match record {
             ItemExecution::TaskExecution(task) => &task.plan_execution == plan_execution,
             ItemExecution::GroupExecution(group) => &group.plan_execution == plan_execution,

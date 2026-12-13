@@ -50,6 +50,7 @@ use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::repeat_spec::RepeatSpec;
 use openehr_proc::draft::proc_2_0::definition::start_spec::StartSpec;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
+use openehr_proc::draft::proc_2_0::definition::task_group::TaskGroup;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
@@ -96,7 +97,33 @@ enum Record {
     Task(TaskExecution),
 }
 
+/// A [`Record`] borrowed from the state, cloned only when it is kept.
+#[derive(Debug, Clone, Copy)]
+enum Held<'a> {
+    Plan(&'a TaskPlanExecution, i64),
+    Group(&'a GroupExecution, i64),
+    Task(&'a TaskExecution),
+}
+
+impl Held<'_> {
+    fn to_owned(self) -> Record {
+        match self {
+            Self::Plan(plan, row_version) => Record::Plan(plan.clone(), row_version),
+            Self::Group(group, row_version) => Record::Group(group.clone(), row_version),
+            Self::Task(task) => Record::Task(task.clone()),
+        }
+    }
+}
+
 impl Record {
+    fn held(&self) -> Held<'_> {
+        match self {
+            Self::Plan(plan, row_version) => Held::Plan(plan, *row_version),
+            Self::Group(group, row_version) => Held::Group(group, *row_version),
+            Self::Task(task) => Held::Task(task),
+        }
+    }
+
     fn uid(&self) -> &HierObjectId {
         match self {
             Self::Plan(plan, _) => &plan.uid,
@@ -123,23 +150,23 @@ impl State {
     }
 
     /// The item id and timing members of `record`.
-    fn specs_of<'a>(&'a self, record: &'a Record) -> Option<(&'a str, Specs<'a>)> {
+    fn specs_of<'a>(&'a self, record: Held<'a>) -> Option<(&'a str, Specs<'a>)> {
         match record {
-            Record::Plan(plan, _) => self
+            Held::Plan(plan, _) => self
                 .definition
                 .plans
                 .iter()
                 .find(|spec| spec.id == plan.plan_id)
                 .map(|spec| (plan.plan_id.as_str(), Specs::of_plan(spec))),
             // NOTE: PROC 2.0.0 draft, CHOICE_GROUP: a decided event choice waits for no branch's event.
-            Record::Group(group, _) => self
+            Held::Group(group, _) => self
                 .specs(&group.plan_execution, &group.item_id)
                 .map(|specs| Specs {
                     branches: specs.branches.filter(|_| group.chosen_branch.is_none()),
                     ..specs
                 })
                 .map(|specs| (group.item_id.as_str(), specs)),
-            Record::Task(task) => self
+            Held::Task(task) => self
                 .specs(&task.plan_execution, &task.item_id)
                 .map(|specs| (task.item_id.as_str(), specs)),
         }
@@ -240,7 +267,7 @@ pub async fn task_definitions(
 ) -> Result<Vec<TaskDefinition>, ExecutorError> {
     let mut named = BTreeSet::new();
     for plan in &definition.plans {
-        collect_refs(&PlanItem::TaskGroup(plan.body.clone()), &mut named);
+        group_refs(&plan.body, &mut named);
     }
     named_definitions(tx, named).await
 }
@@ -276,17 +303,21 @@ async fn named_definitions(
         .collect()
 }
 
+fn group_refs(group: &TaskGroup, named: &mut BTreeSet<String>) {
+    let discretionary = group
+        .discretionary_items
+        .iter()
+        .flatten()
+        .map(|discretionary| &*discretionary.item);
+    for member in group.members.iter().chain(discretionary) {
+        collect_refs(member, named);
+    }
+}
+
 fn collect_refs(item: &PlanItem, named: &mut BTreeSet<String>) {
     let reference = match item {
         PlanItem::TaskGroup(group) => {
-            let discretionary = group
-                .discretionary_items
-                .iter()
-                .flatten()
-                .map(|discretionary| &*discretionary.item);
-            for member in group.members.iter().chain(discretionary) {
-                collect_refs(member, named);
-            }
+            group_refs(group, named);
             return;
         }
         PlanItem::ChoiceGroup(choice) => {
@@ -502,7 +533,7 @@ pub async fn fire<C: CdrPort + Sync>(
         .record(record_uid)
         .ok_or(ExecutionError::Inconsistent)?;
     let item_id = state
-        .specs_of(&record)
+        .specs_of(record.held())
         .map(|(item_id, _)| item_id.to_owned())
         .ok_or(ExecutorError::NotInDefinition)?;
     let fired_event = arm::fired(record.uid(), &item_id, now)?;
@@ -617,7 +648,7 @@ async fn timed_out(
 ) -> Result<(Vec<TaskExecution>, Option<&'static str>), ExecutorError> {
     let execution_id = state.work_plan.execution_id;
     let (_, specs) = state
-        .specs_of(record)
+        .specs_of(record.held())
         .ok_or(ExecutorError::NotInDefinition)?;
     let spec = specs.timeout.ok_or(ExecutorError::NotInDefinition)?;
     let open = state.open_in(record)?;
@@ -667,7 +698,7 @@ async fn exit_item(
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let execution_id = state.work_plan.execution_id;
     let (_, specs) = state
-        .specs_of(record)
+        .specs_of(record.held())
         .ok_or(ExecutorError::NotInDefinition)?;
     let spec = specs.exit.ok_or(ExecutorError::NotInDefinition)?;
     let open = state.open_in(record)?;
@@ -1029,10 +1060,10 @@ async fn item_moved<C: CdrPort + Sync>(
     }
     let mut more = Box::pin(until_moved(tx, cdr, state, moved, now, recording)).await?;
     let state = tx.state(execution_id, recording.subject).await?;
-    let mut waiting = Vec::new();
+    let mut open = Vec::new();
     for (group, row_version) in state.groups() {
         if group.plan_execution == moved.plan_execution && !ended(&group.state)? {
-            waiting.push(Record::Group(group.clone(), row_version));
+            open.push(Held::Group(group, row_version));
         }
     }
     for (task, _) in state.tasks() {
@@ -1040,14 +1071,19 @@ async fn item_moved<C: CdrPort + Sync>(
             && task.uid != moved.uid
             && !ended(&task.state)?
         {
-            waiting.push(Record::Task(task.clone()));
+            open.push(Held::Task(task));
         }
     }
-    for record in waiting {
-        let Some((_, specs)) = state.specs_of(&record) else {
-            continue;
-        };
-        for slot in events::item_events(&specs, &moved.item_id, &moved.state) {
+    let waiting: Vec<(Record, Vec<Slot>)> = open
+        .into_iter()
+        .filter_map(|held| {
+            let (_, specs) = state.specs_of(held)?;
+            let slots = events::item_events(&specs, &moved.item_id, &moved.state);
+            (!slots.is_empty()).then(|| (held.to_owned(), slots))
+        })
+        .collect();
+    for (record, slots) in waiting {
+        for slot in slots {
             match slot {
                 Slot::Start(index) => {
                     if let (Record::Task(..), Some(scope)) =
@@ -1836,7 +1872,7 @@ pub async fn notify<C: CdrPort + Sync>(
         .iter()
         .filter_map(|record| {
             state
-                .specs_of(record)
+                .specs_of(record.held())
                 .map(|(item_id, specs)| events::Waiting {
                     record: record.uid(),
                     item_id,
@@ -2332,7 +2368,7 @@ async fn settle(
             continue;
         };
         let outcome = state
-            .specs_of(&record)
+            .specs_of(record.held())
             .and_then(|(_, specs)| specs.exit)
             .map(|spec| spec.outcome.clone())
             .ok_or(ExecutorError::NotInDefinition)?;

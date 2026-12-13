@@ -289,10 +289,10 @@ fn unreached(required: Necessity) -> Member {
 }
 
 /// The views of the executions of `item_id` directly under `group`.
-fn under<'a>(records: &'a [Record], group: &HierObjectId, item_id: &str) -> Vec<View<'a>> {
+fn under<'a>(records: &[&'a Record], group: &HierObjectId, item_id: &str) -> Vec<View<'a>> {
     records
         .iter()
-        .map(view)
+        .map(|record| view(record))
         .filter(|view| view.parent == Some(group) && view.item_id == item_id)
         .collect()
 }
@@ -313,42 +313,12 @@ fn under<'a>(records: &'a [Record], group: &HierObjectId, item_id: &str) -> Vec<
 pub fn aggregate(
     item: &PlanItem,
     execution: &GroupExecution,
-    records: &[Record],
+    records: &[&Record],
     deferred: &[HierObjectId],
 ) -> Result<Option<Aggregated>, AdvanceError> {
     match item {
         PlanItem::TaskGroup(group) => {
-            let mut members = Vec::new();
-            let mut open = Vec::new();
-            for member in self::members(group, execution) {
-                let executions = under(records, &execution.uid, phase::item_id(member));
-                let (read, close) = member_of(member, &executions, deferred)?;
-                let own: Vec<HierObjectId> = executions
-                    .iter()
-                    .filter(|view| {
-                        lifecycle::outcome(view.state).is_ok_and(|outcome| outcome == Outcome::Open)
-                    })
-                    .map(|view| view.uid.clone())
-                    .collect();
-                members.push(read);
-                open.push((own, close));
-            }
-            let Aggregate { state, close } = match Shape::of(group)? {
-                Shape::Sequential => aggregate::sequential(&members)?,
-                Shape::Parallel(join) => aggregate::parallel(join, &members)?,
-            };
-            let mut closed: Vec<HierObjectId> = close
-                .iter()
-                .filter_map(|index| open.get(*index))
-                .flat_map(|(own, _)| own.iter().cloned())
-                .collect();
-            for (_, close) in &open {
-                closed.extend(close.iter().cloned());
-            }
-            Ok(Some(Aggregated {
-                state,
-                close: closed,
-            }))
+            aggregate_group(group, execution, records, deferred).map(Some)
         }
         PlanItem::ChoiceGroup(choice) => {
             let Some(chosen) = &execution.chosen_branch else {
@@ -376,6 +346,53 @@ pub fn aggregate(
     }
 }
 
+/// Returns the aggregate state of the execution `execution` of the task
+/// group `group`, as [`aggregate`] does for a `TASK_GROUP` item; a task
+/// plan's body is such a group with no item of its own.
+///
+/// # Errors
+///
+/// Returns an [`AdvanceError`] for a group shape, a member state or an
+/// end time the rules cannot read.
+pub fn aggregate_group(
+    group: &TaskGroup,
+    execution: &GroupExecution,
+    records: &[&Record],
+    deferred: &[HierObjectId],
+) -> Result<Aggregated, AdvanceError> {
+    let mut members = Vec::new();
+    let mut open = Vec::new();
+    for member in self::members(group, execution) {
+        let executions = under(records, &execution.uid, phase::item_id(member));
+        let (read, close) = member_of(member, &executions, deferred)?;
+        let own: Vec<HierObjectId> = executions
+            .iter()
+            .filter(|view| {
+                lifecycle::outcome(view.state).is_ok_and(|outcome| outcome == Outcome::Open)
+            })
+            .map(|view| view.uid.clone())
+            .collect();
+        members.push(read);
+        open.push((own, close));
+    }
+    let Aggregate { state, close } = match Shape::of(group)? {
+        Shape::Sequential => aggregate::sequential(&members)?,
+        Shape::Parallel(join) => aggregate::parallel(join, &members)?,
+    };
+    let mut closed: Vec<HierObjectId> = close
+        .iter()
+        .filter_map(|index| open.get(*index))
+        .flat_map(|(own, _)| own.iter().cloned())
+        .collect();
+    for (_, close) in &open {
+        closed.extend(close.iter().cloned());
+    }
+    Ok(Aggregated {
+        state,
+        close: closed,
+    })
+}
+
 /// Returns the member of the sequential group `execution` reached now.
 ///
 /// It is the first member with no execution under the group, once every
@@ -390,7 +407,7 @@ pub fn aggregate(
 pub fn next<'a>(
     group: &'a TaskGroup,
     execution: &GroupExecution,
-    records: &[Record],
+    records: &[&Record],
     deferred: &[HierObjectId],
 ) -> Result<Option<&'a PlanItem>, AdvanceError> {
     if group.ordering != GroupOrdering::Sequential

@@ -34,6 +34,7 @@ use openehr_proc::draft::proc_2_0::definition::plan_event::PlanEvent;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::start_spec::StartSpec;
 use openehr_proc::draft::proc_2_0::definition::state_trigger::StateTrigger;
+use openehr_proc::draft::proc_2_0::definition::task_group::TaskGroup;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
@@ -146,7 +147,7 @@ async fn item(
     if !open(&record)? {
         return Ok(Vec::new());
     }
-    let Some((_, specs)) = state.specs_of(&record) else {
+    let Some((_, specs)) = state.specs_of(record.held()) else {
         return Ok(Vec::new());
     };
     let Some(scope) = live_scope(tx, execution_id, uid).await? else {
@@ -319,7 +320,7 @@ pub(crate) async fn confirmed(
         .record(execution::uuid(&proposal.target)?)
         .ok_or(ExecutionError::Inconsistent)?;
     let (_, specs) = state
-        .specs_of(&record)
+        .specs_of(record.held())
         .ok_or(ExecutorError::NotInDefinition)?;
     let confirmed = (attribution, proposal.uid.clone());
     match proposal.kind {
@@ -922,20 +923,23 @@ pub(crate) fn any_armed(definition: &WorkPlan) -> bool {
 /// Whether the specs of a plan of `definition`, or of an item within one,
 /// are `wanted`.
 pub(crate) fn any_item(definition: &WorkPlan, wanted: fn(Specs<'_>) -> bool) -> bool {
+    fn members(group: &TaskGroup, wanted: fn(Specs<'_>) -> bool) -> bool {
+        group
+            .members
+            .iter()
+            .chain(
+                group
+                    .discretionary_items
+                    .iter()
+                    .flatten()
+                    .map(|discretionary| &*discretionary.item),
+            )
+            .any(|member| within(member, wanted))
+    }
     fn within(item: &PlanItem, wanted: fn(Specs<'_>) -> bool) -> bool {
         wanted(Specs::of(item))
             || match item {
-                PlanItem::TaskGroup(group) => group
-                    .members
-                    .iter()
-                    .chain(
-                        group
-                            .discretionary_items
-                            .iter()
-                            .flatten()
-                            .map(|discretionary| &*discretionary.item),
-                    )
-                    .any(|member| within(member, wanted)),
+                PlanItem::TaskGroup(group) => members(group, wanted),
                 PlanItem::ChoiceGroup(choice) => choice
                     .branches
                     .iter()
@@ -944,7 +948,9 @@ pub(crate) fn any_item(definition: &WorkPlan, wanted: fn(Specs<'_>) -> bool) -> 
             }
     }
     definition.plans.iter().any(|plan| {
-        wanted(Specs::of_plan(plan)) || within(&PlanItem::TaskGroup(plan.body.clone()), wanted)
+        wanted(Specs::of_plan(plan))
+            || wanted(Specs::of_group(&plan.body))
+            || members(&plan.body, wanted)
     })
 }
 

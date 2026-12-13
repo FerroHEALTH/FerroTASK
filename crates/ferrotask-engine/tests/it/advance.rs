@@ -144,7 +144,8 @@ fn aggregated(item: &PlanItem, records: &[Record]) -> Aggregated {
     let Some(Record::GroupExecution(group)) = records.first() else {
         panic!("the group comes first");
     };
-    advance::aggregate(item, group, records, &[])
+    let records: Vec<&Record> = records.iter().collect();
+    advance::aggregate(item, group, &records, &[])
         .unwrap()
         .unwrap()
 }
@@ -155,7 +156,8 @@ fn next_of(item: &PlanItem, records: &[Record]) -> Option<String> {
     else {
         panic!("a task group first");
     };
-    advance::next(definition, group, records, &[])
+    let records: Vec<&Record> = records.iter().collect();
+    advance::next(definition, group, &records, &[])
         .unwrap()
         .map(|member| ferrotask_engine::phase::item_id(member).to_owned())
 }
@@ -295,9 +297,10 @@ mod sequential {
             })
             .unwrap();
         let deferred = [ended];
+        let held: Vec<&Record> = records.iter().collect();
         assert_eq!(
             TaskState::Underway,
-            advance::aggregate(&item, execution, &records, &deferred)
+            advance::aggregate(&item, execution, &held, &deferred)
                 .unwrap()
                 .unwrap()
                 .state,
@@ -305,7 +308,7 @@ mod sequential {
         );
         assert_eq!(
             None,
-            advance::next(definition, execution, &records, &deferred).unwrap(),
+            advance::next(definition, execution, &held, &deferred).unwrap(),
             "the next member waits for the deferred repeat"
         );
         assert_eq!(next_of(&item, &records).as_deref(), Some("t1"));
