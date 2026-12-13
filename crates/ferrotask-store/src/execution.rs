@@ -785,10 +785,6 @@ struct Expected {
 impl Expected {
     /// Notes that the write stores `record`, which it creates when `new`.
     fn stores<R: history::Record>(&mut self, record: &R, new: bool) -> Result<(), ExecutionError> {
-        #[expect(
-            clippy::disallowed_types,
-            reason = "a record's canonical JSON, the form EXECUTION_EVENT.change carries, compared at the store's write seam"
-        )]
         let serde_json::Value::Object(json) = serde_json::to_value(record)? else {
             return Err(ExecutionError::Inconsistent);
         };
@@ -1305,7 +1301,7 @@ fn events_name(events: &[Pending], execution: Uuid, other: Uuid) -> bool {
                     change
                         .get(*name)
                         .and_then(|id| id.get("value"))
-                        .and_then(serde_json::Value::as_str)
+                        .and_then(|value| value.as_str())
                         == Some(other.as_str())
                 })
             })

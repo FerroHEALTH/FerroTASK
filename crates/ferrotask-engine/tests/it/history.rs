@@ -372,7 +372,7 @@ struct Later {
     class: &'static str,
     uid: HierObjectId,
     state: &'static str,
-    added_later: Option<&'static str>,
+    added_afterwards: Option<&'static str>,
 }
 
 impl Record for Later {
@@ -383,11 +383,11 @@ impl Record for Later {
 
 #[test]
 fn an_attribute_added_later_is_carried_and_rebuilt_by_the_generic_path() {
-    let later = |added_later| Later {
+    let later = |added_afterwards| Later {
         class: "TASK_EXECUTION",
         uid: ITEM.parse().unwrap(),
         state: "underway",
-        added_later,
+        added_afterwards,
     };
     let header = || Header::new(&time(), Attribution::system());
     let created = history::record(header(), None, &later(None))
@@ -397,7 +397,7 @@ fn an_attribute_added_later_is_carried_and_rebuilt_by_the_generic_path() {
     let set = history::changed(header(), &later(None), &later(Some("set")))
         .unwrap()
         .at(2);
-    assert_eq!("set", history::change(&set).unwrap()["added_later"]);
+    assert_eq!("set", history::change(&set).unwrap()["added_afterwards"]);
     let mut record = serde_json::Map::new();
     history::apply(&mut record, &created);
     history::apply(&mut record, &set);

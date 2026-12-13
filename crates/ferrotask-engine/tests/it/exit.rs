@@ -143,7 +143,7 @@ fn events(events: &[Pending]) -> Vec<(String, String)> {
             let set = |name: &str| {
                 change
                     .and_then(|change| change.get(name))
-                    .and_then(serde_json::Value::as_str)
+                    .and_then(|value| value.as_str())
                     .map(str::to_owned)
             };
             match event {

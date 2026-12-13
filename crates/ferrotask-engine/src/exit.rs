@@ -101,7 +101,7 @@ pub enum ExitError {
         task: HierObjectId,
         /// The refusal.
         #[source]
-        refusal: HoldRefusal,
+        refusal: Box<HoldRefusal>,
     },
     /// A move or an event the history model refuses.
     #[error(transparent)]
@@ -257,7 +257,7 @@ fn interrupt(
             )
             .map_err(|refusal| ExitError::Hold {
                 task: task.uid.clone(),
-                refusal,
+                refusal: Box::new(refusal),
             })?;
             exiting.events.push(opened.event);
             exiting.holds.push(opened.hold);

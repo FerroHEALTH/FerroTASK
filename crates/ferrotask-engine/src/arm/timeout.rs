@@ -64,7 +64,7 @@ pub enum TimeoutError {
         task: HierObjectId,
         /// The refusal.
         #[source]
-        refusal: HoldRefusal,
+        refusal: Box<HoldRefusal>,
     },
     /// A move or an event the history model refuses.
     #[error(transparent)]
@@ -164,7 +164,7 @@ pub fn apply(
                 )
                 .map_err(|refusal| TimeoutError::Hold {
                     task: task.uid.clone(),
-                    refusal,
+                    refusal: Box::new(refusal),
                 })?;
                 done.events.push(opened.event);
                 done.holds.push(opened.hold);

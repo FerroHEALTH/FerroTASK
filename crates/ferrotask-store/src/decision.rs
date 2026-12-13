@@ -282,9 +282,10 @@ pub async fn append(
 }
 
 /// Appends the `UNATTENDED_ACT_RECORD` `body` whose uid is `act` to the
-/// chain of the decision record `uid` inside `tx`, and records which
-/// decision record the act joins, so [`act_decision`] finds it by its uid
-/// (CDS 3.0.0 draft master10). Returns whether it was appended, as
+/// chain of the decision record `uid` inside `tx`.
+///
+/// It records which decision record the act joins, so [`act_decision`]
+/// finds it by its uid (CDS 3.0.0 draft master10). Returns whether it was appended, as
 /// [`append`] does.
 ///
 /// # Errors

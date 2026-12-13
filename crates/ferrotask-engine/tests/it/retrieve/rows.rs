@@ -253,10 +253,10 @@ fn the_order_keys_put_an_absent_key_last_in_either_direction() {
         high.keys = vec![Some(9)];
         let absent = row(at(NOW), "absent");
         let retrieved = run(&requirement, vec![absent, high, low]);
-        let expected = if !descending {
-            vec!["low", "high", "absent"]
-        } else {
+        let expected = if descending {
             vec!["high", "low", "absent"]
+        } else {
+            vec!["low", "high", "absent"]
         };
         assert_eq!(
             expected,

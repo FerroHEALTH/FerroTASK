@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The records of the FerroHEALTH governance profile
-//! (`docs/governance/ferrohealth_governance_profile.adoc`), FerroTASK's own
-//! policy over the drafts' hooks: the automation grant that fills the CDS
+//! The records of the FerroHEALTH governance profile.
+//!
+//! The profile (`docs/governance/ferrohealth_governance_profile.adoc`) is
+//! FerroTASK's own policy over the drafts' hooks: the automation grant that fills the CDS
 //! hook "an authorisation of the implementation covers the output", its
 //! refusal codes, the trigger bindings and service descriptors of a
 //! deployment, and a data subject's contest of an unattended act.
