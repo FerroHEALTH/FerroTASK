@@ -33,8 +33,9 @@ use ferrotask_engine::automation::load::{CDR_AQL, Operation, Organisation, Syste
 use ferrotask_engine::automation::trigger::{Firing, Trigger};
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::condition::context::Origin;
-use ferrotask_engine::dispatch::exchange::{self, Dispatches};
-use ferrotask_engine::dispatch::{Arguments, Channel, CorrelationId, Receipt, Request, Target};
+use ferrotask_engine::dispatch::exchange::{self, Dispatched, Dispatches};
+use ferrotask_engine::dispatch::{Channel, CorrelationId, Receipt, Request, Target, Values};
+use ferrotask_engine::execution::Caller;
 use ferrotask_store::artefact::{self, ArtefactError};
 use ferrotask_store::dispatch::{self, DispatchError, Prepared, Sender, Sending};
 use ferrotask_store::dispatch_due::{self, Due, DueError};
@@ -129,7 +130,7 @@ struct DispatchRequest<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     request_kind: Option<&'a openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    arguments: Option<&'a Arguments>,
+    arguments: Option<&'a Values>,
 }
 
 /// The binding class `DISPATCH_CANCELLATION`: the end of a dispatch's wait.
@@ -245,6 +246,41 @@ impl HttpChannel {
             },
         )
         .await
+    }
+}
+
+impl HttpChannel {
+    /// Sends `prepared`'s dispatch with `arguments` once under a new
+    /// correlation id, as the engine or, for `by`, inside that person's
+    /// request, and returns the id with what [`exchange::send`] did.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`exchange::SendError`] of a move the table refuses;
+    /// nothing is then sent.
+    pub async fn make(
+        &self,
+        prepared: &Prepared,
+        arguments: Values,
+        by: Option<&Caller>,
+    ) -> Result<(Uuid, Dispatched<ChannelError>), exchange::SendError> {
+        // NOTE: PROC 2.0.0 draft, rule E11: each dispatch carries a correlation id no other shares.
+        let correlation_id = Uuid::now_v7();
+        let request = Request {
+            correlation_id: CorrelationId::new(correlation_id.to_string()),
+            task_execution: prepared.task.uid.clone(),
+            target: prepared.dispatchable.target().clone(),
+            arguments,
+        };
+        let made = exchange::send(
+            self,
+            &mut Dispatches::default(),
+            &prepared.dispatchable,
+            &prepared.task.state,
+            (&request, by),
+        )
+        .await?;
+        Ok((correlation_id, made))
     }
 }
 
@@ -508,7 +544,7 @@ impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
                 Ok((Step::Done, true))
             }
             DispatchVerdict::Hold(held) => Ok((Step::Held(held.to_string()), false)),
-            // TODO(#850): a dispatch a person approves becomes a `dispatch` PROPOSAL once openehr-proc carries DISPATCH_CALL.
+            // TODO(#905): a dispatch a person approves becomes a `dispatch` PROPOSAL once openehr-proc carries DISPATCH_CALL.
             DispatchVerdict::Propose | DispatchVerdict::AsPerformer => Ok((
                 Step::Held("the dispatch waits for a person's approval".to_owned()),
                 false,
@@ -544,25 +580,10 @@ impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
     async fn send(
         &self,
         prepared: &Prepared,
-        arguments: Arguments,
+        arguments: Values,
         key: Option<&SubjectKey>,
     ) -> Result<(), LaneError> {
-        // NOTE: PROC 2.0.0 draft, rule E11: each dispatch carries a correlation id no other shares.
-        let correlation_id = Uuid::now_v7();
-        let request = Request {
-            correlation_id: CorrelationId::new(correlation_id.to_string()),
-            task_execution: prepared.task.uid.clone(),
-            target: prepared.dispatchable.target().clone(),
-            arguments,
-        };
-        let made = exchange::send(
-            &self.channel,
-            &mut Dispatches::default(),
-            &prepared.dispatchable,
-            &prepared.task.state,
-            &request,
-        )
-        .await?;
+        let (correlation_id, made) = self.channel.make(prepared, arguments, None).await?;
         if let Some(failure) = &made.failure {
             tracing::warn!(task = %prepared.task.uid.value(), error = %crate::chain(failure), "a dispatch did not reach its target; its task fails");
         }
@@ -636,27 +657,23 @@ async fn run<C: CdrPort<Error = CdrError> + Sync>(
     }
 }
 
-/// Starts the cancellation lane over the outbound clients of `systems`,
-/// and the dispatch lane acting as `service` with sealed records opened
-/// through `keyring`.
+/// The channel over the outbound clients of `systems`, naming the callback
+/// route under `public_url`.
 ///
-/// The channel names the callback route under `public_url`. `None`, logged,
-/// when no system is configured, a client does not build or no public URL
-/// is set; owed cancellations and due dispatches then wait.
+/// `None`, logged, when no system is configured, a client does not build or
+/// no public URL is set; nothing is then dispatched.
 #[must_use]
-pub fn start<C: CdrPort<Error = CdrError> + Send + Sync + 'static>(
+pub fn channel(
     (store, cache): (&Store, &Arc<SettingsCache>),
     systems: &BTreeMap<Addressee, ferrohealth_smart::config::endpoint::EndpointSection>,
-    (service, keyring): (Option<Identity<C>>, Option<Keyring>),
     public_url: Option<&str>,
-    stop: tokio::sync::watch::Receiver<bool>,
-) -> Option<tokio::task::JoinHandle<()>> {
+) -> Option<HttpChannel> {
     if systems.is_empty() {
         return None;
     }
     let Some(public_url) = public_url else {
         tracing::error!(
-            "auth.public_url is not set, so no dispatch can name its callback; owed cancellations and due dispatches wait"
+            "auth.public_url is not set, so no dispatch can name its callback; nothing is dispatched"
         );
         return None;
     };
@@ -671,7 +688,7 @@ pub fn start<C: CdrPort<Error = CdrError> + Send + Sync + 'static>(
                 clients.insert(addressee.clone(), client);
             }
             Err(error) => {
-                tracing::error!(addressee = ?addressee, error = %error, "an external system's client does not build; owed cancellations and due dispatches wait");
+                tracing::error!(addressee = ?addressee, error = %error, "an external system's client does not build; nothing is dispatched");
                 return None;
             }
         }
@@ -681,12 +698,27 @@ pub fn start<C: CdrPort<Error = CdrError> + Send + Sync + 'static>(
         public_url.trim_end_matches('/'),
         crate::api::BASE
     );
-    let channel = HttpChannel::new((store.clone(), Arc::clone(cache)), clients, &callback);
+    Some(HttpChannel::new(
+        (store.clone(), Arc::clone(cache)),
+        clients,
+        &callback,
+    ))
+}
+
+/// Starts the cancellation lane over `channel`, and the dispatch lane
+/// acting as `service` with sealed records opened through `keyring`.
+#[must_use]
+pub fn start<C: CdrPort<Error = CdrError> + Send + Sync + 'static>(
+    store: &Store,
+    channel: HttpChannel,
+    (service, keyring): (Option<Identity<C>>, Option<Keyring>),
+    stop: tokio::sync::watch::Receiver<bool>,
+) -> tokio::task::JoinHandle<()> {
     let dispatcher =
         service.map(|service| Dispatcher::new(store.clone(), channel.clone(), keyring, service));
-    Some(tokio::spawn(run(
+    tokio::spawn(run(
         Cancellations::new(store.clone(), channel),
         dispatcher,
         stop,
-    )))
+    ))
 }
