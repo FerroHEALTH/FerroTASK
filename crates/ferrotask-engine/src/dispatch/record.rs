@@ -36,8 +36,9 @@ pub struct Recorded {
 /// Records the dispatch `dispatched` of `task`, resolved as `dispatchable`,
 /// under `correlation_id` at `now`.
 ///
-/// The task enters the state the dispatch moved it to and keeps the
-/// correlation id; a commenced task takes its `start_time`, an ended one
+/// The move is the person's whose request made the dispatch, else the
+/// engine's. The task enters the state the dispatch moved it to and keeps
+/// the correlation id; a commenced task takes its `start_time`, an ended one
 /// its `end_time`, and a hand-off the execution it started.
 ///
 /// # Errors
@@ -56,7 +57,14 @@ pub fn sent<E>(
         TaskTransition::Complete => EngineMove::NonBlockingDispatch,
         _ => EngineMove::NotMade,
     };
-    let header = Header::new(now, Attribution::system());
+    let (cause, attribution) = match &dispatched.by {
+        Some(caller) => (
+            Cause::Performer,
+            Attribution::new(caller.source.event_source(), Some(caller.actor.clone()))?,
+        ),
+        None => (Cause::Engine(engine), Attribution::system()),
+    };
+    let header = Header::new(now, attribution);
     let time = header.time().clone();
     let mut events = dispatched
         .records
@@ -69,7 +77,7 @@ pub fn sent<E>(
             item: item(dispatchable),
             from: &task.state,
             verb: &dispatched.verb,
-            cause: &Cause::Engine(engine),
+            cause: &cause,
         },
         header,
         Vec::new(),

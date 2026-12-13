@@ -78,8 +78,10 @@ fn stale() -> ApiError {
     ApiError::new(proc::STALE, "the task changed since it was read")
 }
 
-/// An allocation, the binding's `UPDATE_ALLOCATION`.
-#[derive(Debug, Deserialize)]
+/// An allocation, the binding's `UPDATE_ALLOCATION` with the roles the
+/// assigner states for the new owner.
+// TODO(#873): read the generated `UPDATE_ALLOCATION` once the draft says how an owner's match is judged.
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateAllocation {
     /// The allocation.
@@ -89,6 +91,26 @@ pub struct UpdateAllocation {
     /// The `PERFORMER_SPEC` roles the assigner states the new owner holds.
     #[serde(default)]
     pub roles: Vec<DvCodedText>,
+}
+
+/// The allocation `body` asks for, the caller holding `mine`.
+pub(crate) fn operation(
+    body: &UpdateAllocation,
+    mine: &[DvCodedText],
+    spec: Option<&PerformerSpec>,
+) -> Operation {
+    match (&body.kind, &body.owner) {
+        (AllocationKind::Claimed, _) => Operation::Claim(matches(spec, mine)),
+        (AllocationKind::Assigned, Some(party)) => Operation::Assign {
+            matches: matches(spec, &body.roles),
+            party: party.clone(),
+        },
+        (AllocationKind::Reassigned, Some(party)) => Operation::Reassign {
+            matches: matches(spec, &body.roles),
+            party: party.clone(),
+        },
+        _ => Operation::Release,
+    }
 }
 
 /// Whether a party holding `roles` matches `spec`: any party when the task
@@ -185,12 +207,7 @@ pub async fn allocate(
         .worklist
         .claim_lapse_minutes
         .map(|minutes| jiff::SignedDuration::from_mins(i64::from(minutes)));
-    let (kind, owner, roles, mine) = (
-        body.kind.clone(),
-        body.owner,
-        body.roles,
-        principal.roles.clone(),
-    );
+    let mine = principal.roles.clone();
     let allocated = allocation::apply(
         api.store.pool(),
         task_id,
@@ -201,18 +218,7 @@ pub async fn allocate(
             now: &now,
             lapse_after,
         },
-        |_, spec| match (kind, owner) {
-            (AllocationKind::Claimed, _) => Operation::Claim(matches(spec, &mine)),
-            (AllocationKind::Assigned, Some(party)) => Operation::Assign {
-                matches: matches(spec, &roles),
-                party,
-            },
-            (AllocationKind::Reassigned, Some(party)) => Operation::Reassign {
-                matches: matches(spec, &roles),
-                party,
-            },
-            _ => Operation::Release,
-        },
+        |_, spec| operation(&body, &mine, spec),
     )
     .await
     .map_err(allocation_refused)?;

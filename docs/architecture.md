@@ -905,7 +905,10 @@ The binding is FerroTASK's own design. A callback is a `POST` to
 is the draft's `CALLBACK_NOTIFICATION`; with a `completed` outcome, a
 `SYSTEM_REQUEST_TASK` that commits to an EHR may add `output`, a FLAT
 document of the task's template, which becomes the task's commit point
-(section 9.4) in the transaction that finishes the task. The sender is
+(section 9.4) in the transaction that finishes the task, and any system
+request may add `outputs`, its outputs by name: each `output_map` variable
+takes its output's value, or `unknown` when it is left out, and an output
+the operation does not declare refuses the callback. The sender is
 named by the OAuth 2.0 `client_id` of its access token, which the
 `systems` setting gives each system and organisation, one each. A client
 no system or organisation has gets `403`; an unknown correlation id, an
@@ -946,8 +949,10 @@ any trigger, and a configured operation by itself only when it is of class
 `PROPOSAL` on the worklist with the operation, its arguments and the
 decision record that led to it (A2a). The deny-list classes are never called
 unattended. An `EXTERNAL_REQUEST_TASK` is a person's dispatch, made inside
-that person's own request under their identity. FerroTASK's own design
-under owner decision 9.
+that person's own request under their identity: their `commence` of a
+blocking one, or `complete` of a non-blocking one, posts it and is recorded
+as their move, and a post that fails fails the task by the engine's `fail`.
+FerroTASK's own design under owner decision 9.
 
 **The dispatch on the wire**, FerroTASK's own design: a `DISPATCH_REQUEST` and
 its owed `DISPATCH_CANCELLATION`, posted through the target's
