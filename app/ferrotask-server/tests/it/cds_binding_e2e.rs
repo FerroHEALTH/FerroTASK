@@ -1,0 +1,386 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The evaluation, unattended act, contest and user mapping routes of the
+//! CDS binding against the reference CDR (CDS 3.0.0 draft master14, rules
+//! C2 to C4 and C11; `docs/architecture.md` sections 10.2, 11.1 and
+//! 11.3). Each case says it skipped and returns at once without
+//! `FERROTASK_E2E=1`.
+
+#![expect(clippy::disallowed_types, reason = "the binding's bodies are JSON")]
+
+use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
+use ferrotask_server::settings::rights::{Person, Role};
+use ferrotask_store::decision::{self, UNATTENDED_ACT};
+use std::sync::Arc;
+
+use ferrotask_server::api::Operations;
+use ferrotask_server::audit::AccessLog;
+use ferrotask_server::commit::HeldPoints;
+use ferrotask_server::declaration::CdrDeclaration;
+use ferrotask_server::halt::HaltService;
+use ferrotask_server::journal::Lane;
+use ferrotask_server::scheduler::Service;
+use ferrotask_server::settings::service::SettingsService;
+use ferrotask_store::seal::Kek;
+use ferrotask_testkit::seed::TEMPLATE_ID;
+use reqwest::{Method, StatusCode};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::api_e2e::{Case, case, code, send, serve_as};
+use crate::commit_e2e::adapter;
+use crate::hooks_e2e::{Bed, uploaded};
+use crate::hooks_module::{MODULE_ID, signed};
+use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase};
+
+/// The services of the settings, halt, held commit, contest and user
+/// mapping routes over `stores`, journalling through `lane`, each step
+/// audited in `log`.
+pub(crate) fn operations(
+    stores: &Stores,
+    lane: &Arc<Lane>,
+    (service, kek): (&Service, &Arc<Kek>),
+    log: &AccessLog,
+) -> Operations {
+    let lane = Arc::clone(lane);
+    let kek = Arc::clone(kek);
+    Operations {
+        settings: SettingsService::new(
+            stores.application.clone(),
+            Arc::clone(&lane),
+            "ferrotask-admin",
+            CdrDeclaration::default(),
+            log.clone(),
+        ),
+        halts: HaltService::new(stores.application.clone(), Arc::clone(&lane), log.clone()),
+        held: HeldPoints::new(
+            stores.application.clone(),
+            Arc::clone(&lane),
+            service.cdr().clone(),
+            Arc::clone(&kek),
+        ),
+        contests: ferrotask_server::contest::Contests::new(
+            stores.application.clone(),
+            Arc::clone(&kek),
+            Arc::clone(&lane),
+            log.clone(),
+            "ferrotask-service",
+        ),
+        mappings: ferrotask_server::user_mapping::UserMappings::new(
+            stores.application.clone(),
+            Arc::clone(&lane),
+            None,
+        ),
+    }
+}
+
+/// Deploys the end-to-end note module on the case's CDR and serves the
+/// binding, trusting its signer, for a privacy officer and for a reviewer.
+async fn deployed(case: &Case) -> (String, String) {
+    let port = adapter(&case.cdr);
+    let served = match port
+        .template(&TemplateId::Adl14(TEMPLATE_ID.to_owned()))
+        .await
+    {
+        Ok(Template::Adl14(xml)) => xml.into_bytes(),
+        _ => ferrotask_testkit::seed::TEMPLATE.as_bytes().to_vec(),
+    };
+    let module = signed(&served, |_| {});
+    let (artefact, template) = uploaded(
+        &case.stores,
+        (&module.text, MODULE_ID),
+        &module.keyring,
+        &served,
+    )
+    .await;
+    let settings =
+        serde_json::value::RawValue::from_string(json!({"data_category": "notes"}).to_string())
+            .unwrap();
+    Bed::deploy(
+        &case.stores,
+        &port,
+        (artefact, template),
+        (true, settings),
+        &module,
+    )
+    .await;
+    let mut bases = Vec::new();
+    for person in [
+        Person::new("privacy-1", [Role::PrivacyOfficer]),
+        Person::new("reviewer-1", [Role::Reviewer]),
+    ] {
+        let (base, _server) = serve_as(
+            &case.stores,
+            case.service.clone(),
+            (adapter(&case.cdr), module.keyring.clone()),
+            &case.log,
+            person,
+            Vec::new(),
+        )
+        .await;
+        bases.push(base);
+    }
+    let reviewer = bases.pop().unwrap();
+    (bases.pop().unwrap(), reviewer)
+}
+
+/// An `EVALUATION_REQUEST` of `module` for `ehr`.
+fn request(module: &str, ehr: &str) -> Value {
+    json!({
+        "_type": "EVALUATION_REQUEST",
+        "module": {"_type": "MODULE_ID", "value": module},
+        "subject": {"_type": "HIER_OBJECT_ID", "value": ehr},
+        "instant": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00+01:00"},
+        "time_zone": "Europe/Amsterdam",
+        "clinical_use": true,
+        "requested_by": "privacy-1",
+        "requested_time": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00+01:00"}
+    })
+}
+
+#[tokio::test]
+async fn a_deployed_module_is_evaluated_and_its_act_contested_on_the_binding() {
+    const CASE: &str = "a_deployed_module_is_evaluated_and_its_act_contested_on_the_binding";
+    if !admitted(CASE) {
+        return;
+    }
+    // NOTE: EHRbase's EHR answer has no ehr_access (#657), and its stored query name carries the version (#655).
+    deviates_on_ehrbase(&[655, 657], CASE, Box::pin(evaluated())).await;
+}
+
+async fn evaluated() {
+    let case = Box::pin(case()).await;
+    let (officer, reviewer) = Box::pin(deployed(&case)).await;
+    let none = (None, None);
+    let ehr = case.ehr_id.clone();
+    let path = format!("/ehr/{ehr}/evaluation");
+    let (status, _, refused) = send(
+        &case,
+        &officer,
+        (Method::POST, &path),
+        none,
+        Some(&request("org.example::unknown.v1.0.0", &ehr)),
+    )
+    .await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    assert_eq!("R-MODULE", code(&refused));
+    let (status, _, refused) = send(
+        &case,
+        &officer,
+        (Method::POST, &path),
+        none,
+        Some(&request(MODULE_ID, &Uuid::new_v4().to_string())),
+    )
+    .await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "{refused}");
+    let (status, _, result) = send(
+        &case,
+        &officer,
+        (Method::POST, &path),
+        none,
+        Some(&request(MODULE_ID, &ehr)),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{result}");
+    let uid = result["uid"]["value"].as_str().unwrap().to_owned();
+    let (status, _, read) = send(
+        &case,
+        &officer,
+        (Method::GET, &format!("{path}/{uid}")),
+        none,
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{read}");
+    assert_eq!(uid, read["uid"]["value"]);
+    let (status, _, unknown) = send(
+        &case,
+        &officer,
+        (Method::GET, &format!("{path}/{}", Uuid::now_v7())),
+        none,
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::NOT_FOUND, status);
+    assert_eq!("R-RESULT-UNKNOWN", code(&unknown));
+    let (status, _, readouts) = send(
+        &case,
+        &officer,
+        (
+            Method::GET,
+            &format!(
+                "/definition/cds/{MODULE_ID}/data_requirement?instant=2026-12-11T09:00:00Z&time_zone=Europe%2FAmsterdam"
+            ),
+        ),
+        none,
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{readouts}");
+    assert_eq!("notes", readouts[0]["requirement"], "{readouts}");
+    contested(&case, (&officer, &reviewer), &uid).await;
+}
+
+/// Appends a committed act to the result `uid`, then reads it and contests
+/// it through the binding.
+async fn contested(case: &Case, (officer, reviewer): (&str, &str), uid: &str) {
+    let act = json!({
+        "_type": "UNATTENDED_ACT_RECORD",
+        "result": {"_type": "HIER_OBJECT_ID", "value": uid},
+        "output": "note_count",
+        "kind": "commit",
+        "grant": {"_type": "HIER_OBJECT_ID", "value": "ferrotask.eu::automation_grant.1"},
+        "approver": "clinician-b",
+        "module_digest": {"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": "00"},
+        "value": "2",
+        "time": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00Z"},
+        "actor": "ferrotask-service"
+    });
+    let mut tx = case.stores.application.pool().begin().await.unwrap();
+    decision::append(
+        &mut tx,
+        Uuid::parse_str(uid).unwrap(),
+        UNATTENDED_ACT,
+        act.to_string().as_bytes(),
+        &Kek::new("kek-a", &[0x4b; 32]).unwrap(),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let none = (None, None);
+    let ehr = &case.ehr_id;
+    let (status, _, acts) = send(
+        case,
+        officer,
+        (Method::GET, &format!("/ehr/{ehr}/unattended_act")),
+        none,
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{acts}");
+    let act_uid = format!("{uid}::note_count");
+    assert_eq!(act_uid, acts[0]["uid"], "{acts}");
+    let at = format!("/ehr/{ehr}/unattended_act/{act_uid}");
+    let (status, _, one) = send(case, officer, (Method::GET, &at), none, None).await;
+    assert_eq!(StatusCode::OK, status, "{one}");
+    assert_eq!("commit", one["kind"]);
+    let point_of_view =
+        json!({"_type": "CONTEST", "point_of_view": "The score misreads my record."});
+    let (status, tag, contest) = send(
+        case,
+        officer,
+        (Method::POST, &format!("{at}/contest")),
+        none,
+        Some(&point_of_view),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{contest}");
+    let cid = contest["uid"].as_str().unwrap().to_owned();
+    let (status, _, again) = send(
+        case,
+        officer,
+        (Method::POST, &format!("{at}/contest")),
+        none,
+        Some(&point_of_view),
+    )
+    .await;
+    assert_eq!(StatusCode::CONFLICT, status, "contested once: {again}");
+    let review = format!("{at}/contest/{cid}/review");
+    let outcome = json!({
+        "_type": "CONTEST_REVIEW",
+        "outcome": {"_type": "DV_CODED_TEXT", "value": "upheld",
+            "defining_code": {"_type": "CODE_PHRASE", "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"}, "code_string": "upheld"}},
+        "comment": "The note count was read before the latest note."
+    });
+    let (status, _, missing) = send(
+        case,
+        reviewer,
+        (Method::POST, &review),
+        none,
+        Some(&outcome),
+    )
+    .await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "{missing}");
+    let (status, _, outcome_recorded) = send(
+        case,
+        reviewer,
+        (Method::POST, &review),
+        (tag.as_deref(), None),
+        Some(&outcome),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{outcome_recorded}");
+}
+
+#[tokio::test]
+async fn a_user_mapping_is_proposed_and_approved_as_a_change_request() {
+    const CASE: &str = "a_user_mapping_is_proposed_and_approved_as_a_change_request";
+    if !admitted(CASE) {
+        return;
+    }
+    let case = Box::pin(case()).await;
+    let (admin, second) = (case.admin.clone(), case.second.clone());
+    let none = (None, None);
+    let proposal = json!({"client_iss": "https://epd.example", "user_id": "Practitioner/9", "cdr_subject": "cdr-clinician-9"});
+    let (status, tag, proposed) = send(
+        &case,
+        &admin,
+        (Method::POST, "/user_mapping/change_request"),
+        none,
+        Some(&proposal),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{proposed}");
+    let uid = proposed["uid"].as_str().unwrap().to_owned();
+    let (status, _, open) = send(&case, &admin, (Method::GET, "/change_request"), none, None).await;
+    assert_eq!(StatusCode::OK, status, "{open}");
+    assert!(
+        open.as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["uid"] == uid.as_str() && row["kind"] == "user_mapping"),
+        "{open}"
+    );
+    let decision = format!("/change_request/{uid}/decision");
+    let approve = json!({"state": "approved"});
+    let (status, _, own) = send(
+        &case,
+        &admin,
+        (Method::POST, &decision),
+        (tag.as_deref(), None),
+        Some(&approve),
+    )
+    .await;
+    assert_eq!(StatusCode::FORBIDDEN, status, "never the proposer: {own}");
+    let (status, _, refused) = send(
+        &case,
+        &second,
+        (Method::POST, &decision),
+        (tag.as_deref(), None),
+        Some(&json!({"state": "refused"})),
+    )
+    .await;
+    assert_eq!(StatusCode::CONFLICT, status, "{refused}");
+    let (status, _, approved) = send(
+        &case,
+        &second,
+        (Method::POST, &decision),
+        (tag.as_deref(), None),
+        Some(&approve),
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{approved}");
+    assert_eq!("approved", approved["state"]);
+    let (status, _, mappings) =
+        send(&case, &second, (Method::GET, "/user_mapping"), none, None).await;
+    assert_eq!(StatusCode::OK, status, "{mappings}");
+    assert!(
+        mappings
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["uid"] == uid.as_str() && row["state"] == "approved"),
+        "{mappings}"
+    );
+}
