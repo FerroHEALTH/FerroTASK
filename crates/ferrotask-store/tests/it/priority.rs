@@ -27,7 +27,7 @@ use uuid::Uuid;
 use crate::executor::{EXECUTION, activate, create, group, task, work_plan};
 use crate::journal_sink::{UNREAD, application};
 use crate::records::{DEFINITION, EHR};
-use crate::support::{admitted, login_as, migrated};
+use crate::support::{admitted, application_store};
 
 pub(crate) fn kek() -> Kek {
     Kek::new("kek-a", &[0x4b; 32]).unwrap()
@@ -56,8 +56,7 @@ pub(crate) fn at(text: &str) -> ZonedDateTime {
 /// two parallel tasks `t1` and `t2` are available, sealed under the
 /// subject key of [`EHR`].
 pub(crate) async fn activated() -> (Store, SubjectKey, impl Sized) {
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (postgres, owner, store) = application_store().await;
     let key = subject::key_for(store.pool(), EHR, &lookup(), &kek())
         .await
         .unwrap();

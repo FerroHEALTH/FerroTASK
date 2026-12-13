@@ -15,6 +15,7 @@
 //! instance's chain and checks it from its origin or from the newest anchor.
 //! No specification governs the row and its chain: our own design.
 
+use ferrotask_engine::history::Pending;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
@@ -312,12 +313,42 @@ pub enum HistoryError {
     },
 }
 
+/// How far before the last of `events` the first that `is` sits: appended
+/// as one batch whose last event made a head, it takes the head's sequence
+/// less this.
+///
+/// # Errors
+///
+/// Returns [`crate::execution::ExecutionError::Unrecorded`] when none of
+/// `events` `is`.
+pub(crate) fn from_end(
+    events: &[Pending],
+    is: impl Fn(&ExecutionEvent) -> bool,
+) -> Result<i64, crate::execution::ExecutionError> {
+    let at = events
+        .iter()
+        .position(|pending| is(pending.event()))
+        .ok_or(crate::execution::ExecutionError::Unrecorded)?;
+    let back = events.len().saturating_sub(at).saturating_sub(1);
+    Ok(i64::try_from(back).unwrap_or(i64::MAX))
+}
+
+/// Whether `event` records a status move of the record `uid`.
+pub(crate) fn moves_status_of(event: &ExecutionEvent, uid: Uuid) -> bool {
+    matches!(event, ExecutionEvent::ExecutionStatusEvent(status)
+        if matches!(status.as_ref(), ExecutionStatusEvent::ExecutionStatusEvent(data)
+            if data.target.value() == uid.to_string()))
+}
+
 /// The newest row of `instance_id`'s history as a [`Head`], if it has one.
 ///
 /// # Errors
 ///
 /// Returns [`HistoryError`] when the read fails or the hash is malformed.
-pub async fn last(tx: &mut PgConnection, instance_id: Uuid) -> Result<Option<Head>, HistoryError> {
+pub(crate) async fn last(
+    tx: &mut PgConnection,
+    instance_id: Uuid,
+) -> Result<Option<Head>, HistoryError> {
     let last: Option<(i64, Vec<u8>)> = sqlx::query_as(
         "SELECT seq, chain_hash FROM history WHERE instance_id = $1 ORDER BY seq DESC LIMIT 1",
     )
@@ -749,9 +780,9 @@ pub async fn rows(pool: &PgPool, instance_id: Uuid) -> Result<Vec<Row>, HistoryE
     slice(pool, &Slice::all(instance_id)).await
 }
 
-/// A part of one instance's history: its rows from `first` to `last`, of
-/// `kind` when one is named, in the clear or sealed under one of `keys`
-/// when they are named, past `offset` and `fetch` at most.
+/// A part of one instance's history: its rows from `first` to `last`, in
+/// the clear or sealed under one of `keys` when they are named, past
+/// `offset` and `fetch` at most.
 #[derive(Debug, Clone, Copy)]
 pub struct Slice<'a> {
     /// The instance.
@@ -760,8 +791,6 @@ pub struct Slice<'a> {
     pub first: i64,
     /// The last sequence.
     pub last: i64,
-    /// The event kind, any when `None`.
-    pub kind: Option<&'a str>,
     /// The keys a sealed row is read under, every row when `None`.
     pub keys: Option<&'a [Uuid]>,
     /// The rows skipped.
@@ -771,16 +800,6 @@ pub struct Slice<'a> {
 }
 
 impl<'a> Slice<'a> {
-    /// The rows of `instance_id` after the sequence `after` of `kind`.
-    #[must_use]
-    pub fn after(instance_id: Uuid, after: i64, kind: &'a str) -> Self {
-        Self {
-            first: after.saturating_add(1),
-            kind: Some(kind),
-            ..Self::all(instance_id)
-        }
-    }
-
     /// The rows of `instance_id` from `first` to `last` readable under
     /// `keys`, `offset` and `fetch` a page of them.
     #[must_use]
@@ -808,7 +827,6 @@ impl<'a> Slice<'a> {
             instance_id,
             first: i64::MIN,
             last: i64::MAX,
-            kind: None,
             keys: None,
             offset: 0,
             fetch: None,
@@ -827,14 +845,12 @@ pub async fn slice(pool: &PgPool, slice: &Slice<'_>) -> Result<Vec<Row>, History
          (extract(epoch FROM recorded_at) * 1000000)::bigint, artefact_kind, data_category, \
          key_id, seal_algorithm, body, prev_hash, chain_hash, hash_algorithm \
          FROM history WHERE instance_id = $1 AND seq BETWEEN $2 AND $3 \
-         AND ($4::text IS NULL OR event_kind = $4) \
-         AND ($5::uuid[] IS NULL OR key_id IS NULL OR key_id = ANY($5)) \
-         ORDER BY seq OFFSET $6 LIMIT $7",
+         AND ($4::uuid[] IS NULL OR key_id IS NULL OR key_id = ANY($4)) \
+         ORDER BY seq OFFSET $5 LIMIT $6",
     )
     .bind(slice.instance_id)
     .bind(slice.first)
     .bind(slice.last)
-    .bind(slice.kind)
     .bind(slice.keys)
     .bind(slice.offset)
     .bind(slice.fetch)
@@ -873,19 +889,6 @@ pub async fn slice(pool: &PgPool, slice: &Slice<'_>) -> Result<Vec<Row>, History
             },
         )
         .collect()
-}
-
-/// Returns the newest sequence of the history of `instance_id`, `0` for
-/// none.
-///
-/// # Errors
-///
-/// Returns [`HistoryError`] when the read fails.
-pub async fn newest(pool: &PgPool, instance_id: Uuid) -> Result<i64, HistoryError> {
-    let mut conn = pool.acquire().await?;
-    Ok(last(&mut conn, instance_id)
-        .await?
-        .map_or(0, |head| head.seq))
 }
 
 /// Returns the keys the sealed rows of `instance_id` are sealed under.

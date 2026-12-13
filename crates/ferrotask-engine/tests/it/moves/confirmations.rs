@@ -1,0 +1,183 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A proposal confirmed: by whom, once, while it fits its target, and what each kind applies.
+
+use super::*;
+
+#[test]
+fn a_confirmed_proposal_is_the_confirming_persons_act() {
+    let now = at("2027-01-04T12:05:00Z");
+    let decided = proposal::confirm(
+        &enable(),
+        Decider::Performer,
+        person(),
+        &planned_enable(),
+        stamp(5, &now),
+    )
+    .unwrap();
+    assert_eq!(ProposalState::Confirmed, decided.proposal.state);
+    assert_eq!(Some(Box::new(person())), decided.proposal.decided_by);
+    assert_eq!(
+        Some("2027-01-04T12:05:00Z"),
+        decided
+            .proposal
+            .decided_time
+            .as_deref()
+            .map(|t| t.value.as_str())
+    );
+    assert_eq!(StructureEventKind::ProposalConfirmed, decided.event.kind);
+    assert_eq!(EventSource::Performer, decided.event.source);
+    assert_eq!(Some(Box::new(person())), decided.event.actor);
+    assert_eq!(
+        Some(Act::Task(Move {
+            verb: TaskTransition::Enable,
+            to: TaskState::Available,
+            cause: Cause::Confirmed(EngineMove::Availability),
+        })),
+        decided.act
+    );
+    let attribution = decided.attribution.unwrap();
+    assert_eq!(EventSource::Performer, Attribution::SOURCE);
+    assert_eq!(person(), attribution.actor);
+    assert_eq!(decided.proposal.uid, attribution.proposal);
+}
+
+#[test]
+fn the_deployments_confirming_role_confirms_a_proposal() {
+    let now = at("2027-01-04T12:05:00Z");
+    let decided = proposal::confirm(
+        &enable(),
+        Decider::ConfirmingRole,
+        person(),
+        &planned_enable(),
+        stamp(5, &now),
+    );
+    assert!(decided.is_ok(), "{decided:?}");
+}
+
+#[test]
+fn a_caller_who_may_not_decide_is_refused_a_confirmation() {
+    let now = at("2027-01-04T12:05:00Z");
+    let refused = proposal::confirm(
+        &enable(),
+        Decider::Unentitled,
+        person(),
+        &planned_enable(),
+        stamp(5, &now),
+    );
+    assert_eq!(Err(ProposalRefusal::NotEntitled), refused);
+}
+
+#[test]
+fn a_caller_who_may_not_decide_is_refused_a_rejection() {
+    let now = at("2027-01-04T12:05:00Z");
+    let refused = proposal::reject(
+        &enable(),
+        Decider::Unentitled,
+        person(),
+        None,
+        &planned_enable(),
+        stamp(5, &now),
+    );
+    assert_eq!(Err(ProposalRefusal::NotEntitled), refused);
+}
+
+#[test]
+fn a_decided_proposal_is_not_confirmed_again() {
+    let now = at("2027-01-04T12:05:00Z");
+    let confirmed = proposal::confirm(
+        &enable(),
+        Decider::Performer,
+        person(),
+        &planned_enable(),
+        stamp(5, &now),
+    )
+    .unwrap()
+    .proposal;
+    let refused = proposal::confirm(
+        &confirmed,
+        Decider::Performer,
+        person(),
+        &planned_enable(),
+        stamp(6, &now),
+    );
+    assert_eq!(
+        Err(ProposalRefusal::NotPending(ProposalState::Confirmed)),
+        refused
+    );
+}
+
+#[test]
+fn a_confirmation_is_refused_when_the_move_no_longer_fits_the_target() {
+    let now = at("2027-01-04T12:05:00Z");
+    let refused = proposal::confirm(
+        &enable(),
+        Decider::Performer,
+        person(),
+        &task(PERSON, TaskState::Available, Some(EngineMove::Availability)),
+        stamp(5, &now),
+    );
+    assert!(
+        matches!(
+            refused,
+            Err(ProposalRefusal::Lifecycle(Refusal::NoTransition { .. }))
+        ),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn a_confirmed_choice_chooses_its_branch() {
+    let choice = pending(ProposalKind::Choice, None, &Target::Scope);
+    let now = at("2027-01-04T12:05:00Z");
+    let decided = proposal::confirm(
+        &choice,
+        Decider::Performer,
+        person(),
+        &Target::Scope,
+        stamp(5, &now),
+    )
+    .unwrap();
+    assert_eq!(Some(Act::Choose("b2".to_owned())), decided.act);
+}
+
+#[test]
+fn a_confirmed_exit_of_a_group_is_applied_by_the_executor() {
+    let exit = pending(ProposalKind::Exit, None, &Target::Scope);
+    let now = at("2027-01-04T12:05:00Z");
+    let decided = proposal::confirm(
+        &exit,
+        Decider::Performer,
+        person(),
+        &Target::Scope,
+        stamp(5, &now),
+    )
+    .unwrap();
+    assert_eq!(Some(Act::Scope), decided.act);
+}
+
+#[test]
+fn a_confirmed_data_absent_proposal_starts_the_task_early() {
+    let target = task(PERSON, TaskState::Planned, None);
+    let absent = pending(ProposalKind::DataAbsent, None, &target);
+    let now = at("2027-01-04T12:05:00Z");
+    let decided = proposal::confirm(
+        &absent,
+        Decider::Performer,
+        person(),
+        &target,
+        stamp(5, &now),
+    )
+    .unwrap();
+    assert_eq!(
+        Some(Act::Task(Move {
+            verb: TaskTransition::StartEarly,
+            to: TaskState::Available,
+            cause: Cause::Performer,
+        })),
+        decided.act
+    );
+}
+
+// Rejecting.

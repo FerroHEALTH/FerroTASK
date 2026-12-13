@@ -49,6 +49,15 @@ struct Roles {
     _postgres: ferrotask_testkit::containers::Postgres,
 }
 
+/// The roles' stores, a sink in a fresh directory, and an anchor key: what
+/// a restore case starts from.
+async fn restoring() -> (Roles, tempfile::TempDir, Sink, TestKey) {
+    let roles = roles().await;
+    let directory = tempfile::tempdir().unwrap();
+    let sink = sink(directory.path()).await;
+    (roles, directory, sink, TestKey::new())
+}
+
 async fn roles() -> Roles {
     let (postgres, owner) = migrated().await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
@@ -95,10 +104,7 @@ async fn the_epoch_supersedes_the_lost_heads_enters_safe_mode_and_chains_on() {
     if !admitted("the_epoch_supersedes_the_lost_heads_enters_safe_mode_and_chains_on") {
         return;
     }
-    let roles = roles().await;
-    let directory = tempfile::tempdir().unwrap();
-    let sink = sink(directory.path()).await;
-    let key = TestKey::new();
+    let (roles, _directory, sink, key) = restoring().await;
     let verifier = Certificates(vec![key.certificate()]);
     let (c1, c2_head) = restored_behind(&roles, &sink, &key).await;
 
@@ -199,10 +205,7 @@ async fn a_fork_at_an_epoch_whose_signature_does_not_verify_is_refused() {
     if !admitted("a_fork_at_an_epoch_whose_signature_does_not_verify_is_refused") {
         return;
     }
-    let roles = roles().await;
-    let directory = tempfile::tempdir().unwrap();
-    let sink = sink(directory.path()).await;
-    let key = TestKey::new();
+    let (roles, _directory, sink, key) = restoring().await;
     let (_, c2_head) = restored_behind(&roles, &sink, &key).await;
     let restored = restore_anchor(roles.signer.pool(), &sink, &key, signer(), POLICY)
         .await
@@ -258,10 +261,7 @@ async fn safe_mode_waits_for_the_epoch_and_an_epoch_after_a_failover_commits_in_
     if !admitted("safe_mode_waits_for_the_epoch_and_an_epoch_after_a_failover_commits_in_it") {
         return;
     }
-    let roles = roles().await;
-    let directory = tempfile::tempdir().unwrap();
-    let sink = sink(directory.path()).await;
-    let key = TestKey::new();
+    let (roles, _directory, sink, key) = restoring().await;
     append(&roles.application, FIRST, 1).await;
     let view = SinkView {
         highest: None,
@@ -319,10 +319,7 @@ async fn an_epoch_on_a_store_that_kept_its_identity_enters_safe_mode() {
     if !admitted("an_epoch_on_a_store_that_kept_its_identity_enters_safe_mode") {
         return;
     }
-    let roles = roles().await;
-    let directory = tempfile::tempdir().unwrap();
-    let sink = sink(directory.path()).await;
-    let key = TestKey::new();
+    let (roles, _directory, sink, key) = restoring().await;
     append(&roles.application, FIRST, 1).await;
     anchor::run(roles.signer.pool(), &key, &sink).await.unwrap();
     let newest = sink.latest_head().await.unwrap();
@@ -355,10 +352,7 @@ async fn the_lost_instance_record_chains_to_the_epoch_once() {
     if !admitted("the_lost_instance_record_chains_to_the_epoch_once") {
         return;
     }
-    let roles = roles().await;
-    let directory = tempfile::tempdir().unwrap();
-    let sink = sink(directory.path()).await;
-    let key = TestKey::new();
+    let (roles, _directory, sink, key) = restoring().await;
     let verifier = Certificates(vec![key.certificate()]);
     append(&roles.application, FIRST, 1).await;
 
@@ -486,10 +480,7 @@ async fn the_recovery_records_only_the_lost_executions_and_reports_the_restore()
     if !admitted("the_recovery_records_only_the_lost_executions_and_reports_the_restore") {
         return;
     }
-    let roles = roles().await;
-    let directory = tempfile::tempdir().unwrap();
-    let sink = sink(directory.path()).await;
-    let key = TestKey::new();
+    let (roles, _directory, sink, key) = restoring().await;
     let held = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0d01);
     let lost = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0d02);
     crate::records::seed(&roles.owner, held, None, "available").await;
@@ -569,10 +560,7 @@ async fn the_poll_reads_the_lost_window_again_from_the_restore_point_once_per_ep
     if !admitted("the_poll_reads_the_lost_window_again_from_the_restore_point_once_per_epoch") {
         return;
     }
-    let roles = roles().await;
-    let directory = tempfile::tempdir().unwrap();
-    let sink = sink(directory.path()).await;
-    let key = TestKey::new();
+    let (roles, _directory, sink, key) = restoring().await;
     let pool = roles.application.pool();
     assert_eq!(
         None,

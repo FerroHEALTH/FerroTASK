@@ -99,6 +99,8 @@ pub struct Allocated {
     pub row_version: i64,
     /// The history head the last event made.
     pub head: Head,
+    /// The sequence of its `ALLOCATION_EVENT`.
+    pub event: i64,
 }
 
 /// Applies the allocation `choose` returns for the task execution `item`
@@ -221,6 +223,7 @@ where
         }],
         ..Change::default()
     };
+    let back = i64::try_from(events.len().saturating_sub(1)).unwrap_or(i64::MAX);
     let head = match tx.write(execution_id, &change, events, recording).await {
         Ok(head) => head,
         Err(ExecutorError::Execution(ExecutionError::Conflict)) => {
@@ -233,7 +236,11 @@ where
     if let (Operation::Claim(_), Some(after)) = (&operation, request.lapse_after) {
         arm_lapse(tx, execution_id, item, row_version, request.now, after).await?;
     }
-    Ok(Allocated { row_version, head })
+    Ok(Allocated {
+        row_version,
+        head,
+        event: head.seq.saturating_sub(back),
+    })
 }
 
 /// The `PERFORMER_SPEC` of `task` (the draft's refinement rule).

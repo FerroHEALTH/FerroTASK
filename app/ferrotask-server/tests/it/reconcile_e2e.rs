@@ -85,8 +85,9 @@ async fn fixture() -> Fixture {
          [store]\nurl = \"{application}\"\nowner_url = \"{owner_url}\"\nprivacy_url = \"{privacy}\"\n\
          [keys]\n{}[[keys.lookup]]\nid = \"lookup-a\"\nsecret = \"{}\"\n\
          [keys.kek]\nid = \"kek-1\"\nsecret = \"{}\"\n\
-         [credentials.privacy_cdr]\ntoken_endpoint = \"https://auth.example/token\"\n\
-         client_id = \"ferrotask-privacy\"\nassertion_key_file = \"{}\"\ncdr_trust_roots_file = \"{}\"\n{}{}",
+         [credentials.privacy_cdr.oauth]\ntoken_endpoint = \"https://auth.example/token\"\n\
+         client_id = \"ferrotask-privacy\"\nclient_auth = \"private_key_jwt\"\nprivate_key_file = \"{}\"\n\
+         [credentials.privacy_cdr.tls]\ntrust_roots_file = \"{}\"\n{}{}",
         journal.key_line(),
         "6c".repeat(32),
         "4b".repeat(32),

@@ -82,6 +82,8 @@ pub struct Applied {
     pub row_version: i64,
     /// The history head the last event made.
     pub head: Head,
+    /// The sequence of the move's own `TASK_TRANSITION_EVENT`.
+    pub event: i64,
 }
 
 /// A transition that was not applied.
@@ -169,5 +171,6 @@ where
     Ok(Applied {
         row_version: expected.saturating_add(1),
         head,
+        event: head.seq,
     })
 }

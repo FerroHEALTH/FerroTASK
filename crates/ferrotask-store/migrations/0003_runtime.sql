@@ -351,6 +351,9 @@ CREATE TABLE commit_point (
   decided_by text CHECK (decided_by <> ''),
   decision_reason text CHECK (decision_reason <> ''),
   decision_entry bytea CHECK (octet_length(decision_entry) = 32),
+  claimed_by text CHECK (claimed_by <> ''),
+  claimed_until timestamptz,
+  CONSTRAINT commit_point_lease_whole CHECK ((claimed_by IS NULL) = (claimed_until IS NULL)),
   CONSTRAINT commit_point_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm')),
   CONSTRAINT commit_point_committed_names_its_version CHECK (
     (commit_state = 'committed') = (composition_uid_sealed IS NOT NULL)
@@ -893,3 +896,61 @@ $mark$;
 CREATE TRIGGER item_execution_marks_reevaluation AFTER INSERT ON item_execution
   FOR EACH ROW WHEN (NOT NEW.is_group)
   EXECUTE FUNCTION mark_reevaluation();
+
+-- The event subscriptions of the PROC 2.0.0 draft's `subscribe` (binding
+-- class SUBSCRIPTION): who made each, the https endpoint its events go to,
+-- its SUBSCRIPTION_FILTER without its subjects, and the definitions the
+-- subscriber's execution- scopes cover (NULL: every definition). A
+-- subscription is ended once and kept.
+CREATE TABLE event_subscription (
+  subscription_id uuid PRIMARY KEY,
+  subscriber text NOT NULL CHECK (subscriber <> ''),
+  endpoint text NOT NULL CHECK (endpoint LIKE 'https://%'),
+  filter jsonb NOT NULL CHECK (jsonb_typeof(filter) = 'object'),
+  covered text[],
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  ended_at timestamptz,
+  row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0)
+);
+CREATE INDEX event_subscription_live ON event_subscription (subscription_id)
+  WHERE ended_at IS NULL;
+
+CREATE FUNCTION refuse_subscription_change() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF (NEW.subscription_id, NEW.subscriber, NEW.endpoint, NEW.filter, NEW.covered, NEW.created_at)
+    IS DISTINCT FROM (OLD.subscription_id, OLD.subscriber, OLD.endpoint, OLD.filter, OLD.covered,
+      OLD.created_at)
+    OR OLD.ended_at IS NOT NULL
+  THEN
+    RAISE EXCEPTION 'subscription % keeps its filter and ends once', OLD.subscription_id
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'event_subscription_ends_once';
+  END IF;
+  RETURN NEW;
+END
+$$;
+CREATE TRIGGER event_subscription_ends_once BEFORE UPDATE ON event_subscription
+  FOR EACH ROW EXECUTE FUNCTION refuse_subscription_change();
+
+-- The subjects of a subscription's filter: each by its key, its PARTY_REF
+-- sealed under that key, so an erasure takes the subject out of the filter.
+CREATE TABLE event_subscription_subject (
+  subscription_id uuid NOT NULL REFERENCES event_subscription (subscription_id),
+  key_id uuid NOT NULL REFERENCES subject_key (key_id) ON DELETE CASCADE,
+  party_ref_sealed bytea NOT NULL CHECK (octet_length(party_ref_sealed) > 28),
+  seal_algorithm text NOT NULL CHECK (seal_algorithm IN ('aes-256-gcm')),
+  PRIMARY KEY (subscription_id, key_id)
+);
+
+-- How far each execution's history has reached a subscription's endpoint:
+-- every event up to delivered_seq was answered 2xx (PROC 2.0.0 draft, rule
+-- R17), and the next delivery waits for next_attempt_at.
+CREATE TABLE event_delivery (
+  subscription_id uuid NOT NULL REFERENCES event_subscription (subscription_id),
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
+  delivered_seq bigint NOT NULL CHECK (delivered_seq >= 0),
+  attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  next_attempt_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (subscription_id, execution_id)
+);
+CREATE INDEX event_delivery_due ON event_delivery (next_attempt_at);
