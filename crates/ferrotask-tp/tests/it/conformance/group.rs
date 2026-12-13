@@ -281,7 +281,8 @@ pub(super) fn discretionary_step(run: &mut Run, step: &Value) -> Result<Value, S
 
 /// `PLAN_ITEM._required_` of a member.
 fn plan_required(item: &PlanItem) -> bool {
-    match item {
+    // NOTE: PROC 2.0.0 draft, PLAN_ITEM.required: absent is True.
+    let required = match item {
         PlanItem::ChoiceGroup(item) => item.required,
         PlanItem::DecisionTask(item) => item.required,
         PlanItem::ExternalRequestTask(item) => item.required,
@@ -290,5 +291,6 @@ fn plan_required(item: &PlanItem) -> bool {
         PlanItem::SubPlanTask(item) => item.required,
         PlanItem::SystemRequestTask(item) => item.required,
         PlanItem::TaskGroup(item) => item.required,
-    }
+    };
+    required != Some(false)
 }

@@ -669,7 +669,7 @@ fn exit_group(
         Some(settled) => settle(run, settled),
         None => run.exits.push(PendingExit {
             group: group.uid.clone(),
-            outcome: spec.outcome,
+            outcome: spec.outcome.unwrap_or(ExitOutcome::Cancelled),
             open: exiting.open,
         }),
     }
@@ -1201,9 +1201,12 @@ fn create_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Strin
             loaded: Loaded::Usable,
             manifest: None,
             modules,
-            subject_kind: &plan.subject_kind,
+            subject_kind: plan
+                .subject_kind
+                .as_ref()
+                .unwrap_or(&SubjectKind::Individual),
             subject: &subject,
-            ehr_id: (plan.subject_kind == SubjectKind::Individual).then(|| run.mint()),
+            ehr_id: (plan.subject_kind != Some(SubjectKind::Group)).then(|| run.mint()),
             time_zone: "Europe/Amsterdam",
             encounter: None,
             based_on: None,

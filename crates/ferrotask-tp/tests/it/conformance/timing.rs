@@ -76,10 +76,7 @@ struct Scheduled(BTreeMap<(String, String), Timestamp>);
 
 /// The text of an appointment's expression, which names it in a case.
 fn appointment_key(event: &AppointmentEvent) -> Option<String> {
-    match &event.appointment {
-        ContextExpression::ContextExpression(data) => data.expression.clone(),
-        ContextExpression::BooleanContextExpression(_) => None,
-    }
+    event.appointment.expression.clone()
 }
 
 impl Appointments for Scheduled {
@@ -538,7 +535,7 @@ pub(super) fn iterate(
     let Some(item) = plan_item(&plan, &task.item_id) else {
         return Ok(());
     };
-    if repeat_of(item).is_none_or(|repeat| repeat.parallel) {
+    if repeat_of(item).is_none_or(|repeat| repeat.parallel == Some(true)) {
         return Ok(());
     }
     let execution = run.execution.clone().ok_or("no execution")?;
