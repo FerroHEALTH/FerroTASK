@@ -14,7 +14,6 @@ use serde_json::value::RawValue;
 use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Transaction};
 
 use crate::journal::{Appended, EntryType, JournalError, JournalSigner, SinkView, append};
-use crate::page::Window;
 
 /// The channel a committed settings change notifies.
 pub const CHANNEL: &str = "ferrotask_settings";
@@ -207,22 +206,19 @@ pub async fn current(pool: &PgPool) -> Result<Vec<Row>, SettingsError> {
     raw.into_iter().map(row).collect()
 }
 
-/// Returns the proposals no later row decided that `window` selects,
-/// oldest first.
+/// Returns every proposal no later row decided, oldest first.
 ///
 /// # Errors
 ///
 /// Returns [`SettingsError`] when the read fails.
-pub async fn pending(pool: &PgPool, window: Window) -> Result<Vec<Row>, SettingsError> {
-    let raw: Vec<RawRow> = window
-        .bind(sqlx::query_as(AssertSqlSafe(format!(
-            "SELECT {COLUMNS} FROM setting WHERE state = 'proposed' AND {LIVE} \
-             AND NOT EXISTS (SELECT 1 FROM setting decided WHERE decided.proposal = setting.id \
-             AND NOT journal_entry_superseded(decided.journal_entry)) ORDER BY id \
-             OFFSET $1 LIMIT $2"
-        ))))
-        .fetch_all(pool)
-        .await?;
+pub async fn pending(pool: &PgPool) -> Result<Vec<Row>, SettingsError> {
+    let raw: Vec<RawRow> = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM setting WHERE state = 'proposed' AND {LIVE} \
+         AND NOT EXISTS (SELECT 1 FROM setting decided WHERE decided.proposal = setting.id \
+         AND NOT journal_entry_superseded(decided.journal_entry)) ORDER BY id"
+    )))
+    .fetch_all(pool)
+    .await?;
     raw.into_iter().map(row).collect()
 }
 
