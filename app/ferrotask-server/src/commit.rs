@@ -6,18 +6,23 @@
 //!
 //! [`intend`] builds a composition through its commit template, stamped
 //! with the key, and writes the intent before any CDR call. [`Committer`]
-//! claims each point in `intent` in a transaction of its own, asks the CDR
-//! for the key, adopts a composition the CDR holds or writes once, and
-//! records the outcome, or the failed attempt with the CDR status, the
-//! refusal class and the request id, in that transaction. A process killed
-//! during an attempt rolls its claim back, and the next claim asks the CDR
-//! for the key before it writes. Every engine commit runs under the
+//! claims the points in `intent` by lease in a short transaction, and for
+//! each, side by side and with no transaction open, asks the CDR for the
+//! key, adopts a composition the CDR holds or writes once; it then records
+//! the outcome, or the failed attempt with the CDR status, the refusal
+//! class and the request id, in a transaction of the point's own that holds
+//! the lease. A process killed during an attempt leaves the point to the
+//! next claim once its lease ends, and that claim asks the CDR for the key
+//! before it writes. Every engine commit runs under the
 //! service identity (section 9.5). No specification governs this: our own
 //! design.
 
 use std::collections::BTreeSet;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::Poll;
 use std::time::Duration;
 
 use ferrohealth_smart::client::ClientCredentials;
@@ -42,7 +47,8 @@ use ferrotask_engine::automation::class::A2bAction;
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, VersionUid};
 use ferrotask_store::commit::{
-    self as store, CommitPointError, Decision, Failure, NewPoint, Next, PointDecision, State,
+    self as store, Claimed, CommitPointError, Decision, Failure, Lease, NewPoint, Next, Opened,
+    PointDecision, State,
 };
 use ferrotask_store::halt::{HaltError, in_force};
 use ferrotask_store::journal::JournalError;
@@ -58,6 +64,13 @@ use uuid::Uuid;
 
 /// The most points one pass attempts, so a backlog never starves the tick.
 pub const ATTEMPTS_PER_PASS: usize = 64;
+
+/// The points a committer attempts side by side unless told otherwise.
+pub const IN_FLIGHT: usize = 8;
+
+/// How long a claim holds a point unless told otherwise: longer than an
+/// attempt's CDR calls take, so only a replica that died loses it.
+pub const LEASE: Duration = Duration::from_secs(120);
 
 /// A commit point that could not be written or attempted.
 #[derive(Debug, thiserror::Error)]
@@ -307,6 +320,9 @@ pub struct Committer<P> {
     draw: fn() -> f64,
     registered: AtomicBool,
     authority: Option<crate::priority::Priorities>,
+    claimant: String,
+    lease: Duration,
+    in_flight: usize,
 }
 
 impl<P> std::fmt::Debug for Committer<P> {
@@ -331,7 +347,26 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             draw: jitter,
             registered: AtomicBool::new(false),
             authority: None,
+            claimant: crate::scheduler::claimant(),
+            lease: LEASE,
+            in_flight: IN_FLIGHT,
         }
+    }
+
+    /// Returns this committer attempting up to `in_flight` points side by
+    /// side, at least one.
+    #[must_use]
+    pub fn with_in_flight(mut self, in_flight: usize) -> Self {
+        self.in_flight = in_flight.max(1);
+        self
+    }
+
+    /// Returns this committer claiming each point for `lease`, the longest
+    /// a replica that dies mid-attempt keeps the point from the others.
+    #[must_use]
+    pub fn with_lease(mut self, lease: Duration) -> Self {
+        self.lease = lease;
+        self
     }
 
     /// Returns this committer re-running, through `authority`, the run-time
@@ -353,29 +388,45 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
     }
 
     /// Attempts every due point in `intent` or `commit pending` once, at
-    /// most [`ATTEMPTS_PER_PASS`], each in a transaction of its own, and
-    /// returns what each attempt ended in.
+    /// most [`ATTEMPTS_PER_PASS`], up to the committer's in-flight bound
+    /// side by side, and returns what each attempt ended in.
     ///
-    /// Each attempt asks the CDR for the key before it writes, so a point
-    /// is reconciled before every new attempt. A failed point waits by the
-    /// backoff; once its budget runs out it moves to `commit pending` and is
-    /// attempted again after the backoff's cap, never dropped
-    /// (`docs/architecture.md` section 25.8).
+    /// Each round claims its points by lease in a short transaction, calls
+    /// the CDR with no transaction open, and records each outcome in a
+    /// transaction of its own that holds the lease. Each attempt asks the
+    /// CDR for the key before it writes, so a point is reconciled before
+    /// every new attempt. A failed point waits by the backoff; once its
+    /// budget runs out it moves to `commit pending` and is attempted again
+    /// after the backoff's cap, never dropped (`docs/architecture.md`
+    /// section 25.8).
     ///
     /// # Errors
     ///
-    /// Returns [`CommitError`] when a point cannot be claimed,
-    /// opened or recorded; that point's transaction rolls back and it stays
-    /// for the next pass.
+    /// Returns [`CommitError`] when the points cannot be claimed or
+    /// opened, or an outcome cannot be recorded; the points it did not
+    /// record stay for a later pass once their lease ends.
     pub async fn pass(&self) -> Result<Vec<Attempted>, CommitError> {
         let mut attempted: Vec<Attempted> = Vec::new();
         let mut ids: Vec<Uuid> = Vec::new();
         while attempted.len() < ATTEMPTS_PER_PASS {
-            let Some(one) = self.attempt_next(&ids).await? else {
+            let limit = self.in_flight.min(ATTEMPTS_PER_PASS - attempted.len());
+            let (ready, until) = self.claim(&ids, limit).await?;
+            if ready.is_empty() {
                 break;
+            }
+            let drained = ready.len() < limit;
+            ids.extend(ready.iter().map(|point| point.claimed.commit_id));
+            let lease = Lease {
+                claimant: &self.claimant,
+                until,
             };
-            ids.push(one.commit_id);
-            attempted.push(one);
+            let ended = join_all(ready.into_iter().map(|point| self.attempt(point, lease))).await;
+            for one in ended {
+                attempted.push(one?);
+            }
+            if drained {
+                break;
+            }
         }
         Ok(attempted)
     }
@@ -391,30 +442,70 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
         Ok(())
     }
 
-    /// Claims the next point and attempts it; `None` when none is waiting.
+    /// Claims up to `limit` points not in `attempted` by lease in one short
+    /// transaction, opens each and reads whether a halt holds it and
+    /// whether its write is authorised, and commits; returns the points and
+    /// the instant their lease ends.
+    async fn claim(
+        &self,
+        attempted: &[Uuid],
+        limit: usize,
+    ) -> Result<(Vec<Ready>, i64), CommitError> {
+        let mut tx = self.store.pool().begin().await?;
+        let halts = in_force(&mut tx).await?;
+        let (points, until) = store::claim(
+            &mut tx,
+            (&self.claimant, self.lease),
+            limit,
+            attempted,
+            &halts,
+        )
+        .await?;
+        let mut ready = Vec::with_capacity(points.len());
+        for claimed in points {
+            let opened = claimed.open(&mut tx, &self.kek).await?;
+            let ehr = EhrId::new(
+                std::str::from_utf8(&opened.ehr_id).map_err(|_not_text| CommitError::EhrId)?,
+            );
+            let key = CommitKey::parse(&claimed.key).map_err(CommitError::Key)?;
+            let authorised = match claimed.decision {
+                Some(_) => self.authorised(&mut tx, &claimed.artefact_hash).await?,
+                None => true,
+            };
+            ready.push(Ready {
+                halted: halts.halts(&claimed.artefact_hash),
+                authorised,
+                claimed,
+                opened,
+                ehr,
+                key,
+            });
+        }
+        tx.commit().await?;
+        Ok((ready, until))
+    }
+
+    /// Attempts the claimed point `ready` against the CDR with no
+    /// transaction open, then records what it ended in under `lease`.
     ///
     /// A point whose artefact a halt holds is only reconciled by key: a
     /// composition the CDR holds is recorded as committed, and otherwise the
-    /// point moves to `held`. Nothing is written while the halt holds.
-    async fn attempt_next(&self, attempted: &[Uuid]) -> Result<Option<Attempted>, CommitError> {
-        let mut tx = self.store.pool().begin().await?;
-        let halts = in_force(&mut tx).await?;
-        let Some(claimed) = store::claim(&mut tx, attempted, &halts).await? else {
-            return Ok(None);
-        };
-        let opened = claimed.open(&mut tx, &self.kek).await?;
-        let ehr = EhrId::new(
-            std::str::from_utf8(&opened.ehr_id).map_err(|_not_text| CommitError::EhrId)?,
-        );
-        let key = CommitKey::parse(&claimed.key).map_err(CommitError::Key)?;
+    /// point moves to `held`. Nothing is written while the halt holds. A
+    /// point whose lease ended before the record is left to the replica
+    /// that claimed it again, which reconciles it by key.
+    async fn attempt(&self, ready: Ready, lease: Lease<'_>) -> Result<Attempted, CommitError> {
+        let Ready {
+            claimed,
+            opened,
+            ehr,
+            key,
+            halted,
+            authorised,
+        } = ready;
         let made = u32::try_from(claimed.attempts)
             .unwrap_or(u32::MAX)
             .saturating_add(1);
-        let authorised = match claimed.decision {
-            Some(_) => self.authorised(&mut tx, &claimed.artefact_hash).await?,
-            None => true,
-        };
-        let (result, kept) = if halts.halts(&claimed.artefact_hash) {
+        let (result, kept) = if halted {
             self.reconcile(&ehr, &key).await
         } else if !authorised {
             let (result, mut kept) = self.reconcile(&ehr, &key).await;
@@ -430,6 +521,15 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             let kept = result.as_ref().err().map(Kept::of).unwrap_or_default();
             (result.map(Ended::Commit), kept)
         };
+        let mut tx = self.store.pool().begin().await?;
+        if !store::leased(&mut tx, claimed.commit_id, lease).await? {
+            tracing::warn!(commit_id = %claimed.commit_id, "a commit point's lease ended before its outcome was recorded; the next claim reconciles it");
+            tx.rollback().await?;
+            return Ok(Attempted {
+                commit_id: claimed.commit_id,
+                result,
+            });
+        }
         let record = AttemptRecord {
             attempt: made,
             outcome: match &result {
@@ -483,11 +583,46 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             }
         }
         tx.commit().await?;
-        Ok(Some(Attempted {
+        Ok(Attempted {
             commit_id: claimed.commit_id,
             result,
-        }))
+        })
     }
+}
+
+/// A point claimed by lease, opened, with what its attempt needs.
+struct Ready {
+    claimed: Claimed,
+    opened: Opened,
+    ehr: EhrId,
+    key: CommitKey,
+    halted: bool,
+    authorised: bool,
+}
+
+/// Runs `futures` side by side on the caller's task and returns their
+/// outputs in order.
+async fn join_all<F: Future>(futures: impl IntoIterator<Item = F>) -> Vec<F::Output> {
+    let mut running: Vec<Pin<Box<F>>> = futures.into_iter().map(Box::pin).collect();
+    let mut done: Vec<Option<F::Output>> = running.iter().map(|_| None).collect();
+    std::future::poll_fn(|cx| {
+        let mut pending = false;
+        for (future, slot) in running.iter_mut().zip(done.iter_mut()) {
+            if slot.is_none() {
+                match future.as_mut().poll(cx) {
+                    Poll::Ready(output) => *slot = Some(output),
+                    Poll::Pending => pending = true,
+                }
+            }
+        }
+        if pending {
+            Poll::Pending
+        } else {
+            Poll::Ready(())
+        }
+    })
+    .await;
+    done.into_iter().flatten().collect()
 }
 
 impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
@@ -746,6 +881,14 @@ impl CommitLane {
         .unwrap_or_default()
     }
 
+    /// The points one replica attempts side by side, as the current `cdr`
+    /// runtime setting names them; the default while no snapshot is read.
+    fn in_flight(&self) -> usize {
+        self.settings.current().map_or(IN_FLIGHT, |snapshot| {
+            usize::try_from(snapshot.groups().cdr.commit_in_flight).unwrap_or(IN_FLIGHT)
+        })
+    }
+
     /// Attempts the due points once.
     ///
     /// # Errors
@@ -759,10 +902,15 @@ impl CommitLane {
         }
         let scopes = ScopeSet::parse(&Self::scopes(&templates)).map_err(LaneError::Scope)?;
         let backoff = self.backoff();
+        let in_flight = self.in_flight();
         let committer = {
             let mut cached = self.cached.lock().await;
             match cached.as_ref() {
-                Some((held, committer)) if *held == scopes && committer.backoff == backoff => {
+                Some((held, committer))
+                    if *held == scopes
+                        && committer.backoff == backoff
+                        && committer.in_flight == in_flight =>
+                {
                     Arc::clone(committer)
                 }
                 _ => {
@@ -784,7 +932,8 @@ impl CommitLane {
                             Arc::clone(&self.kek),
                             backoff,
                         )
-                        .with_authority(self.authority.clone()),
+                        .with_authority(self.authority.clone())
+                        .with_in_flight(in_flight),
                     );
                     *cached = Some((scopes, Arc::clone(&committer)));
                     committer

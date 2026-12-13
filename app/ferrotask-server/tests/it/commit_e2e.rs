@@ -252,10 +252,16 @@ async fn a_killed_commit_is_reconciled_to_exactly_one_composition() {
             // The killed attempt: its write reached the CDR, and its transaction,
             // which held the claim, rolled back with nothing recorded.
             let mut tx = case.stores.application.pool().begin().await.unwrap();
-            let claimed = store::claim(&mut tx, &[], &ferrotask_store::halt::Halts::default())
-                .await
-                .unwrap()
-                .unwrap();
+            let (mut claimed, _until) = store::claim(
+                &mut tx,
+                ("killed", Duration::from_secs(60)),
+                1,
+                &[],
+                &ferrotask_store::halt::Halts::default(),
+            )
+            .await
+            .unwrap();
+            let claimed = claimed.pop().unwrap();
             let opened = claimed.open(&mut tx, &kek()).await.unwrap();
             let composition: Composition = serde_json::from_slice(&opened.composition).unwrap();
             case.adapter
@@ -685,6 +691,263 @@ async fn a_performers_commit_during_a_halt_reaches_the_cdr_and_is_never_a_commit
                 .await
                 .unwrap();
             assert_eq!(0, points, "a performer's commit is never stored");
+        },
+    )
+    .await;
+}
+
+/// The CDR port the lane calls, held back `delay` at each call, and for
+/// each call the count of the application role's sessions that had a
+/// transaction open when it was made.
+#[derive(Clone)]
+struct Watched {
+    port: ItsRestCdr,
+    owner: ferrotask_store::store::Store,
+    delay: Duration,
+    open: Arc<std::sync::Mutex<Vec<i64>>>,
+}
+
+impl Watched {
+    async fn watch(&self) {
+        let open: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity \
+             WHERE usename = 'task_app' AND xact_start IS NOT NULL",
+        )
+        .fetch_one(self.owner.pool())
+        .await
+        .unwrap();
+        self.open.lock().unwrap().push(open);
+        tokio::time::sleep(self.delay).await;
+    }
+}
+
+impl CdrPort for Watched {
+    type Error = ferrotask_cdr::error::CdrError;
+
+    async fn ehr_of(
+        &self,
+        subject: &ferrotask_engine::cdr::Subject,
+    ) -> Result<Option<EhrId>, Self::Error> {
+        self.watch().await;
+        self.port.ehr_of(subject).await
+    }
+
+    async fn reads_ehr(&self, ehr: &EhrId) -> Result<bool, Self::Error> {
+        self.watch().await;
+        self.port.reads_ehr(ehr).await
+    }
+
+    async fn register_query(
+        &self,
+        query: &ferrotask_engine::cdr::StoredQuery,
+    ) -> Result<(), Self::Error> {
+        self.watch().await;
+        self.port.register_query(query).await
+    }
+
+    async fn query(
+        &self,
+        request: &ferrotask_engine::cdr::QueryRequest,
+    ) -> Result<ferrotask_engine::cdr::Rows, Self::Error> {
+        self.watch().await;
+        self.port.query(request).await
+    }
+
+    async fn composition(
+        &self,
+        ehr: &EhrId,
+        version: &ferrotask_engine::cdr::VersionUid,
+    ) -> Result<Option<ferrotask_engine::cdr::CompositionVersion>, Self::Error> {
+        self.watch().await;
+        self.port.composition(ehr, version).await
+    }
+
+    async fn template(&self, id: &TemplateId) -> Result<Template, Self::Error> {
+        self.watch().await;
+        self.port.template(id).await
+    }
+
+    async fn commit(
+        &self,
+        ehr: &EhrId,
+        commit: &Commit,
+    ) -> Result<ferrotask_engine::cdr::ContributionUid, Self::Error> {
+        self.watch().await;
+        self.port.commit(ehr, commit).await
+    }
+}
+
+impl Case {
+    fn watched(&self, delay: Duration) -> Watched {
+        Watched {
+            port: self.adapter.clone(),
+            owner: self.stores.owner.clone(),
+            delay,
+            open: Arc::new(std::sync::Mutex::new(Vec::new())),
+        }
+    }
+
+    fn committer_over(&self, port: Watched, in_flight: usize) -> Committer<Watched> {
+        Committer::new(
+            self.stores.application.clone(),
+            port,
+            "ferrotask",
+            Arc::new(kek()),
+            Backoff::default(),
+        )
+        .with_in_flight(in_flight)
+    }
+}
+
+#[tokio::test]
+async fn no_transaction_is_open_while_the_lane_calls_the_cdr() {
+    if !admitted("no_transaction_is_open_while_the_lane_calls_the_cdr") {
+        return;
+    }
+    deviates_on_ehrbase(
+        &[655, 656],
+        "no_transaction_is_open_while_the_lane_calls_the_cdr",
+        async move {
+            let case = case().await;
+            for n in 0..3 {
+                case.intend(&key(&format!("open-{n}"))).await;
+            }
+            let watched = case.watched(Duration::from_millis(300));
+            let pass = case
+                .committer_over(watched.clone(), 3)
+                .pass()
+                .await
+                .unwrap();
+            assert_eq!(3, pass.len());
+            assert!(
+                pass.iter()
+                    .all(|one| matches!(one.result, Ok(Ended::Commit(Outcome::Committed { .. })))),
+                "{pass:?}"
+            );
+            let open = watched.open.lock().unwrap().clone();
+            assert!(!open.is_empty(), "the lane called the CDR");
+            assert!(
+                open.iter().all(|count| *count == 0),
+                "no transaction of the application role was open during a CDR call: {open:?}"
+            );
+        },
+    )
+    .await;
+}
+
+/// The seconds a pass of `points` new points takes at `in_flight`, each
+/// CDR call held back 50 ms.
+async fn timed_pass(case: &Case, points: usize, in_flight: usize) -> f64 {
+    for n in 0..points {
+        case.intend(&key(&format!("scale-{in_flight}-{n}"))).await;
+    }
+    let committer = case.committer_over(case.watched(Duration::from_millis(50)), in_flight);
+    let started = std::time::Instant::now();
+    let pass = committer.pass().await.unwrap();
+    let took = started.elapsed().as_secs_f64();
+    assert_eq!(points, pass.len());
+    assert!(pass.iter().all(|one| one.result.is_ok()), "{pass:?}");
+    took
+}
+
+#[tokio::test]
+async fn commits_a_second_scale_with_the_points_in_flight() {
+    if !admitted("commits_a_second_scale_with_the_points_in_flight") {
+        return;
+    }
+    deviates_on_ehrbase(
+        &[655, 656],
+        "commits_a_second_scale_with_the_points_in_flight",
+        async move {
+            let case = case().await;
+            case.adapter
+                .register_query(&point::key_query())
+                .await
+                .unwrap();
+            let one = timed_pass(&case, 16, 1).await;
+            let eight = timed_pass(&case, 16, 8).await;
+            println!("16 commits: {one:.2} s at 1 in flight, {eight:.2} s at 8");
+            assert!(
+                one >= eight * 6.0,
+                "commits a second at 8 in flight are at least 6 times those at 1: {one:.2} s against {eight:.2} s"
+            );
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_replica_that_dies_mid_call_leaves_the_point_to_the_next_claim_after_its_lease() {
+    if !admitted("a_replica_that_dies_mid_call_leaves_the_point_to_the_next_claim_after_its_lease")
+    {
+        return;
+    }
+    deviates_on_ehrbase(
+        &[655, 656],
+        "a_replica_that_dies_mid_call_leaves_the_point_to_the_next_claim_after_its_lease",
+        async move {
+            let case = case().await;
+            let key = key("dead");
+            let id = case.intend(&key).await;
+            // The dead replica: its lease committed, its write reached the CDR,
+            // and it died before it recorded the outcome.
+            let mut tx = case.stores.application.pool().begin().await.unwrap();
+            let (mut claimed, _until) = store::claim(
+                &mut tx,
+                ("dead-replica", Duration::from_secs(600)),
+                1,
+                &[],
+                &ferrotask_store::halt::Halts::default(),
+            )
+            .await
+            .unwrap();
+            let claimed = claimed.pop().unwrap();
+            let opened = claimed.open(&mut tx, &kek()).await.unwrap();
+            tx.commit().await.unwrap();
+            let composition: Composition = serde_json::from_slice(&opened.composition).unwrap();
+            case.adapter
+                .commit(
+                    &case.ehr,
+                    &Commit {
+                        compositions: vec![composition],
+                        committer: serde_json::from_str(r#"{"_type":"PARTY_SELF"}"#).unwrap(),
+                        description: None,
+                    },
+                )
+                .await
+                .unwrap();
+            assert!(
+                case.committer().pass().await.unwrap().is_empty(),
+                "the lease keeps the point from the other replicas"
+            );
+            // The lease runs out: the owner moves its end into the past.
+            run(
+                &case.stores.owner,
+                format!(
+                    "UPDATE commit_point SET claimed_until = clock_timestamp() - interval '1 second' \
+                     WHERE commit_id = '{id}'"
+                ),
+            )
+            .await;
+            let pass = case.committer().pass().await.unwrap();
+            assert_eq!(1, pass.len());
+            assert!(
+                matches!(pass[0].result, Ok(Ended::Commit(Outcome::Adopted(_)))),
+                "the next claim adopts the CDR's version: {:?}",
+                pass[0].result
+            );
+            assert_eq!(State::Committed, case.state(id).await);
+            case.adapter
+                .register_query(&point::key_query())
+                .await
+                .unwrap();
+            assert!(
+                point::lookup(&case.adapter, &case.ehr, &key)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "one composition holds the key"
+            );
         },
     )
     .await;
