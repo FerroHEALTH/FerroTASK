@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+# The line cap of each document scripts/checks/doc-length.sh holds: "<cap> <path>".
+# A cap only falls; raising one is a deliberate edit in its own pull request.
+231 README.md
+246 CLAUDE.md
+5223 docs/architecture.md
