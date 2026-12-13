@@ -142,8 +142,10 @@ pub fn evaluate(
         let Some(value) = value else {
             continue;
         };
-        let value =
-            serde_json::to_value(Written(&value)).map_err(|source| ArgumentError::Unwritable {
+        // NOTE: no specification governs this: our own design; the value goes through its text, so a Real keeps the form it is written in.
+        let value = serde_json::to_string(&Written(&value))
+            .and_then(|text| serde_json::from_str(&text))
+            .map_err(|source| ArgumentError::Unwritable {
                 parameter: parameter(),
                 source,
             })?;
