@@ -107,7 +107,8 @@ async fn started(store: &Store, plan: &WorkPlan, hash: &str, (id, key): (Uuid, &
 }
 
 /// Moves the first task of `execution` in `from` by `verb`, and returns
-/// the statements the application's role ran for it.
+/// the statements the application's role ran for it, but for what a new
+/// pooled connection runs on `pg_catalog`.
 async fn counted(
     (owner, store): (&Store, &Store),
     plan: &WorkPlan,
@@ -153,7 +154,8 @@ async fn counted(
     .unwrap();
     sqlx::query_scalar(
         "SELECT coalesce(sum(s.calls), 0)::bigint FROM pg_stat_statements s \
-         JOIN pg_roles r ON r.oid = s.userid WHERE r.rolname = 'ferrotask_application_login'",
+         JOIN pg_roles r ON r.oid = s.userid WHERE r.rolname = 'ferrotask_application_login' \
+         AND s.query NOT LIKE '%pg_catalog.%'",
     )
     .fetch_one(owner.pool())
     .await

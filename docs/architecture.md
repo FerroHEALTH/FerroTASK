@@ -4100,12 +4100,13 @@ its own form (master11, master13).
 - **Fuzzing** of the PROC 2.0.0 definition reader, the CDS 3.0.0 module
   reader and the EL expression check (`fuzz/`); the EL parser itself is
   fuzzed where it lives, in `openehr-lang`.
-- **Performance** is measured against the previous release before v0.1.0
-  and every stable release after it (the family's perf gate), and the gate
-  holds the CDS Hooks latency budget of section 11.2 (p99 400 ms at the
-  service): `perf.yml`, on a runner alone, holds a cold call, with an empty
-  token cache so it signs an assertion and pays a token exchange, plus its
-  evaluation, within that p99; CI holds the call's exchange and CDR calls.
+- **Performance** is gated on counts first: the container suites hold the
+  statements of a worklist page, a transition, a tick, a commit pass and a
+  CDS Hooks call to `conformance/bench/statements.json` on every change.
+  Times run in `perf.yml` on a runner alone, weekly and on the release
+  lane: a worklist page under p99 200 ms at 50,000 executions, a transition
+  under 50 ms at 64 tasks, a cold CDS Hooks call within section 11.2's
+  p99 400 ms, and 8 commits in flight at 6 times the rate of 1.
 
 ## 17. Supply chain and release
 

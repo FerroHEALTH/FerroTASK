@@ -21,10 +21,13 @@ use ferrotask_server::worklist::{self, Page, Query, Readable, Recheck};
 use ferrotask_store::executor;
 use ferrotask_store::moves;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
+use ferrotask_store::store::Store;
 use ferrotask_store::subject;
 use ferrotask_store::transition::Recording;
 use ferrotask_store::worklist::Offering;
 use ferrotask_testkit::cdr::FixtureCdr;
+use ferrotask_testkit::statements;
+use ferrotask_testkit::timed::{P99_SAMPLES, p99, timed_enabled};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
@@ -118,7 +121,7 @@ async fn case() -> (Stores, Vec<Uuid>) {
     approve(&stores).await;
     let mut key_ids = Vec::new();
     for (index, ehr) in EHRS.iter().enumerate() {
-        key_ids.push(execute(&stores, index, ehr).await);
+        key_ids.push(execute(&stores.application, index, ehr).await);
     }
     (stores, key_ids)
 }
@@ -141,7 +144,7 @@ async fn approve(stores: &Stores) {
 
 /// Creates and activates the execution [`execution_of`] `index` for `ehr`,
 /// returning the EHR's key id.
-async fn execute(stores: &Stores, index: usize, ehr: &str) -> Uuid {
+async fn execute(application: &Store, index: usize, ehr: &str) -> Uuid {
     let definition = hex::encode(DEFINITION);
     let plan = work_plan();
     let caller = Caller {
@@ -153,11 +156,11 @@ async fn execute(stores: &Stores, index: usize, ehr: &str) -> Uuid {
     };
     let person = PartyProxy::PartySelf(PartySelf { external_ref: None });
     let no_parameters: [Supplied; 0] = [];
-    let key = subject::key_for(stores.application.pool(), ehr, &lookup(), &kek())
+    let key = subject::key_for(application.pool(), ehr, &lookup(), &kek())
         .await
         .unwrap();
     executor::create(
-        stores.application.pool(),
+        application.pool(),
         &Create {
             definition: &plan,
             content_hash: &definition,
@@ -185,7 +188,7 @@ async fn execute(stores: &Stores, index: usize, ehr: &str) -> Uuid {
     .await
     .unwrap();
     executor::activate(
-        stores.application.pool(),
+        application.pool(),
         &FixtureCdr::default(),
         execution_of(index),
         None,
@@ -558,20 +561,6 @@ impl Readable for ReadsAll<'_> {
     }
 }
 
-/// The statements the application role ran since the last reset, but for
-/// the TLS check each new pooled connection runs at its start.
-async fn statements(stores: &Stores) -> i64 {
-    sqlx::query_scalar(
-        "SELECT coalesce(sum(s.calls), 0)::bigint FROM pg_stat_statements s \
-         JOIN pg_roles r ON r.oid = s.userid \
-         WHERE r.rolname = 'task_app' AND s.query NOT LIKE '%pg_stat_ssl%' \
-           AND s.dbid = (SELECT oid FROM pg_database WHERE datname = current_database())",
-    )
-    .fetch_one(stores.owner.pool())
-    .await
-    .unwrap()
-}
-
 #[tokio::test]
 async fn a_worklist_call_runs_as_many_statements_at_any_number_of_executions() {
     if !admitted("a_worklist_call_runs_as_many_statements_at_any_number_of_executions") {
@@ -579,11 +568,6 @@ async fn a_worklist_call_runs_as_many_statements_at_any_number_of_executions() {
     }
     let stores = stores().await;
     approve(&stores).await;
-    run(
-        &stores.owner,
-        "CREATE EXTENSION IF NOT EXISTS pg_stat_statements".to_owned(),
-    )
-    .await;
     let reads = ReadsAll {
         pool: stores.application.pool(),
     };
@@ -594,24 +578,100 @@ async fn a_worklist_call_runs_as_many_statements_at_any_number_of_executions() {
     for size in [4, 24] {
         for index in seeded..size {
             execute(
-                &stores,
+                &stores.application,
                 index,
                 &format!("5c2e7b63-3d5e-4f90-8b2c-{index:012x}"),
             )
             .await;
         }
         seeded = size;
-        run(
-            &stores.owner,
-            "SELECT pg_stat_statements_reset()".to_owned(),
-        )
-        .await;
+        statements::reset(stores.owner.pool()).await.unwrap();
         let found = page(&stores, &reads, &recheck, &roles, (0, 20)).await;
-        counts.push(statements(&stores).await);
+        counts.push(
+            statements::count(stores.owner.pool(), "task_app")
+                .await
+                .unwrap(),
+        );
         assert_eq!((size, size.min(20)), (found.total, found.entries.len()));
     }
     assert_eq!(
         counts[0], counts[1],
         "a worklist call runs the same statements at 4 and 24 executions: {counts:?}"
     );
+    statements::within("worklist_query", counts[1]).unwrap();
+}
+
+/// Seeds the executions `from..to`, 16 at a time, each for an EHR of its own.
+async fn executed(application: &Store, from: usize, to: usize) {
+    let mut running = tokio::task::JoinSet::new();
+    for index in from..to {
+        if running.len() >= 16 {
+            running.join_next().await.unwrap().unwrap();
+        }
+        let application = application.clone();
+        running.spawn(async move {
+            execute(
+                &application,
+                index,
+                &format!("6d3f8c74-4e6f-4a01-9c3d-{index:012x}"),
+            )
+            .await
+        });
+    }
+    while let Some(done) = running.join_next().await {
+        done.unwrap();
+    }
+}
+
+// NOTE: docs/architecture.md section 16 (#97, #812): a page of 20 runs the same statements at 1,000, 10,000 and 50,000 executions, and its p99 stays under 200 ms at 50,000.
+#[tokio::test]
+async fn a_page_of_20_stays_within_200_ms_at_p99_at_50_000_executions() {
+    if !admitted("a_page_of_20_stays_within_200_ms_at_p99_at_50_000_executions") || !timed_enabled()
+    {
+        return;
+    }
+    let stores = stores().await;
+    approve(&stores).await;
+    let reads = ReadsAll {
+        pool: stores.application.pool(),
+    };
+    let recheck = answers(true);
+    let roles = [nurse_role()];
+    let mut counts = Vec::new();
+    let mut seeded = 0;
+    for size in [1_000, 10_000, 50_000] {
+        executed(&stores.application, seeded, size).await;
+        seeded = size;
+        page(&stores, &reads, &recheck, &roles, (0, 20)).await;
+        statements::reset(stores.owner.pool()).await.unwrap();
+        page(&stores, &reads, &recheck, &roles, (0, 20)).await;
+        counts.push(
+            statements::count(stores.owner.pool(), "task_app")
+                .await
+                .unwrap(),
+        );
+        let mut took = Vec::with_capacity(P99_SAMPLES);
+        for _ in 0..P99_SAMPLES {
+            let started = std::time::Instant::now();
+            let found = page(&stores, &reads, &recheck, &roles, (0, 20)).await;
+            took.push(started.elapsed());
+            assert_eq!((size, 20), (found.total, found.entries.len()));
+        }
+        let p99 = p99(&took).unwrap();
+        eprintln!(
+            "worklist executions={size} p99={p99:?} statements={}",
+            counts[counts.len() - 1]
+        );
+        if size == 50_000 {
+            assert!(
+                p99 < std::time::Duration::from_millis(200),
+                "p99 {p99:?} at 50,000 executions over the 200 ms budget"
+            );
+        }
+    }
+    assert!(
+        counts.iter().all(|counted| *counted == counts[0]),
+        "a page runs the same statements at 1,000, 10,000 and 50,000 executions: {counts:?}"
+    );
+    statements::within("worklist_query", counts[0]).unwrap();
 }

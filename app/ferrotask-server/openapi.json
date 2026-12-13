@@ -32,11 +32,11 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "The notification.",
+          "description": "The notification, with a completed system task's output and outputs.",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CallbackNotification"
+                "$ref": "#/components/schemas/CallbackBody"
               }
             }
           }
@@ -7862,6 +7862,28 @@
           "uploaded_at",
           "definition"
         ]
+      },
+      "CallbackBody": {
+        "type": "object",
+        "description": "A callback: the draft's CALLBACK_NOTIFICATION and, with a completed outcome, a system request's output to commit and its outputs to bind (docs/architecture.md section 7.6).",
+        "required": [
+          "notification"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "notification": {
+            "$ref": "#/components/schemas/CallbackNotification"
+          },
+          "output": {
+            "type": "object",
+            "description": "A FLAT document of the task's template, its commit point, for a system request that commits to an EHR."
+          },
+          "outputs": {
+            "type": "object",
+            "description": "The system call's outputs by the operation's output name, each a canonical JSON value, which its output_map binds.",
+            "additionalProperties": true
+          }
+        }
       },
       "CallbackNotification": {
         "type": "object",
