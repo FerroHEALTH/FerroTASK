@@ -202,7 +202,7 @@ async fn explain(api: &Shared, principal: &Principal, text: &str) -> Result<Resp
                 cds::LOST_IN_RESTORE,
                 format!("record lost in restore at {restore_point}"),
             )
-            .detail(format!("restore_point {restore_point}")),
+            .restore_point(restore_point),
             None => not_found(),
         });
     };
