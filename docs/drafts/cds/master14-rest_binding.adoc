@@ -24,7 +24,7 @@ Each resource has one address, and no path carries an EHR: a record names its pa
 |`GET /definition` |list modules |none |`200`
 |`GET /definition/{module_id}` |read |none |`200`
 |`PUT /definition/{module_id}/lifecycle_state` |move the lifecycle |the state; IM |`200` or `204`
-|`GET /definition/{module_id}/data_requirement` |`data_requirements` |none; `instant`, `time_zone` |`200`, `List<DATA_REQUIREMENT_READOUT>`
+|`GET /definition/{module_id}?view=data_requirement` |`data_requirements` |none; `instant`, `time_zone` |`200`, `List<DATA_REQUIREMENT_READOUT>`
 |`POST /evaluation` |`evaluate` |`EVALUATION_REQUEST` |`201` with `Location: /evaluation/{uid}` and the result for a request that names its module; `200` with `List<EVALUATION_ANSWER>` for a trigger
 |`GET /evaluation/{uid}` |`get_result` |none |`200`, `EVALUATION_RESULT`
 |`GET /decision_record/{uid}` |the decision record of a result |none |`200`, `DECISION_RECORD`
