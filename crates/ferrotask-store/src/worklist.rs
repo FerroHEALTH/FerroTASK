@@ -426,12 +426,14 @@ impl Viewing {
 /// owner index and `$9` their roles.
 const SEEN: &str = "FROM item_execution i \
      JOIN work_plan_execution w ON w.execution_id = i.execution_id \
-     JOIN unnest($1::bytea[], $2::text[], $3::text[], $4::text[], $5::boolean[]) \
-       AS f(artefact_hash, item_id, roles, location, coordination) \
+     JOIN (SELECT u.artefact_hash, u.item_id, u.roles::jsonb AS roles, u.location, \
+         u.coordination \
+       FROM unnest($1::bytea[], $2::text[], $3::text[], $4::text[], $5::boolean[]) \
+         AS u(artefact_hash, item_id, roles, location, coordination)) AS f \
        ON f.artefact_hash = w.artefact_hash AND f.item_id = i.item_id \
      WHERE NOT i.is_group AND i.state = ANY($6) \
        AND (i.owner_index = CASE WHEN i.key_id IS NULL THEN $8 ELSE $7 END \
-         OR f.roles::jsonb ?| $9::text[])";
+         OR f.roles ?| $9::text[])";
 
 /// Returns the subject keys of the task executions in one of `states` the
 /// caller sees and of their work plan executions, opening no record.
@@ -680,10 +682,10 @@ fn page_statement() -> String {
              i.owner_index, i.owner_ref_index, i.focus_index, i.priority_code, i.priority_rank, \
              i.due_second, i.due_nanosecond, i.due_unread, i.available_second, \
              i.available_nanosecond, i.available_unread, w.definition_id, w.subject_index, \
-             f.roles::jsonb AS roles, f.location, f.coordination \
+             f.roles, f.location, f.coordination \
            {SEEN} \
-             AND (i.key_id IS NULL OR i.key_id = ANY($10)) \
-             AND (w.key_id IS NULL OR w.key_id = ANY($10)) \
+             AND (i.key_id IS NULL OR i.key_id IN (SELECT unnest($10::uuid[]))) \
+             AND (w.key_id IS NULL OR w.key_id IN (SELECT unnest($10::uuid[]))) \
          ), matched AS ( \
            SELECT s.* FROM seen s \
            WHERE ($11::text[] IS NULL OR s.roles ?| $11::text[]) \
@@ -713,26 +715,34 @@ fn page_statement() -> String {
            FROM matched m) t \
          LEFT JOIN LATERAL ( \
            SELECT row_number() OVER ( \
-               ORDER BY m.priority_rank NULLS LAST, m.due_second NULLS LAST, m.due_nanosecond, \
-                 m.available_second NULLS LAST, m.available_nanosecond, \
-                 m.item_execution_id::text COLLATE \"C\") AS place, \
-             m.item_execution_id, i.state, i.record::text AS record, i.record_sealed, i.key_id, \
-             i.seal_algorithm, i.row_version, m.execution_id, w.artefact_hash, \
+               ORDER BY top.priority_rank NULLS LAST, top.due_second NULLS LAST, \
+                 top.due_nanosecond, top.available_second NULLS LAST, \
+                 top.available_nanosecond, top.uid COLLATE \"C\") AS place, \
+             top.item_execution_id, i.state, i.record::text AS record, i.record_sealed, \
+             i.key_id, i.seal_algorithm, i.row_version, top.execution_id, w.artefact_hash, \
              w.status AS execution_status, w.record::text AS execution_record, \
              w.record_sealed AS execution_record_sealed, w.key_id AS execution_key, \
              w.seal_algorithm AS execution_seal_algorithm, w.row_version AS execution_row_version, \
-             (SELECT h.segment_id FROM history_segment h WHERE h.instance_id = m.execution_id \
+             (SELECT h.segment_id FROM history_segment h WHERE h.instance_id = top.execution_id \
                ORDER BY h.first_seq DESC LIMIT 1) AS head, \
              (SELECT coalesce(json_agg(r.record ORDER BY r.proposal_id), '[]')::text \
-               FROM proposal r WHERE r.execution_id = m.execution_id \
+               FROM proposal r WHERE r.execution_id = top.execution_id \
                  AND r.proposal_state = 'pending') AS proposals, \
              (SELECT coalesce(json_agg(o.record ORDER BY o.hold_id), '[]')::text \
-               FROM hold o WHERE o.execution_id = m.execution_id AND o.hold_state = 'open') \
+               FROM hold o WHERE o.execution_id = top.execution_id AND o.hold_state = 'open') \
                AS holds \
-           FROM matched m \
-           JOIN item_execution i ON i.item_execution_id = m.item_execution_id \
-           JOIN work_plan_execution w ON w.execution_id = m.execution_id \
-           ORDER BY place OFFSET $23 LIMIT $24 \
+           FROM ( \
+             SELECT m.item_execution_id, m.execution_id, m.priority_rank, m.due_second, \
+               m.due_nanosecond, m.available_second, m.available_nanosecond, \
+               m.item_execution_id::text AS uid \
+             FROM matched m \
+             ORDER BY m.priority_rank NULLS LAST, m.due_second NULLS LAST, m.due_nanosecond, \
+               m.available_second NULLS LAST, m.available_nanosecond, \
+               m.item_execution_id::text COLLATE \"C\" \
+             OFFSET $23 LIMIT $24 \
+           ) top \
+           JOIN item_execution i ON i.item_execution_id = top.item_execution_id \
+           JOIN work_plan_execution w ON w.execution_id = top.execution_id \
          ) p ON true \
          ORDER BY p.place"
     )
