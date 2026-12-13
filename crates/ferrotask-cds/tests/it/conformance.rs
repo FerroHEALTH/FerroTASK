@@ -247,7 +247,7 @@ fn bind(document: &mut Value) -> Result<(), String> {
             }
         }
     }
-    let mut scratch = ModuleSet::new();
+    let mut scratch = ModuleSet::default();
     let refused = load(&mut scratch, &bare)?;
     if !refused.is_empty() {
         return Err(format!(
