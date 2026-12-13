@@ -525,7 +525,7 @@ pub(crate) async fn run(options_in: &Options) -> Result<bool, CoreBenchError> {
         replica(&postgres, "replica-1", &sink).await?,
         replica(&postgres, "replica-2", &sink).await?,
     ];
-    let burst = burst(&owner, &replicas, first).await?;
+    let burst = Box::pin(burst(&owner, &replicas, first)).await?;
     let kill = kill(&owner, replicas, first + SignedDuration::from_secs(1)).await?;
     let mut scope_leave = Vec::with_capacity(options_in.arms.len());
     for &arms in &options_in.arms {
