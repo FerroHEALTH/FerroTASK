@@ -326,6 +326,32 @@ pub struct HeldGrant {
     pub approver: String,
 }
 
+/// Returns the OPT hashes the latest approval of `artefact` covers, the
+/// program its grants are looked up on; empty for an artefact with no
+/// approval.
+///
+/// # Errors
+///
+/// Returns [`ArtefactError::Store`] when the read fails and
+/// [`ArtefactError::ArtefactHash`] for a stored hash that is not 32 bytes.
+pub async fn approved_templates(
+    conn: &mut PgConnection,
+    artefact: &[u8; 32],
+) -> Result<Vec<[u8; 32]>, ArtefactError> {
+    let hashes: Option<Vec<Vec<u8>>> = sqlx::query_scalar(
+        "SELECT template_hashes FROM approval WHERE artefact_hash = $1 \
+         ORDER BY approval_id DESC LIMIT 1",
+    )
+    .bind(artefact.as_slice())
+    .fetch_optional(conn)
+    .await?;
+    hashes
+        .unwrap_or_default()
+        .into_iter()
+        .map(|hash| <[u8; 32]>::try_from(hash).map_err(|_short| ArtefactError::ArtefactHash))
+        .collect()
+}
+
 /// Returns the action class the latest approval of `artefact` confirmed
 /// for each of its outputs and actions, by name (section 10.1); empty for
 /// an artefact with no approval.
