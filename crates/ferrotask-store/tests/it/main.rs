@@ -104,6 +104,8 @@ mod sink;
 #[cfg(test)]
 mod standby;
 #[cfg(test)]
+mod statements;
+#[cfg(test)]
 mod support;
 #[cfg(test)]
 mod task_ops;
