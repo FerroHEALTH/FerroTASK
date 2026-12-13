@@ -83,4 +83,5 @@ cases/valid/status-completed.case.json
 cases/valid/status-data-required.case.json
 cases/valid/status-failed.case.json
 cases/valid/status-not-applicable.case.json
-total 83
+pending A-NOT-AUTHORISED: the CDS core code; FerroTASK refines it into the governance profile grant codes, which the corpus covers, until the engine records it (#899)
+total 84

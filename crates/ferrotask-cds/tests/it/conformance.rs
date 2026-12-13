@@ -81,12 +81,17 @@ fn literals(chapter: &str, from: &str) -> Vec<String> {
         .collect()
 }
 
-/// Every rule the corpus answers for: the refusal codes of master13, the
-/// statuses of master10, the hit policies of master08, and the allowed
-/// unattended act of master13, The conformance suite.
+/// Every rule the corpus answers for: the refusal codes of master13 and of
+/// the FerroHEALTH governance profile, which refines them, the statuses of
+/// master10, the hit policies of master08, and the allowed unattended act
+/// of master13, The conformance suite.
 fn draft_rules() -> BTreeSet<String> {
+    let profile =
+        std::fs::read_to_string(root().join("docs/governance/ferrohealth_governance_profile.adoc"))
+            .expect("the governance profile reads");
     let mut rules: BTreeSet<String> = draft("master13-conformance.adoc")
         .lines()
+        .chain(profile.lines())
         .filter_map(|line| {
             let rest = line.strip_prefix("|`")?;
             let (code, _) = rest.split_once('`')?;

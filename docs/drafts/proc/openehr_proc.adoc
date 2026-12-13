@@ -2718,9 +2718,7 @@ Every operation is performed for an authenticated caller, whose identity is
 the `actor` of the events it records, and every refusal names its reason.
 The events of an operation a person calls carry `source` `performer`; those
 of an operation a system calls under its own identity, such as an
-integration claiming tasks or a decision module engine applying a
-`worklist_priority` output of the CDS draft through `set_priority`, carry
-`source` `service`. A deployment decides which identities are systems.
+integration claiming tasks, carry `source` `service`. A deployment decides which identities are systems.
 Every operation that changes an execution appends its events to the history
 in one atomic step with the change.
 
@@ -2833,7 +2831,7 @@ in one atomic step with the change.
 |no open dispatch has that correlation id; the outcome has no transition from the task's state.
 
 |`set_business_status`, `set_priority`
-|A task execution and a code; records the change. A CDS `worklist_priority` output is applied through `set_priority` on each open task execution of the evaluated subject, with the output's code (CDS, "Automation ceiling and action classes").
+|A task execution and a code; records the change.
 |the task is terminal.
 |===
 
@@ -3718,9 +3716,3 @@ attribute is typed by an RM or BASE class that a PROC class specializes
 target class or says it has none. FerroEHR's `openehr-codegen` emits it as
 the `draft::proc_2_0` module of `openehr-proc`, behind the crate's `draft`
 feature, beside the CDS draft in `openehr-cds`.
-
-`sepsis_screening.work_plan.json`, in the conformance corpus of the
-repository that holds this draft, is a worked example of a
-`WORK_PLAN` definition in canonical JSON: a decision task, a choice on its
-output, and two tasks related by `after_end` timing. It is an example for
-development and tests only, not for clinical use.
