@@ -41,10 +41,10 @@ use crate::api::binding::{self, Created, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::executions::{Prepared, caller, prepare_member};
 use crate::api::task_ops::{allocation_refused, operation};
-use openehr_proc::draft::proc_2_0::binding::update_allocation::UpdateAllocation;
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
 use crate::smart::table::Family;
+use openehr_proc::draft::proc_2_0::binding::update_allocation::UpdateAllocation;
 
 /// The change of a member, by its `_type`.
 enum ChangeIn {
