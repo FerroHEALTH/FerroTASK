@@ -9,6 +9,8 @@
 //! a task twice is refused before anything is read. Each case says it
 //! skipped and returns at once without `FERROTASK_E2E=1`.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use ferrotask_engine::allocation::{Caller, Match, Operation, Rights};
 use ferrotask_engine::bulk::{BulkRefusal, Member};
 use ferrotask_store::change_set::{
@@ -33,6 +35,9 @@ use crate::support::{SERVICE, admitted, login_as, migrated};
 
 /// The record each member keeps; its content is the route's to build.
 const RECORD: &str = "{}";
+
+/// The change sets applied so far, which numbers each set's uid.
+static SETS: AtomicU64 = AtomicU64::new(1);
 
 fn party(id: &str) -> PartyProxy {
     PartyProxy::PartyIdentified(
@@ -121,7 +126,10 @@ async fn apply(
         store.pool(),
         &FixtureCdr::default(),
         Header {
-            uid: Uuid::new_v4(),
+            uid: Uuid::from_u128(
+                0x0c5e_0000_0000_4000_8000_0000_0000_0000
+                    | u128::from(SETS.fetch_add(1, Ordering::Relaxed)),
+            ),
             actor: &actor,
             caller: &caller,
             allocator,
