@@ -201,20 +201,22 @@ pub(crate) fn code(body: &Value) -> &str {
 
 pub(crate) struct Case {
     pub(crate) stores: Stores,
-    client: reqwest::Client,
+    pub(crate) client: reqwest::Client,
     base: String,
     subject_id: String,
     namespace: String,
-    ehr_id: String,
+    pub(crate) ehr_id: String,
     outsider: String,
-    admin: String,
-    second: String,
+    pub(crate) admin: String,
+    pub(crate) second: String,
     corrector: String,
     servers: Vec<tokio::task::JoinHandle<()>>,
     records: Arc<crate::access::Memory>,
+    pub(crate) service: Service,
+    pub(crate) log: AccessLog,
     _nowhere: MockServer,
     _token: MockServer,
-    _cdr: Cdr,
+    pub(crate) cdr: Cdr,
 }
 
 impl Drop for Case {
@@ -393,6 +395,25 @@ async fn serve_as(
     nurse: Person,
     roles: Vec<Value>,
 ) -> (String, tokio::task::JoinHandle<()>) {
+    serve_with(
+        stores,
+        (service, cdr),
+        log,
+        (nurse, roles),
+        ferrotask_cds::trust::Keyring::default(),
+    )
+    .await
+}
+
+/// Serves the API as [`serve_as`] does, loading a published module under
+/// `keyring`.
+pub(crate) async fn serve_with(
+    stores: &Stores,
+    (service, cdr): (Service, ItsRestCdr),
+    log: &AccessLog,
+    (nurse, roles): (Person, Vec<Value>),
+    keyring: ferrotask_cds::trust::Keyring,
+) -> (String, tokio::task::JoinHandle<()>) {
     let recorder = Recorder::new(
         log.clone(),
         ferrotask_server::audit::step::operator(&nurse, None),
@@ -416,6 +437,18 @@ async fn serve_as(
             Arc::clone(&lane),
             service.cdr().clone(),
             Arc::clone(&kek),
+        ),
+        contests: ferrotask_server::contest::Contests::new(
+            stores.application.clone(),
+            Arc::clone(&kek),
+            Arc::clone(&lane),
+            log.clone(),
+            "ferrotask-service",
+        ),
+        mappings: ferrotask_server::user_mapping::UserMappings::new(
+            stores.application.clone(),
+            Arc::clone(&lane),
+            None,
         ),
     };
     let api = Api::new(
@@ -445,7 +478,10 @@ async fn serve_as(
             ),
         },
     );
-    let app = Router::new().nest(BASE, routes().router(api.with_operations(operations)));
+    let app = Router::new().nest(
+        BASE,
+        routes().router(api.with_operations(operations).with_module_trust(keyring)),
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {
@@ -477,6 +513,7 @@ pub(crate) async fn case() -> Case {
         service,
         &crate::access::recorder(&log),
     );
+    let case_service = service.clone();
     let (base, server) = serve(&stores, service.clone(), adapter(&cdr), &log).await;
     let nowhere = MockServer::start().await;
     Mock::given(any())
@@ -525,9 +562,11 @@ pub(crate) async fn case() -> Case {
         corrector,
         servers: vec![server, other, first, other_admin, third],
         records,
+        service: case_service,
+        log,
         _nowhere: nowhere,
         _token: token,
-        _cdr: cdr,
+        cdr,
     }
 }
 
@@ -890,7 +929,7 @@ async fn the_settings_and_halts_are_governed_through_the_api() {
 /// A request of `method` on `path` of `base` with `If-Match` and the
 /// `openehr-audit-details` header when given, answering its status, its
 /// `ETag` and its body.
-async fn send(
+pub(crate) async fn send(
     case: &Case,
     base: &str,
     request: (reqwest::Method, &str),

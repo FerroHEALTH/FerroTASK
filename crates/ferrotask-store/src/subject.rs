@@ -159,6 +159,38 @@ pub async fn key_for(
     Ok(key)
 }
 
+/// Returns the key of `ehr_id` when one is stored, never making one.
+///
+/// # Errors
+///
+/// Returns [`SubjectError::KekMissing`] for a row wrapped under another
+/// key-encryption key, and another [`SubjectError`] when the statement
+/// fails or the key does not open.
+pub async fn existing(
+    pool: &PgPool,
+    ehr_id: &str,
+    lookup: &LookupKeys,
+    kek: &Kek,
+) -> Result<Option<SubjectKey>, SubjectError> {
+    let found: Option<(Uuid, Vec<u8>, String, String)> = sqlx::query_as(
+        "SELECT key_id, wrapped_key, wrap_algorithm, kek_id FROM subject_key \
+         WHERE ehr_index = ANY($1)",
+    )
+    .bind(lookup.indexes(ehr_id))
+    .fetch_optional(pool)
+    .await?;
+    let Some((key_id, wrapped, algorithm, wrapped_under)) = found else {
+        return Ok(None);
+    };
+    if wrapped_under != kek.id() {
+        return Err(SubjectError::KekMissing {
+            key_id,
+            kek_id: wrapped_under,
+        });
+    }
+    Ok(Some(kek.unwrap_key(key_id, &algorithm, &wrapped)?))
+}
+
 /// Returns the subject key `key_id`, `None` once an erasure deleted it.
 ///
 /// # Errors

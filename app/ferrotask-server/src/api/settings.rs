@@ -234,7 +234,7 @@ async fn pending(api: &Shared, id: i64) -> Result<ChangeRequest, ApiError> {
 /// [`proc::UNAVAILABLE`] when they cannot be read.
 pub async fn requests(
     api: Shared,
-    _principal: Principal,
+    principal: Principal,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
@@ -243,8 +243,16 @@ pub async fn requests(
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
         .filter(|row| row.state == State::Proposed)
-        .map(ChangeRequest::of)
+        .map(|row| {
+            ChangeRequest::of(row).and_then(|request| {
+                serde_json::to_value(request).map_err(|error| ApiError::store(&error))
+            })
+        })
         .collect::<Result<Vec<_>, ApiError>>()?;
+    let mut requests = requests;
+    for mapping in crate::api::user_mappings::pending(&api, &principal).await? {
+        requests.push(serde_json::to_value(mapping).map_err(|error| ApiError::store(&error))?);
+    }
     Ok(binding::read(&page.apply(requests), None))
 }
 
@@ -263,9 +271,12 @@ fn request_id(text: &str) -> Result<i64, ApiError> {
 /// [`proc::UNAVAILABLE`].
 pub async fn request(
     api: Shared,
-    _principal: Principal,
+    principal: Principal,
     Path(text): Path<String>,
 ) -> Result<Response, ApiError> {
+    if let Ok(uid) = uuid::Uuid::try_parse(&text) {
+        return crate::api::user_mappings::request(&api, &principal, uid).await;
+    }
     let id = request_id(&text)?;
     let request = pending(&api, id).await?;
     Ok(binding::read(&request, Some(&open_tag(id))))
@@ -312,6 +323,12 @@ pub async fn decide(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
+    if let Ok(uid) = uuid::Uuid::try_parse(&text) {
+        let decision: Decision = binding::json(&body)?;
+        let approved = matches!(decision.state, Decided::Approved);
+        return crate::api::user_mappings::decide(&api, &principal, uid, (&headers, approved))
+            .await;
+    }
     let id = request_id(&text)?;
     pending(&api, id).await?;
     open_tag(id).check(&headers)?;
@@ -344,6 +361,9 @@ pub async fn withdraw(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
+    if uuid::Uuid::try_parse(&text).is_ok() {
+        return Err(crate::api::user_mappings::withdraw());
+    }
     let id = request_id(&text)?;
     pending(&api, id).await?;
     open_tag(id).check(&headers)?;

@@ -21,12 +21,14 @@
 //! (section 9.5). A record sealed under the key of an EHR the caller does
 //! not read answers `404`, as an unknown one does.
 
+pub mod acts;
 pub mod approvals;
 pub mod binding;
 pub mod change_sets;
 pub mod definitions;
 pub mod deployments;
 pub mod error;
+pub mod evaluations;
 pub mod execution_ops;
 pub mod executions;
 pub mod explanations;
@@ -40,6 +42,7 @@ pub mod proposal_ops;
 pub mod settings;
 pub mod task_ops;
 pub mod tasks;
+pub mod user_mappings;
 pub mod worklist;
 
 use std::collections::BTreeMap;
@@ -174,6 +177,8 @@ pub struct Api {
     operations: Option<Arc<Operations>>,
     priorities: Option<Priorities>,
     module_trust: Arc<ferrotask_cds::trust::Keyring>,
+    catalog: Arc<crate::hooks::catalog::StoreCatalog>,
+    terminologies: Arc<crate::hooks::terminology::Terminologies>,
 }
 
 /// The held commit points a replica decides, through the CDR port acting
@@ -189,6 +194,10 @@ pub struct Operations {
     pub halts: HaltService,
     /// The decisions on held commit points.
     pub held: Points,
+    /// The contests of unattended acts.
+    pub contests: crate::contest::Contests,
+    /// The user mappings.
+    pub mappings: crate::user_mapping::UserMappings,
 }
 
 impl std::fmt::Debug for Api {
@@ -219,6 +228,10 @@ impl Api {
         service: Service,
         keys: Keys,
     ) -> Self {
+        let catalog = Arc::new(crate::hooks::catalog::StoreCatalog::new(
+            store.clone(),
+            ferrotask_cds::trust::Keyring::default(),
+        ));
         Self {
             admit,
             store,
@@ -227,9 +240,11 @@ impl Api {
             service,
             kek: keys.kek,
             lookup: keys.lookup,
+            catalog,
             operations: None,
             priorities: None,
             module_trust: Arc::default(),
+            terminologies: Arc::default(),
         }
     }
 
@@ -238,6 +253,10 @@ impl Api {
     /// namespace (CDS 3.0.0 draft master12, "Digests and signatures").
     #[must_use]
     pub fn with_module_trust(mut self, keyring: ferrotask_cds::trust::Keyring) -> Self {
+        self.catalog = Arc::new(crate::hooks::catalog::StoreCatalog::new(
+            self.store.clone(),
+            keyring.clone(),
+        ));
         self.module_trust = Arc::new(keyring);
         self
     }
@@ -461,6 +480,7 @@ pub fn routes() -> Routes {
         deployments::redeploy,
     )
     .records()
+    .evaluations()
 }
 
 /// The list, load report, approval and retirement routes of the artefacts
@@ -521,6 +541,49 @@ artefact_routes!(
 artefact_routes!(artefacts_cds, approvals::Cds, "cds", "module_id", "module");
 
 impl Routes {
+    /// The evaluation service's routes and the unattended acts and their
+    /// contests (CDS 3.0.0 draft master14).
+    fn evaluations(self) -> Self {
+        self.route(
+            &Method::POST,
+            "/ehr/{ehr_id}/evaluation",
+            "evaluate",
+            evaluations::evaluate,
+        )
+        .route(
+            &Method::GET,
+            "/ehr/{ehr_id}/evaluation/{uid}",
+            "get_result",
+            evaluations::get_result,
+        )
+        .route(
+            &Method::GET,
+            "/ehr/{ehr_id}/unattended_act",
+            "list_unattended_acts",
+            acts::list,
+        )
+        .route(
+            &Method::GET,
+            "/ehr/{ehr_id}/unattended_act/{uid}",
+            "get_unattended_act",
+            acts::get,
+        )
+        .route(
+            &Method::POST,
+            "/ehr/{ehr_id}/unattended_act/{uid}/contest",
+            "contest",
+            acts::contest,
+        )
+        .route(
+            &Method::POST,
+            "/ehr/{ehr_id}/unattended_act/{uid}/contest/{cid}/review",
+            "review_contest",
+            acts::review,
+        )
+    }
+}
+
+impl Routes {
     /// The routes only work plan definitions or decision modules have: the
     /// lifecycle move of a definition, and the load, read and A2b grants of
     /// a module.
@@ -542,6 +605,12 @@ impl Routes {
             "/definition/cds/{module_id}",
             "get_module",
             definitions::get_module,
+        )
+        .route(
+            &Method::GET,
+            "/definition/cds/{module_id}/data_requirement",
+            "data_requirements",
+            evaluations::data_requirements,
         )
         .route(
             &Method::GET,
@@ -608,6 +677,18 @@ impl Routes {
                 "/change_request/{id}",
                 "withdraw_change_request",
                 settings::withdraw,
+            )
+            .route(
+                &Method::GET,
+                "/user_mapping",
+                "list_user_mappings",
+                user_mappings::list,
+            )
+            .route(
+                &Method::POST,
+                "/user_mapping/change_request",
+                "propose_user_mapping",
+                user_mappings::propose,
             )
             .route(&Method::GET, "/halt", "list_halts", halts::list)
             .route(&Method::POST, "/halt", "halt", halts::halt)

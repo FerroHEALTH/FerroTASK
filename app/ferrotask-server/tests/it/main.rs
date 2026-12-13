@@ -32,6 +32,8 @@ mod callback_e2e;
 #[cfg(test)]
 mod cdr;
 #[cfg(test)]
+mod cds_binding_e2e;
+#[cfg(test)]
 mod cds_trust;
 #[cfg(test)]
 mod change_e2e;

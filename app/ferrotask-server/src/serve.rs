@@ -484,8 +484,9 @@ fn rest_api(parts: &RestApi<'_>) -> Router {
         tracing::error!("the REST API's CDR client does not build; the REST API is not served");
         return Router::new();
     };
+    let onward = crate::cdr::onward(onward, Arc::clone(parts.cache));
     let admit = crate::api::onward::Onward::new(
-        crate::cdr::onward(onward, Arc::clone(parts.cache)),
+        onward.clone(),
         base.into_cdr(),
         access.clone(),
         crate::cdr::location(Arc::clone(parts.cache)),
@@ -503,7 +504,12 @@ fn rest_api(parts: &RestApi<'_>) -> Router {
             lookup: Arc::clone(&parts.lookup),
         },
     )
-    .with_operations(operations(parts, (identity, &kek), access, held_cdr))
+    .with_operations(operations(
+        parts,
+        (identity, &kek),
+        (access, onward),
+        held_cdr,
+    ))
     .with_priorities(Priorities::new(
         parts.store.clone(),
         Arc::clone(&kek),
@@ -521,7 +527,7 @@ fn rest_api(parts: &RestApi<'_>) -> Router {
 fn operations(
     parts: &RestApi<'_>,
     (identity, kek): (&PrivacyCdr, &Arc<Kek>),
-    access: &AccessLog,
+    (access, onward): (&AccessLog, ferrotask_cdr::onward::CdrOnward),
     cdr: Recorded<ItsRestCdr>,
 ) -> crate::api::Operations {
     let priorities = Priorities::new(
@@ -549,6 +555,18 @@ fn operations(
             Arc::clone(parts.lane),
             cdr,
             Arc::clone(kek),
+        ),
+        mappings: crate::user_mapping::UserMappings::new(
+            parts.store.clone(),
+            Arc::clone(parts.lane),
+            Some(onward),
+        ),
+        contests: crate::contest::Contests::new(
+            parts.store.clone(),
+            Arc::clone(kek),
+            Arc::clone(parts.lane),
+            access.clone(),
+            &identity.grant.client_id,
         ),
     }
 }

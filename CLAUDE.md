@@ -338,7 +338,10 @@ operator console and v0.1.0 the first stable release.
   the CDR port acting for them); `binding` the shared HTTP rules (strong
   `ETag` and `If-Match` by RFC 9110's strong comparison, `400` for a
   missing one, `Prefer`, `Location` only on `201`, `offset` and `fetch`,
-  no client committer), `error` ITS-REST's error body with the
+  no client committer), `evaluations`, `acts` and `user_mappings` the
+  evaluation service, unattended act, contest and user mapping routes over
+  `evaluation::Service`, `contest::Contests` and `user_mapping::UserMappings`,
+  `error` ITS-REST's error body with the
   `openehr_proc` and `openehr_cds` codes, and a sealed record answered
   only when the caller's CDR reads its EHR; `api::explanations` answers a
   decision record at `/decision_record/{uid}` by reference with no value
