@@ -515,7 +515,7 @@ async fn no_cdr_call_runs_while_a_claim_s_transaction_is_open() {
     if !admitted("no_cdr_call_runs_while_a_claim_s_transaction_is_open") {
         return;
     }
-    reach_outside_claims("individual").await;
+    Box::pin(reach_outside_claims("individual")).await;
 }
 
 #[tokio::test]
@@ -523,5 +523,5 @@ async fn no_cdr_call_runs_while_a_group_execution_s_claim_is_open() {
     if !admitted("no_cdr_call_runs_while_a_group_execution_s_claim_is_open") {
         return;
     }
-    reach_outside_claims("group").await;
+    Box::pin(reach_outside_claims("group")).await;
 }
