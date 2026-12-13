@@ -6421,7 +6421,7 @@
       "post": {
         "operationId": "evaluate",
         "summary": "Evaluate a deployed module",
-        "description": "evaluate (CDS master10) of an EVALUATION_REQUEST for the EHR of the path, under the caller's CDR access; 201 with the result's Location whatever its status (master14 C3). A refused request answers 422 with its R- code and keeps nothing.",
+        "description": "evaluate (CDS master10) of an EVALUATION_REQUEST for the EHR of the path, under the caller's CDR access, requested by the caller; 201 with the result's Location whatever its status (master14 C3). The compositions of context.draft_compositions join the retrieve as the latest versions they edit, FLAT when openehr-template-id names their template. A refused request answers 422 with its R- code and keeps nothing.",
         "tags": [
           "evaluations"
         ],
@@ -6438,6 +6438,15 @@
             "in": "path",
             "required": true,
             "description": "The EHR's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "openehr-template-id",
+            "in": "header",
+            "required": false,
+            "description": "The template of a FLAT composition the body carries; without it every composition is canonical JSON.",
             "schema": {
               "type": "string"
             }
@@ -7068,6 +7077,263 @@
           }
         }
       }
+    },
+    "/ehr/{ehr_id}/decision_trigger": {
+      "post": {
+        "operationId": "decision_trigger",
+        "summary": "Evaluate the deployments a trigger matches",
+        "description": "A DECISION_TRIGGER evaluates every deployment whose TRIGGER_BINDING matches it and the caller's grant covers, under the caller's CDR access; 200 with a DECISION_TRIGGER_RESULT, one result per deployment evaluated and one message per refused request (CDS master14 C5).",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.c"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ehr_id",
+            "in": "path",
+            "required": true,
+            "description": "The EHR's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "openehr-template-id",
+            "in": "header",
+            "required": false,
+            "description": "The template of a FLAT composition the body carries; without it every composition is canonical JSON.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              },
+              "description": "The DECISION_TRIGGER."
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "200": {
+            "description": "The DECISION_TRIGGER_RESULT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/CdsUnprocessable"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdsCdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          }
+        }
+      }
+    },
+    "/decision_service": {
+      "get": {
+        "operationId": "list_decision_services",
+        "summary": "List the decision services",
+        "description": "One DECISION_SERVICE_DESCRIPTOR per deployment that binds a trigger and the caller's grant covers, in the language Accept-Language names, then the deployment's, then the module's original (CDS master14 C6, C10).",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.s"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "The language of the titles and descriptions.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The DECISION_SERVICE_DESCRIPTOR list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          }
+        }
+      }
+    },
+    "/ehr/{ehr_id}/evaluation/{uid}/feedback": {
+      "post": {
+        "operationId": "card_feedback",
+        "summary": "Record card feedback",
+        "description": "A CARD_FEEDBACK recorded on the result's decision record (CDS master14 C7); a card the result did not emit answers 422 with B-CARD.",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.c"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ehr_id",
+            "in": "path",
+            "required": true,
+            "description": "The EHR's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The result's uid.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              },
+              "description": "The CARD_FEEDBACK."
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "201": {
+            "description": "The feedback is recorded."
+          },
+          "404": {
+            "$ref": "#/components/responses/ResultUnknown"
+          },
+          "422": {
+            "$ref": "#/components/responses/CdsCardRefused"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdsCdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          }
+        }
+      }
+    },
+    "/versioned_deployment/{deployment_id}/revision_history": {
+      "get": {
+        "operationId": "get_deployment_revision_history",
+        "summary": "Read a deployment's revision history",
+        "description": "Every version of the deployment as an ITS-REST REVISION_HISTORY, each version named by its version_uid <deployment_id>::ferrotask::<version> (CDS master14).",
+        "tags": [
+          "deployments"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/plan-*.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deployment_id",
+            "in": "path",
+            "required": true,
+            "description": "The deployment's id, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The REVISION_HISTORY.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7095,6 +7361,7 @@
               "user/admin-setting.r": "Read the setting governance records.",
               "user/admin-setting.s": "List the setting governance records.",
               "user/evaluation-*.r": "Read evaluations and decision records of every definition or module.",
+              "user/evaluation-*.s": "List the decision services a deployment of a decision module serves.",
               "user/execution-*.c": "Create work plan executions of every definition or module.",
               "user/execution-*.r": "Read work plan executions of every definition or module.",
               "user/execution-*.u": "Update work plan executions of every definition or module.",
@@ -7294,7 +7561,7 @@
         }
       },
       "CdsUnprocessable": {
-        "description": "A route of the CDS binding: the evaluation request is refused by the module's request checks and no result is kept. Codes: R-MODULE, R- codes of master13.",
+        "description": "A route of the CDS binding: the evaluation request is refused by the module's request checks and no result is kept. Codes: R-MODULE, R-DRAFT, R- codes of master13.",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -7325,6 +7592,16 @@
       },
       "ResultUnknown": {
         "description": "No result the caller may read has this uid, unknown and unreadable alike. Codes: R-RESULT-UNKNOWN.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "CdsCardRefused": {
+        "description": "A route of the CDS binding: the feedback names a card the result did not emit, or a suggestion the card does not carry. Codes: B-CARD.",
         "content": {
           "application/problem+json": {
             "schema": {

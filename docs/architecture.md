@@ -2909,7 +2909,7 @@ state), `412`, `422`, `502` (a CDR failure) and `503`.
 | Change sets | `POST /change_set` and `GET /change_set/{uid}` |
 | Worklist and population | `GET` and `POST /worklist` (`query_worklist`: the caller's open task executions and proposals, filtered by role and re-checked under the caller's own token at list time, 11.3, in the draft's order by `priority`, an A2b value reverted once section 10.1 no longer allows it), `GET` and `POST /population` |
 | Callbacks | `POST /callback_notification` with a `CALLBACK_NOTIFICATION` from a configured system, authenticated as that system, matched by `correlation_id` alone and accepted only from the dispatch's target (7.6) |
-| Evaluations | `POST /ehr/{ehr_id}/evaluation` (`evaluate`, with the composition being edited as a draft input), `GET /ehr/{ehr_id}/evaluation/{uid}` (`get_result` for a caller who reads that EHR), `POST /ehr/{ehr_id}/decision_trigger`, `GET /decision_service`, `POST .../feedback` and `GET /definition/cds/{id}/data_requirement` (master10); the trigger, the discovery and the feedback route planned, #765 |
+| Evaluations | `POST /ehr/{ehr_id}/evaluation` (`evaluate`, with the composition being edited as a draft input), `GET /ehr/{ehr_id}/evaluation/{uid}` (`get_result` for a caller who reads that EHR), `POST /ehr/{ehr_id}/decision_trigger`, `GET /decision_service`, `POST .../feedback` and `GET /definition/cds/{id}/data_requirement` (master10); a deployment's `TRIGGER_BINDING`s choose what a trigger evaluates and what discovery lists |
 | Decision records and contests | `GET /decision_record/{uid}` (11.4); `GET /ehr/{ehr_id}/unattended_act` and `GET /ehr/{ehr_id}/unattended_act/{uid}`, an act's `uid` being `<decision record uid>::<output>` since master10 gives an act none (our own design), `POST .../contest` and `.../contest/{cid}/review` under `If-Match` with the contest's tag (section 10.2, GDPR Art 22(3)) |
 | Settings, user mapping, halts | `GET /setting` and `GET /setting/{group}`, the group's settings version in its tag; a change to a setting or a user mapping is a `change_request` decided by a second person (`POST /setting/{group}/change_request` under `If-Match`, `GET /user_mapping`, `POST /user_mapping/change_request`, `GET /change_request`, `POST /change_request/{id}/decision`, `DELETE /change_request/{id}` by its proposer; a user mapping's request is named by the mapping's UUID, a setting's by an integer, and a user mapping proposal is never refused or withdrawn, a later proposal replaces it); `POST /halt`, `GET` and `DELETE /halt/{id}` with `id` `global` or an artefact's complete identifier and a release's reason in `openehr-audit-details`, `GET /held_commit` and `POST /held_commit/{commit_id}/decision`, `GET` and `DELETE /safe_mode` (sections 11.3, 25.1, 25.10, 25.11) |
 | Subscriptions | `POST /subscription` with a `SUBSCRIPTION`, `GET` and `DELETE /subscription/{uid}` (PROC draft, "Event subscription"), planned with #788 |
@@ -2932,17 +2932,17 @@ with the composition it is editing as a draft input, and a hook call is
 the same evaluation a trigger of kind `cds_hook` makes, kept as one result
 so feedback by either transport reaches one record (CDS draft, "REST
 binding (ITS)", rule C12). The adapter checks the client JWT, maps the
-user, resolves the patient, builds the trigger and renders the cards; the
-hook-to-deployment binding moves into `DEPLOYMENT.triggers` and discovery
-becomes a view of `GET /decision_service` with #766. Today:
+user, resolves the patient, builds the trigger of kind `cds_hook` and
+evaluates through the service's admission and retrieve, and renders the
+cards; discovery is a view of the deployments' `TRIGGER_BINDING`s.
 
-- **Discovery** (`GET {base}/cds-services`) lists one service per deployment
-  binding of a hook (`patient-view`, `order-select`, `order-sign`,
-  `encounter-start`, `encounter-discharge`, or any hook a deployment names)
-  to a decision module that defines cards. A deployment of a decision
-  module states, as its settings, each hook it binds with the service id,
-  title and description discovery lists, its parameter values and the data
-  category of its decision records; a module whose approval is in force
+- **Discovery** (`GET {base}/cds-services`) lists one service per
+  `TRIGGER_BINDING` of kind `cds_hook` (`patient-view`, `order-select`,
+  `order-sign`, `encounter-start`, `encounter-discharge`, or any hook a
+  deployment names), its `service_id` the service id, titled by the module's
+  concept and described by its purpose. A deployment of a decision module
+  states, as its settings, its `triggers`, its `language`, its parameter
+  values and the data category of its decision records; a module whose approval is in force
   serves, loaded against the OPTs its approval names with the
   `[[keys.module_trust]]` keys (section 25.11). FerroTASK's own design.
 - **A service call** resolves the hook's `context.patientId` to an EHR id

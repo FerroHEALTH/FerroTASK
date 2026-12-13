@@ -383,3 +383,42 @@ pub async fn current(
         settings,
     }))
 }
+
+/// One version of a deployment as its revision history lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Revision {
+    /// The version.
+    pub version: i32,
+    /// The subject of the person who wrote it.
+    pub set_by: String,
+    /// When it was written, RFC 3339 in UTC.
+    pub set_at: String,
+}
+
+/// Returns every version of `deployment`, oldest first; empty when it has
+/// none.
+///
+/// # Errors
+///
+/// Returns [`DeploymentError::Store`] when the read fails.
+pub async fn revisions(
+    conn: &mut PgConnection,
+    deployment: &DeploymentId,
+) -> Result<Vec<Revision>, DeploymentError> {
+    let rows: Vec<(i32, String, String)> = sqlx::query_as(
+        "SELECT version, set_by, \
+         to_char(set_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
+         FROM deployment WHERE deployment_id = $1::uuid ORDER BY version",
+    )
+    .bind(deployment.as_str())
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(version, set_by, set_at)| Revision {
+            version,
+            set_by,
+            set_at,
+        })
+        .collect())
+}

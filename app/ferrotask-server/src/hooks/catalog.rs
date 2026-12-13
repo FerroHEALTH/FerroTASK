@@ -1,13 +1,15 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The CDS Services FerroTASK answers: one per hook a deployment of an
-//! approved decision module binds (`docs/architecture.md` section 11.2).
+//! The deployed decision modules and the triggers each serves
+//! (`docs/architecture.md` sections 11.1 and 11.2; CDS 3.0.0 draft, "REST
+//! binding (ITS)").
 //!
 //! A deployment of a decision module states what it serves as its settings
-//! ([`Settings`]): the hooks it binds, each with the service id, title and
-//! description discovery lists, the parameter values in force and the data
-//! category its decision records are retained under. [`StoreCatalog`] reads
+//! ([`Settings`]): its `TRIGGER_BINDING`s, the default language of its card
+//! text, the parameter values in force and the data category its decision
+//! records are retained under. One binding of kind `cds_hook` is one CDS
+//! Service ([`Service`]), listed by its `service_id`. [`StoreCatalog`] reads
 //! the current version of every such deployment whose approval is in force,
 //! loads its module against the OPTs the approval names, with the modules
 //! it imports and the definitions a `plan_activation` names, and keeps the
@@ -27,17 +29,23 @@ use ferrotask_cds::trust::Keyring;
 use ferrotask_store::hook::{self, Serving};
 use ferrotask_store::store::Store;
 use ferrotask_tp::source::DefinitionSource;
+use openehr_cds::draft::cds_3_0::binding::trigger_binding::TriggerBinding;
 use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
+use openehr_cds::draft::cds_3_0::result::trigger_kind::TriggerKind;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde::Deserialize;
 
 /// What a deployment of a decision module serves, its settings JSON.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
-    /// The hooks it binds, none for a module that serves no hook.
+    /// The triggers it serves (CDS 3.0.0 draft, `DEPLOYMENT.triggers`).
     #[serde(default)]
-    pub hooks: Vec<Binding>,
+    pub triggers: Vec<TriggerBinding>,
+    /// The default language of its card text, an ISO 639-1 code (CDS 3.0.0
+    /// draft, `DEPLOYMENT.language`).
+    #[serde(default)]
+    pub language: Option<String>,
     /// The parameter values in force, each an EL literal, by name.
     #[serde(default)]
     pub parameters: BTreeMap<String, String>,
@@ -63,19 +71,64 @@ pub struct Deployed {
     pub template_hashes: Vec<[u8; 32]>,
 }
 
-/// One hook a deployment binds, as discovery lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// How a deployed module is named to a reader: its title and its purpose.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Described {
+    /// The module's concept, the name its identifier carries (CDS 3.0.0
+    /// draft master03, `MODULE_ID`).
+    pub title: String,
+    /// The module's purpose in the rendering language.
+    pub purpose: Option<String>,
+}
+
+/// Describes `module` in the first of `languages` it carries, then in its
+/// original language.
+// NOTE: CDS 3.0.0 draft master14, DECISION_SERVICE_DESCRIPTOR.title: the module model has no title, so the identifier's concept stands for it.
+#[must_use]
+pub fn describe<'a>(
+    module: &LoadedModule,
+    languages: impl IntoIterator<Item = &'a str>,
+) -> Described {
+    let definition = module.module();
+    let language = ferrotask_cds::render::language(module, languages);
+    let id = definition.id.value.as_str();
+    let concept = id.split_once("::").map_or(id, |(_, rest)| rest);
+    let title = concept
+        .split_once(".v")
+        .map_or(concept, |(concept, _)| concept)
+        .to_owned();
+    let purpose = definition
+        .description
+        .as_ref()
+        .and_then(|description| description.details.as_ref())
+        .and_then(|details| details.get(&language).or_else(|| details.values().next()))
+        .map(|item| item.purpose.clone());
+    Described { title, purpose }
+}
+
+/// One hook a deployment binds: a `TRIGGER_BINDING` of kind `cds_hook`.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binding {
     /// The service id, the `{id}` of `{baseUrl}/cds-services/{id}`.
     pub id: String,
     /// The hook, such as `patient-view`.
     pub hook: String,
-    /// The human-friendly name.
-    #[serde(default)]
-    pub title: Option<String>,
-    /// The description.
-    pub description: String,
+}
+
+impl Binding {
+    /// The hook `binding` binds, `None` for a binding of another kind or
+    /// one without its hook and service id.
+    #[must_use]
+    pub fn of(binding: &TriggerBinding) -> Option<Self> {
+        (binding.kind == TriggerKind::CdsHook)
+            .then(|| {
+                Some(Self {
+                    id: binding.service_id.clone()?,
+                    hook: binding.hook.clone()?,
+                })
+            })
+            .flatten()
+    }
 }
 
 /// One CDS Service: a hook a deployment binds, with its loaded module.
@@ -91,6 +144,8 @@ pub struct Service {
     pub parameters: BTreeMap<String, String>,
     /// The data category its decision records are retained under.
     pub data_category: String,
+    /// The deployment's default language of card text.
+    pub language: Option<String>,
 }
 
 impl Service {
@@ -309,14 +364,16 @@ fn load(
 fn bindings(deployed: &Deployed) -> Vec<Service> {
     deployed
         .settings
-        .hooks
+        .triggers
         .iter()
+        .filter_map(Binding::of)
         .map(|binding| Service {
-            binding: binding.clone(),
+            binding,
             deployment_id: deployed.deployment_id.clone(),
             module: Arc::clone(&deployed.module),
             parameters: deployed.settings.parameters.clone(),
             data_category: deployed.settings.data_category.clone(),
+            language: deployed.settings.language.clone(),
         })
         .collect()
 }

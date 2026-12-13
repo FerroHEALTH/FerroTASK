@@ -34,6 +34,9 @@ openehr-its.workspace = true
 openehr-lang.workspace = true
 openehr-proc.workspace = true
 openehr-rm.workspace = true
+# A composition being edited is checked against its template, and built
+# through it from a FLAT document (master06; ITS-REST Simplified Formats).
+openehr-sdt.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -41,11 +44,14 @@ serde_path_to_error.workspace = true
 sha2.workspace = true
 sha3.workspace = true
 thiserror.workspace = true
-# The version 5 UUID of an emitted action or card (master10, EMITTED_ITEM).
-uuid = { workspace = true, features = ["v5"] }
+# The version 5 UUID of an emitted action or card (master10, EMITTED_ITEM),
+# and the version 7 UUID of a result (docs/architecture.md section 8.4).
+uuid = { workspace = true, features = ["v5", "v7"] }
 
 [dev-dependencies]
 aws-lc-rs.workspace = true
+# The service cases read the CDR the fixture adapter answers.
+ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
 ferrotask-cds-hooks = { path = "../ferrotask-cds-hooks" }
 base64.workspace = true
 ferrohealth-openpgp-pq.workspace = true

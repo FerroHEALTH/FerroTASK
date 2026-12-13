@@ -25,6 +25,7 @@ pub mod acts;
 pub mod approvals;
 pub mod binding;
 pub mod change_sets;
+pub mod decisions;
 pub mod definitions;
 pub mod deployments;
 pub mod error;
@@ -479,8 +480,15 @@ pub fn routes() -> Routes {
         "redeploy",
         deployments::redeploy,
     )
+    .route(
+        &Method::GET,
+        "/versioned_deployment/{deployment_id}/revision_history",
+        "get_deployment_revision_history",
+        deployments::revision_history,
+    )
     .records()
     .evaluations()
+    .decisions()
     .user_mappings()
 }
 

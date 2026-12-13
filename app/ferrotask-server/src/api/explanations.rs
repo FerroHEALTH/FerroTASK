@@ -45,7 +45,10 @@ use crate::api::{Principal, Shared, not_found, uid};
 #[derive(Debug, Serialize)]
 struct Input {
     requirement: String,
-    version_uid: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version_uid: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    draft_index: Option<i32>,
     entry_position: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
     event_position: Option<i32>,
@@ -131,7 +134,8 @@ impl From<EvaluationResult> for Explanation {
                 .into_iter()
                 .map(|input| Input {
                     requirement: input.requirement,
-                    version_uid: input.version_uid.value().to_owned(),
+                    version_uid: input.version_uid.map(|uid| uid.value().to_owned()),
+                    draft_index: input.draft_index,
                     entry_position: input.entry_position,
                     event_position: input.event_position,
                     digest: input.digest,
