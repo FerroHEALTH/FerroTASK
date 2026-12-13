@@ -218,6 +218,7 @@ async fn triggers(
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let execution_id = state.work_plan.execution_id;
     let uid = record.uid();
+    let mut any_true = false;
     for (among, trigger) in state_triggers(record, specs) {
         let policy = match among {
             Among::Start(_) => specs.start.map(|start| &start.confirmation),
@@ -232,6 +233,7 @@ async fn triggers(
         let true_mark = format!("trigger-true/{slot}");
         let seen = occurred(tx, scope, &armed_mark).await?;
         if seen && !reads(state, Some(&trigger.condition), variable)? {
+            any_true |= occurred(tx, scope, &true_mark).await?;
             continue;
         }
         let when = if seen {
@@ -252,6 +254,7 @@ async fn triggers(
         } else {
             unmark(tx, scope, &true_mark).await?;
         }
+        any_true |= is_true;
         if !occurs {
             continue;
         }
@@ -272,6 +275,19 @@ async fn triggers(
         if applied {
             return occur(tx, state, record, among, None, now, recording).await;
         }
+    }
+    if !any_true {
+        // NOTE: PROC 2.0.0 draft, PROPOSAL: a pending proposal whose condition no longer holds is withdrawn.
+        withdraw(
+            tx,
+            state,
+            uid,
+            &ProposalKind::Trigger,
+            Withdrawal::BasisGone,
+            now,
+            recording,
+        )
+        .await?;
     }
     Ok(Vec::new())
 }
