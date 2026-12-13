@@ -1542,7 +1542,7 @@ const RESULT: Uuid = Uuid::from_u128(0x0000_0000_0000_7000_8000_0000_0000_0f0d);
 /// [`RESULT`], as a decision call's `result_variable` receives it.
 async fn hold_result(store: &Store, key: &SubjectKey) {
     let value = ContextValue {
-        uid: format!("6f1c2d3e-0000-4000-8000-000000000001::screen_result")
+        uid: "6f1c2d3e-0000-4000-8000-000000000001::screen_result"
             .parse()
             .unwrap(),
         work_plan_execution: EXECUTION.into(),

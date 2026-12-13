@@ -421,7 +421,15 @@ pub(crate) async fn prepare_member(
         ));
     }
     let (hash, plan) = definition(api, &body.definition).await?;
-    let target = if plan.subject_kind != Some(SubjectKind::Group) {
+    let target = if plan.subject_kind == Some(SubjectKind::Group) {
+        principal.covers(
+            Family::Execution,
+            Permission::Create,
+            &body.definition.value,
+            None,
+        )?;
+        Target::Group
+    } else {
         let subject = body.subject.as_ref().ok_or_else(|| {
             ApiError::new(proc::SUBJECT, "a change set's creation names its subject")
         })?;
@@ -436,14 +444,6 @@ pub(crate) async fn prepare_member(
             .await
             .map_err(|error| ApiError::store(&error))?;
         Target::Ehr(ehr, key)
-    } else {
-        principal.covers(
-            Family::Execution,
-            Permission::Create,
-            &body.definition.value,
-            None,
-        )?;
-        Target::Group
     };
     prepare(api, principal, body, (hash, plan), target).await
 }

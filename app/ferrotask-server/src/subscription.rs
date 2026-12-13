@@ -288,6 +288,6 @@ fn item_of<'a>(items: &BTreeMap<String, &'a str>, event: &'a ExecutionEvent) -> 
     items.get(target.value()).copied().or_else(|| {
         event_history::change(event)
             .and_then(|change| change.get("item_id"))
-            .and_then(serde_json::Value::as_str)
+            .and_then(|value| value.as_str())
     })
 }

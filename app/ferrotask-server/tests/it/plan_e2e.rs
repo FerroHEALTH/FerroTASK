@@ -330,7 +330,7 @@ fn line(event: &Value, names: &std::collections::BTreeMap<String, String>) -> St
             .unwrap_or("-")
             .to_owned()
     };
-    let named = match event.pointer("/target/value").and_then(Value::as_str) {
+    let item = match event.pointer("/target/value").and_then(Value::as_str) {
         Some(target) => names.get(target).cloned().unwrap_or_else(|| "-".to_owned()),
         None => text(&["/item_id"]),
     };
@@ -341,7 +341,7 @@ fn line(event: &Value, names: &std::collections::BTreeMap<String, String>) -> St
             format!(" entries={}", entries.len())
         });
     format!(
-        "{}{} {named} {} {} {}{entries}",
+        "{}{} {item} {} {} {}{entries}",
         text(&["/_type"]),
         event
             .get("kind")

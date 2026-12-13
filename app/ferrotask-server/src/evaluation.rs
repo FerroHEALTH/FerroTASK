@@ -141,9 +141,11 @@ pub fn trigger_data(context: &EvaluationContext) -> bool {
     }
 }
 
-/// Whether `binding` serves the trigger of `context`: the same kind, and
-/// for a composition trigger no templates or the context's, for `cds_hook`
-/// the same hook (the FerroHEALTH governance profile, `TRIGGER_BINDING`).
+/// Whether `binding` serves the trigger of `context`.
+///
+/// It does for the same kind, and for a composition trigger with no
+/// templates or the context's, for `cds_hook` with the same hook (the
+/// FerroHEALTH governance profile, `TRIGGER_BINDING`).
 #[must_use]
 pub fn matches(binding: &TriggerBinding, context: &EvaluationContext) -> bool {
     let Some(kind) = &context.trigger else {
