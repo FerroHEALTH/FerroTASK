@@ -15,6 +15,7 @@ use std::sync::Arc;
 use ferrotask_server::callback::Identity;
 use ferrotask_server::dispatch::Dispatcher;
 use ferrotask_store::dispatch_due;
+use ferrotask_store::subject::Keyring;
 use openehr_proc::draft::proc_2_0::execution::callback_outcome::CallbackOutcome;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use serde_json::json;
@@ -70,7 +71,10 @@ fn lane(
     Dispatcher::new(
         case.stores.application.clone(),
         channel,
-        Some(Arc::new(kek())),
+        Some(Keyring::opening(
+            case.stores.application.pool().clone(),
+            Arc::new(kek()),
+        )),
         Identity {
             client_id: "ferrotask".to_owned(),
             cdr: case.adapter.clone(),

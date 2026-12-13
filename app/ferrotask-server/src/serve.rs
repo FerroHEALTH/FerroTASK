@@ -162,16 +162,18 @@ struct Acting<'a> {
 
 /// Starts the lanes that open subject keys under the service identity, the
 /// recovery lane first and then the commit lane, and the lane that makes
-/// due dispatches and delivers owed cancellations, naming callbacks under
-/// `public_url`, each with its name, in the order `serve` finishes them.
+/// due dispatches through `subjects` and delivers owed cancellations, naming
+/// callbacks under `public_url`, each with its name, in the order `serve`
+/// finishes them.
 fn cdr_lanes(
     store: &Store,
     cache: &Arc<SettingsCache>,
     acting: Acting<'_>,
-    kek: Option<Arc<Kek>>,
+    subjects: Option<subject::Keyring>,
     journal: (Arc<Lane>, Arc<Keyring>),
     stop: &tokio::sync::watch::Sender<bool>,
 ) -> Vec<(tokio::task::JoinHandle<()>, &'static str)> {
+    let kek = subjects.as_ref().map(|keyring| Arc::clone(keyring.kek()));
     let Acting {
         credentials,
         access,
@@ -189,7 +191,6 @@ fn cdr_lanes(
         stop.subscribe(),
     );
     let kek_for_deliveries = kek.clone();
-    let kek_for_dispatches = kek.clone();
     let commits = crate::commit::start(
         store,
         cache,
@@ -212,7 +213,7 @@ fn cdr_lanes(
     let cancellations = crate::dispatch::start(
         (store, cache),
         &credentials.systems,
-        (dispatcher, kek_for_dispatches),
+        (dispatcher, subjects),
         public_url,
         stop.subscribe(),
     );
@@ -780,9 +781,9 @@ pub async fn serve(
     let lookup = Arc::new(keys.lookup);
     let subjects = subject::Keyring::of(store.pool(), keys.kek.as_ref(), &lookup);
     let scheduler = scheduler(&store, &cache, &lane, subjects.clone(), acting, &stop);
-    let callbacks = callbacks(&store, &cache, subjects, acting);
+    let callbacks = callbacks(&store, &cache, subjects.clone(), acting);
     let journal = (Arc::clone(&lane), Arc::from(keyring));
-    let cdr_lanes = cdr_lanes(&store, &cache, acting, keys.kek.clone(), journal, &stop);
+    let cdr_lanes = cdr_lanes(&store, &cache, acting, subjects, journal, &stop);
     let hooks = cds_service(
         &auth,
         (&store, &cache, &lane),

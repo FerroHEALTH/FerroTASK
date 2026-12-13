@@ -38,9 +38,9 @@ use ferrotask_engine::dispatch::{Arguments, Channel, CorrelationId, Receipt, Req
 use ferrotask_store::artefact::{self, ArtefactError};
 use ferrotask_store::dispatch::{self, DispatchError, Prepared, Sender, Sending};
 use ferrotask_store::dispatch_due::{self, Due, DueError};
-use ferrotask_store::seal::{Kek, SubjectKey};
+use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
-use ferrotask_store::subject::{self, SubjectError};
+use ferrotask_store::subject::{self, Keyring, SubjectError};
 use ferrotask_store::transition::Recording;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -394,7 +394,7 @@ enum Step {
 pub struct Dispatcher<C> {
     store: Store,
     channel: HttpChannel,
-    kek: Option<Arc<Kek>>,
+    keyring: Option<Keyring>,
     service: Identity<C>,
 }
 
@@ -402,25 +402,25 @@ impl<C> std::fmt::Debug for Dispatcher<C> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Dispatcher")
             .field("channel", &self.channel)
-            .field("kek", &self.kek.is_some())
+            .field("keyring", &self.keyring.is_some())
             .finish_non_exhaustive()
     }
 }
 
 impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
     /// The lane over `store`, sending through `channel` and acting as
-    /// `service`, opening sealed records under `kek`.
+    /// `service`, opening sealed records through `keyring`.
     #[must_use]
     pub fn new(
         store: Store,
         channel: HttpChannel,
-        kek: Option<Arc<Kek>>,
+        keyring: Option<Keyring>,
         service: Identity<C>,
     ) -> Self {
         Self {
             store,
             channel,
-            kek,
+            keyring,
             service,
         }
     }
@@ -586,6 +586,7 @@ impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
                 data_category: DATA_CATEGORY,
                 subject: key,
                 service: Some(&self.service.client_id),
+                keyring: self.keyring.as_ref(),
             },
         )
         .await?;
@@ -598,7 +599,11 @@ impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
         let Some(key_id) = key_id else {
             return Ok(None);
         };
-        let kek = self.kek.as_deref().ok_or(LaneError::NoKek)?;
+        let kek = self
+            .keyring
+            .as_ref()
+            .map(Keyring::kek)
+            .ok_or(LaneError::NoKek)?;
         Ok(subject::key_by_id(self.store.pool(), key_id, kek).await?)
     }
 }
@@ -633,7 +638,7 @@ async fn run<C: CdrPort<Error = CdrError> + Sync>(
 
 /// Starts the cancellation lane over the outbound clients of `systems`,
 /// and the dispatch lane acting as `service` with sealed records opened
-/// under `kek`.
+/// through `keyring`.
 ///
 /// The channel names the callback route under `public_url`. `None`, logged,
 /// when no system is configured, a client does not build or no public URL
@@ -642,7 +647,7 @@ async fn run<C: CdrPort<Error = CdrError> + Sync>(
 pub fn start<C: CdrPort<Error = CdrError> + Send + Sync + 'static>(
     (store, cache): (&Store, &Arc<SettingsCache>),
     systems: &BTreeMap<Addressee, ferrohealth_smart::config::endpoint::EndpointSection>,
-    (service, kek): (Option<Identity<C>>, Option<Arc<Kek>>),
+    (service, keyring): (Option<Identity<C>>, Option<Keyring>),
     public_url: Option<&str>,
     stop: tokio::sync::watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
@@ -678,7 +683,7 @@ pub fn start<C: CdrPort<Error = CdrError> + Send + Sync + 'static>(
     );
     let channel = HttpChannel::new((store.clone(), Arc::clone(cache)), clients, &callback);
     let dispatcher =
-        service.map(|service| Dispatcher::new(store.clone(), channel.clone(), kek, service));
+        service.map(|service| Dispatcher::new(store.clone(), channel.clone(), keyring, service));
     Some(tokio::spawn(run(
         Cancellations::new(store.clone(), channel),
         dispatcher,
