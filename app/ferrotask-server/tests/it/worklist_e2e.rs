@@ -557,12 +557,13 @@ impl Readable for ReadsAll<'_> {
     }
 }
 
-/// The statements the application role ran since the last reset.
+/// The statements the application role ran since the last reset, but for
+/// the TLS check each new pooled connection runs at its start.
 async fn statements(stores: &Stores) -> i64 {
     sqlx::query_scalar(
         "SELECT coalesce(sum(s.calls), 0)::bigint FROM pg_stat_statements s \
          JOIN pg_roles r ON r.oid = s.userid \
-         WHERE r.rolname = 'task_app' \
+         WHERE r.rolname = 'task_app' AND s.query NOT LIKE '%pg_stat_ssl%' \
            AND s.dbid = (SELECT oid FROM pg_database WHERE datname = current_database())",
     )
     .fetch_one(stores.owner.pool())
@@ -599,8 +600,6 @@ async fn a_worklist_call_runs_as_many_statements_at_any_number_of_executions() {
             .await;
         }
         seeded = size;
-        // NOTE: the first call opens the pool's connections, whose session setup is no statement of the call.
-        page(&stores, &reads, &recheck, &roles, (0, 20)).await;
         run(
             &stores.owner,
             "SELECT pg_stat_statements_reset()".to_owned(),
