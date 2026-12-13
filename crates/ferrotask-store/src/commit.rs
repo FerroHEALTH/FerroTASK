@@ -22,6 +22,7 @@
 //! attempt is a row of the point's own history chain, sealed under the
 //! EHR's key. No specification governs this: our own design.
 
+pub mod held;
 pub mod lease;
 
 use sqlx::{PgConnection, PgPool};
@@ -35,8 +36,6 @@ use crate::halt::{HaltError, in_force};
 use crate::history::{self, ArtefactKind, BODY_COLUMN, Body, HistoryError, Record};
 use crate::journal::{Appended, EntryType, JournalError, JournalSigner, SinkView, append};
 use crate::seal::{Kek, SEAL_ALGORITHM, SealError, SubjectKey, random_id};
-
-pub mod held;
 
 /// The event kind of a commit attempt in the point's history chain.
 pub const COMMIT_ATTEMPT: &str = "commit_attempt";
