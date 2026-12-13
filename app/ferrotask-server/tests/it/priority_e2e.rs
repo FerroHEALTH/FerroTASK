@@ -581,7 +581,8 @@ async fn a_new_task_execution_marks_its_subject_for_evaluation_again() {
 }
 
 /// The statements the application's role runs for one sweep that reverts
-/// nothing, but for the TLS check a new pooled connection runs at its start.
+/// nothing, but for what a new pooled connection runs on `pg_catalog`: the
+/// TLS check at its start and the driver's type lookups at first use.
 async fn swept(stores: &Stores, priorities: &Priorities) -> i64 {
     run(
         &stores.owner,
@@ -596,7 +597,7 @@ async fn swept(stores: &Stores, priorities: &Priorities) -> i64 {
     sqlx::query_scalar(
         "SELECT coalesce(sum(s.calls), 0)::bigint FROM pg_stat_statements s \
          JOIN pg_roles r ON r.oid = s.userid \
-         WHERE r.rolname = 'task_app' AND s.query NOT LIKE '%pg_stat_ssl%'",
+         WHERE r.rolname = 'task_app' AND s.query NOT LIKE '%pg_catalog.%'",
     )
     .fetch_one(stores.owner.pool())
     .await
