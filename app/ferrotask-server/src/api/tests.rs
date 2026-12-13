@@ -173,3 +173,55 @@ fn no_path_uses_the_operation_form() {
         assert!(!operation.path.contains('$'), "{}", operation.path);
     }
 }
+
+/// A deserializer that records the fields a struct's `Deserialize` impl
+/// names and reads nothing.
+struct Fields<'a>(&'a std::cell::Cell<&'static [&'static str]>);
+
+impl<'de> serde::Deserializer<'de> for Fields<'_> {
+    type Error = serde::de::value::Error;
+
+    fn deserialize_any<V: serde::de::Visitor<'de>>(self, _: V) -> Result<V::Value, Self::Error> {
+        Err(serde::de::Error::custom("only a struct is read"))
+    }
+
+    fn deserialize_struct<V: serde::de::Visitor<'de>>(
+        self,
+        _: &'static str,
+        fields: &'static [&'static str],
+        _: V,
+    ) -> Result<V::Value, Self::Error> {
+        self.0.set(fields);
+        Err(serde::de::Error::custom("the fields are recorded"))
+    }
+
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf
+        option unit unit_struct newtype_struct seq tuple tuple_struct map enum identifier
+        ignored_any
+    }
+}
+
+#[test]
+fn the_callback_body_schema_has_exactly_the_members_the_body_reads() {
+    let named = std::cell::Cell::new(&[][..]);
+    let recorded =
+        <crate::callback::Body as serde::Deserialize>::deserialize(Fields(&named)).is_err();
+    assert!(recorded, "the capture reads no value");
+    let read: BTreeSet<&str> = named.get().iter().copied().collect();
+    let document = document();
+    let schema = &document["components"]["schemas"]["CallbackBody"];
+    let described: BTreeSet<&str> = schema["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(read, described);
+    assert_eq!(Value::Bool(false), schema["additionalProperties"]);
+    assert_eq!(
+        "#/components/schemas/CallbackBody",
+        document["paths"]["/callback_notification"]["post"]["requestBody"]["content"]["application/json"]
+            ["schema"]["$ref"]
+    );
+}
