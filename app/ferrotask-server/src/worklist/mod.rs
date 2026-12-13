@@ -5,15 +5,20 @@
 //! W1) under the caller's own access (`docs/architecture.md` sections 7.7
 //! and 11.3).
 //!
-//! [`query`] decides what the caller sees in the store, opening no key to
-//! decide it: a task is offered when the caller owns it or holds a role its
-//! `PERFORMER_SPEC` names, through the role claims the `roles` runtime
-//! setting maps ([`roles`]), and when it passes the `WORKLIST_FILTER`. A
-//! caller whose token is confined to one EHR's compartment is held to that
-//! EHR's subject keys, found by the EHR's blind lookup index
-//! ([`Compartment`]). The page is read in the draft's order and only the
-//! subject keys and records of its tasks are opened; the total is counted
-//! only when asked for.
+//! [`query`] reads the tasks the caller may be offered from the store, in
+//! the draft's order, a slice at a time: a task the caller owns or whose
+//! `PERFORMER_SPEC` names a role they hold, through the role claims the
+//! `roles` runtime setting maps ([`roles`]), that passes the
+//! `WORKLIST_FILTER`. A caller whose token is confined to one EHR's
+//! compartment is held to that EHR's subject keys, found by the EHR's
+//! blind lookup index ([`Compartment`]). Only the subject keys of a slice's
+//! tasks are opened, and the [`reads::Readable`] port asks the CDR under the
+//! caller's own token whether the caller reads each of their EHRs, so a
+//! task of an EHR the caller may not read is never shown (EHDS Art 8). A
+//! page short of readable tasks is refilled from the next slice, at most
+//! [`SLICES`] slices, and otherwise answers short with its continuation.
+//! The total, counted only when asked for, counts the tasks the caller may
+//! be offered before the CDR is asked, an upper bound.
 //!
 //! A pending proposal rests on the patient data its basis names, which a
 //! background evaluation read under FerroTASK's service identity. It is
@@ -23,7 +28,7 @@
 //! restriction. [`CdrRecheck`] is that port over the caller's CDR port. No
 //! specification governs the compartment or the re-check: our own design.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use ferrotask_engine::cdr::CdrPort;
@@ -34,6 +39,7 @@ use ferrotask_store::execution::{self, ExecutionError};
 use ferrotask_store::hook;
 use ferrotask_store::populate::{self, Populating};
 use ferrotask_store::seal::{Kek, SubjectKey};
+use ferrotask_store::subject;
 use ferrotask_store::transition::Recording;
 use ferrotask_store::worklist::{self as store, Offering, OpenTask};
 use jiff::ZonedDateTime;
@@ -50,6 +56,12 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::settings::schema::PerformerRole;
+use crate::worklist::reads::Readable;
+
+pub mod reads;
+
+/// The most slices one page reads before it answers short.
+pub const SLICES: usize = 5;
 
 /// The `PERFORMER_SPEC` roles a caller holds: each mapped role whose claim
 /// `holds` finds in the caller's token.
@@ -108,9 +120,12 @@ pub trait Recheck: Sync {
 pub struct Page {
     /// The entries of the page, in the draft's order.
     pub entries: Vec<WorklistEntry>,
-    /// Every entry the caller may see that the filter selects, when the
-    /// query asked for the count.
+    /// When the query asked for the count, every task the filter selects
+    /// that the caller may be offered by role, ownership and compartment:
+    /// an upper bound of the entries, which no CDR restriction lowers.
     pub total: Option<usize>,
+    /// The offset the next page starts at, `None` once no task follows.
+    pub next_offset: Option<usize>,
     /// The pending offers of accepted CDS Hooks suggestions' actions to the
     /// caller, each over an EHR the caller reads, oldest first
     /// (`docs/architecture.md` section 11.2).
@@ -127,6 +142,9 @@ where
     /// A re-check did not answer.
     #[error("a proposal's re-check under the caller's token did not answer")]
     Recheck(#[source] R),
+    /// The CDR did not answer which EHRs the caller reads.
+    #[error("the CDR did not answer which EHRs the caller reads")]
+    Probe(#[source] Box<dyn std::error::Error + Send + Sync>),
     /// The store could not be read.
     #[error(transparent)]
     Store(#[from] store::WorklistError),
@@ -142,7 +160,9 @@ pub struct Query<'a> {
     pub filter: &'a WorklistFilter,
     /// The caller.
     pub viewer: Viewer<'a>,
-    /// The entries skipped before the page.
+    /// The position the page starts at among the tasks the caller may be
+    /// offered by role, ownership and compartment, as a page's
+    /// [`Page::next_offset`] names it.
     pub offset: usize,
     /// The most entries the page holds.
     pub limit: usize,
@@ -160,20 +180,23 @@ pub struct Query<'a> {
 
 /// Answers `query` over the store `pool` under the caller's own access.
 ///
-/// The store selects, orders and pages the tasks the caller sees, and
-/// opens only the subject keys and records of the page's tasks; each
-/// pending proposal on the page is offered only once `recheck` holds it.
-/// Beside them stand the caller's pending offers of accepted CDS Hooks
-/// suggestions' actions, held to the caller's compartment.
+/// The store reads the tasks the caller may be offered a slice at a time,
+/// opening only the subject keys and records of the slice's tasks, and
+/// `readable` keeps those of an EHR the caller's token reads; each pending
+/// proposal on the page is offered only once `recheck` holds it. Beside
+/// them stand the caller's pending offers of accepted CDS Hooks
+/// suggestions' actions, held to the caller's compartment and to the EHRs
+/// the caller reads.
 ///
 /// # Errors
 ///
-/// Returns [`WorklistError::Recheck`] when a re-check did not answer,
-/// [`WorklistError::Offers`] when the offers do not read, and
-/// [`WorklistError::Store`] when the store does not read, a key does not
-/// open or a time is no instant. Nothing is answered in part.
-pub async fn query<R: Recheck>(
+/// Returns [`WorklistError::Probe`] or [`WorklistError::Recheck`] when a
+/// port did not answer, [`WorklistError::Offers`] when the offers do not
+/// read, and [`WorklistError::Store`] when the store does not read, a key
+/// does not open or a time is no instant. Nothing is answered in part.
+pub async fn query<K: Readable, R: Recheck>(
     pool: &PgPool,
+    readable: &K,
     recheck: &R,
     query: Query<'_>,
 ) -> Result<Page, WorklistError<R::Error>> {
@@ -192,47 +215,172 @@ pub async fn query<R: Recheck>(
     let offered = hook::offers(pool, query.subject)
         .await
         .map_err(|error| WorklistError::Offers(Box::new(error)))?;
-    let page = store::page(
-        pool,
-        &definitions,
-        &store::Selection {
-            filter: query.filter,
-            states: &states,
-            viewing: &viewing,
-            kek: query.kek,
-            compartment: compartment.as_deref(),
-            offset: query.offset,
-            limit: query.limit,
-            count: query.count,
-        },
-    )
-    .await?;
-    let mut entries = Vec::with_capacity(page.order.len());
-    for &(at, index) in &page.order {
-        let (Some(offering), Some(open)) = (
-            page.offerings.get(at),
-            page.offerings
-                .get(at)
-                .and_then(|offering| offering.tasks.get(index)),
-        ) else {
-            continue;
-        };
-        entries.push(entry(offering, open, &page.keys, recheck).await?);
+    let selection = |offset, count| store::Selection {
+        filter: query.filter,
+        states: &states,
+        viewing: &viewing,
+        kek: query.kek,
+        compartment: compartment.as_deref(),
+        offset,
+        limit: query.limit,
+        count,
+    };
+    let mut read = Read::default();
+    let mut paged = Paged {
+        entries: Vec::with_capacity(query.limit),
+        at: query.offset,
+        next_offset: None,
+    };
+    let mut total = None;
+    for slice in 0..SLICES {
+        let page = store::page(
+            pool,
+            &definitions,
+            &selection(paged.at, query.count && slice == 0),
+        )
+        .await?;
+        if slice == 0 {
+            total = page.total;
+        }
+        read.learn(readable, &page.ehrs).await?;
+        let more = paged.take(&page, &read, query.limit, recheck).await?;
+        if !more || slice + 1 == SLICES {
+            if more {
+                paged.next_offset = Some(paged.at);
+            }
+            break;
+        }
     }
-    // NOTE: docs/architecture.md section 11.3: a compartment holds its caller to the offers over its own EHR, as it does the tasks.
-    let offers = offered
-        .into_iter()
-        .filter(|offer| {
-            compartment
-                .as_ref()
-                .is_none_or(|keys| keys.contains(&offer.key_id))
-        })
-        .collect();
+    let offers = offers_read(pool, readable, query.kek, offered, compartment.as_deref()).await?;
     Ok(Page {
-        entries,
-        total: page.total,
+        entries: paged.entries,
+        total,
+        next_offset: paged.next_offset,
         offers,
     })
+}
+
+/// The entries a query has taken so far and where the next slice starts.
+struct Paged {
+    entries: Vec<WorklistEntry>,
+    at: usize,
+    next_offset: Option<usize>,
+}
+
+impl Paged {
+    /// Takes the tasks of the slice `page` whose EHRs the caller reads, in
+    /// order, until the page holds `limit` entries, and returns whether
+    /// another slice is to be read.
+    async fn take<R: Recheck>(
+        &mut self,
+        page: &store::Page,
+        read: &Read,
+        limit: usize,
+        recheck: &R,
+    ) -> Result<bool, WorklistError<R::Error>> {
+        for (position, &(offering_at, index)) in page.order.iter().enumerate() {
+            if self.entries.len() == limit {
+                self.next_offset = Some(self.at + position);
+                return Ok(false);
+            }
+            let (Some(offering), Some(open)) = (
+                page.offerings.get(offering_at),
+                page.offerings
+                    .get(offering_at)
+                    .and_then(|offering| offering.tasks.get(index)),
+            ) else {
+                continue;
+            };
+            if read.all([open.key_id, offering.key_id], &page.ehrs) {
+                self.entries
+                    .push(entry(offering, open, &page.keys, recheck).await?);
+            }
+        }
+        self.at += page.order.len();
+        let full = page.order.len() == limit;
+        if full && self.entries.len() == limit {
+            self.next_offset = Some(self.at);
+            return Ok(false);
+        }
+        Ok(full)
+    }
+}
+
+/// What one query learned of the EHRs the caller reads, so each EHR is
+/// asked about once per request.
+#[derive(Debug, Default)]
+struct Read {
+    ehrs: BTreeMap<String, bool>,
+}
+
+impl Read {
+    /// Asks `readable` about each EHR of `ehrs` not asked about yet.
+    async fn learn<K: Readable, E: std::error::Error + 'static>(
+        &mut self,
+        readable: &K,
+        ehrs: &BTreeMap<Uuid, String>,
+    ) -> Result<(), WorklistError<E>> {
+        let new: BTreeSet<String> = ehrs
+            .values()
+            .filter(|ehr| !self.ehrs.contains_key(*ehr))
+            .cloned()
+            .collect();
+        if new.is_empty() {
+            return Ok(());
+        }
+        let reads = readable
+            .reads(new.clone())
+            .await
+            .map_err(|error| WorklistError::Probe(Box::new(error)))?;
+        for ehr in new {
+            let answer = reads.contains(&ehr);
+            self.ehrs.insert(ehr, answer);
+        }
+        Ok(())
+    }
+
+    /// Whether the caller reads the EHR of every key of `keys` that seals
+    /// something, by `ehrs`, the EHR of each opened key.
+    fn all(&self, keys: [Option<Uuid>; 2], ehrs: &BTreeMap<Uuid, String>) -> bool {
+        keys.into_iter().flatten().all(|key_id| {
+            ehrs.get(&key_id)
+                .and_then(|ehr| self.ehrs.get(ehr))
+                .copied()
+                .unwrap_or(false)
+        })
+    }
+}
+
+/// `offered`, held to `compartment` and to the EHRs `readable` finds the
+/// caller reads.
+async fn offers_read<K: Readable, E: std::error::Error + 'static>(
+    pool: &PgPool,
+    readable: &K,
+    kek: &Kek,
+    offered: Vec<hook::Offer>,
+    compartment: Option<&[Uuid]>,
+) -> Result<Vec<hook::Offer>, WorklistError<E>> {
+    // NOTE: docs/architecture.md section 11.3: a compartment holds its caller to the offers over its own EHR, as it does the tasks.
+    let offered: Vec<hook::Offer> = offered
+        .into_iter()
+        .filter(|offer| compartment.is_none_or(|keys| keys.contains(&offer.key_id)))
+        .collect();
+    if offered.is_empty() {
+        return Ok(offered);
+    }
+    let key_ids: Vec<Uuid> = offered.iter().map(|offer| offer.key_id).collect();
+    let ehrs: BTreeMap<Uuid, String> = subject::with_ehrs(pool, &key_ids, kek)
+        .await
+        .map_err(|error| WorklistError::Store(store::WorklistError::Subject(error)))?
+        .into_iter()
+        .map(|(key, ehr)| (key.key_id(), ehr))
+        .collect();
+    let mut read = Read::default();
+    read.learn(readable, &ehrs).await?;
+    Ok(offered
+        .into_iter()
+        .filter(|offer| read.all([Some(offer.key_id), None], &ehrs))
+        .collect())
 }
 
 /// The `WORKLIST_ENTRY` of the task `open` of `offering`, with its pending

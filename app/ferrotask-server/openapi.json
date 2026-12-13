@@ -5733,7 +5733,13 @@
             },
             "headers": {
               "openehr-total-count": {
-                "description": "With count=true, the number of entries the caller may see that the filter selects.",
+                "description": "With count=true, the tasks the filter selects that the caller may be offered by role, ownership and compartment: an upper bound of the entries, which no CDR restriction lowers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "openehr-next-offset": {
+                "description": "The offset the next page starts at; absent once no task follows. A page drops the tasks of EHRs the caller's token does not read, and answers short after 5 slices.",
                 "schema": {
                   "type": "integer"
                 }
@@ -5791,7 +5797,7 @@
             "name": "offset",
             "in": "query",
             "required": false,
-            "description": "The 0-based first entry.",
+            "description": "The 0-based position the page starts at among the tasks the caller may be offered before the CDR is asked whether the caller reads their EHRs; a page's openehr-next-offset header names the next one.",
             "schema": {
               "type": "integer"
             }
@@ -5809,7 +5815,7 @@
             "name": "count",
             "in": "query",
             "required": false,
-            "description": "true to count every entry the caller may see that the filter selects, named in the openehr-total-count header; the count reads every such entry.",
+            "description": "true to count the tasks the filter selects that the caller may be offered by role, ownership and compartment, named in the openehr-total-count header: an upper bound of the entries, which no CDR restriction lowers; the count reads every such task.",
             "schema": {
               "type": "boolean"
             }
@@ -5868,7 +5874,13 @@
             },
             "headers": {
               "openehr-total-count": {
-                "description": "With count=true, the number of entries the caller may see that the filter selects.",
+                "description": "With count=true, the tasks the filter selects that the caller may be offered by role, ownership and compartment: an upper bound of the entries, which no CDR restriction lowers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "openehr-next-offset": {
+                "description": "The offset the next page starts at; absent once no task follows. A page drops the tasks of EHRs the caller's token does not read, and answers short after 5 slices.",
                 "schema": {
                   "type": "integer"
                 }
@@ -5881,7 +5893,7 @@
             "name": "offset",
             "in": "query",
             "required": false,
-            "description": "The 0-based first entry.",
+            "description": "The 0-based position the page starts at among the tasks the caller may be offered before the CDR is asked whether the caller reads their EHRs; a page's openehr-next-offset header names the next one.",
             "schema": {
               "type": "integer"
             }
@@ -5899,7 +5911,7 @@
             "name": "count",
             "in": "query",
             "required": false,
-            "description": "true to count every entry the caller may see that the filter selects, named in the openehr-total-count header; the count reads every such entry.",
+            "description": "true to count the tasks the filter selects that the caller may be offered by role, ownership and compartment, named in the openehr-total-count header: an upper bound of the entries, which no CDR restriction lowers; the count reads every such task.",
             "schema": {
               "type": "boolean"
             }
