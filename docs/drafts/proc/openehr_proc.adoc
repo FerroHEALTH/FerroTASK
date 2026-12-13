@@ -820,6 +820,16 @@ h|Attribute h|Type h|Card. h|Meaning
 4+|`Inv_timeout_blocking`: `callback_timeout` present implies the resolved `blocking` is True.
 |===
 
+The engine dispatches a dispatch task when it becomes available, as an
+engine move. Where the implementation's policy does not let the engine send
+the dispatch by itself, and the move is no `dispatch` proposal, the engine
+sends nothing, leaves the task `available`, and sets the task execution's
+`dispatch_refusal` to the coded reason, so a person sees on the worklist
+why the task does not move. The engine tries the dispatch again when the
+policy changes, and clears `dispatch_refusal` when it sends. A refused
+dispatch holds no person's work, so it is no `HOLD`. FerroHEALTH's own
+design.
+
 [#_hand_off_task_class]
 ==== HAND_OFF_TASK class
 
@@ -1369,6 +1379,7 @@ h|Attribute h|Type h|Card. h|Meaning
 |`priority` |`Terminology_code` |0..1 |The priority in force (<<_task_priority>>).
 |`priority_pinned` |`Boolean` |0..1 |True when a person set `priority` with `set_priority`; the engine then leaves it until a person clears the pin. Absent: False.
 |`correlation_id` |`String` |0..1 |For a dispatch task, the identifier of its open dispatch.
+|`dispatch_refusal` |`DV_CODED_TEXT` |0..1 |For a dispatch task, the coded reason the implementation's policy refused the engine's last dispatch, until a dispatch is sent (<<_dispatch_task_class>>).
 |`entries` |`List<LOCATABLE_REF>` |0..1 |The EHR entries the task's performer committed; target class `ENTRY`.
 |`reported_entries` |`List<LOCATABLE_REF>` |0..1 |The EHR entries the target of a dispatch task reported in its callbacks; target class `ENTRY`.
 |`decision_result` |`HIER_OBJECT_ID` |0..1 |For a decision task, the `uid` of the `EVALUATION_RESULT`.
@@ -2905,6 +2916,7 @@ h|Attribute h|Type h|Card. h|Meaning
 |`is_coordination` |`Boolean` |1..1 |Whether bulk operations admit it.
 |`pending_proposal` |`HIER_OBJECT_ID` |0..1 |The `PROPOSAL` in `pending` whose target is this task, if any.
 |`open_hold` |`HIER_OBJECT_ID` |0..1 |The `HOLD` in `open` on this task, if any.
+|`dispatch_refusal` |`DV_CODED_TEXT` |0..1 |For a dispatch task, why its dispatch was refused, as the task execution records it.
 |===
 
 [#_population_filter_class]

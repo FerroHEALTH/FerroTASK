@@ -1889,6 +1889,12 @@
           "documentation": "For a dispatch task, the identifier of its open dispatch.",
           "type": "String"
         },
+        "dispatch_refusal": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "dispatch_refusal",
+          "documentation": "For a dispatch task, the coded reason the implementation's policy refused the engine's last dispatch, until a dispatch is sent.",
+          "type": "DV_CODED_TEXT"
+        },
         "entries": {
           "_type": "P_BMM_CONTAINER_PROPERTY",
           "name": "entries",
@@ -3223,6 +3229,12 @@
           "name": "open_hold",
           "documentation": "The `HOLD` in `open` on this task, if any.",
           "type": "HIER_OBJECT_ID"
+        },
+        "dispatch_refusal": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "dispatch_refusal",
+          "documentation": "For a dispatch task, why its dispatch was refused, as the task execution records it.",
+          "type": "DV_CODED_TEXT"
         }
       }
     },
