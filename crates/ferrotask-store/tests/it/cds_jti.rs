@@ -7,7 +7,7 @@
 
 use ferrotask_store::replay::first_use;
 
-use crate::support::{admitted, login_as, migrated, reconnect};
+use crate::support::{admitted, application_store, login_as, migrated, reconnect};
 
 /// A key in the form `ferrohealth-smart` gives a `jti`: 43 base64url
 /// characters.
@@ -49,8 +49,7 @@ async fn a_jti_whose_window_ended_may_be_recorded_again() {
     if !admitted("a_jti_whose_window_ended_may_be_recorded_again") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, _owner, store) = application_store().await;
     assert!(first_use(store.pool(), PROOF, ENDED).await.unwrap());
     assert!(
         first_use(store.pool(), PROOF, OPEN).await.unwrap(),
