@@ -53,7 +53,6 @@
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use ferrotask_engine::expression::proc::ProcExpressions;
@@ -67,8 +66,7 @@ use ferrotask_engine::execution::{
 };
 use ferrotask_engine::exit::{self, Exit, Exited, Settled, SettledItem};
 use ferrotask_engine::focus;
-use ferrotask_engine::group::aggregate::{self, Member, Progress, Shape};
-use ferrotask_engine::group::{choice, discretionary};
+use ferrotask_engine::group::aggregate::{Member, Progress};
 use ferrotask_engine::halt::Halts;
 use ferrotask_engine::history::Attribution;
 use ferrotask_engine::lifecycle::Necessity;
@@ -78,7 +76,6 @@ use ferrotask_engine::lifecycle::{
 use ferrotask_engine::moves::Stamp;
 use ferrotask_engine::moves::hold::{self, Answerer};
 use ferrotask_engine::patient;
-use ferrotask_engine::perform;
 use ferrotask_engine::phase::{self, plan_item, repeat_of};
 use ferrotask_engine::phase::{Activate, Create, Supplied, Update, activate, create, update};
 use ferrotask_engine::repeat::instances;
@@ -91,7 +88,6 @@ use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::exit_outcome::ExitOutcome;
 use openehr_proc::draft::proc_2_0::definition::exit_spec::ExitSpec;
-use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
@@ -106,10 +102,11 @@ use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecu
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
-use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 
 use crate::support::Modules;
 
+mod group;
+mod pass_list;
 mod timing;
 
 fn root() -> PathBuf {
@@ -504,10 +501,10 @@ fn execute(run: &mut Run, step: &Value, action: &str) -> Result<Value, String> {
         "acknowledge_hold" => hold_step(run, step, true),
         "expire_hold" => hold_step(run, step, false),
         "commit" => commit_step(run, step),
-        "perform" => perform_step(run, step, &act),
-        "aggregate" => aggregate_step(run, step),
-        "override_choice" => override_step(run, step),
-        "add_discretionary" => discretionary_step(run, step),
+        "perform" => group::perform_step(run, step, &act),
+        "aggregate" => group::aggregate_step(run, step),
+        "override_choice" => group::override_step(run, step),
+        "add_discretionary" => group::discretionary_step(run, step),
         "tick" => timing::tick(run, step),
         "notify" => timing::notify(run, step),
         "appointment" => timing::appointment(run, step),
@@ -911,275 +908,6 @@ fn commit_step(run: &mut Run, step: &Value) -> Result<Value, String> {
             Ok(records_outcome(run, &step["expect"]))
         }
         Err(refusal) => Ok(serde_json::json!({ "error": refusal.to_string() })),
-    }
-}
-
-/// Runs a `perform` step: a performer's verb on the newest execution of
-/// `item` through the task operation `transition` of "Service model", with
-/// the step's coded `reason`, so the performer's checks the table leaves to
-/// the caller apply (a `start_early` its override allows, no `cancel` of a
-/// required task).
-fn perform_step(run: &mut Run, step: &Value, act: &Act<'_>) -> Result<Value, String> {
-    let item = step["item"]
-        .as_str()
-        .ok_or("a perform step names its item")?;
-    let verb: TaskTransition =
-        serde_json::from_value(step["verb"].clone()).map_err(|e| e.to_string())?;
-    let reason: Option<DvCodedText> = step
-        .get("reason")
-        .map(|reason| serde_json::from_value(reason.clone()).map_err(|e| e.to_string()))
-        .transpose()?;
-    let plan = run.plan.clone().ok_or("perform before create")?;
-    let work = perform::work_of(&plan, &[], item).ok_or_else(|| format!("{item} is no task"))?;
-    let now = now(step)?;
-    let task = latest(run, item)?.clone();
-    let request = perform::Transition {
-        task: &task,
-        work: &work,
-        verb: &verb,
-        entries: Vec::new(),
-        rights: perform::Rights::default(),
-        act: Act {
-            caller: act.caller,
-            at: act.at,
-            reason: reason.as_ref(),
-        },
-        comment: None,
-        now: &now,
-    };
-    match perform::transition(&request) {
-        Ok(done) => {
-            let uid = done.task.uid.clone();
-            *latest(run, item)? = done.task;
-            ended(run, &uid)?;
-            Ok(records_outcome(run, &step["expect"]))
-        }
-        Err(refusal) => Ok(serde_json::json!({ "error": refusal.to_string() })),
-    }
-}
-
-/// Runs an `aggregate` step: the state of each task group execution
-/// `items` names, read from its member executions in the definition's
-/// member order by "Aggregate state", with each open member its end closes
-/// cancelled as the engine's move.
-fn aggregate_step(run: &mut Run, step: &Value) -> Result<Value, String> {
-    let plan = run.plan.clone().ok_or("aggregate before create")?;
-    for item in step["items"]
-        .as_array()
-        .ok_or("an aggregate step lists its items")?
-    {
-        let item = item.as_str().ok_or("an item is no id")?;
-        let definition = match plan_item(&plan, item) {
-            Some(PlanItem::TaskGroup(group)) => group,
-            Some(_) => return Err(format!("{item} is no task group")),
-            None => plan
-                .plans
-                .iter()
-                .map(|task_plan| &task_plan.body)
-                .find(|body| body.id == item)
-                .ok_or_else(|| format!("{item} is no task group"))?,
-        };
-        let group = run
-            .groups
-            .iter()
-            .find(|group| group.item_id == item)
-            .cloned()
-            .ok_or_else(|| format!("no group execution of {item}"))?;
-        let mut members = Vec::new();
-        let mut closable = Vec::new();
-        for (order, member) in definition.members.iter().enumerate() {
-            let id = discretionary::item_id(member);
-            let required = if plan_required(member) {
-                Necessity::Required
-            } else {
-                Necessity::Optional
-            };
-            let state = if let Some(task) = run
-                .tasks
-                .iter()
-                .filter(|task| task.item_id == id && task.parent.as_ref() == Some(&group.uid))
-                .max_by_key(|task| task.execution_number)
-            {
-                closable.push(Some(task.uid.clone()));
-                task.state.clone()
-            } else if let Some(sub) = run
-                .groups
-                .iter()
-                .find(|sub| sub.item_id == id && sub.parent.as_ref() == Some(&group.uid))
-            {
-                closable.push(None);
-                sub.state.clone()
-            } else {
-                continue;
-            };
-            let terminal = lifecycle::outcome(&state)
-                .map_err(|e| e.to_string())?
-                .is_terminal();
-            members.push(Member {
-                progress: match state {
-                    TaskState::Planned => Progress::NotEnabled,
-                    TaskState::Available => Progress::Enabled,
-                    _ => Progress::Started,
-                },
-                state,
-                required,
-                ended_at: terminal.then(|| i64::try_from(order).unwrap_or(i64::MAX)),
-            });
-        }
-        let aggregate = match Shape::of(definition).map_err(|e| e.to_string())? {
-            Shape::Sequential => aggregate::sequential(&members),
-            Shape::Parallel(join) => aggregate::parallel(join, &members),
-        }
-        .map_err(|e| e.to_string())?;
-        let person = LifecycleItem::Task(Task {
-            worked_by: WorkedBy::Person,
-            commits: Commits::NotToEhr,
-        });
-        for index in aggregate.close {
-            let Some(Some(uid)) = closable.get(index) else {
-                continue;
-            };
-            if let Some(task) = run.tasks.iter_mut().find(|task| &task.uid == uid) {
-                task.state = lifecycle::transition(
-                    person,
-                    &task.state,
-                    &TaskTransition::Cancel,
-                    &Cause::Engine(EngineMove::ScopeEnded),
-                )
-                .map_err(|e| e.to_string())?;
-            }
-        }
-        if let Some(stored) = run.groups.iter_mut().find(|stored| stored.uid == group.uid) {
-            stored.state = aggregate.state;
-        }
-    }
-    Ok(records_outcome(run, &step["expect"]))
-}
-
-/// Runs an `override_choice` step: a performer's choice of the branch
-/// `requested` over the branch `chosen` of the choice group `item`, whose
-/// body has got as far as `body` (`not_enabled`, `enabled` or `started`),
-/// with the step's coded `reason`, checked by the group's `override`
-/// (`CHOICE_GROUP`; "Aggregate state", choosing a branch).
-fn override_step(run: &mut Run, step: &Value) -> Result<Value, String> {
-    let item = step["item"].as_str().ok_or("an override names its item")?;
-    let plan = run.plan.clone().ok_or("override before create")?;
-    let Some(PlanItem::ChoiceGroup(group)) = plan_item(&plan, item) else {
-        return Err(format!("{item} is no choice group"));
-    };
-    let reason: Option<DvCodedText> = step
-        .get("reason")
-        .map(|reason| serde_json::from_value(reason.clone()).map_err(|e| e.to_string()))
-        .transpose()?;
-    let body = match step["body"].as_str() {
-        Some("not_enabled") => Progress::NotEnabled,
-        Some("enabled") => Progress::Enabled,
-        Some("started") => Progress::Started,
-        _ => return Err("an override states how far the chosen body has got".to_owned()),
-    };
-    let chosen = step["chosen"]
-        .as_str()
-        .ok_or("an override names the chosen branch")?;
-    let requested = step["requested"]
-        .as_str()
-        .ok_or("an override names the requested branch")?;
-    Ok(
-        match choice::override_branch(group, chosen, requested, body, reason.as_ref()) {
-            Ok(branch) => serde_json::json!({ "chosen": branch }),
-            Err(refusal) => serde_json::json!({ "error": refusal.to_string() }),
-        },
-    )
-}
-
-/// Runs an `add_discretionary` step: `add_discretionary_item` of the offer
-/// whose item is `offer` to the open execution of the task group `item`, by
-/// a performer holding `roles` (each `value`, `terminology` and `code`) who
-/// is the group's performer when `performs_group` is true, checked against
-/// the offer's `authorised_roles` and `max_additions` (`DISCRETIONARY_ITEM`).
-fn discretionary_step(run: &mut Run, step: &Value) -> Result<Value, String> {
-    let item = step["item"].as_str().ok_or("an addition names its group")?;
-    let offer_id = step["offer"]
-        .as_str()
-        .ok_or("an addition names its offer")?;
-    let plan = run.plan.clone().ok_or("addition before create")?;
-    let group = match plan_item(&plan, item) {
-        Some(PlanItem::TaskGroup(group)) => group,
-        Some(_) => return Err(format!("{item} is no task group")),
-        None => plan
-            .plans
-            .iter()
-            .map(|task_plan| &task_plan.body)
-            .find(|body| body.id == item)
-            .ok_or_else(|| format!("{item} is no task group"))?,
-    };
-    let offer = group
-        .discretionary_items
-        .iter()
-        .flatten()
-        .find(|offer| discretionary::item_id(&offer.item) == offer_id)
-        .ok_or_else(|| format!("{item} offers no {offer_id}"))?;
-    let execution = run
-        .groups
-        .iter()
-        .find(|group| group.item_id == item)
-        .ok_or_else(|| format!("no group execution of {item}"))?;
-    let enclosing = if lifecycle::outcome(&execution.state)
-        .map_err(|e| e.to_string())?
-        .is_terminal()
-    {
-        Enclosing::Ended
-    } else {
-        Enclosing::Open
-    };
-    let roles = step["roles"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|role| {
-            serde_json::from_value::<DvCodedText>(serde_json::json!({
-                "_type": "DV_CODED_TEXT",
-                "value": role["value"],
-                "defining_code": {
-                    "_type": "CODE_PHRASE",
-                    "terminology_id": {"_type": "TERMINOLOGY_ID", "value": role["terminology"]},
-                    "code_string": role["code"],
-                },
-            }))
-            .map_err(|e| e.to_string())
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    let requester = discretionary::Requester {
-        roles: &roles,
-        performs_group: if step["performs_group"].as_bool() == Some(true) {
-            discretionary::Performs::Group
-        } else {
-            discretionary::Performs::Other
-        },
-    };
-    let key = (execution.uid.value().to_owned(), offer_id.to_owned());
-    let added = run.additions.get(&key).copied().unwrap_or_default();
-    Ok(
-        match discretionary::admit(offer, enclosing, None, &requester, added) {
-            Ok(()) => {
-                run.additions.insert(key, added + 1);
-                serde_json::json!({ "added": added + 1 })
-            }
-            Err(refusal) => serde_json::json!({ "error": refusal.to_string() }),
-        },
-    )
-}
-
-/// `PLAN_ITEM._required_` of a member.
-fn plan_required(item: &PlanItem) -> bool {
-    match item {
-        PlanItem::ChoiceGroup(item) => item.required,
-        PlanItem::DecisionTask(item) => item.required,
-        PlanItem::ExternalRequestTask(item) => item.required,
-        PlanItem::HandOffTask(item) => item.required,
-        PlanItem::PerformableTask(item) => item.required,
-        PlanItem::SubPlanTask(item) => item.required,
-        PlanItem::SystemRequestTask(item) => item.required,
-        PlanItem::TaskGroup(item) => item.required,
     }
 }
 
@@ -1681,61 +1409,6 @@ fn run(case: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// The line a store case not yet listed is written with.
-const STORE_RUN: &str = "runs in ferrotask-store's tp_cases under FERROTASK_E2E=1";
-
-/// The pass list as written: each case path with its listed result, the
-/// pending lines by rule, and the total.
-#[derive(Debug, Default)]
-struct PassList {
-    passes: BTreeSet<String>,
-    fails: BTreeMap<String, String>,
-    pending: BTreeMap<String, String>,
-    total: Option<usize>,
-}
-
-fn read_pass_list(text: &str) -> PassList {
-    let mut list = PassList::default();
-    for line in text
-        .lines()
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-    {
-        if let Some(total) = line.strip_prefix("total ") {
-            list.total = total.parse().ok();
-        } else if let Some(rest) = line.strip_prefix("fail ") {
-            let (path, reason) = rest.split_once(": ").unwrap_or((rest, ""));
-            list.fails.insert(path.to_owned(), reason.to_owned());
-        } else if let Some(rest) = line.strip_prefix("pending ") {
-            let (rule, reason) = rest.split_once(": ").unwrap_or((rest, ""));
-            list.pending.insert(rule.to_owned(), reason.to_owned());
-        } else {
-            list.passes.insert(line.to_owned());
-        }
-    }
-    list
-}
-
-fn write_pass_list(
-    results: &BTreeMap<String, Result<(), String>>,
-    pending: &BTreeMap<String, String>,
-) -> String {
-    let mut out = String::from(
-        "# SPDX-FileCopyrightText: Cadasto B.V.\n# SPDX-License-Identifier: BUSL-1.1\n",
-    );
-    for (path, result) in results {
-        match result {
-            Ok(()) => writeln!(out, "{path}"),
-            Err(reason) => writeln!(out, "fail {path}: {}", reason.replace('\n', " ")),
-        }
-        .expect("writes to a string");
-    }
-    for (rule, reason) in pending {
-        writeln!(out, "pending {rule}: {reason}").expect("writes to a string");
-    }
-    writeln!(out, "total {}", results.len() + pending.len()).expect("writes to a string");
-    out
-}
-
 #[test]
 fn the_cases_hold_to_the_pass_list() {
     let mut files = BTreeMap::new();
@@ -1755,17 +1428,17 @@ fn the_cases_hold_to_the_pass_list() {
     }
     let list_path = corpus().join("pass-list.txt");
     let committed = std::fs::read_to_string(&list_path).unwrap_or_default();
-    let list = read_pass_list(&committed);
+    let list = pass_list::read_pass_list(&committed);
     // NOTE: the case format's own: a store case runs in ferrotask-store's `tp_cases`, which holds its line.
     for path in &stored {
         let listed = match list.fails.get(path) {
             Some(reason) => Err(reason.clone()),
             None if list.passes.contains(path) => Ok(()),
-            None => Err(STORE_RUN.to_owned()),
+            None => Err(pass_list::STORE_RUN.to_owned()),
         };
         results.insert(path.clone(), listed);
     }
-    let expected = write_pass_list(&results, &list.pending);
+    let expected = pass_list::write_pass_list(&results, &list.pending);
     if std::env::var("FERROTASK_PASS_LIST").as_deref() == Ok("write") {
         std::fs::write(&list_path, &expected).expect("the pass list writes");
         return;
