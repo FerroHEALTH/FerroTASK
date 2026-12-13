@@ -31,7 +31,6 @@ use openehr_proc::draft::proc_2_0::definition::plan_event::PlanEvent;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::start_spec::StartSpec;
 use openehr_proc::draft::proc_2_0::definition::state_trigger::StateTrigger;
-use openehr_proc::draft::proc_2_0::definition::task_group::TaskGroup;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
@@ -688,34 +687,9 @@ pub(crate) fn any_item(definition: &WorkPlan, wanted: fn(Specs<'_>) -> bool) -> 
 /// Whether a member of a task plan's body of `definition`, at any depth and
 /// a discretionary item included, is `wanted`.
 pub(crate) fn any_plan_item(definition: &WorkPlan, wanted: impl Fn(&PlanItem) -> bool) -> bool {
-    fn members(group: &TaskGroup, wanted: &dyn Fn(&PlanItem) -> bool) -> bool {
-        group
-            .members
-            .iter()
-            .chain(
-                group
-                    .discretionary_items
-                    .iter()
-                    .flatten()
-                    .map(|discretionary| &*discretionary.item),
-            )
-            .any(|member| within(member, wanted))
-    }
-    fn within(item: &PlanItem, wanted: &dyn Fn(&PlanItem) -> bool) -> bool {
-        wanted(item)
-            || match item {
-                PlanItem::TaskGroup(group) => members(group, wanted),
-                PlanItem::ChoiceGroup(choice) => choice
-                    .branches
-                    .iter()
-                    .any(|branch| within(&branch.body, wanted)),
-                _ => false,
-            }
-    }
-    definition
-        .plans
-        .iter()
-        .any(|plan| members(&plan.body, &wanted))
+    let mut any = false;
+    ferrotask_tp::derived::each_item(definition, &mut |item| any |= wanted(item));
+    any
 }
 
 /// Whether `specs` arm a condition.
