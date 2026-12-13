@@ -88,7 +88,7 @@ These codes refine the CDS core code `A-NOT-AUTHORISED` (CDS, "Automation refusa
 
 == Deployments
 
-A module is used through a deployment: its parameter values, its automation ceiling, the triggers it serves, its default card language and the EHDS data category its results are retained as. The implementation's ceiling and trigger binding of CDS are the deployment's. A deployment is versioned as an ITS-REST `COMPOSITION` is: its first version by `POST /deployment`, a new version by `PUT /deployment/{versioned_object_uid}` under `If-Match` with the preceding `version_uid`, and a `DELETE` of the latest `version_uid` withdraws it. A deployment names a module only while an approval is in force for it and no halt holds it (`docs/architecture.md` sections 6.8 and 25.10). A deprecated module keeps its existing deployments until the deployer withdraws them and takes no new one.
+A decision module or a work plan definition is used through a deployment, one class for both. A module's deployment states its parameter values, its automation ceiling, the triggers it serves, its default card language and the EHDS data category its results are retained as; the implementation's ceiling and trigger binding of CDS are the deployment's. A work plan's deployment states its parameter values, the data category, and the PROC hooks a plan's deployment fills: the assignment rules the engine applies (PROC, "Engine moves, confirmation and the never-list") and the role that may confirm automated moves (PROC, `PROPOSAL`). The engine refuses a member that does not apply to the kind of definition deployed. A deployment is versioned as an ITS-REST `COMPOSITION` is: its first version by `POST /deployment`, a new version by `PUT /deployment/{versioned_object_uid}` under `If-Match` with the preceding `version_uid`, and a `DELETE` of the latest `version_uid` withdraws it. A deployment names a definition only while an approval is in force for it and no halt holds it (`docs/architecture.md` sections 6.8 and 25.10). A deprecated module keeps its existing deployments until the deployer withdraws them and takes no new one.
 
 These load refusals apply when a deployment is written:
 
@@ -98,6 +98,7 @@ These load refusals apply when a deployment is written:
 
 |`L-CEILING` |a deployment sets a ceiling above the module's `automation_ceiling` (deployment).
 |`L-DEPRECATED` |a new deployment names a `deprecated` module (deployment).
+|`L-DEPLOYMENT-MEMBER` |a deployment states a member that does not apply to the kind of definition it names: `automation_ceiling`, `triggers` or `language` for a work plan, `assignment_rules` or `confirming_role` for a decision module.
 |===
 
 `GET /decision_service` lists one `DECISION_SERVICE_DESCRIPTOR` per deployment that binds a trigger, the openEHR counterpart of CDS Hooks discovery, keyed by trigger and template where a hook is keyed by its FHIR context; FerroTASK's CDS Hooks discovery is a view of it.
@@ -140,16 +141,29 @@ FerroTASK keeps the decision records and unattended-act records of CDS under the
 [cols="2,3,1,5"]
 |===
 4+h|*DEPLOYMENT*
-4+|A module bound for use: its parameter values, its ceiling and the triggers it serves. Versioned by the engine.
+4+|A decision module or a work plan definition bound for use. Versioned by the engine.
 h|Attribute h|Type h|Card. h|Meaning
-|`module` |`MODULE_ID` |1..1 |The complete identifier of the module deployed.
-|`parameters` |`List<NAMED_VALUE>` |0..1 |Parameter values for every evaluation of the deployment.
-|`automation_ceiling` |`AUTOMATION_CEILING` |0..1 |The deployment's ceiling, at most the module's; absent: `proposal`.
-|`triggers` |`List<TRIGGER_BINDING>` |0..1 |The triggers the deployment serves.
-|`language` |`String` |0..1 |The default language of card text, an ISO 639-1 code.
+|`definition` |`String` |1..1 |The complete identifier of the definition deployed: a decision module's `MODULE_ID` or a work plan's `DEFINITION_ID`, one identifier space as the definition routes read it.
+|`parameters` |`List<NAMED_VALUE>` |0..1 |Parameter values for every evaluation or execution of the deployment.
+|`automation_ceiling` |`AUTOMATION_CEILING` |0..1 |For a module: the deployment's ceiling, at most the module's; absent: `proposal`.
+|`triggers` |`List<TRIGGER_BINDING>` |0..1 |For a module: the triggers the deployment serves.
+|`language` |`String` |0..1 |For a module: the default language of card text, an ISO 639-1 code.
+|`assignment_rules` |`List<ASSIGNMENT_RULE>` |0..1 |For a work plan: the assignments the engine applies with `source` `system`.
+|`confirming_role` |`String` |0..1 |For a work plan: the role claim whose holder may decide a `PROPOSAL` of the plan beside its performers; absent: only the performers decide.
 |`data_category` |`Terminology_code` |1..1 |The category of electronic health data the deployment's results are retained as: one of the six categories of EHDS Regulation (EU) 2025/327 Art 14(1), as HL7 Europe's `EEHRxFDocumentPriorityCategoryCS` codes them (`terminology_id` its canonical URL), or a category national law adds, by the system and code that law names.
 |`deployed_by` |`String` |0..1 |The identity of the person who deployed; assigned by the engine.
 |`deployed_time` |`Iso8601_date_time` |0..1 |When the version was written; assigned by the engine.
+|===
+
+=== ASSIGNMENT_RULE class
+
+[cols="2,3,1,5"]
+|===
+4+h|*ASSIGNMENT_RULE*
+4+|One assignment the engine applies when a task of the plan becomes `available`, through the PROC operation `assign`.
+h|Attribute h|Type h|Card. h|Meaning
+|`task` |`String` |1..1 |The `id` of the task definition in the plan.
+|`assignee` |`PARTY_REF` |1..1 |The party the task is assigned to.
 |===
 
 === TRIGGER_BINDING class
@@ -173,7 +187,7 @@ h|Attribute h|Type h|Card. h|Meaning
 4+|One deployment as `GET /decision_service` lists it.
 h|Attribute h|Type h|Card. h|Meaning
 |`id` |`String` |1..1 |The deployment's `versioned_object_uid`.
-|`module` |`MODULE_ID` |1..1 |The module deployed.
+|`module` |`MODULE_ID` |1..1 |The module deployed; only a module's deployment is listed.
 |`title` |`String` |1..1 |The module's title in the rendering language (CDS, "Intended use"), or the concept part of its identifier when it carries none.
 |`description` |`String` |0..1 |The module's purpose in the rendering language.
 |`triggers` |`List<TRIGGER_BINDING>` |1..1 |The triggers it serves.
