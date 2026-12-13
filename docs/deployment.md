@@ -117,7 +117,8 @@ one a `[[credentials.systems]]` entry: `service` (the name a
 `SYSTEM_CALL.service` gives) or `organisation = { namespace, id }`, and an
 `endpoint` table with the system's origin `url`, its `tls`, its
 `credentials` (an OAuth 2.0 client credentials grant under `oauth`) and its
-`retry`. An operation endpoint outside that origin is refused. Each dispatch
+`retry`; the token endpoint is verified against the same `tls`. An
+operation endpoint outside that origin is refused. Each dispatch
 names its callback route under `[auth] public_url`, so set it. A
 cancellation that does not reach its system is tried again, waiting twice as
 long each time up to ten minutes, and the last failure stays on the
