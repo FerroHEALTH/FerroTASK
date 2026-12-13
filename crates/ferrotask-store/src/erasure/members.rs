@@ -6,11 +6,14 @@
 //!
 //! A group execution has no key of its own: each patient's items are sealed
 //! under that patient's key. The erasure ends each such item that is still
-//! open in `abandoned`, with a `TASK_TRANSITION_EVENT` in the clear whose
-//! coded reason is `erased`, leaves its scope and every scope inside it and
+//! open in `abandoned`, leaves its scope and every scope inside it and
 //! disarms their timers, subscriptions and watches; every item of the
 //! subject, ended or not, becomes a tombstone in the clear that keeps only
-//! its place, its state and the reason, nothing personal. The rest of the
+//! its place, its state and the reason, nothing personal. Its event, in the
+//! clear with the coded reason `erased`, carries the whole tombstone and
+//! clears every other attribute, so the history rebuilds the tombstone from
+//! that event alone: a `TASK_TRANSITION_EVENT` for an open item, a
+//! `RECORD_EVENT` for an ended one. The rest of the
 //! group runs on: an erased member counts as one that ended without
 //! succeeding, which the group's aggregate state ignores when the member is
 //! not required (PROC 2.0.0 draft, "Aggregate state"), and `serve`'s
@@ -26,6 +29,7 @@ use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
+use openehr_proc::draft::proc_2_0::history::record_event::RecordEvent;
 use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use sqlx::PgConnection;
@@ -96,45 +100,57 @@ pub(super) async fn end(connection: &mut PgConnection) -> Result<usize, ErasureE
         } else {
             from.clone()
         };
-        let left_at = if open {
-            let (head, _) = history::append_event(
-                connection,
-                EventTarget {
-                    instance_id: execution_id,
-                    data_category: ERASURE_CATEGORY,
-                    subject: None,
-                },
-                |sequence| {
-                    ExecutionEvent::from(TaskTransitionEvent {
-                        sequence,
-                        time: time.clone(),
-                        source: EventSource::System,
-                        actor: None,
-                        reason: Some(Box::new(reason.clone())),
-                        comment: None,
-                        authorisation: None,
-                        target: Some(id.into()),
-                        change: Some(Box::new(serde_json::json!({
-                            "_type": if is_group { "GROUP_EXECUTION" } else { "TASK_EXECUTION" },
-                            "state": TaskState::Abandoned.as_str(),
-                        }))),
-                        cleared: None,
-                        transition: TaskTransition::Abandon,
-                        proposal: None,
-                    })
-                },
-            )
-            .await?;
-            Some(head.seq)
-        } else {
-            None
-        };
         let tombstone = tombstone(
             (id, plan_execution, is_group),
             (&item_id, number, parent, retry_of),
             &to,
             &time,
         )?;
+        let (change, cleared) = replacing(&tombstone, is_group)?;
+        let (head, _) = history::append_event(
+            connection,
+            EventTarget {
+                instance_id: execution_id,
+                data_category: ERASURE_CATEGORY,
+                subject: None,
+            },
+            |sequence| {
+                // NOTE: PROC 2.0.0 draft, "History model", rule 5: the event carries the whole tombstone, so a reader rebuilds it from that event on.
+                let reason = Some(Box::new(reason.clone()));
+                let (change, cleared) = (Some(Box::new(change)), Some(cleared));
+                if open {
+                    ExecutionEvent::from(TaskTransitionEvent {
+                        sequence,
+                        time: time.clone(),
+                        source: EventSource::System,
+                        actor: None,
+                        reason,
+                        comment: None,
+                        authorisation: None,
+                        target: Some(id.into()),
+                        change,
+                        cleared,
+                        transition: TaskTransition::Abandon,
+                        proposal: None,
+                    })
+                } else {
+                    ExecutionEvent::from(RecordEvent {
+                        sequence,
+                        time: time.clone(),
+                        source: EventSource::System,
+                        actor: None,
+                        reason,
+                        comment: None,
+                        authorisation: None,
+                        target: Some(id.into()),
+                        change,
+                        cleared,
+                    })
+                }
+            },
+        )
+        .await?;
+        let left_at = open.then_some(head.seq);
         sqlx::query("SELECT tombstone_member($1, $2::jsonb, $3, $4)")
             .bind(id)
             .bind(tombstone)
@@ -176,6 +192,69 @@ struct Tombstone<'a> {
     end_time: &'a Iso8601DateTime,
     #[serde(skip_serializing_if = "Option::is_none")]
     business_status: Option<DvCodedText>,
+}
+
+/// The attributes a task execution may hold beside its place.
+const TASK_ATTRIBUTES: [&str; 19] = [
+    "iteration",
+    "parent",
+    "retry_of",
+    "focus",
+    "ehr_id",
+    "available_time",
+    "earliest_start",
+    "due_time",
+    "start_time",
+    "owner",
+    "business_status",
+    "priority",
+    "priority_pinned",
+    "correlation_id",
+    "dispatch_refusal",
+    "entries",
+    "reported_entries",
+    "decision_result",
+    "started_execution",
+];
+
+/// The attributes a group execution may hold beside its place.
+const GROUP_ATTRIBUTES: [&str; 11] = [
+    "iteration",
+    "parent",
+    "retry_of",
+    "focus",
+    "ehr_id",
+    "available_time",
+    "earliest_start",
+    "due_time",
+    "start_time",
+    "chosen_branch",
+    "added_items",
+];
+
+/// The change and the cleared attributes of the event that turns a member
+/// into `tombstone`: every attribute it keeps, and every other one its
+/// class may hold made absent.
+#[expect(
+    clippy::disallowed_types,
+    reason = "EXECUTION_EVENT.change is the draft's Any, the tombstone's canonical JSON"
+)]
+fn replacing(
+    tombstone: &str,
+    is_group: bool,
+) -> Result<(serde_json::Value, Vec<String>), ErasureError> {
+    let change: serde_json::Value = serde_json::from_str(tombstone)?;
+    let attributes: &[&str] = if is_group {
+        &GROUP_ATTRIBUTES
+    } else {
+        &TASK_ATTRIBUTES
+    };
+    let cleared = attributes
+        .iter()
+        .filter(|name| change.get(**name).is_none())
+        .map(|name| (*name).to_owned())
+        .collect();
+    Ok((change, cleared))
 }
 
 /// The tombstone of a member as a stored record, checked to read back as
