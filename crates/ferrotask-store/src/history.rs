@@ -15,12 +15,9 @@
 //! instance's chain and checks it from its origin or from the newest anchor.
 //! No specification governs the row and its chain: our own design.
 
-use ferrotask_engine::history::Pending;
-use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
+use ferrotask_engine::history::{self, Pending};
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
 use openehr_proc::draft::proc_2_0::history::history_segment::HistorySegment;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -68,125 +65,41 @@ pub const DECISION_RECORD: &str = "decision_record";
 
 /// The event kinds of a work plan execution's history: the class name of
 /// each concrete `EXECUTION_EVENT` of the PROC 2.0.0 draft.
-pub const EVENT_KINDS: [&str; 11] = [
-    "EXECUTION_STATUS_EVENT",
-    "EXECUTION_UPDATED_EVENT",
-    "WORK_PLAN_EXECUTION_CREATED_EVENT",
-    "TASK_PLAN_EXECUTION_CREATED_EVENT",
-    "TASK_TRANSITION_EVENT",
-    "ITEM_EXECUTION_CREATED_EVENT",
-    "ALLOCATION_EVENT",
-    "DISPATCH_EVENT",
-    "DECISION_EVENT",
-    "CONTEXT_EVENT",
-    "STRUCTURE_EVENT",
+pub const EVENT_KINDS: [&str; 6] = history::CLASSES;
+
+/// The attributes of a record that name a patient or an EHR entry; an
+/// event whose change holds one is sealed under the subject's key
+/// (section 8.5).
+const SUBJECT_ATTRIBUTES: [&str; 6] = [
+    "ehr_id",
+    "focus",
+    "entries",
+    "reported_entries",
+    "based_on",
+    "encounter",
 ];
 
-/// Returns the class name of `event`, the row's event kind.
-#[must_use]
-pub fn event_kind(event: &ExecutionEvent) -> &'static str {
-    match event {
-        ExecutionEvent::ExecutionStatusEvent(status) => match status.as_ref() {
-            ExecutionStatusEvent::ExecutionStatusEvent(_) => "EXECUTION_STATUS_EVENT",
-            ExecutionStatusEvent::WorkPlanExecutionCreatedEvent(_) => {
-                "WORK_PLAN_EXECUTION_CREATED_EVENT"
-            }
-            ExecutionStatusEvent::TaskPlanExecutionCreatedEvent(_) => {
-                "TASK_PLAN_EXECUTION_CREATED_EVENT"
-            }
-        },
-        ExecutionEvent::TaskTransitionEvent(transition) => match transition.as_ref() {
-            TaskTransitionEvent::TaskTransitionEvent(_) => "TASK_TRANSITION_EVENT",
-            TaskTransitionEvent::ItemExecutionCreatedEvent(_) => "ITEM_EXECUTION_CREATED_EVENT",
-        },
-        ExecutionEvent::ExecutionUpdatedEvent(_) => "EXECUTION_UPDATED_EVENT",
-        ExecutionEvent::AllocationEvent(_) => "ALLOCATION_EVENT",
-        ExecutionEvent::DispatchEvent(_) => "DISPATCH_EVENT",
-        ExecutionEvent::DecisionEvent(_) => "DECISION_EVENT",
-        ExecutionEvent::ContextEvent(_) => "CONTEXT_EVENT",
-        ExecutionEvent::StructureEvent(_) => "STRUCTURE_EVENT",
-    }
-}
-
-/// Returns the `sequence` of `event`.
-#[must_use]
-pub fn sequence(event: &ExecutionEvent) -> i64 {
-    match event {
-        ExecutionEvent::ExecutionStatusEvent(status) => match status.as_ref() {
-            ExecutionStatusEvent::ExecutionStatusEvent(data) => data.sequence,
-            ExecutionStatusEvent::WorkPlanExecutionCreatedEvent(created) => created.sequence,
-            ExecutionStatusEvent::TaskPlanExecutionCreatedEvent(created) => created.sequence,
-        },
-        ExecutionEvent::TaskTransitionEvent(transition) => match transition.as_ref() {
-            TaskTransitionEvent::TaskTransitionEvent(data) => data.sequence,
-            TaskTransitionEvent::ItemExecutionCreatedEvent(created) => created.sequence,
-        },
-        ExecutionEvent::ExecutionUpdatedEvent(event) => event.sequence,
-        ExecutionEvent::AllocationEvent(event) => event.sequence,
-        ExecutionEvent::DispatchEvent(event) => event.sequence,
-        ExecutionEvent::DecisionEvent(event) => event.sequence,
-        ExecutionEvent::ContextEvent(event) => event.sequence,
-        ExecutionEvent::StructureEvent(event) => event.sequence,
-    }
-}
-
-/// Returns whether `event` names an EHR or the execution's subject.
-///
-/// Such an event is sealed under the subject's key (section 8.5): an
-/// individual's work plan execution's creation (its `subject` and
-/// `ehr_id`), an item execution's creation with an `ehr_id`,
-/// a `focus` or `entries`, a transition with `entries` and a context change
-/// with a `source_entry`, and an update of an execution's `based_on` or
-/// `encounter`.
+/// Returns whether `event` names an EHR or the execution's subject: its
+/// change sets an attribute of [`SUBJECT_ATTRIBUTES`], or a context value's
+/// `source` entry.
 #[must_use]
 pub fn names_a_subject(event: &ExecutionEvent) -> bool {
-    match event {
-        ExecutionEvent::ExecutionStatusEvent(status) => matches!(
-            status.as_ref(),
-            ExecutionStatusEvent::WorkPlanExecutionCreatedEvent(created) if created.ehr_id.is_some()
-        ),
-        ExecutionEvent::TaskTransitionEvent(transition) => match transition.as_ref() {
-            TaskTransitionEvent::TaskTransitionEvent(data) => data.entries.is_some(),
-            TaskTransitionEvent::ItemExecutionCreatedEvent(created) => {
-                created.ehr_id.is_some() || created.focus.is_some() || created.entries.is_some()
-            }
-        },
-        ExecutionEvent::ContextEvent(event) => event.source_entry.is_some(),
-        ExecutionEvent::ExecutionUpdatedEvent(event) => {
-            event.based_on.is_some() || event.encounter.is_some()
-        }
-        ExecutionEvent::AllocationEvent(_)
-        | ExecutionEvent::DispatchEvent(_)
-        | ExecutionEvent::DecisionEvent(_)
-        | ExecutionEvent::StructureEvent(_) => false,
-    }
+    history::change(event).is_some_and(|change| {
+        SUBJECT_ATTRIBUTES.iter().any(|name| change.contains_key(*name))
+            || (change.get("_type").and_then(serde_json::Value::as_str) == Some("CONTEXT_VALUE")
+                && change.contains_key("source"))
+    })
 }
 
 /// Returns whether `event` ends the work plan execution `instance_id`: a
-/// status event of that execution into a terminal `EXECUTION_STATUS`.
+/// change of that execution into a terminal `EXECUTION_STATUS`.
 #[must_use]
 pub fn ends_execution(event: &ExecutionEvent, instance_id: Uuid) -> bool {
-    let ExecutionEvent::ExecutionStatusEvent(status) = event else {
-        return false;
-    };
-    let (target, to) = match status.as_ref() {
-        ExecutionStatusEvent::ExecutionStatusEvent(data) => (&data.target, &data.to_status),
-        ExecutionStatusEvent::WorkPlanExecutionCreatedEvent(created) => {
-            (&created.target, &created.to_status)
-        }
-        ExecutionStatusEvent::TaskPlanExecutionCreatedEvent(created) => {
-            (&created.target, &created.to_status)
-        }
-    };
-    target.value() == instance_id.to_string()
-        && matches!(
-            to,
-            ExecutionStatus::Completed
-                | ExecutionStatus::Cancelled
-                | ExecutionStatus::Abandoned
-                | ExecutionStatus::Failed
-                | ExecutionStatus::EnteredInError
-        )
+    history::target(event).is_some_and(|target| target.value() == instance_id.to_string())
+        && history::change(event)
+            .and_then(|change| change.get("status"))
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|status| crate::erasure::ENDED.contains(&status))
 }
 
 /// Reads a clear body of the row kind `kind`: the event, or `None` for a
@@ -201,7 +114,7 @@ pub fn decode(kind: &str, body: &[u8]) -> Result<Option<ExecutionEvent>, serde_j
         return Ok(None);
     }
     let event: ExecutionEvent = serde_json::from_slice(body)?;
-    if event_kind(&event) != kind {
+    if history::class_of(&event) != kind {
         return Err(<serde_json::Error as serde::de::Error>::custom(
             "the body is an event of another kind than its row",
         ));
@@ -335,9 +248,8 @@ pub(crate) fn from_end(
 
 /// Whether `event` records a status move of the record `uid`.
 pub(crate) fn moves_status_of(event: &ExecutionEvent, uid: Uuid) -> bool {
-    matches!(event, ExecutionEvent::ExecutionStatusEvent(status)
-        if matches!(status.as_ref(), ExecutionStatusEvent::ExecutionStatusEvent(data)
-            if data.target.value() == uid.to_string()))
+    history::target(event).is_some_and(|target| target.value() == uid.to_string())
+        && history::change(event).is_some_and(|change| change.contains_key("status"))
 }
 
 /// The newest row of `instance_id`'s history as a [`Head`], if it has one.
@@ -510,7 +422,7 @@ where
     let instance_id = target.instance_id;
     let (seq, prev_hash) = next(tx, instance_id).await?;
     let event = build(seq);
-    let found = sequence(&event);
+    let found = history::sequence(&event);
     if found != seq {
         return Err(HistoryError::Sequence {
             expected: seq,
@@ -529,7 +441,7 @@ where
         Body::Clear(clear)
     };
     let record = Record {
-        event_kind: event_kind(&event).to_owned(),
+        event_kind: history::class_of(&event).to_owned(),
         artefact_kind: ArtefactKind::Tp,
         data_category: target.data_category.to_owned(),
         body,

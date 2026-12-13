@@ -372,8 +372,8 @@ pub async fn create(
     .execute(&mut *tx)
     .await?;
     let mut expected = Expected::default();
-    expected.created.push(id);
-    let head = append::append(tx, id, recording, events, &mut expected).await?;
+    expected.stores(record, true)?;
+    let head = append::append(tx, id, recording, events, &expected).await?;
     scope::open(
         tx,
         &NewScope {
@@ -448,7 +448,7 @@ pub async fn write(
             .map(|moved| moved.0),
     );
     crate::dispatch::owe_cancellations(tx, &events).await?;
-    let head = append::append(tx, execution_id, recording, events, &mut expected).await?;
+    let head = append::append(tx, execution_id, recording, events, &expected).await?;
     let ended = scoping.ends.clone();
     scoping.apply(tx, execution_id, head.seq).await?;
     crate::dispatch::close_ended(tx, &ended).await?;
@@ -558,6 +558,7 @@ async fn update_work_plan(
     if updated.rows_affected() != 1 {
         return Err(ExecutionError::Conflict);
     }
+    expected.stores(record, false)?;
     if status != record.status.as_str() {
         expected
             .moved
@@ -600,7 +601,7 @@ async fn write_plan(
         .bind(json)
         .execute(&mut *tx)
         .await?;
-        expected.created.push(id);
+        expected.stores(record, true)?;
         scoping.opens.push(Opening {
             record: id,
             kind: ScopeKind::TaskPlan,
@@ -633,6 +634,7 @@ async fn write_plan(
     if updated.rows_affected() != 1 {
         return Err(ExecutionError::Conflict);
     }
+    expected.stores(record, false)?;
     if status != record.status.as_str() {
         expected
             .moved
@@ -705,7 +707,7 @@ async fn write_value(
     .bind(named_uid(value))
     .execute(&mut *tx)
     .await?;
-    expected.values.push(value.variable.clone());
+    expected.stores(value, true)?;
     Ok(())
 }
 
@@ -767,12 +769,39 @@ pub async fn values(
 /// each status or state it moved, from and to.
 #[derive(Default)]
 struct Expected {
-    created: Vec<Uuid>,
+    /// Each record the write stores, by uid, as its canonical JSON, and
+    /// whether the write creates it.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a record's canonical JSON, the form EXECUTION_EVENT.change carries, compared at the store's write seam"
+    )]
+    records: BTreeMap<String, (serde_json::Map<String, serde_json::Value>, bool)>,
+    /// The records whose status or state the write moves: the uid, the
+    /// status or state before and after.
     moved: Vec<(Uuid, String, String)>,
-    values: Vec<String>,
     /// The key each item of a group execution was sealed under, by uid,
     /// which seals the events that record it.
     patients: BTreeMap<Uuid, SubjectKey>,
+}
+
+impl Expected {
+    /// Notes that the write stores `record`, which it creates when `new`.
+    fn stores<R: ferrotask_engine::history::Record>(
+        &mut self,
+        record: &R,
+        new: bool,
+    ) -> Result<(), ExecutionError> {
+        #[expect(
+            clippy::disallowed_types,
+            reason = "a record's canonical JSON, the form EXECUTION_EVENT.change carries, compared at the store's write seam"
+        )]
+        let serde_json::Value::Object(json) = serde_json::to_value(record)? else {
+            return Err(ExecutionError::Inconsistent);
+        };
+        self.records
+            .insert(record.uid().value().to_owned(), (json, new));
+        Ok(())
+    }
 }
 
 /// Reads the work plan execution `execution_id`, opening a sealed record
