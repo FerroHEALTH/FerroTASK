@@ -26,9 +26,9 @@ fn a_confirmed_proposal_is_the_confirming_persons_act() {
             .as_deref()
             .map(|t| t.value.as_str())
     );
-    assert_eq!(StructureEventKind::ProposalConfirmed, decided.event.kind);
-    assert_eq!(EventSource::Performer, decided.event.source);
-    assert_eq!(Some(Box::new(person())), decided.event.actor);
+    assert_eq!("confirmed", json(&decided.event)["change"]["state"]);
+    assert_eq!(EventSource::Performer.as_str(), json(&decided.event)["source"]);
+    assert_eq!(serde_json::to_value(person()).unwrap(), json(&decided.event)["actor"]);
     assert_eq!(
         Some(Act::Task(Move {
             verb: TaskTransition::Enable,

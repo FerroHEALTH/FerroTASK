@@ -290,6 +290,7 @@ impl Delta {
         let mut cleared = Vec::new();
         if let Some(before) = before {
             let before = object(before)?;
+            status_change(before.get("status"), change.get("status"))?;
             for (name, value) in before {
                 if name == TYPE || silent(&class, &name) {
                     continue;
@@ -324,6 +325,30 @@ impl Delta {
     pub fn touches(&self, attribute: &str) -> bool {
         self.change.contains_key(attribute) || self.cleared.iter().any(|name| name == attribute)
     }
+}
+
+/// A status changes only out of an open one, or from a terminal one to
+/// `entered_in_error`, which never changes ("Enumerations",
+/// `EXECUTION_STATUS`).
+fn status_change(from: Option<&Value>, to: Option<&Value>) -> Result<(), EventRefusal> {
+    const TERMINAL: [&str; 5] = [
+        "completed",
+        "cancelled",
+        "abandoned",
+        "failed",
+        "entered_in_error",
+    ];
+    let (Some(from), Some(to)) = (from.and_then(Value::as_str), to.and_then(Value::as_str)) else {
+        return Ok(());
+    };
+    // NOTE: PROC 2.0.0 draft, "Enumerations", EXECUTION_STATUS: a terminal status changes only to entered_in_error, which never changes.
+    if from != to && TERMINAL.contains(&from) && (from == "entered_in_error" || to != "entered_in_error") {
+        return Err(EventRefusal::Status {
+            from: from.to_owned(),
+            to: to.to_owned(),
+        });
+    }
+    Ok(())
 }
 
 fn object<R: serde::Serialize>(record: &R) -> Result<Map<String, Value>, EventRefusal> {
@@ -888,6 +913,15 @@ pub enum EventRefusal {
     /// A move names a proposal exactly when it confirms one.
     #[error("a move names its proposal exactly when a person confirmed it")]
     Proposal,
+    /// A status change leaves a terminal status other than to
+    /// `entered_in_error`.
+    #[error("no status change from {from} to {to}")]
+    Status {
+        /// The status before.
+        from: String,
+        /// The status after.
+        to: String,
+    },
     /// A move changes nothing of its record.
     #[error("the move changes nothing of its record")]
     Unchanged,

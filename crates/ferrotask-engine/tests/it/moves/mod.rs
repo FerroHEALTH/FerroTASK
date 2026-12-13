@@ -35,7 +35,8 @@ use openehr_proc::draft::proc_2_0::execution::proposal_state::ProposalState;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
+
+use crate::fixture::{json, uid_json};
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde_json::json;
@@ -96,6 +97,7 @@ fn candidate(kind: ProposalKind, transition: Option<TaskTransition>) -> Candidat
         work_plan_execution: id("2a6b9c1d-3e4f-4a5b-8c7d-9e0f1a2b3c4d"),
         target: id("5f7c3a52-0d3f-4f6e-9d1b-2a8f2f4c9e10"),
         kind,
+        source: "assess/start".to_owned(),
         transition,
         branch_id,
         basis: vec!["systolic_pressure".to_owned()],

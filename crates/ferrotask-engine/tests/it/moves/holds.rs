@@ -90,9 +90,9 @@ fn a_hold_opens_on_a_persons_started_task_with_its_event() {
     assert_eq!(HoldState::Open, opened.hold.state);
     assert_eq!(None, opened.hold.hold_until);
     assert_eq!(None, opened.hold.ended_time);
-    assert_eq!(StructureEventKind::HoldOpened, opened.event.kind);
-    assert_eq!(EventSource::System, opened.event.source);
-    assert_eq!(Some(opened.hold.uid.clone()), opened.event.record);
+    assert_eq!("open", json(&opened.event)["change"]["state"]);
+    assert_eq!(EventSource::System.as_str(), json(&opened.event)["source"]);
+    assert_eq!(uid_json(&opened.hold.uid), json(&opened.event)["target"]);
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn a_timeout_hold_is_recorded_from_its_timer() {
         stamp(1, &now),
     )
     .unwrap();
-    assert_eq!(EventSource::Timer, opened.event.source);
+    assert_eq!(EventSource::Timer.as_str(), json(&opened.event)["source"]);
 }
 
 #[test]
@@ -152,6 +152,7 @@ fn the_owner_acknowledges_a_hold_and_its_outcome_applies() {
         &open_exit(None, &now),
         Answerer::Owner,
         person(),
+        None,
         PERSON,
         &TaskState::Underway,
         stamp(2, &now),
@@ -159,9 +160,9 @@ fn the_owner_acknowledges_a_hold_and_its_outcome_applies() {
     .unwrap();
     assert_eq!(HoldState::Acknowledged, ended.hold.state);
     assert!(ended.hold.ended_time.is_some());
-    assert_eq!(StructureEventKind::HoldAcknowledged, ended.event.kind);
-    assert_eq!(EventSource::Performer, ended.event.source);
-    assert_eq!(Some(Box::new(person())), ended.event.actor);
+    assert_eq!("acknowledged", json(&ended.event)["change"]["state"]);
+    assert_eq!(EventSource::Performer.as_str(), json(&ended.event)["source"]);
+    assert_eq!(serde_json::to_value(person()).unwrap(), json(&ended.event)["actor"]);
 }
 
 #[test]
@@ -171,6 +172,7 @@ fn a_party_with_the_right_to_reassign_acknowledges_a_hold() {
         &open_exit(None, &now),
         Answerer::Reassigner,
         person(),
+        None,
         PERSON,
         &TaskState::Underway,
         stamp(2, &now),
@@ -185,6 +187,7 @@ fn a_hold_is_answered_only_by_its_person() {
         &open_exit(None, &now),
         Answerer::Other,
         person(),
+        None,
         PERSON,
         &TaskState::Underway,
         stamp(2, &now),
@@ -202,6 +205,7 @@ fn an_ended_hold_is_not_acknowledged_again() {
         &open_exit(None, &now),
         Answerer::Owner,
         person(),
+        None,
         PERSON,
         &TaskState::Underway,
         stamp(2, &now),
@@ -212,6 +216,7 @@ fn an_ended_hold_is_not_acknowledged_again() {
         &acknowledged,
         Answerer::Owner,
         person(),
+        None,
         PERSON,
         &TaskState::Cancelled,
         stamp(3, &now),
@@ -238,6 +243,7 @@ fn a_hold_on_a_suspended_task_applies_its_outcome_from_suspended() {
         &opened,
         Answerer::Owner,
         person(),
+        None,
         PERSON,
         &TaskState::Suspended,
         stamp(2, &now),
@@ -272,9 +278,9 @@ fn a_hold_expires_when_its_hold_until_passes_and_its_outcome_applies() {
     )
     .unwrap();
     assert_eq!(HoldState::Expired, ended.hold.state);
-    assert_eq!(StructureEventKind::HoldExpired, ended.event.kind);
-    assert_eq!(EventSource::Timer, ended.event.source);
-    assert_eq!(None, ended.event.actor);
+    assert_eq!("expired", json(&ended.event)["change"]["state"]);
+    assert_eq!(EventSource::Timer.as_str(), json(&ended.event)["source"]);
+    assert_eq!(None, json(&ended.event).get("actor"));
     assert_eq!(
         Some(TaskState::Cancelled),
         ended.applied.map(|applied| applied.to)
@@ -299,7 +305,7 @@ fn a_hold_is_released_when_the_performer_ends_the_task_first() {
     let opened = open_exit(Some(five_minutes()), &now);
     let ended = hold::release(&opened, stamp(2, &at("2027-01-04T12:02:00Z"))).unwrap();
     assert_eq!(HoldState::Released, ended.hold.state);
-    assert_eq!(StructureEventKind::HoldReleased, ended.event.kind);
+    assert_eq!("released", json(&ended.event)["change"]["state"]);
     assert_eq!(None, ended.applied);
     let refused = hold::expire(
         &ended.hold,

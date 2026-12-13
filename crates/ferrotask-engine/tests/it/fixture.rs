@@ -141,7 +141,9 @@ pub(crate) fn blank_task() -> TaskExecution {
         owner: None,
         business_status: None,
         priority: None,
+        priority_pinned: None,
         correlation_id: None,
+        dispatch_refusal: None,
         entries: None,
         reported_entries: None,
         decision_result: None,
@@ -162,4 +164,22 @@ pub(crate) fn performable(id: &str) -> serde_json::Value {
         "name": {"_type": "DV_TEXT", "value": "A task"},
         "required": true
     })
+}
+
+/// An event as its canonical JSON, the form a case reads its attributes in.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a history event is canonical JSON on the wire"
+)]
+pub(crate) fn json(event: &ferrotask_engine::history::Pending) -> serde_json::Value {
+    serde_json::to_value(event.event()).unwrap()
+}
+
+/// The `uid` value of `id`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a history event is canonical JSON on the wire"
+)]
+pub(crate) fn uid_json(id: &HierObjectId) -> serde_json::Value {
+    serde_json::to_value(id).unwrap()
 }
