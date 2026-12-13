@@ -252,6 +252,8 @@ pub(crate) struct Bed {
     /// The settings the service reads, which a case refreshes after a
     /// change.
     pub(crate) cache: Arc<SettingsCache>,
+    /// The keys the deployed module's signature verifies under.
+    pub(crate) keyring: Keyring,
 }
 
 impl Bed {
@@ -331,7 +333,7 @@ impl Bed {
             users: CdsUsers::new(mappings, Some(onward.clone())),
             catalog: Arc::new(StoreCatalog::new(
                 stores.application.clone(),
-                module.keyring,
+                module.keyring.clone(),
             )),
             cdr,
             log,
@@ -356,6 +358,7 @@ impl Bed {
             onward,
             artefact,
             cache,
+            keyring: module.keyring,
         }
     }
 
@@ -544,7 +547,7 @@ async fn a_hook_call_answers_its_card_kept_with_the_client_the_hook_instance_and
             .await
             .unwrap();
         assert_eq!(
-            json!({"services": [{"hook": "patient-view", "title": "e2e_note_card", "description": "Show a card when the end-to-end seed's EHR holds a note, for tests only.", "id": SERVICE}]}),
+            json!({"services": [{"hook": "patient-view", "title": "Notes", "description": "Show a card when the end-to-end seed's EHR holds a note, for tests only.", "id": SERVICE}]}),
             listed
         );
         let patient = seed.ehrs[0].subject.id().to_owned();
@@ -558,6 +561,7 @@ async fn a_hook_call_answers_its_card_kept_with_the_client_the_hook_instance_and
         assert_eq!("at-most-one", card["selectionBehavior"]);
         assert!(card["suggestions"][0].get("actions").is_none(), "{card}");
         assert_kept(&bed, card, &instance).await;
+        crate::hook_trigger::assert_same_as_trigger(&bed, &adapter(&cdr), card, &instance).await;
         assert_recorded(&bed, &instance);
         // NOTE: docs/architecture.md section 11.2: a token minted for one client never serves another.
         let exchanged = exchanges(&bed.authorization).await;

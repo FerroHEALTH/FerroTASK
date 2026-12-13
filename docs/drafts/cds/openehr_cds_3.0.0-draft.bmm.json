@@ -652,6 +652,12 @@
                     "documentation": "`CARD_FEEDBACK.outcome_time`: When the person acted.",
                     "type": "Iso8601_date_time",
                     "is_mandatory": true
+                },
+                "comment": {
+                    "_type": "P_BMM_SINGLE_PROPERTY",
+                    "name": "comment",
+                    "documentation": "`CARD_FEEDBACK.comment`: The person's own words on the card, such as the comment a CDS Hooks override reason carries; kept with the result under the subject's protection.",
+                    "type": "String"
                 }
             },
             "invariants": {
@@ -2751,7 +2757,7 @@
                 "title": {
                     "_type": "P_BMM_SINGLE_PROPERTY",
                     "name": "title",
-                    "documentation": "`DECISION_SERVICE_DESCRIPTOR.title`: The module's title in the rendering language.",
+                    "documentation": "`DECISION_SERVICE_DESCRIPTOR.title`: The module's title in the rendering language (<<_intended_use>>), or the concept part of its identifier when it carries none.",
                     "type": "String",
                     "is_mandatory": true
                 },
