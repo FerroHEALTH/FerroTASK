@@ -20,7 +20,8 @@ use serde_json::{Value, json};
 
 use reqwest::Method;
 
-use crate::api_e2e::{Case, case, code};
+use crate::api_e2e::{Case, case, code, trusting};
+use crate::hooks_module::{MODULE_ID as SIGNED_ID, Signed, signed};
 use crate::settings_e2e::admitted;
 
 /// The work plan the journey loads.
@@ -355,4 +356,48 @@ async fn through_the_routes() {
             "{kind} in {journal:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_published_module_loads_only_under_a_trusted_key() {
+    const CASE: &str = "a_published_module_loads_only_under_a_trusted_key";
+    if !admitted(CASE) {
+        return;
+    }
+    let mut modules: Option<(Signed, Signed)> = None;
+    let case = Box::pin(trusting(|served| {
+        let trusted = signed(served, |_| {});
+        let keyring = trusted.keyring.clone();
+        modules = Some((trusted, signed(served, |_| {})));
+        keyring
+    }))
+    .await;
+    let (trusted, untrusted) = modules.unwrap();
+
+    let other: Value = serde_json::from_str(&untrusted.text).unwrap();
+    let (status, refused) = case.post("/definition/cds", &other).await;
+    assert_eq!(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        status,
+        "a module signed under a key the deployment does not trust is refused: {refused}"
+    );
+    assert!(
+        refused.to_string().contains("L-SIGNATURE"),
+        "the refusal names its load code: {refused}"
+    );
+    let (status, _) = case.get(&format!("/definition/cds/{SIGNED_ID}")).await;
+    assert_eq!(
+        StatusCode::NOT_FOUND,
+        status,
+        "a refused module is not stored"
+    );
+
+    let module: Value = serde_json::from_str(&trusted.text).unwrap();
+    let (status, loaded) = case.post("/definition/cds", &module).await;
+    assert_eq!(
+        StatusCode::CREATED,
+        status,
+        "a module signed under the trusted key loads: {loaded}"
+    );
+    assert_eq!(SIGNED_ID, loaded["declared_id"], "{loaded}");
 }

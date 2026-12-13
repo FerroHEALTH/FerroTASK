@@ -9,18 +9,16 @@ specific findings in the artifacts FerroTASK publishes: the `ferrotask`
 server binary of the release tarballs and the `ferrotask` image built from
 it.
 
-A VEX document is the machine-readable form of an argument, and it carries
-the argument with it: each statement names the vulnerability, the product, a
-`status`, a controlled-vocabulary `justification`, and an `impact_statement`
-a reader can check. An ignore list records the decision without the
-reasoning, which decays into a list nobody can re-evaluate.
+Each statement names the vulnerability, the product, a `status`, a
+controlled-vocabulary `justification` and an `impact_statement` a reader can
+check, so the reasoning travels with the decision.
 
 ## Rules
 
 - **`not_affected` needs a justification from the OpenVEX vocabulary**, and
   the `impact_statement` says concretely why the code is unreachable in
   FerroTASK's usage. "Low risk" is not a justification.
-- **A finding we can fix is fixed, not VEXed.** A statement exists for a
+- **A finding FerroTASK can fix is fixed.** A statement exists only for a
   finding whose fix belongs to someone else: an inherited base-image layer,
   or a dependency with no patched release.
 - **Re-check on every base-image bump.** When the distroless base changes,
@@ -50,7 +48,7 @@ reasoning, which decays into a list nobody can re-evaluate.
 
 There is no OS document. The image is built on
 `gcr.io/distroless/static-debian13:nonroot` and carries one statically
-linked musl binary, so the only Debian packages they hold are the base's data
+linked musl binary, so the only Debian packages it holds are the base's data
 packages (`base-files`, `ca-certificates`, `media-types`, `netbase`, `tzdata`,
 `tzdata-legacy`). A full Trivy
 scan of the current base reports no finding, so there is nothing to judge. When
