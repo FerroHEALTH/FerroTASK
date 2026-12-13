@@ -137,7 +137,7 @@ pub async fn key_for(
         }
         kek.unwrap_key(key_id, &algorithm, &wrapped)?
     } else {
-        let key = SubjectKey::generate()?;
+        let key = kek.generate_key()?;
         sqlx::query(
             "INSERT INTO subject_key (key_id, ehr_index, ehr_index_algorithm, lookup_key_id, \
              ehr_id_sealed, seal_algorithm, wrapped_key, wrap_algorithm, kek_id) \
@@ -259,6 +259,62 @@ pub async fn rotate_lookup(
 /// its algorithm.
 type KeyWithEhr = (Vec<u8>, String, String, Vec<u8>, String);
 
+/// A `subject_key` row read with its key id and its EHR.
+type KeyRowWithEhr = (Uuid, Vec<u8>, String, String, Vec<u8>, String);
+
+/// Returns each of the subject keys `key_ids` an erasure has not deleted,
+/// with the EHR id it is the key of, read in one statement.
+///
+/// # Errors
+///
+/// Returns [`SubjectError::KekMissing`] for a row wrapped under another
+/// key-encryption key, [`SubjectError::Malformed`] for an EHR id that is
+/// no text, and another [`SubjectError`] when the statement fails or a key
+/// does not open.
+pub async fn with_ehrs<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    key_ids: &[Uuid],
+    kek: &Kek,
+) -> Result<Vec<(SubjectKey, String)>, SubjectError> {
+    let rows: Vec<KeyRowWithEhr> = sqlx::query_as(
+        "SELECT key_id, wrapped_key, wrap_algorithm, kek_id, ehr_id_sealed, seal_algorithm \
+         FROM subject_key WHERE key_id = ANY($1) ORDER BY key_id",
+    )
+    .bind(key_ids)
+    .fetch_all(executor)
+    .await?;
+    rows.into_iter()
+        .map(
+            |(key_id, wrapped, algorithm, wrapped_under, sealed, seal_algorithm)| {
+                opened(
+                    key_id,
+                    (wrapped, algorithm, wrapped_under, sealed, seal_algorithm),
+                    kek,
+                )
+            },
+        )
+        .collect()
+}
+
+/// Opens the key `key_id` of the row `found` and its EHR id under `kek`.
+fn opened(
+    key_id: Uuid,
+    found: KeyWithEhr,
+    kek: &Kek,
+) -> Result<(SubjectKey, String), SubjectError> {
+    let (wrapped, algorithm, wrapped_under, sealed, seal_algorithm) = found;
+    if wrapped_under != kek.id() {
+        return Err(SubjectError::KekMissing {
+            key_id,
+            kek_id: wrapped_under,
+        });
+    }
+    let key = kek.unwrap_key(key_id, &algorithm, &wrapped)?;
+    let ehr_id = key.open(EHR_ID_COLUMN, &seal_algorithm, &sealed)?;
+    let ehr_id = String::from_utf8(ehr_id.to_vec()).map_err(|_not_text| SubjectError::Malformed)?;
+    Ok((key, ehr_id))
+}
+
 /// Returns the subject key `key_id` with the EHR id it is the key of,
 /// `None` once an erasure deleted it.
 ///
@@ -283,17 +339,5 @@ pub async fn with_ehr<'e>(
     .bind(key_id)
     .fetch_optional(executor)
     .await?;
-    let Some((wrapped, algorithm, wrapped_under, sealed, seal_algorithm)) = found else {
-        return Ok(None);
-    };
-    if wrapped_under != kek.id() {
-        return Err(SubjectError::KekMissing {
-            key_id,
-            kek_id: wrapped_under,
-        });
-    }
-    let key = kek.unwrap_key(key_id, &algorithm, &wrapped)?;
-    let ehr_id = key.open(EHR_ID_COLUMN, &seal_algorithm, &sealed)?;
-    let ehr_id = String::from_utf8(ehr_id.to_vec()).map_err(|_not_text| SubjectError::Malformed)?;
-    Ok(Some((key, ehr_id)))
+    found.map(|found| opened(key_id, found, kek)).transpose()
 }

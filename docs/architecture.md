@@ -1218,15 +1218,24 @@ whose claim their token carries. A role matches by terminology and code,
 never by its text. FerroTASK's own design: the draft leaves identity to the
 deployment.
 
-`query_worklist` (`ferrotask_server::worklist`) first locates every
-execution with an open task in the filter's states, with the subject keys
-that seal its records, before it opens a record. It asks the CDR, under the
-caller's own token, whether the caller reads each of those EHRs, once per
-EHR per request with 8 calls in flight (Q8), and opens only the records of
-the EHRs it reads (section 11.3). A task offered by role or ownership then passes the
-`WORKLIST_FILTER`, the draft's order applies, and the page and the total
-are taken from what remains, so a task the caller may not read changes no
-count, page or order (EHDS Art 8). A pending proposal whose `basis` names
+`query_worklist` (`ferrotask_server::worklist`) reads sets, in a number
+of statements that does not grow with the deployment. It first reads the
+definitions of the artefacts with open tasks and, opening no record, names
+the subject keys of the tasks the caller sees: a task whose
+`PERFORMER_SPEC` names a role the caller holds, or whose owner is the
+caller. Beside each task execution's record its row keeps the columns the
+worklist reads: an HMAC-SHA-256 of its owner under a worklist index key
+derived from the key-encryption key, its priority, its due and available
+instants, and indexes of the parties its owner and focus name, a focus and
+an execution's subject under a key derived from the subject key, so an
+erasure leaves them matching nothing (`ferrotask_store::worklist`). It asks
+the CDR, under the caller's own token, whether the caller reads each of
+those EHRs, once per EHR per request with 8 calls in flight (Q8). One
+statement then applies the `WORKLIST_FILTER`, the draft's order, the count
+and the page to the tasks under the keys of the EHRs the caller reads
+(section 11.3), and only the page's records are opened, so a task the
+caller may not read changes no count, page or order (EHDS Art 8). A
+pending proposal on the page whose `basis` names
 patient-derived variables is shown on its task only after each of them is
 read again under the caller's token and gives the value the background read
 stored; a basis the caller's token cannot read again (a variable a decision

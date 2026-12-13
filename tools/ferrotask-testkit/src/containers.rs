@@ -1323,6 +1323,11 @@ const TLS_SERVER: &str = "exec docker-entrypoint.sh postgres -c ssl=on \
 /// OpenSSL defaults.
 const HYBRID_GROUPS: &str = " -c ssl_groups=X25519MLKEM768:X25519:prime256v1";
 
+/// The statement counter the perf gate reads statements per operation
+/// from (`pg_stat_statements`, PostgreSQL 19 documentation section
+/// F.32), loaded in the store's PostgreSQL.
+const STATEMENT_COUNTER: &str = " -c shared_preload_libraries=pg_stat_statements";
+
 /// Returns the shell line `image` starts with as a TLS-only PostgreSQL.
 fn tls_entrypoint(image: PinnedImage) -> String {
     tls_entrypoint_with(image, TLS_HBA, "", "")
@@ -1337,14 +1342,14 @@ pub(crate) fn tls_entrypoint_with(
     prepare: &str,
     settings: &str,
 ) -> String {
-    let groups = if image == EHRBASE_POSTGRES {
-        ""
+    let (groups, counter) = if image == EHRBASE_POSTGRES {
+        ("", "")
     } else {
-        HYBRID_GROUPS
+        (HYBRID_GROUPS, STATEMENT_COUNTER)
     };
     format!(
         "{TLS_FILES}printf '{hba}' > /run/ferrotask-tls/pg_hba.conf; \
-         chown postgres:postgres /run/ferrotask-tls/pg_hba.conf; {prepare}{TLS_SERVER}{groups}{settings}"
+         chown postgres:postgres /run/ferrotask-tls/pg_hba.conf; {prepare}{TLS_SERVER}{groups}{counter}{settings}"
     )
 }
 

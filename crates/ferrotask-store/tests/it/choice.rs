@@ -134,7 +134,7 @@ async fn a_choice_on_workflow_data_takes_effect_and_reaches_its_body_alone() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = choosing("condition", "prohibited", "required", false);
     start(&store, &plan, &key, 500).await;
     assert_eq!(Some("big".to_owned()), pick(&store, &key).await.2);
@@ -152,7 +152,7 @@ async fn a_choice_on_patient_data_is_proposed_and_applied_once_confirmed() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = choosing("condition", "prohibited", "required", true);
     start(&store, &plan, &key, 500).await;
     assert_eq!(None, pick(&store, &key).await.2, "nothing is chosen yet");
@@ -224,7 +224,7 @@ async fn a_rejected_choice_leaves_the_group_and_is_not_proposed_again_unchanged(
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = choosing("condition", "prohibited", "required", true);
     start(&store, &plan, &key, 500).await;
     let proposal: String = sqlx::query_scalar(
@@ -299,7 +299,7 @@ async fn a_performer_chooses_a_waiting_choice_under_its_scope_version() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = choosing("performer", "prohibited", "none", false);
     start(&store, &plan, &key, 500).await;
     let (group, state, chosen) = pick(&store, &key).await;
@@ -335,7 +335,7 @@ async fn an_allowed_override_before_the_body_starts_replaces_the_reached_body() 
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = choosing("condition", "allowed", "none", false);
     start(&store, &plan, &key, 500).await;
     let group = pick(&store, &key).await.0;
@@ -361,7 +361,7 @@ async fn a_rejected_data_absent_proposal_ends_its_task_with_its_times_and_the_gr
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     let plan = work_plan(&group("body", "sequential", &[task("only")]));
     start(&store, &plan, &key, 500).await;
     let target = task_uuid(&store, &key, "only", 1).await;

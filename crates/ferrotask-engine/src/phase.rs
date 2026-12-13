@@ -761,6 +761,40 @@ pub fn plan_item<'a>(plan: &'a WorkPlan, id: &str) -> Option<&'a PlanItem> {
         .find_map(|task_plan| in_members(task_plan.body.members.iter(), id))
 }
 
+/// Every plan item of `plan`, in the order [`plan_item`] searches them: each
+/// task plan's body members in order, an item before the items it holds, a
+/// group's members before its discretionary items.
+#[must_use]
+pub fn plan_items(plan: &WorkPlan) -> Vec<&PlanItem> {
+    let mut items = Vec::new();
+    for task_plan in &plan.plans {
+        for member in &task_plan.body.members {
+            walk(member, &mut items);
+        }
+    }
+    items
+}
+
+fn walk<'a>(item: &'a PlanItem, items: &mut Vec<&'a PlanItem>) {
+    items.push(item);
+    match item {
+        PlanItem::TaskGroup(group) => {
+            for member in &group.members {
+                walk(member, items);
+            }
+            for discretionary in group.discretionary_items.iter().flatten() {
+                walk(&discretionary.item, items);
+            }
+        }
+        PlanItem::ChoiceGroup(group) => {
+            for branch in &group.branches {
+                walk(&branch.body, items);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn in_members<'a>(
     mut members: impl Iterator<Item = &'a PlanItem>,
     id: &str,

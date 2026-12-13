@@ -345,10 +345,12 @@ pub async fn create(
     let individual = record.subject_kind == SubjectKind::Individual;
     let encoded = encode(record, individual, WORK_PLAN_COLUMN, id, recording.subject)?;
     let replaces = record.replaces.as_ref().map(uuid).transpose()?;
+    let subject = crate::worklist::subject_index(record, encoded.key_id.and(recording.subject))?;
     sqlx::query(
         "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, \
-         replaces, key_id, record, record_sealed, seal_algorithm) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)",
+         replaces, key_id, record, record_sealed, seal_algorithm, definition_id, subject_index, \
+         subject_index_algorithm) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12)",
     )
     .bind(id)
     .bind(artefact.as_slice())
@@ -359,6 +361,9 @@ pub async fn create(
     .bind(encoded.clear)
     .bind(encoded.sealed)
     .bind(encoded.seal_algorithm)
+    .bind(&record.definition.value)
+    .bind(subject.index.as_ref().map(<[u8; 32]>::as_slice))
+    .bind(subject.algorithm)
     .execute(&mut *tx)
     .await?;
     let mut expected = Expected::default();
@@ -630,6 +635,50 @@ async fn write_plan(
     Ok(())
 }
 
+/// Inserts the item execution `id` of `execution_id` in the plan execution
+/// `plan_execution`, returning the rows inserted: none when the plan
+/// execution is not one of `execution_id`.
+async fn insert_item(
+    tx: &mut PgConnection,
+    id: Uuid,
+    execution_id: Uuid,
+    plan_execution: Uuid,
+    head: &ItemHead<'_>,
+    encoded: &Encoded,
+    listed: &crate::worklist::TaskColumns,
+) -> Result<u64, ExecutionError> {
+    let inserted = crate::worklist::bind_task_columns(
+        sqlx::query(
+            "INSERT INTO item_execution (item_execution_id, execution_id, plan_execution_id, \
+             is_group, item_id, execution_number, parent, retry_of, state, key_id, record, \
+             record_sealed, seal_algorithm, owner_index, owner_ref_index, focus_index, \
+             index_algorithm, priority_code, priority_rank, due_second, due_nanosecond, \
+             due_unread, available_second, available_nanosecond, available_unread) \
+             SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15, \
+             $16, $17, $18, $19, $20, $21, $22, $23, $24, $25 \
+             WHERE EXISTS (SELECT FROM task_plan_execution \
+               WHERE plan_execution_id = $3 AND execution_id = $2)",
+        )
+        .bind(id)
+        .bind(execution_id)
+        .bind(plan_execution)
+        .bind(head.is_group)
+        .bind(head.item_id)
+        .bind(head.execution_number)
+        .bind(head.parent.map(uuid).transpose()?)
+        .bind(head.retry_of.map(uuid).transpose()?)
+        .bind(head.state.as_str())
+        .bind(encoded.key_id)
+        .bind(encoded.clear.as_deref())
+        .bind(encoded.sealed.as_deref())
+        .bind(encoded.seal_algorithm),
+        listed,
+    )
+    .execute(&mut *tx)
+    .await?;
+    Ok(inserted.rows_affected())
+}
+
 async fn write_item(
     tx: &mut PgConnection,
     execution_id: Uuid,
@@ -655,31 +704,19 @@ async fn write_item(
         id,
         recording.subject,
     )?;
+    let listed = crate::worklist::task_columns(record, encoded.key_id.and(recording.subject))?;
     let Some(row_version) = row_version else {
-        let inserted = sqlx::query(
-            "INSERT INTO item_execution (item_execution_id, execution_id, plan_execution_id, \
-             is_group, item_id, execution_number, parent, retry_of, state, key_id, record, \
-             record_sealed, seal_algorithm) \
-             SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13 \
-             WHERE EXISTS (SELECT FROM task_plan_execution \
-               WHERE plan_execution_id = $3 AND execution_id = $2)",
+        let inserted = insert_item(
+            tx,
+            id,
+            execution_id,
+            plan_execution,
+            &head,
+            &encoded,
+            &listed,
         )
-        .bind(id)
-        .bind(execution_id)
-        .bind(plan_execution)
-        .bind(head.is_group)
-        .bind(head.item_id)
-        .bind(head.execution_number)
-        .bind(head.parent.map(uuid).transpose()?)
-        .bind(head.retry_of.map(uuid).transpose()?)
-        .bind(head.state.as_str())
-        .bind(encoded.key_id)
-        .bind(encoded.clear)
-        .bind(encoded.sealed)
-        .bind(encoded.seal_algorithm)
-        .execute(&mut *tx)
         .await?;
-        if inserted.rows_affected() != 1 {
+        if inserted != 1 {
             return Err(ExecutionError::Foreign);
         }
         expected.created.push(id);
@@ -706,18 +743,25 @@ async fn write_item(
     .fetch_optional(&mut *tx)
     .await?;
     let state = state.ok_or(ExecutionError::Unknown)?;
-    let updated = sqlx::query(
-        "UPDATE item_execution SET state = $2, key_id = $3, record = $4::jsonb, \
-         record_sealed = $5, seal_algorithm = $6, row_version = row_version + 1 \
-         WHERE item_execution_id = $1 AND row_version = $7",
+    let updated = crate::worklist::bind_task_columns(
+        sqlx::query(
+            "UPDATE item_execution SET state = $2, key_id = $3, record = $4::jsonb, \
+             record_sealed = $5, seal_algorithm = $6, row_version = row_version + 1, \
+             owner_index = $8, owner_ref_index = $9, focus_index = $10, index_algorithm = $11, \
+             priority_code = $12, priority_rank = $13, due_second = $14, due_nanosecond = $15, \
+             due_unread = $16, available_second = $17, available_nanosecond = $18, \
+             available_unread = $19 \
+             WHERE item_execution_id = $1 AND row_version = $7",
+        )
+        .bind(id)
+        .bind(head.state.as_str())
+        .bind(encoded.key_id)
+        .bind(encoded.clear)
+        .bind(encoded.sealed)
+        .bind(encoded.seal_algorithm)
+        .bind(row_version),
+        &listed,
     )
-    .bind(id)
-    .bind(head.state.as_str())
-    .bind(encoded.key_id)
-    .bind(encoded.clear)
-    .bind(encoded.sealed)
-    .bind(encoded.seal_algorithm)
-    .bind(row_version)
     .execute(&mut *tx)
     .await?;
     if updated.rows_affected() != 1 {
@@ -983,8 +1027,26 @@ pub async fn work_plan(
     .bind(execution_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let (status, clear, sealed, key_id, seal_algorithm, row_version) =
-        row.ok_or(ExecutionError::Unknown)?;
+    let row = row.ok_or(ExecutionError::Unknown)?;
+    let head: Option<Uuid> = sqlx::query_scalar(
+        "SELECT segment_id FROM history_segment WHERE instance_id = $1 \
+         ORDER BY first_seq DESC LIMIT 1",
+    )
+    .bind(execution_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    work_plan_from_row(execution_id, row, head, key)
+}
+
+/// Opens the work plan execution row `row` of `execution_id` with `key`,
+/// with its `history_head` the segment `head`.
+pub(crate) fn work_plan_from_row(
+    execution_id: Uuid,
+    row: WorkPlanRow,
+    head: Option<Uuid>,
+    key: Option<&SubjectKey>,
+) -> Result<Stored<WorkPlanExecution>, ExecutionError> {
+    let (status, clear, sealed, key_id, seal_algorithm, row_version) = row;
     let mut record: WorkPlanExecution = decode(
         Raw {
             clear,
@@ -999,13 +1061,6 @@ pub async fn work_plan(
     if record.status.as_str() != status || uuid(&record.uid)? != execution_id {
         return Err(ExecutionError::Inconsistent);
     }
-    let head: Option<Uuid> = sqlx::query_scalar(
-        "SELECT segment_id FROM history_segment WHERE instance_id = $1 \
-         ORDER BY first_seq DESC LIMIT 1",
-    )
-    .bind(execution_id)
-    .fetch_optional(&mut *conn)
-    .await?;
     record.history_head = head.ok_or(ExecutionError::Inconsistent)?.into();
     Ok(Stored {
         execution_id,
@@ -1117,7 +1172,7 @@ pub async fn listed(
 }
 
 /// The columns of a work plan execution row.
-type WorkPlanRow = (
+pub(crate) type WorkPlanRow = (
     String,
     Option<String>,
     Option<Vec<u8>>,
