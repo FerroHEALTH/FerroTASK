@@ -3110,13 +3110,6 @@
                     "documentation": "`DEPLOYMENT.language`: The default language of card text, an ISO 639-1 code.",
                     "type": "String"
                 },
-                "data_category": {
-                    "_type": "P_BMM_SINGLE_PROPERTY",
-                    "name": "data_category",
-                    "documentation": "`DEPLOYMENT.data_category`: The category of electronic health data the deployment's results are retained as: one of the six categories of EHDS Regulation (EU) 2025/327 Art 14(1), as HL7 Europe's `EEHRxFDocumentPriorityCategoryCS` codes them (`terminology_id` its canonical URL), or a category national law adds, by the system and code that law names.",
-                    "type": "Terminology_code",
-                    "is_mandatory": true
-                },
                 "deployed_by": {
                     "_type": "P_BMM_SINGLE_PROPERTY",
                     "name": "deployed_by",
