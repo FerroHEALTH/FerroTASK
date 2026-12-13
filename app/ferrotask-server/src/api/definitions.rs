@@ -7,7 +7,7 @@
 //!
 //! `POST /definition` loads either, its kind read from the content's
 //! `_type` ([`super::modules`] loads a module); `validate_definition` is
-//! `POST /definition/validation` and `GET /definition/{definition_id}`
+//! its dry run, `POST /definition?dry_run=true`, and `GET /definition/{definition_id}`
 //! reads either, each route checked in the family of the artefact's kind
 //! (`plan-` or `module-`).
 //!
@@ -27,7 +27,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, RawQuery};
 use axum::http::{HeaderMap, StatusCode};
@@ -390,17 +389,32 @@ fn declared(body: &[u8]) -> String {
         .unwrap_or_default()
 }
 
-/// `validate_definition`: every refusal of the definition in the body, none
-/// when it would load, as a `VALIDATION_REPORT`.
+/// Whether a load is a dry run: `dry_run=true`, the one parameter `POST
+/// /definition` takes.
 ///
 /// # Errors
 ///
+/// [`proc::REQUEST`] for any other query.
+fn dry_run(query: Option<&str>) -> Result<bool, ApiError> {
+    match query {
+        None | Some("") => Ok(false),
+        Some("dry_run=true") => Ok(true),
+        Some(_) => Err(ApiError::new(
+            proc::REQUEST,
+            "a load takes only dry_run=true",
+        )),
+    }
+}
+
+/// `validate_definition`, the dry run of `POST /definition`: every refusal
+/// of the definition in the body, none when it would load, as a
+/// `VALIDATION_REPORT`; nothing is stored.
+///
+/// # Errors
+///
+/// The forbidden code when the grant does not cover the definition, and
 /// [`proc::UNAVAILABLE`] when the stored definitions cannot be read.
-pub async fn validate(
-    api: Shared,
-    principal: Principal,
-    body: Bytes,
-) -> Result<Json<impl Serialize>, ApiError> {
+async fn validate(api: &Shared, principal: &Principal, body: &[u8]) -> Result<Response, ApiError> {
     let mut conn = api
         .store
         .pool()
@@ -408,13 +422,13 @@ pub async fn validate(
         .await
         .map_err(|error| ApiError::store(&error))?;
     let definitions = stored(&mut conn).await?;
-    principal.authorise(&declared(&body), None)?;
+    principal.authorise_as(family(ArtefactKind::Tp), &declared(body))?;
     let modules = stored_modules(&mut conn).await?;
-    let refusals = match check(&body, &definitions, &modules) {
+    let refusals = match check(body, &definitions, &modules) {
         Ok(_loads) => Vec::new(),
         Err(refusals) => refusals,
     };
-    Ok(Json(ValidationReport::of(&refusals)))
+    Ok(binding::read(&ValidationReport::of(&refusals), None))
 }
 
 /// The definition in `body` checked against the definition rules, with its
@@ -472,19 +486,32 @@ fn is_module(body: &[u8]) -> bool {
 /// content's `_type`.
 ///
 /// A definition is checked against the definition rules and stored with the
-/// ADL 1.4 templates it names, with its journal entry.
+/// ADL 1.4 templates it names, with its journal entry. With `dry_run=true`
+/// a definition is only validated (`validate_definition`) and nothing is
+/// stored.
 ///
 /// # Errors
 ///
-/// `422` with every rule or `L-` code the artefact breaks, the identifier
+/// [`proc::REQUEST`] for another query or a dry run of a module, `422`
+/// with every rule or `L-` code the artefact breaks, the identifier
 /// code when other content is loaded under its identifier, [`proc::CDR`]
 /// when a template cannot be fetched, and [`proc::UNAVAILABLE`].
 pub async fn load(
     api: Shared,
     principal: Principal,
+    RawQuery(query): RawQuery,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
+    if dry_run(query.as_deref())? {
+        if is_module(&body) {
+            return Err(ApiError::new(
+                proc::REQUEST,
+                "a dry run validates a work plan or task definition",
+            ));
+        }
+        return validate(&api, &principal, &body).await;
+    }
     if is_module(&body) {
         return super::modules::load(&api, &principal, &headers, &body).await;
     }
