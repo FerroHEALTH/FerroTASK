@@ -280,18 +280,18 @@ fn names_a_patient(item: &ItemExecution) -> bool {
 }
 
 /// The uid, plan execution, state and parent of an item execution.
-struct ItemHead<'a> {
-    uid: &'a HierObjectId,
-    plan_execution: &'a HierObjectId,
+pub(crate) struct ItemHead<'a> {
+    pub(crate) uid: &'a HierObjectId,
+    pub(crate) plan_execution: &'a HierObjectId,
     is_group: bool,
-    item_id: &'a str,
-    execution_number: i32,
+    pub(crate) item_id: &'a str,
+    pub(crate) execution_number: i32,
     parent: Option<&'a HierObjectId>,
     retry_of: Option<&'a HierObjectId>,
     state: &'a TaskState,
 }
 
-fn item_head(item: &ItemExecution) -> ItemHead<'_> {
+pub(crate) fn item_head(item: &ItemExecution) -> ItemHead<'_> {
     match item {
         ItemExecution::GroupExecution(group) => ItemHead {
             uid: &group.uid,
@@ -883,32 +883,25 @@ pub async fn work_plan(
     key: Option<&SubjectKey>,
 ) -> Result<Stored<WorkPlanExecution>, ExecutionError> {
     let row: Option<WorkPlanRow> = sqlx::query_as(
-        "SELECT status, record::text, record_sealed, key_id, seal_algorithm, row_version \
-             FROM work_plan_execution WHERE execution_id = $1",
+        "SELECT status, record::text, record_sealed, key_id, seal_algorithm, row_version, \
+         (SELECT segment_id FROM history_segment WHERE instance_id = $1 \
+          ORDER BY first_seq DESC LIMIT 1) \
+         FROM work_plan_execution WHERE execution_id = $1",
     )
     .bind(execution_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let row = row.ok_or(ExecutionError::Unknown)?;
-    let head: Option<Uuid> = sqlx::query_scalar(
-        "SELECT segment_id FROM history_segment WHERE instance_id = $1 \
-         ORDER BY first_seq DESC LIMIT 1",
-    )
-    .bind(execution_id)
-    .fetch_optional(&mut *conn)
-    .await?;
-    work_plan_from_row(execution_id, row, head, key)
+    work_plan_from_row(execution_id, row.ok_or(ExecutionError::Unknown)?, key)
 }
 
 /// Opens the work plan execution row `row` of `execution_id` with `key`,
-/// with its `history_head` the segment `head`.
+/// with its `history_head` the segment the row names.
 pub(crate) fn work_plan_from_row(
     execution_id: Uuid,
     row: WorkPlanRow,
-    head: Option<Uuid>,
     key: Option<&SubjectKey>,
 ) -> Result<Stored<WorkPlanExecution>, ExecutionError> {
-    let (status, clear, sealed, key_id, seal_algorithm, row_version) = row;
+    let (status, clear, sealed, key_id, seal_algorithm, row_version, head) = row;
     let mut record: WorkPlanExecution = decode(
         Raw {
             clear,
@@ -944,7 +937,7 @@ pub async fn plans(
 ) -> Result<Vec<Stored<TaskPlanExecution>>, ExecutionError> {
     let rows: Vec<(String, String, i64)> = sqlx::query_as(
         "SELECT status, record::text, row_version FROM task_plan_execution \
-         WHERE execution_id = $1 ORDER BY plan_id, execution_number",
+         WHERE execution_id = $1 ORDER BY plan_id COLLATE \"C\", execution_number",
     )
     .bind(execution_id)
     .fetch_all(&mut *conn)
@@ -1041,6 +1034,7 @@ pub(crate) type WorkPlanRow = (
     Option<Uuid>,
     Option<String>,
     i64,
+    Option<Uuid>,
 );
 
 /// The columns of an item execution row.
@@ -1121,16 +1115,25 @@ pub async fn items(
     execution_id: Uuid,
     key: Option<&SubjectKey>,
 ) -> Result<Vec<Stored<ItemExecution>>, ExecutionError> {
-    let rows: Vec<ItemRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {ITEM_COLUMNS} FROM item_execution WHERE execution_id = $1 \
-         ORDER BY plan_execution_id, item_id, execution_number"
-    )))
-    .bind(execution_id)
-    .fetch_all(&mut *conn)
-    .await?;
+    let rows = item_rows(conn, execution_id).await?;
     rows.into_iter()
         .map(|row| item_from_row(row, key))
         .collect()
+}
+
+/// The item execution rows of `execution_id`, in plan execution, item
+/// and execution number order.
+async fn item_rows(
+    conn: &mut PgConnection,
+    execution_id: Uuid,
+) -> Result<Vec<ItemRow>, ExecutionError> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {ITEM_COLUMNS} FROM item_execution WHERE execution_id = $1 \
+         ORDER BY plan_execution_id, item_id COLLATE \"C\", execution_number"
+    )))
+    .bind(execution_id)
+    .fetch_all(&mut *conn)
+    .await?)
 }
 
 /// Returns the keys the records of `execution_id` are sealed under.
@@ -1198,13 +1201,7 @@ pub async fn items_opened(
     execution_id: Uuid,
     keys: &BTreeMap<Uuid, SubjectKey>,
 ) -> Result<Vec<Stored<ItemExecution>>, ExecutionError> {
-    let rows: Vec<ItemRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {ITEM_COLUMNS} FROM item_execution WHERE execution_id = $1 \
-         ORDER BY plan_execution_id, item_id, execution_number"
-    )))
-    .bind(execution_id)
-    .fetch_all(&mut *conn)
-    .await?;
+    let rows = item_rows(conn, execution_id).await?;
     let mut opened = Vec::with_capacity(rows.len());
     for row in rows {
         // NOTE: docs/architecture.md section 11.1: a record whose patient the caller does not read is absent from its answer.

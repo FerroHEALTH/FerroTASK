@@ -614,7 +614,7 @@ impl Filtering {
 
 /// One row of the page statement: the count and whether a selected time
 /// is no instant, then a page task (none on the row of an empty page) with
-/// its execution's artefact and row, the newest segment of its history,
+/// its execution's artefact and row with the newest segment of its history,
 /// and its pending proposals and open holds.
 #[derive(Debug)]
 struct PageRow {
@@ -623,7 +623,6 @@ struct PageRow {
     task: Option<ItemRow>,
     artefact: Option<Vec<u8>>,
     execution: Option<WorkPlanRow>,
-    head: Option<Uuid>,
     proposals: Option<String>,
     holds: Option<String>,
 }
@@ -657,6 +656,7 @@ impl PageRow {
                 row.try_get("execution_key")?,
                 row.try_get("execution_seal_algorithm")?,
                 row_version,
+                row.try_get("head")?,
             )),
             _ => None,
         };
@@ -666,7 +666,6 @@ impl PageRow {
             task,
             artefact: row.try_get("artefact_hash")?,
             execution,
-            head: row.try_get("head")?,
             proposals: row.try_get("proposals")?,
             holds: row.try_get("holds")?,
         })
@@ -878,7 +877,7 @@ fn row_offering(
     };
     let key_id = execution.3;
     let key = key_id.and_then(|key_id| keys.get(&key_id));
-    let stored = execution::work_plan_from_row(execution_id, execution, row.head, key)?;
+    let stored = execution::work_plan_from_row(execution_id, execution, key)?;
     let definition = definitions
         .plans
         .get(&artefact)
