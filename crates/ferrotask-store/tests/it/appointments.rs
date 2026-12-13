@@ -28,9 +28,7 @@ use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use serde_json::{Value, json};
 
-use crate::executor::{
-    EXECUTION, activate, create_with, group, move_task, nurse, recording, task, work_plan,
-};
+use crate::executor::{EXECUTION, activate, create_with, group, nurse, recording, task, work_plan};
 use crate::support::{admitted, login_as, migrated};
 
 fn visit() -> Value {
@@ -227,6 +225,12 @@ async fn an_item_reached_after_the_report_arms_at_the_reported_point() {
         armed(&store).await,
         "nothing waits for the appointment before its item is reached"
     );
-    move_task(&store, &key, "first", "cancel", "cancelled").await;
+    crate::timing::moved(
+        &store,
+        &key,
+        ("first", 1),
+        ("cancel", "cancelled", "2027-01-04T12:45:00Z"),
+    )
+    .await;
     assert_eq!(due("2027-01-04T14:00:00Z", false), armed(&store).await);
 }
