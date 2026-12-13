@@ -313,10 +313,11 @@ pub enum HistoryError {
 }
 
 /// The newest row of `instance_id`'s history as a [`Head`], if it has one.
-pub(crate) async fn last(
-    tx: &mut PgConnection,
-    instance_id: Uuid,
-) -> Result<Option<Head>, HistoryError> {
+///
+/// # Errors
+///
+/// Returns [`HistoryError`] when the read fails or the hash is malformed.
+pub async fn last(tx: &mut PgConnection, instance_id: Uuid) -> Result<Option<Head>, HistoryError> {
     let last: Option<(i64, Vec<u8>)> = sqlx::query_as(
         "SELECT seq, chain_hash FROM history WHERE instance_id = $1 ORDER BY seq DESC LIMIT 1",
     )
@@ -745,13 +746,68 @@ fn hash_of(bytes: &[u8], seq: i64) -> Result<[u8; HASH_LEN], HistoryError> {
 ///
 /// Returns [`HistoryError`] when the read fails or a column is malformed.
 pub async fn rows(pool: &PgPool, instance_id: Uuid) -> Result<Vec<Row>, HistoryError> {
+    slice(pool, &Slice::all(instance_id)).await
+}
+
+/// A part of one instance's history: its rows from `first` to `last`, of
+/// `kind` when one is named, in the clear or sealed under one of `keys`
+/// when they are named, past `offset` and `fetch` at most.
+#[derive(Debug, Clone, Copy)]
+pub struct Slice<'a> {
+    /// The instance.
+    pub instance_id: Uuid,
+    /// The first sequence.
+    pub first: i64,
+    /// The last sequence.
+    pub last: i64,
+    /// The event kind, any when `None`.
+    pub kind: Option<&'a str>,
+    /// The keys a sealed row is read under, every row when `None`.
+    pub keys: Option<&'a [Uuid]>,
+    /// The rows skipped.
+    pub offset: i64,
+    /// The rows returned at most, all when `None`.
+    pub fetch: Option<i64>,
+}
+
+impl Slice<'_> {
+    /// Every row of `instance_id`.
+    #[must_use]
+    pub fn all(instance_id: Uuid) -> Self {
+        Self {
+            instance_id,
+            first: i64::MIN,
+            last: i64::MAX,
+            kind: None,
+            keys: None,
+            offset: 0,
+            fetch: None,
+        }
+    }
+}
+
+/// Returns the rows of `slice` in sequence order.
+///
+/// # Errors
+///
+/// Returns [`HistoryError`] when the read fails or a column is malformed.
+pub async fn slice(pool: &PgPool, slice: &Slice<'_>) -> Result<Vec<Row>, HistoryError> {
     let raw: Vec<RawRow> = sqlx::query_as(
         "SELECT instance_id, seq, event_kind, \
          (extract(epoch FROM recorded_at) * 1000000)::bigint, artefact_kind, data_category, \
          key_id, seal_algorithm, body, prev_hash, chain_hash, hash_algorithm \
-         FROM history WHERE instance_id = $1 ORDER BY seq",
+         FROM history WHERE instance_id = $1 AND seq BETWEEN $2 AND $3 \
+         AND ($4::text IS NULL OR event_kind = $4) \
+         AND ($5::uuid[] IS NULL OR key_id IS NULL OR key_id = ANY($5)) \
+         ORDER BY seq OFFSET $6 LIMIT $7",
     )
-    .bind(instance_id)
+    .bind(slice.instance_id)
+    .bind(slice.first)
+    .bind(slice.last)
+    .bind(slice.kind)
+    .bind(slice.keys)
+    .bind(slice.offset)
+    .bind(slice.fetch)
     .fetch_all(pool)
     .await?;
     raw.into_iter()
@@ -787,6 +843,21 @@ pub async fn rows(pool: &PgPool, instance_id: Uuid) -> Result<Vec<Row>, HistoryE
             },
         )
         .collect()
+}
+
+/// Returns the keys the sealed rows of `instance_id` are sealed under.
+///
+/// # Errors
+///
+/// Returns [`HistoryError`] when the read fails.
+pub async fn key_ids(pool: &PgPool, instance_id: Uuid) -> Result<Vec<Uuid>, HistoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT key_id FROM history WHERE instance_id = $1 AND key_id IS NOT NULL \
+         ORDER BY key_id",
+    )
+    .bind(instance_id)
+    .fetch_all(pool)
+    .await?)
 }
 
 /// Returns where the chain of `instance_id` starts: after the newest anchor

@@ -31,7 +31,7 @@ use ferrotask_engine::phase::{Create as Creating, Supplied};
 use ferrotask_store::control;
 use ferrotask_store::execution::{self, Stored};
 use ferrotask_store::executor::{self, Replacing};
-use ferrotask_store::history;
+use ferrotask_store::history::{self, Slice};
 use ferrotask_store::library;
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::subject;
@@ -671,13 +671,17 @@ pub(crate) async fn appended(
     key: Option<&SubjectKey>,
     matches: impl Fn(&ExecutionEvent) -> bool,
 ) -> Result<Option<i64>, ApiError> {
-    let rows = history::rows(api.store.pool(), execution_id)
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    for row in rows
-        .iter()
-        .filter(|row| row.seq > after && row.event_kind == kind)
-    {
+    let rows = history::slice(
+        api.store.pool(),
+        &Slice {
+            first: after.saturating_add(1),
+            kind: Some(kind),
+            ..Slice::all(execution_id)
+        },
+    )
+    .await
+    .map_err(|error| ApiError::store(&error))?;
+    for row in &rows {
         if let Some(event) = open(row, key)?
             && matches(&event)
         {
@@ -871,11 +875,16 @@ impl Api {
 
 /// The newest sequence of the execution's history, `0` for none.
 pub(crate) async fn head(api: &Api, execution_id: Uuid) -> Result<i64, ApiError> {
-    Ok(history::rows(api.store.pool(), execution_id)
+    let mut conn = api
+        .store
+        .pool()
+        .acquire()
+        .await
+        .map_err(|error| ApiError::store(&error))?;
+    Ok(history::last(&mut conn, execution_id)
         .await
         .map_err(|error| ApiError::store(&error))?
-        .last()
-        .map_or(0, |row| row.seq))
+        .map_or(0, |head| head.seq))
 }
 
 /// The event of `row`, opened under `key` when it is sealed; `None` for a
@@ -1056,24 +1065,41 @@ pub async fn get_in_ehr(
     read_execution(&api, &principal, uid(&text)?, Some(&ehr_id), &headers).await
 }
 
-/// The events of the execution the caller may see, in sequence order.
+/// The events of the execution the caller may see from sequence `first`
+/// to `last`, in sequence order, paged by `page`.
 pub(crate) async fn events(
     api: &Api,
     principal: &Principal,
     execution_id: Uuid,
+    (first, last): (i64, i64),
+    page: Page,
 ) -> Result<Vec<ExecutionEvent>, ApiError> {
     let key = api.execution_key(principal, execution_id).await?;
     let stored = api.work_plan_of(execution_id, key.as_ref()).await?;
     authorised(principal, &stored.record)?;
-    let rows = history::rows(api.store.pool(), execution_id)
+    let key_ids = history::key_ids(api.store.pool(), execution_id)
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let key_ids: std::collections::BTreeSet<Uuid> =
-        rows.iter().filter_map(|row| row.key_id).collect();
+    // NOTE: docs/architecture.md section 11.1: an event of a patient the caller does not read is absent from the answer.
     let keys = api.readable_keys(principal, key_ids).await?;
+    let readable: Vec<Uuid> = keys.keys().copied().collect();
+    let rows = history::slice(
+        api.store.pool(),
+        &Slice {
+            first,
+            last,
+            keys: Some(&readable),
+            offset: i64::try_from(page.offset).unwrap_or(i64::MAX),
+            fetch: page
+                .fetch
+                .map(|fetch| i64::try_from(fetch).unwrap_or(i64::MAX)),
+            ..Slice::all(execution_id)
+        },
+    )
+    .await
+    .map_err(|error| ApiError::store(&error))?;
     let mut events = Vec::with_capacity(rows.len());
     for row in &rows {
-        // NOTE: docs/architecture.md section 11.1: an event of a patient the caller does not read is absent from the answer.
         let key = row.key_id.and_then(|key_id| keys.get(&key_id));
         if let Some(event) = open(row, key)? {
             events.push(event);
@@ -1131,12 +1157,8 @@ pub async fn history(
             }
         }
     }
-    let events = events(&api, &principal, execution_id)
-        .await?
-        .into_iter()
-        .filter(|event| (from..=to).contains(&history::sequence(event)))
-        .collect();
-    Ok(binding::read(&page.apply(events), None))
+    let events = events(&api, &principal, execution_id, (from, to), page).await?;
+    Ok(binding::read(&events, None))
 }
 
 /// One event of the execution's history by its sequence number.
@@ -1153,10 +1175,16 @@ pub async fn event(
     let sequence: i64 = sequence
         .parse()
         .map_err(|_not_a_number| ApiError::new(proc::REQUEST, "the sequence is no integer"))?;
-    let events = events(&api, &principal, uid(&text)?).await?;
-    let event = events
-        .into_iter()
-        .find(|event| history::sequence(event) == sequence)
-        .ok_or_else(not_found)?;
+    let event = events(
+        &api,
+        &principal,
+        uid(&text)?,
+        (sequence, sequence),
+        Page::default(),
+    )
+    .await?
+    .into_iter()
+    .next()
+    .ok_or_else(not_found)?;
     Ok(binding::read(&event, None))
 }
