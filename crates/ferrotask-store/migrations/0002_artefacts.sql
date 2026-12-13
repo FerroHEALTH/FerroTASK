@@ -84,6 +84,12 @@ CREATE TABLE approval (
   reason text NOT NULL,
   risk_reference text NOT NULL CHECK (risk_reference <> ''),
   action_classes jsonb NOT NULL CHECK (action_classes_valid(action_classes)),
+  -- The signature of each confirmed operation, by `service/operation`, as
+  -- the systems setting declared it at the approval (section 7.6).
+  operation_signatures jsonb NOT NULL DEFAULT '{}' CHECK (
+    jsonb_typeof(operation_signatures) = 'object'
+    AND NOT jsonb_path_exists(operation_signatures, '$.* ? (@.type() != "string")')
+  ),
   journal_entry bytea NOT NULL CHECK (octet_length(journal_entry) = 32),
   template_hashes bytea[] NOT NULL
 );

@@ -757,6 +757,37 @@ $$;
 CREATE TRIGGER dispatch_keeps_sender BEFORE UPDATE ON dispatch
   FOR EACH ROW EXECUTE FUNCTION refuse_dispatch_change();
 
+-- Each task execution that became available and has not yet been decided
+-- by the dispatch lane (section 7.6): a mark per task, made by the store's
+-- own trigger in the transaction that makes the task available, so it
+-- survives a restart. The lane drops the mark once the task is dispatched
+-- or is no system request; a refused dispatch keeps it, held with its
+-- refusal until the settings move past held_version. It names no patient.
+CREATE TABLE dispatch_due (
+  item_execution_id uuid PRIMARY KEY REFERENCES item_execution (item_execution_id)
+    ON DELETE CASCADE,
+  marked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  held_version bigint,
+  refusal text CHECK (refusal <> ''),
+  CONSTRAINT dispatch_due_held_with_refusal CHECK ((held_version IS NULL) = (refusal IS NULL))
+);
+
+CREATE FUNCTION mark_dispatch_due() RETURNS trigger
+LANGUAGE plpgsql AS $mark$
+BEGIN
+  IF TG_OP = 'UPDATE' AND OLD.state = 'available' THEN
+    RETURN NEW;
+  END IF;
+  INSERT INTO dispatch_due (item_execution_id) VALUES (NEW.item_execution_id)
+    ON CONFLICT DO NOTHING;
+  RETURN NEW;
+END
+$mark$;
+
+CREATE TRIGGER item_execution_marks_dispatch_due AFTER INSERT OR UPDATE OF state ON item_execution
+  FOR EACH ROW WHEN (NOT NEW.is_group AND NEW.state = 'available')
+  EXECUTE FUNCTION mark_dispatch_due();
+
 CREATE FUNCTION refuse_proposal_reopen() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN

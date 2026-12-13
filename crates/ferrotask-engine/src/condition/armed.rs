@@ -249,3 +249,37 @@ fn classified(
     };
     Ok((classification, Basis { origin, variables }))
 }
+
+/// The origin of what can start an item, read from `start` unevaluated.
+///
+/// It is patient-derived when one of its `preconditions` or a
+/// `STATE_TRIGGER` among its `events` reads a patient-derived variable, and
+/// when one does not compile, a library expression included, since what it
+/// reads cannot be told (`docs/architecture.md` section 10.1, the trigger
+/// of an action). An item with no `start` starts on workflow facts alone.
+#[must_use]
+pub fn start_origin(plan: &WorkPlan, start: Option<&StartSpec>) -> Origin {
+    use openehr_proc::draft::proc_2_0::definition::plan_event::PlanEvent;
+    let Some(start) = start else {
+        return Origin::Workflow;
+    };
+    let triggers = start
+        .events
+        .iter()
+        .flatten()
+        .filter_map(|event| match event {
+            PlanEvent::StateTrigger(trigger) => Some(&trigger.condition),
+            _ => None,
+        });
+    start
+        .preconditions
+        .iter()
+        .flatten()
+        .chain(triggers)
+        .map(|expression| {
+            outcome::compile(plan, expression)
+                .map_or(Origin::Patient, |(_, condition)| condition.origin())
+        })
+        .max()
+        .unwrap_or(Origin::Workflow)
+}

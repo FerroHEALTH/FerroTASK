@@ -50,6 +50,8 @@ mod declaration;
 #[cfg(test)]
 mod deploy_e2e;
 #[cfg(test)]
+mod dispatch_lane_e2e;
+#[cfg(test)]
 mod e2e;
 #[cfg(test)]
 mod ehrbase_e2e;
