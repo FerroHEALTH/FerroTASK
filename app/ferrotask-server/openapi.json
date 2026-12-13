@@ -102,7 +102,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row.",
+            "description": "The number of rows; 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -601,7 +601,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row.",
+            "description": "The number of rows; 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -837,7 +837,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row.",
+            "description": "The number of rows; 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -1070,7 +1070,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row.",
+            "description": "The number of rows; 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -1698,7 +1698,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row.",
+            "description": "The number of rows; 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -1836,7 +1836,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row.",
+            "description": "The number of rows; 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -3380,7 +3380,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row (ITS-REST Query API).",
+            "description": "The number of rows (ITS-REST Query API); 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -4055,7 +4055,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row.",
+            "description": "The number of rows; 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -4513,7 +4513,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row (ITS-REST Query API).",
+            "description": "The number of rows (ITS-REST Query API); 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -4591,7 +4591,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row (ITS-REST Query API).",
+            "description": "The number of rows (ITS-REST Query API); 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -4922,7 +4922,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row.",
+            "description": "The number of rows; 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -6414,7 +6414,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row (ITS-REST Query API).",
+            "description": "The number of rows (ITS-REST Query API); 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -6494,7 +6494,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row (ITS-REST Query API).",
+            "description": "The number of rows (ITS-REST Query API); 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -6765,7 +6765,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row (ITS-REST Query API).",
+            "description": "The number of rows (ITS-REST Query API); 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0

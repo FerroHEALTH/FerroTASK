@@ -9,17 +9,19 @@
 //! setting. [`Limiter::admit`] reads the bound at each call, so a bound
 //! lowered at run time applies to the next evaluation, and an evaluation
 //! over it answers `503` with `Retry-After` ([`Busy`]), which CDS Hooks
-//! 2.0.1 allows ("4xx and 5xx HTTP error codes"). A [`Permit`] gives its
-//! place back when it is dropped. [`evaluations`] holds the evaluations of
+//! 2.0.1 allows ("4xx and 5xx HTTP error codes"). The count and the permit
+//! that gives its place back when it is dropped are `ferrohealth-server`'s
+//! `caller_concurrency`, each client one `CallerKey`. [`evaluations`] holds the evaluations of
 //! the REST API to the bound of the API client its token names. No
 //! specification governs the bound or its answer: our own design.
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use axum::extract::{Request, State};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use ferrohealth_server::caller_concurrency::{CallerConcurrency, Permit};
+use ferrohealth_server::caller_rate::CallerKey;
 use ferrohealth_smart::resource::Access;
 use http::header::RETRY_AFTER;
 use http::{HeaderValue, Method};
@@ -43,6 +45,16 @@ pub enum Client {
     /// An API client, by the OAuth 2.0 `client_id` of its access token, or
     /// its subject when the token names no client.
     Api(String),
+}
+
+impl Client {
+    /// The client as the key its count is kept under.
+    fn key(&self) -> CallerKey {
+        CallerKey(Arc::from(match self {
+            Self::Cds(issuer) => format!("cds {issuer}"),
+            Self::Api(client) => format!("api {client}"),
+        }))
+    }
 }
 
 /// Where the bounds are read from at each call.
@@ -75,30 +87,23 @@ impl IntoResponse for Busy {
     }
 }
 
-/// The evaluations in flight per client.
-type Counts = Mutex<BTreeMap<Client, u32>>;
-
 /// The evaluation concurrency of every client.
-#[derive(Clone)]
-pub struct Limiter {
-    bounds: Arc<dyn Bounds>,
-    counts: Arc<Counts>,
-}
-
-impl std::fmt::Debug for Limiter {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Limiter").finish_non_exhaustive()
-    }
-}
+#[derive(Debug, Clone)]
+pub struct Limiter(CallerConcurrency);
 
 impl Limiter {
     /// The limiter reading its bounds from `bounds` at each call.
     #[must_use]
     pub fn new(bounds: Arc<dyn Bounds>) -> Self {
-        Self {
-            bounds,
-            counts: Arc::default(),
-        }
+        Self(CallerConcurrency::new(move |key: &CallerKey| {
+            // NOTE: docs/architecture.md section 25.11: settings that cannot be served admit no evaluation.
+            let limits = bounds.limits()?;
+            Some(if key.0.starts_with("cds ") {
+                limits.per_cds_client
+            } else {
+                limits.per_api_client
+            })
+        }))
     }
 
     /// Admits one evaluation of `client`, or refuses it when the client has
@@ -107,56 +112,14 @@ impl Limiter {
     /// # Errors
     ///
     /// Returns [`Busy`] for an evaluation over the bound.
-    pub fn admit(&self, client: Client) -> Result<Permit, Busy> {
-        // NOTE: docs/architecture.md section 25.11: settings that cannot be served admit no evaluation.
-        let limits = self.bounds.limits().ok_or(Busy)?;
-        let bound = match client {
-            Client::Cds(_) => limits.per_cds_client,
-            Client::Api(_) => limits.per_api_client,
-        };
-        let mut counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
-        let count = counts.entry(client.clone()).or_default();
-        if *count >= bound {
-            return Err(Busy);
-        }
-        *count = count.saturating_add(1);
-        Ok(Permit {
-            counts: Arc::clone(&self.counts),
-            client: Some(client),
-        })
+    pub fn admit(&self, client: &Client) -> Result<Permit, Busy> {
+        self.0.take(&client.key()).map_err(|_busy| Busy)
     }
 
     /// Returns the evaluations `client` has in flight.
     #[must_use]
     pub fn in_flight(&self, client: &Client) -> u32 {
-        self.counts
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(client)
-            .copied()
-            .unwrap_or_default()
-    }
-}
-
-/// One admitted evaluation; dropping it gives its place back.
-#[derive(Debug)]
-pub struct Permit {
-    counts: Arc<Counts>,
-    client: Option<Client>,
-}
-
-impl Drop for Permit {
-    fn drop(&mut self) {
-        let Some(client) = self.client.take() else {
-            return;
-        };
-        let mut counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(count) = counts.get_mut(&client) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                counts.remove(&client);
-            }
-        }
+        self.0.in_flight(&client.key())
     }
 }
 
@@ -178,7 +141,7 @@ pub async fn evaluations(State(limiter): State<Limiter>, request: Request, next:
     let Some(client) = client else {
         return next.run(request).await;
     };
-    match limiter.admit(Client::Api(client)) {
+    match limiter.admit(&Client::Api(client)) {
         Ok(permit) => {
             let response = next.run(request).await;
             drop(permit);
@@ -248,25 +211,21 @@ mod tests {
         let (limiter, _) = limiter(1, 2);
         let epd = Client::Cds("https://epd.example".to_owned());
         let other = Client::Cds("https://other.example".to_owned());
-        let held = limiter.admit(epd.clone()).unwrap();
-        assert_eq!(Err(Busy), limiter.admit(epd.clone()).map(drop));
+        let held = limiter.admit(&epd).unwrap();
+        assert_eq!(Err(Busy), limiter.admit(&epd).map(drop));
         assert!(
-            limiter.admit(other).is_ok(),
+            limiter.admit(&other).is_ok(),
             "another client has its own bound"
         );
         let app = Client::Api("worklist-app".to_owned());
-        let first = limiter.admit(app.clone()).unwrap();
-        let second = limiter.admit(app.clone()).unwrap();
-        assert_eq!(
-            Err(Busy),
-            limiter.admit(app.clone()).map(drop),
-            "the API bound"
-        );
+        let first = limiter.admit(&app).unwrap();
+        let second = limiter.admit(&app).unwrap();
+        assert_eq!(Err(Busy), limiter.admit(&app).map(drop), "the API bound");
         drop((first, second));
         assert_eq!(0, limiter.in_flight(&app));
         drop(held);
         assert!(
-            limiter.admit(epd).is_ok(),
+            limiter.admit(&epd).is_ok(),
             "a place given back is taken again"
         );
     }
@@ -276,17 +235,17 @@ mod tests {
         let (limiter, set) = limiter(3, 3);
         let client = Client::Api("worklist-app".to_owned());
         let held = [
-            limiter.admit(client.clone()).unwrap(),
-            limiter.admit(client.clone()).unwrap(),
+            limiter.admit(&client).unwrap(),
+            limiter.admit(&client).unwrap(),
         ];
         set.to(3, 1);
         assert_eq!(
             Err(Busy),
-            limiter.admit(client.clone()).map(drop),
+            limiter.admit(&client).map(drop),
             "two in flight are over the lowered bound"
         );
         drop(held);
-        assert!(limiter.admit(client).is_ok());
+        assert!(limiter.admit(&client).is_ok());
     }
 
     #[test]
@@ -296,7 +255,7 @@ mod tests {
         assert_eq!(
             Err(Busy),
             limiter
-                .admit(Client::Api("worklist-app".to_owned()))
+                .admit(&Client::Api("worklist-app".to_owned()))
                 .map(drop)
         );
     }

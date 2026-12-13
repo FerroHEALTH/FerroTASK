@@ -101,6 +101,46 @@ those endpoints' certificates chain to; without it `POST /subscription`
 answers `503` and no event is delivered. A delivery that is not answered
 `2xx` is tried again, waiting twice as long each time up to ten minutes.
 
+## External systems
+
+FerroTASK dispatches a system task, and its cancellation, to the endpoint
+the `systems` runtime setting gives its operation or organisation. A
+dispatch is a `POST` of a `DISPATCH_REQUEST` with `correlation_id`,
+`callback` (the callback route under `[auth] public_url`),
+`task_execution`, and `service` and `operation` for a system call or
+`request_kind` for an external request; its cancellation is a `POST` of a
+`DISPATCH_CANCELLATION` naming the `correlation_id` to the same endpoint.
+A `2xx` answer delivers either. A cancellation a timeout, an exit or the
+end of an execution records is owed on its dispatch in the same
+transaction. Give each
+one a `[[credentials.systems]]` entry: `service` (the name a
+`SYSTEM_CALL.service` gives) or `organisation = { namespace, id }`, and an
+`endpoint` table with the system's origin `url`, its `tls`, its
+`credentials` (an OAuth 2.0 client credentials grant under `oauth`) and its
+`retry`; the token endpoint is verified against the same `tls`. An
+operation endpoint outside that origin is refused. Each dispatch
+names its callback route under `[auth] public_url`, so set it. A
+cancellation that does not reach its system is tried again, waiting twice as
+long each time up to ten minutes, and the last failure stays on the
+dispatch.
+
+```toml
+[[credentials.systems]]
+service = "https://lab.example/orders"
+
+[credentials.systems.endpoint]
+url = "https://lab.example"
+
+[credentials.systems.endpoint.tls]
+trust_roots_file = "/etc/ferrotask/lab-roots.pem"
+
+[credentials.systems.endpoint.credentials.oauth]
+token_endpoint = "https://auth.lab.example/token"
+client_id = "ferrotask"
+client_auth = "private_key_jwt"
+private_key_file = "/run/secrets/lab-client.pem"
+```
+
 ## Who may call the API
 
 The REST API under `{base}/ferrotask/rest/openehr/v1` is a SMART App Launch 2.2.0 resource
@@ -256,15 +296,15 @@ FerroTASK piece waits for its release.
 | Configuration tree and `_file` secrets | `ferrohealth-config`, `ferrohealth-secret` |
 | Health registry, lifecycle and health routes | `ferrohealth-health`, `ferrohealth-server` `health` |
 | Console, request log by route template, OTLP export | `ferrohealth-telemetry`, `ferrohealth-server` `telemetry` |
-| RFC 9457 problem details of the REST API and the CDS Service | `ferrohealth-server` `problem` (`docs/architecture.md` section 11.1); the request id as each problem's `instance` waits on FerroSYS #648 |
+| RFC 9457 problem details of the REST API and the CDS Service | `ferrohealth-server` `problem` (`docs/architecture.md` section 11.1), with the request id as each problem's `instance` |
 | SMART resource server, CDS Hooks client JWT, client assertion, onward exchange | `ferrohealth-smart` |
 | CDR client identities: OAuth client credentials and outbound TLS | `ferrohealth-smart` `config::credentials::OauthSection`, `ferrohealth-config` `tls::TlsClientSection` read by `ferrohealth-server` `tls_client::TlsClient` |
 | Audit record repository endpoint | `ferrohealth-smart` `config::endpoint::EndpointSection`, `ehds-logging`, `ihe-atna` |
 | FerroPULSE usage report | `ferrohealth-usage-report` |
 | OpenPGP signatures of the journal and the anchors | `ferrohealth-openpgp-pq` |
-| Per-client evaluation concurrency (`docs/architecture.md` section 25.6) | FerroTASK's `limits` until `ferrohealth-server` carries a per-caller concurrency bound (FerroSYS #649) |
+| Per-client evaluation concurrency (`docs/architecture.md` section 25.6) | `ferrohealth-server` `caller_concurrency`, with the bounds FerroTASK's `limits` reads from the `limits` setting |
 | Journal sink object store TLS | `[journal.sink.tls]`, `ferrohealth-config` `tls::TlsClientSection` built by `ferrohealth-smart` `config::ServerTls` over the family provider, with revocation clearance |
-| Perf gate against the previous release (`docs/architecture.md` section 16) | `ferrohealth-perf`, not yet run (#807) |
+| Perf gate against the previous release (`docs/architecture.md` section 16) | `ferrohealth-perf`, not yet run (#97) |
 
 No CORS layer is mounted: no browser calls the API across origins.
 

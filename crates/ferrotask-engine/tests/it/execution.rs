@@ -720,3 +720,56 @@ mod replacing {
         );
     }
 }
+
+mod entered_in_error {
+    use ferrotask_engine::execution::{Recreate, recreate};
+    use ferrotask_engine::lifecycle::Necessity;
+
+    use super::*;
+
+    fn request<'a>(
+        old: &'a TaskExecution,
+        required: Necessity,
+        enclosing: Enclosing,
+        at: &'a Iso8601DateTime,
+    ) -> Recreate<'a> {
+        Recreate {
+            old,
+            execution: &ExecutionStatus::Active,
+            required,
+            enclosing,
+            number: 5,
+            uid: uid(90),
+            at,
+        }
+    }
+
+    // NOTE: PROC 2.0.0 draft, "Entered in error": a required item is created again while its group is open.
+    #[test]
+    fn a_required_item_in_an_open_group_is_created_again_in_planned_by_the_engine() {
+        let old = task(1, "draw_blood", TaskState::EnteredInError);
+        let at = at();
+        let made = recreate(&request(&old, Necessity::Required, Enclosing::Open, &at))
+            .unwrap()
+            .unwrap();
+        assert_eq!(TaskState::Planned, made.execution.state);
+        assert_eq!(5, made.execution.execution_number);
+        assert_eq!(Some(old.uid.clone()), made.execution.retry_of);
+        assert_eq!(EventSource::System, made.event.source);
+        assert_eq!(None, made.event.actor);
+    }
+
+    #[test]
+    fn an_optional_item_or_an_ended_group_creates_nothing() {
+        let old = task(1, "draw_blood", TaskState::EnteredInError);
+        let at = at();
+        assert_eq!(
+            None,
+            recreate(&request(&old, Necessity::Optional, Enclosing::Open, &at)).unwrap()
+        );
+        assert_eq!(
+            None,
+            recreate(&request(&old, Necessity::Required, Enclosing::Ended, &at)).unwrap()
+        );
+    }
+}
