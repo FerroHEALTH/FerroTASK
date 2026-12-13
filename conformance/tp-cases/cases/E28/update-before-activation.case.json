@@ -28,7 +28,6 @@
               "_type": "PARAMETER_VARIABLE",
               "name": "target_volume",
               "type": "Integer",
-              "patient_derived": false,
               "is_mandatory": false
             }
           ],

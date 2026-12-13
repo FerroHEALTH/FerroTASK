@@ -24,8 +24,7 @@
         {
           "_type": "LOCAL_VARIABLE",
           "name": "level",
-          "type": "Integer",
-          "patient_derived": false
+          "type": "Integer"
         }
       ],
       "plans": [

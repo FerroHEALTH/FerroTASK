@@ -1,6 +1,6 @@
 {
   "rule": "E15",
-  "title": "PROC 2.0.0 draft, Conformance E15 and \"Data requirements and change detection\": a change of an archetype no armed watch names reads nothing and evaluates nothing, and a matching change reads only the variable whose requirement names it",
+  "title": "PROC 2.0.0 draft, Conformance E15 and \"Data requirements and change detection\": a change of an archetype no armed watch names reads nothing and evaluates nothing, and a matching change reads only the variable whose requirement names it; the variable has data requirements, so it is patient-derived and the enable it gives is a proposal under confirmation required",
   "runner": "store",
   "definition": {
     "document": {
@@ -25,7 +25,6 @@
           "_type": "EXTERNAL_VARIABLE",
           "name": "lactate",
           "type": "Real",
-          "patient_derived": false,
           "output": "value",
           "refresh": "on_change",
           "populating_call": {
@@ -55,7 +54,6 @@
           "_type": "EXTERNAL_VARIABLE",
           "name": "weight",
           "type": "Real",
-          "patient_derived": false,
           "output": "value",
           "refresh": "on_change",
           "populating_call": {
@@ -190,7 +188,8 @@
             1,
             "available"
           ]
-        ]
+        ],
+        "proposals": []
       }
     },
     {
@@ -220,12 +219,18 @@
           [
             "dose",
             1,
-            "available"
+            "planned"
           ],
           [
             "later",
             1,
             "available"
+          ]
+        ],
+        "proposals": [
+          [
+            "enable",
+            "pending"
           ]
         ]
       }

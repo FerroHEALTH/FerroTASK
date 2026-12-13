@@ -24,8 +24,7 @@
         {
           "_type": "LOCAL_VARIABLE",
           "name": "lactate",
-          "type": "Real",
-          "patient_derived": false
+          "type": "Real"
         }
       ],
       "plans": [
