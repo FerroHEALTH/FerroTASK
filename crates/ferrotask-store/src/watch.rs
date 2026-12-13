@@ -439,7 +439,7 @@ pub(crate) async fn arm_reached(
 ///
 /// # Errors
 ///
-/// As [`crate::executor::arm_timers`] and [`arm_reached`].
+/// As [`crate::arming::arm_timers`] and [`arm_reached`].
 pub(crate) async fn arm_reach(
     tx: &mut PgConnection,
     execution_id: Uuid,
