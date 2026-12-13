@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The records of the FerroHEALTH governance profile
-//! (`docs/governance/ferrohealth_governance_profile.adoc`), FerroTASK's own
-//! policy over the drafts' hooks: the automation grant that fills the CDS
+//! The records of the FerroHEALTH governance profile.
+//!
+//! The profile (`docs/governance/ferrohealth_governance_profile.adoc`) is
+//! FerroTASK's own policy over the drafts' hooks: the automation grant that fills the CDS
 //! hook "an authorisation of the implementation covers the output", its
 //! refusal codes, the trigger bindings and service descriptors of a
 //! deployment, and a data subject's contest of an unattended act.
@@ -71,7 +72,7 @@ impl Art9Ground {
 /// A deployment's recorded permission for named `score` outputs of one
 /// module version to act without a person (profile, `AUTOMATION_GRANT`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "_type", rename = "AUTOMATION_GRANT", deny_unknown_fields)]
+#[serde(tag = "_type", rename = "AUTOMATION_GRANT")]
 pub struct AutomationGrant {
     /// The grant's identifier.
     pub uid: HierObjectId,
@@ -269,7 +270,7 @@ pub fn judge<'g>(
 
 /// One trigger a deployment serves (profile, `TRIGGER_BINDING`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "_type", rename = "TRIGGER_BINDING", deny_unknown_fields)]
+#[serde(tag = "_type", rename = "TRIGGER_BINDING")]
 pub struct TriggerBinding {
     /// The kind of trigger.
     pub kind: TriggerKind,
@@ -287,11 +288,7 @@ pub struct TriggerBinding {
 /// One deployment as `GET /decision_service` lists it (profile,
 /// `DECISION_SERVICE_DESCRIPTOR`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(
-    tag = "_type",
-    rename = "DECISION_SERVICE_DESCRIPTOR",
-    deny_unknown_fields
-)]
+#[serde(tag = "_type", rename = "DECISION_SERVICE_DESCRIPTOR")]
 pub struct DecisionServiceDescriptor {
     /// The deployment's `versioned_object_uid`.
     pub id: String,
@@ -312,7 +309,7 @@ pub struct DecisionServiceDescriptor {
 /// A data subject's point of view on an unattended act, GDPR Art 22(3)
 /// (profile, `CONTEST`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "_type", rename = "CONTEST", deny_unknown_fields)]
+#[serde(tag = "_type", rename = "CONTEST")]
 pub struct Contest {
     /// The contest; assigned by the engine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -333,7 +330,7 @@ pub struct Contest {
 /// The outcome of a contest's review by a person who did not approve the
 /// act's grant (profile, `CONTEST_REVIEW`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "_type", rename = "CONTEST_REVIEW", deny_unknown_fields)]
+#[serde(tag = "_type", rename = "CONTEST_REVIEW")]
 pub struct ContestReview {
     /// The outcome, such as upheld or superseded.
     pub outcome: DvCodedText,

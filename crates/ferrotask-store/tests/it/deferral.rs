@@ -286,7 +286,8 @@ async fn a_change_that_makes_the_condition_false_starts_the_next_iteration() {
     assert!(
         structure(&application, &key)
             .await
-            .iter().any(|kind| kind == "iteration")
+            .iter()
+            .any(|kind| kind == "iteration")
     );
     history::verify(application.pool(), EXECUTION)
         .await
@@ -336,7 +337,8 @@ async fn the_item_s_timeout_ends_a_deferred_repeat() {
     assert!(
         structure(&application, &key)
             .await
-            .iter().any(|kind| kind == "timer")
+            .iter()
+            .any(|kind| kind == "timer")
     );
     history::verify(application.pool(), EXECUTION)
         .await

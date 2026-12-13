@@ -88,7 +88,7 @@ pub fn names_a_subject(event: &ExecutionEvent) -> bool {
         SUBJECT_ATTRIBUTES
             .iter()
             .any(|name| change.contains_key(*name))
-            || (change.get("_type").and_then(serde_json::Value::as_str) == Some("CONTEXT_VALUE")
+            || (change.get("_type").and_then(|value| value.as_str()) == Some("CONTEXT_VALUE")
                 && change.contains_key("source"))
     })
 }
@@ -100,7 +100,7 @@ pub fn ends_execution(event: &ExecutionEvent, instance_id: Uuid) -> bool {
     history::target(event).is_some_and(|target| target.value() == instance_id.to_string())
         && history::change(event)
             .and_then(|change| change.get("status"))
-            .and_then(serde_json::Value::as_str)
+            .and_then(|value| value.as_str())
             .is_some_and(|status| crate::erasure::ENDED.contains(&status))
 }
 

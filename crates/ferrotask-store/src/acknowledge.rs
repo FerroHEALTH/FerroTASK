@@ -236,7 +236,7 @@ where
     let applied = ended
         .applied
         .ok_or(ExecutorError::from(ExecutionError::Inconsistent))?;
-    let (moved, event) = outcome(*task, facts, &applied, &ending)?;
+    let (moved, event) = outcome(&task, facts, &applied, &ending)?;
     let record = ItemExecution::from(moved.clone());
     match tx
         .write(
@@ -276,7 +276,7 @@ where
 /// The held task `task` as the hold's outcome `applied` moves it, with its
 /// `TASK_TRANSITION_EVENT` under the ending's attribution.
 fn outcome(
-    task: TaskExecution,
+    task: &TaskExecution,
     facts: Task,
     applied: &Move,
     ending: &Ending<'_>,
@@ -295,6 +295,6 @@ fn outcome(
     let mut moved = task.clone();
     moved.state = step.to().clone();
     moved.end_time = Some(Box::new(header.time().clone()));
-    let event = step.event(header, &task, &moved)?;
+    let event = step.event(header, task, &moved)?;
     Ok((moved, event))
 }

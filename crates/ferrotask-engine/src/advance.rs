@@ -72,7 +72,7 @@ pub enum AdvanceError {
         task: HierObjectId,
         /// Why.
         #[source]
-        refusal: HoldRefusal,
+        refusal: Box<HoldRefusal>,
     },
 }
 
@@ -182,10 +182,10 @@ pub fn necessity(item: &PlanItem) -> Necessity {
         PlanItem::TaskGroup(item) => item.required,
     };
     // NOTE: PROC 2.0.0 draft, PLAN_ITEM.required: absent is True.
-    if required != Some(false) {
-        Necessity::Required
-    } else {
+    if required == Some(false) {
         Necessity::Optional
+    } else {
+        Necessity::Required
     }
 }
 
@@ -496,7 +496,7 @@ pub fn close(
                 )
                 .map_err(|refusal| AdvanceError::Hold {
                     task: task.uid.clone(),
-                    refusal,
+                    refusal: Box::new(refusal),
                 })?;
                 closed.events.push(opened.event);
                 closed.holds.push(opened.hold);

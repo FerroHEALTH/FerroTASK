@@ -130,7 +130,7 @@ pub async fn set_in(
     let mut set = (*task).clone();
     match setting.change {
         Coded::BusinessStatus(code) => {
-            set.business_status = code.map(|code| Box::new(code.clone()))
+            set.business_status = code.map(|code| Box::new(code.clone()));
         }
         Coded::Priority(Some(code)) => {
             set.priority = Some(Box::new(code.clone()));

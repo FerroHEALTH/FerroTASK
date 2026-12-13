@@ -309,7 +309,11 @@ async fn complete_the_plan(store: &Store, key: &SubjectKey) {
             }],
             ..Change::default()
         },
-        records::pending([crate::events::status(0, execution::uuid(&completed.uid).unwrap(), "completed", None,
+        records::pending([crate::events::status(
+            0,
+            execution::uuid(&completed.uid).unwrap(),
+            "completed",
+            None,
         )]),
         recording(key),
     )
@@ -868,9 +872,11 @@ async fn priorities(
         {
             created.push((
                 change["item_id"].as_str().unwrap().to_owned(),
-                code(change.get("priority").map(|priority| {
-                    Box::new(serde_json::from_value(priority.clone()).unwrap())
-                })),
+                code(
+                    change.get("priority").map(|priority| {
+                        Box::new(serde_json::from_value(priority.clone()).unwrap())
+                    }),
+                ),
             ));
         }
     }

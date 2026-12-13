@@ -491,7 +491,9 @@ fn a_party_ref_is_read_from_every_party_proxy_form() {
 }
 
 /// The `TERMINOLOGY_CODE` a coded text's defining code names.
-fn code(coded: &DvCodedText) -> openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode {
+fn code(
+    coded: &DvCodedText,
+) -> openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode {
     openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode {
         terminology_id: coded.defining_code.terminology_id.value.clone(),
         terminology_version: None,

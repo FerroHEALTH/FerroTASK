@@ -250,12 +250,9 @@ fn a_inputs_refuses_when_an_input_was_not_read_present() {
 fn every_grant_code_refines_a_not_authorised_and_the_core_judge_names_it() {
     for grants in [
         vec![],
-        vec![grant(
-            |g| {
-                g["withdrawn"] =
-                    json!({"_type": "Iso8601_date_time", "value": "2026-12-05T09:00:00Z"})
-            },
-        )],
+        vec![grant(|g| {
+            g["withdrawn"] = json!({"_type": "Iso8601_date_time", "value": "2026-12-05T09:00:00Z"});
+        })],
     ] {
         let refused = judged(
             &grants,

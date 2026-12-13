@@ -366,7 +366,7 @@ fn status_change(from: Option<&Value>, to: Option<&Value>) -> Result<(), EventRe
 }
 
 fn object<R: serde::Serialize>(record: &R) -> Result<Map<String, Value>, EventRefusal> {
-    match serde_json::to_value(record).map_err(|_| EventRefusal::Record)? {
+    match serde_json::to_value(record).map_err(|_unencodable| EventRefusal::Record)? {
         Value::Object(map) => Ok(map),
         _ => Err(EventRefusal::Record),
     }
@@ -739,6 +739,11 @@ pub fn record<R: Record>(
 
 /// Returns the `RECORD_EVENT` that creates `record`, carrying every
 /// attribute of it but the silent ones.
+///
+/// # Panics
+///
+/// Never: a generated record encodes as a JSON object with its `_type`,
+/// and a creation always holds its `_type` and `uid`.
 #[must_use]
 pub fn created<R: Record>(header: Header, new: &R) -> Pending {
     #[expect(
@@ -764,6 +769,11 @@ pub fn changed<R: Record>(header: Header, before: &R, after: &R) -> Result<Pendi
 /// Returns the uid of the context value of `variable` in `scope`, or in
 /// the work plan execution `execution` when unscoped: one record per
 /// variable and scope, which every set of it changes.
+///
+/// # Panics
+///
+/// Never: the root is that of a `HIER_OBJECT_ID` already checked, and an
+/// extension is any string.
 // NOTE: no specification governs the uid's form: our own design, a HIER_OBJECT_ID root::extension.
 #[must_use]
 pub fn value_uid(

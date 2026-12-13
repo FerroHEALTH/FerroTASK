@@ -389,10 +389,7 @@ async fn a_fired_timeout_fails_the_tasks_nobody_started_and_holds_a_started_one(
     .await
     .unwrap();
     assert_eq!(vec!["fail".to_owned()], holds);
-    assert_eq!(
-        vec!["timer", "hold"],
-        structure(&application, &key).await
-    );
+    assert_eq!(vec!["timer", "hold"], structure(&application, &key).await);
     history::verify(application.pool(), EXECUTION)
         .await
         .unwrap();
@@ -722,7 +719,8 @@ async fn an_unknown_until_condition_defers_the_next_iteration() {
     assert!(
         !structure(&application, &key)
             .await
-            .iter().any(|kind| kind == "iteration"),
+            .iter()
+            .any(|kind| kind == "iteration"),
         "a deferred iteration records no creation"
     );
 }
@@ -838,10 +836,7 @@ async fn an_exit_by_timer_cancels_what_was_not_started_and_settles_with_the_unde
     )
     .await;
     assert_eq!("cancelled", group_state(&application, &key, "ward").await);
-    assert_eq!(
-        vec!["timer", "exit"],
-        structure(&application, &key).await
-    );
+    assert_eq!(vec!["timer", "exit"], structure(&application, &key).await);
     let waiting: i64 =
         sqlx::query_scalar("SELECT count(*) FROM occurrence WHERE mark LIKE 'exit/%'")
             .fetch_one(application.pool())

@@ -298,13 +298,7 @@ async fn no_arm_outlives_its_record_s_scope_over_executions() {
         }
         let cancelled = match rng.below(3) {
             0 => {
-                move_task(
-                    &store,
-                    execution,
-                    None,
-                    ("cancel", "cancelled"),
-                )
-                .await;
+                move_task(&store, execution, None, ("cancel", "cancelled")).await;
                 false
             }
             1 => {
