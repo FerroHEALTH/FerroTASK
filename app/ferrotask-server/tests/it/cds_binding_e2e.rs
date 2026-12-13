@@ -256,26 +256,34 @@ async fn triggered(case: &Case, officer: &str) {
         "{listed}"
     );
     let draft: Value = serde_json::from_str(&ferrotask_testkit::seed::note(0)).unwrap();
-    let edit = json!({
-        "_type": "DECISION_TRIGGER",
-        "kind": "composition_edit",
+    let triggered = |context: Value| {
+        json!({
+            "_type": "EVALUATION_REQUEST",
+            "subject": {"_type": "HIER_OBJECT_ID", "value": ehr.as_str()},
+            "instant": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00+01:00"},
+            "time_zone": "Europe/Amsterdam",
+            "clinical_use": true,
+            "requested_by": "officer",
+            "requested_time": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00+01:00"},
+            "context": context
+        })
+    };
+    let edit = triggered(json!({
+        "_type": "EVALUATION_CONTEXT",
+        "trigger": "composition_edit",
         "template_id": TEMPLATE_ID,
-        "composition": draft,
-        "instant": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00+01:00"},
-        "time_zone": "Europe/Amsterdam",
-        "clinical_use": true
-    });
+        "draft_compositions": [draft]
+    }));
     let trigger = |body: &Value| {
         let request = case
             .client
-            .post(format!("{officer}{BASE}/decision_trigger"))
-            .header("openehr-ehr-id", ehr.as_str())
+            .post(format!("{officer}{BASE}/evaluation"))
             .json(body);
         async move { crate::api_e2e::answer(request.send().await.unwrap()).await }
     };
     let (status, answered) = trigger(&edit).await;
     assert_eq!(StatusCode::OK, status, "{answered}");
-    let result = &answered["results"][0];
+    let result = &answered[0]["result"];
     assert_eq!(1, result["inputs"][0]["draft_index"], "{answered}");
     assert_eq!(
         "composition_edit", result["context"]["trigger"],
@@ -315,24 +323,18 @@ async fn triggered(case: &Case, officer: &str) {
     )
     .await;
     assert_eq!(StatusCode::CREATED, status, "{recorded}");
-    let opened = json!({
-        "_type": "DECISION_TRIGGER",
-        "kind": "record_opened",
-        "instant": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00+01:00"},
-        "time_zone": "Europe/Amsterdam",
-        "clinical_use": true
-    });
+    let opened = triggered(json!({"_type": "EVALUATION_CONTEXT", "trigger": "record_opened"}));
     let (status, answered) = trigger(&opened).await;
     assert_eq!(StatusCode::OK, status, "{answered}");
-    assert_eq!(
-        1,
-        answered["results"].as_array().unwrap().len(),
-        "{answered}"
-    );
-    let lacking = json!({"_type": "DECISION_TRIGGER", "kind": "composition_edit",
-        "instant": opened["instant"], "time_zone": "Europe/Amsterdam", "clinical_use": true});
+    assert_eq!(1, answered.as_array().unwrap().len(), "{answered}");
+    assert!(answered[0]["result"].is_object(), "{answered}");
+    let lacking = triggered(json!({"_type": "EVALUATION_CONTEXT", "trigger": "composition_edit"}));
     let (status, refused) = trigger(&lacking).await;
-    assert_eq!(StatusCode::BAD_REQUEST, status, "Kind_data: {refused}");
+    assert_eq!(
+        StatusCode::BAD_REQUEST,
+        status,
+        "Inv_trigger_data: {refused}"
+    );
 }
 
 /// Appends a committed act to the result `uid`, then reads it and contests
