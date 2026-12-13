@@ -106,8 +106,7 @@ pub struct Change<'a> {
     pub plans: Vec<Write<'a, TaskPlanExecution>>,
     /// The item executions created or changed.
     pub items: Vec<Write<'a, ItemExecution>>,
-    /// The context values set, each replacing the variable's value in its
-    /// scope.
+    /// The context values set, each replacing the variable's value in its scope.
     pub values: Vec<&'a ContextValue>,
 }
 
