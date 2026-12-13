@@ -478,20 +478,22 @@ pub async fn get_segment(
         .map_err(|error| ApiError::store(&error))?
         .ok_or_else(not_found)?;
     let execution_id = uid(segment.work_plan_execution.value())?;
-    let events = crate::api::executions::events(&api, &principal, execution_id).await?;
-    let (first, last) = (segment.first_sequence, segment.last_sequence);
+    let last = segment.last_sequence.unwrap_or(i64::MAX);
     segment.events = Some(
-        events
-            .into_iter()
-            .filter_map(|entry| match entry {
-                crate::api::executions::Entry::Event(event) => Some(event),
-                crate::api::executions::Entry::Erased(_) => None,
-            })
-            .filter(|event| {
-                let sequence = history::sequence(event);
-                sequence >= first && last.is_none_or(|last| sequence <= last)
-            })
-            .collect(),
+        crate::api::executions::events(
+            &api,
+            &principal,
+            execution_id,
+            (segment.first_sequence, last),
+            Page::default(),
+        )
+        .await?
+        .into_iter()
+        .filter_map(|entry| match entry {
+            crate::api::executions::Entry::Event(event) => Some(event),
+            crate::api::executions::Entry::Erased(_) => None,
+        })
+        .collect(),
     );
     Ok(binding::read(&segment, None))
 }
