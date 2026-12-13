@@ -25,13 +25,13 @@ use crate::fixture::{add_term, artefacts, example, load_into, plans, push};
 
 /// Loads `module` and checks `deployment` against it, returning the codes.
 fn deploy(module: &Value, deployment: &Deployment) -> Vec<(LoadCode, String)> {
-    let mut set = ModuleSet::new();
-    load_into(&mut set, module, &Keyring::new()).expect("loads");
+    let mut set = ModuleSet::default();
+    load_into(&mut set, module, &Keyring::default()).expect("loads");
     let id = module["id"]["value"].as_str().expect("an id");
     let loaded = set.get(id).expect("loaded").clone();
     let artefacts = artefacts();
     let plans = plans("individual");
-    let keyring = Keyring::new();
+    let keyring = Keyring::default();
     let context = LoadContext {
         keyring: &keyring,
         artefacts: &artefacts,

@@ -150,6 +150,7 @@
         "CHANGE_SET_MEMBER",
         "WORKLIST_RESULT",
         "SUBSCRIPTION",
+        "EVENT_DELIVERY",
         "VALIDATION_REPORT"
       ]
     }
@@ -4163,6 +4164,40 @@
           "name": "ended_time",
           "documentation": "When it was ended; assigned by the service.",
           "type": "Iso8601_date_time"
+        }
+      }
+    },
+    "EVENT_DELIVERY": {
+      "name": "EVENT_DELIVERY",
+      "documentation": "One delivery of a subscription: events of one execution, in sequence order.",
+      "properties": {
+        "subscription": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "subscription",
+          "documentation": "The subscription delivered for.",
+          "type": "HIER_OBJECT_ID",
+          "is_mandatory": true
+        },
+        "execution": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "execution",
+          "documentation": "The work plan execution whose history the events belong to.",
+          "type": "HIER_OBJECT_ID",
+          "is_mandatory": true
+        },
+        "events": {
+          "_type": "P_BMM_CONTAINER_PROPERTY",
+          "name": "events",
+          "documentation": "The events, in sequence order.",
+          "type_def": {
+            "container_type": "List",
+            "type": "EXECUTION_EVENT"
+          },
+          "cardinality": {
+            "lower": 1,
+            "upper_unbounded": true
+          },
+          "is_mandatory": true
         }
       }
     },

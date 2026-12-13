@@ -108,7 +108,7 @@ pub(crate) fn load_into(
 /// Loads `module` into an empty set and returns its refusals, none when it
 /// loads.
 pub(crate) fn refusals(module: &Value) -> Vec<Refusal> {
-    match load_into(&mut ModuleSet::new(), module, &Keyring::new()) {
+    match load_into(&mut ModuleSet::default(), module, &Keyring::default()) {
         Ok(()) => Vec::new(),
         Err(LoadFailure::Refused(error)) => error.refusals().to_vec(),
         Err(other) => panic!("unexpected failure: {other}"),

@@ -21,7 +21,7 @@ use ferrotask_cdr::commit::point::{self, AttemptError, Outcome};
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, Commit, EhrId, EngineAudit, Template, TemplateId};
 use ferrotask_server::commit::{
-    Committer, DecisionRefusal, Discarded, Ended, HeldPoints, Intent, intend,
+    CommitError, Committer, Composed, DecisionRefusal, Discarded, Ended, HeldPoints, Intent,
 };
 use ferrotask_server::halt::HaltService;
 use ferrotask_server::settings::rights::{Person, Role};
@@ -62,7 +62,7 @@ pub(crate) fn adapter(cdr: &Cdr) -> ItsRestCdr {
     .unwrap()
 }
 
-fn kek() -> Kek {
+pub(crate) fn kek() -> Kek {
     Kek::new("kek-a", &[0x4b; 32]).unwrap()
 }
 
@@ -124,17 +124,17 @@ pub(crate) async fn execution(stores: &Stores) {
     .await;
 }
 
-struct Case {
-    stores: Stores,
-    adapter: ItsRestCdr,
-    ehr: EhrId,
+pub(crate) struct Case {
+    pub(crate) stores: Stores,
+    pub(crate) adapter: ItsRestCdr,
+    pub(crate) ehr: EhrId,
     subject: SubjectKey,
     template: CommitTemplate,
     flat: FlatDocument,
     _cdr: Cdr,
 }
 
-async fn case() -> Case {
+pub(crate) async fn case() -> Case {
     let cdr = cdr().await.unwrap();
     let seed = seeded(&cdr).await;
     let adapter = adapter(&cdr);
@@ -156,8 +156,24 @@ async fn case() -> Case {
     }
 }
 
+/// Builds the composition of `intent` at `now` and writes its commit point
+/// under `subject` in a transaction of its own, as the lanes that make
+/// points do in theirs.
+pub(crate) async fn intend(
+    application: &ferrotask_store::store::Store,
+    subject: &SubjectKey,
+    intent: &Intent<'_>,
+    now: jiff::Timestamp,
+) -> Result<Uuid, CommitError> {
+    let composed = Composed::of(intent, now)?;
+    let mut tx = application.pool().begin().await?;
+    let id = store::record(&mut tx, subject, &composed.point()).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
 impl Case {
-    async fn intend(&self, key: &CommitKey) -> Uuid {
+    pub(crate) async fn intend(&self, key: &CommitKey) -> Uuid {
         intend(
             &self.stores.application,
             &self.subject,
@@ -180,7 +196,7 @@ impl Case {
         .unwrap()
     }
 
-    fn committer(&self) -> Committer<ItsRestCdr> {
+    pub(crate) fn committer(&self) -> Committer<ItsRestCdr> {
         Committer::new(
             self.stores.application.clone(),
             self.adapter.clone(),
@@ -191,7 +207,7 @@ impl Case {
     }
 }
 
-fn key(point: &str) -> CommitKey {
+pub(crate) fn key(point: &str) -> CommitKey {
     CommitKey::new(EXECUTION, "/definition/tasks/1", point, 0).unwrap()
 }
 
@@ -252,10 +268,16 @@ async fn a_killed_commit_is_reconciled_to_exactly_one_composition() {
             // The killed attempt: its write reached the CDR, and its transaction,
             // which held the claim, rolled back with nothing recorded.
             let mut tx = case.stores.application.pool().begin().await.unwrap();
-            let claimed = store::claim(&mut tx, &[], &ferrotask_store::halt::Halts::default())
-                .await
-                .unwrap()
-                .unwrap();
+            let (mut claimed, _until) = store::lease::claim(
+                &mut tx,
+                ("killed", Duration::from_secs(60)),
+                1,
+                &[],
+                &ferrotask_store::halt::Halts::default(),
+            )
+            .await
+            .unwrap();
+            let claimed = claimed.pop().unwrap();
             let opened = claimed.open(&mut tx, &kek()).await.unwrap();
             let composition: Composition = serde_json::from_slice(&opened.composition).unwrap();
             case.adapter
@@ -472,7 +494,7 @@ impl Case {
         )
     }
 
-    async fn state(&self, id: Uuid) -> State {
+    pub(crate) async fn state(&self, id: Uuid) -> State {
         store::point(self.stores.application.pool(), id)
             .await
             .unwrap()

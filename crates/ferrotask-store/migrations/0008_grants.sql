@@ -31,6 +31,12 @@ GRANT SELECT, INSERT, DELETE ON reevaluation TO ferrotask_application;
 -- NOTE: PostgreSQL SELECT, the locking clause: FOR UPDATE takes UPDATE on one column, here the mark time.
 GRANT UPDATE (marked_at) ON reevaluation TO ferrotask_application;
 GRANT SELECT, INSERT ON hook_card, hook_suggestion, hook_feedback TO ferrotask_application;
+-- An event subscription is ended by an update, and its deliveries move on.
+GRANT SELECT, INSERT, UPDATE (ended_at, row_version) ON event_subscription
+  TO ferrotask_application;
+GRANT SELECT, INSERT ON event_subscription_subject TO ferrotask_application;
+GRANT SELECT, INSERT, UPDATE (delivered_seq, attempts, next_attempt_at) ON event_delivery
+  TO ferrotask_application;
 GRANT SELECT, INSERT, UPDATE (state) ON action_offer TO ferrotask_application;
 GRANT SELECT, INSERT, UPDATE (disarmed_at, stale_at) ON watch TO ferrotask_application;
 GRANT SELECT, INSERT, DELETE ON watch_reread, occurrence, suspension TO ferrotask_application;

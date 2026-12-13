@@ -16,7 +16,11 @@
 //! refusal by code and pointer, after the load or after the `deployment`
 //! it names; a `valid` case expects every test case of the module's suites
 //! to pass (master11), and a `request` case expects the same of test cases
-//! that each name the case's rule as their `expected_refusal`.
+//! that each name the case's rule as their `expected_refusal`. An
+//! `automation` case binds its module's `$sha256:file:<template>` and
+//! `$sha256:module` strings to those digests, runs the module's test cases,
+//! and expects each to pass with exactly the refusals its `expect.refused`
+//! names by output (master13, Automation refusals).
 //!
 //! The rules are the codes of master13's refusal tables, the statuses of
 //! master10, the hit policies of master08 and the allowed unattended act. A
@@ -32,7 +36,6 @@
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use ferrotask_cds::canonical::{DigestAlgorithm, module_bytes};
@@ -40,6 +43,7 @@ use ferrotask_cds::load::{Deployment, LoadContext};
 use ferrotask_cds::set::{LoadFailure, ModuleSet};
 use ferrotask_cds::suite;
 use ferrotask_cds::trust::Keyring;
+use ferrotask_testkit::pass_list::{self, Run};
 use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
 use serde_json::{Value, json};
 
@@ -57,23 +61,6 @@ fn corpus() -> PathBuf {
 fn draft(chapter: &str) -> String {
     std::fs::read_to_string(root().join("docs/drafts/cds").join(chapter))
         .expect("the draft chapter reads")
-}
-
-/// Every `*.case.json` under `dir`, by its path relative to the corpus.
-fn case_files(dir: &Path, out: &mut BTreeMap<String, PathBuf>) {
-    for entry in std::fs::read_dir(dir).expect("the case directory reads") {
-        let path = entry.expect("an entry reads").path();
-        if path.is_dir() {
-            case_files(&path, out);
-        } else if path.to_string_lossy().ends_with(".case.json") {
-            let relative = path
-                .strip_prefix(corpus())
-                .expect("under the corpus")
-                .to_string_lossy()
-                .into_owned();
-            out.insert(relative, path);
-        }
-    }
 }
 
 /// The literals of the rows that hold one backticked literal alone, in
@@ -208,11 +195,120 @@ fn module(spec: &Value, set: &ModuleSet) -> Result<Value, String> {
     Ok(document)
 }
 
+/// Replaces every `$sha256:file:<name>` string of an automation case's
+/// module by the SHA-256 of that fixture template, then every
+/// `$sha256:module` string by the module's own SHA-256 digest computed with
+/// each case's `grant` member removed (master11, "Comparison rules",
+/// Unattended acts).
+fn bind(document: &mut Value) -> Result<(), String> {
+    fn walk(value: &mut Value, replace: &dyn Fn(&str) -> Option<String>) {
+        match value {
+            Value::String(text) => {
+                if let Some(new) = replace(text) {
+                    *text = new;
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(|item| walk(item, replace)),
+            Value::Object(members) => members.values_mut().for_each(|item| walk(item, replace)),
+            _ => {}
+        }
+    }
+    walk(document, &|text| {
+        let name = text.strip_prefix("$sha256:file:")?;
+        let bytes = std::fs::read(format!(
+            "{}/tests/fixtures/templates/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .ok()?;
+        Some(DigestAlgorithm::Sha256.hex(&bytes))
+    });
+    let mut bare = document.clone();
+    for suite in bare["test_suites"].as_array_mut().into_iter().flatten() {
+        for case in suite["cases"].as_array_mut().into_iter().flatten() {
+            if let Some(members) = case.as_object_mut() {
+                members.remove("grant");
+            }
+        }
+    }
+    let mut scratch = ModuleSet::default();
+    let refused = load(&mut scratch, &bare)?;
+    if !refused.is_empty() {
+        return Err(format!(
+            "the module without its grants is refused: {refused:?}"
+        ));
+    }
+    let id = bare["id"]["value"].as_str().ok_or("no id")?;
+    let digest = scratch
+        .get(id)
+        .ok_or("the module is not loaded")?
+        .digest(DigestAlgorithm::Sha256)
+        .value;
+    walk(document, &|text| {
+        (text == "$sha256:module").then(|| digest.clone())
+    });
+    Ok(())
+}
+
+/// Runs an automation case's module and compares each test case's
+/// refusals with `expect.refused` (master13, Automation refusals).
+async fn automation(
+    case: &Value,
+    rule: &str,
+    set: &ModuleSet,
+    document: &Value,
+) -> Result<(), String> {
+    let id = document["id"]["value"].as_str().ok_or("no id")?;
+    let loaded = set.get(id).ok_or("the module is not loaded")?;
+    let reports = suite::run(loaded, &engine()).await;
+    if reports.is_empty() {
+        return Err("the module has no test case".to_owned());
+    }
+    let expected: BTreeMap<String, String> = case["expect"]["refused"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(output, code)| (output.clone(), code.as_str().unwrap_or_default().to_owned()))
+        .collect();
+    let witnessed = if rule == "automation:allowed" {
+        expected.is_empty()
+    } else {
+        expected.values().any(|code| code == rule)
+    };
+    if !witnessed {
+        return Err(format!("the case expects no act refused with {rule}"));
+    }
+    let mut failures = Vec::new();
+    for report in &reports {
+        failures.extend(
+            report
+                .failures
+                .iter()
+                .map(|f| format!("{}: {f}", report.case)),
+        );
+        let found: BTreeMap<String, String> = report
+            .refusals
+            .iter()
+            .map(|(output, code)| (output.clone(), (*code).to_owned()))
+            .collect();
+        if found != expected {
+            failures.push(format!(
+                "{}: refused {found:?}, expected {expected:?}",
+                report.case
+            ));
+        }
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join(" | "))
+    }
+}
+
 /// A load's refusals, empty when the module loads.
 fn load(set: &mut ModuleSet, document: &Value) -> Result<Vec<Value>, String> {
     let artefacts = artefacts();
     let plans = plans("individual");
-    let keyring = Keyring::new();
+    let keyring = Keyring::default();
     let context = LoadContext {
         keyring: &keyring,
         artefacts: &artefacts,
@@ -251,7 +347,7 @@ fn deploy(set: &ModuleSet, id: &str, spec: &Value) -> Result<Vec<Value>, String>
     }
     let artefacts = artefacts();
     let plans = plans("individual");
-    let keyring = Keyring::new();
+    let keyring = Keyring::default();
     let context = LoadContext {
         keyring: &keyring,
         artefacts: &artefacts,
@@ -293,7 +389,7 @@ fn witnesses(rule: &str, document: &Value) -> bool {
 /// Runs one case; `Ok` when it has its expected outcome.
 async fn run(case: &Value) -> Result<(), String> {
     let rule = case["rule"].as_str().ok_or("a case has no rule")?;
-    let mut set = ModuleSet::new();
+    let mut set = ModuleSet::default();
     for spec in case
         .get("imports")
         .and_then(Value::as_array)
@@ -306,7 +402,10 @@ async fn run(case: &Value) -> Result<(), String> {
             return Err(format!("an import is refused: {refused:?}"));
         }
     }
-    let document = module(&case["module"], &set)?;
+    let mut document = module(&case["module"], &set)?;
+    if case["suite"] == "automation" {
+        bind(&mut document)?;
+    }
     let refused = load(&mut set, &document)?;
     match case["suite"].as_str().unwrap_or_default() {
         "invalid" => {
@@ -369,128 +468,32 @@ async fn run(case: &Value) -> Result<(), String> {
                 Err(failures.join(" | "))
             }
         }
+        "automation" => {
+            if !refused.is_empty() {
+                return Err(format!("the module is refused: {refused:?}"));
+            }
+            automation(case, rule, &set, &document).await
+        }
         other => Err(format!("no suite {other}")),
     }
 }
 
-/// The pass list as written: each case path with its listed result, the
-/// pending lines by rule, and the total.
-#[derive(Debug, Default)]
-struct PassList {
-    passes: BTreeSet<String>,
-    fails: BTreeSet<String>,
-    pending: BTreeMap<String, String>,
-    total: Option<usize>,
-}
-
-fn read_pass_list(text: &str) -> PassList {
-    let mut list = PassList::default();
-    for line in text
-        .lines()
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-    {
-        if let Some(total) = line.strip_prefix("total ") {
-            list.total = total.parse().ok();
-        } else if let Some(rest) = line.strip_prefix("fail ") {
-            list.fails.insert(
-                rest.split_once(": ")
-                    .map_or(rest, |(path, _)| path)
-                    .to_owned(),
-            );
-        } else if let Some(rest) = line.strip_prefix("pending ") {
-            let (rule, reason) = rest.split_once(": ").unwrap_or((rest, ""));
-            list.pending.insert(rule.to_owned(), reason.to_owned());
-        } else {
-            list.passes.insert(line.to_owned());
-        }
-    }
-    list
-}
-
-fn write_pass_list(
-    results: &BTreeMap<String, Result<(), String>>,
-    pending: &BTreeMap<String, String>,
-) -> String {
-    let mut out = String::from(
-        "# SPDX-FileCopyrightText: Cadasto B.V.\n# SPDX-License-Identifier: BUSL-1.1\n",
-    );
-    for (path, result) in results {
-        match result {
-            Ok(()) => writeln!(out, "{path}"),
-            Err(reason) => writeln!(out, "fail {path}: {}", reason.replace('\n', " ")),
-        }
-        .expect("writes to a string");
-    }
-    for (rule, reason) in pending {
-        writeln!(out, "pending {rule}: {reason}").expect("writes to a string");
-    }
-    writeln!(out, "total {}", results.len() + pending.len()).expect("writes to a string");
-    out
-}
-
 #[tokio::test]
 async fn the_cds_cases_hold_to_the_pass_list() {
-    let mut files = BTreeMap::new();
-    case_files(&corpus().join("cases"), &mut files);
-    let mut results = BTreeMap::new();
-    let mut covered = BTreeSet::new();
+    let files = pass_list::case_files(&corpus(), &corpus().join("cases"))
+        .expect("the case directory reads");
+    let mut outcome = Run::default();
     for (path, file) in &files {
         let case: Value = serde_json::from_slice(&std::fs::read(file).expect("the case reads"))
             .unwrap_or_else(|error| panic!("{path} is no JSON: {error}"));
-        covered.insert(case["rule"].as_str().unwrap_or_default().to_owned());
-        results.insert(path.clone(), run(&case).await);
+        outcome
+            .covered
+            .insert(case["rule"].as_str().unwrap_or_default().to_owned());
+        outcome.results.insert(path.clone(), run(&case).await);
     }
     let list_path = corpus().join("pass-list.txt");
-    let committed = std::fs::read_to_string(&list_path).unwrap_or_default();
-    let list = read_pass_list(&committed);
-    let expected = write_pass_list(&results, &list.pending);
-    if std::env::var("FERROTASK_PASS_LIST").as_deref() == Ok("write") {
-        std::fs::write(&list_path, &expected).expect("the pass list writes");
-        return;
-    }
-    let rules = draft_rules();
-    let mut problems = Vec::new();
-    for (path, result) in &results {
-        match (result, list.passes.contains(path)) {
-            (Ok(()), false) => problems.push(format!("{path} passes and is not listed as a pass")),
-            (Err(reason), true) => {
-                problems.push(format!("{path} is listed as a pass and fails: {reason}"));
-            }
-            _ => {}
-        }
-    }
-    for listed in list.passes.iter().chain(&list.fails) {
-        if !results.contains_key(listed) {
-            problems.push(format!("{listed} is listed and has no case file"));
-        }
-    }
-    for rule in list.pending.keys() {
-        if covered.contains(rule) {
-            problems.push(format!("{rule} has a case and is still pending"));
-        }
-        if !rules.contains(rule) {
-            problems.push(format!("{rule} is pending and is no rule of the draft"));
-        }
-    }
-    for rule in &covered {
-        if !rules.contains(rule) {
-            problems.push(format!(
-                "a case names {rule}, which is no rule of the draft"
-            ));
-        }
-    }
-    for rule in &rules {
-        if !covered.contains(rule) && !list.pending.contains_key(rule) {
-            problems.push(format!("{rule} has neither a case nor a pending line"));
-        }
-    }
-    if list.total != Some(results.len() + list.pending.len()) {
-        problems.push(format!(
-            "the total {:?} is not the {} cases and pending rules",
-            list.total,
-            results.len() + list.pending.len()
-        ));
-    }
+    let problems =
+        pass_list::hold(&list_path, &outcome, &draft_rules()).expect("the pass list writes");
     assert!(
         problems.is_empty(),
         "the CDS cases disagree with {}; rerun with FERROTASK_PASS_LIST=write after review:\n{}",

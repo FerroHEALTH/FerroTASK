@@ -229,7 +229,7 @@ impl TypeEnv for PlanContext {
     }
 
     fn model_conforms(&self, sub: &str, sup: &str) -> bool {
-        rm::conforms(sub, sup)
+        openehr_rm::v1_1::model::is_a(sub, sup)
     }
 }
 
@@ -413,7 +413,7 @@ impl TypeEnv for NoModel {
     }
 
     fn model_conforms(&self, sub: &str, sup: &str) -> bool {
-        rm::conforms(sub, sup)
+        openehr_rm::v1_1::model::is_a(sub, sup)
     }
 }
 

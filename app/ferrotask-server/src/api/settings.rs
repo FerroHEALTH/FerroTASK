@@ -158,11 +158,6 @@ impl ChangeRequest {
     }
 }
 
-/// The entity tag of the open change request `id`.
-fn open_tag(id: i64) -> Tag {
-    Tag::new(id, "proposed")
-}
-
 /// The body of a created change request under `Prefer: return=identifier`.
 #[derive(Debug, Serialize)]
 struct Identifier {
@@ -207,7 +202,7 @@ pub async fn propose(
     let request = pending(&api, proposal).await?;
     Ok(Created {
         location: format!("/change_request/{proposal}"),
-        tag: Some(open_tag(proposal)),
+        tag: Some(Tag::new(proposal, "proposed")),
         identifier: Identifier { uid: proposal },
         representation: request,
     }
@@ -234,7 +229,7 @@ async fn pending(api: &Shared, id: i64) -> Result<ChangeRequest, ApiError> {
 /// [`proc::UNAVAILABLE`] when they cannot be read.
 pub async fn requests(
     api: Shared,
-    _principal: Principal,
+    principal: Principal,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
@@ -243,9 +238,32 @@ pub async fn requests(
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
         .filter(|row| row.state == State::Proposed)
-        .map(ChangeRequest::of)
+        .map(|row| {
+            ChangeRequest::of(row).and_then(|request| {
+                serde_json::to_value(request).map_err(|error| ApiError::store(&error))
+            })
+        })
         .collect::<Result<Vec<_>, ApiError>>()?;
+    let mut requests = requests;
+    for mapping in crate::api::user_mappings::pending(&api, &principal).await? {
+        requests.push(serde_json::to_value(mapping).map_err(|error| ApiError::store(&error))?);
+    }
     Ok(binding::read(&page.apply(requests), None))
+}
+
+/// The change request a path names: a setting's by its integer id, a user
+/// mapping's by the mapping's UUID.
+enum Named {
+    Setting(i64),
+    Mapping(uuid::Uuid),
+}
+
+/// The change request `text` names.
+fn named(text: &str) -> Result<Named, ApiError> {
+    match uuid::Uuid::try_parse(text) {
+        Ok(mapping) => Ok(Named::Mapping(mapping)),
+        Err(_not_uuid) => request_id(text).map(Named::Setting),
+    }
 }
 
 /// The change request id a path names.
@@ -263,12 +281,17 @@ fn request_id(text: &str) -> Result<i64, ApiError> {
 /// [`proc::UNAVAILABLE`].
 pub async fn request(
     api: Shared,
-    _principal: Principal,
+    principal: Principal,
     Path(text): Path<String>,
 ) -> Result<Response, ApiError> {
-    let id = request_id(&text)?;
+    let id = match named(&text)? {
+        Named::Mapping(mapping) => {
+            return crate::api::user_mappings::request(&api, &principal, mapping).await;
+        }
+        Named::Setting(id) => id,
+    };
     let request = pending(&api, id).await?;
-    Ok(binding::read(&request, Some(&open_tag(id))))
+    Ok(binding::read(&request, Some(&Tag::new(id, "proposed"))))
 }
 
 /// A decision on a change request.
@@ -312,9 +335,22 @@ pub async fn decide(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
-    let id = request_id(&text)?;
+    let id = match named(&text)? {
+        Named::Mapping(mapping) => {
+            let decision: Decision = binding::json(&body)?;
+            let approved = matches!(decision.state, Decided::Approved);
+            return crate::api::user_mappings::decide(
+                &api,
+                &principal,
+                mapping,
+                (&headers, approved),
+            )
+            .await;
+        }
+        Named::Setting(id) => id,
+    };
     pending(&api, id).await?;
-    open_tag(id).check(&headers)?;
+    Tag::new(id, "proposed").check(&headers)?;
     let decision: Decision = binding::json(&body)?;
     let service = service(&api)?;
     let committed = match decision.state {
@@ -344,9 +380,14 @@ pub async fn withdraw(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
-    let id = request_id(&text)?;
+    let Named::Setting(id) = named(&text)? else {
+        return Err(ApiError::new(
+            proc::STATE,
+            "a user mapping proposal is replaced by another, never withdrawn",
+        ));
+    };
     pending(&api, id).await?;
-    open_tag(id).check(&headers)?;
+    Tag::new(id, "proposed").check(&headers)?;
     service(&api)?
         .withdraw(&principal.person, id)
         .await

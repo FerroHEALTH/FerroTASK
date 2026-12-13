@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use ferrotask_store::scope::{self, Left, NewScope, ScopeError, ScopeId, ScopeKind};
 use ferrotask_store::store::Store;
 use ferrotask_store::timer::{
-    self, ClaimInstant, DueTimer, FireError, LocalRule, NewSubscription, NewTimer, TimerError,
+    self, BatchEffect, ClaimInstant, DueTimer, FireError, LocalRule, NewSubscription, NewTimer,
+    TimerError,
 };
 use jiff::{SignedDuration, Timestamp};
 use serde_json::value::RawValue;
@@ -159,6 +160,35 @@ async fn leave_committed(pool: &PgPool, scope: ScopeId, seq: i64) -> Left {
 #[error("the effect failed")]
 struct EffectFailed;
 
+/// Fires the earliest due timer through the scheduler's own path,
+/// [`timer::fire_batch`] with a limit of one: the timer it fired, `None`
+/// when none is due, or the failure that stopped it.
+async fn fire_one<E, F>(
+    pool: &PgPool,
+    claimant: &str,
+    at: ClaimInstant,
+    effect: F,
+) -> Result<Option<DueTimer>, FireError<E>>
+where
+    E: std::error::Error + 'static,
+    F: timer::BatchFn<E>,
+{
+    let batch = timer::fire_batch(pool, claimant, at, 1, effect).await?;
+    match batch.stopped {
+        Some(error) => Err(error),
+        None => Ok(batch.fired.into_iter().next()),
+    }
+}
+
+/// The effect that records the timer's firing and writes nothing else.
+fn recorded<'a>(
+    _: &'a mut PgConnection,
+    due: &'a DueTimer,
+    _batch: &'a [DueTimer],
+) -> BatchEffect<'a, EffectFailed> {
+    Box::pin(async move { Ok(Some(firing(due))) })
+}
+
 #[tokio::test]
 async fn two_schedulers_on_one_store_fire_each_timer_exactly_once() {
     if !admitted("two_schedulers_on_one_store_fire_each_timer_exactly_once") {
@@ -181,18 +211,20 @@ async fn two_schedulers_on_one_store_fire_each_timer_exactly_once() {
     }
     let scheduler = |claimant: &'static str, pool: PgPool| async move {
         let mut fired = 0_u32;
-        while timer::fire_due::<EffectFailed, _>(
+        while fire_one(
             &pool,
             claimant,
             ClaimInstant::At(noon()),
-            async |tx, due| {
-                sqlx::query("INSERT INTO fired_effect (timer_id, claimant) VALUES ($1, $2)")
-                    .bind(due.id.0)
-                    .bind(claimant)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(|_effect| EffectFailed)?;
-                Ok(firing(due))
+            |tx, due, _batch| {
+                Box::pin(async move {
+                    sqlx::query("INSERT INTO fired_effect (timer_id, claimant) VALUES ($1, $2)")
+                        .bind(due.id.0)
+                        .bind(claimant)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|_effect| EffectFailed)?;
+                    Ok::<_, EffectFailed>(Some(firing(due)))
+                })
             },
         )
         .await
@@ -260,12 +292,9 @@ async fn a_kill_mid_transaction_leaves_the_timer_for_the_next_loop() {
         .unwrap();
     probe.rollback().await.unwrap();
 
-    let failed = timer::fire_due(
-        &pool,
-        "replica-2",
-        ClaimInstant::At(noon()),
-        async |_, _| Err::<Box<RawValue>, _>(EffectFailed),
-    )
+    let failed = fire_one(&pool, "replica-2", ClaimInstant::At(noon()), |_, _, _| {
+        Box::pin(async { Err::<Option<Box<RawValue>>, _>(EffectFailed) })
+    })
     .await;
     assert!(
         matches!(failed, Err(FireError::Effect(EffectFailed))),
@@ -281,15 +310,10 @@ async fn a_kill_mid_transaction_leaves_the_timer_for_the_next_loop() {
         .expect("the timer is free for the next loop");
     probe.rollback().await.unwrap();
 
-    let fired = timer::fire_due(
-        &pool,
-        "replica-2",
-        ClaimInstant::At(noon()),
-        async |_, due| Ok::<_, EffectFailed>(firing(due)),
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    let fired = fire_one(&pool, "replica-2", ClaimInstant::At(noon()), recorded)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(armed, fired.id, "the next loop fires it");
     let claimant: String = sqlx::query_scalar("SELECT claimed_by FROM timer WHERE timer_id = $1")
         .bind(armed.0)
@@ -313,14 +337,9 @@ async fn overdue_timers_fire_in_due_order_with_their_original_due_instant() {
     }
     arm_committed(&pool, id, task_plan, noon() + minutes(1), "later").await;
     let mut order = Vec::new();
-    while let Some(due) = timer::fire_due(
-        &pool,
-        "restarted",
-        ClaimInstant::At(noon()),
-        async |_, due| Ok::<_, EffectFailed>(firing(due)),
-    )
-    .await
-    .unwrap()
+    while let Some(due) = fire_one(&pool, "restarted", ClaimInstant::At(noon()), recorded)
+        .await
+        .unwrap()
     {
         order.push((due.idempotency_key.clone(), due.due_at));
     }
@@ -353,10 +372,7 @@ async fn the_database_clock_decides_when_a_timer_is_due() {
     let past = arm_committed(&pool, id, task_plan, now - minutes(60), "past").await;
     arm_committed(&pool, id, task_plan, now + minutes(60), "future").await;
     let mut fired = Vec::new();
-    while let Some(due) =
-        timer::fire_due(&pool, "replica", ClaimInstant::Database, async |_, due| {
-            Ok::<_, EffectFailed>(firing(due))
-        })
+    while let Some(due) = fire_one(&pool, "replica", ClaimInstant::Database, recorded)
         .await
         .unwrap()
     {
@@ -412,12 +428,10 @@ async fn a_timer_keeps_its_local_rule() {
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    let fired = timer::fire_due(&pool, "replica", ClaimInstant::At(due), async |_, due| {
-        Ok::<_, EffectFailed>(firing(due))
-    })
-    .await
-    .unwrap()
-    .unwrap();
+    let fired = fire_one(&pool, "replica", ClaimInstant::At(due), recorded)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
         Some(rule),
         fired.rule,
@@ -469,24 +483,14 @@ async fn leaving_a_scope_leaves_every_scope_inside_and_disarms_their_arms() {
     assert_eq!(vec![inner], left.disarmed_timers);
     assert_eq!(vec![subscription], left.disarmed_subscriptions);
 
-    let fired = timer::fire_due(
-        &pool,
-        "replica",
-        ClaimInstant::At(noon()),
-        async |_, due| Ok::<_, EffectFailed>(firing(due)),
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    let fired = fire_one(&pool, "replica", ClaimInstant::At(noon()), recorded)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(outer, fired.id, "the work plan's timer is still armed");
-    let none = timer::fire_due(
-        &pool,
-        "replica",
-        ClaimInstant::At(noon()),
-        async |_, due| Ok::<_, EffectFailed>(firing(due)),
-    )
-    .await
-    .unwrap();
+    let none = fire_one(&pool, "replica", ClaimInstant::At(noon()), recorded)
+        .await
+        .unwrap();
     assert_eq!(None, none, "a disarmed timer never fires");
     let seqs: Vec<Option<i64>> = sqlx::query_scalar(
         "SELECT left_at_seq FROM scope WHERE execution_id = $1 ORDER BY opened_at, scope_id",
@@ -659,14 +663,9 @@ async fn a_claim_and_a_leave_of_its_scope_serialise_on_the_timer() {
 
 async fn fire_all(pool: &PgPool) -> Vec<String> {
     let mut fired = Vec::new();
-    while let Some(due) = timer::fire_due(
-        &pool.clone(),
-        "replica",
-        ClaimInstant::At(noon()),
-        async |_, due| Ok::<_, EffectFailed>(firing(due)),
-    )
-    .await
-    .unwrap()
+    while let Some(due) = fire_one(&pool.clone(), "replica", ClaimInstant::At(noon()), recorded)
+        .await
+        .unwrap()
     {
         fired.push(due.idempotency_key);
     }
@@ -881,15 +880,10 @@ async fn no_arm_outlives_its_scope() {
                 .unwrap_or_else(|error| panic!("seed {seed} step {step} did not commit: {error}"));
             assert_eq!(0, violations(&pool, id).await, "seed {seed} step {step}");
         }
-        while timer::fire_due(
-            &pool,
-            "replica",
-            ClaimInstant::At(noon()),
-            async |_, due| Ok::<_, EffectFailed>(firing(due)),
-        )
-        .await
-        .unwrap()
-        .is_some()
+        while fire_one(&pool, "replica", ClaimInstant::At(noon()), recorded)
+            .await
+            .unwrap()
+            .is_some()
         {}
         assert_eq!(0, violations(&pool, id).await, "seed {seed} after firing");
     }
@@ -1138,7 +1132,7 @@ async fn a_failing_effect_ends_its_batch_and_frees_only_its_timer() {
         "replica-1",
         ClaimInstant::At(noon()),
         10,
-        |_tx, due: &DueTimer, _batch: &[DueTimer]| -> timer::BatchEffect<'_, EffectFailed> {
+        |_tx, due: &DueTimer, _batch: &[DueTimer]| -> BatchEffect<'_, EffectFailed> {
             let fails = due.idempotency_key == "third";
             let record = firing(due);
             Box::pin(async move { (!fails).then_some(Some(record)).ok_or(EffectFailed) })
@@ -1194,7 +1188,7 @@ async fn a_batch_in_safe_mode_fires_nothing() {
         "replica-1",
         ClaimInstant::At(noon()),
         10,
-        |_tx, due: &DueTimer, _batch: &[DueTimer]| -> timer::BatchEffect<'_, EffectFailed> {
+        |_tx, due: &DueTimer, _batch: &[DueTimer]| -> BatchEffect<'_, EffectFailed> {
             let record = firing(due);
             Box::pin(async move { Ok(Some(record)) })
         },

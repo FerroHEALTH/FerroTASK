@@ -255,7 +255,7 @@ pub async fn claim_due(
     let Some(halted) = halted(tx).await? else {
         return Ok(None);
     };
-    claim_one(tx, claimant, at, &halted).await
+    Ok(claim_up_to(tx, claimant, at, &halted, 1).await?.pop())
 }
 
 /// The artefacts whose timers are held, or `None` while every timer is
@@ -269,17 +269,6 @@ async fn halted(tx: &mut PgConnection) -> Result<Option<Vec<Vec<u8>>>, TimerErro
     Ok(Some(
         halts.artefacts.iter().map(|hash| hash.to_vec()).collect(),
     ))
-}
-
-/// Claims the earliest due timer no other transaction holds and no halt in
-/// `halted` holds, for `claimant`, in `tx`.
-async fn claim_one(
-    tx: &mut PgConnection,
-    claimant: &str,
-    at: ClaimInstant,
-    halted: &[Vec<u8>],
-) -> Result<Option<DueTimer>, TimerError> {
-    Ok(claim_up_to(tx, claimant, at, halted, 1).await?.pop())
 }
 
 /// Claims up to `limit` of the earliest due timers no other transaction
@@ -365,61 +354,6 @@ pub async fn mark_fired(
     } else {
         Err(TimerError::NotClaimed)
     }
-}
-
-/// Claims the earliest due timer for `claimant`, runs `effect` on it in the
-/// claim's transaction, records the firing record the effect returns and
-/// commits, or returns `Ok(None)` when no timer is due.
-///
-/// Whichever replica claims a timer, it takes effect exactly once: an
-/// effect that fails rolls the claim back, and the timer stays for the next
-/// loop.
-///
-/// # Errors
-///
-/// Returns the effect's error, or [`FireError::Timer`] when the claim, the
-/// mark or the commit fails; nothing the effect wrote is then stored.
-pub async fn fire_due<E, F>(
-    pool: &PgPool,
-    claimant: &str,
-    at: ClaimInstant,
-    effect: F,
-) -> Result<Option<DueTimer>, FireError<E>>
-where
-    E: std::error::Error + 'static,
-    F: AsyncFnOnce(&mut PgConnection, &DueTimer) -> Result<Box<RawValue>, E>,
-{
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|error| FireError::Timer(TimerError::Store(error)))?;
-    let Some(timer) = claim_due(&mut tx, claimant, at)
-        .await
-        .map_err(FireError::Timer)?
-    else {
-        return Ok(None);
-    };
-    let marked = match effect(&mut tx, &timer).await {
-        Ok(firing) => mark_fired(&mut tx, &timer, &firing)
-            .await
-            .map_err(FireError::Timer),
-        Err(error) => Err(FireError::Effect(error)),
-    };
-    if let Err(error) = marked {
-        // A dropped transaction rolls back only when its connection is next
-        // used, so the claim is rolled back here to free the timer at once.
-        if let Err(rollback) = tx.rollback().await {
-            tracing::warn!(
-                error = %rollback,
-                "a failed firing's rollback failed; the server ends the session and its locks"
-            );
-        }
-        return Err(error);
-    }
-    tx.commit()
-        .await
-        .map_err(|error| FireError::Timer(TimerError::Store(error)))?;
-    Ok(Some(timer))
 }
 
 /// The future of one timer's effect in [`fire_batch`]: the firing record,

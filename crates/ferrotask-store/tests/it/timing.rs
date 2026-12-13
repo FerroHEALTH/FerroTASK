@@ -27,6 +27,7 @@ use ferrotask_store::store::Store;
 use ferrotask_store::timer::{self, BatchEffect, ClaimInstant, DueTimer};
 use ferrotask_store::timing;
 use ferrotask_store::transition::Recording;
+use ferrotask_store::unit::Unit;
 use ferrotask_testkit::cdr::FixtureCdr;
 use ferrotask_testkit::containers::Postgres;
 use jiff::Timestamp;
@@ -293,7 +294,7 @@ async fn moved_as(
     .unwrap();
     let now = instant(at).to_zoned_datetime(TimeZone::UTC);
     executor::after_move(
-        &mut tx,
+        &mut Unit::new(&mut tx),
         &FixtureCdr::default(),
         &Moved {
             execution_id: EXECUTION,
