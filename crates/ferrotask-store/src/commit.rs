@@ -8,11 +8,11 @@
 //! any CDR call: the EHR it goes to and the composition, each sealed under
 //! the EHR's own key, so an erasure shreds them with the key. One key holds
 //! one row, so writing an intent twice keeps the first. A point is claimed
-//! by a lease ([`claim`]): a short transaction names the claimant and the
+//! by a lease ([`lease::claim`]): a short transaction names the claimant and the
 //! instant the lease ends under `FOR UPDATE SKIP LOCKED` and commits, so
 //! two replicas never attempt one point at once and no transaction is open
 //! while the CDR is called. The outcome is recorded in a second
-//! transaction that holds the lease ([`leased`]) and ends it. A process
+//! transaction that holds the lease ([`lease::leased`]) and ends it. A process
 //! killed during the attempt leaves the point claimable once its lease
 //! ends, and the next claim asks the CDR for the key first. A failed attempt keeps the CDR
 //! status, the typed refusal class and the request id, never the CDR's
@@ -29,10 +29,12 @@ use zeroize::Zeroizing;
 use serde_json::value::RawValue;
 use sqlx::{Postgres, Transaction};
 
-use crate::halt::{HaltError, Halts, in_force};
+use crate::halt::{HaltError, in_force};
 use crate::history::{self, ArtefactKind, BODY_COLUMN, Body, HistoryError, Record};
 use crate::journal::{Appended, EntryType, JournalError, JournalSigner, SinkView, append};
 use crate::seal::{Kek, SEAL_ALGORITHM, SealError, SubjectKey, random_id};
+
+pub mod lease;
 
 /// The event kind of a commit attempt in the point's history chain.
 pub const COMMIT_ATTEMPT: &str = "commit_attempt";
@@ -386,101 +388,6 @@ type ClaimRow = (
     Vec<u8>,
     Option<Vec<u8>>,
 );
-
-/// A lease on a claimed point: who holds it and until when, in
-/// microseconds of the database clock since the epoch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Lease<'a> {
-    /// The claimant that holds it.
-    pub claimant: &'a str,
-    /// When it ends.
-    pub until: i64,
-}
-
-/// Claims up to `limit` points in `intent` or `commit pending` for
-/// `claimant`, for `lease`, inside `tx`, and returns them with the instant
-/// their lease ends; the caller commits `tx` before it calls the CDR.
-///
-/// A point is claimed when its next attempt is due or `halts` halts the
-/// artefact that generated it, so a halt reaches it at once, and no lease
-/// on it holds, the one due earliest first, skipping the points another
-/// transaction holds and those in `attempted`, the points the caller has
-/// already attempted in this pass.
-///
-/// # Errors
-///
-/// Returns [`CommitPointError::Store`] when the statement fails,
-/// [`CommitPointError::Delay`] for a lease no interval holds and
-/// [`CommitPointError::UnknownState`] for a state this build does not know.
-pub async fn claim(
-    tx: &mut PgConnection,
-    (claimant, lease): (&str, std::time::Duration),
-    limit: usize,
-    attempted: &[Uuid],
-    halts: &Halts,
-) -> Result<(Vec<Claimed>, i64), CommitPointError> {
-    let halted: Vec<Vec<u8>> = halts.artefacts.iter().map(|hash| hash.to_vec()).collect();
-    let micros = i64::try_from(lease.as_micros()).map_err(|_overflow| CommitPointError::Delay)?;
-    let until: i64 = sqlx::query_scalar(
-        "SELECT (extract(epoch FROM date_trunc('milliseconds', clock_timestamp() \
-           + make_interval(secs => $1::double precision / 1e6))) * 1000000)::bigint",
-    )
-    .bind(micros)
-    .fetch_one(&mut *tx)
-    .await?;
-    let rows: Vec<ClaimRow> = sqlx::query_as(
-        "UPDATE commit_point SET claimed_by = $1, \
-           claimed_until = timestamptz 'epoch' + $2 * interval '1 microsecond' \
-         WHERE commit_id IN ( \
-           SELECT commit_id FROM commit_point WHERE commit_state IN ('intent', 'commit pending') \
-           AND (next_attempt_at <= clock_timestamp() OR $3 OR artefact_hash = ANY($4)) \
-           AND (claimed_until IS NULL OR claimed_until <= clock_timestamp()) \
-           AND commit_id <> ALL($6) \
-           ORDER BY next_attempt_at, commit_id LIMIT $5 FOR UPDATE SKIP LOCKED) \
-         RETURNING commit_id, execution_id, decision_uid, artefact_hash, commit_key, template_id, \
-         commit_state, attempts, description, key_id, seal_algorithm, ehr_id_sealed, \
-         composition_sealed, act_sealed",
-    )
-    .bind(claimant)
-    .bind(until)
-    .bind(halts.all())
-    .bind(halted)
-    .bind(i64::try_from(limit).unwrap_or(i64::MAX))
-    .bind(attempted)
-    .fetch_all(&mut *tx)
-    .await?;
-    let mut claimed = rows
-        .into_iter()
-        .map(claimed)
-        .collect::<Result<Vec<_>, _>>()?;
-    claimed.sort_by_key(|point| point.commit_id);
-    Ok((claimed, until))
-}
-
-/// Locks the point `commit_id` inside `tx` while `lease` holds it, and
-/// returns whether it does; a point whose lease ended and was claimed
-/// again, or whose state moved, is not the caller's to record.
-///
-/// # Errors
-///
-/// Returns [`CommitPointError::Store`] when the statement fails.
-pub async fn leased(
-    tx: &mut PgConnection,
-    commit_id: Uuid,
-    lease: Lease<'_>,
-) -> Result<bool, CommitPointError> {
-    let held: Option<i32> = sqlx::query_scalar(
-        "SELECT 1 FROM commit_point WHERE commit_id = $1 AND claimed_by = $2 \
-         AND claimed_until = timestamptz 'epoch' + $3 * interval '1 microsecond' \
-         AND commit_state IN ('intent', 'commit pending') FOR UPDATE",
-    )
-    .bind(commit_id)
-    .bind(lease.claimant)
-    .bind(lease.until)
-    .fetch_optional(&mut *tx)
-    .await?;
-    Ok(held.is_some())
-}
 
 /// Locks the point `commit_id` inside `tx`, whatever its state, for an
 /// operator's decision.

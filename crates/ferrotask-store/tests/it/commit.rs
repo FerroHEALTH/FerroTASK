@@ -100,7 +100,7 @@ async fn claim_one(
     attempted: &[Uuid],
     halts: &Halts,
 ) -> Result<Option<commit::Claimed>, CommitPointError> {
-    let (mut claimed, _until) = commit::claim(
+    let (mut claimed, _until) = commit::lease::claim(
         tx,
         ("replica", Duration::from_secs(60)),
         1,
