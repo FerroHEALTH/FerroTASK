@@ -35,15 +35,12 @@ use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::api::binding::{self, Created, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
-use crate::api::executions::{appended, head};
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
 use crate::task::{self, PerformerCommit, Request, TaskError};
@@ -295,7 +292,6 @@ pub async fn transition(
         }
         None => None,
     };
-    let from = head(&api, read.execution_id).await?;
     let at = api.now().await?;
     let who = Caller {
         source: Source::Performer,
@@ -310,7 +306,7 @@ pub async fn transition(
         }),
         _ => None,
     };
-    task::transition(
+    let applied = task::transition(
         &api.store,
         &principal.cdr,
         api.service.cdr(),
@@ -341,59 +337,45 @@ pub async fn transition(
     )
     .await
     .map_err(refused)?;
-    moved(
-        &api,
-        read.execution_id,
-        task_id,
-        from,
-        key.as_ref(),
-        &headers,
-    )
-    .await
+    task_event(&api, task_id, applied.event, key.as_ref(), &headers).await
 }
 
-/// The answer of a transition of `task_id` in `execution_id` made after the
-/// history's sequence `from`: `201` with the `Location` of its
-/// `TASK_TRANSITION_EVENT` and the task's new entity tag.
-async fn moved(
+/// The `201` answer of the event at `sequence` of the execution's history,
+/// with `Location`, the record's `tag` and its `representation`.
+pub(crate) fn event_created<R: Serialize>(
+    (execution_id, sequence): (Uuid, i64),
+    tag: Tag,
+    representation: R,
+    headers: &HeaderMap,
+) -> Response {
+    Created {
+        location: format!("/work_plan_execution/{execution_id}/history/{sequence}"),
+        tag: Some(tag),
+        identifier: EventIdentifier {
+            work_plan_execution: execution_id.to_string(),
+            sequence,
+        },
+        representation,
+    }
+    .answer(Prefer::of(headers))
+}
+
+/// The answer of an operation on `task_id` whose event is at `sequence`:
+/// `201` with the event's `Location` and the task's new entity tag.
+pub(crate) async fn task_event(
     api: &Api,
-    execution_id: Uuid,
     task_id: Uuid,
-    from: i64,
+    sequence: i64,
     key: Option<&SubjectKey>,
     headers: &HeaderMap,
 ) -> Result<Response, ApiError> {
-    let sequence = appended(
-        api,
-        execution_id,
-        from,
-        "TASK_TRANSITION_EVENT",
-        key,
-        |event| match event {
-            ExecutionEvent::TaskTransitionEvent(moved) => matches!(
-                moved.as_ref(),
-                TaskTransitionEvent::TaskTransitionEvent(data)
-                    if data.item_execution.value() == task_id.to_string()
-            ),
-            _ => false,
-        },
-    )
-    .await?
-    .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the transition recorded no event"))?;
     let after = executor::read_task(api.store.pool(), task_id, key)
         .await
         .map_err(executor_error)?;
-    Ok(Created {
-        location: format!(
-            "/work_plan_execution/{}/history/{sequence}",
-            after.execution_id
-        ),
-        tag: Some(Tag::new(task_id, after.row_version)),
-        identifier: EventIdentifier {
-            work_plan_execution: after.execution_id.to_string(),
-            sequence,
-        },
-        representation: after.task,
-    }
-    .answer(Prefer::of(headers)))
+    Ok(event_created(
+        (after.execution_id, sequence),
+        Tag::new(task_id, after.row_version),
+        after.task,
+        headers,
+    ))
 }

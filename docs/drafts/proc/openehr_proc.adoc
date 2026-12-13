@@ -3466,6 +3466,19 @@ h|Attribute h|Type h|Card. h|Meaning
 |`ended_time` |`Iso8601_date_time` |0..1 |When it was ended; assigned by the service.
 |===
 
+[#_event_delivery_class]
+==== EVENT_DELIVERY class
+
+[cols="2,3,1,5"]
+|===
+4+h|*EVENT_DELIVERY*
+4+|One delivery of a subscription: events of one execution, in sequence order.
+h|Attribute h|Type h|Card. h|Meaning
+|`subscription` |`HIER_OBJECT_ID` |1..1 |The subscription delivered for.
+|`execution` |`HIER_OBJECT_ID` |1..1 |The work plan execution whose history the events belong to.
+|`events` |`List<EXECUTION_EVENT>` |1..1 |The events, in sequence order.
+|===
+
 [#_validation_report_class]
 ==== VALIDATION_REPORT class
 
@@ -3486,7 +3499,7 @@ h|Attribute h|Type h|Card. h|Meaning
 |Rule |Statement
 
 |R17
-|A subscription delivers by `POST` of a `List<EXECUTION_EVENT>` to its `endpoint`. A delivery is complete on a `2xx` answer and retried otherwise; each event carries its execution uid and sequence, so a subscriber can drop repeats.
+|A subscription delivers by `POST` of an `EVENT_DELIVERY` to its `endpoint`, one execution's events in sequence order. A delivery is complete on a `2xx` answer and retried otherwise; the delivery names the execution and each event carries its sequence, so a subscriber can drop repeats.
 
 |R18
 |`callback` SHALL be bound to `POST /callback_notification` and answer `204`; a callback SHALL NOT be answered with any execution identifier.
