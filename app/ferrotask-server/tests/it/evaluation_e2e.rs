@@ -184,7 +184,7 @@ fn request(module: &LoadedModule, ehr: &EhrId) -> EvaluationRequest {
     )
     .unwrap();
     EvaluationRequest {
-        module: module.module().id.clone(),
+        module: Some(module.module().id.clone()),
         subject: HierObjectId::new(ehr.as_str()).unwrap(),
         time_zone: "Europe/Amsterdam".to_owned(),
         inputs: None,
@@ -194,6 +194,7 @@ fn request(module: &LoadedModule, ehr: &EhrId) -> EvaluationRequest {
         requested_time: instant.clone(),
         instant,
         request_id: Some("e2e-evaluation".to_owned()),
+        record: None,
         context: None,
     }
 }
@@ -268,7 +269,7 @@ async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
                 .find(|output| output.name == "note_count")
                 .expect("the module's output");
             assert_eq!(
-                Some(NOTES.to_string()),
+                Some(Box::new(serde_json::json!(NOTES))),
                 count.value,
                 "the output counts the EHR's committed notes"
             );

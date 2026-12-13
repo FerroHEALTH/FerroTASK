@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! A CDS Hooks call and the `DECISION_TRIGGER` of kind `cds_hook` it maps
-//! onto give the same result for the same inputs (CDS 3.0.0 draft master14,
-//! rule C12).
+//! A CDS Hooks call and the evaluation request with a `cds_hook` trigger it
+//! maps onto give the same result for the same inputs (CDS 3.0.0 draft
+//! master14, rule C8).
 
 #![expect(
     clippy::disallowed_types,
@@ -17,7 +17,8 @@ use ferrotask_cds::service::{Deployed, Results as _, Service};
 use ferrotask_server::hooks::catalog::StoreCatalog;
 use ferrotask_store::decision;
 use ferrotask_store::seal::Kek;
-use openehr_cds::draft::cds_3_0::binding::decision_trigger::DecisionTrigger;
+use openehr_cds::draft::cds_3_0::result::evaluation_context::EvaluationContext;
+use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
 use openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult;
 use openehr_cds::draft::cds_3_0::result::trigger_kind::TriggerKind;
 use serde_json::Value;
@@ -66,25 +67,27 @@ pub(crate) async fn assert_same_as_trigger(
         .await
         .unwrap();
     let module = &deployed[0];
-    let trigger = DecisionTrigger {
-        kind: TriggerKind::CdsHook,
-        template_id: None,
-        composition: None,
-        version_uid: None,
-        task_execution: None,
-        hook: Some("patient-view".to_owned()),
+    let trigger = EvaluationRequest {
+        module: None,
+        subject: hooked.subject.clone(),
         instant: hooked.instant.clone(),
         time_zone: hooked.time_zone.clone(),
+        inputs: None,
+        parameters: None,
         clinical_use: true,
+        requested_by: hooked.requested_by.clone(),
+        requested_time: hooked.instant.clone(),
         request_id: Some(instance.to_owned()),
+        record: None,
+        context: Some(Box::new(EvaluationContext {
+            trigger: Some(TriggerKind::CdsHook),
+            template_id: None,
+            draft_compositions: None,
+            version_uid: None,
+            hook: Some("patient-view".to_owned()),
+        })),
     };
-    let request = ferrotask_server::evaluation::request(
-        &trigger,
-        &module.module.module().id,
-        hooked.subject.clone(),
-        &hooked.requested_by,
-        hooked.instant.clone(),
-    );
+    let request = ferrotask_server::evaluation::for_module(&trigger, &module.module.module().id);
     let mut service = Service::new(
         Memory::default(),
         hooked.engine.clone(),

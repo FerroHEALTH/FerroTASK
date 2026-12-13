@@ -400,6 +400,7 @@ async fn propose(stores: &Stores, execution: Uuid, key_id: Uuid, basis: Option<V
         "work_plan_execution": {"_type": "HIER_OBJECT_ID", "value": execution.to_string()},
         "target": {"_type": "HIER_OBJECT_ID", "value": task.to_string()},
         "kind": "start",
+        "source": "assess/start",
         "transition": "commence",
         "state": "pending",
         "created_time": {"_type": "Iso8601_date_time", "value": "2026-12-11T09:40:00Z"}
@@ -408,12 +409,12 @@ async fn propose(stores: &Stores, execution: Uuid, key_id: Uuid, basis: Option<V
     let mut proposal = proposal;
     proposal.basis = basis.map(|names| names.into_iter().map(str::to_owned).collect());
     let event: ExecutionEvent = serde_json::from_value(json!({
-        "_type": "STRUCTURE_EVENT",
+        "_type": "RECORD_EVENT",
         "sequence": 0,
         "time": {"_type": "Iso8601_date_time", "value": "2026-12-11T09:40:00Z"},
         "source": "system",
-        "kind": "proposal_made",
-        "record": {"_type": "HIER_OBJECT_ID", "value": uid}
+        "target": {"_type": "HIER_OBJECT_ID", "value": uid},
+        "change": serde_json::to_value(&proposal).unwrap()
     }))
     .unwrap();
     let mut tx = stores.application.pool().begin().await.unwrap();
