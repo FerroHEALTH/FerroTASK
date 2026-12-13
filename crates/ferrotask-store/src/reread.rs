@@ -34,6 +34,7 @@ use crate::execution::{self, ExecutionError};
 use crate::executor::ExecutorError;
 use crate::populate::{self, PopulateError, Populating, Stored};
 use crate::transition::Recording;
+use crate::unit::Unit;
 use crate::watch::{self, Due, WatchError};
 
 /// One due variable to read again.
@@ -135,7 +136,7 @@ where
         .await
         .map_err(RereadError::Populate)?;
     crate::timing::reevaluate(
-        &mut tx,
+        &mut Unit::new(&mut tx),
         cdr,
         rereading.execution_id,
         Some(&rereading.variable.name),
