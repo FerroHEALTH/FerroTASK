@@ -40,8 +40,9 @@ use crate::executor::ExecutorError;
 use crate::history::Head;
 use crate::scope::{self, ScopeKind};
 use crate::timer::{self, DueTimer, NewTimer};
-use crate::timing::{Fired, State};
+use crate::timing::Fired;
 use crate::transition::Recording;
+use crate::unit::{State, Unit};
 
 /// The `kind` of the timer that lapses a claim.
 pub const LAPSE_KIND: &str = "claim_lapse";
@@ -123,7 +124,15 @@ where
     F: FnOnce(&TaskExecution, Option<&PerformerSpec>) -> Operation,
 {
     let mut tx = pool.begin().await.map_err(AllocationError::Store)?;
-    let allocated = apply_in(&mut tx, item, expected, recording, request, choose).await?;
+    let allocated = apply_in(
+        &mut Unit::new(&mut tx),
+        item,
+        expected,
+        recording,
+        request,
+        choose,
+    )
+    .await?;
     tx.commit().await.map_err(AllocationError::Store)?;
     Ok(allocated)
 }
@@ -135,7 +144,7 @@ where
 ///
 /// As [`apply`]; the caller rolls `tx` back on an error.
 pub async fn apply_in<F>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     item: Uuid,
     expected: i64,
     recording: Recording<'_>,
@@ -148,11 +157,11 @@ where
     let execution_id: Option<Uuid> =
         sqlx::query_scalar("SELECT execution_id FROM item_execution WHERE item_execution_id = $1")
             .bind(item)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await
             .map_err(AllocationError::Store)?;
     let execution_id = execution_id.ok_or(AllocationError::NotFound)?;
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     let (task, row_version) = state
         .tasks()
         .find(|(task, _)| execution::uuid(&task.uid).is_ok_and(|uid| uid == item))
@@ -212,10 +221,12 @@ where
         }],
         ..Change::default()
     };
-    let head = match execution::write(tx, execution_id, &change, events, recording).await {
+    let head = match tx.write(execution_id, &change, events, recording).await {
         Ok(head) => head,
-        Err(ExecutionError::Conflict) => return Err(AllocationError::Conflict { expected }),
-        Err(error) => return Err(ExecutorError::from(error).into()),
+        Err(ExecutorError::Execution(ExecutionError::Conflict)) => {
+            return Err(AllocationError::Conflict { expected });
+        }
+        Err(error) => return Err(error.into()),
     };
     let row_version = expected.saturating_add(1);
     disarm_lapse(tx, item).await?;
@@ -326,7 +337,7 @@ async fn arm_lapse(
 /// task execution of the execution, and another [`ExecutorError`] when a
 /// read, the lapse or a write fails; the caller rolls `tx` back.
 pub(crate) async fn lapse_fired(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     due: &DueTimer,
     recording: Recording<'_>,
     now: &ZonedDateTime,
@@ -338,7 +349,7 @@ pub(crate) async fn lapse_fired(
         .find(|row| row.id == due.scope && row.kind == ScopeKind::TaskExecution)
         .map(|row| row.record)
         .ok_or(ExecutionError::Inconsistent)?;
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     let (task, row_version) = state
         .tasks()
         .find(|(task, _)| execution::uuid(&task.uid).is_ok_and(|uid| uid == record))
@@ -375,8 +386,7 @@ pub(crate) async fn lapse_fired(
         }],
         ..Change::default()
     };
-    execution::write(
-        tx,
+    tx.write(
         execution_id,
         &change,
         vec![Pending::new(ExecutionEvent::from(event))?],

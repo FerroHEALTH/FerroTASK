@@ -30,13 +30,13 @@ use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
-use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::execution::{self, Change, ExecutionError};
+use crate::execution::{Change, ExecutionError};
 use crate::executor::{ExecutorError, arm_timers, minter, pending};
-use crate::timing::{self, Resolving, State};
+use crate::timing::{self, Resolving};
 use crate::transition::Recording;
+use crate::unit::{State, Unit};
 
 impl From<AdvanceError> for ExecutorError {
     fn from(error: AdvanceError) -> Self {
@@ -57,7 +57,7 @@ impl From<AdvanceError> for ExecutorError {
 /// instances `cdr` cannot resolve, and another [`ExecutorError`] when a
 /// read or write fails; the caller rolls the transaction back.
 pub(crate) async fn after<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     execution_id: Uuid,
     moved: Place<'_>,
@@ -68,12 +68,12 @@ pub(crate) async fn after<C: CdrPort + Sync>(
     let mut current = moved.parent.cloned();
     let mut body_moved = false;
     while let Some(uid) = current {
-        let state = State::read(tx, execution_id, recording.subject).await?;
+        let state = tx.state(execution_id, recording.subject).await?;
         if !running(&state.work_plan.record.status) {
             return Ok(more);
         }
-        let deferred = timing::deferred(tx, execution_id).await?;
-        let (group, row_version) = group_of(&state, &uid)?;
+        let deferred = timing::deferred(tx, &state).await?;
+        let (group, row_version) = state.group(&uid).ok_or(ExecutionError::Inconsistent)?;
         let item = item_of(&state, &group)?;
         let records = records_of(&state, &group.plan_execution);
         let mut changed = false;
@@ -150,14 +150,6 @@ fn running(status: &ExecutionStatus) -> bool {
     matches!(status, ExecutionStatus::Active | ExecutionStatus::Suspended)
 }
 
-fn group_of(state: &State, uid: &HierObjectId) -> Result<(GroupExecution, i64), ExecutorError> {
-    state
-        .groups()
-        .find(|(group, _)| &group.uid == uid)
-        .map(|(group, row_version)| (group.clone(), row_version))
-        .ok_or_else(|| ExecutionError::Inconsistent.into())
-}
-
 /// The plan item a group execution runs: a member of the definition, or
 /// the body of its task plan.
 fn item_of(state: &State, group: &GroupExecution) -> Result<PlanItem, ExecutorError> {
@@ -194,7 +186,7 @@ fn records_of(state: &State, plan_execution: &HierObjectId) -> Vec<ItemExecution
 /// in them through [`advance::close`], and each open group among them
 /// `cancelled` by its aggregate move. Returns the tasks it moved.
 pub(crate) async fn close(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     execution_id: Uuid,
     state: &State,
     close: &[HierObjectId],
@@ -268,7 +260,7 @@ struct Member<'a> {
 ///
 /// As the reach of a group's next member.
 pub(crate) async fn reach_member<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     execution_id: Uuid,
     item: &PlanItem,
@@ -276,7 +268,7 @@ pub(crate) async fn reach_member<C: CdrPort + Sync>(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     reach(
         tx,
         cdr,
@@ -290,7 +282,7 @@ pub(crate) async fn reach_member<C: CdrPort + Sync>(
 }
 
 async fn reach<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     execution_id: Uuid,
     state: &State,
@@ -383,7 +375,7 @@ async fn reach<C: CdrPort + Sync>(
 /// Returns an [`ExecutorError`] for a move the engine refuses or a read or
 /// write that fails.
 pub(crate) async fn enable_reached(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     execution_id: Uuid,
     uids: &[HierObjectId],
     now: &ZonedDateTime,
@@ -392,7 +384,7 @@ pub(crate) async fn enable_reached(
     if uids.is_empty() {
         return Ok(Vec::new());
     }
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     // NOTE: PROC 2.0.0 draft, "Aggregate state", Suspending an execution: while the execution is
     // suspended the engine enables nothing.
     if state.work_plan.record.status != ExecutionStatus::Active {
@@ -424,13 +416,13 @@ pub(crate) async fn enable_reached(
 /// ("Aggregate state", Task plan and Work plan execution; "Phases",
 /// Termination).
 async fn follow_body(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     execution_id: Uuid,
     plan_execution: &HierObjectId,
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<(), ExecutorError> {
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     let stored = state
         .plans
         .iter()
@@ -479,8 +471,7 @@ async fn follow_body(
         .time()
         .clone();
     let (ended, event) = phase::terminate(&state.work_plan.record, status, &at);
-    execution::write(
-        tx,
+    tx.write(
         execution_id,
         &Change {
             work_plan: Some((&ended, state.work_plan.row_version)),

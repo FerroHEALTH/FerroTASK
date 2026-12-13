@@ -23,16 +23,17 @@ use ferrotask_engine::execution::{Act, OpenTask};
 use ferrotask_engine::phase::Place;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
-use sqlx::{PgConnection, PgPool};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::execution::{self, Change, ExecutionError, Write};
 use crate::executor::{
     Classify, EndRead, ExecutorError, instant, leave_scopes, open_tasks, pending, read_for_end,
-    release_hold, tasks_of,
+    release_hold,
 };
 use crate::history::Head;
 use crate::transition::Recording;
+use crate::unit::Unit;
 
 /// The change `changed` makes, each record under the row version `read`
 /// and `groups` hold for it.
@@ -97,7 +98,7 @@ fn moved_items(changed: &Changed) -> Vec<ItemExecution> {
 /// Writes `changed` over `read`, mapping a concurrent change to
 /// [`ExecutorError::Conflict`].
 async fn write(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     execution_id: Uuid,
     read: &EndRead,
     groups: &[(GroupExecution, i64)],
@@ -105,37 +106,21 @@ async fn write(
     recording: Recording<'_>,
 ) -> Result<Head, ExecutorError> {
     let items = moved_items(changed);
-    match execution::write(
-        tx,
-        execution_id,
-        &change(read, groups, changed, &items),
-        pending(changed.events.clone())?,
-        recording,
-    )
-    .await
+    match tx
+        .write(
+            execution_id,
+            &change(read, groups, changed, &items),
+            pending(changed.events.clone())?,
+            recording,
+        )
+        .await
     {
         Ok(head) => Ok(head),
-        Err(ExecutionError::Conflict) => Err(ExecutorError::Conflict {
+        Err(ExecutorError::Execution(ExecutionError::Conflict)) => Err(ExecutorError::Conflict {
             expected: read.work_plan.row_version,
         }),
-        Err(error) => Err(error.into()),
+        Err(error) => Err(error),
     }
-}
-
-/// The group executions of `execution_id` with their row versions.
-async fn groups_of(
-    tx: &mut PgConnection,
-    execution_id: Uuid,
-    recording: Recording<'_>,
-) -> Result<Vec<(GroupExecution, i64)>, ExecutorError> {
-    let (_, items) = tasks_of(tx, execution_id, recording.subject).await?;
-    Ok(items
-        .into_iter()
-        .filter_map(|stored| match stored.record {
-            ItemExecution::GroupExecution(group) => Some((*group, stored.row_version)),
-            ItemExecution::TaskExecution(_) => None,
-        })
-        .collect())
 }
 
 /// Runs `suspend_execution` on the `active` execution `execution_id`.
@@ -158,21 +143,22 @@ pub async fn suspend<C: CdrPort + Sync>(
 ) -> Result<Head, ExecutorError> {
     let now = instant(act.at)?;
     let mut tx = pool.begin().await?;
-    let read = read_for_end(&mut tx, execution_id, recording.subject).await?;
+    let mut unit = Unit::new(&mut tx);
+    let read = read_for_end(&mut unit, execution_id, recording.subject).await?;
     let open = open_tasks(&read, classify)?;
     let changed = control::suspend(&read.work_plan.record, &open, &act)?;
-    let head = write(&mut tx, execution_id, &read, &[], &changed, recording).await?;
+    let head = write(&mut unit, execution_id, &read, &[], &changed, recording).await?;
     for task in &changed.tasks {
         sqlx::query("INSERT INTO suspension (execution_id, item_execution_id) VALUES ($1, $2)")
             .bind(execution_id)
             .bind(execution::uuid(&task.uid)?)
-            .execute(&mut *tx)
+            .execute(&mut *unit)
             .await?;
     }
     // NOTE: PROC 2.0.0 draft, "Aggregate state", Suspending an execution: the groups take their aggregate state and the engine reaches, enables and exits nothing.
     for task in &changed.tasks {
         crate::advance::after(
-            &mut tx,
+            &mut unit,
             cdr,
             execution_id,
             Place {
@@ -184,7 +170,7 @@ pub async fn suspend<C: CdrPort + Sync>(
         )
         .await?;
     }
-    let head = crate::history::last(&mut tx, execution_id)
+    let head = crate::history::last(&mut unit, execution_id)
         .await
         .map_err(ExecutionError::from)?
         .unwrap_or(head);
@@ -216,12 +202,13 @@ pub async fn resume<C: CdrPort + Sync>(
 ) -> Result<Head, ExecutorError> {
     let now = instant(act.at)?;
     let mut tx = pool.begin().await?;
-    let read = read_for_end(&mut tx, execution_id, recording.subject).await?;
+    let mut unit = Unit::new(&mut tx);
+    let read = read_for_end(&mut unit, execution_id, recording.subject).await?;
     let recorded: Vec<Uuid> = sqlx::query_scalar(
         "DELETE FROM suspension WHERE execution_id = $1 RETURNING item_execution_id",
     )
     .bind(execution_id)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut *unit)
     .await?;
     let open = open_tasks(&read, classify)?;
     let suspended: Vec<OpenTask<'_>> = open
@@ -231,9 +218,9 @@ pub async fn resume<C: CdrPort + Sync>(
         })
         .collect();
     let changed = control::resume(&read.work_plan.record, &suspended, &act)?;
-    let head = write(&mut tx, execution_id, &read, &[], &changed, recording).await?;
+    let head = write(&mut unit, execution_id, &read, &[], &changed, recording).await?;
     crate::executor::after_moves(
-        &mut tx,
+        &mut unit,
         cdr,
         execution_id,
         changed.tasks.clone(),
@@ -241,8 +228,8 @@ pub async fn resume<C: CdrPort + Sync>(
         recording,
     )
     .await?;
-    crate::timing::wake(&mut tx, cdr, execution_id, &now, recording).await?;
-    let head = crate::history::last(&mut tx, execution_id)
+    crate::timing::wake(&mut unit, cdr, execution_id, &now, recording).await?;
+    let head = crate::history::last(&mut unit, execution_id)
         .await
         .map_err(ExecutionError::from)?
         .unwrap_or(head);
@@ -273,12 +260,12 @@ pub async fn mark_in_error(
 ) -> Result<Head, ExecutorError> {
     let now = instant(act.at)?;
     let mut tx = pool.begin().await?;
-    let read = read_for_end(&mut tx, execution_id, recording.subject).await?;
-    let groups = groups_of(&mut tx, execution_id, recording).await?;
+    let mut unit = Unit::new(&mut tx);
+    let read = read_for_end(&mut unit, execution_id, recording.subject).await?;
     let open = open_tasks(&read, classify)?;
     let plans: Vec<_> = read.plans.iter().map(|plan| plan.record.clone()).collect();
     let group_records: Vec<GroupExecution> =
-        groups.iter().map(|(group, _)| group.clone()).collect();
+        read.groups.iter().map(|(group, _)| group.clone()).collect();
     let changed = control::mark_in_error(
         Records {
             execution: &read.work_plan.record,
@@ -289,19 +276,27 @@ pub async fn mark_in_error(
         may_correct,
         &act,
     )?;
-    let head = write(&mut tx, execution_id, &read, &groups, &changed, recording).await?;
+    let head = write(
+        &mut unit,
+        execution_id,
+        &read,
+        &read.groups,
+        &changed,
+        recording,
+    )
+    .await?;
     for task in &changed.tasks {
-        release_hold(&mut tx, execution_id, task, &now, recording).await?;
+        release_hold(&mut unit, execution_id, task, &now, recording).await?;
     }
     sqlx::query("DELETE FROM suspension WHERE execution_id = $1")
         .bind(execution_id)
-        .execute(&mut *tx)
+        .execute(&mut *unit)
         .await?;
-    let head = crate::history::last(&mut tx, execution_id)
+    let head = crate::history::last(&mut unit, execution_id)
         .await
         .map_err(ExecutionError::from)?
         .unwrap_or(head);
-    leave_scopes(&mut tx, execution_id, head.seq).await?;
+    leave_scopes(&mut unit, execution_id, head.seq).await?;
     tx.commit().await?;
     Ok(head)
 }
