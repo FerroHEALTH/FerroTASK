@@ -102,6 +102,5 @@ fn agrees(events: &[Pending], expected: &Expected) -> Result<(), ExecutionError>
 fn beside(event: &ExecutionEvent) -> bool {
     history::read::change(event)
         .and_then(|change| change.get("_type"))
-        .and_then(serde_json::Value::as_str)
-        .is_some_and(|class| matches!(class, "PROPOSAL" | "HOLD"))
+        .is_some_and(|class| class == "PROPOSAL" || class == "HOLD")
 }
