@@ -1055,13 +1055,7 @@ async fn a_choice_read_at_a_stale_row_version_is_refused() {
 }
 
 /// Logs each firing of `due` by `claimant` in `fired_effect`.
-fn logged(
-    claimant: &'static str,
-) -> impl for<'a> Fn(
-    &'a mut PgConnection,
-    &'a DueTimer,
-    &'a [DueTimer],
-) -> timer::BatchEffect<'a, EffectFailed> {
+fn logged(claimant: &'static str) -> impl timer::BatchFn<EffectFailed> {
     move |tx, due, _batch| {
         Box::pin(async move {
             sqlx::query("INSERT INTO fired_effect (timer_id, claimant) VALUES ($1, $2)")
@@ -1147,13 +1141,7 @@ async fn a_failing_effect_ends_its_batch_and_frees_only_its_timer() {
         |_tx, due: &DueTimer, _batch: &[DueTimer]| -> timer::BatchEffect<'_, EffectFailed> {
             let fails = due.idempotency_key == "third";
             let record = firing(due);
-            Box::pin(async move {
-                if fails {
-                    Err(EffectFailed)
-                } else {
-                    Ok(Some(record))
-                }
-            })
+            Box::pin(async move { (!fails).then_some(Some(record)).ok_or(EffectFailed) })
         },
     )
     .await

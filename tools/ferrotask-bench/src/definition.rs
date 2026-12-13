@@ -366,7 +366,7 @@ async fn execute(
 /// Registers the definition `json` as an approved artefact, as the
 /// approval workflow leaves it, and returns its content hash in
 /// hexadecimal.
-async fn artefact(owner: &Store, json: &str) -> Result<String, DefinitionBenchError> {
+pub(crate) async fn artefact(owner: &Store, json: &str) -> Result<String, DefinitionBenchError> {
     let hash: Vec<u8> = sqlx::query_scalar(
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
          VALUES (sha256(convert_to($1, 'UTF8')), 'tp', 'bench', '1.0.0', convert_to($1, 'UTF8'), ARRAY['bench'], 'bench', decode(repeat('ee', 32), 'hex')) \

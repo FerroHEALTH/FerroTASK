@@ -370,29 +370,6 @@ fn burst_plan() -> Result<WorkPlan, CoreBenchError> {
     }))?)
 }
 
-/// Registers `plan` as an approved artefact and returns its content hash
-/// in hexadecimal.
-async fn burst_artefact(owner: &Store, plan: &WorkPlan) -> Result<String, CoreBenchError> {
-    let canonical = serde_json::to_vec(plan)?;
-    let hash: Vec<u8> = sqlx::query_scalar(
-        "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-         VALUES (sha256($1), 'tp', 'bench-burst', '1.0.0', $1, ARRAY['bench'], 'bench', decode(repeat('ee', 32), 'hex')) \
-         ON CONFLICT (content_hash) DO UPDATE SET declared_id = excluded.declared_id RETURNING content_hash",
-    )
-    .bind(&canonical)
-    .fetch_one(owner.pool())
-    .await?;
-    sqlx::query(
-        "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
-         SELECT $1, 'approved', 'approver', 'clinical-approver', 'bench', 'bench', '{}', decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[] \
-         WHERE NOT EXISTS (SELECT FROM approval WHERE artefact_hash = $1)",
-    )
-    .bind(&hash)
-    .execute(owner.pool())
-    .await?;
-    Ok(hex::encode(hash))
-}
-
 /// Creates and activates `count` executions of `plan` at `activated`, each
 /// for an EHR of its own sealed under that EHR's key, on `workers` tasks,
 /// and records them as burst `burst`; their timeouts are due a minute
@@ -445,6 +422,33 @@ struct Seeding {
     hash: Arc<str>,
     kek: Arc<Kek>,
     lookup: Arc<LookupKeys>,
+}
+
+/// What seeding the bursts reads: the burst plan registered as an approved
+/// artefact, and the run's keys.
+async fn seeding(owner: &Store, application: &Store) -> Result<Seeding, CoreBenchError> {
+    let kek = Arc::new(
+        Kek::new("kek-bench", &[0x4b; 32])
+            .map_err(|error| CoreBenchError::Seed(Box::new(error)))?,
+    );
+    let lookup = Arc::new(
+        LookupKey::new("lookup-bench", &[0x6c; 32])
+            .and_then(|key| LookupKeys::new(vec![key]))
+            .map_err(|error| CoreBenchError::Seed(Box::new(error)))?,
+    );
+    let plan = burst_plan()?;
+    Ok(Seeding {
+        hash: Arc::from(
+            crate::definition::artefact(owner, &serde_json::to_string(&plan)?)
+                .await
+                .map_err(|error| CoreBenchError::Seed(Box::new(error)))?,
+        ),
+        owner: owner.clone(),
+        application: application.clone(),
+        plan: Arc::new(plan),
+        kek,
+        lookup,
+    })
 }
 
 /// Creates and activates one execution of the burst plan at `at`.
@@ -835,24 +839,8 @@ pub(crate) async fn run(options_in: &Options) -> Result<bool, CoreBenchError> {
     .await?;
     let first: Timestamp = FIRST_BURST.parse()?;
     let armed = arm_all(&owner, options_in, first).await?;
-    let kek = Arc::new(
-        Kek::new("kek-bench", &[0x4b; 32])
-            .map_err(|error| CoreBenchError::Seed(Box::new(error)))?,
-    );
-    let lookup = Arc::new(
-        LookupKey::new("lookup-bench", &[0x6c; 32])
-            .and_then(|key| LookupKeys::new(vec![key]))
-            .map_err(|error| CoreBenchError::Seed(Box::new(error)))?,
-    );
-    let plan = burst_plan()?;
-    let seeding = Seeding {
-        hash: Arc::from(burst_artefact(&owner, &plan).await?),
-        owner: owner.clone(),
-        application: application.clone(),
-        plan: Arc::new(plan),
-        kek: Arc::clone(&kek),
-        lookup,
-    };
+    let seeding = seeding(&owner, &application).await?;
+    let kek = Arc::clone(&seeding.kek);
     let shared = Shared {
         service: service(&sink)?,
         kek,
