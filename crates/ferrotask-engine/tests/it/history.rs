@@ -547,3 +547,41 @@ fn each_class_invariant_refuses_its_negative_case() {
         serde_json::json!({"kind": "notification"}),
     );
 }
+
+#[test]
+fn a_replacing_change_clears_every_attribute_the_class_table_declares_and_the_record_lacks() {
+    let task = blank_task();
+    let (target, change, cleared) = Delta::replacing(&task).unwrap().into_parts();
+    assert_eq!(task.uid, target);
+    let declared: Vec<&str> = openehr_proc::draft::proc_2_0::model::TABLE
+        .classes
+        .iter()
+        .find(|class| class.name == "TASK_EXECUTION")
+        .unwrap()
+        .attributes
+        .iter()
+        .map(|attribute| attribute.name)
+        .collect();
+    for name in &declared {
+        assert!(
+            change.contains_key(*name) != cleared.iter().any(|cleared| cleared == name),
+            "{name} is either set or cleared"
+        );
+    }
+    let mut record = serde_json::Map::new();
+    record.insert("added_by_an_earlier_event".to_owned(), serde_json::json!(1));
+    record.insert(
+        "owner".to_owned(),
+        serde_json::json!({"_type": "PARTY_SELF"}),
+    );
+    let event = history::event(
+        Header::new(&time(), Attribution::system()),
+        history::Verb::Record,
+        Some(Delta::replacing(&task).unwrap()),
+    )
+    .unwrap()
+    .at(1);
+    history::read::apply(&mut record, &event);
+    assert_eq!(None, record.get("owner"), "a declared attribute is cleared");
+    assert!(record.contains_key("added_by_an_earlier_event"));
+}

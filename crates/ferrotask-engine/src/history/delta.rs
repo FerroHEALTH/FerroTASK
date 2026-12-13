@@ -23,6 +23,8 @@ use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecu
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 use serde_json::{Map, Value};
 
+use openehr_proc::draft::proc_2_0::model::TABLE;
+
 use super::EventRefusal;
 
 /// A record class of the history model's rule 5, whose changes events
@@ -126,16 +128,41 @@ impl Delta {
         &self.target
     }
 
-    /// Returns the target, the attributes set and those cleared.
-    pub(super) fn into_parts(self) -> (HierObjectId, Map<String, Value>, Vec<String>) {
-        (self.target, self.change, self.cleared)
+    /// Returns the delta that replaces whatever its target held with
+    /// `record`: every attribute it holds, and every other attribute its
+    /// class declares in the draft's class table made absent.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EventRefusal::Record`] when the record does not encode or
+    /// its class is not in the table.
+    pub fn replacing<R: Record>(record: &R) -> Result<Self, EventRefusal> {
+        let mut change = object(record)?;
+        let class = class(&change)?.to_owned();
+        change.retain(|name, _| !silent(&class, name));
+        let declared = TABLE
+            .classes
+            .iter()
+            .find(|declared| declared.name == class)
+            .ok_or(EventRefusal::Record)?;
+        let cleared = declared
+            .attributes
+            .iter()
+            .map(|attribute| attribute.name)
+            .filter(|name| !change.contains_key(*name) && !silent(&class, name))
+            .map(str::to_owned)
+            .collect();
+        Ok(Self {
+            target: record.uid().clone(),
+            change,
+            cleared,
+        })
     }
 
-    /// Returns the delta that also makes `attribute` absent.
+    /// Returns the target, the attributes set and those cleared.
     #[must_use]
-    pub fn clearing(mut self, attribute: &str) -> Self {
-        self.cleared.push(attribute.to_owned());
-        self
+    pub fn into_parts(self) -> (HierObjectId, Map<String, Value>, Vec<String>) {
+        (self.target, self.change, self.cleared)
     }
 
     /// Returns whether the delta sets or clears `attribute`.

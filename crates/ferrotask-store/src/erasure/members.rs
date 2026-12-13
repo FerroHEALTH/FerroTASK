@@ -35,6 +35,8 @@ use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use ferrotask_engine::history::delta::Delta;
+
 use super::{ERASURE_CATEGORY, ErasureError};
 use crate::history::{self, EventTarget};
 
@@ -106,7 +108,7 @@ pub(super) async fn end(connection: &mut PgConnection) -> Result<usize, ErasureE
             &to,
             &time,
         )?;
-        let (change, cleared) = replacing(&tombstone, is_group)?;
+        let (change, cleared) = replacing(&tombstone)?;
         let (head, _) = history::append_event(
             connection,
             EventTarget {
@@ -194,67 +196,19 @@ struct Tombstone<'a> {
     business_status: Option<DvCodedText>,
 }
 
-/// The attributes a task execution may hold beside its place.
-const TASK_ATTRIBUTES: [&str; 19] = [
-    "iteration",
-    "parent",
-    "retry_of",
-    "focus",
-    "ehr_id",
-    "available_time",
-    "earliest_start",
-    "due_time",
-    "start_time",
-    "owner",
-    "business_status",
-    "priority",
-    "priority_pinned",
-    "correlation_id",
-    "dispatch_refusal",
-    "entries",
-    "reported_entries",
-    "decision_result",
-    "started_execution",
-];
-
-/// The attributes a group execution may hold beside its place.
-const GROUP_ATTRIBUTES: [&str; 11] = [
-    "iteration",
-    "parent",
-    "retry_of",
-    "focus",
-    "ehr_id",
-    "available_time",
-    "earliest_start",
-    "due_time",
-    "start_time",
-    "chosen_branch",
-    "added_items",
-];
-
 /// The change and the cleared attributes of the event that turns a member
-/// into `tombstone`: every attribute it keeps, and every other one its
-/// class may hold made absent.
+/// into `tombstone`: every attribute it keeps, and every other one its class
+/// declares made absent.
 #[expect(
     clippy::disallowed_types,
     reason = "EXECUTION_EVENT.change is the draft's Any, the tombstone's canonical JSON"
 )]
-fn replacing(
-    tombstone: &str,
-    is_group: bool,
-) -> Result<(serde_json::Value, Vec<String>), ErasureError> {
-    let change: serde_json::Value = serde_json::from_str(tombstone)?;
-    let attributes: &[&str] = if is_group {
-        &GROUP_ATTRIBUTES
-    } else {
-        &TASK_ATTRIBUTES
-    };
-    let cleared = attributes
-        .iter()
-        .filter(|name| change.get(**name).is_none())
-        .map(|name| (*name).to_owned())
-        .collect();
-    Ok((change, cleared))
+fn replacing(tombstone: &str) -> Result<(serde_json::Value, Vec<String>), ErasureError> {
+    let record: ItemExecution = serde_json::from_str(tombstone)?;
+    let (_, change, cleared) = Delta::replacing(&record)
+        .map_err(ErasureError::Event)?
+        .into_parts();
+    Ok((serde_json::Value::Object(change), cleared))
 }
 
 /// The tombstone of a member as a stored record, checked to read back as

@@ -88,7 +88,16 @@ fn cell(json: &str) -> Box<RawValue> {
 fn cdr(texts: &[&str], started: &str) -> FixtureCdr {
     let ehr = EhrId::new(EHR);
     let spec = spec();
-    let compiled = spec.requirements()[0].request(&ARTEFACT, &ehr).query;
+    let compiled = spec.requirements()[0]
+        .request(
+            &ARTEFACT,
+            &ehr,
+            &"2026-03-31T10:00:00+00:00[UTC]"
+                .parse::<ZonedDateTime>()
+                .unwrap(),
+        )
+        .unwrap()
+        .query;
     FixtureCdr::default()
         .with_rows(
             &Query::new("org.example::notes", "1.0.0"),

@@ -99,14 +99,63 @@ fn the_printed_query_reads_back_to_the_compiled_tree() {
     }
 }
 
+// NOTE: CDS 3.0.0 draft master06, The time predicate: rows per event compare the event's time below CONTAINS EVENT v.
 #[test]
-fn the_window_and_the_currency_are_never_compiled_into_the_query() {
+fn a_window_or_a_currency_compiles_the_time_predicate_on_the_event_time() {
     let bounded = compiled(&with(
-        r#", "window": {"_type": "TIME_WINDOW", "start_offset": {"_type": "Iso8601_duration", "value": "-P90D"}},
-           "currency": {"_type": "Iso8601_duration", "value": "P30D"}, "order": [{"_type": "ORDER_KEY", "element": "systolic", "descending": true}], "cardinality": "one", "reduction": "latest""#,
+        r#", "window": {"_type": "TIME_WINDOW", "start_offset": {"_type": "Iso8601_duration", "value": "-P90D"},
+           "end_offset": {"_type": "Iso8601_duration", "value": "-P1D"}},
+           "currency": {"_type": "Iso8601_duration", "value": "P30D"}, "order": [{"_type": "ORDER_KEY", "element": "systolic",
+           "descending": true}], "cardinality": "one", "reduction": "latest""#,
     ));
+    assert_eq!(
+        "SELECT c/uid/value, c/context/start_time, e \
+         FROM EHR h[ehr_id/value=$ehr_id] \
+         CONTAINS COMPOSITION c \
+         CONTAINS OBSERVATION e[openEHR-EHR-OBSERVATION.ferrotask_reading.v1] \
+         CONTAINS EVENT v[at0002] \
+         WHERE v/time/value >= $anchor_from AND v/time/value < $anchor_before",
+        bounded.aql()
+    );
+    let read = openehr_query::parser::parse_str(bounded.aql()).unwrap();
+    assert_eq!(bounded.query(), &read, "{}", bounded.aql());
+    let currency = compiled(&with(
+        r#", "currency": {"_type": "Iso8601_duration", "value": "PT6H"}, "cardinality": "many""#,
+    ));
+    assert!(
+        currency
+            .aql()
+            .ends_with("WHERE v/time/value >= $anchor_from"),
+        "a currency alone bounds below: {}",
+        currency.aql()
+    );
     let plain = compiled(&with(r#", "cardinality": "one""#));
-    assert_eq!(plain.aql(), bounded.aql());
+    assert!(plain.time().is_none());
+    assert!(!plain.aql().contains("WHERE"));
+}
+
+#[test]
+fn the_request_fills_the_time_predicate_at_the_instant() {
+    let compiled = compiled(&with(
+        r#", "window": {"_type": "TIME_WINDOW", "start_offset": {"_type": "Iso8601_duration", "value": "-PT6H"},
+           "end_offset": {"_type": "Iso8601_duration", "value": "-PT1H"}}, "cardinality": "many""#,
+    ));
+    let ehr = EhrId::new("7d44b88c-4199-4bad-97dc-d78268e01398");
+    let now = super::amsterdam("2026-03-31T01:00:00+02:00");
+    let request = compiled.request(&ARTEFACT, &ehr, &now).unwrap();
+    let day = compiled.time().unwrap().day();
+    assert_eq!(
+        Some(&Parameter::Text(
+            if day { "2026-03-28" } else { "2026" }.to_owned()
+        )),
+        request.parameters.get("anchor_from"),
+        "six hours before 23:00 UTC on 30 March, less two days"
+    );
+    assert_eq!(
+        Some(&Parameter::Text("2026-04-01".to_owned())),
+        request.parameters.get("anchor_before"),
+        "the upper bound in UTC, plus two days"
+    );
 }
 
 #[test]
@@ -172,7 +221,8 @@ fn the_stored_query_holds_the_compiled_aql_under_a_name_of_the_artefact_and_path
 fn the_request_bounds_the_read_to_one_ehr() {
     let compiled = compiled(&with(r#", "cardinality": "many""#));
     let ehr = EhrId::new("7d44b88c-4199-4bad-97dc-d78268e01398");
-    let request = compiled.request(&ARTEFACT, &ehr);
+    let now = super::amsterdam("2026-03-31T10:00:00+02:00");
+    let request = compiled.request(&ARTEFACT, &ehr, &now).unwrap();
     assert_eq!(compiled.stored_query(&ARTEFACT).query(), &request.query);
     assert_eq!(Some(ehr), request.ehr);
     assert_eq!(
