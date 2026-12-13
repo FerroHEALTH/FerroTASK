@@ -345,11 +345,11 @@ fn an_unreadable_due_time_is_refused_not_sorted() {
 fn a_priority_code_reads_only_from_the_openehr_task_priority_group() {
     for priority in Priority::ALL {
         let coded = priority.coded();
-        assert_eq!(Some(priority), Priority::of(&coded));
+        assert_eq!(Some(priority), Priority::of(&code(&coded)));
         assert_eq!("openehr", coded.defining_code.terminology_id.value);
     }
     let local: DvCodedText = serde_json::from_value(coded("local", "stat")).unwrap();
-    assert_eq!(None, Priority::of(&local));
+    assert_eq!(None, Priority::of(&code(&local)));
 }
 
 fn filter(members: &Value) -> WorklistFilter {
@@ -484,4 +484,14 @@ fn a_party_ref_is_read_from_every_party_proxy_form() {
     );
     let unnamed: PartyProxy = serde_json::from_value(json!({"_type": "PARTY_SELF"})).unwrap();
     assert_eq!(None, party_ref(&unnamed));
+}
+
+/// The `TERMINOLOGY_CODE` a coded text's defining code names.
+fn code(coded: &DvCodedText) -> openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode {
+    openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode {
+        terminology_id: coded.defining_code.terminology_id.value.clone(),
+        terminology_version: None,
+        code_string: coded.defining_code.code_string.clone(),
+        uri: None,
+    }
 }
