@@ -726,8 +726,7 @@ fn privacy_lane(stores: &Stores, store: &Store, key: &Key) -> Arc<Lane> {
     )
 }
 
-/// Runs `erasure replay` as the privacy role, as the job does, and returns
-/// the subjects it erased.
+/// Runs `erasure replay` as the privacy role, as the job does; returns whom it erased.
 async fn erasure_replayed(lane: &Lane, store: &Store) -> Vec<Uuid> {
     lane.pass(POLICY).await.unwrap();
     let replayed = erasure_replay(

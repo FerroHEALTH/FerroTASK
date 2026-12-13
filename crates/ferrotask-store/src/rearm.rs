@@ -32,8 +32,8 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::execution::{self, ExecutionError};
-use crate::keys::Keys;
 use crate::history::{self, BODY_COLUMN};
+use crate::keys::Keys;
 use crate::scope::{self, ScopeError, ScopeId, ScopeKind};
 use crate::seal::SealError;
 use crate::timer::{self, NewTimer, TimerError};

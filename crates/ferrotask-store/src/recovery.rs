@@ -21,11 +21,11 @@ use jiff::Timestamp;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::keys::Keys;
-use crate::subject::Keyring;
 use crate::journal::{JournalError, SafeMode, safe_mode};
+use crate::keys::Keys;
 use crate::rearm::{self, RearmError};
 use crate::seal::Kek;
+use crate::subject::Keyring;
 use crate::subject::{self, SubjectError};
 
 /// A recovery read or write that failed.

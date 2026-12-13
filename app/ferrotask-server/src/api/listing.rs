@@ -490,8 +490,8 @@ pub async fn get_segment(
         .await?
         .into_iter()
         .filter_map(|entry| match entry {
-            crate::api::executions::Entry::Event(event) => Some(event),
-            crate::api::executions::Entry::Erased(_) => None,
+            crate::api::entry::Entry::Event(event) => Some(event),
+            crate::api::entry::Entry::Erased(_) => None,
         })
         .collect(),
     );

@@ -26,6 +26,7 @@ pub mod binding;
 pub mod change_sets;
 pub mod definitions;
 pub mod deployments;
+pub mod entry;
 pub mod error;
 pub mod execution_ops;
 pub mod executions;
@@ -346,6 +347,23 @@ impl Api {
             }
         }
         Ok(keys)
+    }
+
+    /// The keys of `key_ids` whose EHR `principal` reads, by key id, and
+    /// those an erasure destroyed, whose rows read as placeholders
+    /// (`docs/architecture.md` section 8.5).
+    async fn history_keys(
+        &self,
+        principal: &Principal,
+        key_ids: Vec<Uuid>,
+    ) -> Result<(BTreeMap<Uuid, SubjectKey>, std::collections::BTreeSet<Uuid>), ApiError> {
+        let erased = subject::erased(self.store.pool(), &key_ids)
+            .await
+            .map_err(|error| ApiError::store(&error))?;
+        let held = key_ids
+            .into_iter()
+            .filter(|key_id| !erased.contains(key_id));
+        Ok((self.readable_keys(principal, held).await?, erased))
     }
 }
 

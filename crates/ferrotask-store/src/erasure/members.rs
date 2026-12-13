@@ -19,10 +19,9 @@
 //! destroyed key as ciphertext, so the chain verifies. No specification
 //! governs this: our own design.
 
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
-use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
-use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
@@ -94,7 +93,11 @@ pub(super) async fn end(connection: &mut PgConnection) -> Result<usize, ErasureE
             from,
             TaskState::Planned | TaskState::Available | TaskState::Underway | TaskState::Suspended
         );
-        let to = if open { TaskState::Abandoned } else { from.clone() };
+        let to = if open {
+            TaskState::Abandoned
+        } else {
+            from.clone()
+        };
         let left_at = if open {
             let (head, _) = history::append_event(
                 connection,
@@ -135,7 +138,7 @@ pub(super) async fn end(connection: &mut PgConnection) -> Result<usize, ErasureE
         )?;
         sqlx::query("SELECT tombstone_member($1, $2::jsonb, $3, $4)")
             .bind(id)
-            .bind(serde_json::to_string(&tombstone)?)
+            .bind(tombstone)
             .bind(to.as_str())
             .bind(left_at)
             .execute(&mut *connection)
@@ -157,60 +160,51 @@ pub(super) async fn end(connection: &mut PgConnection) -> Result<usize, ErasureE
 
 /// The tombstone of a member: its place, its state `to` and the outcome
 /// `erased`, with no focus, EHR, owner, entries or other personal data.
+#[derive(serde::Serialize)]
+struct Tombstone<'a> {
+    #[serde(rename = "_type")]
+    kind: &'static str,
+    uid: HierObjectId,
+    plan_execution: HierObjectId,
+    item_id: &'a str,
+    execution_number: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent: Option<HierObjectId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retry_of: Option<HierObjectId>,
+    discretionary: bool,
+    state: &'a TaskState,
+    end_time: &'a Iso8601DateTime,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    business_status: Option<DvCodedText>,
+}
+
+/// The tombstone of a member as a stored record, checked to read back as
+/// an item execution.
 fn tombstone(
     (id, plan_execution, is_group): (Uuid, Uuid, bool),
     (item_id, number, parent, retry_of): (&str, i32, Option<Uuid>, Option<Uuid>),
     to: &TaskState,
     time: &Iso8601DateTime,
-) -> Result<ItemExecution, ErasureError> {
-    let end_time = Some(Box::new(time.clone()));
-    Ok(if is_group {
-        ItemExecution::from(GroupExecution {
-            uid: id.into(),
-            plan_execution: plan_execution.into(),
-            item_id: item_id.to_owned(),
-            execution_number: number,
-            iteration: None,
-            parent: parent.map(Into::into),
-            retry_of: retry_of.map(Into::into),
-            discretionary: false,
-            focus: None,
-            ehr_id: None,
-            state: to.clone(),
-            available_time: None,
-            earliest_start: None,
-            due_time: None,
-            start_time: None,
-            end_time,
-            chosen_branch: None,
-            added_items: None,
-        })
+) -> Result<String, ErasureError> {
+    let (kind, business_status) = if is_group {
+        ("GROUP_EXECUTION", None)
     } else {
-        ItemExecution::from(TaskExecution {
-            uid: id.into(),
-            plan_execution: plan_execution.into(),
-            item_id: item_id.to_owned(),
-            execution_number: number,
-            iteration: None,
-            parent: parent.map(Into::into),
-            retry_of: retry_of.map(Into::into),
-            discretionary: false,
-            focus: None,
-            ehr_id: None,
-            state: to.clone(),
-            available_time: None,
-            earliest_start: None,
-            due_time: None,
-            start_time: None,
-            end_time,
-            owner: None,
-            business_status: Some(Box::new(erased()?)),
-            priority: None,
-            correlation_id: None,
-            entries: None,
-            reported_entries: None,
-            decision_result: None,
-            started_execution: None,
-        })
-    })
+        ("TASK_EXECUTION", Some(erased()?))
+    };
+    let text = serde_json::to_string(&Tombstone {
+        kind,
+        uid: id.into(),
+        plan_execution: plan_execution.into(),
+        item_id,
+        execution_number: number,
+        parent: parent.map(Into::into),
+        retry_of: retry_of.map(Into::into),
+        discretionary: false,
+        state: to,
+        end_time: time,
+        business_status,
+    })?;
+    serde_json::from_str::<ItemExecution>(&text)?;
+    Ok(text)
 }

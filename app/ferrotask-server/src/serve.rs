@@ -9,8 +9,8 @@
 //! routes and the callback endpoint under `{base}`. No specification
 //! governs this: our own design.
 
-use ferrotask_store::subject;
 use ferrotask_store::journal::replay::Keyring;
+use ferrotask_store::subject;
 use std::sync::Arc;
 
 use axum::Router;

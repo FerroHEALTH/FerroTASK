@@ -333,11 +333,7 @@ impl Keyring {
     /// The keyring over `pool`, opening keys under `kek` and finding them by
     /// `lookup`.
     #[must_use]
-    pub fn new(
-        pool: PgPool,
-        kek: std::sync::Arc<Kek>,
-        lookup: std::sync::Arc<LookupKeys>,
-    ) -> Self {
+    pub fn new(pool: PgPool, kek: std::sync::Arc<Kek>, lookup: std::sync::Arc<LookupKeys>) -> Self {
         Self {
             pool,
             kek,

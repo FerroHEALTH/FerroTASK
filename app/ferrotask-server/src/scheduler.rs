@@ -24,8 +24,8 @@ use std::time::Duration;
 
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::credentials::ServiceCdr;
-use ferrotask_store::erasure::settle;
 use ferrotask_store::acknowledge::{self, AcknowledgeError};
+use ferrotask_store::erasure::settle;
 use ferrotask_store::execution::Stored;
 use ferrotask_store::executor::ExecutorError;
 use ferrotask_store::moves::{self, MoveError};

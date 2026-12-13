@@ -55,6 +55,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::api::binding::{self, Created, Page, Prefer, Tag};
+use crate::api::entry::Entry;
 use crate::api::error::{ApiError, proc};
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
@@ -1053,28 +1054,6 @@ pub async fn get_in_ehr(
     read_execution(&api, &principal, uid(&text)?, Some(&ehr_id), &headers).await
 }
 
-/// One entry of an execution's history as a caller reads it: the event, or
-/// the placeholder of one sealed under an erased subject's key.
-#[derive(Debug, Serialize)]
-#[serde(untagged)]
-pub(crate) enum Entry {
-    /// An event the caller may see.
-    Event(ExecutionEvent),
-    /// An event whose subject was erased: its sequence, class and time.
-    Erased(Placeholder),
-}
-
-/// The placeholder of an event sealed under an erased subject's key, which
-/// carries no payload (`docs/architecture.md` section 8.5).
-#[derive(Debug, Serialize)]
-pub(crate) struct Placeholder {
-    #[serde(rename = "_type")]
-    kind: String,
-    sequence: i64,
-    time: String,
-    erased: bool,
-}
-
 /// The history of the execution the caller may see from sequence `first`
 /// to `last`, in sequence order, paged by `page`.
 pub(crate) async fn events(
@@ -1090,13 +1069,8 @@ pub(crate) async fn events(
     let key_ids = history::key_ids(api.store.pool(), execution_id)
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let erased = subject::erased(api.store.pool(), &key_ids)
-        .await
-        .map_err(|error| ApiError::store(&error))?;
     // NOTE: docs/architecture.md section 11.1: an event of a patient the caller does not read is absent from the answer.
-    let keys = api
-        .readable_keys(principal, key_ids.into_iter().filter(|key_id| !erased.contains(key_id)))
-        .await?;
+    let (keys, erased) = api.history_keys(principal, key_ids).await?;
     let readable: Vec<Uuid> = keys.keys().chain(&erased).copied().collect();
     let slice = Slice::page(execution_id, range, &readable, (page.offset, page.fetch));
     let rows = history::slice(api.store.pool(), &slice)
@@ -1104,21 +1078,10 @@ pub(crate) async fn events(
         .map_err(|error| ApiError::store(&error))?;
     let mut entries = Vec::with_capacity(rows.len());
     for row in &rows {
-        if row.key_id.is_some_and(|key_id| erased.contains(&key_id)) {
-            // NOTE: docs/architecture.md section 8.5: an erased subject's event stays in the chain as ciphertext and reads as a placeholder.
-            entries.push(Entry::Erased(Placeholder {
-                kind: row.event_kind.clone(),
-                sequence: row.seq,
-                time: jiff::Timestamp::from_microsecond(row.recorded_at_micros)
-                    .map_err(|error| ApiError::store(&error))?
-                    .to_string(),
-                erased: true,
-            }));
-            continue;
-        }
         let key = row.key_id.and_then(|key_id| keys.get(&key_id));
-        if let Some(event) = open(row, key)? {
-            entries.push(Entry::Event(event));
+        match row.key_id.filter(|key_id| erased.contains(key_id)) {
+            Some(_) => entries.push(Entry::erased(row)?),
+            None => entries.extend(open(row, key)?.map(Entry::Event)),
         }
     }
     Ok(entries)

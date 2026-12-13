@@ -295,12 +295,20 @@ fn tombstone(erased: &(Uuid, String, Option<Value>, Option<Uuid>)) {
     let (_, state, record, key_id) = erased;
     assert_eq!("abandoned", state, "the erased member ends");
     assert_eq!(&None, key_id, "its tombstone is in the clear");
-    let record = record.as_ref().expect("the tombstone is stored in the clear");
+    let record = record
+        .as_ref()
+        .expect("the tombstone is stored in the clear");
     assert_eq!("abandoned", record["state"]);
-    assert_eq!("erased", record["business_status"]["defining_code"]["code_string"]);
+    assert_eq!(
+        "erased",
+        record["business_status"]["defining_code"]["code_string"]
+    );
     assert!(record["end_time"].is_object(), "{record}");
     for personal in ["focus", "ehr_id", "owner", "entries", "reported_entries"] {
-        assert!(record.get(personal).is_none_or(Value::is_null), "{personal}: {record}");
+        assert!(
+            record.get(personal).is_none_or(Value::is_null),
+            "{personal}: {record}"
+        );
     }
 }
 
@@ -312,7 +320,11 @@ async fn an_erased_patient_s_optional_member_ends_and_the_other_patient_s_task_r
     let case = running(false).await;
     let before = member(&case.owner, "erased").await;
     let erased_key = case.ring.ehr(ERASED_EHR).await.unwrap().key_id();
-    assert_eq!(Some(erased_key), before.3, "each member is sealed under its own patient's key");
+    assert_eq!(
+        Some(erased_key),
+        before.3,
+        "each member is sealed under its own patient's key"
+    );
     assert_ne!(
         Some(erased_key),
         member(&case.owner, "kept").await.3,
@@ -322,11 +334,18 @@ async fn an_erased_patient_s_optional_member_ends_and_the_other_patient_s_task_r
     let outcome = erasure::erase_ehr(case.privacy.pool(), ERASED_EHR, &lookup(), journal())
         .await
         .unwrap();
-    assert!(matches!(outcome, erasure::Erasure::Erased { .. }), "{outcome:?}");
+    assert!(
+        matches!(outcome, erasure::Erasure::Erased { .. }),
+        "{outcome:?}"
+    );
     tombstone(&member(&case.owner, "erased").await);
     let (_, kept_state, ..) = member(&case.owner, "kept").await;
     assert_eq!("available", kept_state, "the other patient's task runs on");
-    assert_eq!(1, settle_all(&case).await, "the scheduler takes the member once");
+    assert_eq!(
+        1,
+        settle_all(&case).await,
+        "the scheduler takes the member once"
+    );
     assert_eq!(
         ("active".to_owned(), "underway".to_owned()),
         progress(&case.owner).await,
@@ -341,17 +360,26 @@ async fn an_erased_patient_s_optional_member_ends_and_the_other_patient_s_task_r
         "the group completes on the other patient's task"
     );
 
-    let rows = history::rows(case.application.pool(), EXECUTION).await.unwrap();
+    let rows = history::rows(case.application.pool(), EXECUTION)
+        .await
+        .unwrap();
     let sealed: Vec<Uuid> = rows.iter().filter_map(|row| row.key_id).collect();
-    assert!(sealed.contains(&erased_key), "the erased patient's events stay in the chain");
-    let gone = subject::erased(case.application.pool(), &sealed).await.unwrap();
+    assert!(
+        sealed.contains(&erased_key),
+        "the erased patient's events stay in the chain"
+    );
+    let gone = subject::erased(case.application.pool(), &sealed)
+        .await
+        .unwrap();
     assert_eq!(
         vec![erased_key],
         gone.into_iter().collect::<Vec<_>>(),
         "and read as placeholders under the destroyed key, the other patient's as events"
     );
     assert!(
-        history::verify(case.application.pool(), EXECUTION).await.is_ok(),
+        history::verify(case.application.pool(), EXECUTION)
+            .await
+            .is_ok(),
         "the chain verifies"
     );
     let timers: i64 = sqlx::query_scalar(
@@ -409,15 +437,25 @@ async fn an_erasure_replayed_after_a_restore_ends_the_member_again() {
     )
     .await
     .unwrap();
-    assert_eq!("available", member(&case.owner, "erased").await.1, "the restore lost it");
+    assert_eq!(
+        "available",
+        member(&case.owner, "erased").await.1,
+        "the restore lost it"
+    );
 
     let replayed = ferrotask_store::erasure_replay::erasure_replay(case.privacy.pool(), journal())
         .await
         .unwrap();
-    assert_eq!(vec![key_id], replayed.erased, "the replay erases the subject again");
+    assert_eq!(
+        vec![key_id],
+        replayed.erased,
+        "the replay erases the subject again"
+    );
     tombstone(&member(&case.owner, "erased").await);
     assert!(
-        history::verify(case.application.pool(), EXECUTION).await.is_ok(),
+        history::verify(case.application.pool(), EXECUTION)
+            .await
+            .is_ok(),
         "the chain verifies"
     );
 }
