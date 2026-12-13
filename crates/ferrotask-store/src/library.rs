@@ -41,6 +41,9 @@ pub struct StoredArtefact {
     pub version_label: String,
     /// Its canonical bytes.
     pub canonical: Vec<u8>,
+    /// A decision module's `authentication` member as RFC 8785 JSON, which
+    /// the canonical bytes leave out.
+    pub authentication: Option<Vec<u8>>,
     /// The identities it names as its authors.
     pub authors: Vec<String>,
     /// Who uploaded it.
@@ -69,20 +72,31 @@ type ArtefactRow = (
     String,
     String,
     Vec<u8>,
+    Option<Vec<u8>>,
     Vec<String>,
     String,
     i64,
 );
 
-const COLUMNS: &str = "content_hash, kind, declared_id, version_label, canonical, authors, \
-     uploader, (extract(epoch FROM uploaded_at) * 1000000)::bigint";
+const COLUMNS: &str = "content_hash, kind, declared_id, version_label, canonical, \
+     authentication, authors, uploader, (extract(epoch FROM uploaded_at) * 1000000)::bigint";
 
 /// The artefact a row holds, with its approval state.
 async fn stored(
     conn: &mut PgConnection,
     row: ArtefactRow,
 ) -> Result<StoredArtefact, ArtefactError> {
-    let (hash, kind, declared_id, version_label, canonical, authors, uploader, micros) = row;
+    let (
+        hash,
+        kind,
+        declared_id,
+        version_label,
+        canonical,
+        authentication,
+        authors,
+        uploader,
+        micros,
+    ) = row;
     let content_hash = <[u8; 32]>::try_from(hash.as_slice())
         .map_err(|_length| ArtefactError::State("an artefact hash of another length".to_owned()))?;
     let kind = match kind.as_str() {
@@ -96,6 +110,7 @@ async fn stored(
         declared_id,
         version_label,
         canonical,
+        authentication,
         authors,
         uploader,
         uploaded_at_micros: micros,
@@ -134,16 +149,16 @@ pub async fn read(
 /// As [`read`].
 pub async fn list(
     conn: &mut PgConnection,
-    kind: ArtefactKind,
+    kind: Option<ArtefactKind>,
     window: Window,
 ) -> Result<Vec<StoredArtefact>, ArtefactError> {
     let rows: Vec<ArtefactRow> = window
         .bind(
             sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                "SELECT {COLUMNS} FROM artefact WHERE kind = $1 \
+                "SELECT {COLUMNS} FROM artefact WHERE $1::text IS NULL OR kind = $1 \
                  ORDER BY uploaded_at, content_hash OFFSET $2 LIMIT $3"
             )))
-            .bind(kind.name()),
+            .bind(kind.map(ArtefactKind::name)),
         )
         .fetch_all(&mut *conn)
         .await?;
@@ -154,23 +169,43 @@ pub async fn list(
     Ok(listed)
 }
 
-/// Returns the canonical bytes of every stored decision module, in upload
-/// order, each with the content of the OPTs it compiled against.
+/// A stored decision module, with the content of the OPTs it compiled
+/// against.
+#[derive(Clone)]
+pub struct StoredModule {
+    /// Its canonical bytes.
+    pub canonical: Vec<u8>,
+    /// Its `authentication` member as RFC 8785 JSON, which the canonical
+    /// bytes leave out.
+    pub authentication: Option<Vec<u8>>,
+    /// The content of each OPT it compiled against.
+    pub templates: Vec<Vec<u8>>,
+}
+
+impl std::fmt::Debug for StoredModule {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoredModule").finish_non_exhaustive()
+    }
+}
+
+/// The content hash, canonical bytes and `authentication` of a stored
+/// decision module.
+type ModuleRow = (Vec<u8>, Vec<u8>, Option<Vec<u8>>);
+
+/// Returns every stored decision module, in upload order.
 ///
 /// # Errors
 ///
 /// Returns [`ArtefactError::Store`] when a read fails.
-pub async fn modules(
-    conn: &mut PgConnection,
-) -> Result<Vec<(Vec<u8>, Vec<Vec<u8>>)>, ArtefactError> {
-    let rows: Vec<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
-        "SELECT content_hash, canonical FROM artefact WHERE kind = 'cds' \
+pub async fn modules(conn: &mut PgConnection) -> Result<Vec<StoredModule>, ArtefactError> {
+    let rows: Vec<ModuleRow> = sqlx::query_as(
+        "SELECT content_hash, canonical, authentication FROM artefact WHERE kind = 'cds' \
          ORDER BY uploaded_at, content_hash",
     )
     .fetch_all(&mut *conn)
     .await?;
     let mut modules = Vec::with_capacity(rows.len());
-    for (hash, canonical) in rows {
+    for (hash, canonical, authentication) in rows {
         let templates: Vec<Vec<u8>> = sqlx::query_scalar(
             "SELECT t.content FROM artefact_template a JOIN template t \
              ON t.content_hash = a.template_hash WHERE a.artefact_hash = $1 \
@@ -179,27 +214,32 @@ pub async fn modules(
         .bind(hash)
         .fetch_all(&mut *conn)
         .await?;
-        modules.push((canonical, templates));
+        modules.push(StoredModule {
+            canonical,
+            authentication,
+            templates,
+        });
     }
     Ok(modules)
 }
 
-/// Returns the artefact of `kind` stored under the complete identifier
-/// `declared_id`, the first one uploaded, `None` when the store holds none.
+/// Returns the artefact of `kind`, or of any kind, stored under the
+/// complete identifier `declared_id`, the first one uploaded, `None` when
+/// the store holds none.
 ///
 /// # Errors
 ///
 /// As [`read`].
 pub async fn by_declared_id(
     conn: &mut PgConnection,
-    kind: ArtefactKind,
+    kind: Option<ArtefactKind>,
     declared_id: &str,
 ) -> Result<Option<StoredArtefact>, ArtefactError> {
     let row: Option<ArtefactRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM artefact WHERE kind = $1 AND declared_id = $2 \
-         ORDER BY uploaded_at, content_hash LIMIT 1"
+        "SELECT {COLUMNS} FROM artefact WHERE ($1::text IS NULL OR kind = $1) \
+         AND declared_id = $2 ORDER BY uploaded_at, content_hash LIMIT 1"
     )))
-    .bind(kind.name())
+    .bind(kind.map(ArtefactKind::name))
     .bind(declared_id)
     .fetch_optional(&mut *conn)
     .await?;

@@ -6,7 +6,7 @@
 //!
 //! A grant is a record about a decision module, the draft's
 //! `AUTOMATION_GRANT` (CDS master03): `POST
-//! /definition/cds/{id}/automation_grant` enables one on the approved
+//! /definition/{id}/automation_grant` enables one on the approved
 //! module, the service assigning its id, approver and time, `GET` lists or
 //! reads them, and `DELETE .../automation_grant/{grant}` under `If-Match`
 //! withdraws one with its reason in `openehr-audit-details`, keeping the
@@ -34,13 +34,14 @@ use ferrotask_engine::automation::approval::{
 use ferrotask_engine::automation::class::A2bAction;
 use ferrotask_store::approval::{self, Enabling, GrantRow, Withdrawal};
 use ferrotask_store::artefact::ApprovalState;
-use ferrotask_store::library;
+use ferrotask_store::history::ArtefactKind;
+use ferrotask_store::library::{self, StoredArtefact};
 use ferrotask_store::page::Window;
 use openehr_cds::draft::cds_3_0::module::art9_ground::Art9Ground;
 use openehr_cds::draft::cds_3_0::module::art22_ground::Art22Ground;
 use serde::{Deserialize, Serialize};
 
-use crate::api::approvals::{Cds, artefact, holding, policy_refusal, refusal};
+use crate::api::approvals::{holding, policy_refusal, refusal};
 use crate::api::binding::{self, Created, Page, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::{Principal, Shared};
@@ -234,7 +235,7 @@ fn grant_tag(row: &GrantRow) -> Tag {
     Tag::new(row.id, &row.state)
 }
 
-/// `POST /definition/cds/{id}/automation_grant`: enables an A2b grant on the
+/// `POST /definition/{id}/automation_grant`: enables an A2b grant on the
 /// program the module's approval names, with its signed journal entry.
 ///
 /// # Errors
@@ -253,7 +254,7 @@ pub async fn enable(
     binding::no_committer(&headers)?;
     holding(&principal.person, &[Role::ClinicalApprover])?;
     let body: Enable = binding::json(&body)?;
-    let hash = artefact::<Cds>(&api, &id).await?.content_hash;
+    let hash = module(&api, &id).await?.content_hash;
     let grant = checked(&api, &principal, &body, &hash).await?;
     let names: Vec<String> = grant
         .actions()
@@ -294,7 +295,7 @@ pub async fn enable(
     tx.commit().await.map_err(|error| ApiError::store(&error))?;
     api.lane.committed();
     Ok(Created {
-        location: format!("/definition/cds/{id}/automation_grant/{}", row.id),
+        location: format!("/definition/{id}/automation_grant/{}", row.id),
         tag: Some(grant_tag(&row)),
         identifier: Identifier { uid: row.id },
         representation: Described::of(row)?,
@@ -302,9 +303,23 @@ pub async fn enable(
     .answer(Prefer::of(&headers)))
 }
 
+/// The decision module loaded under its complete identifier `id`.
+async fn module(api: &Shared, id: &str) -> Result<StoredArtefact, ApiError> {
+    let mut conn = api
+        .store
+        .pool()
+        .acquire()
+        .await
+        .map_err(|error| ApiError::store(&error))?;
+    library::by_declared_id(&mut conn, Some(ArtefactKind::Cds), id)
+        .await
+        .map_err(|error| ApiError::store(&error))?
+        .ok_or_else(|| ApiError::new(proc::NOT_FOUND, "no module is loaded under the identifier"))
+}
+
 /// The grant rows of the module `id`, newest first.
 async fn rows(api: &Shared, id: &str, window: Window) -> Result<Vec<GrantRow>, ApiError> {
-    let hash = artefact::<Cds>(api, id).await?.content_hash;
+    let hash = module(api, id).await?.content_hash;
     let mut conn = api
         .store
         .pool()
@@ -331,7 +346,7 @@ fn grant_id(text: &str) -> Result<i64, ApiError> {
         .map_err(|_not_a_number| ApiError::new(proc::REQUEST, "the grant id is no integer"))
 }
 
-/// `DELETE /definition/cds/{id}/automation_grant/{grant}`: withdraws a grant.
+/// `DELETE /definition/{id}/automation_grant/{grant}`: withdraws a grant.
 ///
 /// The grant in force is withdrawn under `If-Match` with its signed journal
 /// entry, its reason the `openehr-audit-details` description, then every
@@ -384,7 +399,7 @@ pub async fn withdraw(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// `GET /definition/cds/{id}/automation_grant`: the module's grant and
+/// `GET /definition/{id}/automation_grant`: the module's grant and
 /// withdrawal rows, newest first, paged by `offset` and `fetch`.
 ///
 /// # Errors
@@ -405,7 +420,7 @@ pub async fn list(
     Ok(binding::read(&grants, None))
 }
 
-/// `GET /definition/cds/{id}/automation_grant/{grant}`: one grant or
+/// `GET /definition/{id}/automation_grant/{grant}`: one grant or
 /// withdrawal row, its id and state in its tag.
 ///
 /// # Errors

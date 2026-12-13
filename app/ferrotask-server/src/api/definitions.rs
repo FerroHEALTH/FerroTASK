@@ -1,12 +1,15 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The definition routes of the PROC 2.0.0 draft's "Definition operations".
+//! The definition routes: one tree, `/definition/{definition_id}`, for the
+//! work plan and task definitions of the PROC 2.0.0 draft's "Definition
+//! operations" and the decision modules of the CDS 3.0.0 draft.
 //!
-//! `load_definition` is `POST /definition/proc`, `validate_definition`
-//! `POST /definition/validation` and `get_definition` `GET
-//! /definition/proc/{definition_id}`, as the draft's chapter "REST binding
-//! (ITS)" binds them.
+//! `POST /definition` loads either, its kind read from the content's
+//! `_type` ([`super::modules`] loads a module); `validate_definition` is
+//! `POST /definition/validation` and `GET /definition/{definition_id}`
+//! reads either, each route checked in the family of the artefact's kind
+//! (`plan-` or `module-`).
 //!
 //! A definition is read onto the generated model and checked against the
 //! definition rules with the engine's expression check, its dependencies
@@ -23,17 +26,13 @@
 //! names its content hash.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, RawQuery};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use ferrotask_cds::artefact::Artefacts;
-use ferrotask_cds::load::LoadContext;
-use ferrotask_cds::set::{LoadFailure, ModuleSet};
-use ferrotask_cds::trust::Keyring;
+use ferrotask_cds::canonical::signed_form;
 use ferrotask_engine::automation::load::classify;
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_engine::expression::proc::ProcExpressions;
@@ -45,15 +44,14 @@ use ferrotask_tp::read::read;
 use ferrotask_tp::refusal::Refusal;
 use ferrotask_tp::rules::{self, Ports};
 use ferrotask_tp::source::{DefinitionSource, ModuleSource};
-use openehr_cds::draft::cds_3_0::module::artefact_kind::ArtefactKind as PinKind;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde::Serialize;
 use sqlx::PgConnection;
 
-use crate::api::approvals::{Cds, Kinded, Proc, Report, holding, refusal};
+use crate::api::approvals::{Report, artefact, family, holding, refusal};
 use crate::api::binding::{self, Created, Page, Prefer, Return, Tag};
-use crate::api::error::{ApiError, Terminology, cds, proc};
+use crate::api::error::{ApiError, proc};
 use crate::api::{Principal, Shared};
 use crate::settings::rights::Role;
 
@@ -173,7 +171,7 @@ struct Read {
 
 /// The Task Planning definitions the store holds, by complete
 /// `DEFINITION_ID`, which a new definition's dependencies resolve against.
-struct Stored(BTreeMap<String, ProcDefinition>);
+pub(super) struct Stored(BTreeMap<String, ProcDefinition>);
 
 impl DefinitionSource for Stored {
     fn definition(&self, id: &str) -> Option<&ProcDefinition> {
@@ -190,7 +188,7 @@ fn hash_of(bytes: &[u8]) -> Result<[u8; 32], ApiError> {
 }
 
 /// Reads every stored definition.
-async fn stored(conn: &mut PgConnection) -> Result<Stored, ApiError> {
+pub(super) async fn stored(conn: &mut PgConnection) -> Result<Stored, ApiError> {
     let mut definitions = BTreeMap::new();
     for canonical in library::definitions(conn)
         .await
@@ -225,12 +223,12 @@ impl ModuleSource for Modules {
 /// Reads every stored decision module.
 async fn stored_modules(conn: &mut PgConnection) -> Result<Modules, ApiError> {
     let mut modules = BTreeMap::new();
-    for (canonical, _) in library::modules(conn)
+    for stored in library::modules(conn)
         .await
         .map_err(|error| ApiError::store(&error))?
     {
         let module: DecisionModule =
-            serde_json::from_slice(&canonical).map_err(|error| ApiError::store(&error))?;
+            serde_json::from_slice(&stored.canonical).map_err(|error| ApiError::store(&error))?;
         modules.entry(module.id.value.clone()).or_insert(module);
     }
     Ok(Modules(modules))
@@ -324,7 +322,7 @@ fn template_ids(definition: &ProcDefinition) -> Result<Vec<String>, ApiError> {
 
 /// The version of a `DEFINITION_ID` as its grammar spells it,
 /// `major.minor.patch` with its modifier after a `-`.
-fn version_label(version: &ferrotask_tp::id::Version) -> String {
+pub(super) fn version_label(version: &ferrotask_tp::id::Version) -> String {
     let (major, minor, patch) = version.release;
     match &version.modifier {
         Some(modifier) => format!("{major}.{minor}.{patch}-{modifier}"),
@@ -454,23 +452,45 @@ async fn checked(api: &Shared, body: &[u8]) -> Result<(ProcDefinition, String, S
     Ok((definition, id, version))
 }
 
-/// `load_definition`: checks the definition in the body, fetches the ADL
-/// 1.4 templates it names and stores it with its journal entry.
+/// Whether `body` is a decision module, by the `_type` it declares; any
+/// other content is read as a Task Planning definition.
+fn is_module(body: &[u8]) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Typed {
+        #[serde(rename = "_type")]
+        class: Option<String>,
+    }
+    // NOTE: PROC 2.0.0 draft, "Definition rules": content that does not read is refused by the definition rules with its pointer.
+    serde_json::from_slice::<Typed>(body)
+        .ok()
+        .and_then(|typed| typed.class)
+        .is_some_and(|class| class == "DECISION_MODULE")
+}
+
+/// `POST /definition`: `load_definition` of a work plan or task definition,
+/// or the load of a decision module ([`super::modules`]), by the
+/// content's `_type`.
+///
+/// A definition is checked against the definition rules and stored with the
+/// ADL 1.4 templates it names, with its journal entry.
 ///
 /// # Errors
 ///
-/// `422` with every rule the definition breaks, [`proc::IDENTIFIER`]
-/// when other content is loaded under its identifier, [`proc::CDR`] when a
-/// template cannot be fetched, and [`proc::UNAVAILABLE`].
+/// `422` with every rule or `L-` code the artefact breaks, the identifier
+/// code when other content is loaded under its identifier, [`proc::CDR`]
+/// when a template cannot be fetched, and [`proc::UNAVAILABLE`].
 pub async fn load(
     api: Shared,
     principal: Principal,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
+    if is_module(&body) {
+        return super::modules::load(&api, &principal, &headers, &body).await;
+    }
     binding::no_committer(&headers)?;
     let (definition, id, version) = checked(&api, &body).await?;
-    principal.authorise(&id, None)?;
+    principal.authorise_as(family(ArtefactKind::Tp), &id)?;
     let templates = fetch_templates(&principal, &definition).await?;
     let canonical = serde_json::to_vec(&definition).map_err(|error| ApiError::store(&error))?;
     let loading = Loading {
@@ -479,32 +499,26 @@ pub async fn load(
         id,
         version,
         canonical,
+        authentication: None,
         templates,
     };
     store(&api, &principal, loading, &headers).await
 }
 
 /// An artefact that passed its load checks, ready to store.
-struct Loading {
-    kind: ArtefactKind,
-    id: String,
-    version: String,
-    canonical: Vec<u8>,
-    authors: Vec<String>,
-    templates: Vec<(String, Vec<u8>)>,
-}
-
-/// The path segment of the collection an artefact of `kind` is in.
-const fn segment(kind: ArtefactKind) -> &'static str {
-    match kind {
-        ArtefactKind::Tp => "proc",
-        ArtefactKind::Cds => "cds",
-    }
+pub(super) struct Loading {
+    pub(super) kind: ArtefactKind,
+    pub(super) id: String,
+    pub(super) version: String,
+    pub(super) canonical: Vec<u8>,
+    pub(super) authentication: Option<Vec<u8>>,
+    pub(super) authors: Vec<String>,
+    pub(super) templates: Vec<(String, Vec<u8>)>,
 }
 
 /// Stores `loading` with its journal entry and answers it: `201` for a new
 /// artefact, `200` for the content already loaded under its identifier.
-async fn store(
+pub(super) async fn store(
     api: &Shared,
     principal: &Principal,
     loading: Loading,
@@ -529,11 +543,15 @@ async fn store(
         .await
         .map_err(|error| ApiError::store(&error))?;
     let content_hash = hash_of(&loading.canonical)?;
-    let (status, hash) = match by_declared_id(&mut tx, loading.kind, &loading.id)
+    let (status, hash) = match by_declared_id(&mut tx, None, &loading.id)
         .await
         .map_err(|error| ApiError::store(&error))?
     {
-        Some(existing) if existing.content_hash == content_hash => (StatusCode::OK, content_hash),
+        Some(existing)
+            if existing.content_hash == content_hash && existing.kind == loading.kind =>
+        {
+            (StatusCode::OK, content_hash)
+        }
         Some(_) => {
             return Err(ApiError::new(
                 proc::IDENTIFIER,
@@ -550,6 +568,7 @@ async fn store(
                     declared_id: &loading.id,
                     version_label: &loading.version,
                     canonical: &loading.canonical,
+                    authentication: loading.authentication.as_deref(),
                     authors: &loading.authors,
                     uploader: principal.person.subject(),
                     templates: &uploaded,
@@ -574,7 +593,7 @@ async fn store(
     tx.commit().await.map_err(|error| ApiError::store(&error))?;
     api.lane.committed();
     let created = Created {
-        location: format!("/definition/{}/{}", segment(loading.kind), loading.id),
+        location: format!("/definition/{}", loading.id),
         tag: Some(tag),
         identifier: Identifier { uid: &loading.id },
         representation: represented(&described)?,
@@ -627,10 +646,13 @@ struct Identifier<'a> {
 }
 
 /// An artefact with its definition, as `get_definition` and a load under
-/// `Prefer: return=representation` answer it.
+/// `Prefer: return=representation` answer it: a decision module with its
+/// `authentication`.
 fn represented(stored: &StoredArtefact) -> Result<Read, ApiError> {
+    let form = signed_form(&stored.canonical, stored.authentication.as_deref())
+        .map_err(|error| ApiError::store(&error))?;
     let definition = serde_json::value::RawValue::from_string(
-        String::from_utf8(stored.canonical.clone()).map_err(|error| ApiError::store(&error))?,
+        String::from_utf8(form).map_err(|error| ApiError::store(&error))?,
     )
     .map_err(|error| ApiError::store(&error))?;
     Ok(Read {
@@ -639,195 +661,31 @@ fn represented(stored: &StoredArtefact) -> Result<Read, ApiError> {
     })
 }
 
-/// `get_definition`: the work plan or task definition loaded under its
-/// complete identifier, with its entity tag.
+/// `GET /definition/{definition_id}`: `get_definition`, the work plan or
+/// task definition or the decision module loaded under its complete
+/// identifier, with its entity tag.
 ///
 /// # Errors
 ///
-/// [`proc::NOT_FOUND`] when none is loaded, and [`proc::UNAVAILABLE`].
+/// [`proc::NOT_FOUND`] when none is loaded, the forbidden code of its
+/// family, and [`proc::UNAVAILABLE`].
 pub async fn get(
     api: Shared,
-    _principal: Principal,
+    principal: Principal,
     Path(definition_id): Path<String>,
 ) -> Result<Response, ApiError> {
-    let mut conn = api
-        .store
-        .pool()
-        .acquire()
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    let stored = by_declared_id(&mut conn, ArtefactKind::Tp, &definition_id)
-        .await
-        .map_err(|error| ApiError::store(&error))?
-        .ok_or_else(|| {
-            ApiError::new(
-                proc::NOT_FOUND,
-                "no definition is loaded under the identifier",
-            )
-        })?;
-    let tag = tag_of(&mut conn, &stored).await?;
+    let (stored, tag) = tagged(&api, &principal, &definition_id).await?;
     Ok(binding::read(&represented(&stored)?, Some(&tag)))
 }
 
-/// The template id of each operational template `body`'s dependency
-/// manifest pins; none when it does not read as a module, which its load
-/// then refuses.
-fn pinned_templates(body: &[u8]) -> Vec<String> {
-    // NOTE: CDS 3.0.0 draft master13: a module that does not read is refused by its load with its JSON pointer, so the pins are read only from one that does.
-    serde_json::from_slice::<DecisionModule>(body).map_or_else(
-        |_unread| Vec::new(),
-        |module| {
-            module
-                .dependencies
-                .artefacts
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|pin| pin.kind == PinKind::OperationalTemplate)
-                .map(|pin| pin.id)
-                .collect()
-        },
-    )
-}
-
-/// Loads the decision module `body` by every load check of the CDS 3.0.0
-/// draft (master13) against the OPTs it pins, fetched from the CDR acting
-/// for `principal`, beside the stored definitions and modules, with the
-/// deployment's trusted `keyring`.
-async fn load_module(
+/// The artefact loaded under `id`, which `principal`'s grant covers, with
+/// its tag.
+async fn tagged(
     api: &Shared,
     principal: &Principal,
-    body: &[u8],
-    keyring: &Keyring,
-) -> Result<Loading, ApiError> {
-    let mut conn = api
-        .store
-        .pool()
-        .acquire()
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    let definitions = stored(&mut conn).await?;
-    let modules = library::modules(&mut conn)
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    drop(conn);
-    let mut templates = Vec::new();
-    for template_id in pinned_templates(body) {
-        let fetched = principal
-            .cdr
-            .template(&TemplateId::Adl14(template_id.clone()))
-            .await
-            .map_err(|error| ApiError::cdr(&error))?;
-        let (Template::Adl14(text) | Template::Adl2(text)) = fetched;
-        templates.push((template_id, text.into_bytes()));
-    }
-    let mut served: Vec<Vec<u8>> = templates.iter().map(|(_, bytes)| bytes.clone()).collect();
-    for (_, opts) in &modules {
-        for opt in opts {
-            if !served.contains(opt) {
-                served.push(opt.clone());
-            }
-        }
-    }
-    let artefacts = Artefacts::new(served).map_err(|error| {
-        ApiError::new(
-            proc::CDR,
-            format!("the templates the CDR served do not read: {error}"),
-        )
-        .in_cds()
-    })?;
-    let context = LoadContext {
-        keyring,
-        artefacts: &artefacts,
-        definitions: &definitions,
-    };
-    let mut set = ModuleSet::default();
-    for (canonical, _) in &modules {
-        let text = std::str::from_utf8(canonical).map_err(|error| ApiError::store(&error))?;
-        set.load(text, &context).map_err(|failure| {
-            tracing::error!(error = %failure, "a stored decision module no longer loads");
-            ApiError::new(
-                proc::UNAVAILABLE,
-                "a stored decision module no longer loads",
-            )
-            .in_cds()
-        })?;
-    }
-    let text = std::str::from_utf8(body).map_err(|_not_text| {
-        ApiError::new(proc::REQUEST, "the module is no UTF-8 text").in_cds()
-    })?;
-    let loaded = set.load(text, &context).map_err(|failure| match failure {
-        LoadFailure::Refused(error) => ApiError::checks(
-            Terminology::Cds,
-            "the decision module fails one or more load checks",
-            error
-                .refusals()
-                .iter()
-                .map(|refusal| {
-                    (
-                        refusal.code.to_string(),
-                        format!("{} {}: {}", refusal.code, refusal.pointer, refusal.detail),
-                    )
-                })
-                .collect(),
-        ),
-        LoadFailure::Conflict { .. } => ApiError::new(
-            cds::IDENTIFIER,
-            "other content is loaded under the module's identifier",
-        ),
-    })?;
-    let module = loaded.module();
-    let mut authors = BTreeSet::new();
-    if let Some(description) = module.description.as_deref() {
-        authors.extend(description.original_author.values().cloned());
-        authors.extend(
-            description
-                .other_contributors
-                .as_deref()
-                .unwrap_or_default()
-                .iter()
-                .cloned(),
-        );
-    }
-    Ok(Loading {
-        kind: ArtefactKind::Cds,
-        id: module.id.value.clone(),
-        version: version_label(&loaded.id().version),
-        canonical: loaded.canonical().to_vec(),
-        authors: authors.into_iter().collect(),
-        templates,
-    })
-}
-
-/// `POST /definition/cds`: loads and stores a decision module.
-///
-/// Every load check of the CDS 3.0.0 draft runs against the OPTs the module
-/// pins, a `published` one loads only when its signature verifies under the
-/// deployment's trusted keys, and the module is stored with its journal
-/// entry.
-///
-/// # Errors
-///
-/// `422` with every `L-` code the module fails, [`cds::IDENTIFIER`] when
-/// other content is loaded under its identifier, [`proc::CDR`] when a
-/// template cannot be fetched, and [`proc::UNAVAILABLE`].
-pub async fn load_cds(
-    api: Shared,
-    principal: Principal,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response, ApiError> {
-    binding::no_committer(&headers).map_err(ApiError::in_cds)?;
-    let keyring = Arc::clone(&api.module_trust);
-    let loading = load_module(&api, &principal, &body, &keyring).await?;
-    principal.authorise(&loading.id, None)?;
-    store(&api, &principal, loading, &headers)
-        .await
-        .map_err(ApiError::in_cds)
-}
-
-/// The artefact of kind `K` loaded under `id`, with its tag.
-async fn tagged<K: Kinded>(api: &Shared, id: &str) -> Result<(StoredArtefact, Tag), ApiError> {
-    let stored = crate::api::approvals::artefact::<K>(api, id).await?;
+    id: &str,
+) -> Result<(StoredArtefact, Tag), ApiError> {
+    let stored = artefact(api, principal, id).await?;
     let mut conn = api
         .store
         .pool()
@@ -838,34 +696,20 @@ async fn tagged<K: Kinded>(api: &Shared, id: &str) -> Result<(StoredArtefact, Ta
     Ok((stored, tag))
 }
 
-/// `GET /definition/cds/{module_id}`: the decision module loaded under its
-/// complete identifier, with its entity tag.
+/// `GET /definition`: `list_definitions` of the definitions and modules.
 ///
-/// # Errors
-///
-/// The not-found code when none is loaded, and the unavailable code.
-pub async fn get_module(
-    api: Shared,
-    _principal: Principal,
-    Path(module_id): Path<String>,
-) -> Result<Response, ApiError> {
-    let (stored, tag) = tagged::<Cds>(&api, &module_id)
-        .await
-        .map_err(ApiError::in_cds)?;
-    Ok(binding::read(&represented(&stored)?, Some(&tag)))
-}
-
-/// `GET /definition/{proc,cds}`: the artefacts of the collection, in upload
-/// order and without their content, paged by `offset` and `fetch` (PROC
-/// 2.0.0 draft, `list_definitions`).
+/// Each is listed when the caller's grant covers it in its kind's family,
+/// in upload order and without its content, paged by `offset` and `fetch`
+/// before the grant is applied, so a page carries no artefact the caller
+/// may not list.
 ///
 /// # Errors
 ///
 /// The request code for paging that does not read, and the unavailable
 /// code when the artefacts cannot be read.
-pub async fn list<K: Kinded>(
+pub async fn list(
     api: Shared,
-    _principal: Principal,
+    principal: Principal,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
@@ -875,10 +719,15 @@ pub async fn list<K: Kinded>(
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let artefacts = library::list(&mut conn, K::KIND, page.window())
+    let artefacts = library::list(&mut conn, None, page.window())
         .await
         .map_err(|error| ApiError::store(&error))?
         .iter()
+        .filter(|stored| {
+            principal
+                .authorise_as(family(stored.kind), &stored.declared_id)
+                .is_ok()
+        })
         .map(Described::of)
         .collect::<Result<Vec<_>, _>>()?;
     Ok(binding::read(&artefacts, None))
@@ -894,18 +743,19 @@ struct LoadAnswer {
     refusals: Vec<String>,
 }
 
-/// `GET /definition/{proc,cds}/{id}/load_report`: the automation policy's
-/// load report of the artefact (`docs/architecture.md` section 10.3).
+/// `GET /definition/{id}/load_report`: the automation policy's load report
+/// of the artefact (`docs/architecture.md` section 10.3).
 ///
 /// # Errors
 ///
-/// The not-found code when none is loaded, and the unavailable code.
-pub async fn report<K: Kinded>(
+/// The not-found code when none is loaded, the forbidden code of its
+/// family, and the unavailable code.
+pub async fn report(
     api: Shared,
-    _principal: Principal,
+    principal: Principal,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
-    let stored = crate::api::approvals::artefact::<K>(&api, &id).await?;
+    let stored = artefact(&api, &principal, &id).await?;
     let decl = crate::approval::declared(stored.kind, &stored.canonical)
         .map_err(|error| ApiError::store(&error))?;
     let settings = api.settings()?;
@@ -933,10 +783,10 @@ struct LifecycleState {
     lifecycle_state: String,
 }
 
-/// `PUT /definition/proc/{definition_id}/lifecycle_state`: moves a
-/// definition's lifecycle state.
+/// `PUT /definition/{definition_id}/lifecycle_state`: moves a definition's
+/// or a module's lifecycle state.
 ///
-/// A loaded work plan or task definition moves from `published` to
+/// A loaded work plan or task definition, or decision module, moves from `published` to
 /// `deprecated`, or from `development` or `release_candidate` to
 /// `rejected`, under `If-Match` on its tag, with its signed journal entry
 /// (PROC 2.0.0 draft, `set_lifecycle_state`, "Versioning"); its content
@@ -960,7 +810,7 @@ pub async fn set_lifecycle(
         &principal.person,
         &[Role::ClinicalApprover, Role::Administrator],
     )?;
-    let (stored, tag) = tagged::<Proc>(&api, &definition_id).await?;
+    let (stored, tag) = tagged(&api, &principal, &definition_id).await?;
     tag.check(&headers)?;
     let body: LifecycleState = binding::json(&body)?;
     let mut tx = api

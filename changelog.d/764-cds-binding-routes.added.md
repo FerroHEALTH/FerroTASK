@@ -1,8 +1,8 @@
 - The CDS binding gains these routes:
-  - `POST /ehr/{ehr_id}/evaluation` evaluates a deployed module under the caller's CDR access. It answers `201` with the result's `Location`, or `422` with the request's `R-` code.
-  - `GET /ehr/{ehr_id}/evaluation/{uid}` reads a result, and answers `404` with `R-RESULT-UNKNOWN` for an unknown or unreadable result.
-  - `GET /definition/cds/{module_id}/data_requirement` returns each compiled query and its window at an instant.
-  - `GET /ehr/{ehr_id}/unattended_act` and `GET /ehr/{ehr_id}/unattended_act/{uid}` read the EHR's unattended acts.
-  - `POST …/unattended_act/{uid}/contest` lets a privacy officer contest an act. `POST …/contest/{cid}/review` gives a reviewer's outcome under `If-Match`.
+  - `POST /evaluation` evaluates a deployed module for the EHR its request names, under the caller's CDR access. It answers `201` with the result's `Location`, or `422` with the request's `R-` code.
+  - `GET /evaluation/{uid}` reads a result, and answers `404` with `R-RESULT-UNKNOWN` for an unknown or unreadable result.
+  - `GET /definition/{module_id}/data_requirement` returns each compiled query and its window at an instant.
+  - `GET /unattended_act?ehr_id=` and `GET /unattended_act/{uid}` read an EHR's unattended acts.
+  - `POST /unattended_act/{uid}/contest` lets a privacy officer contest an act. `POST …/contest/{cid}/review` gives a reviewer's outcome under `If-Match`.
 - User mappings are listed at `GET /user_mapping` and proposed at `POST /user_mapping/change_request`. A second administrator approves a proposal through `/change_request/{uid}`, beside the settings' change requests.
 - Every evaluation result's `uid` is a UUIDv7.

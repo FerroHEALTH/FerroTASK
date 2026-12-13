@@ -30,9 +30,11 @@ use uuid::Uuid;
 
 use crate::api_e2e::{Case, case, code, send, serve_as};
 use crate::commit_e2e::adapter;
-use crate::hooks_e2e::{Bed, uploaded};
+use crate::hooks_e2e::Bed;
+use crate::hooks_module::uploaded;
 use crate::hooks_module::{MODULE_ID, signed};
 use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase};
+use ferrotask_server::api::BASE;
 
 /// The services of the settings, halt, held commit, contest and user
 /// mapping routes over `stores`, journalling through `lane`, each step
@@ -159,7 +161,7 @@ async fn evaluated() {
     let (officer, reviewer) = Box::pin(deployed(&case)).await;
     let none = (None, None);
     let ehr = case.ehr_id.clone();
-    let path = format!("/ehr/{ehr}/evaluation");
+    let path = "/evaluation".to_owned();
     let (status, _, refused) = send(
         &case,
         &officer,
@@ -178,7 +180,12 @@ async fn evaluated() {
         Some(&request(MODULE_ID, &Uuid::new_v4().to_string())),
     )
     .await;
-    assert_eq!(StatusCode::BAD_REQUEST, status, "{refused}");
+    assert_eq!(
+        StatusCode::NOT_FOUND,
+        status,
+        "an EHR the caller does not read: {refused}"
+    );
+    assert_eq!("B-NOT-FOUND", code(&refused));
     let (status, _, result) = send(
         &case,
         &officer,
@@ -215,7 +222,7 @@ async fn evaluated() {
         (
             Method::GET,
             &format!(
-                "/definition/cds/{MODULE_ID}/data_requirement?instant=2026-12-11T09:00:00Z&time_zone=Europe%2FAmsterdam"
+                "/definition/{MODULE_ID}/data_requirement?instant=2026-12-11T09:00:00Z&time_zone=Europe%2FAmsterdam"
             ),
         ),
         none,
@@ -259,8 +266,15 @@ async fn triggered(case: &Case, officer: &str) {
         "time_zone": "Europe/Amsterdam",
         "clinical_use": true
     });
-    let at = format!("/ehr/{ehr}/decision_trigger");
-    let (status, _, answered) = send(case, officer, (Method::POST, &at), none, Some(&edit)).await;
+    let trigger = |body: &Value| {
+        let request = case
+            .client
+            .post(format!("{officer}{BASE}/decision_trigger"))
+            .header("openehr-ehr-id", ehr.as_str())
+            .json(body);
+        async move { crate::api_e2e::answer(request.send().await.unwrap()).await }
+    };
+    let (status, answered) = trigger(&edit).await;
     assert_eq!(StatusCode::OK, status, "{answered}");
     let result = &answered["results"][0];
     assert_eq!(1, result["inputs"][0]["draft_index"], "{answered}");
@@ -273,7 +287,7 @@ async fn triggered(case: &Case, officer: &str) {
         "{answered}"
     );
     let uid = result["uid"]["value"].as_str().unwrap();
-    let feedback = format!("/ehr/{ehr}/evaluation/{uid}/feedback");
+    let feedback = format!("/decision_record/{uid}/feedback");
     let item = |card: &str| {
         json!({
             "_type": "CARD_FEEDBACK",
@@ -309,7 +323,7 @@ async fn triggered(case: &Case, officer: &str) {
         "time_zone": "Europe/Amsterdam",
         "clinical_use": true
     });
-    let (status, _, answered) = send(case, officer, (Method::POST, &at), none, Some(&opened)).await;
+    let (status, answered) = trigger(&opened).await;
     assert_eq!(StatusCode::OK, status, "{answered}");
     assert_eq!(
         1,
@@ -318,7 +332,7 @@ async fn triggered(case: &Case, officer: &str) {
     );
     let lacking = json!({"_type": "DECISION_TRIGGER", "kind": "composition_edit",
         "instant": opened["instant"], "time_zone": "Europe/Amsterdam", "clinical_use": true});
-    let (status, _, refused) = send(case, officer, (Method::POST, &at), none, Some(&lacking)).await;
+    let (status, refused) = trigger(&lacking).await;
     assert_eq!(StatusCode::BAD_REQUEST, status, "Kind_data: {refused}");
 }
 
@@ -353,7 +367,7 @@ async fn contested(case: &Case, (officer, reviewer): (&str, &str), uid: &str) {
     let (status, _, acts) = send(
         case,
         officer,
-        (Method::GET, &format!("/ehr/{ehr}/unattended_act")),
+        (Method::GET, &format!("/unattended_act?ehr_id={ehr}")),
         none,
         None,
     )
@@ -361,7 +375,7 @@ async fn contested(case: &Case, (officer, reviewer): (&str, &str), uid: &str) {
     assert_eq!(StatusCode::OK, status, "{acts}");
     let act_uid = format!("{uid}::note_count");
     assert_eq!(act_uid, acts[0]["uid"], "{acts}");
-    let at = format!("/ehr/{ehr}/unattended_act/{act_uid}");
+    let at = format!("/unattended_act/{act_uid}");
     let (status, _, one) = send(case, officer, (Method::GET, &at), none, None).await;
     assert_eq!(StatusCode::OK, status, "{one}");
     assert_eq!("commit", one["kind"]);

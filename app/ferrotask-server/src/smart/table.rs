@@ -169,9 +169,35 @@ pub struct Rule {
     pub resource: Resource,
     /// Who, beside the scope, the route admits.
     pub roles: Roles,
+    /// The second family of a definition route, whose record is a work plan
+    /// definition or a decision module by its content.
+    pub also: Option<Family>,
 }
 
 impl Rule {
+    /// The families the route's record may be of.
+    #[must_use]
+    pub fn families(&self) -> Vec<Family> {
+        std::iter::once(self.family).chain(self.also).collect()
+    }
+
+    /// The scope of every family [`Rule::example_scope`] names, for the
+    /// family and the second family alike.
+    #[must_use]
+    pub fn example_scopes(&self) -> Vec<String> {
+        self.families()
+            .into_iter()
+            .map(|family| {
+                Self {
+                    family,
+                    also: None,
+                    ..self.clone()
+                }
+                .example_scope()
+            })
+            .collect()
+    }
+
     /// The scope that grants the route for every resource to a user,
     /// `user/<family>-*.<permission>`, or the area's for an `admin-` route.
     #[must_use]
@@ -207,6 +233,22 @@ const fn rule(
         permission,
         resource,
         roles: Roles::Scoped,
+        also: None,
+    }
+}
+
+/// Returns the rule of a definition route, `method` on `route`, whose
+/// record is a work plan definition (`plan-`) or a decision module
+/// (`module-`) and is checked by its handler once it is read.
+const fn artefact(method: Method, route: &'static str, permission: Permission) -> Rule {
+    Rule {
+        method,
+        route,
+        family: Family::Plan,
+        permission,
+        resource: Resource::Record,
+        roles: Roles::Scoped,
+        also: Some(Family::Module),
     }
 }
 
@@ -225,6 +267,7 @@ const fn admin(
         permission,
         resource: Resource::Area(area),
         roles,
+        also: None,
     }
 }
 
@@ -234,136 +277,62 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
     use Permission::{Create, Delete, Read, Search, Update};
     use Resource::{Every, Path, Record};
     vec![
-        rule(Method::POST, "/definition/proc", Plan, Create, Record),
+        artefact(Method::POST, "/definition", Create),
         rule(Method::POST, "/definition/validation", Plan, Create, Record),
-        rule(
+        artefact(Method::GET, "/definition", Search),
+        artefact(Method::GET, "/definition/{definition_id}", Read),
+        artefact(Method::GET, "/definition/{definition_id}/load_report", Read),
+        artefact(Method::GET, "/definition/{definition_id}/approval", Read),
+        artefact(Method::POST, "/definition/{definition_id}/approval", Update),
+        artefact(
             Method::GET,
-            "/definition/proc/{definition_id}",
-            Plan,
+            "/definition/{definition_id}/approval/{row}",
             Read,
-            Path("definition_id"),
         ),
-        rule(Method::GET, "/definition/proc", Plan, Search, Every),
-        rule(
-            Method::GET,
-            "/definition/proc/{definition_id}/load_report",
-            Plan,
-            Read,
-            Path("definition_id"),
-        ),
-        rule(
-            Method::GET,
-            "/definition/proc/{definition_id}/approval",
-            Plan,
-            Read,
-            Path("definition_id"),
-        ),
-        rule(
+        artefact(
             Method::POST,
-            "/definition/proc/{definition_id}/approval",
-            Plan,
-            Update,
-            Path("definition_id"),
-        ),
-        rule(
-            Method::GET,
-            "/definition/proc/{definition_id}/approval/{row}",
-            Plan,
-            Read,
-            Path("definition_id"),
-        ),
-        rule(
-            Method::POST,
-            "/definition/proc/{definition_id}/retirement",
-            Plan,
+            "/definition/{definition_id}/retirement",
             Delete,
-            Path("definition_id"),
         ),
-        rule(Method::GET, "/definition/cds", Module, Search, Every),
-        rule(
-            Method::GET,
-            "/definition/cds/{module_id}/load_report",
-            Module,
-            Read,
-            Path("module_id"),
-        ),
-        rule(
-            Method::GET,
-            "/definition/cds/{module_id}/approval",
-            Module,
-            Read,
-            Path("module_id"),
-        ),
-        rule(
-            Method::POST,
-            "/definition/cds/{module_id}/approval",
-            Module,
-            Update,
-            Path("module_id"),
-        ),
-        rule(
-            Method::GET,
-            "/definition/cds/{module_id}/approval/{row}",
-            Module,
-            Read,
-            Path("module_id"),
-        ),
-        rule(
-            Method::POST,
-            "/definition/cds/{module_id}/retirement",
-            Module,
-            Delete,
-            Path("module_id"),
-        ),
-        rule(
+        artefact(
             Method::PUT,
-            "/definition/proc/{definition_id}/lifecycle_state",
-            Plan,
+            "/definition/{definition_id}/lifecycle_state",
             Update,
+        ),
+        rule(
+            Method::GET,
+            "/definition/{definition_id}/data_requirement",
+            Module,
+            Read,
             Path("definition_id"),
         ),
-        rule(Method::POST, "/definition/cds", Module, Create, Record),
         rule(
             Method::GET,
-            "/definition/cds/{module_id}",
+            "/definition/{definition_id}/automation_grant",
             Module,
             Read,
-            Path("module_id"),
-        ),
-        rule(
-            Method::GET,
-            "/definition/cds/{module_id}/data_requirement",
-            Module,
-            Read,
-            Path("module_id"),
-        ),
-        rule(
-            Method::GET,
-            "/definition/cds/{module_id}/automation_grant",
-            Module,
-            Read,
-            Path("module_id"),
+            Path("definition_id"),
         ),
         rule(
             Method::POST,
-            "/definition/cds/{module_id}/automation_grant",
+            "/definition/{definition_id}/automation_grant",
             Module,
             Update,
-            Path("module_id"),
+            Path("definition_id"),
         ),
         rule(
             Method::GET,
-            "/definition/cds/{module_id}/automation_grant/{grant}",
+            "/definition/{definition_id}/automation_grant/{grant}",
             Module,
             Read,
-            Path("module_id"),
+            Path("definition_id"),
         ),
         rule(
             Method::DELETE,
-            "/definition/cds/{module_id}/automation_grant/{grant}",
+            "/definition/{definition_id}/automation_grant/{grant}",
             Module,
             Delete,
-            Path("module_id"),
+            Path("definition_id"),
         ),
         rule(Method::POST, "/deployment", Plan, Update, Record),
         rule(
@@ -382,16 +351,9 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         ),
         rule(
             Method::GET,
-            "/versioned_deployment/{deployment_id}/revision_history",
+            "/deployment/{deployment_id}/history",
             Plan,
             Read,
-            Record,
-        ),
-        rule(
-            Method::POST,
-            "/ehr/{ehr_id}/work_plan_execution",
-            Execution,
-            Create,
             Record,
         ),
         rule(
@@ -404,13 +366,6 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         rule(
             Method::GET,
             "/work_plan_execution/{uid}",
-            Execution,
-            Read,
-            Record,
-        ),
-        rule(
-            Method::GET,
-            "/ehr/{ehr_id}/work_plan_execution/{uid}",
             Execution,
             Read,
             Record,
@@ -437,13 +392,6 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             Record,
         ),
         rule(Method::GET, "/task_execution/{uid}", Task, Read, Record),
-        rule(
-            Method::GET,
-            "/ehr/{ehr_id}/task_execution/{uid}",
-            Task,
-            Read,
-            Record,
-        ),
         rule(
             Method::POST,
             "/task_execution/{uid}/transition",
@@ -474,30 +422,7 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         ),
         rule(
             Method::GET,
-            "/ehr/{ehr_id}/work_plan_execution",
-            Execution,
-            Search,
-            Every,
-        ),
-        rule(
-            Method::POST,
-            "/work_plan_execution/query",
-            Execution,
-            Search,
-            Every,
-        ),
-        rule(Method::GET, "/population", Execution, Search, Every),
-        rule(Method::POST, "/population", Execution, Search, Every),
-        rule(
-            Method::GET,
             "/task_plan_execution/{uid}",
-            Execution,
-            Read,
-            Record,
-        ),
-        rule(
-            Method::GET,
-            "/history_segment/{uid}",
             Execution,
             Read,
             Record,
@@ -541,27 +466,7 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             Record,
         ),
         rule(Method::POST, "/task_execution", Task, Create, Record),
-        rule(
-            Method::PUT,
-            "/task_execution/{uid}/priority",
-            Task,
-            Update,
-            Record,
-        ),
-        rule(
-            Method::DELETE,
-            "/task_execution/{uid}/priority",
-            Task,
-            Update,
-            Record,
-        ),
-        rule(
-            Method::PUT,
-            "/task_execution/{uid}/business_status",
-            Task,
-            Update,
-            Record,
-        ),
+        rule(Method::PATCH, "/task_execution/{uid}", Task, Update, Record),
         rule(Method::GET, "/hold/{uid}", Task, Read, Record),
         rule(
             Method::POST,
@@ -580,59 +485,41 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             Read,
             Record,
         ),
+        rule(Method::POST, "/evaluation", Evaluation, Create, Record),
+        rule(Method::GET, "/evaluation/{uid}", Evaluation, Read, Record),
         rule(
             Method::POST,
-            "/ehr/{ehr_id}/evaluation",
-            Evaluation,
-            Create,
-            Record,
-        ),
-        rule(
-            Method::GET,
-            "/ehr/{ehr_id}/evaluation/{uid}",
-            Evaluation,
-            Read,
-            Record,
-        ),
-        rule(
-            Method::POST,
-            "/ehr/{ehr_id}/evaluation/{uid}/feedback",
+            "/decision_record/{uid}/feedback",
             Evaluation,
             Create,
             Record,
         ),
         rule(
             Method::POST,
-            "/ehr/{ehr_id}/decision_trigger",
+            "/decision_trigger",
             Evaluation,
             Create,
             Record,
         ),
         rule(Method::GET, "/decision_service", Evaluation, Search, Every),
+        rule(Method::GET, "/unattended_act", Evaluation, Read, Record),
         rule(
             Method::GET,
-            "/ehr/{ehr_id}/unattended_act",
-            Evaluation,
-            Read,
-            Record,
-        ),
-        rule(
-            Method::GET,
-            "/ehr/{ehr_id}/unattended_act/{uid}",
+            "/unattended_act/{uid}",
             Evaluation,
             Read,
             Record,
         ),
         rule(
             Method::POST,
-            "/ehr/{ehr_id}/unattended_act/{uid}/contest",
+            "/unattended_act/{uid}/contest",
             Evaluation,
             Update,
             Record,
         ),
         rule(
             Method::POST,
-            "/ehr/{ehr_id}/unattended_act/{uid}/contest/{cid}/review",
+            "/unattended_act/{uid}/contest/{cid}/review",
             Evaluation,
             Update,
             Record,
@@ -763,20 +650,6 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             "subscription",
             Roles::Scoped,
         ),
-        admin(
-            Method::GET,
-            "/safe_mode",
-            Read,
-            "safe_mode",
-            Roles::ClinicalApproverOrAdministrator,
-        ),
-        admin(
-            Method::DELETE,
-            "/safe_mode",
-            Delete,
-            "safe_mode",
-            Roles::ClinicalApproverOrAdministrator,
-        ),
     ]
 });
 
@@ -857,11 +730,19 @@ mod tests {
         };
         assert_eq!(Family::Task, rule.family);
         assert_eq!("user/task-*.u", rule.example_scope());
-        let read = format!("{API}/definition/proc/{{definition_id}}");
+        let read = format!("{API}/definition/{{definition_id}}/automation_grant");
         let Place::Rule(rule) = place(&Method::HEAD, Some(&read), &read) else {
             panic!("a HEAD reads as a GET");
         };
         assert_eq!(Resource::Path("definition_id"), rule.resource);
+        let definition = format!("{API}/definition/{{definition_id}}");
+        let Place::Rule(rule) = place(&Method::GET, Some(&definition), &definition) else {
+            panic!("a definition read has its rule");
+        };
+        assert_eq!(
+            vec!["user/plan-*.r", "user/module-*.r"],
+            rule.example_scopes()
+        );
     }
 
     #[test]
@@ -897,8 +778,8 @@ mod tests {
         assert_eq!(
             Some("org.example::plan.v1.0.0"),
             parameter(
-                "/definition/proc/{definition_id}",
-                "/definition/proc/org.example::plan.v1.0.0",
+                "/definition/{definition_id}",
+                "/definition/org.example::plan.v1.0.0",
                 "definition_id"
             )
         );

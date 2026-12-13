@@ -68,7 +68,7 @@ async fn serve(
     let smart = Smart::new(&config.auth.resolve().unwrap()).unwrap();
     let routes = Router::new()
         .route(
-            "/ferrotask/rest/openehr/v1/ehr/{ehr_id}/evaluation",
+            "/ferrotask/rest/openehr/v1/evaluation",
             post(move || {
                 let release = Arc::clone(&release);
                 async move {
@@ -84,7 +84,7 @@ async fn serve(
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     (
-        format!("http://{address}/ferrotask/rest/openehr/v1/ehr/e1/evaluation"),
+        format!("http://{address}/ferrotask/rest/openehr/v1/evaluation"),
         dir,
     )
 }

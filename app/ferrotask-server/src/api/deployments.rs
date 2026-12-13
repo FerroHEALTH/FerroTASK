@@ -154,7 +154,7 @@ async fn run(
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let stored = library::by_declared_id(&mut conn, ArtefactKind::Tp, &body.definition.value)
+    let stored = library::by_declared_id(&mut conn, Some(ArtefactKind::Tp), &body.definition.value)
         .await
         .map_err(|error| ApiError::store(&error))?
         .ok_or_else(|| {
@@ -301,7 +301,7 @@ pub async fn get(
     Ok(binding::read(&current, Some(&tag)))
 }
 
-/// `GET /versioned_deployment/{deployment_id}/revision_history`.
+/// `GET /deployment/{deployment_id}/history`.
 ///
 /// Every version of the deployment as an ITS-REST `REVISION_HISTORY`, each
 /// named by its `version_uid` `<deployment_id>::ferrotask::<version>` (CDS
@@ -382,8 +382,8 @@ impl crate::api::Routes {
             )
             .route(
                 &http::Method::GET,
-                "/versioned_deployment/{deployment_id}/revision_history",
-                "get_deployment_revision_history",
+                "/deployment/{deployment_id}/history",
+                "get_deployment_history",
                 revision_history,
             )
     }

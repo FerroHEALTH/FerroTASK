@@ -51,8 +51,6 @@ use ferrotask_testkit::issuer::{AUDIENCE as ISSUED_AUDIENCE, TestIssuer};
 use ferrotask_testkit::seed::{SUBJECT_NAMESPACE, TEMPLATE_ID};
 use ferrotask_testkit::statements;
 use ferrotask_testkit::timed::{P99_SAMPLES, p99, timed_enabled};
-use ferrotask_tp::source::DefinitionSource;
-use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
@@ -61,7 +59,7 @@ use wiremock::{Mock, MockServer, Request as Posted, Respond, ResponseTemplate};
 use crate::access::{Memory, memory};
 use crate::cds_trust::{Claims, ClientKey, EPD, key_set};
 use crate::deploy_e2e::run;
-use crate::hooks_module::{CARD, MODULE_ID, SUGGESTION, signed};
+use crate::hooks_module::{CARD, MODULE_ID, NoPlans, SUGGESTION, signed, uploaded};
 use crate::reference_cdr_e2e::{adapter, seeded};
 use crate::settings_e2e::{Stores, admin, admitted, deviates_on_ehrbase, offered, service, stores};
 use crate::user_mapping_e2e::{AUDIENCE, Exchange, exchanges, onward_to};
@@ -91,15 +89,6 @@ struct Listed(Vec<CdsClient>);
 impl Clients for Listed {
     fn clients(&self) -> Vec<CdsClient> {
         self.0.clone()
-    }
-}
-
-/// No Task Planning definition: the module activates no plan.
-struct NoPlans;
-
-impl DefinitionSource for NoPlans {
-    fn definition(&self, _id: &str) -> Option<&ProcDefinition> {
-        None
     }
 }
 
@@ -139,56 +128,6 @@ async fn map(mappings: &UserMappings, client: &str, user: &str, subject: &str) {
         .approve(&admin("admin-b"), proposed.mapping_id)
         .await
         .unwrap();
-}
-
-/// Stores the module `text` with the OPT `template` it compiled against,
-/// approved, and returns its content hash and the template's.
-pub(crate) async fn uploaded(
-    stores: &Stores,
-    (text, declared_id): (&str, &str),
-    keyring: &Keyring,
-    template: &[u8],
-) -> ([u8; 32], [u8; 32]) {
-    let artefacts = Artefacts::new([template.to_vec()]).unwrap();
-    let context = LoadContext {
-        keyring,
-        artefacts: &artefacts,
-        definitions: &NoPlans,
-    };
-    let module = ModuleSet::default().load(text, &context).unwrap();
-    let hash = module.content_hash();
-    let template_hash: [u8; 32] =
-        hex::decode(ferrotask_cds::canonical::DigestAlgorithm::Sha256.hex(template))
-            .unwrap()
-            .try_into()
-            .unwrap();
-    let (artefact, opt) = (hex::encode(hash), hex::encode(template_hash));
-    let canonical = hex::encode(text.as_bytes());
-    let parsed: Value = serde_json::from_str(text).unwrap();
-    let classes: serde_json::Map<String, Value> = ["outputs", "actions"]
-        .into_iter()
-        .flat_map(|list| parsed[list].as_array().cloned().unwrap_or_default())
-        .map(|item| {
-            (
-                item["name"].as_str().unwrap().to_owned(),
-                item["action_class"].clone(),
-            )
-        })
-        .collect();
-    let classes = Value::Object(classes).to_string().replace('\'', "''");
-    let opt_bytes = hex::encode(template);
-    run(
-        &stores.owner,
-        format!(
-            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-             VALUES (decode('{artefact}', 'hex'), 'cds', '{declared_id}', '1.0.0', decode('{canonical}', 'hex'), ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'));
-             INSERT INTO template (content_hash, template_id, content) VALUES (decode('{opt}', 'hex'), '{TEMPLATE_ID}', decode('{opt_bytes}', 'hex'));
-             INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
-             VALUES (decode('{artefact}', 'hex'), 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{classes}', decode(repeat('ee', 32), 'hex'), ARRAY[decode('{opt}', 'hex')])"
-        ),
-    )
-    .await;
-    (hash, template_hash)
 }
 
 /// Migrated stores with the seed's subject namespace and locale, and the

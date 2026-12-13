@@ -75,6 +75,10 @@ pub(crate) const PERSON: &str = "x-test-person";
 /// The header that gives that person the clinical approver role.
 pub(crate) const APPROVER: &str = "x-test-clinical-approver";
 
+/// The header that makes the caller a patient-launched app of the EHR it
+/// names, granted only through `patient/` scopes.
+pub(crate) const PATIENT: &str = "x-test-patient";
+
 /// The one caller of a server of a case, or the person a request's
 /// [`PERSON`] header names, with the clinical approver role under
 /// [`APPROVER`], each acting through the server's CDR port.
@@ -89,6 +93,14 @@ impl Admit for Fixed {
                 .contains_key(APPROVER)
                 .then_some(Role::ClinicalApprover);
             principal.person = Person::new(subject.to_str().unwrap(), roles);
+        }
+        if let Some(ehr) = parts.headers.get(PATIENT) {
+            let scope = "patient/execution-*.rs patient/task-*.rs patient/evaluation-*.rs";
+            let bound = Honoured {
+                backend: false,
+                patient: true,
+            };
+            principal.grant = Grant::from_claim(scope, bound, Some(ehr.to_str().unwrap()));
         }
         principal.grant = principal.grant.clone().at(parts);
         Box::pin(async move { Ok(principal) })
@@ -183,7 +195,7 @@ pub(crate) fn definition_id(version: &str) -> String {
 }
 
 /// A deployment of [`work_plan`] at `version` that serves nothing.
-fn deploy(version: &str) -> Value {
+pub(crate) fn deploy(version: &str) -> Value {
     json!({
         "definition": {"_type": "DEFINITION_ID", "value": definition_id(version)},
         "settings": {}
@@ -264,8 +276,9 @@ impl Case {
         answer(response).await
     }
 
-    /// Creates an execution of `definition` for the seeded subject under
-    /// its EHR, answering the creation and the execution's uid.
+    /// Creates an execution of `definition` for the seeded subject, its EHR
+    /// named in `openehr-ehr-id`, answering the creation and the
+    /// execution's uid.
     pub(crate) async fn create(&self, definition: &str, more: Value) -> (StatusCode, Value) {
         let mut body = json!({
             "definition": {"_type": "DEFINITION_ID", "value": definition},
@@ -275,12 +288,16 @@ impl Case {
         for (name, value) in more.as_object().unwrap() {
             body[name] = value.clone();
         }
-        self.post_as(
-            &format!("/ehr/{}/work_plan_execution", self.ehr_id),
-            &body,
-            "return=identifier",
-        )
-        .await
+        let response = self
+            .client
+            .post(self.url("/work_plan_execution"))
+            .header("Prefer", "return=identifier")
+            .header("openehr-ehr-id", &self.ehr_id)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        answer(response).await
     }
 
     /// The entity tag a read of `path` answers.
@@ -593,7 +610,7 @@ async fn origin_through_the_api() {
         "expression": "surgery",
         "type": "Iso8601_date_time"
     });
-    let (status, loaded) = case.post("/definition/proc", &plan).await;
+    let (status, loaded) = case.post("/definition", &plan).await;
     assert_eq!(StatusCode::CREATED, status, "{loaded}");
     let hash = loaded["content_hash"].as_str().unwrap().to_owned();
     approve(&case.stores, &hash).await;
@@ -638,23 +655,21 @@ async fn through_the_api() {
     );
 
     let plan = work_plan("1.0.0", "API note");
-    let (status, loaded) = case.post("/definition/proc", &plan).await;
+    let (status, loaded) = case.post("/definition", &plan).await;
     assert_eq!(StatusCode::CREATED, status, "{loaded}");
     let hash = loaded["content_hash"].as_str().unwrap().to_owned();
     assert_eq!("draft", loaded["approval_state"]);
     assert_eq!(json!(["author"]), loaded["authors"]);
-    let (status, again) = case.post("/definition/proc", &plan).await;
+    let (status, again) = case.post("/definition", &plan).await;
     assert_eq!(
         (StatusCode::OK, hash.as_str()),
         (status, again["content_hash"].as_str().unwrap())
     );
-    let (status, taken) = case
-        .post("/definition/proc", &work_plan("1.0.0", "Other"))
-        .await;
+    let (status, taken) = case.post("/definition", &work_plan("1.0.0", "Other")).await;
     assert_eq!(StatusCode::CONFLICT, status);
     assert_eq!("P-IDENTIFIER", code(&taken), "{taken}");
     let (status, read) = case
-        .get(&format!("/definition/proc/{}", definition_id("1.0.0")))
+        .get(&format!("/definition/{}", definition_id("1.0.0")))
         .await;
     assert_eq!(StatusCode::OK, status);
     assert_eq!("WORK_PLAN", read["definition"]["_type"]);
@@ -666,7 +681,7 @@ async fn through_the_api() {
     assert_eq!(StatusCode::CREATED, status, "{deployed}");
     assert_eq!(1, deployed["version"]);
     let history = format!(
-        "/versioned_deployment/{}/revision_history",
+        "/deployment/{}/history",
         deployed["deployment"].as_str().unwrap()
     );
     let (status, history) = answer(case.client.get(case.url(&history)).send().await.unwrap()).await;
@@ -801,7 +816,7 @@ async fn a_caller_who_reads_no_ehr_of_an_execution_sees_none_of_it() {
 async fn unread() {
     let case = Box::pin(case()).await;
     let plan = work_plan("1.0.0", "API note");
-    let (_, loaded) = case.post("/definition/proc", &plan).await;
+    let (_, loaded) = case.post("/definition", &plan).await;
     let hash = loaded["content_hash"].as_str().unwrap().to_owned();
     approve(&case.stores, &hash).await;
     let (status, created) = case.create(&definition_id("1.0.0"), json!({})).await;
@@ -1069,17 +1084,17 @@ async fn governed() {
     .await;
     assert_eq!(StatusCode::NO_CONTENT, status);
 
-    let (status, safe_tag, safe) =
-        send(&case, &admin, (Method::GET, "/safe_mode"), none, None).await;
+    let (status, _, safe) = send(&case, &admin, (Method::GET, "/halt/safe_mode"), none, None).await;
     assert_eq!(
-        (StatusCode::OK, false),
-        (status, safe["safe_mode"].as_bool().unwrap())
+        StatusCode::NOT_FOUND,
+        status,
+        "the store is not in safe mode: {safe}"
     );
     let (status, _, _) = send(
         &case,
         &admin,
-        (Method::DELETE, "/safe_mode"),
-        (safe_tag.as_deref(), None),
+        (Method::DELETE, "/halt/safe_mode"),
+        (Some("\"safe_mode::on\""), None),
         None,
     )
     .await;
@@ -1215,7 +1230,7 @@ async fn operations() {
     use reqwest::Method;
     let case = Box::pin(case()).await;
     let (_, loaded) = case
-        .post("/definition/proc", &work_plan("1.0.0", "API note"))
+        .post("/definition", &work_plan("1.0.0", "API note"))
         .await;
     approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
     let base = case.base.clone();
@@ -1294,10 +1309,10 @@ async fn operations() {
     let (status, set, _) = call(
         &case,
         &base,
-        Method::PUT,
-        &format!("{task}/business_status"),
+        Method::PATCH,
+        &task,
         Some(&tag),
-        Some(&coded("in_transit")),
+        Some(&json!({"business_status": coded("in_transit")})),
     )
     .await;
     assert_eq!(StatusCode::OK, status, "{set}");
@@ -1306,10 +1321,10 @@ async fn operations() {
     let (status, set, _) = call(
         &case,
         &base,
-        Method::PUT,
-        &format!("{task}/priority"),
+        Method::PATCH,
+        &task,
         Some(&tag),
-        Some(&coded("urgent")),
+        Some(&json!({"priority": coded("urgent")})),
     )
     .await;
     assert_eq!(StatusCode::OK, status, "{set}");
@@ -1318,13 +1333,23 @@ async fn operations() {
     let (status, refused, _) = call(
         &case,
         &base,
-        Method::DELETE,
-        &format!("{task}/priority"),
+        Method::PATCH,
+        &task,
         Some(&tag),
-        None,
+        Some(&json!({"priority": null})),
     )
     .await;
     assert_eq!(StatusCode::NOT_FOUND, status, "no pin to clear: {refused}");
+    let (status, refused, _) = call(
+        &case,
+        &base,
+        Method::PATCH,
+        &task,
+        Some(&tag),
+        Some(&json!({"priority": coded("urgent"), "business_status": coded("in_transit")})),
+    )
+    .await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "one attribute: {refused}");
     let tag = case.tag(&task).await;
     let new_owner = json!({"kind": "reassigned", "owner": {"_type": "PARTY_SELF", "external_ref": {
         "_type": "PARTY_REF", "namespace": "local", "type": "PERSON",
@@ -1539,7 +1564,7 @@ async fn operations() {
     assert_eq!(StatusCode::CREATED, status, "{marked}");
 
     let (_, newer) = case
-        .post("/definition/proc", &work_plan("1.1.0", "API note"))
+        .post("/definition", &work_plan("1.1.0", "API note"))
         .await;
     approve(&case.stores, newer["content_hash"].as_str().unwrap()).await;
     let (_, created) = case.create(&definition_id("1.0.0"), json!({})).await;
@@ -1554,13 +1579,16 @@ async fn operations() {
         "time_zone": "Europe/Amsterdam",
         "replaces": {"_type": "HIER_OBJECT_ID", "value": third}
     });
-    let (status, replaced, _) = call(
-        &case,
-        &base,
-        Method::POST,
-        &format!("/ehr/{}/work_plan_execution", case.ehr_id),
-        Some(&tag),
-        Some(&replacing),
+    let (status, replaced) = answer(
+        case.client
+            .post(format!("{base}{BASE}/work_plan_execution"))
+            .header("Prefer", "return=representation")
+            .header("If-Match", &tag)
+            .header("openehr-ehr-id", &case.ehr_id)
+            .json(&replacing)
+            .send()
+            .await
+            .unwrap(),
     )
     .await;
     assert_eq!(StatusCode::CREATED, status, "{replaced}");
@@ -1599,22 +1627,22 @@ async fn operations() {
         "{listed}"
     );
     let (status, mine) = case
-        .get(&format!("/ehr/{}/work_plan_execution?fetch=1", case.ehr_id))
+        .get(&format!(
+            "/work_plan_execution?ehr_id={}&fetch=1",
+            case.ehr_id
+        ))
         .await;
     assert_eq!(
         (StatusCode::OK, 1),
         (status, mine.as_array().unwrap().len()),
         "{mine}"
     );
-    let (status, queried, _) = call(
-        &case,
-        &base,
-        Method::POST,
-        "/work_plan_execution/query",
-        None,
-        Some(&json!({"statuses": ["entered_in_error"]})),
-    )
-    .await;
+    let (status, queried) = case
+        .get(&format!(
+            "/work_plan_execution?status=entered_in_error&ehr_id={}",
+            case.ehr_id
+        ))
+        .await;
     assert_eq!(StatusCode::OK, status, "{queried}");
     assert_eq!(
         json!([second]),
@@ -1642,7 +1670,9 @@ async fn operations() {
         (status, unseen),
         "a caller who reads no EHR lists none"
     );
-    let (status, counts) = case.get("/population?status=entered_in_error").await;
+    let (status, counts) = case
+        .get("/work_plan_execution?status=entered_in_error&view=population")
+        .await;
     assert_eq!(StatusCode::OK, status, "{counts}");
     assert!(
         counts
@@ -1673,9 +1703,9 @@ async fn operations() {
         .as_str()
         .unwrap()
         .to_owned();
-    let (status, segment) = case.get(&format!("/history_segment/{head}")).await;
+    let (status, segment) = case.get(&format!("{path}/history?segment={head}")).await;
     assert_eq!(StatusCode::OK, status, "{segment}");
-    let events = segment["events"].as_array().unwrap().len();
+    let events = segment.as_array().unwrap().len();
     assert!(events > 0, "{segment}");
     let (status, window) = case
         .get(&format!("{path}/history?from_sequence=2&to_sequence=3"))

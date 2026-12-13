@@ -4,7 +4,8 @@
 //! The decision service routes of the CDS binding (CDS 3.0.0 draft
 //! master14, rules C5 to C7 and C10; `docs/architecture.md` section 11.1).
 //!
-//! `POST /ehr/{ehr_id}/decision_trigger` evaluates, under the caller's own
+//! `POST /decision_trigger` evaluates, for the EHR `openehr-ehr-id` names
+//! and under the caller's own
 //! CDR access, every deployment whose `TRIGGER_BINDING` matches the
 //! `DECISION_TRIGGER` and the caller's grant covers, in deployment order,
 //! and answers a `DECISION_TRIGGER_RESULT`: one result per deployment
@@ -14,8 +15,8 @@
 //! caller whose grant covers every module, in
 //! the language `Accept-Language` names when the module carries it, then
 //! the deployment's, then the module's original. `POST
-//! /ehr/{ehr_id}/evaluation/{uid}/feedback` records a `CARD_FEEDBACK` on the
-//! result, the record the CDS Hooks adapter's feedback joins too. A
+//! /decision_record/{uid}/feedback` records a `CARD_FEEDBACK` in the
+//! decision record of the result `uid`, the record the CDS Hooks adapter's feedback joins too. A
 //! composition a request carries is in canonical JSON, or FLAT when
 //! `openehr-template-id` names its template.
 
@@ -26,7 +27,6 @@ use ferrotask_cds::service::DraftTemplate;
 use ferrotask_engine::cdr::{CdrPort, TemplateId};
 use http::{HeaderMap, StatusCode};
 use openehr_base::containers::NonEmptyVec;
-use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::binding::card_feedback::CardFeedback;
 use openehr_cds::draft::cds_3_0::binding::decision_service_descriptor::DecisionServiceDescriptor;
@@ -126,12 +126,15 @@ pub(crate) async fn flat(
     Ok(())
 }
 
-/// `POST /ehr/{ehr_id}/decision_trigger`: evaluates every deployment whose
-/// binding matches the `DECISION_TRIGGER` body (master14, rule C5).
+/// `POST /decision_trigger`: evaluates for the EHR `openehr-ehr-id` names
+/// every deployment whose binding matches the `DECISION_TRIGGER` body
+/// (master14, rule C5).
 ///
 /// # Errors
 ///
-/// `B-REQUEST` for a body that does not read or breaks `Kind_data`,
+/// `B-REQUEST` for a body that does not read or breaks `Kind_data` and for
+/// a missing `openehr-ehr-id`, `B-NOT-FOUND` for an EHR the caller does
+/// not read,
 /// `R-DRAFT` for a FLAT composition that builds none, `B-CDR` and
 /// `B-UNAVAILABLE`.
 #[expect(
@@ -141,10 +144,14 @@ pub(crate) async fn flat(
 pub async fn trigger(
     api: Shared,
     principal: Principal,
-    Path(ehr_id): Path<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
+    let subject = crate::api::executions::named_ehr(&headers)
+        .map_err(ApiError::in_cds)?
+        .ok_or_else(|| ApiError::new(cds::REQUEST, "a trigger names its EHR in openehr-ehr-id"))?;
+    let ehr_id = subject.value().to_owned();
+    crate::api::evaluations::readable_ehr(&principal, &ehr_id).await?;
     let mut value: Value = crate::api::binding::json(&body).map_err(ApiError::in_cds)?;
     flat(&principal, &headers, &mut value, "/composition").await?;
     let trigger: DecisionTrigger = serde_json::from_value(value)
@@ -155,8 +162,6 @@ pub async fn trigger(
             "the trigger lacks the data its kind needs",
         ));
     }
-    let subject = HierObjectId::new(ehr_id.clone())
-        .map_err(|_unread| ApiError::new(cds::REQUEST, "the EHR id is no object id"))?;
     let deployed = api
         .catalog
         .deployed()
@@ -273,8 +278,9 @@ pub async fn decision_service(
     Ok(crate::api::binding::read(&descriptors, None))
 }
 
-/// `POST /ehr/{ehr_id}/evaluation/{uid}/feedback`: the `CARD_FEEDBACK`
-/// body recorded on the result (master14, rule C7).
+/// `POST /decision_record/{uid}/feedback`: the `CARD_FEEDBACK` body
+/// recorded in the decision record of the result `uid` (master14, rule
+/// C7).
 ///
 /// # Errors
 ///
@@ -286,10 +292,10 @@ pub async fn decision_service(
 pub async fn feedback(
     api: Shared,
     principal: Principal,
-    Path((ehr_id, uid)): Path<(String, String)>,
+    Path(uid): Path<String>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    let result = crate::api::evaluations::readable(&api, &principal, &ehr_id, &uid).await?;
+    let result = crate::api::evaluations::readable(&api, &principal, &uid).await?;
     let feedback: CardFeedback = crate::api::binding::json(&body).map_err(ApiError::in_cds)?;
     let deployed = api
         .catalog
@@ -326,7 +332,7 @@ impl Routes {
     pub(super) fn decisions(self) -> Self {
         self.route(
             &http::Method::POST,
-            "/ehr/{ehr_id}/decision_trigger",
+            "/decision_trigger",
             "decision_trigger",
             trigger,
         )
@@ -338,7 +344,7 @@ impl Routes {
         )
         .route(
             &http::Method::POST,
-            "/ehr/{ehr_id}/evaluation/{uid}/feedback",
+            "/decision_record/{uid}/feedback",
             "card_feedback",
             feedback,
         )

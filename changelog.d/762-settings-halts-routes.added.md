@@ -8,5 +8,5 @@
   artefact's, `DELETE /halt/{id}` releases it with its reason in
   `openehr-audit-details`, `GET /held_commit` and `POST
   /held_commit/{commit_id}/decision` release or discard what a halt held,
-  and `GET` and `DELETE /safe_mode` read and lift safe mode. Each needs
+  and `GET` and `DELETE /halt/safe_mode` read and lift safe mode. Each needs
   its `admin-` scope and the role of its group.

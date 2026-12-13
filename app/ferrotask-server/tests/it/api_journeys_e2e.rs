@@ -36,10 +36,10 @@ async fn change_sets() {
     let mut plan = work_plan("2.0.0", "API note");
     let members = plan["plans"][0]["body"]["members"].as_array_mut().unwrap();
     members.reverse();
-    let (_, loaded) = case.post("/definition/proc", &plan).await;
+    let (_, loaded) = case.post("/definition", &plan).await;
     approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
     let (_, loaded) = case
-        .post("/definition/proc", &work_plan("1.0.0", "API note"))
+        .post("/definition", &work_plan("1.0.0", "API note"))
         .await;
     approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
     let base = case.base.clone();
@@ -251,9 +251,7 @@ async fn choices() {
     let volume = json!([{"name": "target_volume", "type": "Integer", "value": 500}]);
     let mut executions = Vec::new();
     for (version, kind) in [("3.0.0", "condition"), ("3.1.0", "performer")] {
-        let (status, loaded) = case
-            .post("/definition/proc", &choosing(version, kind))
-            .await;
+        let (status, loaded) = case.post("/definition", &choosing(version, kind)).await;
         assert_eq!(StatusCode::CREATED, status, "{loaded}");
         approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
         let (status, created) = case

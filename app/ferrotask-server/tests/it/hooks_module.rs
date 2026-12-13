@@ -6,7 +6,8 @@
 //! 3.0.0 draft master12, "Digests and signatures"), whose one card fires
 //! when the EHR holds a note and carries a suggestion of one `draft_entry`
 //! action (master09). It is for clinical use, so a hook's evaluation
-//! admits it (master13, `R-NOT-CLINICAL`).
+//! admits it (master13, `R-NOT-CLINICAL`). [`uploaded`] stores a module
+//! as the upload route stores it.
 
 #![expect(
     clippy::disallowed_types,
@@ -16,10 +17,20 @@
 use aws_lc_rs::signature::{KeyPair as _, ML_DSA_65_SIGNING, PqdsaKeyPair};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::canonical::{DigestAlgorithm, module_bytes};
+use ferrotask_cds::load::LoadContext;
+use ferrotask_cds::set::ModuleSet;
 use ferrotask_cds::trust::{Keyring, MlDsa, TrustedKey};
+use ferrotask_store::history::ArtefactKind;
+use ferrotask_store::upload::{TemplateFormat, Upload, UploadedTemplate, upload};
 use ferrotask_testkit::seed::{NOTE_ARCHETYPE, NOTE_TEXT_PATH, TEMPLATE_ID};
+use ferrotask_tp::source::DefinitionSource;
+use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde_json::{Value, json};
+
+use crate::deploy_e2e::run;
+use crate::settings_e2e::Stores;
 
 /// The module's complete identifier.
 pub(crate) const MODULE_ID: &str = "org.ferrotask::e2e_note_card.v1.0.0";
@@ -326,6 +337,86 @@ pub(crate) fn signed(served: &[u8], change: impl FnOnce(&mut Value)) -> Signed {
         keyring,
         jwk,
     }
+}
+
+/// No Task Planning definition: the module activates no plan.
+pub(crate) struct NoPlans;
+
+impl DefinitionSource for NoPlans {
+    fn definition(&self, _id: &str) -> Option<&ProcDefinition> {
+        None
+    }
+}
+
+/// Stores the module `text` with the OPT `template` it compiled against as
+/// the upload route stores it, approved, and returns its content hash and
+/// the template's.
+pub(crate) async fn uploaded(
+    stores: &Stores,
+    (text, declared_id): (&str, &str),
+    keyring: &Keyring,
+    template: &[u8],
+) -> ([u8; 32], [u8; 32]) {
+    let artefacts = Artefacts::new([template.to_vec()]).unwrap();
+    let context = LoadContext {
+        keyring,
+        artefacts: &artefacts,
+        definitions: &NoPlans,
+    };
+    let module = ModuleSet::default().load(text, &context).unwrap();
+    assert_eq!(declared_id, module.module().id.value);
+    let (major, minor, patch) = module.id().version.release;
+    let lane = stores.lane(&stores.application);
+    let mut tx = stores.application.pool().begin().await.unwrap();
+    let hash = upload(
+        &mut tx,
+        lane.signer(),
+        lane.view(),
+        &Upload {
+            kind: ArtefactKind::Cds,
+            declared_id,
+            version_label: &format!("{major}.{minor}.{patch}"),
+            canonical: module.canonical(),
+            authentication: module.authentication(),
+            authors: &["author".to_owned()],
+            uploader: "uploader",
+            templates: &[UploadedTemplate {
+                template_id: TEMPLATE_ID,
+                format: TemplateFormat::Adl14,
+                content: template,
+            }],
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(module.content_hash(), hash);
+    let template_hash: [u8; 32] = hex::decode(DigestAlgorithm::Sha256.hex(template))
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let (artefact, opt) = (hex::encode(hash), hex::encode(template_hash));
+    let parsed: Value = serde_json::from_str(text).unwrap();
+    let classes: serde_json::Map<String, Value> = ["outputs", "actions"]
+        .into_iter()
+        .flat_map(|list| parsed[list].as_array().cloned().unwrap_or_default())
+        .map(|item| {
+            (
+                item["name"].as_str().unwrap().to_owned(),
+                item["action_class"].clone(),
+            )
+        })
+        .collect();
+    let classes = Value::Object(classes).to_string().replace('\'', "''");
+    run(
+        &stores.owner,
+        format!(
+            "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
+             VALUES (decode('{artefact}', 'hex'), 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{classes}', decode(repeat('ee', 32), 'hex'), ARRAY[decode('{opt}', 'hex')])"
+        ),
+    )
+    .await;
+    (hash, template_hash)
 }
 
 #[cfg(test)]
