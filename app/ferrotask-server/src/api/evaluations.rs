@@ -10,7 +10,7 @@
 //! the result's `Location`, whatever its status; a request the module
 //! refuses answers `422` with its `R-` code and keeps nothing. `GET
 //! /evaluation/{uid}` answers the result to a caller who reads its EHR, and `404` with `R-RESULT-UNKNOWN` for an unknown and an
-//! unreadable `uid` alike. `GET /definition/cds/{module_id}/data_requirement`
+//! unreadable `uid` alike. `GET /definition/{module_id}/data_requirement`
 //! answers each data requirement of a deployed module's import closure with
 //! its compiled query and its window at `instant` in `time_zone`.
 
@@ -192,7 +192,7 @@ pub async fn get_result(
     Ok(binding::read(&result, None))
 }
 
-/// `GET /definition/cds/{module_id}/data_requirement?instant=…&time_zone=…`:
+/// `GET /definition/{module_id}/data_requirement?instant=…&time_zone=…`:
 /// `data_requirements` (master10) of the deployed module `module_id`.
 ///
 /// # Errors

@@ -154,7 +154,7 @@ async fn run(
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let stored = library::by_declared_id(&mut conn, ArtefactKind::Tp, &body.definition.value)
+    let stored = library::by_declared_id(&mut conn, Some(ArtefactKind::Tp), &body.definition.value)
         .await
         .map_err(|error| ApiError::store(&error))?
         .ok_or_else(|| {

@@ -25,7 +25,6 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use ferrotask_store::commit;
 use ferrotask_store::halt::Scope;
-use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::library;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -97,13 +96,11 @@ async fn scope(api: &Shared, id: &str) -> Result<Scope, ApiError> {
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    for kind in [ArtefactKind::Tp, ArtefactKind::Cds] {
-        if let Some(stored) = library::by_declared_id(&mut conn, kind, id)
-            .await
-            .map_err(|error| ApiError::store(&error))?
-        {
-            return Ok(Scope::Artefact(stored.content_hash));
-        }
+    if let Some(stored) = library::by_declared_id(&mut conn, None, id)
+        .await
+        .map_err(|error| ApiError::store(&error))?
+    {
+        return Ok(Scope::Artefact(stored.content_hash));
     }
     Err(ApiError::new(
         proc::NOT_FOUND,

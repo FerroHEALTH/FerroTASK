@@ -763,15 +763,20 @@
         }
       }
     },
-    "/definition/cds": {
+    "/definition": {
       "get": {
-        "operationId": "list_modules",
-        "summary": "List the decision modules",
-        "description": "Every loaded decision module, in upload order and without its content.",
+        "operationId": "list_definitions",
+        "summary": "List the work plan or task definitions",
+        "description": "The PROC 2.0.0 draft's list_definitions: the definitions and modules the caller's grant covers in their kind's family, in upload order, without their content.",
         "tags": [
           "artefacts"
         ],
         "security": [
+          {
+            "smart": [
+              "user/plan-*.s"
+            ]
+          },
           {
             "smart": [
               "user/module-*.s"
@@ -829,927 +834,9 @@
         }
       },
       "post": {
-        "operationId": "load_module",
-        "summary": "Load a decision module",
-        "description": "The CDS 3.0.0 load of a decision module by every load check against the OPTs it pins, fetched from the CDR, a published one only under the deployment's trusted keys; the same content again answers 200.",
-        "tags": [
-          "artefacts"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.c"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "Prefer",
-            "in": "header",
-            "required": false,
-            "description": "return=minimal (the default), return=identifier or return=representation.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The module in its JSON form.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Rm"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The same content is loaded under the identifier.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            },
-            "headers": {
-              "ETag": {
-                "description": "Its strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "Created; Location names it, ETag is its tag, and the body follows Prefer.",
-            "headers": {
-              "Location": {
-                "description": "Where it is.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "ETag": {
-                "description": "Its strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/Unprocessable"
-          },
-          "502": {
-            "$ref": "#/components/responses/CdrFailed"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      }
-    },
-    "/definition/cds/{module_id}": {
-      "get": {
-        "operationId": "get_module",
-        "summary": "Read a decision module",
-        "description": "The decision module loaded under its complete identifier, with its artefact record; ETag names its content hash and lifecycle state.",
-        "tags": [
-          "artefacts"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.r"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "module_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the decision module, in one segment.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The module.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            },
-            "headers": {
-              "ETag": {
-                "description": "Its strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      }
-    },
-    "/definition/cds/{module_id}/approval": {
-      "get": {
-        "operationId": "list_module_approvals",
-        "summary": "List the approval rows",
-        "description": "The artefact's approval and retirement rows, newest first.",
-        "tags": [
-          "approvals"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.r"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "module_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the decision module, in one segment.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "description": "The 0-based row to start from; default 0.",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "fetch",
-            "in": "query",
-            "required": false,
-            "description": "The number of rows; 50 when absent.",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The rows.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      },
-      "post": {
-        "operationId": "approve_module",
-        "summary": "Approve an artefact",
-        "description": "Confirms the action classes the draft artefact carries and records them with its signed journal entry, by a clinical approver who neither uploaded nor authored it (docs/architecture.md section 10.2).",
-        "tags": [
-          "approvals"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.u"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "module_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the decision module, in one segment.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Prefer",
-            "in": "header",
-            "required": false,
-            "description": "return=minimal (the default), return=identifier or return=representation.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The confirmed classes, the reason and the risk reference.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Rm"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Created; Location names it, ETag is its tag, and the body follows Prefer.",
-            "headers": {
-              "Location": {
-                "description": "Where it is.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "ETag": {
-                "description": "Its strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/Unprocessable"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      }
-    },
-    "/definition/cds/{module_id}/approval/{row}": {
-      "get": {
-        "operationId": "get_module_approval",
-        "summary": "Read an approval row",
-        "description": "One approval or retirement row; ETag names its id and state.",
-        "tags": [
-          "approvals"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.r"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "module_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the decision module, in one segment.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "row",
-            "in": "path",
-            "required": true,
-            "description": "The row id, an integer.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The row.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            },
-            "headers": {
-              "ETag": {
-                "description": "Its strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      }
-    },
-    "/definition/cds/{module_id}/automation_grant": {
-      "get": {
-        "operationId": "list_grants",
-        "summary": "List the A2b grants",
-        "description": "The module's grant and withdrawal rows, newest first.",
-        "tags": [
-          "grants"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.r"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "module_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the decision module, in one segment.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "description": "The 0-based row to start from; default 0.",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "fetch",
-            "in": "query",
-            "required": false,
-            "description": "The number of rows; 50 when absent.",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The rows.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      },
-      "post": {
-        "operationId": "enable_grant",
-        "summary": "Grant A2b",
-        "description": "Enables an AUTOMATION_GRANT on the program the module's approval names, the service assigning its id, approver and time (CDS 3.0.0 draft master03).",
-        "tags": [
-          "grants"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.u"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "module_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the decision module, in one segment.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Prefer",
-            "in": "header",
-            "required": false,
-            "description": "return=minimal (the default), return=identifier or return=representation.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The actions, the reason, the risk reference and the controller's basis.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Rm"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Created; Location names it, ETag is its tag, and the body follows Prefer.",
-            "headers": {
-              "Location": {
-                "description": "Where it is.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "ETag": {
-                "description": "Its strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/Unprocessable"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      }
-    },
-    "/definition/cds/{module_id}/automation_grant/{grant}": {
-      "get": {
-        "operationId": "get_grant",
-        "summary": "Read an A2b grant",
-        "description": "One grant or withdrawal row; ETag names its id and state.",
-        "tags": [
-          "grants"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.r"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "module_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the decision module, in one segment.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "grant",
-            "in": "path",
-            "required": true,
-            "description": "The grant's id, an integer.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The row.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            },
-            "headers": {
-              "ETag": {
-                "description": "Its strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      },
-      "delete": {
-        "operationId": "withdraw_grant",
-        "summary": "Withdraw an A2b grant",
-        "description": "Withdraws the grant in force; the grant and its withdrawal stay, and every A2b priority set under it reverts.",
-        "tags": [
-          "grants"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.d"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "module_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the decision module, in one segment.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "grant",
-            "in": "path",
-            "required": true,
-            "description": "The grant's id, an integer.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "description": "The strong entity tag the read answered; a missing one answers 400, a stale or weak one 412.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "openehr-audit-details",
-            "in": "header",
-            "required": true,
-            "description": "The reason as description.value (ITS-REST Overview, openehr-audit-details); a committer is refused.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Withdrawn."
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "412": {
-            "$ref": "#/components/responses/Stale"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      }
-    },
-    "/definition/cds/{module_id}/data_requirement": {
-      "get": {
-        "operationId": "data_requirements",
-        "summary": "Read a module's data requirements",
-        "description": "data_requirements (CDS master10) of a deployed module's import closure: each requirement's compiled query and its window at instant in time_zone (master14 C2).",
-        "tags": [
-          "evaluations"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.r"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "module_id",
-            "in": "path",
-            "required": true,
-            "description": "The module's complete identifier.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "instant",
-            "in": "query",
-            "required": true,
-            "description": "An RFC 3339 instant.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "time_zone",
-            "in": "query",
-            "required": true,
-            "description": "An IANA time zone.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The list of DATA_REQUIREMENT_READOUT.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/CdsBadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/CdsUnauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/CdsForbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/CdsNotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/CdsUnavailable"
-          }
-        }
-      }
-    },
-    "/definition/cds/{module_id}/load_report": {
-      "get": {
-        "operationId": "get_module_load_report",
-        "summary": "Read the load report",
-        "description": "The automation policy's load report: how every output and dispatch is handled under the systems setting (docs/architecture.md section 10.3).",
-        "tags": [
-          "artefacts"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.r"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "module_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the decision module, in one segment.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The report.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      }
-    },
-    "/definition/cds/{module_id}/retirement": {
-      "post": {
-        "operationId": "retire_module",
-        "summary": "Retire an artefact",
-        "description": "Retires the approved artefact with its signed journal entry; every grant on it stops and the artefact stays readable (docs/architecture.md section 25.10).",
-        "tags": [
-          "approvals"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.d"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "module_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the decision module, in one segment.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Prefer",
-            "in": "header",
-            "required": false,
-            "description": "return=minimal (the default), return=identifier or return=representation.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The reason and the risk reference.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Rm"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Created; Location names it, ETag is its tag, and the body follows Prefer.",
-            "headers": {
-              "Location": {
-                "description": "Where it is.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "ETag": {
-                "description": "Its strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      }
-    },
-    "/definition/proc": {
-      "post": {
         "operationId": "load_definition",
-        "summary": "Load a definition",
-        "description": "The PROC 2.0.0 draft's load_definition: a WORK_PLAN or TASK_DEFINITION checked against the definition rules, its templates fetched from the CDR, stored under its identifier. The same content again answers 200.",
+        "summary": "Load a definition or a decision module",
+        "description": "Loads a work plan or task definition (the PROC 2.0.0 draft's load_definition) or a decision module (the CDS 3.0.0 draft's load), its kind read from the content's _type (DECISION_MODULE for a module). A definition is checked against the definition rules, a module against every load check of the CDS draft. 201 with Location /definition/{definition_id}; 200 when the same content is loaded.",
         "tags": [
           "artefacts"
         ],
@@ -1757,6 +844,11 @@
           {
             "smart": [
               "user/plan-*.c"
+            ]
+          },
+          {
+            "smart": [
+              "user/module-*.c"
             ]
           }
         ],
@@ -1860,54 +952,35 @@
             }
           }
         }
-      },
-      "get": {
-        "operationId": "list_definitions",
-        "summary": "List the work plan or task definitions",
-        "description": "Every loaded work plan or task definition, in upload order and without its content.",
+      }
+    },
+    "/definition/validation": {
+      "post": {
+        "operationId": "validate_definition",
+        "summary": "Validate a definition",
+        "description": "The PROC 2.0.0 draft's validate_definition: every refusal, none when the definition would load; nothing is stored.",
         "tags": [
           "artefacts"
         ],
         "security": [
           {
             "smart": [
-              "user/plan-*.s"
+              "user/plan-*.c"
             ]
           }
         ],
-        "parameters": [
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "description": "The 0-based row to start from; default 0.",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "fetch",
-            "in": "query",
-            "required": false,
-            "description": "The number of rows; 50 when absent.",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The artefacts.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
+        "requestBody": {
+          "required": true,
+          "description": "The definition in its canonical JSON.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Definition"
               }
             }
-          },
+          }
+        },
+        "responses": {
           "400": {
             "$ref": "#/components/responses/BadRequest"
           },
@@ -1922,11 +995,21 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The binding's VALIDATION_REPORT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationReport"
+                }
+              }
+            }
           }
         }
       }
     },
-    "/definition/proc/{definition_id}": {
+    "/definition/{definition_id}": {
       "get": {
         "operationId": "get_definition",
         "summary": "Read a definition",
@@ -1939,6 +1022,11 @@
             "smart": [
               "user/plan-*.r"
             ]
+          },
+          {
+            "smart": [
+              "user/module-*.r"
+            ]
           }
         ],
         "parameters": [
@@ -1946,7 +1034,7 @@
             "name": "definition_id",
             "in": "path",
             "required": true,
-            "description": "The complete DEFINITION_ID, in one segment.",
+            "description": "The complete identifier of the work plan definition or decision module.",
             "schema": {
               "type": "string"
             }
@@ -1989,9 +1077,9 @@
         }
       }
     },
-    "/definition/proc/{definition_id}/approval": {
+    "/definition/{definition_id}/approval": {
       "get": {
-        "operationId": "list_definition_approvals",
+        "operationId": "list_approvals",
         "summary": "List the approval rows",
         "description": "The artefact's approval and retirement rows, newest first.",
         "tags": [
@@ -2002,6 +1090,11 @@
             "smart": [
               "user/plan-*.r"
             ]
+          },
+          {
+            "smart": [
+              "user/module-*.r"
+            ]
           }
         ],
         "parameters": [
@@ -2009,7 +1102,7 @@
             "name": "definition_id",
             "in": "path",
             "required": true,
-            "description": "The complete identifier of the work plan or task definition, in one segment.",
+            "description": "The complete identifier of the work plan definition or decision module.",
             "schema": {
               "type": "string"
             }
@@ -2064,7 +1157,7 @@
         }
       },
       "post": {
-        "operationId": "approve_definition",
+        "operationId": "approve",
         "summary": "Approve an artefact",
         "description": "Confirms the action classes the draft artefact carries and records them with its signed journal entry, by a clinical approver who neither uploaded nor authored it (docs/architecture.md section 10.2).",
         "tags": [
@@ -2075,6 +1168,11 @@
             "smart": [
               "user/plan-*.u"
             ]
+          },
+          {
+            "smart": [
+              "user/module-*.u"
+            ]
           }
         ],
         "parameters": [
@@ -2082,7 +1180,7 @@
             "name": "definition_id",
             "in": "path",
             "required": true,
-            "description": "The complete identifier of the work plan or task definition, in one segment.",
+            "description": "The complete identifier of the work plan definition or decision module.",
             "schema": {
               "type": "string"
             }
@@ -2150,9 +1248,9 @@
         }
       }
     },
-    "/definition/proc/{definition_id}/approval/{row}": {
+    "/definition/{definition_id}/approval/{row}": {
       "get": {
-        "operationId": "get_definition_approval",
+        "operationId": "get_approval",
         "summary": "Read an approval row",
         "description": "One approval or retirement row; ETag names its id and state.",
         "tags": [
@@ -2163,6 +1261,11 @@
             "smart": [
               "user/plan-*.r"
             ]
+          },
+          {
+            "smart": [
+              "user/module-*.r"
+            ]
           }
         ],
         "parameters": [
@@ -2170,7 +1273,7 @@
             "name": "definition_id",
             "in": "path",
             "required": true,
-            "description": "The complete identifier of the work plan or task definition, in one segment.",
+            "description": "The complete identifier of the work plan definition or decision module.",
             "schema": {
               "type": "string"
             }
@@ -2222,18 +1325,18 @@
         }
       }
     },
-    "/definition/proc/{definition_id}/lifecycle_state": {
-      "put": {
-        "operationId": "set_lifecycle_state",
-        "summary": "Move a definition's lifecycle state",
-        "description": "The PROC 2.0.0 draft's set_lifecycle_state: published to deprecated, or development or release_candidate to rejected; the content never changes.",
+    "/definition/{definition_id}/automation_grant": {
+      "get": {
+        "operationId": "list_grants",
+        "summary": "List the A2b grants",
+        "description": "The module's grant and withdrawal rows, newest first.",
         "tags": [
-          "artefacts"
+          "grants"
         ],
         "security": [
           {
             "smart": [
-              "user/plan-*.u"
+              "user/module-*.r"
             ]
           }
         ],
@@ -2242,7 +1345,394 @@
             "name": "definition_id",
             "in": "path",
             "required": true,
-            "description": "The complete DEFINITION_ID, in one segment.",
+            "description": "The complete identifier of the work plan definition or decision module.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "The 0-based row to start from; default 0.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "fetch",
+            "in": "query",
+            "required": false,
+            "description": "The number of rows; 50 when absent.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The rows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "enable_grant",
+        "summary": "Grant A2b",
+        "description": "Enables an AUTOMATION_GRANT on the program the module's approval names, the service assigning its id, approver and time (CDS 3.0.0 draft master03).",
+        "tags": [
+          "grants"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/module-*.u"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "definition_id",
+            "in": "path",
+            "required": true,
+            "description": "The complete identifier of the work plan definition or decision module.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=minimal (the default), return=identifier or return=representation.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The actions, the reason, the risk reference and the controller's basis.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created; Location names it, ETag is its tag, and the body follows Prefer.",
+            "headers": {
+              "Location": {
+                "description": "Where it is.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Its strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/definition/{definition_id}/automation_grant/{grant}": {
+      "get": {
+        "operationId": "get_grant",
+        "summary": "Read an A2b grant",
+        "description": "One grant or withdrawal row; ETag names its id and state.",
+        "tags": [
+          "grants"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/module-*.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "definition_id",
+            "in": "path",
+            "required": true,
+            "description": "The complete identifier of the work plan definition or decision module.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "grant",
+            "in": "path",
+            "required": true,
+            "description": "The grant's id, an integer.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The row.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Its strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "withdraw_grant",
+        "summary": "Withdraw an A2b grant",
+        "description": "Withdraws the grant in force; the grant and its withdrawal stay, and every A2b priority set under it reverts.",
+        "tags": [
+          "grants"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/module-*.d"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "definition_id",
+            "in": "path",
+            "required": true,
+            "description": "The complete identifier of the work plan definition or decision module.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "grant",
+            "in": "path",
+            "required": true,
+            "description": "The grant's id, an integer.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The strong entity tag the read answered; a missing one answers 400, a stale or weak one 412.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "openehr-audit-details",
+            "in": "header",
+            "required": true,
+            "description": "The reason as description.value (ITS-REST Overview, openehr-audit-details); a committer is refused.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Withdrawn."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/definition/{definition_id}/data_requirement": {
+      "get": {
+        "operationId": "data_requirements",
+        "summary": "Read a module's data requirements",
+        "description": "data_requirements (CDS master10) of a deployed module's import closure: each requirement's compiled query and its window at instant in time_zone (master14 C2).",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/module-*.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "definition_id",
+            "in": "path",
+            "required": true,
+            "description": "The complete identifier of the work plan definition or decision module.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "instant",
+            "in": "query",
+            "required": true,
+            "description": "An RFC 3339 instant.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "time_zone",
+            "in": "query",
+            "required": true,
+            "description": "An IANA time zone.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The list of DATA_REQUIREMENT_READOUT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CdsNotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          }
+        }
+      }
+    },
+    "/definition/{definition_id}/lifecycle_state": {
+      "put": {
+        "operationId": "set_lifecycle_state",
+        "summary": "Move a definition's lifecycle state",
+        "description": "The PROC 2.0.0 draft's set_lifecycle_state of a definition or a module: published to deprecated, or development or release_candidate to rejected, under If-Match on its tag.",
+        "tags": [
+          "artefacts"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/plan-*.u"
+            ]
+          },
+          {
+            "smart": [
+              "user/module-*.u"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "definition_id",
+            "in": "path",
+            "required": true,
+            "description": "The complete identifier of the work plan definition or decision module.",
             "schema": {
               "type": "string"
             }
@@ -2323,9 +1813,9 @@
         }
       }
     },
-    "/definition/proc/{definition_id}/load_report": {
+    "/definition/{definition_id}/load_report": {
       "get": {
-        "operationId": "get_definition_load_report",
+        "operationId": "get_load_report",
         "summary": "Read the load report",
         "description": "The automation policy's load report: how every output and dispatch is handled under the systems setting (docs/architecture.md section 10.3).",
         "tags": [
@@ -2336,6 +1826,11 @@
             "smart": [
               "user/plan-*.r"
             ]
+          },
+          {
+            "smart": [
+              "user/module-*.r"
+            ]
           }
         ],
         "parameters": [
@@ -2343,7 +1838,7 @@
             "name": "definition_id",
             "in": "path",
             "required": true,
-            "description": "The complete identifier of the work plan or task definition, in one segment.",
+            "description": "The complete identifier of the work plan definition or decision module.",
             "schema": {
               "type": "string"
             }
@@ -2378,9 +1873,9 @@
         }
       }
     },
-    "/definition/proc/{definition_id}/retirement": {
+    "/definition/{definition_id}/retirement": {
       "post": {
-        "operationId": "retire_definition",
+        "operationId": "retire",
         "summary": "Retire an artefact",
         "description": "Retires the approved artefact with its signed journal entry; every grant on it stops and the artefact stays readable (docs/architecture.md section 25.10).",
         "tags": [
@@ -2391,6 +1886,11 @@
             "smart": [
               "user/plan-*.d"
             ]
+          },
+          {
+            "smart": [
+              "user/module-*.d"
+            ]
           }
         ],
         "parameters": [
@@ -2398,7 +1898,7 @@
             "name": "definition_id",
             "in": "path",
             "required": true,
-            "description": "The complete identifier of the work plan or task definition, in one segment.",
+            "description": "The complete identifier of the work plan definition or decision module.",
             "schema": {
               "type": "string"
             }
@@ -2459,61 +1959,6 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      }
-    },
-    "/definition/validation": {
-      "post": {
-        "operationId": "validate_definition",
-        "summary": "Validate a definition",
-        "description": "The PROC 2.0.0 draft's validate_definition: every refusal, none when the definition would load; nothing is stored.",
-        "tags": [
-          "artefacts"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/plan-*.c"
-            ]
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The definition in its canonical JSON.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Definition"
-              }
-            }
-          }
-        },
-        "responses": {
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          },
-          "200": {
-            "description": "The binding's VALIDATION_REPORT.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationReport"
-                }
-              }
-            }
           }
         }
       }

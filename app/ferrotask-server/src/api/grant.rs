@@ -152,6 +152,34 @@ impl Grant {
         }
     }
 
+    /// Whether the grant covers the route's permission in `family`, one of
+    /// the families its rule names, on `resource`: a definition route over
+    /// a work plan definition or a decision module, by the artefact's kind.
+    ///
+    /// # Errors
+    ///
+    /// As [`Grant::authorise`], in the terminology of `family`.
+    pub fn authorise_as(&self, family: Family, resource: &str) -> Result<(), ApiError> {
+        let refused = |error: ApiError| match family.terminology() {
+            Terminology::Proc => error,
+            Terminology::Cds => error.in_cds(),
+        };
+        let forbidden = || {
+            refused(ApiError::new(
+                proc::FORBIDDEN,
+                "the access token does not permit this request",
+            ))
+        };
+        let Some(rule) = self.rule else {
+            return Err(forbidden());
+        };
+        if rule.resource != Resource::Record || !rule.families().contains(&family) {
+            return Err(forbidden());
+        }
+        self.covers(family, rule.permission, resource, None)
+            .map_err(refused)
+    }
+
     /// Whether the grant covers `permission` in `family` on `resource`, a
     /// record of the EHR `ehr`, or of none: one member of a route that
     /// changes records of several families, such as a change set.

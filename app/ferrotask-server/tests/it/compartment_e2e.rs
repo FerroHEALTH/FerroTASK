@@ -33,7 +33,7 @@ async fn a_patient_token_reads_its_own_records_and_never_another_patients() {
 async fn compartment() {
     let case = Box::pin(case()).await;
     let (status, loaded) = case
-        .post("/definition/proc", &work_plan("1.0.0", "Compartment note"))
+        .post("/definition", &work_plan("1.0.0", "Compartment note"))
         .await;
     assert_eq!(StatusCode::CREATED, status, "{loaded}");
     approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
