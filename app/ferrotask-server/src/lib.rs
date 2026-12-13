@@ -14,10 +14,9 @@
 //! [`halt`] holds the halt switches of a recall and the lift of safe mode,
 //! [`artefact`] checks an artefact file with no CDR, [`cdr`] reads where
 //! the CDR is from the runtime settings, [`commit`] makes the engine's commit
-//! points, and [`deploy`] deploys an approved
-//! artefact. `main.rs` only hands in the
-//! arguments and returns the exit code. No specification governs the run
-//! path: our own design, the family's shape.
+//! points, and [`deploy`] deploys an approved artefact. `main.rs` only
+//! hands in the arguments and returns the exit code. No specification
+//! governs the run path: our own design, the family's shape.
 
 pub mod api;
 pub mod approval;
@@ -49,6 +48,7 @@ pub mod score;
 pub mod serve;
 pub mod settings;
 pub mod smart;
+pub mod subscription;
 pub mod task;
 pub mod terminology;
 pub mod usage_report;
@@ -319,7 +319,7 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
     let templates = Templates::new(files).map_err(|error| {
         Failure::from(error).with_context("the OPT files do not serve the check")
     })?;
-    let mut keyring = Keyring::new();
+    let mut keyring = Keyring::default();
     for trust in &args.trust {
         let key = TrustedKey::from_jwk(&read(&trust.file)?).map_err(|error| {
             Failure::from(error).with_context(format!("{} is no trusted key", trust.file.display()))

@@ -8,16 +8,21 @@
 //! any CDR call: the EHR it goes to and the composition, each sealed under
 //! the EHR's own key, so an erasure shreds them with the key. One key holds
 //! one row, so writing an intent twice keeps the first. A point is claimed
-//! under `FOR UPDATE SKIP LOCKED` in the transaction that records its
-//! outcome, so two replicas never attempt one point at once, and a process
-//! killed during the attempt leaves the point as it was for the next claim,
-//! which asks the CDR for the key first. A failed attempt keeps the CDR
+//! by a lease ([`lease::claim`]): a short transaction names the claimant and the
+//! instant the lease ends under `FOR UPDATE SKIP LOCKED` and commits, so
+//! two replicas never attempt one point at once and no transaction is open
+//! while the CDR is called. The outcome is recorded in a second
+//! transaction that holds the lease ([`lease::leased`]) and ends it. A process
+//! killed during the attempt leaves the point claimable once its lease
+//! ends, and the next claim asks the CDR for the key first. A failed attempt keeps the CDR
 //! status, the typed refusal class and the request id, never the CDR's
 //! error body, and the instant of the next attempt the caller's backoff
 //! chose; a point whose budget runs out moves to `commit pending`, which is
 //! still claimed when its next attempt is due, and is never dropped. Every
 //! attempt is a row of the point's own history chain, sealed under the
 //! EHR's key. No specification governs this: our own design.
+
+pub mod lease;
 
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -26,7 +31,7 @@ use zeroize::Zeroizing;
 use serde_json::value::RawValue;
 use sqlx::{Postgres, Transaction};
 
-use crate::halt::{HaltError, Halts, in_force};
+use crate::halt::{HaltError, in_force};
 use crate::history::{self, ArtefactKind, BODY_COLUMN, Body, HistoryError, Record};
 use crate::journal::{Appended, EntryType, JournalError, JournalSigner, SinkView, append};
 use crate::seal::{Kek, SEAL_ALGORITHM, SealError, SubjectKey, random_id};
@@ -384,41 +389,6 @@ type ClaimRow = (
     Option<Vec<u8>>,
 );
 
-/// Claims the next point in `intent` or `commit pending` inside `tx`.
-///
-/// A point is claimed when its next attempt is due or `halts` halts the
-/// artefact that generated it, so a halt reaches it at once, the one due
-/// earliest first, skipping the points another transaction holds and those
-/// in `attempted`, the points the caller has already attempted in this
-/// pass.
-///
-/// # Errors
-///
-/// Returns [`CommitPointError::Store`] when the statement fails and
-/// [`CommitPointError::UnknownState`] for a state this build does not know.
-pub async fn claim(
-    tx: &mut PgConnection,
-    attempted: &[Uuid],
-    halts: &Halts,
-) -> Result<Option<Claimed>, CommitPointError> {
-    let halted: Vec<Vec<u8>> = halts.artefacts.iter().map(|hash| hash.to_vec()).collect();
-    let row: Option<ClaimRow> = sqlx::query_as(
-        "SELECT commit_id, execution_id, decision_uid, artefact_hash, commit_key, template_id, \
-         commit_state, attempts, description, key_id, seal_algorithm, ehr_id_sealed, \
-         composition_sealed, act_sealed \
-         FROM commit_point WHERE commit_state IN ('intent', 'commit pending') \
-         AND (next_attempt_at <= clock_timestamp() OR $2 OR artefact_hash = ANY($3)) \
-         AND commit_id <> ALL($1) \
-         ORDER BY next_attempt_at, commit_id LIMIT 1 FOR UPDATE SKIP LOCKED",
-    )
-    .bind(attempted)
-    .bind(halts.all())
-    .bind(halted)
-    .fetch_optional(&mut *tx)
-    .await?;
-    row.map(claimed).transpose()
-}
-
 /// Locks the point `commit_id` inside `tx`, whatever its state, for an
 /// operator's decision.
 ///
@@ -495,6 +465,7 @@ pub async fn committed(
     let updated = sqlx::query(
         "UPDATE commit_point SET commit_state = 'committed', composition_uid_sealed = $2, \
          attempts = attempts + 1, cdr_status = NULL, refusal_class = NULL, request_id = NULL, \
+         claimed_by = NULL, claimed_until = NULL, \
          updated_at = clock_timestamp() WHERE commit_id = $1",
     )
     .bind(commit_id)
@@ -549,7 +520,7 @@ pub async fn failed(
     let micros = i64::try_from(delay.as_micros()).map_err(|_overflow| CommitPointError::Delay)?;
     let updated = sqlx::query(
         "UPDATE commit_point SET attempts = attempts + 1, cdr_status = $2, refusal_class = $3, \
-         request_id = $4, updated_at = clock_timestamp(), \
+         request_id = $4, updated_at = clock_timestamp(), claimed_by = NULL, claimed_until = NULL, \
          next_attempt_at = clock_timestamp() + make_interval(secs => $5::double precision / 1e6), \
          commit_state = CASE WHEN $6 THEN 'commit pending' ELSE commit_state END \
          WHERE commit_id = $1",
@@ -587,7 +558,8 @@ pub async fn hold(
 ) -> Result<(), CommitPointError> {
     let updated = sqlx::query(
         "UPDATE commit_point SET commit_state = 'held', cdr_status = $2, refusal_class = $3, \
-         request_id = $4, updated_at = clock_timestamp() WHERE commit_id = $1",
+         request_id = $4, claimed_by = NULL, claimed_until = NULL, \
+         updated_at = clock_timestamp() WHERE commit_id = $1",
     )
     .bind(commit_id)
     .bind(failure.status.and_then(|status| i16::try_from(status).ok()))

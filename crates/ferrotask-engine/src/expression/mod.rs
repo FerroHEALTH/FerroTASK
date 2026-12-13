@@ -82,7 +82,7 @@ pub fn type_conforms(sub: &str, sup: &str) -> bool {
     let (Ok(sub), Ok(sup)) = (types::parse_type(sub), types::parse_type(sup)) else {
         return false;
     };
-    let scope = Scope::new();
+    let scope = Scope::default();
     conforms(&sub, &sup, &Env::new(&scope))
 }
 
@@ -116,15 +116,6 @@ pub fn check(source: &str, scope: &Scope, declared: &ElType) -> Result<Checked, 
         features: reads.features,
         qualified: reads.qualified,
     })
-}
-
-/// Checks `source` in `scope` as a condition, which types as `Boolean`.
-///
-/// # Errors
-///
-/// As [`check`] with the declared type `Boolean`.
-pub fn check_boolean(source: &str, scope: &Scope) -> Result<Checked, ExpressionError> {
-    check(source, scope, &ElType::Boolean)
 }
 
 fn parse_offset(error: &ElError) -> usize {

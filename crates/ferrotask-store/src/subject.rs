@@ -159,6 +159,30 @@ pub async fn key_for(
     Ok(key)
 }
 
+/// Returns the key of `ehr_id` when one is stored, never making one.
+///
+/// # Errors
+///
+/// Returns [`SubjectError::KekMissing`] for a row wrapped under another
+/// key-encryption key, and another [`SubjectError`] when the statement
+/// fails or the key does not open.
+pub async fn existing(
+    pool: &PgPool,
+    ehr_id: &str,
+    lookup: &LookupKeys,
+    kek: &Kek,
+) -> Result<Option<SubjectKey>, SubjectError> {
+    let found: Option<Uuid> =
+        sqlx::query_scalar("SELECT key_id FROM subject_key WHERE ehr_index = ANY($1)")
+            .bind(lookup.indexes(ehr_id))
+            .fetch_optional(pool)
+            .await?;
+    match found {
+        Some(key_id) => key_by_id(pool, key_id, kek).await,
+        None => Ok(None),
+    }
+}
+
 /// Returns the subject key `key_id`, `None` once an erasure deleted it.
 ///
 /// # Errors

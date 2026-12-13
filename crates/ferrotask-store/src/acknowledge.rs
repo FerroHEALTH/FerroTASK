@@ -85,7 +85,8 @@ pub struct Acknowledging<'a> {
     pub comment: Option<&'a str>,
 }
 
-/// Runs `acknowledge_hold` and returns the history head it made.
+/// Runs `acknowledge_hold` and returns the history head of its
+/// `hold_acknowledged` event.
 ///
 /// The task's owner, or a person with the right to reassign it, answers
 /// the hold; its outcome is then applied to the task as an engine move the
@@ -157,7 +158,7 @@ pub async fn acknowledge<C: CdrPort + Sync>(
 ///
 /// `tx` read the hold under its lock (`moves::due_holds`). The hold's
 /// outcome is applied to the held task as the timer's engine move, and the
-/// history head it made is returned.
+/// history head of the hold's own event is returned.
 ///
 /// # Errors
 ///
@@ -225,7 +226,7 @@ where
         .await?;
     let facts = state.facts(&task)?;
     let ended = decide(&task, facts).map_err(AcknowledgeError::Refused)?;
-    match store_moves::end_hold(
+    let head = match store_moves::end_hold(
         tx,
         &ended.hold,
         stored.row_version,
@@ -234,10 +235,10 @@ where
     )
     .await
     {
-        Ok(_) => {}
+        Ok(head) => head,
         Err(MoveError::Conflict { .. }) => return Err(AcknowledgeError::Conflict),
         Err(error) => return Err(AcknowledgeError::Hold(error)),
-    }
+    };
     let applied = ended
         .applied
         .ok_or(ExecutorError::from(ExecutionError::Inconsistent))?;
@@ -275,10 +276,7 @@ where
         ending.recording,
     )
     .await?;
-    Ok(crate::history::last(tx, item.execution_id)
-        .await
-        .map_err(ExecutionError::from)?
-        .ok_or(ExecutionError::Inconsistent)?)
+    Ok(head)
 }
 
 /// The held task `task` as the hold's outcome `applied` moves it, with its

@@ -4,14 +4,17 @@
 //! The engine's commit points, from intent to outcome
 //! (`docs/architecture.md` section 9.4).
 //!
-//! [`intend`] builds a composition through its commit template, stamped
-//! with the key, and writes the intent before any CDR call. [`Committer`]
-//! claims each point in `intent` in a transaction of its own, asks the CDR
-//! for the key, adopts a composition the CDR holds or writes once, and
-//! records the outcome, or the failed attempt with the CDR status, the
-//! refusal class and the request id, in that transaction. A process killed
-//! during an attempt rolls its claim back, and the next claim asks the CDR
-//! for the key before it writes. Every engine commit runs under the
+//! [`Composed`] builds a composition through its commit template, stamped
+//! with the key, and its caller writes the intent in its own transaction
+//! before any CDR call. [`Committer`]
+//! claims the points in `intent` by lease in a short transaction, and for
+//! each, side by side and with no transaction open, asks the CDR for the
+//! key, adopts a composition the CDR holds or writes once; it then records
+//! the outcome, or the failed attempt with the CDR status, the refusal
+//! class and the request id, in a transaction of the point's own that holds
+//! the lease. A process killed during an attempt leaves the point to the
+//! next claim once its lease ends, and that claim asks the CDR for the key
+//! before it writes. Every engine commit runs under the
 //! service identity (section 9.5). No specification governs this: our own
 //! design.
 
@@ -42,11 +45,11 @@ use ferrotask_engine::automation::class::A2bAction;
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, VersionUid};
 use ferrotask_store::commit::{
-    self as store, CommitPointError, Decision, Failure, NewPoint, Next, PointDecision, State,
+    self as store, CommitPointError, Decision, Failure, NewPoint, PointDecision, State,
 };
 use ferrotask_store::halt::{HaltError, in_force};
 use ferrotask_store::journal::JournalError;
-use ferrotask_store::seal::{Kek, SubjectKey};
+use ferrotask_store::seal::Kek;
 use ferrotask_store::store::Store;
 use jiff::Timestamp;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
@@ -56,8 +59,17 @@ use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::composition::composition::Composition;
 use uuid::Uuid;
 
+mod pass;
+
 /// The most points one pass attempts, so a backlog never starves the tick.
 pub const ATTEMPTS_PER_PASS: usize = 64;
+
+/// The points a committer attempts side by side unless told otherwise.
+pub const IN_FLIGHT: usize = 8;
+
+/// How long a claim holds a point unless told otherwise: longer than an
+/// attempt's CDR calls take, so only a replica that died loses it.
+pub const LEASE: Duration = Duration::from_secs(120);
 
 /// A commit point that could not be written or attempted.
 #[derive(Debug, thiserror::Error)]
@@ -121,27 +133,6 @@ impl std::fmt::Debug for Intent<'_> {
             .field("key", self.key)
             .finish_non_exhaustive()
     }
-}
-
-/// Builds the composition of `intent` at `now`, checks it and writes its
-/// intent under `subject`, the EHR's key, and returns the point's id.
-///
-/// # Errors
-///
-/// Returns [`CommitError::Compose`] for a composition refused before the
-/// CDR sees it, with its path, and [`CommitError`] when the intent cannot
-/// be written.
-pub async fn intend(
-    store: &Store,
-    subject: &SubjectKey,
-    intent: &Intent<'_>,
-    now: Timestamp,
-) -> Result<Uuid, CommitError> {
-    let composed = Composed::of(intent, now)?;
-    let mut tx = store.pool().begin().await?;
-    let id = store::record(&mut tx, subject, &composed.point()).await?;
-    tx.commit().await?;
-    Ok(id)
 }
 
 /// An intent's composition, built and checked, ready to be written as its
@@ -307,6 +298,9 @@ pub struct Committer<P> {
     draw: fn() -> f64,
     registered: AtomicBool,
     authority: Option<crate::priority::Priorities>,
+    claimant: String,
+    lease: Duration,
+    in_flight: usize,
 }
 
 impl<P> std::fmt::Debug for Committer<P> {
@@ -328,10 +322,29 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             audit_party: service(client_id),
             kek,
             backoff,
-            draw: jitter,
+            draw: rand::random::<f64>,
             registered: AtomicBool::new(false),
             authority: None,
+            claimant: crate::scheduler::claimant(),
+            lease: LEASE,
+            in_flight: IN_FLIGHT,
         }
+    }
+
+    /// Returns this committer attempting up to `in_flight` points side by
+    /// side, at least one.
+    #[must_use]
+    pub fn with_in_flight(mut self, in_flight: usize) -> Self {
+        self.in_flight = in_flight.max(1);
+        self
+    }
+
+    /// Returns this committer claiming each point for `lease`, the longest
+    /// a replica that dies mid-attempt keeps the point from the others.
+    #[must_use]
+    pub fn with_lease(mut self, lease: Duration) -> Self {
+        self.lease = lease;
+        self
     }
 
     /// Returns this committer re-running, through `authority`, the run-time
@@ -352,34 +365,6 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
         self
     }
 
-    /// Attempts every due point in `intent` or `commit pending` once, at
-    /// most [`ATTEMPTS_PER_PASS`], each in a transaction of its own, and
-    /// returns what each attempt ended in.
-    ///
-    /// Each attempt asks the CDR for the key before it writes, so a point
-    /// is reconciled before every new attempt. A failed point waits by the
-    /// backoff; once its budget runs out it moves to `commit pending` and is
-    /// attempted again after the backoff's cap, never dropped
-    /// (`docs/architecture.md` section 25.8).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`CommitError`] when a point cannot be claimed,
-    /// opened or recorded; that point's transaction rolls back and it stays
-    /// for the next pass.
-    pub async fn pass(&self) -> Result<Vec<Attempted>, CommitError> {
-        let mut attempted: Vec<Attempted> = Vec::new();
-        let mut ids: Vec<Uuid> = Vec::new();
-        while attempted.len() < ATTEMPTS_PER_PASS {
-            let Some(one) = self.attempt_next(&ids).await? else {
-                break;
-            };
-            ids.push(one.commit_id);
-            attempted.push(one);
-        }
-        Ok(attempted)
-    }
-
     /// Registers the key query once per committer; a failed registration
     /// fails the attempt that needed it.
     async fn register(&self) -> Result<(), CdrError> {
@@ -389,104 +374,6 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
         self.cdr.register_query(&point::key_query()).await?;
         self.registered.store(true, Ordering::Release);
         Ok(())
-    }
-
-    /// Claims the next point and attempts it; `None` when none is waiting.
-    ///
-    /// A point whose artefact a halt holds is only reconciled by key: a
-    /// composition the CDR holds is recorded as committed, and otherwise the
-    /// point moves to `held`. Nothing is written while the halt holds.
-    async fn attempt_next(&self, attempted: &[Uuid]) -> Result<Option<Attempted>, CommitError> {
-        let mut tx = self.store.pool().begin().await?;
-        let halts = in_force(&mut tx).await?;
-        let Some(claimed) = store::claim(&mut tx, attempted, &halts).await? else {
-            return Ok(None);
-        };
-        let opened = claimed.open(&mut tx, &self.kek).await?;
-        let ehr = EhrId::new(
-            std::str::from_utf8(&opened.ehr_id).map_err(|_not_text| CommitError::EhrId)?,
-        );
-        let key = CommitKey::parse(&claimed.key).map_err(CommitError::Key)?;
-        let made = u32::try_from(claimed.attempts)
-            .unwrap_or(u32::MAX)
-            .saturating_add(1);
-        let authorised = match claimed.decision {
-            Some(_) => self.authorised(&mut tx, &claimed.artefact_hash).await?,
-            None => true,
-        };
-        let (result, kept) = if halts.halts(&claimed.artefact_hash) {
-            self.reconcile(&ehr, &key).await
-        } else if !authorised {
-            let (result, mut kept) = self.reconcile(&ehr, &key).await;
-            if matches!(result, Ok(Ended::Held)) {
-                kept.class = Some(UNAUTHORISED);
-            }
-            (result, kept)
-        } else {
-            let composition: Composition = serde_json::from_slice(&opened.composition)?;
-            let result = self
-                .write(&ehr, &key, &composition, claimed.description.as_deref())
-                .await;
-            let kept = result.as_ref().err().map(Kept::of).unwrap_or_default();
-            (result.map(Ended::Commit), kept)
-        };
-        let record = AttemptRecord {
-            attempt: made,
-            outcome: match &result {
-                Ok(Ended::Commit(Outcome::Adopted(_))) => "adopted",
-                Ok(Ended::Commit(Outcome::Committed { .. })) => "committed",
-                Ok(Ended::Held) => "held",
-                Err(_) => "failed",
-            },
-            status: kept.status,
-            class: kept.class,
-            request_id: kept.request_id.as_deref(),
-        };
-        store::record_attempt(
-            &mut tx,
-            &opened.subject,
-            claimed.commit_id,
-            &serde_json::to_vec(&record)?,
-        )
-        .await?;
-        match &result {
-            Ok(Ended::Commit(outcome)) => {
-                store::committed(
-                    &mut tx,
-                    &opened.subject,
-                    claimed.commit_id,
-                    outcome.version().as_str(),
-                )
-                .await?;
-                if let (Some(uid), Some(act)) = (claimed.decision, opened.act.as_deref()) {
-                    // NOTE: CDS 3.0.0 draft master10, UNATTENDED_ACT_RECORD: a commit names the version it committed.
-                    let body = committed_act(act, outcome.version().as_str())?;
-                    ferrotask_store::decision::append(
-                        &mut tx,
-                        uid,
-                        ferrotask_store::decision::UNATTENDED_ACT,
-                        &body,
-                        &self.kek,
-                    )
-                    .await?;
-                }
-            }
-            Ok(Ended::Held) => store::hold(&mut tx, claimed.commit_id, &kept.as_failure()).await?,
-            Err(_) => {
-                let next = if claimed.state == State::CommitPending || self.backoff.exhausted(made)
-                {
-                    Next::Pending(self.backoff.cap())
-                } else {
-                    Next::Retry(self.backoff.delay(made, (self.draw)()))
-                };
-                store::failed(&mut tx, claimed.commit_id, &kept.as_failure(), next).await?;
-            }
-        }
-        tx.commit().await?;
-        Ok(Some(Attempted {
-            commit_id: claimed.commit_id,
-            result,
-        }))
     }
 }
 
@@ -611,11 +498,6 @@ fn committed_act(act: &[u8], version: &str) -> Result<Vec<u8>, CommitError> {
 /// The refusal class of a decision-keyed point held because its
 /// authorisation no longer holds at the write.
 pub const UNAUTHORISED: &str = "unauthorised";
-
-/// Returns a uniform draw in `[0, 1)` for the backoff's jitter.
-fn jitter() -> f64 {
-    rand::random::<f64>()
-}
 
 /// Returns the committer an engine commit's audit names: the service
 /// identity's `client_id` as its name, which is all the CDR's own committer
@@ -746,6 +628,14 @@ impl CommitLane {
         .unwrap_or_default()
     }
 
+    /// The points one replica attempts side by side, as the current `cdr`
+    /// runtime setting names them; the default while no snapshot is read.
+    fn in_flight(&self) -> usize {
+        self.settings.current().map_or(IN_FLIGHT, |snapshot| {
+            usize::try_from(snapshot.groups().cdr.commit_in_flight).unwrap_or(IN_FLIGHT)
+        })
+    }
+
     /// Attempts the due points once.
     ///
     /// # Errors
@@ -759,10 +649,15 @@ impl CommitLane {
         }
         let scopes = ScopeSet::parse(&Self::scopes(&templates)).map_err(LaneError::Scope)?;
         let backoff = self.backoff();
+        let in_flight = self.in_flight();
         let committer = {
             let mut cached = self.cached.lock().await;
             match cached.as_ref() {
-                Some((held, committer)) if *held == scopes && committer.backoff == backoff => {
+                Some((held, committer))
+                    if *held == scopes
+                        && committer.backoff == backoff
+                        && committer.in_flight == in_flight =>
+                {
                     Arc::clone(committer)
                 }
                 _ => {
@@ -784,7 +679,8 @@ impl CommitLane {
                             Arc::clone(&self.kek),
                             backoff,
                         )
-                        .with_authority(self.authority.clone()),
+                        .with_authority(self.authority.clone())
+                        .with_in_flight(in_flight),
                     );
                     *cached = Some((scopes, Arc::clone(&committer)));
                     committer

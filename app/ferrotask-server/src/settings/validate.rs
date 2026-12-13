@@ -239,16 +239,10 @@ pub fn catalogue(value: &Systems) -> SystemCatalogue {
 }
 
 fn terminology(value: &Terminology, fail: &mut impl FnMut(String, &'static str)) {
-    if let Some(server) = &value.server {
-        if !is_https(&server.url) {
-            fail("server.url".to_owned(), "an https URL");
-        }
-        if server.fhir_version != "R4" {
-            fail(
-                "server.fhir_version".to_owned(),
-                "R4, the release FerroTASK speaks",
-            );
-        }
+    if let Some(server) = &value.server
+        && !is_https(&server.url)
+    {
+        fail("server.url".to_owned(), "an https URL");
     }
 }
 
@@ -377,6 +371,7 @@ fn cdr(value: &Cdr, fail: &mut impl FnMut(String, &'static str)) {
         ),
         ("commit_retry_cap_seconds", value.commit_retry_cap_seconds),
         ("commit_attempts", value.commit_attempts),
+        ("commit_in_flight", value.commit_in_flight),
     ] {
         if n == 0 {
             fail(path.to_owned(), "at least 1");
@@ -385,6 +380,10 @@ fn cdr(value: &Cdr, fail: &mut impl FnMut(String, &'static str)) {
     // NOTE: docs/architecture.md section 25.6: the bound is a ceiling on the CDR's load, each slot one advisory lock.
     if value.poll_in_flight > 64 {
         fail("poll_in_flight".to_owned(), "at most 64");
+    }
+    // NOTE: no specification governs this: our own design; each commit in flight holds one pooled connection only while it records.
+    if value.commit_in_flight > 64 {
+        fail("commit_in_flight".to_owned(), "at most 64");
     }
     if value.commit_retry_cap_seconds < value.commit_retry_initial_seconds {
         fail(

@@ -20,7 +20,7 @@ use ferrotask_store::user_mapping::{self, Proposal};
 use serde_json::value::RawValue;
 
 use crate::journal_sink::{POLICY, UNREAD, application, highest, keyring, sink};
-use crate::support::{Served, admitted, login_as, migrated, run};
+use crate::support::{Served, admitted, application_store, run};
 
 const ARTEFACT: [u8; 32] = [0xaa; 32];
 const TEMPLATE: [u8; 32] = [0xbb; 32];
@@ -63,8 +63,7 @@ async fn approve(store: &Store) {
 
 /// A restored store in safe mode over the window the sink holds.
 async fn restored(sink: &ferrotask_store::sink::Sink, artefact: bool) -> (impl Sized, Store) {
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (postgres, owner, store) = application_store().await;
     if artefact {
         upload(&store).await;
         approve(&store).await;
@@ -108,8 +107,7 @@ async fn a_replayed_retirement_retires_the_artefact_again_under_its_entry() {
     if !admitted("a_replayed_retirement_retires_the_artefact_again_under_its_entry") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, _owner, store) = application_store().await;
     let (_directory, sink) = sink();
     upload(&store).await;
     approve(&store).await;
@@ -167,8 +165,7 @@ async fn a_replayed_deployment_version_is_written_again_with_its_settings() {
     if !admitted("a_replayed_deployment_version_is_written_again_with_its_settings") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, _owner, store) = application_store().await;
     let (_directory, sink) = sink();
     upload(&store).await;
     approve(&store).await;
@@ -249,8 +246,7 @@ async fn replayed_user_mapping_steps_are_written_again_and_a_held_step_changes_n
     if !admitted("replayed_user_mapping_steps_are_written_again_and_a_held_step_changes_nothing") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, _owner, store) = application_store().await;
     let (_directory, sink) = sink();
     let mut tx = store.pool().begin().await.unwrap();
     let proposed = user_mapping::propose(

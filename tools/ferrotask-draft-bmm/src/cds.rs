@@ -41,10 +41,10 @@ const GENERICS: Generics = Generics(&["Hash", "Interval"]);
 fn header() -> Obj {
     let includes = ["openehr_base_1.3.0", "openehr_rm_1.2.0"]
         .iter()
-        .fold(Obj::new(), |o, id| {
-            o.put(id, Obj::new().put("id", Json::str(*id)).done())
+        .fold(Obj::default(), |o, id| {
+            o.put(id, Obj::default().put("id", Json::str(*id)).done())
         });
-    Obj::new()
+    Obj::default()
         .put("bmm_version", Json::str("2.4"))
         .put("rm_publisher", Json::str("openehr"))
         .put("schema_name", Json::str("cds"))
@@ -103,10 +103,10 @@ pub(crate) fn generate(chapters: &[Chapter]) -> Result<String, Error> {
         }
     }
     packages.sort_by(|a, b| a.0.cmp(b.0));
-    let packages_json = packages.into_iter().fold(Obj::new(), |o, (p, cs)| {
+    let packages_json = packages.into_iter().fold(Obj::default(), |o, (p, cs)| {
         o.put(
             p,
-            Obj::new()
+            Obj::default()
                 .put("name", Json::str(p))
                 .put("classes", Json::strs(&cs))
                 .done(),
@@ -402,7 +402,7 @@ fn function(class: &str, name: &str, params: &str, result: &str, doc: &str) -> J
     for (n, t) in &ps {
         upsert(&mut members, n, bmm::parameter(n, t, true));
     }
-    Obj::new()
+    Obj::default()
         .put("name", Json::str(name))
         .put(
             "documentation",

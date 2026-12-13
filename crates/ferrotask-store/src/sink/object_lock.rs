@@ -10,10 +10,14 @@
 //! is written once (`If-None-Match: *`) with the segment's retain-until
 //! date in `COMPLIANCE` mode, so no one deletes or overwrites it before
 //! that date, and the bucket's lifecycle rule deletes it after. The
-//! requests are signed with AWS Signature Version 4 and sent over TLS 1.3
-//! with the server verified, offering X25519MLKEM768 first (section 26.3).
+//! requests are signed with AWS Signature Version 4 and sent over the TLS
+//! configuration the caller built from the family's outbound TLS table:
+//! TLS 1.3 over the family provider, offering X25519MLKEM768 first (section
+//! 26.3), with the server verified and checked for revocation.
 //! No specification governs the layout: our own design, on the Amazon S3
 //! API's `PutObject`, `GetObject`, `HeadObject` and `ListObjectsV2`.
+
+use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -48,9 +52,11 @@ pub struct ObjectLockConfig {
     pub access_key_id: String,
     /// The secret access key.
     pub secret_access_key: Secret,
-    /// The PEM certificate authority the endpoint's certificate chains to,
-    /// in place of the platform's roots.
-    pub root_certificate: Option<Vec<u8>>,
+    /// The TLS of every call, the endpoint's roots and the client identity.
+    pub tls: Arc<rustls::ClientConfig>,
+    /// What keeps the endpoint cleared for revocation, held for as long as
+    /// the sink lives.
+    pub keep: Option<Arc<dyn std::any::Any + Send + Sync>>,
 }
 
 impl std::fmt::Debug for ObjectLockConfig {
@@ -76,6 +82,7 @@ pub struct ObjectRetention {
 /// The published-head sink in an S3 bucket with object lock.
 pub struct ObjectLockSink {
     client: reqwest::Client,
+    _keep: Option<Arc<dyn std::any::Any + Send + Sync>>,
     signer: Signer<Credential>,
     endpoint: Url,
     bucket: String,
@@ -98,8 +105,8 @@ impl ObjectLockSink {
     /// # Errors
     ///
     /// Returns [`SinkError::Config`] for an endpoint that is not `https`, a
-    /// bucket or prefix outside the rule, or a certificate that does not
-    /// read, and [`SinkError::Transport`] when the client cannot be built.
+    /// bucket or prefix outside the rule, and [`SinkError::Transport`] when
+    /// the client cannot be built.
     pub fn new(config: ObjectLockConfig) -> Result<Self, SinkError> {
         if config.endpoint.scheme() != "https" {
             return Err(SinkError::Config {
@@ -116,17 +123,11 @@ impl ObjectLockSink {
                 rule: "the prefix is lower-case letters, digits and - in /-separated parts",
             });
         }
-        let mut builder = reqwest::Client::builder()
+        let client = reqwest::Client::builder()
             .https_only(true)
-            .tls_version_min(reqwest::tls::Version::TLS_1_3);
-        if let Some(pem) = &config.root_certificate {
-            let certificate =
-                reqwest::Certificate::from_pem(pem).map_err(|_unreadable| SinkError::Config {
-                    rule: "the root certificate must be one PEM certificate",
-                })?;
-            builder = builder.tls_certs_only([certificate]);
-        }
-        let client = builder.build().map_err(SinkError::Transport)?;
+            .tls_backend_preconfigured(rustls::ClientConfig::clone(&config.tls))
+            .build()
+            .map_err(SinkError::Transport)?;
         let signer = Signer::new(
             Context::new().with_crypto(RustCryptoProvider::new()),
             StaticCredentialProvider::new(&config.access_key_id, config.secret_access_key.expose()),
@@ -134,6 +135,7 @@ impl ObjectLockSink {
         );
         Ok(Self {
             client,
+            _keep: config.keep,
             signer,
             endpoint: config.endpoint,
             bucket: config.bucket,
