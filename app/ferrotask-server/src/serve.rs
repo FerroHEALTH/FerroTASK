@@ -265,6 +265,14 @@ fn scheduler(
                 tzdb_version: jiff_tzdb::VERSION.to_owned(),
             })
         });
+    let rereader = service.as_ref().zip(kek.as_ref()).map(|(own, kek)| {
+        crate::watch::rereads::Rereader::new(
+            store.clone(),
+            own.cdr().clone(),
+            own.client_id().to_owned(),
+            Arc::clone(kek),
+        )
+    });
     let scheduler = Scheduler::applying(
         store.clone(),
         Arc::clone(cache),
@@ -272,6 +280,10 @@ fn scheduler(
         keyring,
         service,
     );
+    let scheduler = match rereader {
+        Some(rereader) => scheduler.with_rereads(rereader),
+        None => scheduler,
+    };
     let scheduler = match priorities {
         Some(priorities) => scheduler.with_priorities(priorities),
         None => scheduler,

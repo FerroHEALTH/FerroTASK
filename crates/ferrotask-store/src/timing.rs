@@ -64,13 +64,14 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::execution::{self, Change, ExecutionError, Write};
-use crate::executor::{ExecutorError, arm_timers, minter, pending};
+use crate::executor::{ExecutorError, minter, pending};
 use crate::history::Head;
 use crate::keys::Keys;
 use crate::scope::{self, ScopeId, ScopeKind};
 use crate::timer::{self, DueTimer, NewTimer};
 use crate::transition::Recording;
 use crate::unit::{State, Unit};
+use crate::watch::arm_reach;
 
 /// What a fired timer did, which its firing record keeps.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -1398,7 +1399,8 @@ async fn iterate<C: CdrPort + Sync>(
     let mut events = pending(created_events)?;
     events.extend(next.events);
     create(tx, execution_id, &items, &bound, events, recording).await?;
-    arm_timers(tx, execution_id, &armed).await?;
+    let key = recording.subject;
+    arm_reach(tx, execution_id, &state.definition, &armed, &items, key).await?;
     Ok(ended_tasks)
 }
 
