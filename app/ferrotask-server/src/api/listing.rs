@@ -471,8 +471,7 @@ pub async fn get_segment(
         .map_err(|error| ApiError::store(&error))?
         .ok_or_else(not_found)?;
     let execution_id = uid(segment.work_plan_execution.value())?;
-    let events =
-        crate::api::executions::events(&api, &principal, execution_id, i64::MIN..=i64::MAX).await?;
+    let events = crate::api::executions::events(&api, &principal, execution_id).await?;
     let (first, last) = (segment.first_sequence, segment.last_sequence);
     segment.events = Some(
         events
