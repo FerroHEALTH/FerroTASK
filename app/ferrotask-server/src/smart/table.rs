@@ -540,9 +540,9 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         ),
         admin(
             Method::POST,
-            "/setting/{group}/change_request",
+            "/change_request",
             Create,
-            "setting",
+            "change_request",
             Roles::SettingsStaff,
         ),
         admin(
@@ -551,20 +551,6 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             Search,
             "change_request",
             Roles::SettingsStaff,
-        ),
-        admin(
-            Method::GET,
-            "/user_mapping",
-            Search,
-            "user_mapping",
-            Roles::Administrator,
-        ),
-        admin(
-            Method::POST,
-            "/user_mapping/change_request",
-            Create,
-            "user_mapping",
-            Roles::Administrator,
         ),
         admin(
             Method::GET,

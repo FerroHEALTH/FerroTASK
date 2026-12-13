@@ -241,10 +241,8 @@ each route for every resource:
 | `POST` | `/unattended_act/{uid}/contest/{cid}/review` | `user/evaluation-*.u` | the record or body | the reviewing role |
 | `GET` | `/setting` | `user/admin-setting.s` | the area `setting` | an administrator, a clinical approver or the privacy officer |
 | `GET` | `/setting/{group}` | `user/admin-setting.r` | the area `setting` | an administrator, a clinical approver or the privacy officer |
-| `POST` | `/setting/{group}/change_request` | `user/admin-setting.c` | the area `setting` | an administrator, a clinical approver or the privacy officer |
+| `POST` | `/change_request` | `user/admin-change_request.c` | the area `change_request` | an administrator, a clinical approver or the privacy officer; for the group `user_mapping` an administrator |
 | `GET` | `/change_request` | `user/admin-change_request.s` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
-| `GET` | `/user_mapping` | `user/admin-user_mapping.s` | the area `user_mapping` | an administrator |
-| `POST` | `/user_mapping/change_request` | `user/admin-user_mapping.c` | the area `user_mapping` | an administrator |
 | `GET` | `/change_request/{id}` | `user/admin-change_request.r` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
 | `POST` | `/change_request/{id}/decision` | `user/admin-change_request.u` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
 | `DELETE` | `/change_request/{id}` | `user/admin-change_request.d` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
