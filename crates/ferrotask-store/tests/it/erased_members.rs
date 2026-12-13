@@ -226,6 +226,27 @@ async fn member(owner: &Store, item: &str) -> (Uuid, String, Option<Value>, Opti
     .unwrap()
 }
 
+/// The record `uid` rebuilt from [`EXECUTION`]'s history: every event it can
+/// still read, those in the clear, applied in order; the events sealed under
+/// an erased key stay unreadable.
+async fn rebuilt(owner: &Store, uid: Uuid) -> Value {
+    let mut record = serde_json::Map::new();
+    for row in history::rows(owner.pool(), EXECUTION).await.unwrap() {
+        if row.key_id.is_some() {
+            continue;
+        }
+        let Some(event) = history::decode(&row.event_kind, &row.body).unwrap() else {
+            continue;
+        };
+        if ferrotask_engine::history::target(&event).map(|target| target.value().to_owned())
+            == Some(uid.to_string())
+        {
+            ferrotask_engine::history::apply(&mut record, &event);
+        }
+    }
+    Value::Object(record)
+}
+
 /// The nurse's `verb` on the `kept` patient's task.
 async fn move_kept(case: &Case, verb: &str) {
     let (uid, ..) = member(&case.owner, "kept").await;
@@ -338,7 +359,13 @@ async fn an_erased_patient_s_optional_member_ends_and_the_other_patient_s_task_r
         matches!(outcome, erasure::Erasure::Erased { .. }),
         "{outcome:?}"
     );
-    tombstone(&member(&case.owner, "erased").await);
+    let erased = member(&case.owner, "erased").await;
+    tombstone(&erased);
+    assert_eq!(
+        erased.2.clone().unwrap(),
+        rebuilt(&case.owner, erased.0).await,
+        "the history rebuilds the tombstone from its event (rule H1)"
+    );
     let (_, kept_state, ..) = member(&case.owner, "kept").await;
     assert_eq!("available", kept_state, "the other patient's task runs on");
     assert_eq!(
