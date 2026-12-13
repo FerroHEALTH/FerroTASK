@@ -6,7 +6,7 @@
 //! `ALLOCATION_EVENT`, and a case per refusal.
 
 use ferrotask_engine::allocation::{
-    Allocation, Caller, Match, Operation, Refusal, Rights, Target, allocate,
+    Allocation, Caller, Match, Operation, Refusal, Rights, Target, allocate, matches,
 };
 use ferrotask_engine::history::Pending;
 use ferrotask_engine::lifecycle::{self, Commits, Item, STATES, Task, WorkedBy};
@@ -74,6 +74,7 @@ fn assign(id: &str) -> Operation {
     Operation::Assign {
         party: party(id),
         matches: Match::Matches,
+        roles: Vec::new(),
     }
 }
 
@@ -81,6 +82,7 @@ fn reassign(id: &str) -> Operation {
     Operation::Reassign {
         party: party(id),
         matches: Match::Matches,
+        roles: Vec::new(),
     }
 }
 
@@ -356,6 +358,37 @@ fn assign_sets_the_owner_of_every_open_task() {
 }
 
 #[test]
+fn an_assignment_records_the_roles_its_owner_was_matched_by() {
+    let role: openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText =
+        serde_json::from_value(serde_json::json!({
+            "_type": "DV_CODED_TEXT", "value": "Ward nurse",
+            "defining_code": {"_type": "CODE_PHRASE",
+                "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"},
+                "code_string": "at10"}
+        }))
+        .unwrap();
+    let spec: openehr_proc::draft::proc_2_0::definition::performer_spec::PerformerSpec =
+        serde_json::from_value(serde_json::json!({"_type": "PERFORMER_SPEC", "roles": [role]}))
+            .unwrap();
+    assert_eq!(Match::DoesNotMatch, matches(Some(&spec), &[]));
+    assert_eq!(
+        Match::Matches,
+        matches(Some(&spec), std::slice::from_ref(&role))
+    );
+    let made = allocate(
+        &person("coordinator", COORDINATOR),
+        target(&TaskState::Available, None),
+        Operation::Assign {
+            party: party("nurse-a"),
+            matches: matches(Some(&spec), std::slice::from_ref(&role)),
+            roles: vec![role.clone()],
+        },
+    )
+    .unwrap();
+    assert_eq!(Some(vec![role]), event_of(&made).owner_roles);
+}
+
+#[test]
 fn the_engine_assigns_by_a_deployment_rule_with_source_system_and_no_actor() {
     let made = allocate(
         &Caller::Engine,
@@ -447,6 +480,7 @@ fn assign_and_reassign_are_refused_for_a_party_outside_the_performer_spec() {
             Operation::Assign {
                 party: party("porter"),
                 matches: Match::DoesNotMatch,
+                roles: Vec::new(),
             },
         ),
     );
@@ -458,6 +492,7 @@ fn assign_and_reassign_are_refused_for_a_party_outside_the_performer_spec() {
             Operation::Reassign {
                 party: party("porter"),
                 matches: Match::DoesNotMatch,
+                roles: Vec::new(),
             },
         ),
     );

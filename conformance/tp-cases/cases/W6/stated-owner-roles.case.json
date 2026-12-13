@@ -1,0 +1,178 @@
+{
+  "rule": "W6",
+  "title": "PROC 2.0.0 draft, Conformance W6: an assignment to a task whose PERFORMER_SPEC names a role is refused when the caller states no role for the new owner, and accepted with the role it states, which the ALLOCATION_EVENT records",
+  "runner": "store",
+  "definition": {
+    "document": {
+      "_type": "WORK_PLAN",
+      "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+      },
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Fluids"
+      },
+      "archetype_node_id": "id1",
+      "original_language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "en"
+      },
+      "subject_kind": "individual",
+      "context": [],
+      "plans": [
+        {
+          "_type": "TASK_PLAN",
+          "id": "p1",
+          "archetype_node_id": "id2",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "plan"
+          },
+          "body": {
+            "_type": "TASK_GROUP",
+            "id": "body",
+            "archetype_node_id": "id8",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "body"
+            },
+            "required": true,
+            "ordering": "parallel",
+            "join": "all",
+            "members": [
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "t",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "t"
+                },
+                "required": true,
+                "performer": {
+                  "_type": "PERFORMER_SPEC",
+                  "roles": [
+                    {
+                      "_type": "DV_CODED_TEXT",
+                      "value": "Ward nurse",
+                      "defining_code": {
+                        "_type": "CODE_PHRASE",
+                        "terminology_id": {
+                          "_type": "TERMINOLOGY_ID",
+                          "value": "local"
+                        },
+                        "code_string": "at10"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "u",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "u"
+                },
+                "required": true
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "allocate",
+      "item": "t",
+      "operation": "assign",
+      "party": "nurse-b",
+      "at": "2027-01-04T12:01:00Z",
+      "by": "coordinator",
+      "rights": {
+        "assign": true,
+        "reassign": true
+      },
+      "expect": {
+        "outcome": {
+          "error": "the allocation was refused: the party does not match the task's PERFORMER_SPEC"
+        },
+        "owners": [
+          [
+            "t#1",
+            null
+          ],
+          [
+            "u#1",
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "action": "allocate",
+      "item": "t",
+      "operation": "assign",
+      "party": "nurse-b",
+      "owner_roles": [
+        {
+          "_type": "DV_CODED_TEXT",
+          "value": "Ward nurse",
+          "defining_code": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {
+              "_type": "TERMINOLOGY_ID",
+              "value": "local"
+            },
+            "code_string": "at10"
+          }
+        }
+      ],
+      "at": "2027-01-04T12:02:00Z",
+      "by": "coordinator",
+      "rights": {
+        "assign": true,
+        "reassign": true
+      },
+      "expect": {
+        "outcome": "accepted",
+        "owners": [
+          [
+            "t#1",
+            "nurse-b"
+          ],
+          [
+            "u#1",
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "action": "read_history",
+      "select": {
+        "where": {
+          "/_type": "ALLOCATION_EVENT"
+        },
+        "fields": [
+          "/target/value",
+          "/kind",
+          "/owner_roles/0/defining_code/code_string"
+        ]
+      },
+      "expect": {
+        "events": [
+          [
+            "t#1",
+            "assigned",
+            "at10"
+          ]
+        ]
+      }
+    }
+  ]
+}
