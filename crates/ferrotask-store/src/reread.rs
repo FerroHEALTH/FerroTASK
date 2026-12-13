@@ -175,8 +175,11 @@ where
         if requirement.currency().is_none() {
             continue;
         }
+        let request = requirement
+            .request(rereading.artefact_hash, ehr, rereading.now)
+            .map_err(RereadError::StaleAt)?;
         let rows = cdr
-            .query(&requirement.request(rereading.artefact_hash, ehr))
+            .query(&request)
             .await
             .map_err(RereadError::Requirement)?;
         let at = match newest(requirement, &rows, zone) {

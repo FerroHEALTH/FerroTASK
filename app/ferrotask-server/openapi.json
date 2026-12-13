@@ -1131,7 +1131,7 @@
       "get": {
         "operationId": "get_definition",
         "summary": "Read a definition",
-        "description": "The PROC 2.0.0 draft's get_definition: the artefact loaded under its complete identifier, with its definition.",
+        "description": "The PROC 2.0.0 draft's get_definition: the artefact loaded under its complete identifier, with its definition. With view=load_report it answers the automation policy's load report; with view=data_requirement, instant and time_zone, the compiled query and window of each data requirement of a deployed module's import closure.",
         "tags": [
           "artefacts"
         ],
@@ -1153,6 +1153,37 @@
             "in": "path",
             "required": true,
             "description": "The complete identifier of the work plan definition or decision module.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "description": "load_report: the automation policy's load report of the artefact; data_requirement: a deployed module's data_requirements (CDS master10), with instant and time_zone.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "load_report",
+                "data_requirement"
+              ]
+            }
+          },
+          {
+            "name": "instant",
+            "in": "query",
+            "required": true,
+            "description": "An RFC 3339 instant.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "time_zone",
+            "in": "query",
+            "required": true,
+            "description": "An IANA time zone.",
             "schema": {
               "type": "string"
             }
@@ -1752,79 +1783,6 @@
         }
       }
     },
-    "/definition/{definition_id}/data_requirement": {
-      "get": {
-        "operationId": "data_requirements",
-        "summary": "Read a module's data requirements",
-        "description": "data_requirements (CDS master10) of a deployed module's import closure: each requirement's compiled query and its window at instant in time_zone (master14 C2).",
-        "tags": [
-          "evaluations"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.r"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "definition_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the work plan definition or decision module.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "instant",
-            "in": "query",
-            "required": true,
-            "description": "An RFC 3339 instant.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "time_zone",
-            "in": "query",
-            "required": true,
-            "description": "An IANA time zone.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The list of DATA_REQUIREMENT_READOUT.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/CdsBadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/CdsUnauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/CdsForbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/CdsNotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/CdsUnavailable"
-          }
-        }
-      }
-    },
     "/definition/{definition_id}/lifecycle_state": {
       "put": {
         "operationId": "set_lifecycle_state",
@@ -1924,66 +1882,6 @@
           },
           "412": {
             "$ref": "#/components/responses/Stale"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      }
-    },
-    "/definition/{definition_id}/load_report": {
-      "get": {
-        "operationId": "get_load_report",
-        "summary": "Read the load report",
-        "description": "The automation policy's load report: how every output and dispatch is handled under the systems setting (docs/architecture.md section 10.3).",
-        "tags": [
-          "artefacts"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/plan-*.r"
-            ]
-          },
-          {
-            "smart": [
-              "user/module-*.r"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "definition_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the work plan definition or decision module.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The report.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -2856,7 +2754,7 @@
       "get": {
         "operationId": "list_halts",
         "summary": "List the halts",
-        "description": "The global switch, safe mode and every halted artefact by its identifier (docs/architecture.md section 25.10).",
+        "description": "The global switch, safe mode and every halted artefact by its identifier, with held_commits, every commit point a halt holds (no EHR id and no composition), paged by offset and fetch.",
         "tags": [
           "governance"
         ],
@@ -2893,7 +2791,29 @@
           "503": {
             "$ref": "#/components/responses/Unavailable"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "The 0-based row to start from; default 0.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "fetch",
+            "in": "query",
+            "required": false,
+            "description": "The number of rows; 50 when absent.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
       },
       "post": {
         "operationId": "halt",
@@ -3090,72 +3010,6 @@
           },
           "412": {
             "$ref": "#/components/responses/Stale"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      }
-    },
-    "/held_commit": {
-      "get": {
-        "operationId": "list_held_commits",
-        "summary": "List the held commit points",
-        "description": "Every commit point a halt holds, with no EHR id and no composition.",
-        "tags": [
-          "governance"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/admin-halt.s"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "description": "The 0-based row to start from; default 0.",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "fetch",
-            "in": "query",
-            "required": false,
-            "description": "The number of rows; 50 when absent.",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The held points.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -5733,7 +5587,13 @@
             },
             "headers": {
               "openehr-total-count": {
-                "description": "With count=true, the number of entries the caller may see that the filter selects.",
+                "description": "With count=true, the tasks the filter selects that the caller may be offered by role, ownership and compartment: an upper bound of the entries, which no CDR restriction lowers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "openehr-next-offset": {
+                "description": "The offset the next page starts at; absent once no task follows. A page drops the tasks of EHRs the caller's token does not read, and answers short after 5 slices.",
                 "schema": {
                   "type": "integer"
                 }
@@ -5791,7 +5651,7 @@
             "name": "offset",
             "in": "query",
             "required": false,
-            "description": "The 0-based first entry.",
+            "description": "The 0-based position the page starts at among the tasks the caller may be offered before the CDR is asked whether the caller reads their EHRs; a page's openehr-next-offset header names the next one.",
             "schema": {
               "type": "integer"
             }
@@ -5809,7 +5669,7 @@
             "name": "count",
             "in": "query",
             "required": false,
-            "description": "true to count every entry the caller may see that the filter selects, named in the openehr-total-count header; the count reads every such entry.",
+            "description": "true to count the tasks the filter selects that the caller may be offered by role, ownership and compartment, named in the openehr-total-count header: an upper bound of the entries, which no CDR restriction lowers; the count reads every such task.",
             "schema": {
               "type": "boolean"
             }
@@ -5868,7 +5728,13 @@
             },
             "headers": {
               "openehr-total-count": {
-                "description": "With count=true, the number of entries the caller may see that the filter selects.",
+                "description": "With count=true, the tasks the filter selects that the caller may be offered by role, ownership and compartment: an upper bound of the entries, which no CDR restriction lowers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "openehr-next-offset": {
+                "description": "The offset the next page starts at; absent once no task follows. A page drops the tasks of EHRs the caller's token does not read, and answers short after 5 slices.",
                 "schema": {
                   "type": "integer"
                 }
@@ -5881,7 +5747,7 @@
             "name": "offset",
             "in": "query",
             "required": false,
-            "description": "The 0-based first entry.",
+            "description": "The 0-based position the page starts at among the tasks the caller may be offered before the CDR is asked whether the caller reads their EHRs; a page's openehr-next-offset header names the next one.",
             "schema": {
               "type": "integer"
             }
@@ -5899,7 +5765,7 @@
             "name": "count",
             "in": "query",
             "required": false,
-            "description": "true to count every entry the caller may see that the filter selects, named in the openehr-total-count header; the count reads every such entry.",
+            "description": "true to count the tasks the filter selects that the caller may be offered by role, ownership and compartment, named in the openehr-total-count header: an upper bound of the entries, which no CDR restriction lowers; the count reads every such task.",
             "schema": {
               "type": "boolean"
             }

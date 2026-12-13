@@ -203,6 +203,7 @@ pub struct Api {
     terminologies: Arc<crate::hooks::terminology::Terminologies>,
     subscriptions: bool,
     external: Option<Arc<external::ExternalRequests>>,
+    reads: Arc<crate::worklist::reads::ReadAnswers>,
 }
 
 /// The held commit points a replica decides, through the CDR port acting
@@ -267,6 +268,7 @@ impl Api {
             cache,
             lane,
             service,
+            reads: Arc::default(),
             kek: keys.kek,
             lookup: keys.lookup,
             catalog,
@@ -497,12 +499,6 @@ impl Routes {
         )
         .route(
             &Method::GET,
-            "/definition/{definition_id}/load_report",
-            "get_load_report",
-            definitions::report,
-        )
-        .route(
-            &Method::GET,
             "/definition/{definition_id}/approval",
             "list_approvals",
             approvals::list,
@@ -530,12 +526,6 @@ impl Routes {
             "/definition/{definition_id}/lifecycle_state",
             "set_lifecycle_state",
             definitions::set_lifecycle,
-        )
-        .route(
-            &Method::GET,
-            "/definition/{definition_id}/data_requirement",
-            "data_requirements",
-            evaluations::data_requirements,
         )
         .route(
             &Method::GET,
@@ -612,12 +602,6 @@ impl Routes {
                 "/halt/{id}",
                 "release_halt",
                 halts::release,
-            )
-            .route(
-                &Method::GET,
-                "/held_commit",
-                "list_held_commits",
-                halts::held,
             )
             .route(
                 &Method::POST,

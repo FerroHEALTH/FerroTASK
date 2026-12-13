@@ -324,7 +324,7 @@ impl Prepared<'_> {
         let mut ehr = if subject == NO_EHR {
             Ehr::default()
         } else {
-            Ehr::read(self.module, &EhrId::new(subject), cdr).await?
+            Ehr::read(self.module, (&EhrId::new(subject), &self.admitted.now), cdr).await?
         };
         for (index, draft) in (1_i32..).zip(drafts(&self.admitted)) {
             ehr.edit(index, draft)?;

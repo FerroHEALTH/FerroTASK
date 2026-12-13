@@ -1142,10 +1142,10 @@ async fn governed() {
     assert_eq!(StatusCode::NO_CONTENT, status);
     let (status, _, _) = send(&case, &admin, (Method::GET, "/halt/global"), none, None).await;
     assert_eq!(StatusCode::NOT_FOUND, status);
-    let (status, _, held) = send(&case, &admin, (Method::GET, "/held_commit"), none, None).await;
+    let (status, _, halts) = send(&case, &admin, (Method::GET, "/halt"), none, None).await;
     assert_eq!(
         (StatusCode::OK, Some(0)),
-        (status, held.as_array().map(Vec::len))
+        (status, halts["held_commits"].as_array().map(Vec::len))
     );
     let unknown = format!("/held_commit/{}/decision", uuid::Uuid::nil());
     let (status, _, _) = send(

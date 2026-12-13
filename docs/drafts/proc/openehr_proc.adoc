@@ -2549,7 +2549,7 @@ constructs use them:
 |`MODULE_SIGNATURE` with `SIGNATURE_ITEM` |The module's published inputs and outputs: `name`, `type` (a BMM type name), `min`, `max`, and an optional `data_requirement` that fills an input the caller leaves unbound.
 |`DATA_REQUIREMENT` (package `org.openehr.cds.data`) |The data an input or an external variable reads (<<_data_requirements_and_change_detection>>), with `currency` as the CDS draft defines it (`cds-currency`).
 |`EVALUATION_RESULT` (package `org.openehr.cds.result`) with `EVALUATION_STATUS` and `OUTPUT_VALUE` |The record of one evaluation: its `uid`, its status (`completed`, `not_applicable`, `data_required`, `failed`) and the state and value of each output.
-|`DEFINITION` (package `org.openehr.cds.logic`) |A named definition of a library; a `CONTEXT_EXPRESSION` may name one whose `visibility` is `public`.
+|`DEFINITION` (package `org.openehr.cds.logic`) |A named definition of a library; a `CONTEXT_EXPRESSION` may name one whose `public` is True.
 |`EVALUATION_REQUEST`, `EVALUATION_ANSWER` and `NAMED_VALUE` (package `org.openehr.cds.result`), `DECISION_SERVICE` (CDS anchor `cds-evaluation-service`) |The request a `DECISION_CALL` becomes, its answer, and the `evaluate` and `get_result` operations that serve it.
 |`ARTEFACT_AUTHENTICATION`, `ARTEFACT_APPROVAL`, `ARTEFACT_SIGNATURE` and `CONTENT_DIGEST` (package `org.openehr.cds.module`) |A published definition's digest, signatures and approvals (<<_approval_and_publication>>).
 |`DECISION_MODULE.all_data_requirements ()` |The data requirements of a module and its import closure, each once.

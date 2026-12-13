@@ -1002,22 +1002,20 @@ whose claim their token carries. A role matches by terminology and code,
 never by its text. FerroTASK's own design: the draft leaves identity to the
 deployment.
 
-`query_worklist` (`ferrotask_server::worklist`) decides what the caller
-sees in one statement and opens no key to decide it: a task is seen by role
-or by an HMAC of the owner under a key derived from the key-encryption key,
-and a task whose subject key an erasure destroyed is left out. A token with
-only `patient/` scopes is held to its launch EHR's subject keys, found by
-the EHR's blind lookup index (`subject_key.ehr_index`, section 8.5); a
-token with no launch EHR sees nothing. The statement walks
-`item_execution_worklist_order` in the order above and stops at the page,
-opening only the page's subject keys and records (section 11.3). The total
-is counted only for `count=true`, which reads every task the caller sees
-(section 11.1). A pending proposal on the page whose `basis` names
-patient-derived variables is shown on its task only after each of them is
-read again under the caller's token and gives the value the background read
-stored; a basis the caller's token cannot read again (a variable a decision
-call or a `QUERY_CALL` with an `input_map` binds) withholds it. FerroTASK's
-own design.
+`query_worklist` (`ferrotask_server::worklist`) selects the tasks the
+caller may be offered in one statement, opening no key: by role or by an
+HMAC of the owner under a key derived from the key-encryption key, without
+a task whose subject key an erasure destroyed, and for a `patient/`-only
+token within its launch EHR's keys, found by `subject_key.ehr_index`
+(section 8.5). It walks `item_execution_worklist_order` and stops at a slice
+of `fetch` tasks; only the slice's keys open, with their EHRs, and the CDR
+is asked once per EHR per request whether the caller's token reads it
+(11.3). An unread EHR's task is dropped and a short page refilled, at most 5
+slices, then answers short; `offset` counts tasks before the CDR is asked
+and `openehr-next-offset` names the next page. `count=true` counts the same
+tasks, an upper bound. A proposal whose `basis` names patient-derived
+variables shows only once each reads again under the caller's token as
+stored. FerroTASK's own design.
 
 A claim lapses: a `claim` arms a timer in the task's scope, due once the
 `claim_lapse_minutes` of the `worklist` runtime setting have passed, and
@@ -2042,10 +2040,10 @@ The query is built as an `openehr-query` syntax tree and printed by
 that crate's canonical printer with no string joining, and it reads every
 candidate entry of the requirement's archetype in one EHR, parameterised by
 EHR id. Every path is checked at load against the deployment's operational
-templates. The window and the currency are never compiled into the
-query, since AQL compares neither by the draft's temporal rules; the engine
-applies the window, the currency, the selection, the uncertain-row rule,
-the order, the reduction and the cardinality to the rows the CDR returns.
+templates. A window or a currency adds the draft's time predicate, whose
+literals each request fills at its instant; it only narrows what the CDR
+returns, and the engine applies the window, the currency, the selection,
+the uncertain-row rule, the order, the reduction and the cardinality.
 A terminology function in a selection is never compiled into AQL either:
 the engine evaluates the selection on each row after the read (5.4).
 
@@ -2901,7 +2899,7 @@ state), `412`, `422`, `502` (a CDR failure) and `503`.
 
 | Resource | Routes |
 |---|---|
-| Definitions | one tree, `/definition/{id}`, for work plan and task definitions and decision modules, each route checked in the `plan-` or `module-` family by the artefact's kind: `POST /definition` loads either, its kind read from the content's `_type` (the PROC draft's `load_definition`, the CDS load of section 6.8), one identifier holding one artefact of either kind, `POST /definition/validation` validates a definition without storing, `GET /definition` lists both, `GET /definition/{id}` reads with its content hash and lifecycle state in its tag, `GET .../load_report`, and `PUT .../lifecycle_state` moves either under `If-Match` |
+| Definitions | one tree, `/definition/{id}`, for work plan and task definitions and decision modules, each route checked in the `plan-` or `module-` family by the artefact's kind: `POST /definition` loads either, its kind read from the content's `_type` (the PROC draft's `load_definition`, the CDS load of section 6.8), one identifier holding one artefact of either kind, `POST /definition/validation` validates a definition without storing, `GET /definition` lists both, `GET /definition/{id}` reads with its content hash and lifecycle state in its tag, and with `view=load_report` the automation policy's report, and `PUT .../lifecycle_state` moves either under `If-Match` |
 | Approvals and grants | records about an artefact, under its path so its family's scope covers them: `POST /definition/{id}/approval` with the confirmed action classes, `GET .../approval` and `.../approval/{row}`, and `POST .../retirement` with its reason and risk reference, which retires the artefact (section 25.10) and keeps it readable; `POST /definition/{id}/automation_grant` on a module, `GET` it and `.../automation_grant/{grant}`, and `DELETE .../automation_grant/{grant}` under `If-Match` with its reason in `openehr-audit-details`, which keeps the grant and its withdrawal; each a separate person from the uploader, the authors and the deployer where section 10.2 says so |
 | Deployments | `POST /deployment`, `GET` and `PUT /deployment/{deployment_id}`, `GET .../history`, versioned as an ITS-REST `COMPOSITION` (the governance profile, `docs/governance/ferrohealth_governance_profile.adoc`, "Deployments"; section 8.1) |
 | Work plan executions | `POST /work_plan_execution` (an individual subject's EHR in `openehr-ehr-id`, or a group subject), `GET` and `PUT` by uid, `POST .../status` for `activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution` and `mark_execution_in_error`, `POST .../notification`, `GET .../history` (by sequence or history segment) and `.../history/{sequence}`, `GET /work_plan_execution` the one search, by the `POPULATION_FILTER` members and `ehr_id`, answering `query_population` under `view=population`, and `GET /task_plan_execution/{uid}` (sections 7.2, 7.5, 7.8 and 8.4) |
@@ -2909,11 +2907,11 @@ state), `412`, `422`, `502` (a CDR failure) and `503`.
 | Task executions | `GET /task_execution/{uid}`, `POST .../transition` by a verb of section 7.3's table that a performer may cause, `POST .../allocation` for `claim`, `release`, `assign` and `reassign`, `PATCH` of `priority` (`null` clears a clinician's pin) or `business_status`, `POST /task_execution` with `retry_of` |
 | Proposals and holds | `GET /proposal/{uid}` and `POST .../decision` (`confirm_move`, `reject_move`), `GET /hold/{uid}` and `POST .../acknowledgement` |
 | Change sets | `POST /change_set` and `GET /change_set/{uid}` |
-| Worklist | `GET` and `POST /worklist` (`query_worklist`: the caller's open task executions and proposals, filtered by role and ownership and held to a `patient/` token's EHR, each proposal re-checked under the caller's own token at list time, 11.3, in the draft's order by `priority`, an A2b value reverted once section 10.1 no longer allows it; no total unless `count=true`, which reads every task the caller sees and names it in the `openehr-total-count` header, 7.7) |
+| Worklist | `GET` and `POST /worklist` (`query_worklist`: the caller's open task executions and proposals, filtered by role and ownership, held to a `patient/` token's EHR and to the EHRs the caller's own token reads in the CDR, each proposal re-checked under that token at list time, 11.3, in the draft's order by `priority`, an A2b value reverted once section 10.1 no longer allows it; `openehr-next-offset` names the next page; no total unless `count=true`, an upper bound in the `openehr-total-count` header, 7.7) |
 | Callbacks | `POST /callback_notification` with a `CALLBACK_NOTIFICATION` from a configured system, authenticated as that system, matched by `correlation_id` alone and accepted only from the dispatch's target (7.6) |
-| Evaluations | `POST /evaluation` (`evaluate` for the EHR its `subject` names, with the composition being edited as a draft input), `GET /evaluation/{uid}` (`get_result` for a caller who reads that EHR), `POST /decision_trigger` for the EHR `openehr-ehr-id` names, `GET /decision_service`, `POST /decision_record/{uid}/feedback` and `GET /definition/{id}/data_requirement` (master10); a deployment's `TRIGGER_BINDING`s choose what a trigger evaluates and what discovery lists |
+| Evaluations | `POST /evaluation` (`evaluate` for the EHR its `subject` names, with the composition being edited as a draft input), `GET /evaluation/{uid}` (`get_result` for a caller who reads that EHR), `POST /decision_trigger` for the EHR `openehr-ehr-id` names, `GET /decision_service`, `POST /decision_record/{uid}/feedback` and `GET /definition/{id}?view=data_requirement` (master10); a deployment's `TRIGGER_BINDING`s choose what a trigger evaluates and what discovery lists |
 | Decision records and contests | `GET /decision_record/{uid}` (11.4); `GET /unattended_act?ehr_id=` and `GET /unattended_act/{uid}`, an act's `uid` being `<decision record uid>::<output>` since master10 gives an act none (our own design), `POST .../contest` and `.../contest/{cid}/review` under `If-Match` with the contest's tag (section 10.2, GDPR Art 22(3)) |
-| Settings, user mapping, halts | `GET /setting` and `GET /setting/{group}`, the group's settings version in its tag, the group `user_mapping` holding the user mappings; a change to a setting or a user mapping is a `change_request` decided by a second person (`POST /change_request` naming the group and its new value, under `If-Match` on a setting group's tag, `GET /change_request`, `POST /change_request/{id}/decision`, `DELETE /change_request/{id}` by its proposer; a user mapping's request is named by the mapping's UUID, a setting's by an integer, and a user mapping proposal is never refused or withdrawn, a later proposal replaces it); `POST /halt`, `GET` and `DELETE /halt/{id}` with `id` `global` or an artefact's complete identifier and a release's reason in `openehr-audit-details`, `GET /held_commit` and `POST /held_commit/{commit_id}/decision`, and safe mode as the halt `safe_mode`, lifted by its `DELETE` (sections 11.3, 25.1, 25.10, 25.11) |
+| Settings, user mapping, halts | `GET /setting` and `GET /setting/{group}`, the group's settings version in its tag, the group `user_mapping` holding the user mappings; a change to a setting or a user mapping is a `change_request` decided by a second person (`POST /change_request` naming the group and its new value, under `If-Match` on a setting group's tag, `GET /change_request`, `POST /change_request/{id}/decision`, `DELETE /change_request/{id}` by its proposer; a user mapping's request is named by the mapping's UUID, a setting's by an integer, and a user mapping proposal is never refused or withdrawn, a later proposal replaces it); `POST /halt`, `GET` and `DELETE /halt/{id}` with `id` `global` or an artefact's complete identifier and a release's reason in `openehr-audit-details`, `GET /halt` listing the held commit points and `POST /held_commit/{commit_id}/decision`, and safe mode as the halt `safe_mode`, lifted by its `DELETE` (sections 11.3, 25.1, 25.10, 25.11) |
 | Subscriptions | `POST /subscription` with a `SUBSCRIPTION`, `GET` and `DELETE /subscription/{uid}` under `If-Match`, which records `ended_time` and keeps it (PROC draft, "Event subscription"). A subscription needs `admin-subscription` and the subscriber's `execution-<definitionId>.r` for every definition its filter can match (`execution-*.r` when it names neither a definition nor an execution); each subject of the filter is stored by its EHR's key, its `PARTY_REF` sealed under that key, so an erasure takes it out. The delivery lane posts one `EVENT_DELIVERY` per execution to the `https` endpoint, verified against `[credentials.outbound] trust_roots_file`, from the event after the last one recorded before the subscription was made (or from `from_sequence`), in sequence order, and retries each until a `2xx` answer, at least once (rule R17); without `[credentials.outbound]` no subscription is taken |
 
 Outside the binding stay CDS Hooks 2.0.1 under `{base}/cds-services` with
@@ -3096,10 +3094,11 @@ cards; discovery is a view of the deployments' `TRIGGER_BINDING`s.
 
 ### 11.3 Acting for the user, and EHDS Art 8
 
-The worklist's re-check of a proposal, the explanation and every CDS Hooks
-evaluation run on behalf of the user, under that user's access. The
-worklist's selection reads no patient data from the CDR: it is workflow
-state, decided by role, ownership and compartment (section 7.7). "The fact that a natural person has
+The worklist, the explanation and every CDS Hooks evaluation run on behalf
+of the user, under that user's access. A worklist task names a patient, so
+a task is shown only once the CDR answers, under the user's own token, that
+the user reads its EHR; the answer is kept in memory for 60 seconds per
+token subject and EHR and never stored (section 7.7). "The fact that a natural person has
 restricted access … shall not be visible to healthcare providers" (EHDS
 Art 8). **FerroTASK's own design** for meeting it rests on one property: the CDR
 enforces every restriction on the identity each read is made under. A read
