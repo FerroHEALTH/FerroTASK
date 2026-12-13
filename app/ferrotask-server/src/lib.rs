@@ -49,6 +49,7 @@ pub mod score;
 pub mod serve;
 pub mod settings;
 pub mod smart;
+pub mod subscription;
 pub mod task;
 pub mod terminology;
 pub mod usage_report;
@@ -82,8 +83,7 @@ use crate::config::{Config, Settings};
 /// The scope of the meter the request log records its metrics in.
 pub const METER: &str = "ferrotask_server";
 
-/// The run path of the `ferrotask` binary, which names it in every line it
-/// writes.
+/// The run path of the `ferrotask` binary, which names it in every line it writes.
 pub const RUN: Run = Run::new("ferrotask");
 
 /// How long `healthcheck` waits for the readiness answer, shorter than the

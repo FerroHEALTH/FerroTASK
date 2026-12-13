@@ -342,6 +342,7 @@ pub async fn sent<C: CdrPort + Sync, E>(
     .bind(if open { "open" } else { "closed" })
     .execute(&mut *unit)
     .await?;
+    let event = head.seq;
     let head = after(
         &mut unit,
         cdr,
@@ -356,6 +357,7 @@ pub async fn sent<C: CdrPort + Sync, E>(
     Ok(Applied {
         row_version: prepared.row_version.saturating_add(1),
         head,
+        event,
     })
 }
 
@@ -522,6 +524,7 @@ pub async fn callback<C: CdrPort + Sync>(
         recording,
     )
     .await?;
+    let event = head.seq;
     if let Some(point) = calling.output {
         // NOTE: docs/architecture.md section 9.4: a system task's output is an engine commit point, written with the callback that finishes the task.
         if called.state != TaskState::Completed {
@@ -550,6 +553,7 @@ pub async fn callback<C: CdrPort + Sync>(
         applied: Applied {
             row_version: calling.expected.saturating_add(1),
             head,
+            event,
         },
     })
 }

@@ -186,12 +186,19 @@ fn cdr_lanes(
         access.cloned(),
         stop.subscribe(),
     );
+    let kek_for_deliveries = kek.clone();
     let commits = crate::commit::start(
         store,
         cache,
         (credentials, declaration),
         kek,
         access.cloned(),
+        stop.subscribe(),
+    );
+    let deliveries = crate::subscription::start(
+        store,
+        credentials.outbound.as_deref(),
+        kek_for_deliveries,
         stop.subscribe(),
     );
     let cancellations = crate::dispatch::start(
@@ -204,6 +211,7 @@ fn cdr_lanes(
         recovering.map(|task| (task, "the recovery lane")),
         commits.map(|task| (task, "the commit lane")),
         cancellations.map(|task| (task, "the cancellation lane")),
+        deliveries.map(|task| (task, "the subscription delivery lane")),
     ]
     .into_iter()
     .flatten()
@@ -530,6 +538,12 @@ fn rest_api(parts: &RestApi<'_>) -> Router {
         parts.acting.declaration.clone(),
     ))
     .with_module_trust(parts.acting.module_trust.clone());
+    // NOTE: docs/architecture.md section 11.1: a subscription is taken only where the delivery lane runs.
+    let api = if parts.acting.credentials.outbound.is_some() {
+        api.with_subscriptions()
+    } else {
+        api
+    };
     Router::new().nest(crate::api::BASE, crate::api::routes().router(api))
 }
 

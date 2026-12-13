@@ -42,6 +42,8 @@ pub(crate) struct Posted {
 pub(crate) struct Peer {
     /// Its base URL, `https://localhost:<port>`.
     pub(crate) base: String,
+    /// The client TLS that trusts its certificate.
+    pub(crate) tls: rustls::ClientConfig,
     posted: Arc<Mutex<Vec<Posted>>>,
     refusals: Arc<AtomicUsize>,
     roots: NamedTempFile,
@@ -132,8 +134,11 @@ pub(crate) async fn start(refusals: usize) -> Peer {
     });
     let roots_file = NamedTempFile::new().unwrap();
     std::fs::write(roots_file.path(), minted.cert.pem()).unwrap();
+    let mut trusted = rustls::RootCertStore::empty();
+    trusted.add(minted.cert.der().clone()).unwrap();
     Peer {
         base: format!("https://localhost:{port}"),
+        tls: ferrotask_cdr::adapter::client_tls(trusted).unwrap(),
         posted,
         refusals: left,
         roots: roots_file,
