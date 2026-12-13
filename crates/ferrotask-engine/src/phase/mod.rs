@@ -31,6 +31,7 @@ use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
+use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_lang::v1_1::el::value::ElValue;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
@@ -41,27 +42,19 @@ use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::task_group::TaskGroup;
 use openehr_proc::draft::proc_2_0::definition::task_plan::TaskPlan;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
-use openehr_proc::draft::proc_2_0::history::context_event::ContextEvent;
-use openehr_proc::draft::proc_2_0::history::context_event_kind::ContextEventKind;
-use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::execution_status_event::{
-    ExecutionStatusEvent, ExecutionStatusEventData,
-};
-use openehr_proc::draft::proc_2_0::history::execution_updated_event::ExecutionUpdatedEvent;
-use openehr_proc::draft::proc_2_0::history::task_plan_execution_created_event::TaskPlanExecutionCreatedEvent;
-use openehr_proc::draft::proc_2_0::history::work_plan_execution_created_event::WorkPlanExecutionCreatedEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 
 use crate::arm::Timeline;
 use crate::execution::{Act, Loaded};
 use crate::focus::{self, FocusError};
 use crate::halt::{Halted, Halts};
+use crate::history::{self, Attribution, EventRefusal, Header, Pending};
 
 /// One parameter value a caller supplies, with the type it names.
 #[derive(Debug, Clone, PartialEq)]
@@ -161,6 +154,9 @@ pub enum CreateError {
     /// A mandatory parameter has no value.
     #[error("mandatory parameter {0:?} has no value")]
     Missing(String),
+    /// The history model refuses an event of the operation.
+    #[error(transparent)]
+    Event(#[from] EventRefusal),
 }
 
 /// A new execution, its first event, and the context values it starts with.
@@ -168,11 +164,11 @@ pub enum CreateError {
 pub struct Created {
     /// The execution, in `planned`.
     pub execution: WorkPlanExecution,
-    /// Its first event, then one `CONTEXT_EVENT` of kind `set` per supplied
-    /// parameter.
-    pub events: Vec<ExecutionEvent>,
-    /// The supplied parameter values, each a `CONTEXT_VALUE` to store.
-    pub values: Vec<Supplied>,
+    /// Its creation event, then the event of each supplied parameter's
+    /// value.
+    pub events: Vec<Pending>,
+    /// The supplied parameter values.
+    pub values: Vec<ContextValue>,
     /// The optional parameters with no value supplied whose `default` the
     /// caller evaluates.
     pub defaults: Vec<String>,
@@ -197,13 +193,15 @@ pub fn create(create: &Create<'_>, halts: &Halts) -> Result<Created, CreateError
         Loaded::No => return Err(CreateError::NotLoaded),
     }
     let plan = create.definition;
-    if *create.subject_kind != plan.subject_kind {
+    // NOTE: PROC 2.0.0 draft, WORK_PLAN.subject_kind: absent is individual.
+    let subject_kind = plan.subject_kind.clone().unwrap_or(SubjectKind::Individual);
+    if *create.subject_kind != subject_kind {
         return Err(CreateError::SubjectKind {
             given: create.subject_kind.clone(),
-            expected: plan.subject_kind.clone(),
+            expected: subject_kind,
         });
     }
-    if (plan.subject_kind == SubjectKind::Individual) != create.ehr_id.is_some() {
+    if (subject_kind == SubjectKind::Individual) != create.ehr_id.is_some() {
         return Err(CreateError::Ehr);
     }
     let defaults = parameters(plan, create.parameters)?;
@@ -212,7 +210,7 @@ pub fn create(create: &Create<'_>, halts: &Halts) -> Result<Created, CreateError
         definition: plan.definition_id.clone(),
         manifest: create.manifest.clone(),
         modules: create.modules.clone(),
-        subject_kind: plan.subject_kind.clone(),
+        subject_kind,
         subject: Box::new(create.subject.clone()),
         ehr_id: create.ehr_id.clone(),
         time_zone: create.time_zone.to_owned(),
@@ -228,52 +226,17 @@ pub fn create(create: &Create<'_>, halts: &Halts) -> Result<Created, CreateError
         termination_time: None,
         history_head: create.history_head.clone(),
     };
-    let header = create.act.header();
-    let mut events = vec![ExecutionEvent::ExecutionStatusEvent(Box::new(
-        ExecutionStatusEvent::WorkPlanExecutionCreatedEvent(Box::new(
-            WorkPlanExecutionCreatedEvent {
-                sequence: 0,
-                time: header.time,
-                source: header.source,
-                actor: header.actor,
-                reason: header.reason,
-                comment: None,
-                target: execution.uid.clone(),
-                from_status: None,
-                to_status: execution.status.clone(),
-                related_execution: None,
-                definition: execution.definition.clone(),
-                manifest: execution.manifest.clone(),
-                modules: execution.modules.clone(),
-                subject_kind: execution.subject_kind.clone(),
-                subject: execution.subject.clone(),
-                ehr_id: execution.ehr_id.clone(),
-                time_zone: execution.time_zone.clone(),
-                encounter: execution.encounter.clone(),
-                based_on: execution.based_on.clone(),
-                part_of: execution.part_of.clone(),
-                replaces: None,
-            },
-        )),
-    ))];
-    for supplied in create.parameters {
-        let header = create.act.header();
-        events.push(ExecutionEvent::ContextEvent(ContextEvent {
-            sequence: 0,
-            time: header.time,
-            source: header.source,
-            actor: header.actor,
-            reason: None,
-            comment: None,
-            variable: supplied.name.clone(),
-            kind: ContextEventKind::Set,
-            source_entry: None,
-        }));
+    let mut events = vec![
+        history::record(create.act.header(), None, &execution)?.ok_or(EventRefusal::Unchanged)?,
+    ];
+    let values = supplied_values(&execution, create.parameters, &create.act);
+    for value in &values {
+        events.push(history::value_set(create.act.header(), value)?);
     }
     Ok(Created {
         execution,
         events,
-        values: create.parameters.to_vec(),
+        values,
         defaults,
     })
 }
@@ -312,6 +275,9 @@ pub enum UpdateError {
     /// The update changes nothing.
     #[error("the update changes nothing")]
     Nothing,
+    /// The history model refuses an event of the operation.
+    #[error(transparent)]
+    Event(#[from] EventRefusal),
 }
 
 /// An updated execution, its events and the values it sets.
@@ -319,11 +285,11 @@ pub enum UpdateError {
 pub struct Updated {
     /// The execution as it becomes.
     pub execution: WorkPlanExecution,
-    /// One `CONTEXT_EVENT` of kind `set` per parameter, then one
-    /// `EXECUTION_UPDATED_EVENT` with the other fields it changes.
-    pub events: Vec<ExecutionEvent>,
-    /// The parameter values, each a `CONTEXT_VALUE` to store.
-    pub values: Vec<Supplied>,
+    /// The event of each parameter's value, then the event of the
+    /// execution's other changes.
+    pub events: Vec<Pending>,
+    /// The parameter values.
+    pub values: Vec<ContextValue>,
 }
 
 /// Changes a `planned` execution's parameters, `based_on`, `encounter` and
@@ -352,52 +318,48 @@ pub fn update(update: &Update<'_>) -> Result<Updated, UpdateError> {
         return Err(UpdateError::Nothing);
     }
     let mut execution = old.clone();
+    let values = supplied_values(old, update.parameters, &update.act);
     let mut events = Vec::new();
-    for supplied in update.parameters {
-        let header = update.act.header();
-        events.push(ExecutionEvent::ContextEvent(ContextEvent {
-            sequence: 0,
-            time: header.time,
-            source: header.source,
-            actor: header.actor,
-            reason: None,
-            comment: None,
-            variable: supplied.name.clone(),
-            kind: ContextEventKind::Set,
-            source_entry: None,
-        }));
+    for value in &values {
+        events.push(history::value_set(update.act.header(), value)?);
     }
-    if fields {
-        if let Some(based_on) = &update.based_on {
-            execution.based_on = Some(based_on.clone());
-        }
-        if let Some(encounter) = &update.encounter {
-            execution.encounter = Some(Box::new(encounter.clone()));
-        }
-        if let Some(origin) = &update.timeline_origin {
-            execution.timeline_origin = Some(Box::new(origin.clone()));
-        }
-        let header = update.act.header();
-        events.push(ExecutionEvent::ExecutionUpdatedEvent(
-            ExecutionUpdatedEvent {
-                sequence: 0,
-                time: header.time,
-                source: header.source,
-                actor: header.actor,
-                reason: header.reason,
-                comment: None,
-                target: execution.uid.clone(),
-                based_on: update.based_on.clone(),
-                encounter: update.encounter.clone().map(Box::new),
-                timeline_origin: update.timeline_origin.clone().map(Box::new),
-            },
-        ));
+    if let Some(based_on) = &update.based_on {
+        execution.based_on = Some(based_on.clone());
     }
+    if let Some(encounter) = &update.encounter {
+        execution.encounter = Some(Box::new(encounter.clone()));
+    }
+    if let Some(origin) = &update.timeline_origin {
+        execution.timeline_origin = Some(Box::new(origin.clone()));
+    }
+    events.extend(history::record(update.act.header(), Some(old), &execution)?);
     Ok(Updated {
         execution,
         events,
-        values: update.parameters.to_vec(),
+        values,
     })
+}
+
+/// The parameter values `supplied` as the context values of `execution`,
+/// set by `act`.
+fn supplied_values(
+    execution: &WorkPlanExecution,
+    supplied: &[Supplied],
+    act: &Act<'_>,
+) -> Vec<ContextValue> {
+    supplied
+        .iter()
+        .map(|supplied| ContextValue {
+            uid: history::value_uid(&execution.uid, None, &supplied.name),
+            work_plan_execution: execution.uid.clone(),
+            variable: supplied.name.clone(),
+            scope: None,
+            state: ValueState::Present,
+            value: Some(Box::new(supplied.value.clone())),
+            as_of: act.at.clone(),
+            source: None,
+        })
+        .collect()
 }
 
 /// The item executions one reach creates, with their creation events.
@@ -407,9 +369,8 @@ pub struct Reached {
     pub groups: Vec<GroupExecution>,
     /// The task executions, in the order reached.
     pub tasks: Vec<TaskExecution>,
-    /// One `ITEM_EXECUTION_CREATED_EVENT` per execution, in the order
-    /// reached.
-    pub events: Vec<ExecutionEvent>,
+    /// One creation event per execution, in the order reached.
+    pub events: Vec<Pending>,
     /// The parallel repeats reached, whose instances
     /// `crate::repeat::instances` creates once it has evaluated
     /// `instances`.
@@ -611,6 +572,9 @@ pub enum ActivateError {
     /// The execution is not `planned`.
     #[error("the execution is {}, not planned", .0.as_str())]
     NotPlanned(ExecutionStatus),
+    /// The history model refuses an event of the operation.
+    #[error(transparent)]
+    Event(#[from] EventRefusal),
 }
 
 /// A `WORK_PLAN._timeline_origin_` that gives the timeline no origin.
@@ -700,7 +664,7 @@ pub struct Activated {
     pub reached: Reached,
     /// The events: the execution's status change, then each plan's creation
     /// followed by what it reached.
-    pub events: Vec<ExecutionEvent>,
+    pub events: Vec<Pending>,
 }
 
 /// Activates a `planned` execution unless `halts` halt its definition
@@ -736,21 +700,7 @@ pub fn activate(
             .clone()
             .unwrap_or_else(|| Box::new(activate.origin.clone().unwrap_or_else(|| at.clone()))),
     );
-    let header = activate.act.header();
-    let mut events = vec![ExecutionEvent::ExecutionStatusEvent(Box::new(
-        ExecutionStatusEvent::ExecutionStatusEvent(ExecutionStatusEventData {
-            sequence: 0,
-            time: header.time,
-            source: header.source,
-            actor: header.actor,
-            reason: header.reason,
-            comment: None,
-            target: execution.uid.clone(),
-            from_status: Some(ExecutionStatus::Planned),
-            to_status: ExecutionStatus::Active,
-            related_execution: None,
-        }),
-    ))];
+    let mut events = vec![history::changed(activate.act.header(), old, &execution)?];
     let mut plans = Vec::new();
     let mut reached = Reached::default();
     for plan in top_level_plans(activate.definition) {
@@ -771,26 +721,7 @@ pub fn activate(
             start_time: starts.then(|| Box::new(at.clone())),
             end_time: None,
         };
-        let header = activate.act.header();
-        events.push(ExecutionEvent::ExecutionStatusEvent(Box::new(
-            ExecutionStatusEvent::TaskPlanExecutionCreatedEvent(Box::new(
-                TaskPlanExecutionCreatedEvent {
-                    sequence: 0,
-                    time: header.time,
-                    source: header.source,
-                    actor: header.actor,
-                    reason: None,
-                    comment: None,
-                    target: record.uid.clone(),
-                    from_status: None,
-                    to_status: status,
-                    related_execution: None,
-                    plan_id: record.plan_id.clone(),
-                    execution_number: 1,
-                    started_by: None,
-                },
-            )),
-        )));
+        events.extend(history::record(activate.act.header(), None, &record)?);
         if starts {
             let body = PlanItem::TaskGroup(plan.body.clone());
             let mut more = reach(
@@ -926,28 +857,22 @@ pub fn terminal_status(
 
 /// Ends an execution whose [`terminal_status`] is `status`, at `at`, as an
 /// engine move recorded with `source` `system`.
-#[must_use]
+///
+/// # Errors
+///
+/// Returns the [`EventRefusal`] of the move's event.
 pub fn terminate(
     execution: &WorkPlanExecution,
     status: ExecutionStatus,
     at: &Iso8601DateTime,
-) -> (WorkPlanExecution, ExecutionEvent) {
+) -> Result<(WorkPlanExecution, Pending), EventRefusal> {
     let mut ended = execution.clone();
-    ended.status = status.clone();
+    ended.status = status;
     ended.termination_time = Some(Box::new(at.clone()));
-    let event = ExecutionEvent::ExecutionStatusEvent(Box::new(
-        ExecutionStatusEvent::ExecutionStatusEvent(ExecutionStatusEventData {
-            sequence: 0,
-            time: at.clone(),
-            source: EventSource::System,
-            actor: None,
-            reason: None,
-            comment: None,
-            target: execution.uid.clone(),
-            from_status: Some(execution.status.clone()),
-            to_status: status,
-            related_execution: None,
-        }),
-    ));
-    (ended, event)
+    let event = history::changed(
+        Header::at(at.clone(), Attribution::system()),
+        execution,
+        &ended,
+    )?;
+    Ok((ended, event))
 }

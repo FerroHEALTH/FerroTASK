@@ -26,11 +26,10 @@ use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpres
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 
@@ -38,7 +37,7 @@ use crate::cdr::{CdrPort, Subject};
 use crate::condition::compile::{Condition, ConditionError};
 use crate::condition::context::{PlanContext, PlanContextError};
 use crate::condition::values::{ContextValues, ValueError};
-use crate::history::{self, Attribution, EventRefusal, Header, ItemExecution, Move};
+use crate::history::{self, Attribution, EventRefusal, Header, Move, Pending};
 use crate::lifecycle::{Cause, Commits, EngineMove, Item, Task, WorkedBy};
 use crate::phase::{Reached, Supplied, plan_item};
 
@@ -238,21 +237,19 @@ pub fn apply(
         Resolution::Patient { focus, ehr } => (focus, Some(ehr), false),
         Resolution::Unresolved(focus) => (focus, None, true),
     };
-    for event in &mut reached.events {
-        if let ExecutionEvent::TaskTransitionEvent(transition) = event
-            && let TaskTransitionEvent::ItemExecutionCreatedEvent(created) = transition.as_mut()
-            && &created.item_execution == uid
-        {
-            created.focus = Some(Box::new(focus.clone()));
-            created.ehr_id.clone_from(&ehr);
-        }
-    }
     if let Some(group) = reached.groups.iter_mut().find(|group| &group.uid == uid) {
         group.focus = Some(Box::new(focus));
         group.ehr_id = ehr;
-        if unresolved {
-            let event = fail_group(group, reason(UNRESOLVED, UNRESOLVED), now)?;
-            reached.events.push(event);
+        let group = ItemExecution::GroupExecution(Box::new(group.clone()));
+        for event in &mut reached.events {
+            event.amend(&group, &SUBJECT)?;
+        }
+        if unresolved && let ItemExecution::GroupExecution(group) = group {
+            let event = fail_group(&group, reason(UNRESOLVED, UNRESOLVED), now)?;
+            if let Some(stored) = reached.groups.iter_mut().find(|stored| &stored.uid == uid) {
+                *stored = event.0;
+            }
+            reached.events.push(event.1);
         }
         return Ok(());
     }
@@ -263,6 +260,10 @@ pub fn apply(
         .ok_or_else(|| FocusError::NotReached(uid.clone()))?;
     task.focus = Some(Box::new(focus));
     task.ehr_id = ehr;
+    let item = ItemExecution::TaskExecution(Box::new(task.clone()));
+    for event in &mut reached.events {
+        event.amend(&item, &SUBJECT)?;
+    }
     if unresolved {
         let event = fail(
             task,
@@ -275,57 +276,49 @@ pub fn apply(
     Ok(())
 }
 
+/// The attributes a focus sets on an item execution.
+const SUBJECT: [&str; 2] = ["focus", "ehr_id"];
+
 /// Copies the focus and `ehr_id` of each execution `reached` holds into its
-/// `ITEM_EXECUTION_CREATED_EVENT` among `events`, for creation events a
-/// caller keeps apart from `reached`, as [`crate::phase::Activated`] does.
-pub fn stamp(events: &mut [ExecutionEvent], reached: &Reached) {
-    for event in events {
-        let ExecutionEvent::TaskTransitionEvent(transition) = event else {
-            continue;
-        };
-        let TaskTransitionEvent::ItemExecutionCreatedEvent(created) = transition.as_mut() else {
-            continue;
-        };
-        let found = reached
-            .tasks
-            .iter()
-            .find(|task| task.uid == created.item_execution)
-            .map(|task| (&task.focus, &task.ehr_id))
-            .or_else(|| {
-                reached
-                    .groups
-                    .iter()
-                    .find(|group| group.uid == created.item_execution)
-                    .map(|group| (&group.focus, &group.ehr_id))
-            });
-        if let Some((focus, ehr)) = found {
-            created.focus.clone_from(focus);
-            created.ehr_id.clone_from(ehr);
+/// creation event among `events`, for creation events a caller keeps apart
+/// from `reached`, as [`crate::phase::Activated`] does.
+///
+/// # Errors
+///
+/// Returns [`FocusError::Event`] when a record does not encode.
+pub fn stamp(events: &mut [Pending], reached: &Reached) -> Result<(), FocusError> {
+    let items = reached
+        .tasks
+        .iter()
+        .map(|task| ItemExecution::TaskExecution(Box::new(task.clone())))
+        .chain(
+            reached
+                .groups
+                .iter()
+                .map(|group| ItemExecution::GroupExecution(Box::new(group.clone()))),
+        );
+    for item in items {
+        for event in events.iter_mut() {
+            event.amend(&item, &SUBJECT)?;
         }
     }
+    Ok(())
 }
 
 /// Gives the group execution `group`, just created, the state `failed`
-/// with `reason`, as its aggregate state change.
+/// with `reason`, as its aggregate state change, and returns it with its
+/// event.
 pub(crate) fn fail_group(
-    group: &mut GroupExecution,
+    group: &GroupExecution,
     reason: DvCodedText,
     now: &ZonedDateTime,
-) -> Result<ExecutionEvent, FocusError> {
+) -> Result<(GroupExecution, Pending), FocusError> {
     let header = Header::new(now, Attribution::system()).with_reason(reason);
-    let event = history::aggregate(
-        &ItemExecution {
-            uid: group.uid.clone(),
-            item_id: group.item_id.clone(),
-            execution_number: group.execution_number,
-        },
-        &group.state,
-        &TaskState::Failed,
-        header.clone(),
-    )?;
-    group.state = TaskState::Failed;
-    group.end_time = Some(Box::new(header.time().clone()));
-    Ok(event.at(0))
+    let mut failed = group.clone();
+    failed.state = TaskState::Failed;
+    failed.end_time = Some(Box::new(header.time().clone()));
+    let event = history::changed(header, group, &failed)?;
+    Ok((failed, event))
 }
 
 /// Moves `task`, just created, from `planned` to `failed` for `cause` with
@@ -335,16 +328,11 @@ pub(crate) fn fail(
     cause: &EngineMove,
     reason: DvCodedText,
     now: &ZonedDateTime,
-) -> Result<ExecutionEvent, FocusError> {
+) -> Result<Pending, FocusError> {
     // NOTE: PROC 2.0.0 draft, "Group subjects" and REPEAT_SPEC: an execution whose creation fails
     // is created in planned and moved to failed with a coded reason.
     let header = Header::new(now, Attribution::system()).with_reason(reason);
-    let (to, event) = history::transition(
-        &ItemExecution {
-            uid: task.uid.clone(),
-            item_id: task.item_id.clone(),
-            execution_number: task.execution_number,
-        },
+    let step = history::transition(
         &Move {
             item: Item::Task(Task {
                 worked_by: WorkedBy::System,
@@ -354,13 +342,15 @@ pub(crate) fn fail(
             verb: &TaskTransition::Fail,
             cause: &Cause::Engine(cause.clone()),
         },
-        header.clone(),
-        Vec::new(),
+        &header,
         None,
     )?;
-    task.state = to;
-    task.end_time = Some(Box::new(header.time().clone()));
-    Ok(event.at(0))
+    let mut failed = task.clone();
+    failed.state = step.to().clone();
+    failed.end_time = Some(Box::new(header.time().clone()));
+    let event = step.event(header, &*task, &failed)?;
+    *task = failed;
+    Ok(event)
 }
 
 /// The coded reason `code` of the draft, with the text `value`.

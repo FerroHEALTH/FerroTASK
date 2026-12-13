@@ -31,7 +31,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
-use openehr_cds::draft::cds_3_0::module::module_lifecycle_state::ModuleLifecycleState;
 use openehr_cds::draft::cds_3_0::result::condition_outcome::ConditionOutcome;
 use openehr_cds::draft::cds_3_0::result::condition_state::ConditionState;
 use openehr_cds::draft::cds_3_0::result::emitted_item::EmittedItem;
@@ -419,10 +418,11 @@ fn run(
     };
     for input in items(&module.module().inputs) {
         let state = run.inputs.get(&input.name).unwrap_or(&State::Absent);
+        let min = input.min.unwrap_or(0);
         let unmet = match state {
-            State::Absent => input.min > 0,
+            State::Absent => min > 0,
             State::Present(ElValue::List(values)) => {
-                usize::try_from(input.min).is_ok_and(|min| values.len() < min)
+                usize::try_from(min).is_ok_and(|min| values.len() < min)
             }
             _ => false,
         };
@@ -461,11 +461,13 @@ fn run(
     for (index, output) in items(&module.module().outputs).iter().enumerate() {
         let kept = run.output(index)?;
         let precision = output.precision.and_then(|p| u32::try_from(p).ok());
-        let written = kept
-            .state
-            .present()
-            .map(|v| value::written(v, precision))
-            .transpose_written()?;
+        let written = match kept.state.present() {
+            None => None,
+            Some(v) => Some(Box::new(
+                value::canonical(module.module(), v, precision)
+                    .ok_or_else(|| Fault::engine("an output value with no canonical form"))?,
+            )),
+        };
         outcome.outputs.push(OutputValue {
             name: output.name.clone(),
             state: value_state(&kept.state),
@@ -570,22 +572,6 @@ fn unset_targets(run: &Run<'_>, name: &str) -> Result<Vec<String>, Fault> {
     Ok(unset)
 }
 
-/// The written form of an output value, failing the evaluation for a value
-/// with none.
-trait TransposeWritten {
-    fn transpose_written(self) -> Result<Option<String>, Fault>;
-}
-
-impl TransposeWritten for Option<Option<String>> {
-    fn transpose_written(self) -> Result<Option<String>, Fault> {
-        match self {
-            None => Ok(None),
-            Some(Some(text)) => Ok(Some(text)),
-            Some(None) => Err(Fault::engine("an output value with no written form")),
-        }
-    }
-}
-
 /// Builds the `EVALUATION_RESULT` (master10).
 #[expect(
     clippy::too_many_arguments,
@@ -613,7 +599,7 @@ fn build(
     if review.is_some_and(|review| today > review) {
         warnings.push(warning("review_date_passed"));
     }
-    if definition.lifecycle_state == ModuleLifecycleState::Deprecated {
+    if module.state() == crate::lifecycle::LifecycleState::Deprecated {
         warnings.push(warning("module_deprecated"));
     }
     let (outcome, status) = match outcome {
@@ -657,7 +643,7 @@ fn build(
     }
     EvaluationResult {
         uid: hier_object_id(&engine.uid),
-        module: request.module.clone(),
+        module: module.module().id.clone(),
         module_digest: module.digest(DigestAlgorithm::Sha256),
         request_id: request.request_id.clone(),
         requested_by: request.requested_by.clone(),

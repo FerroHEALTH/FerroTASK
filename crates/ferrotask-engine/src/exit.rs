@@ -12,7 +12,7 @@
 //! for its callback is cancelled at once with a cancellation to its
 //! target; every other started task is left to finish. [`settle`] gives
 //! the exited item its outcome once no task of its scope is open, with its
-//! `STRUCTURE_EVENT` of kind `exited`, and [`exit`] settles at once when
+//! `OCCURRENCE_EVENT` of kind `exit`, and [`exit`] settles at once when
 //! nothing is left open. An exit armed on a task plan ends the whole plan.
 //! Each step returns the records as they become with the events that
 //! record them, which the caller writes in one transaction.
@@ -25,17 +25,16 @@ use openehr_proc::draft::proc_2_0::definition::exit_spec::ExitSpec;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::hold::Hold;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
-use openehr_proc::draft::proc_2_0::history::dispatch_event::DispatchEvent;
 use openehr_proc::draft::proc_2_0::history::dispatch_kind::DispatchKind;
-use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
+use openehr_proc::draft::proc_2_0::history::occurrence_kind::OccurrenceKind;
 
 use crate::execution::{OpenTask, Work};
-use crate::history::{self, Attribution, EventRefusal, Header, ItemExecution, Move, Pending};
+use crate::history::{self, Attribution, EventRefusal, Header, Move, Occurrence, Pending, Verb};
 use crate::lifecycle::{self, Cause, EngineMove, Item, Task, WorkedBy};
 use crate::moves::Stamp;
 use crate::moves::hold::{self, HoldRefusal, Interruption, Subject};
@@ -260,7 +259,7 @@ fn interrupt(
                 task: task.uid.clone(),
                 refusal,
             })?;
-            exiting.events.push(Pending::new(opened.event)?);
+            exiting.events.push(opened.event);
             exiting.holds.push(opened.hold);
             exiting.open.push(task.uid.clone());
         }
@@ -271,9 +270,7 @@ fn interrupt(
                 .correlation_id
                 .clone()
                 .ok_or_else(|| ExitError::NoCorrelation(task.uid.clone()))?;
-            exiting
-                .events
-                .push(cancel_sent(task.uid.clone(), correlation_id, exit.now)?);
+            exiting.events.push(cancel_sent(correlation_id, exit.now)?);
             let wait = Cause::Engine(EngineMove::CallbackWaitEnded);
             let system = Header::new(exit.now, Attribution::system());
             let moved = moved(
@@ -315,46 +312,35 @@ pub fn settle(
     let (settled, uid, item_id) = match item {
         Exited::Task(task) => (SettledItem::Task, task.uid.clone(), task.item_id.clone()),
         Exited::Group(group) => {
-            let execution = ItemExecution {
-                uid: group.uid.clone(),
-                item_id: group.item_id.clone(),
-                execution_number: group.execution_number,
-            };
-            events.push(history::aggregate(
-                &execution,
-                &group.state,
-                &state,
+            let mut settled = group.clone();
+            settled.state = state;
+            settled.end_time = Some(Box::new(header_time(now)));
+            events.push(history::changed(
                 header.clone(),
+                &ItemExecution::GroupExecution(Box::new(group.clone())),
+                &ItemExecution::GroupExecution(Box::new(settled.clone())),
             )?);
-            let mut group = group.clone();
-            group.state = state;
-            group.end_time = Some(Box::new(header_time(now)));
-            let uid = group.uid.clone();
-            let item_id = group.item_id.clone();
-            (SettledItem::Group(group), uid, item_id)
+            let uid = settled.uid.clone();
+            let item_id = settled.item_id.clone();
+            (SettledItem::Group(settled), uid, item_id)
         }
         Exited::Plan(plan) => {
-            let status = outcome_status(outcome)?;
-            events.push(history::status(
-                header.clone(),
-                plan.uid.clone(),
-                plan.status.clone(),
-                status.clone(),
-            )?);
-            let mut plan = plan.clone();
-            plan.status = status;
-            plan.end_time = Some(Box::new(header_time(now)));
-            let uid = plan.uid.clone();
-            let item_id = plan.plan_id.clone();
-            (SettledItem::Plan(plan), uid, item_id)
+            let mut settled = plan.clone();
+            settled.status = outcome_status(outcome)?;
+            settled.end_time = Some(Box::new(header_time(now)));
+            events.push(history::changed(header.clone(), plan, &settled)?);
+            let uid = settled.uid.clone();
+            let item_id = settled.plan_id.clone();
+            (SettledItem::Plan(settled), uid, item_id)
         }
     };
-    events.push(history::shape(
+    events.push(history::occurrence(
         header,
-        StructureEventKind::Exited,
-        Some(uid),
-        Some(item_id),
-        None,
+        Occurrence {
+            item_execution: Some(uid),
+            item_id: Some(item_id),
+            ..Occurrence::of(OccurrenceKind::Exit)
+        },
     )?);
     Ok(Settled {
         item: settled,
@@ -432,47 +418,38 @@ pub(crate) fn moved(
     header: &Header,
     proposal: Option<HierObjectId>,
 ) -> Result<(TaskExecution, Pending), EventRefusal> {
-    let (to, event) = history::transition(
-        &ItemExecution {
-            uid: task.uid.clone(),
-            item_id: task.item_id.clone(),
-            execution_number: task.execution_number,
-        },
+    let step = history::transition(
         &Move {
             item,
             from: &task.state,
             verb,
             cause,
         },
-        header.clone(),
-        Vec::new(),
+        header,
         proposal,
     )?;
-    let mut task = task.clone();
-    task.state = to;
-    task.end_time = Some(Box::new(header.time().clone()));
-    Ok((task, event))
+    let mut moved = task.clone();
+    moved.state = step.to().clone();
+    moved.end_time = Some(Box::new(header.time().clone()));
+    let event = step.event(header.clone(), task, &moved)?;
+    Ok((moved, event))
 }
 
 /// Records the cancellation the engine sends a dispatch task's target when
 /// it ends the task's wait at `now`, as its `cancel_sent` `DISPATCH_EVENT`.
 pub(crate) fn cancel_sent(
-    task_execution: HierObjectId,
     correlation_id: String,
     now: &ZonedDateTime,
 ) -> Result<Pending, EventRefusal> {
-    Pending::new(DispatchEvent {
-        sequence: 0,
-        time: header_time(now),
-        source: EventSource::System,
-        actor: None,
-        reason: None,
-        comment: None,
-        task_execution,
-        correlation_id,
-        kind: DispatchKind::CancelSent,
-        outcome: None,
-    })
+    history::event(
+        Header::new(now, Attribution::system()),
+        Verb::Dispatch {
+            correlation_id,
+            kind: DispatchKind::CancelSent,
+            outcome: None,
+        },
+        None,
+    )
 }
 
 pub(crate) fn header_time(now: &ZonedDateTime) -> Iso8601DateTime {

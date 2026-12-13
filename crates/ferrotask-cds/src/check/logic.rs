@@ -281,7 +281,7 @@ pub(crate) fn analyse(
         })
         .collect();
     overlap(ctx, &at, table, &sets);
-    if table.complete {
+    if table.complete == Some(true) {
         completeness(ctx, &at, table, &sets, inputs);
     }
 }

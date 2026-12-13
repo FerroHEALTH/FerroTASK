@@ -8,7 +8,6 @@
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::call::Call;
 use openehr_proc::draft::proc_2_0::definition::dispatch_task::DispatchTask;
-use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 
 use super::{Dispatchable, Start, Target};

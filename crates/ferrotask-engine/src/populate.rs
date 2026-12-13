@@ -25,11 +25,10 @@ use openehr_proc::draft::proc_2_0::definition::external_variable::ExternalVariab
 use openehr_proc::draft::proc_2_0::definition::query_call::QueryCall;
 use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
-use openehr_proc::draft::proc_2_0::history::context_event_kind::ContextEventKind;
 use serde_json::value::RawValue;
 
 use crate::cdr::{CdrPort, EhrId, Parameter, Query, QueryRequest, Rows};
-use crate::history::{self, Header, Pending};
+use crate::history::{self, EventRefusal, Header, Pending};
 use crate::system_call::{self, BuiltIn, SystemCaller, SystemRequest};
 
 /// The AQL parameter a `QUERY_CALL` binds to the EHR the value is read
@@ -65,7 +64,7 @@ pub struct Read<'a> {
 pub struct Populated {
     /// The variable's new `CONTEXT_VALUE`.
     pub value: ContextValue,
-    /// Its `CONTEXT_EVENT`, which never holds the value.
+    /// Its event, which never holds the value.
     pub event: Pending,
 }
 
@@ -112,6 +111,9 @@ where
     /// A value the call returned is no JSON.
     #[error("a value the call returned does not read")]
     Value(#[source] serde_json::Error),
+    /// The history model refuses the value's event.
+    #[error(transparent)]
+    Event(EventRefusal),
 }
 
 /// Reads `read.variable` through its populating call, a `QUERY_CALL` on
@@ -161,23 +163,18 @@ where
             return Err(PopulateError::DecisionCall);
         }
     };
-    let kind = match (&state, read.previous) {
-        (ValueState::Unknown, _) => ContextEventKind::BecameUnknown,
-        (_, None) => ContextEventKind::Populated,
-        (_, Some(_)) => ContextEventKind::Refreshed,
+    let value = ContextValue {
+        uid: history::value_uid(read.work_plan_execution, read.scope, &variable.name),
+        work_plan_execution: read.work_plan_execution.clone(),
+        variable: variable.name.clone(),
+        scope: read.scope.cloned(),
+        state,
+        value: value.map(Box::new),
+        as_of: read.header.time().clone(),
+        source: None,
     };
-    Ok(Populated {
-        value: ContextValue {
-            work_plan_execution: read.work_plan_execution.clone(),
-            variable: variable.name.clone(),
-            scope: read.scope.cloned(),
-            state,
-            value: value.map(Box::new),
-            as_of: read.header.time().clone(),
-            source: None,
-        },
-        event: history::context(read.header.clone(), &variable.name, kind),
-    })
+    let event = history::value_set(read.header.clone(), &value).map_err(PopulateError::Event)?;
+    Ok(Populated { value, event })
 }
 
 /// The request that runs a `QUERY_CALL` for `read`.

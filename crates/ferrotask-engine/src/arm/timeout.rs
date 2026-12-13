@@ -166,7 +166,7 @@ pub fn apply(
                     task: task.uid.clone(),
                     refusal,
                 })?;
-                done.events.push(Pending::new(opened.event)?);
+                done.events.push(opened.event);
                 done.holds.push(opened.hold);
             }
             // NOTE: PROC 2.0.0 draft, TIMEOUT_SPEC: a task waiting for a callback is ended at
@@ -179,11 +179,8 @@ pub fn apply(
                 let (moved, event) =
                     exit::moved(task, exit::item(open), &verb, &cause, &header, None)?;
                 done.events.push(event);
-                done.events.push(exit::cancel_sent(
-                    task.uid.clone(),
-                    correlation_id,
-                    timeout.now,
-                )?);
+                done.events
+                    .push(exit::cancel_sent(correlation_id, timeout.now)?);
                 done.tasks.push(moved);
             }
             // NOTE: PROC 2.0.0 draft, "Task lifecycle, Transitions": no row lets a timeout end a

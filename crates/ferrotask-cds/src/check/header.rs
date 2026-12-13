@@ -8,10 +8,10 @@
 //! `L-SIGNATURE`.
 
 use openehr_cds::draft::cds_3_0::module::artefact_kind::ArtefactKind;
-use openehr_cds::draft::cds_3_0::module::module_lifecycle_state::ModuleLifecycleState;
 
 use crate::canonical::digest_matches;
 use crate::check::{Ctx, items};
+use crate::lifecycle::LifecycleState;
 use crate::refusal::{LoadCode, pointer};
 use ferrotask_tp::id::{ModuleIdParts, module_id};
 
@@ -32,34 +32,33 @@ pub(crate) fn check(ctx: &mut Ctx<'_>) {
         );
     }
     ids(ctx);
-    let state = &module.lifecycle_state;
-    if *state == ModuleLifecycleState::Rejected {
-        ctx.refuse(
-            LoadCode::LifecycleRejected,
-            "/lifecycle_state",
-            "a rejected module is never loaded",
-        );
-    }
-    if let Some(description) = &module.description
-        && description.lifecycle_state != state.as_str()
-    {
+    if let Some(state) = ctx.state {
+        lifecycle(ctx, state);
+    } else {
         ctx.refuse(
             LoadCode::LifecycleText,
             "/description/lifecycle_state",
-            format!(
-                "`{}` differs from `{}`",
-                description.lifecycle_state,
-                state.as_str()
-            ),
+            "the lifecycle state is not one of the five states",
+        );
+    }
+    authentication(ctx);
+}
+
+/// `L-LIFECYCLE-REJECTED`, `L-ID-STATE` and `L-PUBLISHED` for `state`.
+fn lifecycle(ctx: &mut Ctx<'_>, state: LifecycleState) {
+    if state == LifecycleState::Rejected {
+        ctx.refuse(
+            LoadCode::LifecycleRejected,
+            "/description/lifecycle_state",
+            "a rejected module is never loaded",
         );
     }
     if let Some(id) = ctx.id.clone() {
         id_state(ctx, &id, state);
     }
-    if *state == ModuleLifecycleState::Published {
+    if state == LifecycleState::Published {
         published(ctx);
     }
-    authentication(ctx);
 }
 
 /// `L-ID-GRAMMAR` for every `MODULE_ID` the module holds.
@@ -72,20 +71,12 @@ fn ids(ctx: &mut Ctx<'_>) {
             import.module.value.as_str(),
         ));
     }
-    for (index, pin) in items(&module.dependencies.modules).iter().enumerate() {
-        found.push((
-            format!("/dependencies/modules/{index}/module/value"),
-            pin.module.value.as_str(),
-        ));
-    }
-    for (suite_index, suite) in items(&module.test_suites).iter().enumerate() {
-        for (case_index, case) in suite.cases.iter().enumerate() {
-            if let Some(grant) = &case.grant {
-                found.push((
-                    format!("/test_suites/{suite_index}/cases/{case_index}/grant/module/value"),
-                    grant.module.value.as_str(),
-                ));
-            }
+    for (index, pin) in items(&module.dependencies.artefacts).iter().enumerate() {
+        if pin.kind == ArtefactKind::Module {
+            found.push((
+                format!("/dependencies/artefacts/{index}/id"),
+                pin.id.as_str(),
+            ));
         }
     }
     for (at, value) in found {
@@ -101,17 +92,17 @@ fn ids(ctx: &mut Ctx<'_>) {
 
 /// `L-ID-STATE`: `development` needs `alpha` or `beta`, `release_candidate`
 /// needs `rc`, and `published` and `deprecated` need none.
-fn id_state(ctx: &mut Ctx<'_>, id: &ModuleIdParts, state: &ModuleLifecycleState) {
+fn id_state(ctx: &mut Ctx<'_>, id: &ModuleIdParts, state: LifecycleState) {
     let modifier = id
         .version
         .modifier
         .as_deref()
         .map(|modifier| modifier.split('.').next().unwrap_or(modifier));
     let fits = match state {
-        ModuleLifecycleState::Development => matches!(modifier, Some("alpha" | "beta")),
-        ModuleLifecycleState::ReleaseCandidate => modifier == Some("rc"),
-        ModuleLifecycleState::Published | ModuleLifecycleState::Deprecated => modifier.is_none(),
-        ModuleLifecycleState::Rejected | ModuleLifecycleState::Other(_) => true,
+        LifecycleState::Development => matches!(modifier, Some("alpha" | "beta")),
+        LifecycleState::ReleaseCandidate => modifier == Some("rc"),
+        LifecycleState::Published | LifecycleState::Deprecated => modifier.is_none(),
+        LifecycleState::Rejected => true,
     };
     if !fits {
         ctx.refuse(
@@ -125,14 +116,12 @@ fn id_state(ctx: &mut Ctx<'_>, id: &ModuleIdParts, state: &ModuleLifecycleState)
     }
 }
 
-/// `L-PUBLISHED`: a signature, a test suite, an approval date and a digest on
-/// every module and operational template pin.
+/// `L-PUBLISHED`: a signature, an approval of the module's digest, a test
+/// case and a digest on every module and operational template pin.
 fn published(ctx: &mut Ctx<'_>) {
     let module = ctx.module;
-    let signed = module
-        .authentication
-        .as_ref()
-        .is_some_and(|authentication| !items(&authentication.signatures).is_empty());
+    let authentication = module.authentication.as_deref();
+    let signed = authentication.is_some_and(|a| !items(&a.signatures).is_empty());
     if !signed {
         ctx.refuse(
             LoadCode::Published,
@@ -140,39 +129,36 @@ fn published(ctx: &mut Ctx<'_>) {
             "a published module carries a signature",
         );
     }
-    if items(&module.test_suites).is_empty() {
-        ctx.refuse(
-            LoadCode::Published,
-            "/test_suites",
-            "a published module carries a test suite",
-        );
-    }
-    let approved = module
-        .lifecycle
-        .as_ref()
-        .is_some_and(|lifecycle| lifecycle.approval_date.is_some());
+    let approved = authentication.is_some_and(|a| {
+        items(&a.approvals).iter().any(|approval| {
+            approval.digest.algorithm == a.digest.algorithm
+                && approval.digest.value == a.digest.value
+        })
+    });
     if !approved {
         ctx.refuse(
             LoadCode::Published,
-            "/lifecycle/approval_date",
-            "a published module has an approval date",
+            "/authentication/approvals",
+            "a published module carries an approval of its digest",
         );
     }
-    for (index, pin) in items(&module.dependencies.modules).iter().enumerate() {
-        if pin.digest.is_none() {
-            ctx.refuse(
-                LoadCode::Published,
-                format!("/dependencies/modules/{index}"),
-                "a module pin of a published module has a digest",
-            );
-        }
+    if items(&module.test_cases).is_empty() {
+        ctx.refuse(
+            LoadCode::Published,
+            "/test_cases",
+            "a published module carries a test case",
+        );
     }
     for (index, pin) in items(&module.dependencies.artefacts).iter().enumerate() {
-        if pin.kind == ArtefactKind::OperationalTemplate && pin.digest.is_none() {
+        let needs = matches!(
+            pin.kind,
+            ArtefactKind::OperationalTemplate | ArtefactKind::Module
+        );
+        if needs && pin.digest.is_none() {
             ctx.refuse(
                 LoadCode::Published,
                 format!("/dependencies/artefacts/{index}"),
-                "an operational template pin of a published module has a digest",
+                "a module or operational template pin of a published module has a digest",
             );
         }
     }
@@ -196,7 +182,7 @@ fn authentication(ctx: &mut Ctx<'_>) {
             ),
         );
     }
-    if module.lifecycle_state != ModuleLifecycleState::Published {
+    if ctx.state != Some(LifecycleState::Published) {
         return;
     }
     let signatures = items(&authentication.signatures);

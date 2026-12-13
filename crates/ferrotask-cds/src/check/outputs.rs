@@ -95,7 +95,19 @@ fn output_checks(ctx: &mut Ctx<'_>, index: usize, output: &OutputDefinition) {
             );
         }
     }
-    if let Some(target) = &output.target {
+    let target = match (&output.target_template_id, &output.target_path) {
+        (Some(template), Some(path)) => Some((template.as_str(), path.as_str())),
+        (None, None) => None,
+        _ => {
+            ctx.refuse(
+                LoadCode::Output,
+                at.clone(),
+                "an output has both a target template and a target path, or neither",
+            );
+            None
+        }
+    };
+    if let Some((template, path)) = target {
         match &output.rm_class {
             None => ctx.refuse(
                 LoadCode::Output,
@@ -103,7 +115,7 @@ fn output_checks(ctx: &mut Ctx<'_>, index: usize, output: &OutputDefinition) {
                 "an output with a target has an RM class",
             ),
             Some(rm_class)
-                if entry_class_of(&target.path).as_deref()
+                if entry_class_of(path).as_deref()
                     != Some(rm_class.as_str().to_uppercase().as_str()) =>
             {
                 ctx.refuse(
@@ -114,8 +126,8 @@ fn output_checks(ctx: &mut Ctx<'_>, index: usize, output: &OutputDefinition) {
             }
             Some(_) => {}
         }
-        match target_types(ctx, &target.template_id, &target.path) {
-            Err(why) => ctx.refuse(LoadCode::DataPath, format!("{at}/target/path"), why),
+        match target_types(ctx, template, path) {
+            Err(why) => ctx.refuse(LoadCode::DataPath, format!("{at}/target_path"), why),
             Ok(types)
                 if !types
                     .iter()
@@ -123,7 +135,7 @@ fn output_checks(ctx: &mut Ctx<'_>, index: usize, output: &OutputDefinition) {
             {
                 ctx.refuse(
                     LoadCode::Output,
-                    format!("{at}/target/path"),
+                    format!("{at}/target_path"),
                     format!(
                         "an output of type `{}` cannot be written at {}",
                         output.r#type,
@@ -143,7 +155,7 @@ fn output_checks(ctx: &mut Ctx<'_>, index: usize, output: &OutputDefinition) {
         Some(RmEntryClass::Observation | RmEntryClass::Evaluation)
     );
     match &output.action_class {
-        ActionClass::Score if !score_ok || output.target.is_none() => {
+        Some(ActionClass::Score) if !score_ok || target.is_none() => {
             ctx.refuse(
                 LoadCode::Output,
                 format!("{at}/rm_class"),
@@ -347,14 +359,14 @@ fn renderable_name(ctx: &Ctx<'_>, name: &str) -> bool {
 /// output.
 fn ceiling(ctx: &mut Ctx<'_>) {
     let module = ctx.module;
-    let derived = module.intended_use.automation_ceiling == AutomationCeiling::UnattendedDerived;
-    let has_derived = items(&module.outputs)
+    let derived = module.automation_ceiling == Some(AutomationCeiling::UnattendedDerived);
+    let has_score = items(&module.outputs)
         .iter()
-        .any(|output| output.action_class == ActionClass::Score);
-    if derived && !has_derived {
+        .any(|output| output.action_class == Some(ActionClass::Score));
+    if derived && !has_score {
         ctx.refuse(
             LoadCode::Automation,
-            "/intended_use/automation_ceiling",
+            "/automation_ceiling",
             "a ceiling of unattended_derived needs a score output",
         );
     }

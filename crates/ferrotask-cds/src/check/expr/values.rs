@@ -96,18 +96,24 @@ pub(crate) fn accepts(parameter: &ParameterDefinition, value: &str) -> Accepted 
     if literal(value).is_none() || check_expression(value, &empty, &t).is_err() {
         return Accepted::NotALiteral;
     }
-    let Some(constraint) = &parameter.constraint else {
-        return Accepted::Yes;
-    };
     let value = literal(value).and_then(|expr| evaluate(&expr, &ParameterEnv(None)).ok().flatten());
-    let held = parse_expression(constraint)
-        .ok()
-        .and_then(|expr| evaluate(&expr, &ParameterEnv(value)).ok().flatten());
-    if held == Some(ElValue::Boolean(true)) {
+    if meets_constraint(parameter, value) {
         Accepted::Yes
     } else {
         Accepted::FailsConstraint
     }
+}
+
+/// Whether `value` meets the parameter's constraint, `True` when it has
+/// none (master03, `PARAMETER_DEFINITION.constraint`).
+pub(crate) fn meets_constraint(parameter: &ParameterDefinition, value: Option<ElValue>) -> bool {
+    let Some(constraint) = &parameter.constraint else {
+        return true;
+    };
+    let held = parse_expression(constraint)
+        .ok()
+        .and_then(|expr| evaluate(&expr, &ParameterEnv(value)).ok().flatten());
+    held == Some(ElValue::Boolean(true))
 }
 
 /// `L-PARAM` for each default, and the constraint typed over `value`.
