@@ -169,11 +169,11 @@ async fn loaded(adapter: &ItsRestCdr) -> Arc<LoadedModule> {
     };
     let artefacts = Artefacts::new([xml.into_bytes()]).unwrap();
     let context = LoadContext {
-        keyring: &Keyring::new(),
+        keyring: &Keyring::default(),
         artefacts: &artefacts,
         definitions: &NoPlans,
     };
-    ModuleSet::new().load(&module(), &context).unwrap()
+    ModuleSet::default().load(&module(), &context).unwrap()
 }
 
 /// A request to evaluate `module` for `ehr` now, for no clinical use.
@@ -221,25 +221,21 @@ async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
                 .collect();
             let settings =
                 RawValue::from_string(r#"{"hooks":["patient-view"]}"#.to_owned()).unwrap();
-            Deployer::<ItsRestCdr>::new(
-                stores.application.clone(),
-                stores.lane(&stores.application),
-                Vec::new(),
-            )
-            .deploy(
-                &adapter,
-                &Request {
-                    deployment: None,
-                    artefact_hash: hash,
-                    template_hashes: vec![TEMPLATE_HASH],
-                    stored_queries: &queries,
-                    watches: &[],
-                    settings: &settings,
-                    set_by: "deployer",
-                },
-            )
-            .await
-            .unwrap();
+            Deployer::new(stores.application.clone(), stores.lane(&stores.application))
+                .deploy(
+                    &adapter,
+                    &Request {
+                        deployment: None,
+                        artefact_hash: hash,
+                        template_hashes: vec![TEMPLATE_HASH],
+                        stored_queries: &queries,
+                        watches: &[],
+                        settings: &settings,
+                        set_by: "deployer",
+                    },
+                )
+                .await
+                .unwrap();
             let mut service = Service::new(
                 StoreResults::new(stores.application.pool().clone(), lookup(), kek()),
                 "ferrotask e2e",

@@ -43,7 +43,7 @@ fn module() -> Value {
 
 /// A keyring that trusts the example key for `namespace`.
 fn trusting(namespace: &str) -> Keyring {
-    Keyring::new().with_key(
+    Keyring::default().with_key(
         namespace,
         TrustedKey::from_jwk(KEY).expect("the example key reads"),
     )
@@ -63,7 +63,7 @@ fn load(
         definitions: &plans,
     };
     let text = serde_json::to_string(module).expect("serialises");
-    ModuleSet::new().load(&text, &context)
+    ModuleSet::default().load(&text, &context)
 }
 
 /// The refusals of loading `module` against `served` under `keyring`.
@@ -96,7 +96,7 @@ fn the_published_module_loads_under_its_signing_key() {
 
 #[test]
 fn with_no_trusted_key_it_is_refused_with_l_signature() {
-    let found = refusals(&module(), vec![TEMPLATE.to_vec()], &Keyring::new());
+    let found = refusals(&module(), vec![TEMPLATE.to_vec()], &Keyring::default());
     assert_refused(&found, LoadCode::Signature, "/authentication/signatures");
     assert_eq!(1, found.len(), "only the signature is refused: {found:#?}");
 }

@@ -255,9 +255,9 @@ pub fn check(templates: &Templates, keyring: &Keyring, files: &[(String, String)
         Err(error) => return Report::Artefacts(error),
     };
     let mut sets = Sets {
-        definitions: Library::new(),
+        definitions: Library::default(),
         definition_templates: ferrotask_tp::template::Templates::default(),
-        modules: ModuleSet::new(),
+        modules: ModuleSet::default(),
         keyring,
         artefacts: &artefacts,
     };

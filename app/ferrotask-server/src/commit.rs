@@ -4,8 +4,9 @@
 //! The engine's commit points, from intent to outcome
 //! (`docs/architecture.md` section 9.4).
 //!
-//! [`intend`] builds a composition through its commit template, stamped
-//! with the key, and writes the intent before any CDR call. [`Committer`]
+//! [`Composed`] builds a composition through its commit template, stamped
+//! with the key, and its caller writes the intent in its own transaction
+//! before any CDR call. [`Committer`]
 //! claims the points in `intent` by lease in a short transaction, and for
 //! each, side by side and with no transaction open, asks the CDR for the
 //! key, adopts a composition the CDR holds or writes once; it then records
@@ -48,7 +49,7 @@ use ferrotask_store::commit::{
 };
 use ferrotask_store::halt::{HaltError, in_force};
 use ferrotask_store::journal::JournalError;
-use ferrotask_store::seal::{Kek, SubjectKey};
+use ferrotask_store::seal::Kek;
 use ferrotask_store::store::Store;
 use jiff::Timestamp;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
@@ -132,27 +133,6 @@ impl std::fmt::Debug for Intent<'_> {
             .field("key", self.key)
             .finish_non_exhaustive()
     }
-}
-
-/// Builds the composition of `intent` at `now`, checks it and writes its
-/// intent under `subject`, the EHR's key, and returns the point's id.
-///
-/// # Errors
-///
-/// Returns [`CommitError::Compose`] for a composition refused before the
-/// CDR sees it, with its path, and [`CommitError`] when the intent cannot
-/// be written.
-pub async fn intend(
-    store: &Store,
-    subject: &SubjectKey,
-    intent: &Intent<'_>,
-    now: Timestamp,
-) -> Result<Uuid, CommitError> {
-    let composed = Composed::of(intent, now)?;
-    let mut tx = store.pool().begin().await?;
-    let id = store::record(&mut tx, subject, &composed.point()).await?;
-    tx.commit().await?;
-    Ok(id)
 }
 
 /// An intent's composition, built and checked, ready to be written as its
@@ -342,7 +322,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             audit_party: service(client_id),
             kek,
             backoff,
-            draw: jitter,
+            draw: rand::random::<f64>,
             registered: AtomicBool::new(false),
             authority: None,
             claimant: crate::scheduler::claimant(),
@@ -518,11 +498,6 @@ fn committed_act(act: &[u8], version: &str) -> Result<Vec<u8>, CommitError> {
 /// The refusal class of a decision-keyed point held because its
 /// authorisation no longer holds at the write.
 pub const UNAUTHORISED: &str = "unauthorised";
-
-/// Returns a uniform draw in `[0, 1)` for the backoff's jitter.
-fn jitter() -> f64 {
-    rand::random::<f64>()
-}
 
 /// Returns the committer an engine commit's audit names: the service
 /// identity's `client_id` as its name, which is all the CDR's own committer
