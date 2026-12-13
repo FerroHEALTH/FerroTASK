@@ -33,9 +33,10 @@
 //! and activated through the store's executor, and 50,000 executions of a
 //! reference definition activated with their bytes and rows.
 //!
-//! `ferrotask-bench retrieve --out <file>` counts the rows a data
-//! requirement's compiled query returns before and after the time
-//! predicate (#898), over a synthetic year of 15-minute observations.
+//! `ferrotask-bench retrieve --out <file>` times the read and counts the
+//! rows of a data requirement's stored query on the testkit's reference CDR
+//! before and after the time predicate (#898, #935), over a seeded year of
+//! 15-minute readings.
 #![expect(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -110,7 +111,7 @@ fn main() -> ExitCode {
         Command::Change(options) => runtime.block_on(change::run(&options)).map_err(report),
         Command::Core(options) => runtime.block_on(core::run(&options)).map_err(report),
         Command::Definition(options) => runtime.block_on(definition::run(&options)).map_err(report),
-        Command::Retrieve(options) => retrieve::run(&options).map_err(report),
+        Command::Retrieve(options) => runtime.block_on(retrieve::run(&options)).map_err(report),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,
