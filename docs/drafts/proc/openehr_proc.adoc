@@ -1943,9 +1943,9 @@ order of events across its plans is kept).
   transition, allocation, dispatch, callback, decision, context change,
   structural change (a branch chosen, an item added, an iteration created,
   an exit, a timer fired, a trigger fired) and each status change of a plan
-  or work plan execution. The event that creates a record carries every
-  non-clinical field of the record (the three `*_CREATED_EVENT` classes),
-  and every later change of such a field is an event of its own. A reader
+  or work plan execution. The event that creates a record, a proposal or a
+  hold carries every non-clinical field of it (the five `*_CREATED_EVENT`
+  classes), and every later change of such a field is an event of its own. A reader
   can rebuild every execution record, proposal and hold at every sequence
   number from the history alone. Context values are the one exception, by
   rule 4: a `CONTEXT_EVENT` records that a value changed and where it was
@@ -2118,7 +2118,7 @@ h|Attribute h|Type h|Card. h|Meaning
 |`code` |`DV_CODED_TEXT` |0..1 |For `priority_set` and `business_status_set`, the new code.
 |`instant` |`Iso8601_date_time` |0..1 |For `earliest_start_set`, `due_time_set` and `slot_skipped`, the instant.
 4+h|Invariants
-4+|`Inv_record_kinds`: `record` present if and only if `kind` is a proposal, hold or `execution_started` kind.
+4+|`Inv_record_kinds`: `record` present if and only if `kind` is `proposal_confirmed`, `proposal_rejected`, `proposal_withdrawn`, `hold_acknowledged`, `hold_expired`, `hold_released` or `execution_started`.
 |===
 
 [#_work_plan_execution_created_event_class]
@@ -2174,6 +2174,41 @@ h|Attribute h|Type h|Card. h|Meaning
 |`priority` |`DV_CODED_TEXT` |0..1 |As on the record.
 |`earliest_start` |`Iso8601_date_time` |0..1 |As on the record.
 |`due_time` |`Iso8601_date_time` |0..1 |As on the record.
+|===
+
+[#_proposal_created_event_class]
+==== PROPOSAL_CREATED_EVENT class
+
+[cols="2,3,1,5"]
+|===
+4+h|*PROPOSAL_CREATED_EVENT*, inherits `EXECUTION_EVENT`
+4+|The event that makes a `PROPOSAL`, carrying its non-clinical fields; the proposal is `pending` and its `created_time` is the event's `time`.
+h|Attribute h|Type h|Card. h|Meaning
+|`proposal` |`HIER_OBJECT_ID` |1..1 |The proposal's `uid`.
+|`target` |`HIER_OBJECT_ID` |1..1 |As on the record.
+|`kind` |`PROPOSAL_KIND` |1..1 |As on the record.
+|`transition` |`TASK_TRANSITION` |0..1 |As on the record.
+|`branch_id` |`String` |0..1 |As on the record.
+|`basis` |`List<String>` |0..1 |As on the record.
+4+h|Invariants
+4+|`Inv_choice_branch`: `kind = choice` if and only if `branch_id` present.
+|===
+
+[#_hold_created_event_class]
+==== HOLD_CREATED_EVENT class
+
+[cols="2,3,1,5"]
+|===
+4+h|*HOLD_CREATED_EVENT*, inherits `EXECUTION_EVENT`
+4+|The event that opens a `HOLD`, carrying its non-clinical fields; the hold is `open` and its `created_time` is the event's `time`.
+h|Attribute h|Type h|Card. h|Meaning
+|`hold` |`HIER_OBJECT_ID` |1..1 |The hold's `uid`.
+|`task_execution` |`HIER_OBJECT_ID` |1..1 |As on the record.
+|`cause` |`HOLD_CAUSE` |1..1 |As on the record.
+|`outcome` |`TASK_TRANSITION` |1..1 |As on the record.
+|`hold_until` |`Iso8601_date_time` |0..1 |As on the record.
+4+h|Invariants
+4+|`Inv_outcome_verb`: `outcome` in {`cancel`, `abandon`, `fail`}.
 |===
 
 [#_timing_and_events]
@@ -3688,7 +3723,7 @@ its values.
 |`HOLD_CAUSE` |`exit`, `join`, `timeout`, `execution_end` |What ended the scope a `HOLD` holds a task in.
 |`HOLD_STATE` |`open`, `acknowledged`, `expired`, `released` |The state of a `HOLD`.
 |`CONTEXT_EVENT_KIND` |`populated`, `refreshed`, `set`, `became_unknown` |A context value change.
-|`STRUCTURE_EVENT_KIND` |`branch_chosen`, `branch_overridden`, `discretionary_added`, `iteration_created`, `exited`, `timer_fired`, `trigger_fired`, `notification_received`, `proposal_made`, `proposal_confirmed`, `proposal_rejected`, `proposal_withdrawn`, `hold_opened`, `hold_acknowledged`, `hold_expired`, `hold_released`, `priority_set`, `business_status_set`, `earliest_start_set`, `due_time_set`, `execution_started`, `slot_skipped`, `timing_violated` |A change of shape or of a non-clinical field, a timer, trigger or notification, or a step of a proposal or hold.
+|`STRUCTURE_EVENT_KIND` |`branch_chosen`, `branch_overridden`, `discretionary_added`, `iteration_created`, `exited`, `timer_fired`, `trigger_fired`, `notification_received`, `proposal_confirmed`, `proposal_rejected`, `proposal_withdrawn`, `hold_acknowledged`, `hold_expired`, `hold_released`, `priority_set`, `business_status_set`, `earliest_start_set`, `due_time_set`, `execution_started`, `slot_skipped`, `timing_violated` |A change of shape or of a non-clinical field, a timer, trigger or notification, or the end of a proposal or hold.
 |===
 
 [appendix]
