@@ -40,6 +40,7 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("_sqlx_migrations.version", &["SELECT"]),
     ("action_offer", &["INSERT", "SELECT"]),
     ("action_offer.state", &["UPDATE"]),
+    ("appointment", &["INSERT", "SELECT", "UPDATE"]),
     ("approval", &["INSERT", "SELECT"]),
     ("artefact", &["INSERT", "SELECT"]),
     ("artefact_lifecycle", &["INSERT", "SELECT"]),
@@ -155,6 +156,7 @@ const RETENTION: &[(&str, &[&str])] = &[
 
 /// The privacy role's privileges (section 8.5).
 const PRIVACY: &[(&str, &[&str])] = &[
+    ("appointment", &["DELETE"]),
     ("change_set_member", &["DELETE"]),
     ("commit_point", &["DELETE"]),
     ("context_value", &["DELETE"]),

@@ -18,6 +18,8 @@ mod allocation;
 #[cfg(test)]
 mod anchor;
 #[cfg(test)]
+mod appointments;
+#[cfg(test)]
 mod approvals;
 #[cfg(test)]
 mod bulk;

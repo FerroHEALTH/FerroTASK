@@ -289,6 +289,7 @@ pub(crate) async fn notify(
             },
             attribution: &attribution,
             reason: None,
+            appointment: None,
         },
         &"2027-01-04T12:00:00Z[UTC]".parse().unwrap(),
         recording(key),

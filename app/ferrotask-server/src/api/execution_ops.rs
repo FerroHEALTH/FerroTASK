@@ -11,7 +11,10 @@
 //! (`update_execution`, rule E28); any other field that differs from the
 //! stored record is refused. A notification's `kind` names the code of the
 //! `NOTIFICATION_EVENT` kinds the definition declares; the poster holds the
-//! `PERFORMER_SPEC` roles their token's role claims map to.
+//! `PERFORMER_SPEC` roles their token's role claims map to. A scheduling
+//! system reports an appointment through the same route, with the kind
+//! `appointment_set`, `appointment_moved` or `appointment_cancelled` and the
+//! appointment beside it (`ferrotask_store::appointment`).
 
 use axum::body::Bytes;
 use axum::extract::Path;
@@ -20,8 +23,10 @@ use axum::response::Response;
 use ferrotask_engine::arm::events::Poster;
 use ferrotask_engine::execution::Act;
 use ferrotask_engine::history::Attribution;
+use ferrotask_store::appointment::{self, Points, Report};
 use ferrotask_store::executor::{self, Updating};
 use ferrotask_store::timing::{self, Notification};
+use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
 use openehr_proc::draft::proc_2_0::definition::plan_event::PlanEvent;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
@@ -117,7 +122,8 @@ struct Identifier {
     uid: String,
 }
 
-/// A `notify`, the binding's `UPDATE_NOTIFICATION`.
+/// A `notify`, the binding's `UPDATE_NOTIFICATION`, with the appointment a
+/// scheduling system reports beside it.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateNotification {
@@ -125,6 +131,68 @@ pub struct UpdateNotification {
     pub kind: String,
     /// The coded reason.
     pub reason: Option<DvCodedText>,
+    /// The appointment an `appointment_set`, `appointment_moved` or
+    /// `appointment_cancelled` notification reports.
+    pub appointment: Option<AppointmentNotice>,
+}
+
+/// An appointment as a scheduling system reports it: its reference, and its
+/// start and end, RFC 3339 instants, unless it is cancelled.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppointmentNotice {
+    /// The appointment, as the definition's `APPOINTMENT_EVENT`s name it.
+    pub reference: ObjectRef,
+    /// Its start.
+    pub start: Option<String>,
+    /// Its end.
+    pub end: Option<String>,
+}
+
+/// The appointment report of `body`: one an appointment kind carries,
+/// with its points unless it is cancelled; none for any other kind.
+///
+/// # Errors
+///
+/// [`proc::REQUEST`] for an appointment kind without its appointment or a
+/// set or moved one without its start, an appointment beside another kind,
+/// and an instant that does not read.
+fn report(body: &UpdateNotification) -> Result<Option<Report>, ApiError> {
+    let refuse = |detail: &str| ApiError::new(proc::REQUEST, detail.to_owned());
+    let instant = |value: &str| {
+        value
+            .parse::<jiff::Timestamp>()
+            .map_err(|_unread| refuse("an appointment instant is no RFC 3339 instant"))
+    };
+    let kind = body.kind.as_str();
+    let Some(notice) = &body.appointment else {
+        if [appointment::SET, appointment::MOVED, appointment::CANCELLED].contains(&kind) {
+            return Err(refuse("an appointment notification names its appointment"));
+        }
+        return Ok(None);
+    };
+    let points = match kind {
+        appointment::SET | appointment::MOVED => {
+            let start = notice
+                .start
+                .as_deref()
+                .ok_or_else(|| refuse("a set or moved appointment gives its start"))?;
+            Some(Points {
+                start: instant(start)?,
+                end: notice.end.as_deref().map(instant).transpose()?,
+            })
+        }
+        appointment::CANCELLED => None,
+        _ => {
+            return Err(refuse(
+                "only an appointment notification reports an appointment",
+            ));
+        }
+    };
+    Ok(Some(Report {
+        appointment: notice.reference.clone(),
+        points,
+    }))
 }
 
 /// The `NOTIFICATION_EVENT` kind of `plan` whose code is `kind`, or a local
@@ -220,6 +288,7 @@ pub async fn notify(
     api.authorise_execution(&principal, execution_id, key.as_ref())
         .await?;
     let body: UpdateNotification = binding::json(&body)?;
+    let report = report(&body)?;
     let running = api.running(execution_id, key).await?;
     let kind = kind_of(&running.plan, &body.kind);
     let attribution = Attribution::new(EventSource::Notification, Some(principal.actor.clone()))
@@ -246,6 +315,7 @@ pub async fn notify(
             },
             attribution: &attribution,
             reason: body.reason.as_ref(),
+            appointment: report.as_ref(),
         },
         &now,
         running.recording(&api),
@@ -273,4 +343,67 @@ pub async fn notify(
         representation: after.record,
     }
     .answer(Prefer::of(&headers)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{UpdateNotification, report};
+
+    fn body(json: &str) -> UpdateNotification {
+        serde_json::from_str(json).unwrap()
+    }
+
+    const VISIT: &str = r#"{"_type": "OBJECT_REF", "namespace": "scheduling", "type": "APPOINTMENT",
+        "id": {"_type": "GENERIC_ID", "value": "visit-1", "scheme": "local"}}"#;
+
+    #[test]
+    fn an_appointment_notification_reports_its_appointment_and_points() {
+        let moved = report(&body(&format!(
+            r#"{{"kind": "appointment_moved", "appointment": {{"reference": {VISIT},
+                "start": "2027-01-04T17:00:00Z", "end": "2027-01-04T17:30:00Z"}}}}"#
+        )))
+        .unwrap()
+        .unwrap();
+        let points = moved.points.unwrap();
+        assert_eq!("2027-01-04T17:00:00Z", points.start.to_string());
+        assert_eq!(
+            Some("2027-01-04T17:30:00Z".to_owned()),
+            points.end.map(|end| end.to_string())
+        );
+        let cancelled = report(&body(&format!(
+            r#"{{"kind": "appointment_cancelled", "appointment": {{"reference": {VISIT}}}}}"#
+        )))
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            None, cancelled.points,
+            "a cancelled appointment has no point"
+        );
+        assert!(report(&body(r#"{"kind": "arrived"}"#)).unwrap().is_none());
+    }
+
+    #[test]
+    fn an_appointment_notification_without_its_appointment_or_start_is_refused() {
+        assert!(report(&body(r#"{"kind": "appointment_set"}"#)).is_err());
+        assert!(
+            report(&body(&format!(
+                r#"{{"kind": "appointment_set", "appointment": {{"reference": {VISIT}}}}}"#
+            )))
+            .is_err(),
+            "a set appointment gives its start"
+        );
+        assert!(
+            report(&body(&format!(
+                r#"{{"kind": "arrived", "appointment": {{"reference": {VISIT}}}}}"#
+            )))
+            .is_err(),
+            "only an appointment kind reports an appointment"
+        );
+        assert!(
+            report(&body(&format!(
+                r#"{{"kind": "appointment_moved", "appointment": {{"reference": {VISIT}, "start": "tomorrow"}}}}"#
+            )))
+            .is_err()
+        );
+    }
 }

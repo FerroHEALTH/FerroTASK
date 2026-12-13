@@ -684,6 +684,22 @@ CREATE TABLE hold (
 CREATE UNIQUE INDEX hold_one_open ON hold (execution_id, task_execution) WHERE hold_state = 'open';
 CREATE INDEX hold_due ON hold (hold_until, hold_id) WHERE hold_state = 'open' AND hold_until IS NOT NULL;
 
+-- The points of each appointment an external scheduling system reported to
+-- an execution through `notify`, by the appointment's OBJECT_REF as
+-- canonical JSON; a cancelled appointment keeps its row and has no point
+-- (docs/architecture.md section 7.5).
+CREATE TABLE appointment (
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
+  appointment text NOT NULL CHECK (appointment <> ''),
+  start_at timestamptz,
+  end_at timestamptz,
+  cancelled boolean NOT NULL DEFAULT false,
+  CONSTRAINT appointment_cancelled_has_no_point CHECK (
+    NOT cancelled OR (start_at IS NULL AND end_at IS NULL)
+  ),
+  PRIMARY KEY (execution_id, appointment)
+);
+
 -- Each dispatch FerroTASK made: the correlation id it generated for the
 -- dispatched task execution, which no other dispatch shares (PROC 2.0.0
 -- draft, rule E11), and the system operation or organisation endpoint it
@@ -811,7 +827,7 @@ BEGIN
   FOREACH table_name IN ARRAY ARRAY[
     'task_plan_execution', 'item_execution', 'context_value', 'scope', 'timer',
     'subscription', 'occurrence', 'watch', 'watch_reread', 'worklist_item', 'worklist_priority',
-    'proposal', 'hold', 'dispatch', 'suspension', 'change_set_member'
+    'proposal', 'hold', 'appointment', 'dispatch', 'suspension', 'change_set_member'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', table_name);
     EXECUTE format(

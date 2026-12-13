@@ -23,15 +23,14 @@
 //! functions decide, and this module only reads and stores.
 
 pub(crate) mod conditions;
+mod deferral;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrotask_engine::arm::related::Window;
 use ferrotask_engine::arm::retime::{self, Target, Waiting};
 use ferrotask_engine::arm::timeout::{self, Notified, Timeout};
-use ferrotask_engine::arm::{
-    self, ArmError, Gate, NoAppointments, RecordTimers, Slot, Specs, Timeline, Timer, events,
-};
+use ferrotask_engine::arm::{self, Gate, RecordTimers, Slot, Specs, Timeline, Timer, events};
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::execution::{Act, Caller, OpenTask, Source, Work};
 use ferrotask_engine::exit::{self, Exit, Exited, SettledItem};
@@ -64,8 +63,9 @@ use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::appointment::{self, Booked};
 use crate::execution::{self, Change, ExecutionError, Stored, Write};
-use crate::executor::{ExecutorError, arm_timers, minter, pending};
+use crate::executor::{ExecutorError, minter, pending};
 use crate::history::Head;
 use crate::scope::{self, ScopeId, ScopeKind};
 use crate::seal::SubjectKey;
@@ -1395,6 +1395,7 @@ async fn iterate<C: CdrPort + Sync>(
         reason: None,
     };
     let mut mint = minter()?;
+    let booked = Booked::read(tx, execution_id, &state.definition, recording.subject).await?;
     let next = sequential::next(
         &Ended {
             item,
@@ -1407,7 +1408,7 @@ async fn iterate<C: CdrPort + Sync>(
             reached: last.1,
             bounds,
             timeline: &state.timeline,
-            appointments: &NoAppointments,
+            appointments: &booked,
             act: &act,
             now,
         },
@@ -1448,7 +1449,7 @@ async fn iterate<C: CdrPort + Sync>(
         &state.definition,
         now.timestamp(),
         &state.timeline,
-        &NoAppointments,
+        &booked,
     )?;
     let (record, wake) = next.wake;
     match armed.iter_mut().find(|armed| armed.record == record) {
@@ -1469,7 +1470,7 @@ async fn iterate<C: CdrPort + Sync>(
     let mut events = pending(created_events)?;
     events.extend(next.events);
     create(tx, execution_id, &items, &bound, events, recording).await?;
-    arm_timers(tx, execution_id, &armed).await?;
+    crate::arming::arm_timers(tx, execution_id, &armed).await?;
     Ok(ended_tasks)
 }
 
@@ -1565,12 +1566,13 @@ async fn defer(
         .get(&execution::uuid(moved.uid)?)
         .copied()
         .ok_or(ExecutionError::Inconsistent)?;
-    let Some(due) = deferral_due(
+    let booked = Booked::read(tx, execution_id, &state.definition, recording.subject).await?;
+    let Some(due) = deferral::due(
         &state.definition,
         state.plan_id(moved.plan_execution),
         moved.item_id,
-        reached,
-        &state.timeline,
+        (reached, &state.timeline),
+        &booked,
     )?
     else {
         return Ok(());
@@ -1591,38 +1593,6 @@ async fn defer(
     .await
     .map_err(ExecutorError::Timer)?;
     Ok(())
-}
-
-/// The instant a deferral of an iteration of `item_id`, of the task plan
-/// `plan_id`, reached at `reached` ends: the timeout the iteration was
-/// armed with, or `None` when the item has none.
-///
-/// # Errors
-///
-/// Returns an [`ArmError`] for a timeout that does not compute.
-pub(crate) fn deferral_due(
-    definition: &WorkPlan,
-    plan_id: Option<&str>,
-    item_id: &str,
-    reached: Timestamp,
-    timeline: &Timeline,
-) -> Result<Option<Timestamp>, ArmError> {
-    let Some(specs) = plan_id.and_then(|plan_id| Specs::find(definition, plan_id, item_id)) else {
-        return Ok(None);
-    };
-    // NOTE: PROC 2.0.0 draft, REPEAT_SPEC: unknown defers the iteration until it is known or the
-    // item's timeout fires, which TIMEOUT_SPEC counts from the reach of the iteration's execution.
-    Ok(arm::arm(
-        &Specs {
-            start: None,
-            exit: None,
-            ..specs
-        },
-        reached,
-        timeline,
-        &NoAppointments,
-    )?
-    .due_time)
 }
 
 /// Ends `deferral`: its mark is removed and its timer disarmed.
@@ -1859,13 +1829,16 @@ pub struct Notification<'a> {
     pub attribution: &'a Attribution,
     /// The coded reason the caller gave.
     pub reason: Option<&'a openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText>,
+    /// The appointment a scheduling system reports beside it, if any.
+    pub appointment: Option<&'a appointment::Report>,
 }
 
 /// Runs `notify` on the execution `execution_id` in one transaction and
 /// returns the history head and how many tasks moved (PROC 2.0.0 draft,
 /// "Task operations", `notify`, and `NOTIFICATION_EVENT`).
 ///
-/// The notification is recorded as `notification_received`, and every
+/// The notification is recorded as `notification_received`, a reported
+/// appointment derives the timers again (`crate::appointment`), and every
 /// armed `NOTIFICATION_EVENT` of its kind in an open item occurs: a start
 /// event is marked in its task's scope and the gates are read again, and
 /// an exit ends its item's scope. While the execution is suspended an exit
@@ -1919,6 +1892,7 @@ pub async fn notify<C: CdrPort + Sync>(
         recording,
     )
     .await?;
+    appointment::reported(&mut tx, execution_id, notification.appointment, recording).await?;
     let active = state.work_plan.record.status == ExecutionStatus::Active;
     let mut moved = Vec::new();
     for (uid, _, slot) in &notified.occurred {
@@ -2115,6 +2089,7 @@ pub(crate) async fn deferral_timers(
     let reached = crate::rearm::reached(tx, execution_id, key)
         .await
         .map_err(|error| ExecutorError::Read(Box::new(error)))?;
+    let booked = Booked::read(tx, execution_id, &state.definition, key).await?;
     let mut timers = Vec::new();
     for deferral in deferrals {
         let record = iteration_of(&state, deferral.iteration)?;
@@ -2123,12 +2098,12 @@ pub(crate) async fn deferral_timers(
             .get(&deferral.iteration)
             .copied()
             .ok_or(ExecutionError::Inconsistent)?;
-        if let Some(due) = deferral_due(
+        if let Some(due) = deferral::due(
             &state.definition,
             state.plan_id(ended.plan_execution),
             ended.item_id,
-            at,
-            &state.timeline,
+            (at, &state.timeline),
+            &booked,
         )? {
             timers.push((
                 deferral.enclosing,

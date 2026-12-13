@@ -22,7 +22,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::journal::{JournalError, SafeMode, safe_mode};
-use crate::rearm::{self, RearmError};
+use crate::rearm::{self, Held, RearmError};
 use crate::seal::Kek;
 use crate::subject::{self, SubjectError};
 
@@ -179,8 +179,10 @@ pub async fn rearm(pool: &PgPool, kek: &Kek) -> Result<Option<Rearmed>, Recovery
                 .await
                 .map_err(RearmError::from)?
                 .len(),
-            Some(Some(key)) => rearm::execution(&mut tx, *execution_id, Some(key)).await?,
-            None => rearm::execution(&mut tx, *execution_id, None).await?,
+            Some(Some(key)) => {
+                rearm::execution(&mut tx, *execution_id, Some(key), Held::Refused).await?
+            }
+            None => rearm::execution(&mut tx, *execution_id, None, Held::Refused).await?,
         };
         tx.commit().await?;
         timers = timers.saturating_add(armed);

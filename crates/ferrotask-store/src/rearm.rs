@@ -21,7 +21,7 @@
 
 use std::collections::BTreeMap;
 
-use ferrotask_engine::arm::{self, ArmError, LiveItem, NoAppointments, Slot, Timeline};
+use ferrotask_engine::arm::{self, ArmError, LiveItem, Slot, Timeline};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
@@ -31,6 +31,7 @@ use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitio
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::appointment::Booked;
 use crate::execution::{self, ExecutionError};
 use crate::history::{self, BODY_COLUMN};
 use crate::scope::{self, ScopeError, ScopeId, ScopeKind};
@@ -87,8 +88,23 @@ pub enum RearmError {
     Branch(#[source] Box<crate::executor::ExecutorError>),
 }
 
-/// Recomputes the timers of `execution_id` from its state in `tx`, its
-/// sealed records opened with `key`, and returns how many it armed.
+/// What a derivation does with a timer whose key a claimed or fired timer
+/// holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held {
+    /// The derivation is refused, as a restore refuses it.
+    Refused,
+    /// The claimed or fired timer is kept and the derived one dropped, as
+    /// an appointment that moved or was cancelled keeps it (PROC 2.0.0
+    /// draft, rule E21).
+    Kept,
+}
+
+/// Recomputes the timers of `execution_id` and returns how many it armed.
+///
+/// They are derived from its state in `tx`, its sealed records opened with
+/// `key`; a timer whose key a claimed or fired one holds is refused or
+/// dropped as `held` says.
 ///
 /// # Errors
 ///
@@ -99,6 +115,7 @@ pub async fn execution(
     tx: &mut PgConnection,
     execution_id: Uuid,
     key: Option<&SubjectKey>,
+    held: Held,
 ) -> Result<usize, RearmError> {
     let live = live_scopes(tx, execution_id).await?;
     let deferrals = crate::timing::deferral_timers(tx, execution_id, key)
@@ -136,11 +153,7 @@ pub async fn execution(
             .map_err(|error| RearmError::Lapse(execution_id, Box::new(error)))?,
     );
     if plans.is_empty() && items.is_empty() {
-        return Ok(
-            timer::rearm(tx, execution_id, &new_timers(execution_id, &rows))
-                .await?
-                .len(),
-        );
+        return put(tx, execution_id, rows, held).await;
     }
     let stored = execution::work_plan(tx, execution_id, key).await?;
     let definition = definition(tx, execution_id).await?;
@@ -155,14 +168,15 @@ pub async fn execution(
         .collect::<Result<Vec<_>, RearmError>>()?;
     let timeline =
         Timeline::of(&stored.record).map_err(|error| RearmError::Arm(execution_id, error))?;
-    let armed = arm::rederive(&definition, &plans, &live_items, &timeline, &NoAppointments)
+    let booked = Booked::read(tx, execution_id, &definition, key).await?;
+    let armed = arm::rederive(&definition, &plans, &live_items, &timeline, &booked)
         .map_err(|error| RearmError::Arm(execution_id, error))?;
     for record in &armed {
         let uid = execution::uuid(&record.record)?;
         let own = *live.get(&uid).ok_or(ExecutionError::Inconsistent)?;
         for timer in &record.timers {
             let scope = match timer.slot {
-                Slot::Branch(_) => crate::executor::timer_scope(tx, execution_id, record, timer)
+                Slot::Branch(_) => crate::arming::timer_scope(tx, execution_id, record, timer)
                     .await
                     .map_err(|error| RearmError::Branch(Box::new(error)))?,
                 _ => own,
@@ -174,6 +188,28 @@ pub async fn execution(
                 timer.key(&record.record),
             ));
         }
+    }
+    put(tx, execution_id, rows, held).await
+}
+
+/// Puts the timers `rows` in place of every unfired, unclaimed timer of
+/// `execution_id`, dropping, when `held` keeps them, each one whose key a
+/// claimed or fired timer holds.
+async fn put(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    mut rows: Vec<(ScopeId, String, jiff::Timestamp, String)>,
+    held: Held,
+) -> Result<usize, RearmError> {
+    if held == Held::Kept {
+        let taken: Vec<String> = sqlx::query_scalar(
+            "SELECT idempotency_key FROM timer WHERE execution_id = $1 AND disarmed_at IS NULL \
+             AND (fired_at IS NOT NULL OR claimed_at IS NOT NULL)",
+        )
+        .bind(execution_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        rows.retain(|(_, _, _, key)| !taken.contains(key));
     }
     Ok(
         timer::rearm(tx, execution_id, &new_timers(execution_id, &rows))
