@@ -7,8 +7,7 @@
 //! `UPDATE_ALLOCATION` to the task's allocations, `retry` as a `POST` of a
 //! task execution naming `retry_of`, and `set_priority` and
 //! `set_business_status` as a `PATCH` of the task execution naming the one
-//! attribute, a `null` priority clearing a clinician's pin (PROC 2.0.0
-//! draft, "REST binding (ITS)";
+//! attribute (PROC 2.0.0 draft, "REST binding (ITS)";
 //! `docs/architecture.md` sections 7.7, 7.8 and 10.2). Each names the
 //! task's entity tag in `If-Match`. The right to assign and reassign is the
 //! `assigner` role claim; a caller matches a `PERFORMER_SPEC` by the roles
@@ -22,12 +21,9 @@ use axum::response::{IntoResponse, Response};
 use ferrotask_engine::allocation::{Caller, Match, Operation, Refusal, Rights};
 use ferrotask_engine::arm::events::{self, Poster};
 use ferrotask_engine::execution::Act;
-use ferrotask_engine::worklist::Priority;
 use ferrotask_store::allocation::{self, AllocationError, Request};
 use ferrotask_store::codes::{self, CodeError, Field, Setting};
 use ferrotask_store::executor::{self, ExecutorError};
-use ferrotask_store::journal::JournalError;
-use ferrotask_store::priority::{self, PriorityError, Reset};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::transition::Recording;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -327,45 +323,21 @@ async fn changed(
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TaskPatch {
-    /// The new priority, or the clearing of a clinician's pin.
-    #[serde(default, deserialize_with = "priority")]
-    priority: Option<PriorityChange>,
+    /// The new priority.
+    priority: Option<DvCodedText>,
     /// The new business status.
     business_status: Option<DvCodedText>,
 }
 
-/// What a patch's `priority` member asks.
-#[derive(Debug)]
-enum PriorityChange {
-    /// `set_priority` to the code.
-    Set(DvCodedText),
-    /// `null`: the clinician's pin is cleared.
-    Clear,
-}
-
-/// Reads a present `priority` member, `null` as [`PriorityChange::Clear`].
-fn priority<'de, D>(deserializer: D) -> Result<Option<PriorityChange>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let code = Option::<DvCodedText>::deserialize(deserializer)?;
-    Ok(Some(
-        code.map_or(PriorityChange::Clear, PriorityChange::Set),
-    ))
-}
-
-/// `PATCH /task_execution/{uid}`: `set_priority` (a priority code, or
-/// `null` to clear a clinician's pin) or `set_business_status`, one
-/// attribute per request under `If-Match`.
+/// `PATCH /task_execution/{uid}`: `set_priority` or `set_business_status`,
+/// one attribute per request under `If-Match`.
 ///
 /// # Errors
 ///
 /// [`proc::IF_MATCH`], [`proc::STALE`], [`proc::NOT_FOUND`] for no such
-/// task, one the caller may not read or a pin to clear that is not set,
-/// [`proc::STATE`] for a terminal task, [`proc::PARAMETER`] for a reset to
-/// a code outside the `task priority` codes, [`proc::REQUEST`] for a body
-/// that names no attribute, more than one or another, and
-/// [`proc::UNAVAILABLE`], among them a journal that refuses the change.
+/// task or one the caller may not read, [`proc::STATE`] for a terminal
+/// task, [`proc::REQUEST`] for a body that names no attribute, more than
+/// one or another, and [`proc::UNAVAILABLE`].
 pub async fn patch(
     api: Shared,
     principal: Principal,
@@ -375,43 +347,39 @@ pub async fn patch(
 ) -> Result<Response, ApiError> {
     let (task_id, _, expected, key) = api.task_at(&principal, &text, &headers).await?;
     let change: TaskPatch = binding::json(&body)?;
-    let at = (task_id, expected, key.as_ref());
-    match change {
+    let (field, code) = match change {
         TaskPatch {
-            priority: Some(PriorityChange::Set(code)),
+            priority: Some(code),
             business_status: None,
-        } => set_priority(&api, &principal, at, &code, &headers).await,
-        TaskPatch {
-            priority: Some(PriorityChange::Clear),
-            business_status: None,
-        } => clear_pin(&api, &principal, at, &headers).await,
+        } => (Field::Priority, code),
         TaskPatch {
             priority: None,
             business_status: Some(code),
-        } => {
-            let now = zoned(&api.now().await?)?;
-            let tx = api
-                .store
-                .pool()
-                .begin()
-                .await
-                .map_err(|error| ApiError::store(&error))?;
-            set_code(
-                &api,
-                &principal,
-                tx,
-                at,
-                (Field::BusinessStatus, &code),
-                &now,
-                &headers,
-            )
-            .await
+        } => (Field::BusinessStatus, code),
+        _ => {
+            return Err(ApiError::new(
+                proc::REQUEST,
+                "a patch of a task execution changes one of priority and business_status",
+            ));
         }
-        _ => Err(ApiError::new(
-            proc::REQUEST,
-            "a patch of a task execution changes one of priority and business_status",
-        )),
-    }
+    };
+    let now = zoned(&api.now().await?)?;
+    let tx = api
+        .store
+        .pool()
+        .begin()
+        .await
+        .map_err(|error| ApiError::store(&error))?;
+    set_code(
+        &api,
+        &principal,
+        tx,
+        (task_id, expected, key.as_ref()),
+        (field, &code),
+        &now,
+        &headers,
+    )
+    .await
 }
 
 /// Sets `field` of the task at `at` (its id, the row version read and its
@@ -444,120 +412,4 @@ async fn set_code(
     .map_err(code_refused)?;
     tx.commit().await.map_err(|error| ApiError::store(&error))?;
     changed(api, task_id, key, headers).await
-}
-
-/// `set_priority` of the task at `at`; on a task whose priority an
-/// unattended act set, a clinician's reset, which pins the task and is
-/// written with its journal entry (section 10.2).
-async fn set_priority(
-    api: &Api,
-    principal: &Principal,
-    (task_id, expected, key): (Uuid, i64, Option<&SubjectKey>),
-    code: &DvCodedText,
-    headers: &HeaderMap,
-) -> Result<Response, ApiError> {
-    let now = zoned(&api.now().await?)?;
-    let mut tx = api
-        .store
-        .pool()
-        .begin()
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    let automated = priority::automated(&mut tx, task_id)
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    if !automated {
-        return set_code(
-            api,
-            principal,
-            tx,
-            (task_id, expected, key),
-            (Field::Priority, code),
-            &now,
-            headers,
-        )
-        .await;
-    }
-    let reset_to = Priority::of(code).ok_or_else(|| {
-        ApiError::new(
-            proc::PARAMETER,
-            "an unattended act's priority is reset to a task priority code",
-        )
-    })?;
-    let written = priority::reset(
-        &mut tx,
-        &api.kek,
-        api.lane.signer(),
-        api.lane.view(),
-        &Reset {
-            task: task_id,
-            priority: Some(reset_to),
-            performer: &principal.actor,
-            by: principal.person.subject(),
-            now: &now,
-            data_category: DATA_CATEGORY,
-        },
-    )
-    .await;
-    journaled(api, tx, written.map(|_| ())).await?;
-    changed(api, task_id, key, headers).await
-}
-
-/// Clears a clinician's pin on the task at `at`, written with its journal
-/// entry, so an unattended act may set its priority again (section 10.1).
-async fn clear_pin(
-    api: &Api,
-    principal: &Principal,
-    (task_id, _, key): (Uuid, i64, Option<&SubjectKey>),
-    headers: &HeaderMap,
-) -> Result<Response, ApiError> {
-    let mut tx = api
-        .store
-        .pool()
-        .begin()
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    let written = priority::clear_pin(
-        &mut tx,
-        api.lane.signer(),
-        api.lane.view(),
-        task_id,
-        principal.person.subject(),
-    )
-    .await;
-    journaled(api, tx, written.map(|_| ())).await?;
-    changed(api, task_id, key, headers).await
-}
-
-/// Commits `tx` once `written` holds and lets the journal lane publish, or
-/// judges the refusal once it is rolled back: a restore the append found
-/// enters safe mode (section 8.5).
-async fn journaled(
-    api: &Api,
-    tx: sqlx::Transaction<'static, sqlx::Postgres>,
-    written: Result<(), PriorityError>,
-) -> Result<(), ApiError> {
-    match written {
-        Ok(()) => {
-            tx.commit().await.map_err(|error| ApiError::store(&error))?;
-            api.lane.committed();
-            Ok(())
-        }
-        Err(error) => {
-            drop(tx);
-            Err(match error {
-                PriorityError::NotOpen => ApiError::new(proc::STATE, error.to_string()),
-                PriorityError::NotPinned | PriorityError::NotAutomated => {
-                    ApiError::new(proc::NOT_FOUND, error.to_string())
-                }
-                PriorityError::Journal(ref journal) if journal.is_restore() => {
-                    if let Err(entry) = api.lane.enter_safe_mode().await {
-                        return Err(ApiError::store(&entry));
-                    }
-                    ApiError::store(&JournalError::SafeMode)
-                }
-                error => ApiError::store(&error),
-            })
-        }
-    }
 }

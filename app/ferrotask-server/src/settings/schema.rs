@@ -297,7 +297,7 @@ pub struct Operation {
     pub name: String,
     /// Where the call is sent, `https`.
     pub endpoint: String,
-    /// The action class of section 10.1, `worklist_priority` excepted.
+    /// The action class of section 10.1.
     pub class: String,
     /// The operation's inputs, each name once.
     #[serde(default)]
@@ -312,7 +312,9 @@ impl Operation {
     /// list.
     #[must_use]
     pub fn action_class(&self) -> Option<ActionClass> {
-        ActionClass::try_from(self.class.as_str()).ok()
+        ActionClass::try_from(self.class.as_str())
+            .ok()
+            .filter(|class| !ferrotask_engine::automation::class::outside_list(class))
     }
 
     /// Returns the signature as one line, `name(input: Type, …) ->

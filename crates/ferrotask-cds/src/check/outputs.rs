@@ -155,22 +155,6 @@ fn output_checks(ctx: &mut Ctx<'_>, index: usize, output: &OutputDefinition) {
                 "a score output has the RM class OBSERVATION or EVALUATION and a target",
             );
         }
-        ActionClass::WorklistPriority
-            if output.rm_class.is_some()
-                || output.target.is_some()
-                || output.r#type != "Terminology_code" =>
-        {
-            ctx.refuse(
-                LoadCode::Output,
-                format!("{at}/action_class"),
-                "a worklist priority has no RM class, no target and the type Terminology_code",
-            );
-            ctx.refuse(
-                LoadCode::Automation,
-                format!("{at}/action_class"),
-                "a worklist_priority output has no RM class, no target and the type Terminology_code",
-            );
-        }
         _ => {}
     }
 }
@@ -360,21 +344,18 @@ fn renderable_name(ctx: &Ctx<'_>, name: &str) -> bool {
 }
 
 /// The ceiling part of `L-AUTOMATION`: `unattended_derived` needs a `score`
-/// or `worklist_priority` output.
+/// output.
 fn ceiling(ctx: &mut Ctx<'_>) {
     let module = ctx.module;
     let derived = module.intended_use.automation_ceiling == AutomationCeiling::UnattendedDerived;
-    let has_derived = items(&module.outputs).iter().any(|output| {
-        matches!(
-            output.action_class,
-            ActionClass::Score | ActionClass::WorklistPriority
-        )
-    });
+    let has_derived = items(&module.outputs)
+        .iter()
+        .any(|output| output.action_class == ActionClass::Score);
     if derived && !has_derived {
         ctx.refuse(
             LoadCode::Automation,
             "/intended_use/automation_ceiling",
-            "a ceiling of unattended_derived needs a score or worklist_priority output",
+            "a ceiling of unattended_derived needs a score output",
         );
     }
 }

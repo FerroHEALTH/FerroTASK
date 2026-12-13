@@ -9,7 +9,7 @@
 use ferrotask_engine::automation::class::{A2bAction, Never, RmClass};
 use ferrotask_engine::automation::load::{
     ArtefactDecl, CDR_AQL, Dispatch, DispatchDecl, Handling, LoadReport, Organisation, OutputDecl,
-    Refusal, Sink, classify,
+    Refusal, classify,
 };
 use ferrotask_engine::automation::trigger::{Attendance, Firing, Trigger};
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
@@ -43,14 +43,6 @@ fn handling(output: OutputDecl) -> Handling {
         .handling
 }
 
-fn worklist() -> OutputDecl {
-    OutputDecl {
-        sink: Sink::Worklist,
-        priority_code: true,
-        ..unattended(ActionClass::WorklistPriority, RmClass::Observation)
-    }
-}
-
 #[test]
 fn a_class_outside_the_closed_list_is_refused_with_its_path() {
     let output = OutputDecl {
@@ -64,6 +56,17 @@ fn a_class_outside_the_closed_list_is_refused_with_its_path() {
         refusals[0].refusal,
         Refusal::UnknownClass("discharge".to_owned())
     );
+}
+
+// NOTE: CDS 3.0.0 draft master09, ACTION_CLASS: worklist_priority and task_cancel are no action class.
+#[test]
+fn a_worklist_priority_or_task_cancel_output_is_refused_as_no_action_class() {
+    for class in [ActionClass::WorklistPriority, ActionClass::TaskCancel] {
+        assert_eq!(
+            one_refusal(unattended(class.clone(), RmClass::Observation)),
+            [Refusal::UnknownClass(class.as_str().to_owned())]
+        );
+    }
 }
 
 #[test]
@@ -120,28 +123,23 @@ fn an_unattended_order_as_an_instruction_meets_both_checks() {
     );
 }
 
-// NOTE: CDS 3.0.0 draft master03, "What may run without a person": exactly a score committed and a priority applied.
+// NOTE: CDS 3.0.0 draft master03, "What may run without a person": exactly a score committed.
 #[test]
-fn a2b_admits_exactly_score_and_worklist_priority() {
+fn a2b_admits_exactly_score() {
     for class in ALL.into_iter().filter(|c| !NEVER_UNATTENDED.contains(c)) {
         for rm in [
             RmClass::Observation,
             RmClass::Evaluation,
             RmClass::AdminEntry,
         ] {
-            let output = if class == ActionClass::WorklistPriority {
-                worklist()
-            } else {
-                OutputDecl {
-                    trigger: Trigger::PatientData,
-                    ..unattended(class.clone(), rm)
-                }
+            let output = OutputDecl {
+                trigger: Trigger::PatientData,
+                ..unattended(class.clone(), rm)
             };
             let expected = match class {
                 ActionClass::Score if rm != RmClass::AdminEntry => {
                     Handling::Grantable(A2bAction::Score)
                 }
-                ActionClass::WorklistPriority => Handling::Grantable(A2bAction::WorklistPriority),
                 _ => Handling::Proposal,
             };
             assert_eq!(handling(output), expected, "{} as {rm:?}", class.as_str());
@@ -160,7 +158,7 @@ fn a_score_committed_as_an_admin_entry_fails_closed_to_a_proposal() {
 #[test]
 fn a_score_naming_no_entry_class_fails_closed_to_a_proposal() {
     let output = OutputDecl {
-        sink: Sink::Cdr(None),
+        rm_class: None,
         ..unattended(ActionClass::Score, RmClass::Observation)
     };
     assert_eq!(handling(output), Handling::Proposal);
@@ -178,61 +176,14 @@ fn a_logistics_output_of_a_module_reaches_a_person_whatever_its_trigger() {
 }
 
 #[test]
-fn a_worklist_priority_output_is_grantable() {
-    let report = load(&outputs(vec![worklist()])).unwrap();
-    assert_eq!(
-        report.outputs[0].handling,
-        Handling::Grantable(A2bAction::WorklistPriority)
-    );
-    assert_eq!(
-        report.a2b().into_iter().collect::<Vec<_>>(),
-        [A2bAction::WorklistPriority]
-    );
-}
-
-// NOTE: CDS 3.0.0 draft master09, Priority_class: no rm_class, no target, a task priority code.
-#[test]
-fn a_worklist_priority_output_with_an_rm_class_or_a_target_is_refused() {
-    for rm in [None, Some(RmClass::Observation)] {
-        let output = OutputDecl {
-            sink: Sink::Cdr(rm),
-            ..worklist()
-        };
-        assert_eq!(one_refusal(output), [Refusal::WorklistToCdr], "{rm:?}");
-    }
-}
-
-#[test]
-fn a_worklist_priority_output_that_is_no_task_priority_code_is_refused() {
-    let output = OutputDecl {
-        priority_code: false,
-        ..worklist()
-    };
-    assert_eq!(one_refusal(output), [Refusal::WorklistNotPriorityCode]);
-}
-
-#[test]
-fn an_output_of_another_class_bound_to_the_worklist_is_refused() {
-    let output = OutputDecl {
-        class: ActionClass::Score,
-        ..worklist()
-    };
-    assert_eq!(
-        one_refusal(output),
-        [Refusal::WorklistOfOtherClass("score".to_owned())]
-    );
-}
-
-#[test]
 fn every_refused_element_is_reported_at_once() {
     let artefact = ArtefactDecl {
         outputs: vec![
             unattended(ActionClass::DoseChange, RmClass::AdminEntry),
             OutputDecl {
-                id: "review_priority".to_owned(),
+                id: "flag".to_owned(),
                 path: "/outputs/1".to_owned(),
-                priority_code: false,
-                ..worklist()
+                ..unattended(ActionClass::TaskCancel, RmClass::AdminEntry)
             },
         ],
         dispatches: vec![DispatchDecl {

@@ -6,8 +6,7 @@
 //!
 //! Every output is checked against the action class its decision module
 //! carries and the load-time rules of the CDS 3.0.0 draft (master03,
-//! "Automation ceiling and action classes"; master09, `Priority_class`),
-//! and every dispatch of a PROC 2.0.0 dispatch task against the systems the
+//! "Automation ceiling and action classes"), and every dispatch of a PROC 2.0.0 dispatch task against the systems the
 //! deployment configures. The load proves only what the action class and
 //! the RM class show; the commit check catches the rest. Every refusal is
 //! collected, each with its element's path. The engine's own moves on
@@ -19,7 +18,7 @@ use std::collections::BTreeSet;
 use openehr_base::v1_3::base_types::identification::party_ref::PartyRef;
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 
-use crate::automation::class::{A2bAction, Never, RmClass, a2b, never_unattended};
+use crate::automation::class::{A2bAction, Never, RmClass, a2b, never_unattended, outside_list};
 use crate::automation::trigger::{Attendance, Firing, Trigger};
 
 /// The name of the built-in system that runs a `QUERY_CALL` as a stored AQL
@@ -69,16 +68,6 @@ pub trait Systems {
     fn endpoint(&self, organisation: &Organisation) -> bool;
 }
 
-/// Where an output goes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Sink {
-    /// The CDR, as an entry of this RM class at the output's target; `None`
-    /// when the output names no RM class.
-    Cdr(Option<RmClass>),
-    /// The subject's open task executions, through `set_priority`.
-    Worklist,
-}
-
 /// One output of a decision module.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutputDecl {
@@ -88,12 +77,8 @@ pub struct OutputDecl {
     pub path: String,
     /// The action class the module carries for it.
     pub class: ActionClass,
-    /// Where it goes: the CDR when it has an RM class or a target, the
-    /// worklist otherwise.
-    pub sink: Sink,
-    /// Whether its type is a `Terminology_code` whose values are codes of
-    /// the `task priority` group (master09, `Priority_class`).
-    pub priority_code: bool,
+    /// The RM class it commits as, if it names one.
+    pub rm_class: Option<RmClass>,
     /// Whether a person or the engine commits or applies it.
     pub attendance: Attendance,
     /// What fires it.
@@ -227,18 +212,6 @@ pub enum Refusal {
     /// item 1).
     #[error("an {0:?} is never committed unattended")]
     OrderOrCareUnattended(RmClass),
-    /// A `worklist_priority` output with an RM class or a target (master09,
-    /// `Priority_class`).
-    #[error("a worklist_priority output has an RM class or a target")]
-    WorklistToCdr,
-    /// An output of another class with no RM class and no target, which
-    /// would go to the worklist.
-    #[error("only a worklist_priority output goes to the worklist, not one of class {0}")]
-    WorklistOfOtherClass(String),
-    /// A `worklist_priority` output whose type is not a `DV_CODED_TEXT` of
-    /// the `task priority` group (master09, `Priority_class`).
-    #[error("a worklist_priority output is not a task priority code")]
-    WorklistNotPriorityCode,
     /// A system call to an operation `systems` does not declare (section
     /// 10.4 item 8).
     #[error("the systems setting declares no operation {operation} on {service}")]
@@ -291,10 +264,7 @@ pub struct LoadRefused {
 ///
 /// Returns [`LoadRefused`] with every element the policy refuses: an output
 /// whose class is outside the list, a never-unattended class or an
-/// `INSTRUCTION` or `ACTION` on an unattended path, a `worklist_priority`
-/// output with an RM class or a target or of another type than a task
-/// priority code, an output of another class bound to the worklist; and a
-/// dispatch to an undeclared operation or an unconfigured endpoint.
+/// `INSTRUCTION` or `ACTION` on an unattended path; and a dispatch to an undeclared operation or an unconfigured endpoint.
 pub fn classify(
     artefact: &ArtefactDecl,
     systems: &impl Systems,
@@ -329,27 +299,11 @@ pub fn classify(
 /// Classifies one output, or returns every refusal it meets.
 fn classify_output(output: &OutputDecl) -> Result<OutputReport, Vec<Refusal>> {
     let class = &output.class;
-    if let ActionClass::Other(unknown) = class {
-        return Err(vec![Refusal::UnknownClass(unknown.clone())]);
+    if outside_list(class) {
+        return Err(vec![Refusal::UnknownClass(class.as_str().to_owned())]);
     }
     let mut refusals = Vec::new();
-    let rm = match (&output.sink, class) {
-        (Sink::Cdr(_), ActionClass::WorklistPriority) => {
-            refusals.push(Refusal::WorklistToCdr);
-            None
-        }
-        (Sink::Cdr(rm), _) => *rm,
-        (Sink::Worklist, ActionClass::WorklistPriority) => {
-            if !output.priority_code {
-                refusals.push(Refusal::WorklistNotPriorityCode);
-            }
-            None
-        }
-        (Sink::Worklist, _) => {
-            refusals.push(Refusal::WorklistOfOtherClass(class.as_str().to_owned()));
-            None
-        }
-    };
+    let rm = output.rm_class;
     let handling = match output.attendance {
         Attendance::Attended => Handling::Attended,
         Attendance::Unattended => {
@@ -375,13 +329,10 @@ fn classify_output(output: &OutputDecl) -> Result<OutputReport, Vec<Refusal>> {
 }
 
 /// Returns how an unattended output of `class`, committed as `rm`, is
-/// handled: exactly the two acts of CDS master03 are grantable, and every
-/// other output reaches a person.
+/// handled: the one act of CDS master03 is grantable, and every other
+/// output reaches a person.
 fn unattended(class: &ActionClass, rm: Option<RmClass>) -> Handling {
     match (a2b(class), rm) {
-        (Some(A2bAction::WorklistPriority), None) => {
-            Handling::Grantable(A2bAction::WorklistPriority)
-        }
         (Some(A2bAction::Score), Some(rm)) if rm.carries_unattended(class) => {
             Handling::Grantable(A2bAction::Score)
         }

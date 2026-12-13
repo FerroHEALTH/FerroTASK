@@ -78,7 +78,6 @@ mod moves;
 #[cfg(test)]
 mod populate;
 #[cfg(test)]
-mod priority;
 #[cfg(test)]
 mod privacy;
 #[cfg(test)]

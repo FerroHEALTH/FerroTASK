@@ -46,7 +46,6 @@ use uuid::Uuid;
 
 use crate::audit;
 use crate::journal::{Checked, Lane, LaneError};
-use crate::priority::Priorities;
 use crate::scheduler::answers::Answers;
 use crate::settings::snapshot::SettingsCache;
 
@@ -625,7 +624,6 @@ pub struct Scheduler {
     lane: Arc<Lane>,
     claimant: String,
     effect: Arc<dyn TimerEffect>,
-    priorities: Option<Priorities>,
     reevaluator: Option<crate::reevaluate::Reevaluator>,
     rereader: Option<Box<crate::watch::rereads::Rereader>>,
 }
@@ -665,19 +663,9 @@ impl Scheduler {
             lane,
             claimant,
             effect,
-            priorities: None,
             reevaluator: None,
             rereader: None,
         }
-    }
-
-    /// The scheduler with every tick also reverting each A2b priority whose
-    /// authorisation has ended, through `priorities`
-    /// (`docs/architecture.md` section 10.1).
-    #[must_use]
-    pub fn with_priorities(mut self, priorities: Priorities) -> Self {
-        self.priorities = Some(priorities);
-        self
     }
 
     /// The scheduler with every tick also evaluating again, under the
@@ -742,7 +730,7 @@ impl Scheduler {
         let (expired, expiry_stopped, holds_drained) = self.expire(at, stop, &mut fetches).await;
         self.settle_erased(at, stop, &mut fetches).await;
         self.effect.forget();
-        if self.priorities.is_some() || self.reevaluator.is_some() || self.rereader.is_some() {
+        if self.reevaluator.is_some() || self.rereader.is_some() {
             match database_now(&self.store).await {
                 Ok(now) => self.a2b(&now).await,
                 Err(error) => {
@@ -932,19 +920,13 @@ impl Scheduler {
     }
 
     /// The steps of a tick at `now` that read the database clock: the
-    /// re-reads of the watched variables a change made due, the sweep of
-    /// the priorities whose authorisation ended, then the re-evaluation of
-    /// the marked modules.
+    /// re-reads of the watched variables a change made due, then the
+    /// re-evaluation of the marked modules.
     async fn a2b(&self, now: &jiff::ZonedDateTime) {
         if let Some(rereader) = &self.rereader
             && let Err(error) = Box::pin(rereader.drain(now)).await
         {
             tracing::warn!(error = %error, "the re-reads failed; they stay for the next tick");
-        }
-        if let Some(priorities) = &self.priorities
-            && let Err(error) = priorities.sweep(now).await
-        {
-            tracing::warn!(error = %error, "the A2b priority sweep failed; it runs again next tick");
         }
         if let Some(reevaluator) = &self.reevaluator
             && let Err(error) = reevaluator.drain(now).await

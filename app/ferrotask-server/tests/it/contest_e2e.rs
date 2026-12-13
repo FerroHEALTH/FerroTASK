@@ -64,7 +64,6 @@ async fn contests() -> (
         Arc::new(kek()),
         stores.lane(&stores.application),
         log,
-        "ferrotask-service",
     );
     (stores, contests, records)
 }
@@ -90,23 +89,22 @@ async fn only_the_privacy_officer_contests_and_only_the_reviewing_role_decides()
         return;
     }
     let (_stores, contests, records) = contests().await;
-    let now: jiff::ZonedDateTime = "2027-01-04T15:00:00+00:00[UTC]".parse().unwrap();
     let privacy = Person::new("privacy-1", [Role::PrivacyOfficer]);
     let reviewer = Person::new("reviewer-1", [Role::Reviewer]);
     let statement = "the score does not reflect my history";
 
     let refused = contests
-        .contest(&reviewer, DECISION, Output::Score, statement, &now)
+        .contest(&reviewer, DECISION, Output::Score, statement)
         .await
         .unwrap_err();
     assert!(matches!(refused, Refusal::Forbidden), "{refused:?}");
     let refused = contests
-        .contest(&privacy, DECISION, Output::Score, " ", &now)
+        .contest(&privacy, DECISION, Output::Score, " ")
         .await
         .unwrap_err();
     assert!(matches!(refused, Refusal::NoStatement), "{refused:?}");
     let contested = contests
-        .contest(&privacy, DECISION, Output::Score, statement, &now)
+        .contest(&privacy, DECISION, Output::Score, statement)
         .await
         .unwrap();
 

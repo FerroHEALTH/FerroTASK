@@ -215,22 +215,6 @@ fn an_authorised_score_commits_as_an_observation_or_evaluation_only() {
 }
 
 #[test]
-fn a_worklist_priority_authorisation_commits_nothing_to_the_cdr() {
-    assert_eq!(
-        refusals(
-            Mode::Score(authorised(A2bAction::WorklistPriority)),
-            Committer::Service,
-            &entry(RmClass::Observation),
-            &approved(ActionClass::Score)
-        ),
-        [CommitRefusal::NotPermitted {
-            output: "risk_score".to_owned(),
-            class: "score".to_owned()
-        }]
-    );
-}
-
-#[test]
 fn every_class_but_logistics_and_score_is_refused_for_an_unattended_commit() {
     for class in ALL.into_iter().filter(|c| {
         !NEVER_UNATTENDED.contains(c) && !matches!(c, ActionClass::Logistics | ActionClass::Score)

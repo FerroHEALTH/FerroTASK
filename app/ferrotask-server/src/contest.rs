@@ -5,8 +5,7 @@
 //! reviewing role's outcomes (`docs/architecture.md` section 10.2).
 //!
 //! The controller's privacy officer records a data subject's statement
-//! against one output of one decision record and marks it contested; a
-//! contested priority is reverted and pinned in the same transaction
+//! against one output of one decision record and marks it contested
 //! ([`ferrotask_store::contest::contest`]). The reviewing role reads the
 //! contests awaiting review with their statements and records each
 //! outcome. Every step is one transaction with its signed journal entry,
@@ -25,16 +24,12 @@ use ferrotask_store::contest::{
 use ferrotask_store::journal::JournalError;
 use ferrotask_store::seal::Kek;
 use ferrotask_store::store::Store;
-use jiff::ZonedDateTime;
-use openehr_rm::v1_2::common::generic::party_identified::{PartyIdentified, PartyIdentifiedData};
-use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::audit::AccessLog;
 use crate::audit::step::{self, Step};
 use crate::journal::Lane;
-use crate::priority::DATA_CATEGORY;
 use crate::settings::rights::{Person, Role};
 
 /// A contest step that was refused or failed; nothing was stored.
@@ -60,9 +55,8 @@ pub enum Refusal {
     #[error("the contest step's access record could not be stored")]
     Unrecorded(#[source] crate::audit::Unrecorded),
     /// The store refused the step: an unknown decision or contest, an
-    /// erased subject, a decision that set no priority, an output contested
-    /// already, a contest reviewed already or an outcome its output does
-    /// not admit, or a failed read or write.
+    /// erased subject, an output contested already, a contest reviewed
+    /// already, or a failed read or write.
     #[error("the contest step was refused by the store")]
     Store(#[source] ContestError),
 }
@@ -76,11 +70,9 @@ impl Refusal {
             | Self::Store(
                 ContestError::UnknownDecision
                 | ContestError::Erased
-                | ContestError::NoPriority
                 | ContestError::Contested
                 | ContestError::UnknownContest
-                | ContestError::Reviewed
-                | ContestError::Unfitting { .. },
+                | ContestError::Reviewed,
             ) => Logged::MinorFailure,
             Self::SafeMode | Self::SinkUnavailable | Self::Unrecorded(_) | Self::Store(_) => {
                 Logged::SeriousFailure
@@ -106,7 +98,6 @@ pub struct Contests {
     kek: Arc<Kek>,
     lane: Arc<Lane>,
     access: AccessLog,
-    service: PartyProxy,
 }
 
 impl std::fmt::Debug for Contests {
@@ -117,34 +108,20 @@ impl std::fmt::Debug for Contests {
 
 impl Contests {
     /// The service over `store`, sealing under subject keys wrapped under
-    /// `kek`, journalling through `lane`, recording each step in `access`,
-    /// and reverting a contested priority as the service identity
-    /// `client_id`.
+    /// `kek`, journalling through `lane` and recording each step in
+    /// `access`.
     #[must_use]
-    pub fn new(
-        store: Store,
-        kek: Arc<Kek>,
-        lane: Arc<Lane>,
-        access: AccessLog,
-        client_id: &str,
-    ) -> Self {
-        let service = PartyProxy::from(PartyIdentified::from(PartyIdentifiedData {
-            external_ref: None,
-            name: Some(client_id.to_owned()),
-            identifiers: None,
-        }));
+    pub fn new(store: Store, kek: Arc<Kek>, lane: Arc<Lane>, access: AccessLog) -> Self {
         Self {
             store,
             kek,
             lane,
             access,
-            service,
         }
     }
 
     /// Records, for `person`, the data subject's `statement` against the
-    /// `output` of the decision record `decision` at `now`, and marks it
-    /// contested.
+    /// `output` of the decision record `decision`, and marks it contested.
     ///
     /// # Errors
     ///
@@ -157,14 +134,11 @@ impl Contests {
         decision: Uuid,
         output: Output,
         statement: &str,
-        now: &ZonedDateTime,
     ) -> Result<Contested, Refusal> {
         let place = step::reserve(&self.access)
             .await
             .map_err(Refusal::Unrecorded)?;
-        let contested = self
-            .contested(person, decision, output, statement, now)
-            .await;
+        let contested = self.contested(person, decision, output, statement).await;
         let label = decision.to_string();
         settle(place, Step::Contest(&label), person, contested.as_ref()).await;
         contested
@@ -176,7 +150,6 @@ impl Contests {
         decision: Uuid,
         output: Output,
         statement: &str,
-        now: &ZonedDateTime,
     ) -> Result<Contested, Refusal> {
         if !person.holds(Role::PrivacyOfficer) {
             return Err(Refusal::Forbidden);
@@ -195,9 +168,6 @@ impl Contests {
                 output,
                 statement,
                 by: person.subject(),
-                now,
-                service: &self.service,
-                data_category: DATA_CATEGORY,
             },
         )
         .await?;
