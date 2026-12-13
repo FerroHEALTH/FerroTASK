@@ -5,9 +5,10 @@
 //! 25.11 on the ITS-REST binding, over [`SettingsService`].
 //!
 //! `GET /setting` lists every group and `GET /setting/{group}` reads one,
-//! its settings version in its entity tag. A change is a `change_request`:
-//! `POST /setting/{group}/change_request` proposes the group's new value
-//! under `If-Match` on that version, `POST /change_request/{id}/decision`
+//! its settings version in its entity tag; the group `user_mapping` holds
+//! the user mappings ([`super::user_mappings`]). A change is a
+//! `change_request`: `POST /change_request` with the group and its new
+//! value proposes it, under `If-Match` on the group's version, `POST /change_request/{id}/decision`
 //! approves or refuses it, and `DELETE /change_request/{id}` withdraws it.
 //! A change in the safe direction takes effect at once. An invalid value is
 //! refused with every failing field path and stores nothing, and a proposer
@@ -53,6 +54,9 @@ fn refusal(refused: Refusal) -> ApiError {
 fn service(api: &Shared) -> Result<&SettingsService, ApiError> {
     Ok(&api.operations()?.settings)
 }
+
+/// The name of the group that holds the user mappings.
+const USER_MAPPING: &str = "user_mapping";
 
 /// The group a path names.
 fn group(name: &str) -> Result<Group, ApiError> {
@@ -117,17 +121,21 @@ async fn current(api: &Shared, group: Group) -> Result<Row, ApiError> {
 }
 
 /// `GET /setting/{group}`: one group's current value, its settings version
-/// in its entity tag.
+/// in its entity tag; for `user_mapping`, the newest row of every mapping.
 ///
 /// # Errors
 ///
-/// [`proc::NOT_FOUND`] for no such group, and [`proc::UNAVAILABLE`] when
-/// it cannot be read or is not seeded.
+/// [`proc::NOT_FOUND`] for no such group, [`proc::FORBIDDEN`] for the user
+/// mappings to a person who is no administrator, and
+/// [`proc::UNAVAILABLE`] when it cannot be read or is not seeded.
 pub async fn get(
     api: Shared,
-    _principal: Principal,
+    principal: Principal,
     Path(name): Path<String>,
 ) -> Result<Response, ApiError> {
+    if name == USER_MAPPING {
+        return crate::api::user_mappings::list(&api, &principal).await;
+    }
     let group = group(&name)?;
     let row = current(&api, group).await?;
     let tag = Tag::new(group.name(), row.id);
@@ -164,9 +172,18 @@ struct Identifier {
     uid: i64,
 }
 
-/// `POST /setting/{group}/change_request`: proposes a group's new value.
+/// A change request's body: the group it changes and its new value.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Proposed {
+    group: String,
+    value: Box<RawValue>,
+}
+
+/// `POST /change_request`: proposes a group's new value, or for the group
+/// `user_mapping` a mapping ([`super::user_mappings`]).
 ///
-/// The body replaces the version `If-Match` names. A change in the safe
+/// A setting's value replaces the version `If-Match` names. A change in the safe
 /// direction takes effect at once and answers `200` with the group's new
 /// tag; any other is a change request waiting for its approver, answered
 /// `201` with its `Location`.
@@ -180,18 +197,20 @@ struct Identifier {
 pub async fn propose(
     api: Shared,
     principal: Principal,
-    Path(name): Path<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
-    let group = group(&name)?;
+    let proposed: Proposed = binding::json(&body)?;
+    if proposed.group == USER_MAPPING {
+        return crate::api::user_mappings::propose(&api, &principal, &headers, &proposed.value)
+            .await;
+    }
+    let group = group(&proposed.group)?;
     let row = current(&api, group).await?;
     Tag::new(group.name(), row.id).check(&headers)?;
-    let json = std::str::from_utf8(&body)
-        .map_err(|_not_text| ApiError::new(proc::REQUEST, "the value is no UTF-8 text"))?;
     let committed = service(&api)?
-        .propose(&principal.person, group, row.id, json)
+        .propose(&principal.person, group, row.id, proposed.value.get())
         .await
         .map_err(refusal)?;
     let Committed::Proposed { proposal } = committed else {
