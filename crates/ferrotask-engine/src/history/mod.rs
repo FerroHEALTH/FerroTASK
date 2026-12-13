@@ -560,20 +560,14 @@ pub fn value_uid(
 }
 
 /// Returns the `RECORD_EVENT` of a set of the context value `value`, which
-/// replaces whatever its variable held in its scope: every attribute but
-/// the value, with `source` cleared when the set names none.
+/// replaces whatever its variable held in its scope: every attribute but the
+/// value, and every other attribute of the class made absent.
 ///
 /// # Errors
 ///
-/// Returns the [`EventRefusal`] of [`Delta::of`].
+/// Returns the [`EventRefusal`] of [`Delta::replacing`].
 pub fn value_set(header: Header, value: &ContextValue) -> Result<Pending, EventRefusal> {
-    let delta = Delta::of(None, value)?.ok_or(EventRefusal::Unchanged)?;
-    let delta = if value.source.is_none() {
-        delta.clearing("source")
-    } else {
-        delta
-    };
-    event(header, Verb::Record, Some(delta))
+    event(header, Verb::Record, Some(Delta::replacing(value)?))
 }
 
 /// Returns the `OCCURRENCE_EVENT` of `occurrence`.

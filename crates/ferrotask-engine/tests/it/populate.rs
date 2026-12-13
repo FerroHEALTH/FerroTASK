@@ -139,10 +139,13 @@ fn kind(populated: &Populated) -> String {
             assert_eq!(Some(&populated.value.uid), event.target.as_ref());
             assert_eq!(populated.value.variable, change["variable"]);
             assert_eq!(None, change.get("value"), "never the value");
-            assert_eq!(
-                Some(vec!["source".to_owned()]),
-                event.cleared,
-                "the call names no entry"
+            assert!(
+                event
+                    .cleared
+                    .as_ref()
+                    .is_some_and(|cleared| cleared.iter().any(|name| name == "source")),
+                "the call names no entry: {:?}",
+                event.cleared
             );
             change["state"].as_str().unwrap().to_owned()
         }

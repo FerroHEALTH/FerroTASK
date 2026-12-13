@@ -79,6 +79,9 @@ pub enum ErasureError {
     /// A statement failed.
     #[error("an erasure statement failed")]
     Store(#[from] sqlx::Error),
+    /// A tombstone's event could not be built.
+    #[error("a tombstone's event could not be built")]
+    Event(#[source] ferrotask_engine::history::EventRefusal),
     /// A history record could not be written.
     #[error("an erasure's history record could not be written")]
     History(#[from] HistoryError),
