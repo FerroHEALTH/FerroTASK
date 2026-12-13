@@ -6,7 +6,8 @@
 //! sections 10.2 and 11.1; GDPR Art 22(3)).
 //!
 //! Every `UNATTENDED_ACT_RECORD` of an EHR is readable at
-//! `/ehr/{ehr_id}/unattended_act/{uid}` by a caller who reads that EHR.
+//! `/unattended_act/{uid}` by a caller who reads that EHR, and listed by
+//! `GET /unattended_act?ehr_id=`.
 //! An act's `uid` is `<decision record uid>::<output>`, one act per output
 //! of a decision record: our own design, since master10 gives an act no
 //! identifier. A privacy officer records the data subject's point of view
@@ -14,7 +15,7 @@
 //! …/contest/{cid}/review` under `If-Match` with the contest's tag.
 
 use axum::body::Bytes;
-use axum::extract::Path;
+use axum::extract::{Path, RawQuery};
 use axum::response::Response;
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_store::contest::{ContestError, Outcome, Output};
@@ -79,23 +80,36 @@ struct Identifier {
     uid: String,
 }
 
-/// `GET /ehr/{ehr_id}/unattended_act`: every unattended act of the EHR the
+/// `GET /unattended_act?ehr_id=`: every unattended act of the EHR the
 /// caller reads, in the order they were recorded.
 ///
 /// # Errors
 ///
+/// `B-REQUEST` for a query that names no `ehr_id` or another parameter,
 /// `B-NOT-FOUND` for an EHR the caller does not read, `B-CDR` when the CDR
 /// does not answer the access check, and `B-UNAVAILABLE`.
 pub async fn list(
     api: Shared,
     principal: Principal,
-    Path(ehr_id): Path<String>,
+    RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
+    let mut ehr_id = None;
+    for (name, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
+        if name != "ehr_id" {
+            return Err(ApiError::new(
+                cds::REQUEST,
+                format!("the list takes no parameter {name}"),
+            ));
+        }
+        ehr_id = Some(value.into_owned());
+    }
+    let ehr_id =
+        ehr_id.ok_or_else(|| ApiError::new(cds::REQUEST, "the list names its EHR in ehr_id"))?;
     let acts = acts(&api, &principal, &ehr_id).await?;
     Ok(binding::read(&acts, None))
 }
 
-/// `GET /ehr/{ehr_id}/unattended_act/{uid}`: one unattended act.
+/// `GET /unattended_act/{uid}`: one unattended act.
 ///
 /// # Errors
 ///
@@ -104,13 +118,13 @@ pub async fn list(
 pub async fn get(
     api: Shared,
     principal: Principal,
-    Path((ehr_id, uid)): Path<(String, String)>,
+    Path(uid): Path<String>,
 ) -> Result<Response, ApiError> {
-    let act = one(&api, &principal, &ehr_id, &uid).await?;
+    let act = one(&api, &principal, &uid).await?;
     Ok(binding::read(&act, None))
 }
 
-/// `POST /ehr/{ehr_id}/unattended_act/{uid}/contest`: records the data
+/// `POST /unattended_act/{uid}/contest`: records the data
 /// subject's point of view on the act (section 10.2).
 ///
 /// # Errors
@@ -121,13 +135,13 @@ pub async fn get(
 pub async fn contest(
     api: Shared,
     principal: Principal,
-    Path((ehr_id, uid)): Path<(String, String)>,
+    Path(uid): Path<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers).map_err(ApiError::in_cds)?;
     let body: Contest = binding::json(&body).map_err(ApiError::in_cds)?;
-    let act = one(&api, &principal, &ehr_id, &uid).await?;
+    let act = one(&api, &principal, &uid).await?;
     let (decision, output) = owner(&act)?;
     let now = crate::api::proposal_ops::now(&api).await?;
     let contested = api
@@ -145,7 +159,7 @@ pub async fn contest(
         .map_err(|refused| refusal(&refused))?;
     let cid = contested.contest.to_string();
     Ok(Created {
-        location: format!("/ehr/{ehr_id}/unattended_act/{uid}/contest/{cid}"),
+        location: format!("/unattended_act/{uid}/contest/{cid}"),
         tag: Some(Tag::new(&cid, OPEN)),
         identifier: Identifier { uid: cid.clone() },
         representation: Contested {
@@ -158,7 +172,7 @@ pub async fn contest(
     .answer(Prefer::of(&headers)))
 }
 
-/// `POST /ehr/{ehr_id}/unattended_act/{uid}/contest/{cid}/review`: the
+/// `POST /unattended_act/{uid}/contest/{cid}/review`: the
 /// reviewer's outcome on the contest `cid`, under `If-Match` with the
 /// contest's tag.
 ///
@@ -172,7 +186,7 @@ pub async fn contest(
 pub async fn review(
     api: Shared,
     principal: Principal,
-    Path((ehr_id, uid, cid)): Path<(String, String, String)>,
+    Path((uid, cid)): Path<(String, String)>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
@@ -181,7 +195,7 @@ pub async fn review(
         .check(&headers)
         .map_err(ApiError::in_cds)?;
     let body: Review = binding::json(&body).map_err(ApiError::in_cds)?;
-    one(&api, &principal, &ehr_id, &uid).await?;
+    one(&api, &principal, &uid).await?;
     let contest = Uuid::try_parse(&cid)
         .map_err(|_unread| ApiError::new(cds::NOT_FOUND, "no such contest is readable"))?;
     let outcome = match body.outcome.defining_code.code_string.as_str() {
@@ -204,7 +218,7 @@ pub async fn review(
         .await
         .map_err(|refused| refusal(&refused))?;
     Ok(Created {
-        location: format!("/ehr/{ehr_id}/unattended_act/{uid}/contest/{cid}/review"),
+        location: format!("/unattended_act/{uid}/contest/{cid}/review"),
         tag: None,
         identifier: Identifier {
             uid: sequence.to_string(),
@@ -262,9 +276,21 @@ async fn acts(api: &Api, principal: &Principal, ehr_id: &str) -> Result<Vec<Act>
     Ok(acts)
 }
 
-/// The act `uid` of the EHR `ehr_id` `principal` reads.
-async fn one(api: &Api, principal: &Principal, ehr_id: &str, uid: &str) -> Result<Act, ApiError> {
-    acts(api, principal, ehr_id)
+/// The act `uid` `principal` reads, of the EHR its decision record's
+/// result names.
+async fn one(api: &Api, principal: &Principal, uid: &str) -> Result<Act, ApiError> {
+    let unknown = || ApiError::new(cds::NOT_FOUND, NOT_FOUND);
+    let decision = uid
+        .split_once(SEPARATOR)
+        .and_then(|(decision, _)| Uuid::try_parse(decision).ok())
+        .ok_or_else(unknown)?;
+    let body = decision::open(api.store.pool(), decision, &api.kek)
+        .await
+        .map_err(|error| ApiError::store(&error).in_cds())?
+        .ok_or_else(unknown)?;
+    let result: openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult =
+        serde_json::from_slice(&body).map_err(|error| ApiError::store(&error).in_cds())?;
+    acts(api, principal, result.subject.value())
         .await?
         .into_iter()
         .find(|act| act.uid == uid)

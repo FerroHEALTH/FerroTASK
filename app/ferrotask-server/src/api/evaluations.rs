@@ -5,12 +5,11 @@
 //! master10, "The evaluation service"; master14, rules C2 to C4;
 //! `docs/architecture.md` section 11.1).
 //!
-//! `POST /ehr/{ehr_id}/evaluation` evaluates a deployed module for the EHR
-//! under the caller's own CDR access and answers `201` with the result's
-//! `Location`, whatever its status; a request the module refuses answers
-//! `422` with its `R-` code and keeps nothing. `GET
-//! /ehr/{ehr_id}/evaluation/{uid}` answers the result to a caller who reads
-//! its EHR, and `404` with `R-RESULT-UNKNOWN` for an unknown and an
+//! `POST /evaluation` evaluates a deployed module for the EHR the request's
+//! `subject` names under the caller's own CDR access and answers `201` with
+//! the result's `Location`, whatever its status; a request the module
+//! refuses answers `422` with its `R-` code and keeps nothing. `GET
+//! /evaluation/{uid}` answers the result to a caller who reads its EHR, and `404` with `R-RESULT-UNKNOWN` for an unknown and an
 //! unreadable `uid` alike. `GET /definition/cds/{module_id}/data_requirement`
 //! answers each data requirement of a deployed module's import closure with
 //! its compiled query and its window at `instant` in `time_zone`.
@@ -22,6 +21,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, RawQuery};
 use axum::response::Response;
 use ferrotask_cds::set::LoadedModule;
+use ferrotask_engine::cdr::CdrPort;
 use http::{HeaderMap, Method, StatusCode};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -48,14 +48,14 @@ struct Identifier {
     uid: String,
 }
 
-/// `POST /ehr/{ehr_id}/evaluation`: `evaluate` (master10) of the
-/// `EVALUATION_REQUEST` body for the EHR `ehr_id`, requested by the
-/// caller whatever the body says (master14).
+/// `POST /evaluation`: `evaluate` (master10) of the `EVALUATION_REQUEST`
+/// body for the EHR its `subject` names, requested by the caller whatever
+/// the body says (master14).
 ///
 /// # Errors
 ///
-/// `B-REQUEST` for a body that does not read or whose subject is not the
-/// EHR of the path, `422` with the `R-` code of a refused request,
+/// `B-REQUEST` for a body that does not read, `B-NOT-FOUND` for an EHR the
+/// caller does not read, `422` with the `R-` code of a refused request,
 /// `B-FORBIDDEN` for a caller whose grant does not cover the module, and
 /// `B-UNAVAILABLE` when the deployed modules or the store cannot be read.
 #[expect(
@@ -65,7 +65,6 @@ struct Identifier {
 pub async fn evaluate(
     api: Shared,
     principal: Principal,
-    Path(ehr_id): Path<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
@@ -79,15 +78,10 @@ pub async fn evaluate(
     .await?;
     let mut request: EvaluationRequest = serde_json::from_value(value)
         .map_err(|_unread| ApiError::new(cds::REQUEST, "the body is no EVALUATION_REQUEST"))?;
-    if request.subject.value() != ehr_id {
-        return Err(ApiError::new(
-            cds::REQUEST,
-            "the request's subject is not the EHR of its path",
-        ));
-    }
     principal
-        .authorise(&request.module.value, Some(&ehr_id))
+        .authorise(&request.module.value, Some(request.subject.value()))
         .map_err(ApiError::in_cds)?;
+    readable_ehr(&principal, request.subject.value()).await?;
     principal
         .person
         .subject()
@@ -106,7 +100,7 @@ pub async fn evaluate(
     )
     .await?;
     Ok(Created {
-        location: format!("/ehr/{ehr_id}/evaluation/{}", uid.value()),
+        location: format!("/evaluation/{}", uid.value()),
         tag: None,
         identifier: Identifier {
             uid: uid.value().to_owned(),
@@ -114,6 +108,26 @@ pub async fn evaluate(
         representation: result,
     }
     .answer(Prefer::of(&headers)))
+}
+
+/// Whether `principal` reads the EHR `ehr_id`: `B-NOT-FOUND` otherwise,
+/// as for an EHR that does not exist (master14, rule C4).
+///
+/// # Errors
+///
+/// `B-NOT-FOUND` for an EHR the caller does not read and `B-CDR` when the
+/// CDR does not answer the access check.
+pub(crate) async fn readable_ehr(principal: &Principal, ehr_id: &str) -> Result<(), ApiError> {
+    if principal
+        .cdr
+        .reads_ehr(&ferrotask_engine::cdr::EhrId::new(ehr_id))
+        .await
+        .map_err(|error| ApiError::cdr(&error).in_cds())?
+    {
+        Ok(())
+    } else {
+        Err(ApiError::new(cds::NOT_FOUND, "no such EHR is readable"))
+    }
 }
 
 /// The result `service` kept under `uid`.
@@ -133,8 +147,8 @@ pub(crate) async fn kept(
         .ok_or_else(|| ApiError::new(cds::UNAVAILABLE, "the kept result does not read"))
 }
 
-/// The result `uid` of the EHR `ehr_id` that the caller reads and whose
-/// module the caller's grant covers.
+/// The result `uid` whose EHR the caller reads and whose module the
+/// caller's grant covers.
 ///
 /// # Errors
 ///
@@ -143,7 +157,6 @@ pub(crate) async fn kept(
 pub(crate) async fn readable(
     api: &Shared,
     principal: &Principal,
-    ehr_id: &str,
     uid: &str,
 ) -> Result<EvaluationResult, ApiError> {
     let service = service(api, None).await?;
@@ -157,28 +170,25 @@ pub(crate) async fn readable(
         .get_result(&uid, &principal.cdr)
         .await
         .map_err(|error| refused(&error))?;
-    if result.subject.value() != ehr_id {
-        return Err(unknown());
-    }
     principal
-        .authorise(&result.module.value, Some(ehr_id))
+        .authorise(&result.module.value, Some(result.subject.value()))
         .map_err(|_refused| unknown())?;
     Ok(result)
 }
 
-/// `GET /ehr/{ehr_id}/evaluation/{uid}`: `get_result` (master10).
+/// `GET /evaluation/{uid}`: `get_result` (master10).
 ///
 /// # Errors
 ///
 /// `404` with `R-RESULT-UNKNOWN` for a `uid` no result readable by the
-/// caller in the EHR `ehr_id` is kept under, `B-CDR` when the CDR does not
+/// caller is kept under, `B-CDR` when the CDR does not
 /// answer the access check, and `B-UNAVAILABLE`.
 pub async fn get_result(
     api: Shared,
     principal: Principal,
-    Path((ehr_id, uid)): Path<(String, String)>,
+    Path(uid): Path<String>,
 ) -> Result<Response, ApiError> {
-    let result = readable(&api, &principal, &ehr_id, &uid).await?;
+    let result = readable(&api, &principal, &uid).await?;
     Ok(binding::read(&result, None))
 }
 
@@ -342,42 +352,32 @@ impl Routes {
     /// The evaluation service's routes and the unattended acts and their
     /// contests (CDS 3.0.0 draft master14).
     pub(super) fn evaluations(self) -> Self {
-        self.route(
-            &Method::POST,
-            "/ehr/{ehr_id}/evaluation",
-            "evaluate",
-            evaluate,
-        )
-        .route(
-            &Method::GET,
-            "/ehr/{ehr_id}/evaluation/{uid}",
-            "get_result",
-            get_result,
-        )
-        .route(
-            &Method::GET,
-            "/ehr/{ehr_id}/unattended_act",
-            "list_unattended_acts",
-            crate::api::acts::list,
-        )
-        .route(
-            &Method::GET,
-            "/ehr/{ehr_id}/unattended_act/{uid}",
-            "get_unattended_act",
-            crate::api::acts::get,
-        )
-        .route(
-            &Method::POST,
-            "/ehr/{ehr_id}/unattended_act/{uid}/contest",
-            "contest",
-            crate::api::acts::contest,
-        )
-        .route(
-            &Method::POST,
-            "/ehr/{ehr_id}/unattended_act/{uid}/contest/{cid}/review",
-            "review_contest",
-            crate::api::acts::review,
-        )
+        self.route(&Method::POST, "/evaluation", "evaluate", evaluate)
+            .route(&Method::GET, "/evaluation/{uid}", "get_result", get_result)
+            .route(
+                &Method::GET,
+                "/unattended_act",
+                "list_unattended_acts",
+                crate::api::acts::list,
+            )
+            .route(
+                &Method::GET,
+                "/unattended_act/{uid}",
+                "get_unattended_act",
+                crate::api::acts::get,
+            )
+            .route(
+                &Method::POST,
+                "/unattended_act/{uid}/contest",
+                "contest",
+                crate::api::acts::contest,
+            )
+            .route(
+                &Method::POST,
+                "/unattended_act/{uid}/contest/{cid}/review",
+                "review_contest",
+                crate::api::acts::review,
+            )
     }
 }
 

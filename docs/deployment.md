@@ -210,26 +210,18 @@ each route for every resource:
 | `POST` | `/deployment` | `user/plan-*.u` | the record or body | any caller the scope admits |
 | `GET` | `/deployment/{deployment_id}` | `user/plan-*.r` | the record or body | any caller the scope admits |
 | `PUT` | `/deployment/{deployment_id}` | `user/plan-*.u` | the record or body | any caller the scope admits |
-| `GET` | `/versioned_deployment/{deployment_id}/revision_history` | `user/plan-*.r` | the record or body | any caller the scope admits |
-| `POST` | `/ehr/{ehr_id}/work_plan_execution` | `user/execution-*.c` | the record or body | any caller the scope admits |
+| `GET` | `/deployment/{deployment_id}/history` | `user/plan-*.r` | the record or body | any caller the scope admits |
 | `POST` | `/work_plan_execution` | `user/execution-*.c` | the record or body | any caller the scope admits |
 | `GET` | `/work_plan_execution/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
-| `GET` | `/ehr/{ehr_id}/work_plan_execution/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
 | `POST` | `/work_plan_execution/{uid}/status` | `user/execution-*.u` | the record or body | any caller the scope admits |
 | `GET` | `/work_plan_execution/{uid}/history` | `user/execution-*.r` | the record or body | any caller the scope admits |
 | `GET` | `/work_plan_execution/{uid}/history/{sequence}` | `user/execution-*.r` | the record or body | any caller the scope admits |
 | `GET` | `/task_execution/{uid}` | `user/task-*.r` | the record or body | any caller the scope admits |
-| `GET` | `/ehr/{ehr_id}/task_execution/{uid}` | `user/task-*.r` | the record or body | any caller the scope admits |
 | `POST` | `/task_execution/{uid}/transition` | `user/task-*.u` | the record or body | any caller the scope admits |
 | `PUT` | `/work_plan_execution/{uid}` | `user/execution-*.u` | the record or body | any caller the scope admits |
 | `POST` | `/work_plan_execution/{uid}/notification` | `user/execution-*.u` | the record or body | any caller the scope admits |
 | `GET` | `/work_plan_execution` | `user/execution-*.s` | every resource | any caller the scope admits |
-| `GET` | `/ehr/{ehr_id}/work_plan_execution` | `user/execution-*.s` | every resource | any caller the scope admits |
-| `POST` | `/work_plan_execution/query` | `user/execution-*.s` | every resource | any caller the scope admits |
-| `GET` | `/population` | `user/execution-*.s` | every resource | any caller the scope admits |
-| `POST` | `/population` | `user/execution-*.s` | every resource | any caller the scope admits |
 | `GET` | `/task_plan_execution/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
-| `GET` | `/history_segment/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
 | `GET` | `/group_execution/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
 | `POST` | `/group_execution/{uid}/discretionary_item` | `user/execution-*.u` | the record or body | any caller the scope admits |
 | `POST` | `/group_execution/{uid}/branch_choice` | `user/execution-*.u` | the record or body | any caller the scope admits |
@@ -239,24 +231,22 @@ each route for every resource:
 | `GET` | `/change_set/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
 | `POST` | `/task_execution/{uid}/allocation` | `user/task-*.u` | the record or body | any caller the scope admits |
 | `POST` | `/task_execution` | `user/task-*.c` | the record or body | any caller the scope admits |
-| `PUT` | `/task_execution/{uid}/priority` | `user/task-*.u` | the record or body | any caller the scope admits |
-| `DELETE` | `/task_execution/{uid}/priority` | `user/task-*.u` | the record or body | any caller the scope admits |
-| `PUT` | `/task_execution/{uid}/business_status` | `user/task-*.u` | the record or body | any caller the scope admits |
+| `PATCH` | `/task_execution/{uid}` | `user/task-*.u` | the record or body | any caller the scope admits |
 | `GET` | `/hold/{uid}` | `user/task-*.r` | the record or body | any caller the scope admits |
 | `POST` | `/hold/{uid}/acknowledgement` | `user/task-*.u` | the record or body | any caller the scope admits |
 | `GET` | `/worklist` | `user/task-*.s` | every resource | any caller the scope admits |
 | `POST` | `/worklist` | `user/task-*.s` | every resource | any caller the scope admits |
 | `POST` | `/callback_notification` | `user/task-*.u` | every resource | any caller the scope admits |
 | `GET` | `/decision_record/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
-| `POST` | `/ehr/{ehr_id}/evaluation` | `user/evaluation-*.c` | the record or body | any caller the scope admits |
-| `GET` | `/ehr/{ehr_id}/evaluation/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
-| `POST` | `/ehr/{ehr_id}/evaluation/{uid}/feedback` | `user/evaluation-*.c` | the record or body | any caller the scope admits |
-| `POST` | `/ehr/{ehr_id}/decision_trigger` | `user/evaluation-*.c` | the record or body | any caller the scope admits |
+| `POST` | `/evaluation` | `user/evaluation-*.c` | the record or body | any caller the scope admits |
+| `GET` | `/evaluation/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/decision_record/{uid}/feedback` | `user/evaluation-*.c` | the record or body | any caller the scope admits |
+| `POST` | `/decision_trigger` | `user/evaluation-*.c` | the record or body | any caller the scope admits |
 | `GET` | `/decision_service` | `user/evaluation-*.s` | every resource | any caller the scope admits |
-| `GET` | `/ehr/{ehr_id}/unattended_act` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
-| `GET` | `/ehr/{ehr_id}/unattended_act/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
-| `POST` | `/ehr/{ehr_id}/unattended_act/{uid}/contest` | `user/evaluation-*.u` | the record or body | the privacy officer |
-| `POST` | `/ehr/{ehr_id}/unattended_act/{uid}/contest/{cid}/review` | `user/evaluation-*.u` | the record or body | the reviewing role |
+| `GET` | `/unattended_act` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
+| `GET` | `/unattended_act/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/unattended_act/{uid}/contest` | `user/evaluation-*.u` | the record or body | the privacy officer |
+| `POST` | `/unattended_act/{uid}/contest/{cid}/review` | `user/evaluation-*.u` | the record or body | the reviewing role |
 | `GET` | `/setting` | `user/admin-setting.s` | the area `setting` | an administrator, a clinical approver or the privacy officer |
 | `GET` | `/setting/{group}` | `user/admin-setting.r` | the area `setting` | an administrator, a clinical approver or the privacy officer |
 | `POST` | `/setting/{group}/change_request` | `user/admin-setting.c` | the area `setting` | an administrator, a clinical approver or the privacy officer |
@@ -275,8 +265,6 @@ each route for every resource:
 | `POST` | `/subscription` | `user/admin-subscription.c` | the area `subscription` | any caller the scope admits |
 | `GET` | `/subscription/{uid}` | `user/admin-subscription.r` | the area `subscription` | any caller the scope admits |
 | `DELETE` | `/subscription/{uid}` | `user/admin-subscription.d` | the area `subscription` | any caller the scope admits |
-| `GET` | `/safe_mode` | `user/admin-safe_mode.r` | the area `safe_mode` | an administrator or a clinical approver |
-| `DELETE` | `/safe_mode` | `user/admin-safe_mode.d` | the area `safe_mode` | an administrator or a clinical approver |
 
 The roles come from the token's `roles`, `groups` or `entitlements` claim
 (RFC 9068 §2.2.3.1). `[auth] administrator_claim` names the administrator's

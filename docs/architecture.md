@@ -2826,10 +2826,9 @@ binding follows ITS-REST Release-1.1.0's own precedents:
   collection name in lower-case snake case, singular, as ITS-REST names RM
   classes (`/ehr/{ehr_id}/composition/{uid_based_id}`). No route uses the
   `$operation` form, which is FHIR's (R4 §3.1.0, Extended Operations) and
-  appears nowhere in ITS-REST. A record of one patient is a resource at
-  `/<class>/{uid}` and also at `/ehr/{ehr_id}/<class>/{uid}`, after
-  ITS-REST's "Multiple identifiers for the same resource"; a record of a
-  group subject has no EHR and only the first address.
+  appears nowhere in ITS-REST. Each resource has one address,
+  `/<class>/{uid}`: a record names its patient in its own `ehr_id`, a list
+  takes `?ehr_id=`, and a `patient/` grant reaches only its launch EHR.
 - **A lifecycle move is a `POST` of its event.** A transition, an
   allocation, a status change of a work plan execution, a branch choice, a
   notification, a proposal decision and a hold acknowledgement are posted
@@ -2843,9 +2842,10 @@ binding follows ITS-REST Release-1.1.0's own precedents:
   verb, since two verbs reach one state from one state (`release` and
   `start_early`, `cancel` and `abandon`) and the history records the
   verb.
-- **An attribute with no state machine is a sub-resource replaced by
-  `PUT`** (`priority`, `business_status`, a definition's
-  `lifecycle_state`), after ITS-REST's `PUT` of a composition's `tags`.
+- **An attribute with no state machine changes by `PATCH`** of its
+  record, a JSON merge patch (RFC 7396) naming one attribute (a task's
+  `priority`, `null` clearing a pin, or `business_status`); a definition's
+  `lifecycle_state` is a sub-resource replaced by `PUT`.
 - **An end kept for audit is a `DELETE`** that records the end and keeps
   the record (an approval retired, a grant withdrawn, a halt released, a
   subscription ended), after ITS-REST's rule that the direct methods on a
@@ -2853,8 +2853,7 @@ binding follows ITS-REST Release-1.1.0's own precedents:
   'native' way" (Overview, openehr-version and openehr-audit-details).
 - **A new record related by a draft attribute is a `POST` to its
   collection** with that attribute: a retry is `POST /task_execution` with
-  `retry_of`, a replacement `POST /ehr/{ehr_id}/work_plan_execution` with
-  `replaces`.
+  `retry_of`, a replacement `POST /work_plan_execution` with `replaces`.
 - **An atomic batch is a `CHANGE_SET`**, the binding's class after
   ITS-REST's `CONTRIBUTION`: members applied all or none, kept as a record
   and read back at `/change_set/{uid}`. `bulk_transition`, `bulk_assign`
@@ -2869,9 +2868,9 @@ and `representation` are honoured as ITS-REST's "Representation details
 negotiation" defines them, `minimal` by default; under `representation` an
 event `POST` answers the record after the change. `Location` is sent only
 on `201` (Overview, "Location"). Lists take `offset` and `fetch` (Query
-API, "Common Headers and Query Parameters"), and a search is also offered
-by `POST` of the draft's filter class. A request for one EHR may carry
-`openehr-ehr-id`. On a transition that commits a performer's composition,
+API, "Common Headers and Query Parameters"), and the worklist is also
+searched by `POST` of its filter class. A request that makes a record for
+one EHR names it in `openehr-ehr-id`. On a transition that commits a performer's composition,
 `openehr-template-id`, `openehr-version` and `openehr-audit-details` apply
 to that commit as ITS-REST defines them, with the committer always the
 caller; on FerroTASK's own records the actor is the caller and a
@@ -2905,17 +2904,17 @@ state), `412`, `422`, `502` (a CDR failure) and `503`.
 |---|---|
 | Definitions | `POST /definition/proc` and `/definition/cds` load a work plan definition or a decision module by its identifier (the PROC draft's `load_definition`, the CDS load of section 6.8), `POST /definition/validation` validates without storing, `GET /definition/{proc,cds}` lists, `GET /definition/{proc,cds}/{id}` reads with its content hash and lifecycle state in its tag, `GET .../load_report`, and `PUT /definition/proc/{id}/lifecycle_state` moves a definition under `If-Match` |
 | Approvals and grants | records about an artefact, under its path so its family's scope covers them: `POST /definition/{proc,cds}/{id}/approval` with the confirmed action classes, `GET .../approval` and `.../approval/{row}`, and `POST .../retirement` with its reason and risk reference, which retires the artefact (section 25.10) and keeps it readable; `POST /definition/cds/{id}/automation_grant`, `GET` it and `.../automation_grant/{grant}`, and `DELETE .../automation_grant/{grant}` under `If-Match` with its reason in `openehr-audit-details`, which keeps the grant and its withdrawal; each a separate person from the uploader, the authors and the deployer where section 10.2 says so |
-| Deployments | `POST /deployment`, `GET` and `PUT /deployment/{deployment_id}`, versioned as an ITS-REST `COMPOSITION` (the governance profile, `docs/governance/ferrohealth_governance_profile.adoc`, "Deployments"; section 8.1) |
-| Work plan executions | `POST /ehr/{ehr_id}/work_plan_execution` (one individual subject) and `POST /work_plan_execution` (a group subject), `GET` and `PUT` by uid, `POST .../status` for `activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution` and `mark_execution_in_error`, `POST .../notification`, `GET .../history` and `.../history/{sequence}`, `GET /work_plan_execution` and `/ehr/{ehr_id}/work_plan_execution` to list, `POST /work_plan_execution/query` to search, `GET /task_plan_execution/{uid}` and `GET /history_segment/{uid}` (sections 7.2, 7.5, 7.8 and 8.4) |
+| Deployments | `POST /deployment`, `GET` and `PUT /deployment/{deployment_id}`, `GET .../history`, versioned as an ITS-REST `COMPOSITION` (the governance profile, `docs/governance/ferrohealth_governance_profile.adoc`, "Deployments"; section 8.1) |
+| Work plan executions | `POST /work_plan_execution` (an individual subject's EHR in `openehr-ehr-id`, or a group subject), `GET` and `PUT` by uid, `POST .../status` for `activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution` and `mark_execution_in_error`, `POST .../notification`, `GET .../history` (by sequence or history segment) and `.../history/{sequence}`, `GET /work_plan_execution` the one search, by the `POPULATION_FILTER` members and `ehr_id`, answering `query_population` under `view=population`, and `GET /task_plan_execution/{uid}` (sections 7.2, 7.5, 7.8 and 8.4) |
 | Groups | `GET /group_execution/{uid}`, `POST .../branch_choice`, `POST .../discretionary_item` (section 7.4) |
-| Task executions | `GET /task_execution/{uid}`, `POST .../transition` by a verb of section 7.3's table that a performer may cause, `POST .../allocation` for `claim`, `release`, `assign` and `reassign`, `PUT .../priority` and `.../business_status`, `DELETE .../priority` for a clinician's pin, `POST /task_execution` with `retry_of` |
+| Task executions | `GET /task_execution/{uid}`, `POST .../transition` by a verb of section 7.3's table that a performer may cause, `POST .../allocation` for `claim`, `release`, `assign` and `reassign`, `PATCH` of `priority` (`null` clears a clinician's pin) or `business_status`, `POST /task_execution` with `retry_of` |
 | Proposals and holds | `GET /proposal/{uid}` and `POST .../decision` (`confirm_move`, `reject_move`), `GET /hold/{uid}` and `POST .../acknowledgement` |
 | Change sets | `POST /change_set` and `GET /change_set/{uid}` |
-| Worklist and population | `GET` and `POST /worklist` (`query_worklist`: the caller's open task executions and proposals, filtered by role and re-checked under the caller's own token at list time, 11.3, in the draft's order by `priority`, an A2b value reverted once section 10.1 no longer allows it), `GET` and `POST /population` |
+| Worklist | `GET` and `POST /worklist` (`query_worklist`: the caller's open task executions and proposals, filtered by role and re-checked under the caller's own token at list time, 11.3, in the draft's order by `priority`, an A2b value reverted once section 10.1 no longer allows it) |
 | Callbacks | `POST /callback_notification` with a `CALLBACK_NOTIFICATION` from a configured system, authenticated as that system, matched by `correlation_id` alone and accepted only from the dispatch's target (7.6) |
-| Evaluations | `POST /ehr/{ehr_id}/evaluation` (`evaluate`, with the composition being edited as a draft input), `GET /ehr/{ehr_id}/evaluation/{uid}` (`get_result` for a caller who reads that EHR), `POST /ehr/{ehr_id}/decision_trigger`, `GET /decision_service`, `POST .../feedback` and `GET /definition/cds/{id}/data_requirement` (master10); a deployment's `TRIGGER_BINDING`s choose what a trigger evaluates and what discovery lists |
-| Decision records and contests | `GET /decision_record/{uid}` (11.4); `GET /ehr/{ehr_id}/unattended_act` and `GET /ehr/{ehr_id}/unattended_act/{uid}`, an act's `uid` being `<decision record uid>::<output>` since master10 gives an act none (our own design), `POST .../contest` and `.../contest/{cid}/review` under `If-Match` with the contest's tag (section 10.2, GDPR Art 22(3)) |
-| Settings, user mapping, halts | `GET /setting` and `GET /setting/{group}`, the group's settings version in its tag; a change to a setting or a user mapping is a `change_request` decided by a second person (`POST /setting/{group}/change_request` under `If-Match`, `GET /user_mapping`, `POST /user_mapping/change_request`, `GET /change_request`, `POST /change_request/{id}/decision`, `DELETE /change_request/{id}` by its proposer; a user mapping's request is named by the mapping's UUID, a setting's by an integer, and a user mapping proposal is never refused or withdrawn, a later proposal replaces it); `POST /halt`, `GET` and `DELETE /halt/{id}` with `id` `global` or an artefact's complete identifier and a release's reason in `openehr-audit-details`, `GET /held_commit` and `POST /held_commit/{commit_id}/decision`, `GET` and `DELETE /safe_mode` (sections 11.3, 25.1, 25.10, 25.11) |
+| Evaluations | `POST /evaluation` (`evaluate` for the EHR its `subject` names, with the composition being edited as a draft input), `GET /evaluation/{uid}` (`get_result` for a caller who reads that EHR), `POST /decision_trigger` for the EHR `openehr-ehr-id` names, `GET /decision_service`, `POST /decision_record/{uid}/feedback` and `GET /definition/cds/{id}/data_requirement` (master10); a deployment's `TRIGGER_BINDING`s choose what a trigger evaluates and what discovery lists |
+| Decision records and contests | `GET /decision_record/{uid}` (11.4); `GET /unattended_act?ehr_id=` and `GET /unattended_act/{uid}`, an act's `uid` being `<decision record uid>::<output>` since master10 gives an act none (our own design), `POST .../contest` and `.../contest/{cid}/review` under `If-Match` with the contest's tag (section 10.2, GDPR Art 22(3)) |
+| Settings, user mapping, halts | `GET /setting` and `GET /setting/{group}`, the group's settings version in its tag; a change to a setting or a user mapping is a `change_request` decided by a second person (`POST /setting/{group}/change_request` under `If-Match`, `GET /user_mapping`, `POST /user_mapping/change_request`, `GET /change_request`, `POST /change_request/{id}/decision`, `DELETE /change_request/{id}` by its proposer; a user mapping's request is named by the mapping's UUID, a setting's by an integer, and a user mapping proposal is never refused or withdrawn, a later proposal replaces it); `POST /halt`, `GET` and `DELETE /halt/{id}` with `id` `global` or an artefact's complete identifier and a release's reason in `openehr-audit-details`, `GET /held_commit` and `POST /held_commit/{commit_id}/decision`, and safe mode as the halt `safe_mode`, lifted by its `DELETE` (sections 11.3, 25.1, 25.10, 25.11) |
 | Subscriptions | `POST /subscription` with a `SUBSCRIPTION`, `GET` and `DELETE /subscription/{uid}` under `If-Match`, which records `ended_time` and keeps it (PROC draft, "Event subscription"). A subscription needs `admin-subscription` and the subscriber's `execution-<definitionId>.r` for every definition its filter can match (`execution-*.r` when it names neither a definition nor an execution); each subject of the filter is stored by its EHR's key, its `PARTY_REF` sealed under that key, so an erasure takes it out. The delivery lane posts one `EVENT_DELIVERY` per execution to the `https` endpoint, verified against `[credentials.outbound] trust_roots_file`, from the event after the last one recorded before the subscription was made (or from `from_sequence`), in sequence order, and retries each until a `2xx` answer, at least once (rule R17); without `[credentials.outbound]` no subscription is taken |
 
 Outside the binding stay CDS Hooks 2.0.1 under `{base}/cds-services` with
@@ -2931,7 +2930,7 @@ class and the request id only (sections 9.1 and 12).
 FerroTASK is a CDS Service (CDS Hooks 2.0.1), an engine of the CDS draft's
 CDS Hooks conformance class (master13). The service is an adapter onto the
 decision service of 11.1, the primary interface: an openEHR form or app
-evaluates with `POST /ehr/{ehr_id}/evaluation` or a `DECISION_TRIGGER`,
+evaluates with `POST /evaluation` or a `DECISION_TRIGGER`,
 with the composition it is editing as a draft input, and a hook call is
 the same evaluation a trigger of kind `cds_hook` makes, kept as one result
 so feedback by either transport reaches one record (CDS draft, "REST
@@ -4705,7 +4704,7 @@ each client's evaluations in flight on its replica: a CDS client by the
 reads `per_cds_client` and `per_api_client` from the `limits` setting at
 each call, so a bound lowered at run time applies to the next evaluation,
 and while the settings cannot be served it admits none. An evaluation of
-the REST API is a `POST` to `/ehr/{ehr_id}/evaluation` or `/ehr/{ehr_id}/decision_trigger`, held inside the
+the REST API is a `POST` to `/evaluation` or `/decision_trigger`, held inside the
 guard for as long as its request runs; one over the bound answers `503`
 with `Retry-After: 1` and its problem details (section 11.1). The bound on AQL queries in
 flight is the deployment's, shared by every replica: each poll query takes

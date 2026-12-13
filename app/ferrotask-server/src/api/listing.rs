@@ -1,20 +1,19 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! `list_executions`, `query_population`, a task plan execution's read and
-//! one history segment's read on the ITS-REST binding.
+//! The one execution search and a task plan execution's read on the
+//! ITS-REST binding.
 //!
-//! `list_executions` is `GET /work_plan_execution`, `GET
-//! {ehr}/work_plan_execution` and `POST /work_plan_execution/query` with a
-//! `POPULATION_FILTER`; `query_population` is `GET` and `POST
-//! /population` (PROC 2.0.0 draft, "REST binding (ITS)", resource table,
-//! rule R16). Each reads only the executions the caller may see: a group
-//! subject's, and an individual subject's whose EHR the caller's token
-//! reads, so neither a list nor a count reveals another (rule R14).
+//! `GET /work_plan_execution` takes the members of a `POPULATION_FILTER`
+//! and `ehr_id` as parameters: it answers `list_executions`, or with
+//! `view=population` `query_population` (PROC 2.0.0 draft, "REST binding
+//! (ITS)", resource table, rule R16). It reads only the executions the
+//! caller may see: a group subject's, and an individual subject's whose EHR
+//! the caller's token reads and its grant covers, so neither a list nor a
+//! count reveals another (rule R14).
 
 use std::collections::BTreeMap;
 
-use axum::body::Bytes;
 use axum::extract::{Path, RawQuery};
 use axum::response::Response;
 use ferrotask_engine::lifecycle;
@@ -22,8 +21,8 @@ use ferrotask_engine::perform;
 use ferrotask_engine::phase;
 use ferrotask_engine::worklist;
 use ferrotask_store::execution::{self, Listed};
-use ferrotask_store::history;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
@@ -32,17 +31,30 @@ use openehr_proc::draft::proc_2_0::execution::population_count::PopulationCount;
 use openehr_proc::draft::proc_2_0::execution::population_filter::PopulationFilter;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
+use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 
 use crate::api::binding::{self, Page, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::{Api, Principal, Shared, not_found, uid};
+use crate::smart::table::Family;
+use ferrohealth_smart::openehr::smart_scopes::Permission;
 
-/// Reads a query string into a `POPULATION_FILTER`'s simple members and the
-/// page: `definition` (repeated), `concept`, `status` (comma-separated
-/// `EXECUTION_STATUS` names), `created_after`, `group_by_location`,
-/// `offset` and `fetch`.
-fn query_filter(query: Option<&str>) -> Result<(PopulationFilter, Page), ApiError> {
+/// One execution search: its filter, the EHR it is held to, whether it
+/// counts, and its page.
+struct Search {
+    filter: PopulationFilter,
+    ehr: Option<String>,
+    population: bool,
+    page: Page,
+}
+
+/// Reads a query string into a search: a `POPULATION_FILTER`'s members
+/// `definition` (repeated), `concept`, `status` (comma-separated
+/// `EXECUTION_STATUS` names), `location` (`<terminology>::<code>`),
+/// `created_after` and `group_by_location`, then `ehr_id`, `view`
+/// (`population` for the counts), `offset` and `fetch`.
+fn query_filter(query: Option<&str>) -> Result<Search, ApiError> {
     let mut filter = PopulationFilter {
         definitions: None,
         concept: None,
@@ -51,7 +63,7 @@ fn query_filter(query: Option<&str>) -> Result<(PopulationFilter, Page), ApiErro
         created_after: None,
         group_by_location: None,
     };
-    let mut page = Page::default();
+    let (mut page, mut ehr, mut population) = (Page::default(), None, false);
     let refused = |name: &str| ApiError::new(proc::REQUEST, format!("{name} does not read"));
     for (name, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
         let name = name.as_ref();
@@ -63,6 +75,12 @@ fn query_filter(query: Option<&str>) -> Result<(PopulationFilter, Page), ApiErro
                     value: value.into_owned(),
                 }),
             "concept" => filter.concept = Some(value.into_owned()),
+            "location" => {
+                let (terminology, code) = value.split_once("::").ok_or_else(|| refused(name))?;
+                filter.location = Some(Box::new(coded(terminology, code)));
+            }
+            "ehr_id" => ehr = Some(value.into_owned()),
+            "view" if value == "population" => population = true,
             "status" => {
                 let statuses = value
                     .split(',')
@@ -95,7 +113,31 @@ fn query_filter(query: Option<&str>) -> Result<(PopulationFilter, Page), ApiErro
             }
         }
     }
-    Ok((filter, page))
+    Ok(Search {
+        filter,
+        ehr,
+        population,
+        page,
+    })
+}
+
+/// The code `code_string` of `terminology`, as a filter compares it.
+fn coded(terminology: &str, code_string: &str) -> DvCodedText {
+    DvCodedText {
+        value: code_string.to_owned(),
+        hyperlink: None,
+        formatting: None,
+        mappings: None,
+        language: None,
+        encoding: None,
+        defining_code: CodePhrase {
+            terminology_id: TerminologyId {
+                value: terminology.to_owned(),
+            },
+            code_string: code_string.to_owned(),
+            preferred_term: None,
+        },
+    }
 }
 
 /// An instant of the filter as a timestamp.
@@ -166,8 +208,17 @@ impl Api {
                 None => None,
             };
             let record = self.work_plan_of(execution_id, key).await?.record;
-            let selected = ehr
-                .is_none_or(|ehr| record.ehr_id.as_ref().map(HierObjectId::value) == Some(ehr))
+            let own = record.ehr_id.as_ref().map(HierObjectId::value);
+            let selected = ehr.is_none_or(|ehr| own == Some(ehr))
+                // NOTE: PROC 2.0.0 draft, "REST binding (ITS)", Authorisation: a `patient/` grant lists only its launch EHR's records.
+                && principal
+                    .covers(
+                        Family::Execution,
+                        Permission::Search,
+                        &record.definition.value,
+                        own,
+                    )
+                    .is_ok()
                 && filter
                     .definitions
                     .as_ref()
@@ -253,65 +304,27 @@ fn same_code(a: &DvCodedText, b: &DvCodedText) -> bool {
         && a.defining_code.code_string == b.defining_code.code_string
 }
 
-/// The page `filter` selects, paged as `page` asks.
-async fn list(
-    api: &Api,
-    principal: &Principal,
-    filter: &PopulationFilter,
-    ehr: Option<&str>,
-    page: Page,
-) -> Result<Response, ApiError> {
-    let selected = api.selected(principal, filter, ehr).await?;
-    Ok(binding::read(&page.apply(selected), None))
-}
-
-/// `GET /work_plan_execution`: `list_executions` with the filter's simple
-/// members as query parameters.
+/// `GET /work_plan_execution`: `list_executions`, or with
+/// `view=population` `query_population`, over the filter its parameters
+/// name.
 ///
 /// # Errors
 ///
-/// [`proc::REQUEST`] for a parameter the list does not take or a value
+/// [`proc::REQUEST`] for a parameter the search does not take or a value
 /// that does not read, [`proc::CDR`] and [`proc::UNAVAILABLE`].
 pub async fn executions(
     api: Shared,
     principal: Principal,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
-    let (filter, page) = query_filter(query.as_deref())?;
-    list(&api, &principal, &filter, None, page).await
-}
-
-/// `GET {ehr}/work_plan_execution`: `list_executions` of the EHR the path
-/// names.
-///
-/// # Errors
-///
-/// As [`executions`].
-pub async fn executions_in_ehr(
-    api: Shared,
-    principal: Principal,
-    Path(ehr_id): Path<String>,
-    RawQuery(query): RawQuery,
-) -> Result<Response, ApiError> {
-    let (filter, page) = query_filter(query.as_deref())?;
-    list(&api, &principal, &filter, Some(&ehr_id), page).await
-}
-
-/// `POST /work_plan_execution/query`: `list_executions` with a whole
-/// `POPULATION_FILTER`, paged by `offset` and `fetch`.
-///
-/// # Errors
-///
-/// As [`executions`].
-pub async fn executions_by_filter(
-    api: Shared,
-    principal: Principal,
-    RawQuery(query): RawQuery,
-    body: Bytes,
-) -> Result<Response, ApiError> {
-    let filter: PopulationFilter = binding::json(&body)?;
-    let page = Page::of(query.as_deref())?;
-    list(&api, &principal, &filter, None, page).await
+    let search = query_filter(query.as_deref())?;
+    let ehr = search.ehr.as_deref();
+    if search.population {
+        let rows = population(&api, &principal, &search.filter, ehr).await?;
+        return Ok(binding::read(&search.page.apply(rows), None));
+    }
+    let selected = api.selected(&principal, &search.filter, ehr).await?;
+    Ok(binding::read(&search.page.apply(selected), None))
 }
 
 /// The definition, item, task state and location code of a task row.
@@ -324,9 +337,10 @@ async fn population(
     api: &Api,
     principal: &Principal,
     filter: &PopulationFilter,
+    ehr: Option<&str>,
 ) -> Result<Vec<PopulationCount>, ApiError> {
     let by_location = filter.group_by_location == Some(true);
-    let (seen, keys) = api.seen(principal, filter, None).await?;
+    let (seen, keys) = api.seen(principal, filter, ehr).await?;
     let mut executions: BTreeMap<(String, String), PopulationCount> = BTreeMap::new();
     let mut tasks: BTreeMap<TaskRow, PopulationCount> = BTreeMap::new();
     for seen in seen {
@@ -387,41 +401,6 @@ async fn population(
     Ok(rows)
 }
 
-/// `GET /population`: `query_population` with the filter's simple members
-/// as query parameters.
-///
-/// # Errors
-///
-/// [`proc::REQUEST`] for a parameter the search does not take or a value
-/// that does not read, [`proc::CDR`] and [`proc::UNAVAILABLE`].
-pub async fn get_population(
-    api: Shared,
-    principal: Principal,
-    RawQuery(query): RawQuery,
-) -> Result<Response, ApiError> {
-    let (filter, page) = query_filter(query.as_deref())?;
-    let rows = population(&api, &principal, &filter).await?;
-    Ok(binding::read(&page.apply(rows), None))
-}
-
-/// `POST /population`: `query_population` with a whole
-/// `POPULATION_FILTER`, paged by `offset` and `fetch`.
-///
-/// # Errors
-///
-/// As [`get_population`].
-pub async fn post_population(
-    api: Shared,
-    principal: Principal,
-    RawQuery(query): RawQuery,
-    body: Bytes,
-) -> Result<Response, ApiError> {
-    let filter: PopulationFilter = binding::json(&body)?;
-    let page = Page::of(query.as_deref())?;
-    let rows = population(&api, &principal, &filter).await?;
-    Ok(binding::read(&page.apply(rows), None))
-}
-
 /// `GET /task_plan_execution/{uid}`: the task plan execution with its
 /// entity tag.
 ///
@@ -451,42 +430,4 @@ pub async fn get_plan(
         .await?;
     let tag = Tag::new(plan_id, plan.row_version);
     Ok(binding::read(&plan.record, Some(&tag)))
-}
-
-/// `GET /history_segment/{uid}`: one `HISTORY_SEGMENT` with the events of
-/// its range the caller may see.
-///
-/// # Errors
-///
-/// [`proc::NOT_FOUND`] for no such segment or one of an execution the
-/// caller may not read, [`proc::CDR`] and [`proc::UNAVAILABLE`].
-pub async fn get_segment(
-    api: Shared,
-    principal: Principal,
-    Path(text): Path<String>,
-) -> Result<Response, ApiError> {
-    let segment_id = uid(&text)?;
-    let mut segment = history::segment_of(api.store.pool(), segment_id)
-        .await
-        .map_err(|error| ApiError::store(&error))?
-        .ok_or_else(not_found)?;
-    let execution_id = uid(segment.work_plan_execution.value())?;
-    let last = segment.last_sequence.unwrap_or(i64::MAX);
-    segment.events = Some(
-        crate::api::executions::events(
-            &api,
-            &principal,
-            execution_id,
-            (segment.first_sequence, last),
-            Page::default(),
-        )
-        .await?
-        .into_iter()
-        .filter_map(|entry| match entry {
-            crate::api::entry::Entry::Event(event) => Some(event),
-            crate::api::entry::Entry::Erased(_) => None,
-        })
-        .collect(),
-    );
-    Ok(binding::read(&segment, None))
 }

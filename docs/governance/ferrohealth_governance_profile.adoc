@@ -220,11 +220,11 @@ FerroTASK serves these routes beside the CDS REST binding, under the same base U
 |`POST /deployment` |deploy |`DEPLOYMENT` |`201`, `Location: /deployment/{version_uid}`
 |`PUT /deployment/{versioned_object_uid}` |redeploy |`DEPLOYMENT`; IM with the preceding version |`200` or `204`
 |`GET /deployment/{uid_based_id}` |read |none |`200`
-|`GET /versioned_deployment/{versioned_object_uid}/revision_history` |history |none |`200`
+|`GET /deployment/{versioned_object_uid}/history` |history |none |`200`
 |`DELETE /deployment/{version_uid}` |withdraw |none |`204`
 |`GET /decision_service` |discovery |none |`200`, `List<DECISION_SERVICE_DESCRIPTOR>`
-|`POST {ehr}/unattended_act/{uid}/contest` |contest an act |`CONTEST` |`201`
-|`POST {ehr}/unattended_act/{uid}/contest/{cid}/review` |review a contest |`CONTEST_REVIEW`; IM |`201`
+|`POST /unattended_act/{uid}/contest` |contest an act |`CONTEST` |`201`
+|`POST /unattended_act/{uid}/contest/{cid}/review` |review a contest |`CONTEST_REVIEW`; IM |`201`
 |===
 
 The engine assigns a grant's `uid`, `approver` (the caller) and `approved`; withdrawing a grant sets `withdrawn` and keeps it, so a grant is reached under its module's `module-` scope, whose `u` permission covers approval, grant and deployment and whose `d` permission covers withdrawing a grant or a deployment. An `evaluation-` scope's `u` permission covers a contest and its review.

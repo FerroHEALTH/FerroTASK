@@ -9,9 +9,9 @@
   reads one by its complete identifier. `POST /deployment` deploys an
   approved work plan with its stored queries, `PUT
   /deployment/{deployment_id}` writes its next version under `If-Match`, and
-  `GET` reads the latest. `POST /ehr/{ehr_id}/work_plan_execution` creates
-  an execution under its patient's EHR (`POST /work_plan_execution` for a
-  group subject), `POST /work_plan_execution/{uid}/status` with
+  `GET` reads the latest. `POST /work_plan_execution` creates an execution
+  for the EHR `openehr-ehr-id` names, or for the group subject its body
+  names, `POST /work_plan_execution/{uid}/status` with
   `{"to_status": "active"}` activates it, and `GET /work_plan_execution/{uid}`,
   `.../history` and `.../history/{sequence}` read it. `GET
   /task_execution/{uid}` reads a task and `POST

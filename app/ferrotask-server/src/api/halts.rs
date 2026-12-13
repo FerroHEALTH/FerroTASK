@@ -10,7 +10,8 @@
 //! the `description.value` of `openehr-audit-details`, or the body's
 //! `reason` on the `POST`. A held commit point is decided by `POST
 //! /held_commit/{commit_id}/decision`, only once the halt that held it is
-//! released, and safe mode is read and lifted at `/safe_mode`. Every step
+//! released. Safe mode is the halt `/halt/safe_mode`, which a restore sets
+//! and `DELETE` lifts. Every step
 //! goes through [`HaltService`] or [`crate::commit::HeldPoints`], which
 //! audit it and take it with its signed journal entry; the guard admits
 //! only a clinical approver or an administrator and each service checks
@@ -37,6 +38,9 @@ use crate::halt::{HaltService, Refusal};
 
 /// The id of the global halt.
 const GLOBAL: &str = "global";
+
+/// The id of safe mode, the halt a restore sets (section 8.5).
+const SAFE_MODE: &str = "safe_mode";
 
 /// The refusal that answers a refused halt step.
 fn refusal(refused: Refusal) -> ApiError {
@@ -141,10 +145,10 @@ struct InForce {
 
 impl InForce {
     fn holds(&self, id: &str) -> bool {
-        if id == GLOBAL {
-            self.global
-        } else {
-            self.artefacts.iter().any(|artefact| artefact == id)
+        match id {
+            GLOBAL => self.global,
+            SAFE_MODE => self.safe_mode,
+            id => self.artefacts.iter().any(|artefact| artefact == id),
         }
     }
 }
@@ -222,15 +226,18 @@ pub async fn halt(
     .answer(Prefer::of(&headers)))
 }
 
-/// `DELETE /halt/{id}`: releases the halt under `If-Match`, its reason the
-/// `openehr-audit-details` description; the held commit points stay held
-/// until decided.
+/// `DELETE /halt/{id}`: releases the halt under `If-Match`.
+///
+/// Its reason is the `openehr-audit-details` description, and the held
+/// commit points stay held until decided. `DELETE /halt/safe_mode` lifts
+/// safe mode once its journal replay is complete.
 ///
 /// # Errors
 ///
-/// As [`halt`], [`proc::IF_MATCH`] and [`proc::STALE`], and
+/// As [`halt`], [`proc::IF_MATCH`] and [`proc::STALE`],
 /// [`proc::UNAVAILABLE`] in safe mode or a sink outage, which take no
-/// release.
+/// release, and [`proc::STATE`] for safe mode while the replay, the chain
+/// heads or the restore epoch are pending.
 pub async fn release(
     api: Shared,
     principal: Principal,
@@ -238,68 +245,21 @@ pub async fn release(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
-    let reason = binding::audit_description(&headers)?;
     if !in_force(&api).await?.holds(&id) {
         return Err(ApiError::new(proc::NOT_FOUND, "no such halt is in force"));
     }
     Tag::new(&id, "on").check(&headers)?;
+    if id == SAFE_MODE {
+        service(&api)?
+            .lift_safe_mode(&principal.person)
+            .await
+            .map_err(refusal)?;
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    let reason = binding::audit_description(&headers)?;
     let scope = scope(&api, &id).await?;
     service(&api)?
         .release(&principal.person, scope, &reason)
-        .await
-        .map_err(refusal)?;
-    Ok(StatusCode::NO_CONTENT.into_response())
-}
-
-/// Safe mode as the store holds it.
-#[derive(Debug, Serialize)]
-struct SafeMode {
-    safe_mode: bool,
-}
-
-/// The entity tag of safe mode in `on`.
-fn safe_tag(on: bool) -> Tag {
-    Tag::new("safe_mode", if on { "on" } else { "off" })
-}
-
-/// `GET /safe_mode`: whether the store is in safe mode.
-///
-/// # Errors
-///
-/// [`proc::UNAVAILABLE`] when it cannot be read.
-pub async fn safe_mode(api: Shared, _principal: Principal) -> Result<Response, ApiError> {
-    let on = service(&api)?.in_force().await.map_err(refusal)?.safe_mode;
-    Ok(binding::read(
-        &SafeMode { safe_mode: on },
-        Some(&safe_tag(on)),
-    ))
-}
-
-/// `DELETE /safe_mode`: lifts safe mode under `If-Match` once its journal
-/// replay is complete.
-///
-/// # Errors
-///
-/// [`proc::NOT_FOUND`] when the store is not in safe mode,
-/// [`proc::IF_MATCH`] and [`proc::STALE`], [`proc::FORBIDDEN`] for another
-/// role, [`proc::STATE`] while the replay, the chain heads or the restore
-/// epoch are pending, and [`proc::UNAVAILABLE`].
-pub async fn lift(
-    api: Shared,
-    principal: Principal,
-    headers: HeaderMap,
-) -> Result<Response, ApiError> {
-    binding::no_committer(&headers)?;
-    let service = service(&api)?;
-    if !service.in_force().await.map_err(refusal)?.safe_mode {
-        return Err(ApiError::new(
-            proc::NOT_FOUND,
-            "the store is not in safe mode",
-        ));
-    }
-    safe_tag(true).check(&headers)?;
-    service
-        .lift_safe_mode(&principal.person)
         .await
         .map_err(refusal)?;
     Ok(StatusCode::NO_CONTENT.into_response())

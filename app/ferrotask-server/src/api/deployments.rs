@@ -301,7 +301,7 @@ pub async fn get(
     Ok(binding::read(&current, Some(&tag)))
 }
 
-/// `GET /versioned_deployment/{deployment_id}/revision_history`.
+/// `GET /deployment/{deployment_id}/history`.
 ///
 /// Every version of the deployment as an ITS-REST `REVISION_HISTORY`, each
 /// named by its `version_uid` `<deployment_id>::ferrotask::<version>` (CDS
@@ -382,8 +382,8 @@ impl crate::api::Routes {
             )
             .route(
                 &http::Method::GET,
-                "/versioned_deployment/{deployment_id}/revision_history",
-                "get_deployment_revision_history",
+                "/deployment/{deployment_id}/history",
+                "get_deployment_history",
                 revision_history,
             )
     }
