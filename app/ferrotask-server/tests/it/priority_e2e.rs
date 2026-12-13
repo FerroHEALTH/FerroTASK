@@ -196,12 +196,6 @@ async fn case() -> (Stores, SubjectKey) {
 /// Starts [`EXECUTION`] for the EHR `ehr` under `key`, its two tasks
 /// available.
 pub(crate) async fn executing(stores: &Stores, ehr: &str, key: &SubjectKey) {
-    executing_as(stores, (EXECUTION, ehr), key).await;
-}
-
-/// Starts the execution `id` for the EHR `ehr` under `key`, its two tasks
-/// available.
-async fn executing_as(stores: &Stores, (id, ehr): (Uuid, &str), key: &SubjectKey) {
     approved(
         stores,
         PLAN,
@@ -209,6 +203,12 @@ async fn executing_as(stores: &Stores, (id, ehr): (Uuid, &str), key: &SubjectKey
         &serde_json::to_vec(&work_plan()).unwrap(),
     )
     .await;
+    executing_as(stores, (EXECUTION, ehr), key).await;
+}
+
+/// Starts the execution `id` of the approved [`PLAN`] for the EHR `ehr`
+/// under `key`, its two tasks available.
+async fn executing_as(stores: &Stores, (id, ehr): (Uuid, &str), key: &SubjectKey) {
     let caller = Caller {
         source: Source::Performer,
         actor: PartyProxy::PartySelf(PartySelf { external_ref: None }),
