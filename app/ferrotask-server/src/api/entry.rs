@@ -3,30 +3,77 @@
 
 //! One entry of an execution's history as `read_history` answers with it.
 //!
-//! It is the event, or the placeholder of one sealed under an erased
-//! subject's key (`docs/architecture.md` section 8.5). No specification
-//! governs the placeholder: our own design.
+//! It is the event's stored JSON, answered as it was written with no decode
+//! and no re-encode, its opened plaintext kept in a zeroizing buffer, or
+//! the placeholder of one sealed under an erased subject's key
+//! (`docs/architecture.md` section 8.5). No specification governs the
+//! placeholder: our own design.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrotask_store::history::Row;
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::subject;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use serde::Serialize;
+use serde_json::value::RawValue;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::api::error::ApiError;
 use crate::api::{Api, Principal};
 
-/// An event the caller may see, or the placeholder of an erased one.
-#[derive(Debug, Serialize)]
-#[serde(untagged)]
+/// An event the caller may see, as its row stores its JSON, or the
+/// placeholder of an erased one.
 pub enum Entry {
-    /// An event the caller may see.
-    Event(ExecutionEvent),
+    /// An event the caller may see: its canonical JSON, opened.
+    Event(Zeroizing<Vec<u8>>),
     /// An event whose subject was erased: its sequence, class and time.
     Erased(Placeholder),
+}
+
+impl std::fmt::Debug for Entry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Event(_) => f.write_str("Event"),
+            Self::Erased(placeholder) => f.debug_tuple("Erased").field(placeholder).finish(),
+        }
+    }
+}
+
+/// An entry as it is written into an answer: the event's stored JSON
+/// borrowed as it is, or the placeholder.
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum Shown<'a> {
+    /// The event's stored JSON.
+    Event(&'a RawValue),
+    /// The placeholder of an erased event.
+    Erased(&'a Placeholder),
+}
+
+impl std::fmt::Debug for Shown<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Event(_) => f.write_str("Event"),
+            Self::Erased(placeholder) => f.debug_tuple("Erased").field(placeholder).finish(),
+        }
+    }
+}
+
+impl Entry {
+    /// The entry as it is written into an answer, its stored JSON borrowed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] for a stored body that is no JSON.
+    pub fn shown(&self) -> Result<Shown<'_>, ApiError> {
+        match self {
+            Self::Event(body) => serde_json::from_slice(body)
+                .map(Shown::Event)
+                .map_err(|error| ApiError::store(&error)),
+            Self::Erased(placeholder) => Ok(Shown::Erased(placeholder)),
+        }
+    }
 }
 
 /// The placeholder of an event sealed under an erased subject's key, which

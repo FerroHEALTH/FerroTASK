@@ -207,7 +207,7 @@ impl Deliveries {
             .collect();
         let mut events = Vec::with_capacity(delivery.rows.len());
         for row in &delivery.rows {
-            let body = match (row.key_id, &row.seal_algorithm) {
+            let opened = match (row.key_id, &row.seal_algorithm) {
                 (Some(key_id), Some(algorithm)) => {
                     if let std::collections::btree_map::Entry::Vacant(vacant) = keys.entry(key_id) {
                         vacant.insert(
@@ -218,13 +218,15 @@ impl Deliveries {
                     let Some(Some(key)) = keys.get(&key_id) else {
                         continue;
                     };
-                    key.open(history::BODY_COLUMN, algorithm, &row.body)
-                        .map_err(|error| DeliveryError::Event(Box::new(error)))?
-                        .to_vec()
+                    Some(
+                        key.open(history::BODY_COLUMN, algorithm, &row.body)
+                            .map_err(|error| DeliveryError::Event(Box::new(error)))?,
+                    )
                 }
-                _ => row.body.clone(),
+                _ => None,
             };
-            let Some(event) = history::decode(&row.event_kind, &body)
+            let body = opened.as_deref().map_or(row.body.as_slice(), Vec::as_slice);
+            let Some(event) = history::decode(&row.event_kind, body)
                 .map_err(|error| DeliveryError::Event(Box::new(error)))?
             else {
                 continue;

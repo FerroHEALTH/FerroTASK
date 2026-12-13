@@ -274,6 +274,7 @@ pub async fn transition(
         api.service.cdr(),
         Request {
             task: task_id,
+            read: &read,
             expected,
             verb: &body.transition,
             definition: &plan,

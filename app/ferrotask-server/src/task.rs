@@ -34,7 +34,7 @@ use ferrotask_engine::execution::Act;
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::patient::{self, PatientRefusal};
 use ferrotask_engine::perform::{self, Rights};
-use ferrotask_store::executor::{self, ExecutorError, Transitioning};
+use ferrotask_store::executor::{self, ExecutorError, TaskRead, Transitioning};
 use ferrotask_store::store::Store;
 use ferrotask_store::transition::{Applied, Recording};
 use jiff::Timestamp;
@@ -148,6 +148,9 @@ impl std::fmt::Debug for PerformerCommit<'_> {
 pub struct Request<'a> {
     /// The task execution.
     pub task: Uuid,
+    /// The task as the caller's request read it, with its execution and its
+    /// patient's EHR, which the commit and the placement start from.
+    pub read: &'a TaskRead,
     /// The row version the caller read it at (`If-Match`).
     pub expected: i64,
     /// The verb.
@@ -201,7 +204,7 @@ where
     P: CdrPort<Error = CdrError> + Sync,
     S: CdrPort + Sync,
 {
-    let read = executor::read_task(store.pool(), request.task, recording.subject).await?;
+    let read = request.read;
     if read.row_version != request.expected {
         return Err(TaskError::Conflict {
             expected: request.expected,
