@@ -85,8 +85,18 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
   exceeds append p99 at 1 record by more than 10 percent, and uploads the
   results a maintainer commits as `conformance/bench/history.json`.
 
-The lanes that join later, each with its own issue: the pin-freshness and
-ratchet lanes with the pins and ratchets they read.
+- `.github/workflows/ratchet-tighten.yml`: the daily and dispatched lane
+  that runs the ratchet guards' `--update` on `main` and pushes one branch,
+  `chore/ratchet-tighten`, holding only the lowered baselines, from which a
+  maintainer opens the pull request (Actions may open none here). Each push
+  to `main` moves an open tightening pull request or the hand-off branch to
+  the counts measured there, and closes it or deletes the branch when
+  nothing falls there or a guard fails (#818). The guards themselves run in
+  the `guards` job of `ci.yml`: `file-length.sh`, `duplication.sh` (jscpd,
+  pinned in `docs/VERSIONS.md`) and `forwarders.sh` (`tools/forwarders`).
+
+The lane that joins later, with its own issue: the pin-freshness lane with
+the pins it reads.
 
 ## Workflow security (every workflow, no exceptions)
 
