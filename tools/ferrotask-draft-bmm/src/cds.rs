@@ -75,7 +75,7 @@ pub(crate) struct Chapter {
 ///
 /// # Errors
 /// Returns an error when a class or enumeration table lies in a chapter
-/// that defines no package.
+/// that defines no package, or an enumeration table cannot be read.
 pub(crate) fn generate(chapters: &[Chapter]) -> Result<String, Error> {
     let mut classes: Vec<(String, Json, &'static str)> = Vec::new();
     for chapter in chapters {
@@ -87,7 +87,14 @@ pub(crate) fn generate(chapters: &[Chapter]) -> Result<String, Error> {
                     table::class(name, rest, table::body(&lines, at), FLAVOUR),
                 )
             } else if let Some(name) = table::enumeration_header(line) {
-                (name, table::enumeration(name, table::body(&lines, at)))
+                let json = table::enumeration(name, table::body(&lines, at)).map_err(|source| {
+                    Error::Enumeration {
+                        file: chapter.name.clone(),
+                        enumeration: name.to_owned(),
+                        source,
+                    }
+                })?;
+                (name, json)
             } else {
                 continue;
             };
