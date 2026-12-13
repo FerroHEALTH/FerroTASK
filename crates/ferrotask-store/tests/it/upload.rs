@@ -16,7 +16,7 @@ use ferrotask_store::store::Store;
 use ferrotask_store::upload::{TemplateFormat, Upload, UploadedTemplate, upload};
 
 use crate::journal_sink::{POLICY, UNREAD, application, highest, keyring, sink};
-use crate::support::{Served, admitted, login_as, migrated};
+use crate::support::{Served, admitted, application_store, login_as, migrated};
 
 const MODULE: &[u8] = br#"{"_type":"DECISION_MODULE","id":"ferrotask_test"}"#;
 const TEMPLATE_ID: &str = "ferrotask.follow_up.v1";
@@ -61,8 +61,7 @@ async fn a_replayed_upload_applies_again_only_when_the_cdr_serves_the_same_templ
     if !admitted("a_replayed_upload_applies_again_only_when_the_cdr_serves_the_same_template") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, _owner, store) = application_store().await;
     let (_directory, sink) = sink();
     let hash = uploaded(&store).await;
     let held: (Vec<u8>, String) = sqlx::query_as("SELECT content_hash, template_id FROM template")

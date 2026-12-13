@@ -64,13 +64,14 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::execution::{self, Change, ExecutionError, Write};
-use crate::executor::{ExecutorError, arm_timers, minter, pending};
+use crate::executor::{ExecutorError, minter, pending};
 use crate::history::Head;
 use crate::scope::{self, ScopeId, ScopeKind};
 use crate::seal::SubjectKey;
 use crate::timer::{self, DueTimer, NewTimer};
 use crate::transition::Recording;
 use crate::unit::{State, Unit};
+use crate::watch::arm_reach;
 
 /// What a fired timer did, which its firing record keeps.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -1398,7 +1399,8 @@ async fn iterate<C: CdrPort + Sync>(
     let mut events = pending(created_events)?;
     events.extend(next.events);
     create(tx, execution_id, &items, &bound, events, recording).await?;
-    arm_timers(tx, execution_id, &armed).await?;
+    let key = recording.subject;
+    arm_reach(tx, execution_id, &state.definition, &armed, &items, key).await?;
     Ok(ended_tasks)
 }
 
@@ -1799,9 +1801,11 @@ pub struct Notification<'a> {
     pub reason: Option<&'a openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText>,
 }
 
-/// Runs `notify` on the execution `execution_id` in one transaction and
-/// returns the history head and how many tasks moved (PROC 2.0.0 draft,
-/// "Task operations", `notify`, and `NOTIFICATION_EVENT`).
+/// Runs `notify` on the execution `execution_id` in one transaction (PROC
+/// 2.0.0 draft, "Task operations", `notify`, and `NOTIFICATION_EVENT`).
+///
+/// Returns the history head of its `notification_received` event and how
+/// many tasks moved.
 ///
 /// The notification is recorded as `notification_received`, and every
 /// armed `NOTIFICATION_EVENT` of its kind in an open item occurs: a start
@@ -1913,10 +1917,6 @@ pub async fn notify<C: CdrPort + Sync>(
     }
     let count =
         crate::executor::after_moves(&mut unit, cdr, execution_id, moved, now, recording).await?;
-    let head = crate::history::last(&mut unit, execution_id)
-        .await
-        .map_err(ExecutionError::from)?
-        .unwrap_or(head);
     tx.commit().await?;
     Ok((head, count))
 }

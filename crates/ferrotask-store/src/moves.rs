@@ -111,10 +111,6 @@ async fn append(
     head.ok_or(MoveError::Invalid)
 }
 
-fn encode<T: serde::Serialize>(record: &T) -> Result<String, MoveError> {
-    serde_json::to_string(record).map_err(MoveError::Json)
-}
-
 /// Stores a new pending `proposal` of `execution_id` with its `events`.
 ///
 /// # Errors
@@ -141,7 +137,7 @@ pub async fn propose(
     .bind(proposal.target.value())
     .bind(move_key(proposal))
     .bind(proposal.state.as_str())
-    .bind(encode(proposal)?)
+    .bind(serde_json::to_string(proposal).map_err(MoveError::Json)?)
     .execute(&mut *tx)
     .await
     .map_err(store_error)?;
@@ -172,7 +168,7 @@ pub async fn decide(
          RETURNING execution_id",
     )
     .bind(proposal.state.as_str())
-    .bind(encode(proposal)?)
+    .bind(serde_json::to_string(proposal).map_err(MoveError::Json)?)
     .bind(next)
     .bind(proposal.uid.value())
     .bind(expected)
@@ -269,7 +265,7 @@ pub(crate) async fn insert_hold(
     .bind(hold.task_execution.value())
     .bind(hold.state.as_str())
     .bind(hold_until(hold)?)
-    .bind(encode(hold)?)
+    .bind(serde_json::to_string(hold).map_err(MoveError::Json)?)
     .execute(&mut *tx)
     .await
     .map_err(store_error)?;
@@ -319,7 +315,7 @@ pub async fn end_hold(
          RETURNING execution_id",
     )
     .bind(hold.state.as_str())
-    .bind(encode(hold)?)
+    .bind(serde_json::to_string(hold).map_err(MoveError::Json)?)
     .bind(next)
     .bind(hold.uid.value())
     .bind(expected)

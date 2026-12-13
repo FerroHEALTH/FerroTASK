@@ -413,7 +413,7 @@ pub(crate) async fn serve_as(
             cdr: recorder.wrap(cdr),
             grant: Grant::from_claim(
                 "user/plan-*.cruds user/module-*.cruds user/execution-*.cruds user/task-*.cruds \
-                 user/evaluation-*.cruds",
+                 user/evaluation-*.cruds user/admin-subscription.cruds",
                 Honoured::default(),
                 None,
             ),
@@ -428,11 +428,11 @@ pub(crate) async fn serve_as(
                 LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap(),
             ),
         },
-    );
-    let app = Router::new().nest(
-        BASE,
-        routes().router(api.with_operations(operations).with_module_trust(trust)),
-    );
+    )
+    .with_operations(operations)
+    .with_module_trust(trust)
+    .with_subscriptions();
+    let app = Router::new().nest(BASE, routes().router(api));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {
@@ -442,7 +442,7 @@ pub(crate) async fn serve_as(
 }
 
 pub(crate) async fn case() -> Case {
-    Box::pin(trusting(|_served| Keyring::new())).await
+    Box::pin(trusting(|_served| Keyring::default())).await
 }
 
 /// A case whose caller's server loads a `published` decision module under
@@ -488,14 +488,14 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
     let (outsider, other) = serve(
         &stores,
         service.clone(),
-        (adapter_at(&nowhere.uri()), Keyring::new()),
+        (adapter_at(&nowhere.uri()), Keyring::default()),
         &log,
     )
     .await;
     let (admin, first) = serve_as(
         &stores,
         service.clone(),
-        (adapter(&cdr), Keyring::new()),
+        (adapter(&cdr), Keyring::default()),
         &log,
         Person::new("admin-1", [Role::Administrator, Role::ClinicalApprover]),
         Vec::new(),
@@ -504,7 +504,7 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
     let (second, other_admin) = serve_as(
         &stores,
         service.clone(),
-        (adapter(&cdr), Keyring::new()),
+        (adapter(&cdr), Keyring::default()),
         &log,
         Person::new("admin-2", [Role::Administrator]),
         Vec::new(),
@@ -513,7 +513,7 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
     let (corrector, third) = serve_as(
         &stores,
         service,
-        (adapter(&cdr), Keyring::new()),
+        (adapter(&cdr), Keyring::default()),
         &log,
         Person::new(CORRECTOR, [Role::RecordCorrector, Role::Assigner]),
         vec![ward_nurse()],

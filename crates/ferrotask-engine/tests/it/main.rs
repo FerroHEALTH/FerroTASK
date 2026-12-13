@@ -25,6 +25,8 @@ mod arm;
 #[cfg(test)]
 mod armed;
 #[cfg(test)]
+mod arming;
+#[cfg(test)]
 mod automation;
 #[cfg(test)]
 mod boundary;
@@ -48,6 +50,8 @@ mod execution;
 mod exit;
 #[cfg(test)]
 mod expression;
+#[cfg(test)]
+mod fixture;
 #[cfg(test)]
 mod focus;
 #[cfg(test)]

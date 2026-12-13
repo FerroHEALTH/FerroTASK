@@ -67,6 +67,14 @@ pub(crate) async fn login_as(postgres: &Postgres, owner: &Store, group: &str) ->
     Store::connect(&options(postgres, &url), 2).await.unwrap()
 }
 
+/// A started PostgreSQL with the migrations applied, the owner's pool, and
+/// a pool connected as a login of the application group.
+pub(crate) async fn application_store() -> (Postgres, Store, Store) {
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    (postgres, owner, store)
+}
+
 /// Returns a second pool, another replica, connected as the login role
 /// [`login_as`] made for `group`.
 pub(crate) async fn reconnect(postgres: &Postgres, group: &str) -> Store {

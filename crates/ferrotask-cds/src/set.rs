@@ -172,12 +172,6 @@ pub struct ModuleSet {
 }
 
 impl ModuleSet {
-    /// Returns an empty set.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Returns the loaded module with the complete identifier `id`.
     #[must_use]
     pub fn get(&self, id: &str) -> Option<&Arc<LoadedModule>> {
