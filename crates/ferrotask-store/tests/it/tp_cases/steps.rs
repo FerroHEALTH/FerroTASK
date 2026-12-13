@@ -61,7 +61,7 @@ pub(super) async fn set(case: &Case, step: &Value) -> Value {
     let state = step["state"].as_str().unwrap_or("present");
     let mut value = json!({
         "_type": "CONTEXT_VALUE",
-        "uid": {"_type": "HIER_OBJECT_ID", "value": format!("6f1c2d3e-0000-4000-8000-000000000001::{}", variable)},
+        "uid": ferrotask_engine::history::value_uid(&EXECUTION.into(), None, variable),
         "work_plan_execution": {"_type": "HIER_OBJECT_ID", "value": EXECUTION.to_string()},
         "variable": variable,
         "state": state,
@@ -79,7 +79,16 @@ pub(super) async fn set(case: &Case, step: &Value) -> Value {
             values: vec![&value],
             ..Change::default()
         },
-        crate::records::pending([crate::events::context(0, variable)]),
+        vec![
+            ferrotask_engine::history::value_set(
+                ferrotask_engine::history::Header::at(
+                    value.as_of.clone(),
+                    ferrotask_engine::history::Attribution::system(),
+                ),
+                &value,
+            )
+            .unwrap(),
+        ],
         recording(&case.key),
     )
     .await

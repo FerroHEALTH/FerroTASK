@@ -642,21 +642,19 @@ pub fn stamp(
             });
         }
     }
+    let is_stamped = |uid: &HierObjectId| stamped.iter().any(|(stamped, _, _)| stamped == uid);
     let records = reached
         .groups
         .iter()
+        .filter(|group| is_stamped(&group.uid))
         .map(|group| ItemRecord::GroupExecution(Box::new(group.clone())))
         .chain(
             reached
                 .tasks
                 .iter()
+                .filter(|task| is_stamped(&task.uid))
                 .map(|task| ItemRecord::TaskExecution(Box::new(task.clone()))),
         )
-        .filter(|record| {
-            stamped
-                .iter()
-                .any(|(uid, _, _)| uid == history::delta::Record::uid(record))
-        })
         .collect::<Vec<_>>();
     for event in events.iter_mut().chain(reached.events.iter_mut()) {
         for record in &records {

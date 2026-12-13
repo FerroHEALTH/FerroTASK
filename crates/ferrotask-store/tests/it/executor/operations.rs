@@ -256,13 +256,13 @@ async fn update_execution_changes_a_planned_execution_and_is_refused_once_active
         .unwrap();
     assert_eq!(
         vec![
-            "WORK_PLAN_EXECUTION_CREATED_EVENT",
-            "CONTEXT_EVENT",
-            "CONTEXT_EVENT",
-            "EXECUTION_UPDATED_EVENT"
+            "RECORD_EVENT WORK_PLAN_EXECUTION",
+            "RECORD_EVENT CONTEXT_VALUE",
+            "RECORD_EVENT CONTEXT_VALUE",
+            "RECORD_EVENT WORK_PLAN_EXECUTION"
         ],
-        kinds(&store).await,
-        "the parameter as a CONTEXT_EVENT, the origin in one EXECUTION_UPDATED_EVENT (rule E28)"
+        kinds(&store, &key).await,
+        "the parameter as a change of its CONTEXT_VALUE, the origin in one change of the execution (rule E28)"
     );
     assert_eq!(
         Some(Box::new(origin.clone())),
@@ -282,7 +282,7 @@ async fn update_execution_changes_a_planned_execution_and_is_refused_once_active
         read_plan(&store, &key).await.record.timeline_origin,
         "activation keeps the origin set before it"
     );
-    let before = kinds(&store).await.len();
+    let before = kinds(&store, &key).await.len();
     let later = Iso8601DateTime {
         value: "2027-01-06T08:00:00Z".to_owned(),
     };
@@ -292,7 +292,7 @@ async fn update_execution_changes_a_planned_execution_and_is_refused_once_active
     ));
     assert_eq!(
         before,
-        kinds(&store).await.len(),
+        kinds(&store, &key).await.len(),
         "a refused update records nothing"
     );
     assert_eq!(

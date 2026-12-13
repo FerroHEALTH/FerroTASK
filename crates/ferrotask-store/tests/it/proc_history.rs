@@ -56,41 +56,25 @@ fn every_class(sequence: i64) -> ExecutionEvent {
     let item = || id(ITEM);
     let (class, fields) = match sequence {
         1 => return events::created(sequence, EXECUTION, EHR, None),
-        2 => (
-            "TASK_PLAN_EXECUTION_CREATED_EVENT",
-            json!({"target": item(), "to_status": "planned", "plan_id": "main", "execution_number": 1}),
-        ),
+        2 => return events::moved(sequence, ITEM, "enable", "available"),
         3 => (
-            "ITEM_EXECUTION_CREATED_EVENT",
-            json!({"item_execution": item(), "item_id": "t1", "execution_number": 1,
-                "to_state": "planned", "plan_execution": item(), "is_group": false,
-                "discretionary": false}),
-        ),
-        4 => return events::moved(sequence, ITEM, "enable", "available"),
-        5 => (
             "ALLOCATION_EVENT",
-            json!({"target": item(), "kind": "released"}),
+            json!({"target": item(), "kind": "released", "cleared": ["owner"]}),
         ),
-        6 => (
+        4 => (
             "DISPATCH_EVENT",
-            json!({"task_execution": item(), "correlation_id": "c-1", "kind": "sent"}),
+            json!({"target": item(), "correlation_id": "c-1", "kind": "sent",
+                "change": {"_type": "TASK_EXECUTION", "correlation_id": "c-1"}}),
         ),
-        7 => (
+        5 => (
             "DECISION_EVENT",
             json!({"module": {"_type": "MODULE_ID", "value": "org.example::sepsis_screen.v1.2.0"},
                 "bound_variables": ["risk"]}),
         ),
-        8 => return events::context(sequence, "lactate"),
-        9 => (
-            "STRUCTURE_EVENT",
-            json!({"kind": "timer_fired", "item_id": "t1"}),
+        _ => (
+            "OCCURRENCE_EVENT",
+            json!({"kind": "timer", "item_id": "t1"}),
         ),
-        10 => (
-            "EXECUTION_UPDATED_EVENT",
-            json!({"target": id(EXECUTION),
-                "timeline_origin": {"_type": "Iso8601_date_time", "value": "2027-01-05T08:00:00Z"}}),
-        ),
-        _ => return events::status(sequence, EXECUTION, "active", None),
     };
     events::event(class, sequence, &fields)
 }
@@ -105,7 +89,7 @@ async fn each_event_class_is_appended_at_its_sequence_and_sealed_where_it_names_
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
     let key = crate::support::subject_key();
     let mut tx = application.pool().begin().await.unwrap();
-    for _ in 0..11 {
+    for _ in 0..6 {
         history::append_event(&mut tx, target(Some(&key)), every_class)
             .await
             .unwrap();
@@ -114,7 +98,7 @@ async fn each_event_class_is_appended_at_its_sequence_and_sealed_where_it_names_
 
     let rows = history::rows(application.pool(), EXECUTION).await.unwrap();
     assert_eq!(
-        (1..=11).collect::<Vec<i64>>(),
+        (1..=6).collect::<Vec<i64>>(),
         rows.iter().map(|row| row.seq).collect::<Vec<_>>(),
         "the sequence starts at 1 with no gap (H2)"
     );

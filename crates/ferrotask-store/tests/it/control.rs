@@ -302,7 +302,7 @@ pub(crate) async fn notify(
 
 async fn notifications(owner: &Store) -> i64 {
     sqlx::query_scalar(
-        "SELECT count(*) FROM history WHERE instance_id = $1 AND event_kind = 'STRUCTURE_EVENT'",
+        "SELECT count(*) FROM history WHERE instance_id = $1 AND event_kind = 'OCCURRENCE_EVENT'",
     )
     .bind(EXECUTION)
     .fetch_one(owner.pool())

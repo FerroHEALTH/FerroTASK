@@ -204,7 +204,7 @@ async fn a_sequential_group_reaches_an_added_item_after_its_open_members() {
         "the added item waits behind the open member (rule E2)"
     );
     assert_eq!(
-        Some("STRUCTURE_EVENT"),
-        kinds(&store).await.last().map(String::as_str)
+        Some("RECORD_EVENT GROUP_EXECUTION"),
+        kinds(&store, &key).await.last().map(String::as_str)
     );
 }

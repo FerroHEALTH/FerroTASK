@@ -356,11 +356,7 @@ async fn history_rows_carry_the_proc_events_and_verify() {
     three_rows(&application, &key).await;
     let rows = history::rows(application.pool(), INSTANCE).await.unwrap();
     assert_eq!(
-        vec![
-            "WORK_PLAN_EXECUTION_CREATED_EVENT",
-            "TASK_TRANSITION_EVENT",
-            "CONTEXT_EVENT"
-        ],
+        vec!["RECORD_EVENT", "TASK_TRANSITION_EVENT", "RECORD_EVENT"],
         rows.iter()
             .map(|row| row.event_kind.as_str())
             .collect::<Vec<_>>()

@@ -629,7 +629,16 @@ pub(crate) async fn stop(store: &Store, key: &SubjectKey, state: &str, value: Op
             values: vec![&value],
             ..Change::default()
         },
-        crate::records::pending([crate::events::context(0, "stop")]),
+        vec![
+            ferrotask_engine::history::value_set(
+                ferrotask_engine::history::Header::at(
+                    value.as_of.clone(),
+                    ferrotask_engine::history::Attribution::system(),
+                ),
+                &value,
+            )
+            .unwrap(),
+        ],
         recording(key),
     )
     .await

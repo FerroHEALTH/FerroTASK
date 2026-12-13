@@ -271,11 +271,10 @@ async fn abandonment_recorded(
     let ended = serde_json::to_value(ended).unwrap();
     assert_eq!(
         serde_json::json!([
-            "EXECUTION_STATUS_EVENT",
+            "RECORD_EVENT",
             3,
             "system",
             running.to_string(),
-            "active",
             "abandoned",
             ABANDONED_COMMENT
         ]),
@@ -284,8 +283,7 @@ async fn abandonment_recorded(
             ended["sequence"],
             ended["source"],
             ended["target"]["value"],
-            ended["from_status"],
-            ended["to_status"],
+            ended["change"]["status"],
             ended["comment"]
         ]),
         "the erasure records the abandonment as the execution's status event"

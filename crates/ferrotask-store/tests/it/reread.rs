@@ -3,7 +3,7 @@
 
 //! A watched variable read again (PROC 2.0.0 draft, "Data requirements and
 //! change detection"): a pending re-read reads the variable through its
-//! populating call and records its `CONTEXT_EVENT`, a watch whose newest
+//! populating call and records its `RECORD_EVENT`, a watch whose newest
 //! entry passes its `currency` makes it due again, and a re-read that fails
 //! keeps its pending row for the next pass and stores nothing.
 
@@ -205,7 +205,13 @@ async fn context_events(store: &Store) -> usize {
         .await
         .unwrap()
         .into_iter()
-        .filter(|row| row.event_kind == "CONTEXT_EVENT")
+        .filter(|row| row.key_id.is_none())
+        .filter_map(|row| history::decode(&row.event_kind, &row.body).unwrap())
+        .filter(|event| {
+            ferrotask_engine::history::read::change(event)
+                .and_then(|change| change.get("_type"))
+                .is_some_and(|class| class == "CONTEXT_VALUE")
+        })
         .count()
 }
 
@@ -261,7 +267,7 @@ async fn run(
 }
 
 // NOTE: PROC 2.0.0 draft, "Data requirements and change detection": a matching change reads
-// the variable again through its populating call and records a CONTEXT_EVENT.
+// the variable again through its populating call and records a RECORD_EVENT.
 #[tokio::test]
 async fn a_pending_re_read_reads_the_variable_and_settles() {
     if !admitted("a_pending_re_read_reads_the_variable_and_settles") {

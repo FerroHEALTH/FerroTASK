@@ -302,8 +302,8 @@ async fn a_performer_ending_a_held_task_releases_its_hold() {
             .unwrap();
     assert_eq!(vec!["released".to_owned()], holds);
     assert_eq!(
-        Some("STRUCTURE_EVENT"),
-        kinds(&store).await.last().map(String::as_str),
+        Some("RECORD_EVENT HOLD"),
+        kinds(&store, &key).await.last().map(String::as_str),
         "the hold's release follows the move"
     );
     history::verify(store.pool(), EXECUTION).await.unwrap();

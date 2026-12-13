@@ -268,12 +268,28 @@ pub(super) async fn items(store: &Store, key: &SubjectKey) -> Vec<(String, Optio
 }
 
 /// The event kinds of [`EXECUTION`]'s history, in order.
-pub(super) async fn kinds(store: &Store) -> Vec<String> {
+pub(super) async fn kinds(store: &Store, key: &SubjectKey) -> Vec<String> {
     history::rows(store.pool(), EXECUTION)
         .await
         .unwrap()
         .into_iter()
-        .map(|row| row.event_kind)
+        .map(|row| {
+            let body = match &row.seal_algorithm {
+                Some(algorithm) => key
+                    .open(history::BODY_COLUMN, algorithm, &row.body)
+                    .unwrap()
+                    .to_vec(),
+                None => row.body.clone(),
+            };
+            let event = history::decode(&row.event_kind, &body).unwrap().unwrap();
+            match ferrotask_engine::history::read::change(&event)
+                .and_then(|change| change.get("_type"))
+                .and_then(Value::as_str)
+            {
+                Some(record) => format!("{} {record}", row.event_kind),
+                None => row.event_kind,
+            }
+        })
         .collect()
 }
 
@@ -387,8 +403,11 @@ async fn create_activate_and_terminate_each_store_their_records_and_events() {
 
     create(&store, &plan, &key).await.unwrap();
     assert_eq!(
-        vec!["WORK_PLAN_EXECUTION_CREATED_EVENT", "CONTEXT_EVENT"],
-        kinds(&store).await
+        vec![
+            "RECORD_EVENT WORK_PLAN_EXECUTION",
+            "RECORD_EVENT CONTEXT_VALUE"
+        ],
+        kinds(&store, &key).await
     );
     let values = {
         let mut conn = store.pool().acquire().await.unwrap();
@@ -866,8 +885,8 @@ async fn a_retry_creates_a_new_execution_beside_the_terminal_one() {
         "the old execution keeps its state and the retry is the next number (rule E5)"
     );
     assert_eq!(
-        Some("ITEM_EXECUTION_CREATED_EVENT"),
-        kinds(&store).await.last().map(String::as_str),
+        Some("RECORD_EVENT TASK_EXECUTION"),
+        kinds(&store, &key).await.last().map(String::as_str),
         "both executions are in the history"
     );
     assert!(

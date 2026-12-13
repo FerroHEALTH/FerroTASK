@@ -767,13 +767,13 @@ pub async fn values(
 /// each status or state it moved, from and to.
 #[derive(Default)]
 struct Expected {
-    /// Each record the write stores, by uid, as its canonical JSON, and
-    /// whether the write creates it.
+    /// Each record the write stores, by uid: the canonical JSON of one it
+    /// changes, none for one it creates.
     #[expect(
         clippy::disallowed_types,
         reason = "a record's canonical JSON, the form EXECUTION_EVENT.change carries, compared at the store's write seam"
     )]
-    records: BTreeMap<String, (serde_json::Map<String, serde_json::Value>, bool)>,
+    records: BTreeMap<String, Option<serde_json::Map<String, serde_json::Value>>>,
     /// The records whose status or state the write moves: the uid, the
     /// status or state before and after.
     moved: Vec<(Uuid, String, String)>,
@@ -784,16 +784,23 @@ struct Expected {
 
 impl Expected {
     /// Notes that the write stores `record`, which it creates when `new`.
+    /// A new record is checked for the event that creates it, which the
+    /// engine builds from the record itself; a changed one is checked
+    /// against its canonical JSON.
     fn stores<R: history::delta::Record>(
         &mut self,
         record: &R,
         new: bool,
     ) -> Result<(), ExecutionError> {
-        let serde_json::Value::Object(json) = serde_json::to_value(record)? else {
-            return Err(ExecutionError::Inconsistent);
+        let json = if new {
+            None
+        } else {
+            let serde_json::Value::Object(json) = serde_json::to_value(record)? else {
+                return Err(ExecutionError::Inconsistent);
+            };
+            Some(json)
         };
-        self.records
-            .insert(record.uid().value().to_owned(), (json, new));
+        self.records.insert(record.uid().value().to_owned(), json);
         Ok(())
     }
 }

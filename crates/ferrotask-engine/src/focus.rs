@@ -287,17 +287,17 @@ const SUBJECT: [&str; 2] = ["focus", "ehr_id"];
 ///
 /// Returns [`FocusError::Event`] when a record does not encode.
 pub fn stamp(events: &mut [Pending], reached: &Reached) -> Result<(), FocusError> {
-    let items = reached
+    let tasks = reached
         .tasks
         .iter()
-        .map(|task| ItemExecution::TaskExecution(Box::new(task.clone())))
-        .chain(
-            reached
-                .groups
-                .iter()
-                .map(|group| ItemExecution::GroupExecution(Box::new(group.clone()))),
-        );
-    for item in items {
+        .filter(|task| task.focus.is_some() || task.ehr_id.is_some())
+        .map(|task| ItemExecution::TaskExecution(Box::new(task.clone())));
+    let groups = reached
+        .groups
+        .iter()
+        .filter(|group| group.focus.is_some() || group.ehr_id.is_some())
+        .map(|group| ItemExecution::GroupExecution(Box::new(group.clone())));
+    for item in tasks.chain(groups) {
         for event in events.iter_mut() {
             event.amend(&item, &SUBJECT)?;
         }

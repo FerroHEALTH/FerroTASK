@@ -1438,8 +1438,8 @@ async fn iterate<C: CdrPort + Sync>(
         .map(ItemExecution::from)
         .chain(next.reached.tasks.into_iter().map(ItemExecution::from))
         .collect();
-    let mut events = created_events;
-    events.extend(next.events);
+    let mut events = next.events;
+    events.extend(created_events);
     create(tx, execution_id, &items, &bound, events, recording).await?;
     let key = recording.subject;
     arm_reach(tx, execution_id, &state.definition, &armed, &items, key).await?;
