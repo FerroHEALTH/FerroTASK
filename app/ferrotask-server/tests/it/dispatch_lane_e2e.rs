@@ -1,0 +1,209 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The dispatch lane against the store, the reference CDR and an `https`
+//! peer (`docs/architecture.md` section 7.6): a `SYSTEM_REQUEST_TASK`
+//! that becomes available is marked by the store, and the lane sends a
+//! `logistics` operation started by workflow facts alone with its
+//! evaluated `input_map`, whose callback finishes the task; a missing
+//! operation, or one whose class or signature changed since the approval,
+//! holds the task available with the refusal until the settings change.
+//! Each case says it skipped and returns at once without `FERROTASK_E2E=1`.
+
+use std::sync::Arc;
+
+use ferrotask_server::callback::Identity;
+use ferrotask_server::dispatch::Dispatcher;
+use ferrotask_store::dispatch_due;
+use ferrotask_store::subject::Keyring;
+use openehr_proc::draft::proc_2_0::execution::callback_outcome::CallbackOutcome;
+use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::callback_e2e::{
+    LAB, body, callbacks, configure_at, dispatch_state, lab_channel, notification, operations,
+};
+use crate::settings_e2e::admitted;
+use crate::task_e2e::{Case, case, definition, kek};
+
+/// The signature the laboratory's `order` operation is declared with.
+const SIGNATURE: &str = "order(ward: String) -> ()";
+
+/// Records an approval of the work plan confirming `order` with `class`
+/// and `signature`.
+async fn approve(case: &Case, class: &str, signature: &str) {
+    let operation = "https://lab.example/orders/order";
+    sqlx::query(
+        "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, \
+         risk_reference, action_classes, operation_signatures, journal_entry, template_hashes) \
+         VALUES ($1, 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', $2, $3, \
+         decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[])",
+    )
+    .bind(definition().as_slice())
+    .bind(json!({ operation: class }))
+    .bind(json!({ operation: signature }))
+    .execute(case.stores.owner.pool())
+    .await
+    .unwrap();
+}
+
+/// Declares the laboratory's `order` at `endpoint` with its ward input and
+/// `class`.
+async fn declare(case: &Case, endpoint: &str, class: &str) {
+    operations(
+        case,
+        &json!([{
+            "name": "order",
+            "endpoint": endpoint,
+            "class": class,
+            "parameters": [{"name": "ward", "type": "String"}]
+        }]),
+    )
+    .await;
+}
+
+/// The lane of `case`, sending through `channel` as the service identity.
+fn lane(
+    case: &Case,
+    channel: ferrotask_server::dispatch::HttpChannel,
+) -> Dispatcher<ferrotask_cdr::adapter::ItsRestCdr> {
+    Dispatcher::new(
+        case.stores.application.clone(),
+        channel,
+        Some(Keyring::opening(
+            case.stores.application.pool().clone(),
+            Arc::new(kek()),
+        )),
+        Identity {
+            client_id: "ferrotask".to_owned(),
+            cdr: case.adapter.clone(),
+        },
+    )
+}
+
+/// The refusal the mark of the `order` task is held with.
+async fn refusal(case: &Case) -> Option<String> {
+    let (id, _, _) = case.task("order").await;
+    let mut conn = case.stores.application.pool().acquire().await.unwrap();
+    dispatch_due::refusal(&mut conn, id).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_logistics_call_on_workflow_facts_is_sent_with_its_arguments_and_its_callback_finishes_it()
+ {
+    if !admitted(
+        "a_logistics_call_on_workflow_facts_is_sent_with_its_arguments_and_its_callback_finishes_it",
+    ) {
+        return;
+    }
+    Box::pin(sent()).await;
+}
+
+/// The body of the sending case.
+async fn sent() {
+    let case = Box::pin(case()).await;
+    let peer = crate::https_stub::start(0).await;
+    let endpoint = format!("{}/orders/order", peer.base);
+    configure_at(&case, &endpoint).await;
+    declare(&case, &endpoint, "logistics").await;
+    approve(&case, "logistics", SIGNATURE).await;
+    let (channel, cache, _key) = lab_channel(&case, &peer).await;
+    cache.refresh().await;
+    let lane = lane(&case, channel);
+
+    assert_eq!(1, lane.round().await.unwrap(), "the order is dispatched");
+    let request = peer
+        .posted()
+        .into_iter()
+        .find(|post| post.path == "/orders/order")
+        .unwrap();
+    assert_eq!("DISPATCH_REQUEST", request.body["_type"]);
+    assert_eq!(json!({"ward": "4B"}), request.body["arguments"]);
+    let correlation_id: Uuid = request.body["correlation_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let (_, underway, _) = case.task("order").await;
+    assert_eq!(TaskState::Underway, underway.state);
+    assert_eq!("open", dispatch_state(&case, correlation_id).await);
+    assert_eq!(0, lane.round().await.unwrap(), "the mark is gone");
+
+    let (callbacks, _cache) = callbacks(&case).await;
+    callbacks
+        .accept(
+            Some(LAB),
+            &body(notification(
+                &correlation_id.to_string(),
+                CallbackOutcome::Completed,
+            )),
+        )
+        .await
+        .unwrap();
+    let (_, finished, _) = case.task("order").await;
+    assert_eq!(TaskState::Completed, finished.state);
+    assert_eq!("closed", dispatch_state(&case, correlation_id).await);
+}
+
+#[tokio::test]
+async fn a_changed_or_missing_operation_holds_the_task_until_the_settings_change() {
+    if !admitted("a_changed_or_missing_operation_holds_the_task_until_the_settings_change") {
+        return;
+    }
+    Box::pin(held()).await;
+}
+
+/// The body of the holding case.
+async fn held() {
+    let case = Box::pin(case()).await;
+    let peer = crate::https_stub::start(0).await;
+    let endpoint = format!("{}/orders/order", peer.base);
+    configure_at(&case, &endpoint).await;
+    declare(&case, &endpoint, "logistics").await;
+    approve(&case, "logistics", "order() -> ()").await;
+    let (channel, cache, _key) = lab_channel(&case, &peer).await;
+    cache.refresh().await;
+    let lane = lane(&case, channel);
+
+    assert_eq!(0, lane.round().await.unwrap());
+    assert!(refusal(&case).await.unwrap().contains("signature"));
+    let (_, available, _) = case.task("order").await;
+    assert_eq!(
+        TaskState::Available,
+        available.state,
+        "the task is held available"
+    );
+    assert_eq!(
+        0,
+        lane.round().await.unwrap(),
+        "a held mark waits for the settings"
+    );
+
+    approve(&case, "order", SIGNATURE).await;
+    declare(&case, &endpoint, "logistics").await;
+    cache.refresh().await;
+    assert_eq!(0, lane.round().await.unwrap());
+    assert!(refusal(&case).await.unwrap().contains("class"));
+
+    approve(&case, "logistics", SIGNATURE).await;
+    operations(&case, &json!([])).await;
+    cache.refresh().await;
+    assert_eq!(0, lane.round().await.unwrap());
+    assert!(refusal(&case).await.unwrap().contains("no longer declares"));
+    assert!(
+        peer.posted().iter().all(|post| post.path == "/token"),
+        "a held dispatch sends nothing"
+    );
+
+    declare(&case, &endpoint, "logistics").await;
+    cache.refresh().await;
+    assert_eq!(
+        1,
+        lane.round().await.unwrap(),
+        "the settings release the hold"
+    );
+    let (_, underway, _) = case.task("order").await;
+    assert_eq!(TaskState::Underway, underway.state);
+    assert_eq!(None, refusal(&case).await);
+}

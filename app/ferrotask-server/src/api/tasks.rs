@@ -46,7 +46,8 @@ use crate::settings::rights::Role;
 use crate::task::{self, PerformerCommit, Request, TaskError};
 
 /// A `transition` of one task execution, the binding's
-/// `UPDATE_TASK_TRANSITION`.
+/// `UPDATE_TASK_TRANSITION` with its composition in FLAT.
+// TODO(#873): read the generated `UPDATE_TASK_TRANSITION` once its composition takes a Simplified Format.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateTaskTransition {
@@ -279,7 +280,7 @@ pub async fn transition(
         .await
         .map_err(|error| ApiError::store(&error))?
         .ok_or_else(not_found)?;
-    let refined = task_definitions(&mut conn, &plan)
+    let refined = task_definitions(&mut conn, &[&*plan])
         .await
         .map_err(executor_error)?;
     drop(conn);

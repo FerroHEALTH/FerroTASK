@@ -24,6 +24,8 @@ mod anchor_keys;
 #[cfg(test)]
 mod api_e2e;
 #[cfg(test)]
+mod api_journeys_e2e;
+#[cfg(test)]
 mod approvals_e2e;
 #[cfg(test)]
 mod artefact;
@@ -49,6 +51,8 @@ mod contest_e2e;
 mod declaration;
 #[cfg(test)]
 mod deploy_e2e;
+#[cfg(test)]
+mod dispatch_lane_e2e;
 #[cfg(test)]
 mod e2e;
 #[cfg(test)]
@@ -113,6 +117,8 @@ mod restore_replay_e2e;
 mod restored;
 #[cfg(test)]
 mod run;
+#[cfg(test)]
+mod scheduler_drain_e2e;
 #[cfg(test)]
 mod scheduler_e2e;
 #[cfg(test)]

@@ -41,6 +41,8 @@ mod decision_call;
 #[cfg(test)]
 mod dispatch;
 #[cfg(test)]
+mod dispatch_arguments;
+#[cfg(test)]
 mod dispatch_record;
 #[cfg(test)]
 mod events;

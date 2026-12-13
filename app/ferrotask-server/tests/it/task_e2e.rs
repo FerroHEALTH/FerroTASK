@@ -73,7 +73,7 @@ async fn intend_output(
 use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase, stores};
 
 /// The content hash of the work plan definition.
-fn definition() -> [u8; 32] {
+pub(crate) fn definition() -> [u8; 32] {
     crate::deploy_e2e::content_hash(&serde_json::to_vec(&work_plan()).unwrap())
 }
 
@@ -123,7 +123,7 @@ pub(crate) fn at() -> Iso8601DateTime {
 
 /// A work plan whose body holds `record`, a performable task that commits
 /// through the CDR's template, and `order`, a system task whose output
-/// does.
+/// does and whose call passes its ward.
 pub(crate) fn work_plan() -> WorkPlan {
     let template = json!({"_type": "TEMPLATE_ID", "value": TEMPLATE_ID});
     let body: Value = json!({
@@ -152,7 +152,12 @@ pub(crate) fn work_plan() -> WorkPlan {
             "call": {
                 "_type": "SYSTEM_CALL",
                 "service": {"_type": "DV_URI", "value": "https://lab.example/orders"},
-                "operation": "order"
+                "operation": "order",
+                "input_map": [{
+                    "_type": "PARAMETER_MAPPING",
+                    "parameter": "ward",
+                    "expression": {"_type": "CONTEXT_EXPRESSION", "expression": "\"4B\"", "type": "String"}
+                }]
             }
         }]
     });
