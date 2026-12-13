@@ -26,8 +26,10 @@ use openehr_proc::draft::proc_2_0::definition::item_event::ItemEvent;
 use openehr_proc::draft::proc_2_0::definition::notification_event::NotificationEvent;
 use openehr_proc::draft::proc_2_0::definition::performer_spec::PerformerSpec;
 use openehr_proc::draft::proc_2_0::definition::plan_event::PlanEvent;
+use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::repeat_spec::RepeatSpec;
 use openehr_proc::draft::proc_2_0::definition::timer_event::TimerEvent;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
@@ -300,4 +302,61 @@ pub fn appointment_moved(
         .into_iter()
         .filter(|timer| slots.contains(&timer.slot))
         .collect())
+}
+
+/// Whether a timing member of `specs` waits for an `APPOINTMENT_EVENT`: an
+/// event of its `start`, `exit` or event choice branches, or its timeout's
+/// `at`.
+#[must_use]
+pub fn names_appointment(specs: &Specs<'_>) -> bool {
+    events(specs).any(|(_, event)| matches!(event, PlanEvent::AppointmentEvent(_)))
+        || specs
+            .timeout
+            .and_then(|timeout| timeout.at.as_deref())
+            .is_some_and(|at| matches!(at, TimerEvent::AppointmentEvent(_)))
+}
+
+/// Whether any task plan or item of `definition` waits for an
+/// `APPOINTMENT_EVENT`, so arming it reads the appointments an execution
+/// was told of.
+#[must_use]
+pub fn names_appointments(definition: &WorkPlan) -> bool {
+    let mut items: Vec<&PlanItem> = Vec::new();
+    for plan in &definition.plans {
+        if names_appointment(&Specs::of_plan(plan))
+            || names_appointment(&Specs::of_group(&plan.body))
+        {
+            return true;
+        }
+        items.extend(plan.body.members.iter());
+        items.extend(
+            plan.body
+                .discretionary_items
+                .iter()
+                .flatten()
+                .map(|offer| offer.item.as_ref()),
+        );
+    }
+    while let Some(item) = items.pop() {
+        if names_appointment(&Specs::of(item)) {
+            return true;
+        }
+        match item {
+            PlanItem::TaskGroup(group) => {
+                items.extend(group.members.iter());
+                items.extend(
+                    group
+                        .discretionary_items
+                        .iter()
+                        .flatten()
+                        .map(|offer| offer.item.as_ref()),
+                );
+            }
+            PlanItem::ChoiceGroup(choice) => {
+                items.extend(choice.branches.iter().map(|branch| branch.body.as_ref()));
+            }
+            _ => {}
+        }
+    }
+    false
 }

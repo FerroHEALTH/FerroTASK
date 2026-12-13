@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use crate::journal::{JournalError, SafeMode, safe_mode};
 use crate::keys::Keys;
-use crate::rearm::{self, RearmError};
+use crate::rearm::{self, Held, RearmError};
 use crate::seal::Kek;
 use crate::subject::Keyring;
 use crate::subject::{self, SubjectError};
@@ -183,8 +183,13 @@ pub async fn rearm(
                 .await
                 .map_err(RearmError::from)?
                 .len(),
-            Some(Some(key)) => rearm::execution(&mut tx, *execution_id, Some(key)).await?,
-            None => rearm::execution(&mut tx, *execution_id, Keys::new(None, Some(&ring))).await?,
+            Some(Some(key)) => {
+                rearm::execution(&mut tx, *execution_id, Some(key), Held::Refused).await?
+            }
+            None => {
+                let keys = Keys::new(None, Some(&ring));
+                rearm::execution(&mut tx, *execution_id, keys, Held::Refused).await?
+            }
         };
         tx.commit().await?;
         timers = timers.saturating_add(armed);
