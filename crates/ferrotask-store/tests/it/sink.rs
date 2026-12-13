@@ -193,6 +193,28 @@ async fn a_file_that_does_not_open_with_its_segment_record_is_refused() {
     );
 }
 
+/// TLS 1.3 over the family provider, trusting the PEM roots of `ca`.
+fn tls(ca: Option<&str>) -> std::sync::Arc<rustls::ClientConfig> {
+    use rustls::pki_types::CertificateDer;
+    use rustls::pki_types::pem::PemObject as _;
+
+    let mut roots = rustls::RootCertStore::empty();
+    for certificate in ca
+        .map(|pem| CertificateDer::pem_slice_iter(pem.as_bytes()))
+        .into_iter()
+        .flatten()
+    {
+        roots.add(certificate.unwrap()).unwrap();
+    }
+    std::sync::Arc::new(
+        rustls::ClientConfig::builder_with_provider(ferrohealth_server::tls::provider())
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    )
+}
+
 #[test]
 fn an_object_lock_sink_is_reached_over_https_only() {
     let config = |endpoint: &str, prefix: &str| ObjectLockConfig {
@@ -202,7 +224,8 @@ fn an_object_lock_sink_is_reached_over_https_only() {
         region: "us-east-1".to_owned(),
         access_key_id: "access".to_owned(),
         secret_access_key: Secret::new("secret"),
-        root_certificate: None,
+        tls: tls(None),
+        keep: None,
     };
     assert!(
         matches!(
@@ -234,7 +257,8 @@ async fn an_object_lock_sink_holds_its_segments_locked_in_compliance_mode() {
         region: store.region().to_owned(),
         access_key_id: store.access_key_id().to_owned(),
         secret_access_key: Secret::new(store.secret_access_key()),
-        root_certificate: Some(store.ca().as_bytes().to_vec()),
+        tls: tls(Some(store.ca())),
+        keep: None,
     })
     .unwrap();
     let sink = Sink::ObjectLock(Box::new(sink));

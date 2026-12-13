@@ -64,6 +64,15 @@ pub enum Error {
         #[source]
         source: ferrotask_store::transport::TransportError,
     },
+    /// A published-head sink's TLS table that does not read or build.
+    #[error("{key} is refused: the TLS client does not build")]
+    SinkTls {
+        /// The key.
+        key: String,
+        /// Why, naming the key and never the material.
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
     /// A published-head sink its client refuses.
     #[error("{key} is refused")]
     Sink {
