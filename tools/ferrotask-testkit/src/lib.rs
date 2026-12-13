@@ -20,7 +20,9 @@
 //! system caller a `SYSTEM_CALL` is made through, and [`issuer`] the issuer an
 //! authenticated reference CDR trusts. [`pass_list`] holds a conformance
 //! corpus (section 14) to its committed pass list, for the TP and CDS
-//! corpora alike.
+//! corpora alike. [`statements`] counts a role's SQL statements and holds
+//! them to the committed ceilings of the perf gate's count gates, and
+//! [`timed`] admits the timed gates of the perf lane and reads their p99.
 //!
 //! [`timed`] admits the timed gates of the perf lane and reads their p99.
 //!
@@ -37,6 +39,7 @@ pub mod pass_list;
 pub mod pins;
 pub mod seed;
 pub mod standby;
+pub mod statements;
 pub mod systems;
 pub mod timed;
 pub mod tls;

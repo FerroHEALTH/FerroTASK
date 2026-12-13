@@ -22,6 +22,7 @@ use openehr_rm::v1_2::composition::composition::Composition;
 use crate::commit_e2e::{Case, case, kek, key};
 use crate::deploy_e2e::run;
 use crate::settings_e2e::{admitted, deviates_on_ehrbase};
+use ferrotask_testkit::timed::timed_enabled;
 
 /// The CDR port the lane calls, held back `delay` at each call, and for
 /// each call the count of the application role's sessions that had a
@@ -425,6 +426,45 @@ async fn a_replica_that_dies_mid_call_leaves_the_point_to_the_next_claim_after_i
                     .unwrap()
                     .is_some(),
                 "one composition holds the key"
+            );
+        },
+    )
+    .await;
+}
+
+// NOTE: docs/architecture.md section 16 (#97, #817): with a CDR answering each call in 50 ms, 8 attempts in flight commit at least 6 times the points a second of 1, on the perf lane's idle runner.
+#[tokio::test]
+async fn eight_attempts_in_flight_commit_six_times_the_points_a_second_of_one() {
+    if !admitted("eight_attempts_in_flight_commit_six_times_the_points_a_second_of_one")
+        || !timed_enabled()
+    {
+        return;
+    }
+    deviates_on_ehrbase(
+        &[655, 656],
+        "eight_attempts_in_flight_commit_six_times_the_points_a_second_of_one",
+        async move {
+            let case = case().await;
+            let points: u32 = 48;
+            let mut rates = Vec::new();
+            for in_flight in [1, 8] {
+                for n in 0..points {
+                    case.intend(&key(&format!("rate-{in_flight}-{n}"))).await;
+                }
+                let committer =
+                    case.committer_over(case.watched(Duration::from_millis(50)), in_flight);
+                let started = std::time::Instant::now();
+                let mut ended = 0;
+                while ended < points {
+                    let pass = committer.pass().await.unwrap();
+                    assert!(!pass.is_empty(), "a pass commits a due point");
+                    ended += u32::try_from(pass.len()).unwrap();
+                }
+                rates.push(f64::from(points) / started.elapsed().as_secs_f64());
+            }
+            assert!(
+                rates[1] >= 6.0 * rates[0],
+                "points a second at 1 and 8 in flight: {rates:?}"
             );
         },
     )

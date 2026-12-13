@@ -49,6 +49,7 @@ use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_testkit::containers::cdr;
 use ferrotask_testkit::issuer::{AUDIENCE as ISSUED_AUDIENCE, TestIssuer};
 use ferrotask_testkit::seed::{SUBJECT_NAMESPACE, TEMPLATE_ID};
+use ferrotask_testkit::statements;
 use ferrotask_testkit::timed::{P99_SAMPLES, p99, timed_enabled};
 use ferrotask_tp::source::DefinitionSource;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
@@ -725,19 +726,16 @@ fn switchable(at: Arc<std::sync::Mutex<url::Url>>) -> ItsRestCdr {
     .unwrap()
 }
 
-/// The CDR calls one cold call makes, each written as an access record.
-const COLD_CALL_CDR_CALLS: usize = 5;
-
-// NOTE: docs/architecture.md sections 11.2 and 16: CI holds a cold call's round trips; its p99 400 ms is held by the perf lane alone.
+// NOTE: docs/architecture.md sections 11.2 and 16: CI holds a cold call's statements and round trips; the perf gate's idle runner holds its p99 400 ms.
 #[tokio::test]
-async fn every_cold_call_pays_one_token_exchange_and_the_same_cdr_calls() {
-    if !admitted("every_cold_call_pays_one_token_exchange_and_the_same_cdr_calls") {
+async fn a_cold_call_runs_the_same_statements_exchange_and_cdr_calls_each_time() {
+    if !admitted("a_cold_call_runs_the_same_statements_exchange_and_cdr_calls_each_time") {
         return;
     }
     // NOTE: EHRbase's EHR answer has no ehr_access (#657), and its stored query name carries the version (#655).
     deviates_on_ehrbase(
         &[655],
-        "every_cold_call_pays_one_token_exchange_and_the_same_cdr_calls",
+        "a_cold_call_runs_the_same_statements_exchange_and_cdr_calls_each_time",
         async move {
             let cdr = cdr().await.unwrap();
             let seed = seeded(&cdr, 1, 3).await;
@@ -748,23 +746,34 @@ async fn every_cold_call_pays_one_token_exchange_and_the_same_cdr_calls() {
                     .await,
             )
             .await;
+            let mut counted_calls = Vec::new();
             for _ in 0..3 {
                 bed.onward.forget(CLINICIAN);
                 let exchanged = exchanges(&bed.authorization).await;
                 let called = bed.records.records().len();
+                statements::reset(bed.stores.owner.pool()).await.unwrap();
                 let answered = bed
                     .call(0, &patient, Some(USER), &Uuid::new_v4().to_string())
                     .await;
                 assert_eq!(1, cards(answered).await.len());
-                assert_eq!(
-                    (exchanged + 1, called + COLD_CALL_CDR_CALLS),
-                    (
-                        exchanges(&bed.authorization).await,
-                        bed.records.records().len()
-                    ),
-                    "a cold call pays one token exchange and its CDR calls"
-                );
+                counted_calls.push((
+                    statements::count(bed.stores.owner.pool(), "task_app")
+                        .await
+                        .unwrap(),
+                    exchanges(&bed.authorization).await - exchanged,
+                    bed.records.records().len() - called,
+                ));
             }
+            assert!(
+                counted_calls
+                    .iter()
+                    .all(|counts| *counts == counted_calls[0]),
+                "every cold call counts alike: {counted_calls:?}"
+            );
+            let (counted, exchanged, called) = counted_calls[0];
+            assert_eq!(1, exchanged, "a cold call pays one token exchange");
+            statements::within("cds_hook_call", counted).unwrap();
+            statements::within("cds_hook_cdr_calls", i64::try_from(called).unwrap()).unwrap();
         },
     )
     .await;
