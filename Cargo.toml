@@ -26,6 +26,12 @@ authors = ["Ruben Talstra"]
 # day it is added (.claude/rules/reliability.md). The family crates of
 # docs/architecture.md section 24 join with the issue that first uses each.
 [workspace.dependencies]
+# The forwarder ratchet's detector (tools/forwarders) parses source text
+# alone, with no workspace crate, so it builds in seconds (#818).
+anyhow = "1.0.105"
+proc-macro2 = { version = "1.0.107", default-features = false, features = ["span-locations"] }
+quote = { version = "1.0.47", default-features = false }
+syn = { version = "3.0.10", default-features = false, features = ["full", "parsing", "printing"] }
 # The testkit's throwaway certificate authority and server certificates.
 rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 # The testkit's readiness probe of a started container.
