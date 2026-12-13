@@ -34,7 +34,7 @@ use ferrotask_engine::execution::Act;
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::patient::{self, PatientRefusal};
 use ferrotask_engine::perform::{self, Rights};
-use ferrotask_store::executor::{self, ExecutorError, TaskRead, Transitioning};
+use ferrotask_store::executor::{self, ExecutorError, TransitionRead, Transitioning};
 use ferrotask_store::store::Store;
 use ferrotask_store::transition::{Applied, Recording};
 use jiff::Timestamp;
@@ -150,7 +150,7 @@ pub struct Request<'a> {
     pub task: Uuid,
     /// The task as the caller's request read it, with its execution and its
     /// patient's EHR, which the commit and the placement start from.
-    pub read: &'a TaskRead,
+    pub read: &'a TransitionRead,
     /// The row version the caller read it at (`If-Match`).
     pub expected: i64,
     /// The verb.
@@ -204,7 +204,7 @@ where
     P: CdrPort<Error = CdrError> + Sync,
     S: CdrPort + Sync,
 {
-    let read = request.read;
+    let read = &request.read.task;
     if read.row_version != request.expected {
         return Err(TaskError::Conflict {
             expected: request.expected,
@@ -257,9 +257,10 @@ where
             .map_err(TaskError::Cdr)?
             .into_entries()?
     };
-    let applied = executor::transition(
+    let applied = executor::transition_from(
         store.pool(),
         service,
+        request.read,
         Transitioning {
             task: request.task,
             expected: request.expected,

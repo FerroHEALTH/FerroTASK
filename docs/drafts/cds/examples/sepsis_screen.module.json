@@ -1,0 +1,1627 @@
+{
+  "_type": "DECISION_MODULE",
+  "id": {
+    "_type": "MODULE_ID",
+    "value": "org.example::sepsis_screen.v1.2.0"
+  },
+  "kind": "decision",
+  "language_version": "3.0.0-draft",
+  "rm_release": "1.2.0",
+  "original_language": {
+    "_type": "Terminology_code",
+    "terminology_id": "ISO_639-1",
+    "code_string": "en"
+  },
+  "description": {
+    "_type": "RESOURCE_DESCRIPTION",
+    "original_author": {
+      "name": "FerroHEALTH example author"
+    },
+    "lifecycle_state": "published",
+    "details": [
+      {
+        "_type": "RESOURCE_DESCRIPTION_ITEM",
+        "language": {
+          "_type": "Terminology_code",
+          "terminology_id": "ISO_639-1",
+          "code_string": "en"
+        },
+        "purpose": "Example only, not for clinical use: count three bedside criteria of a suspected sepsis (a respiratory rate of 22 per minute or more, a systolic blood pressure of 100 mm Hg or less, and altered mentation) from findings of the last six hours, and call sepsis likely from two criteria.",
+        "misuse": "Not a diagnosis of sepsis, and not for use without a clinician's assessment of the patient."
+      }
+    ]
+  },
+  "lifecycle": {
+    "_type": "LIFECYCLE_RECORD",
+    "experimental": true,
+    "next_review_date": {
+      "_type": "Iso8601_date",
+      "value": "2027-12-01"
+    }
+  },
+  "population": "population_text",
+  "intended_users": [
+    "users_ward_nurse",
+    "users_physician"
+  ],
+  "automation_ceiling": "proposal",
+  "inputs": [
+    {
+      "_type": "INPUT_DEFINITION",
+      "name": "respiratory_rate",
+      "type": "DV_QUANTITY",
+      "min": 1,
+      "data_requirement": "findings",
+      "element": "rate"
+    },
+    {
+      "_type": "INPUT_DEFINITION",
+      "name": "systolic_pressure",
+      "type": "DV_QUANTITY",
+      "min": 1,
+      "data_requirement": "findings",
+      "element": "systolic"
+    },
+    {
+      "_type": "INPUT_DEFINITION",
+      "name": "altered_mentation",
+      "type": "DV_BOOLEAN",
+      "min": 1,
+      "data_requirement": "findings",
+      "element": "altered"
+    }
+  ],
+  "data_requirements": [
+    {
+      "_type": "DATA_REQUIREMENT",
+      "name": "findings",
+      "archetype_id": "openEHR-EHR-OBSERVATION.sepsis_screen_findings.v1",
+      "template_id": "Sepsis screen",
+      "elements": [
+        {
+          "_type": "ELEMENT_BINDING",
+          "name": "rate",
+          "path": "/data[at0001]/events[at0002]/data[at0003]/items[at0004]/value",
+          "rm_type": "DV_QUANTITY"
+        },
+        {
+          "_type": "ELEMENT_BINDING",
+          "name": "systolic",
+          "path": "/data[at0001]/events[at0002]/data[at0003]/items[at0005]/value",
+          "rm_type": "DV_QUANTITY"
+        },
+        {
+          "_type": "ELEMENT_BINDING",
+          "name": "altered",
+          "path": "/data[at0001]/events[at0002]/data[at0003]/items[at0006]/value",
+          "rm_type": "DV_BOOLEAN"
+        }
+      ],
+      "window": {
+        "_type": "TIME_WINDOW",
+        "start_offset": {
+          "_type": "Iso8601_duration",
+          "value": "-PT6H"
+        }
+      },
+      "cardinality": "one",
+      "reduction": "latest"
+    }
+  ],
+  "definitions": [
+    {
+      "_type": "DEFINITION",
+      "name": "fast_breathing",
+      "type": "Boolean",
+      "expression": "magnitude_in(respiratory_rate, \"/min\") >= 22.0"
+    },
+    {
+      "_type": "DEFINITION",
+      "name": "low_systolic",
+      "type": "Boolean",
+      "expression": "magnitude_in(systolic_pressure, \"mm[Hg]\") <= 100.0"
+    },
+    {
+      "_type": "DEFINITION",
+      "name": "mentation_altered",
+      "type": "Boolean",
+      "expression": "altered_mentation.value"
+    }
+  ],
+  "decision_tables": [
+    {
+      "_type": "DECISION_TABLE",
+      "name": "qsofa",
+      "inputs": [
+        {
+          "_type": "TABLE_INPUT",
+          "name": "breathing",
+          "expression": "fast_breathing"
+        },
+        {
+          "_type": "TABLE_INPUT",
+          "name": "pressure",
+          "expression": "low_systolic"
+        },
+        {
+          "_type": "TABLE_INPUT",
+          "name": "mentation",
+          "expression": "mentation_altered"
+        }
+      ],
+      "outputs": [
+        {
+          "_type": "TABLE_OUTPUT",
+          "name": "points",
+          "type": "Integer"
+        }
+      ],
+      "hit_policy": "collect",
+      "aggregation": "sum",
+      "complete": false,
+      "rows": [
+        {
+          "_type": "TABLE_ROW",
+          "name": "row_breathing",
+          "input_entries": [
+            "True",
+            "-",
+            "-"
+          ],
+          "output_entries": [
+            "1"
+          ],
+          "evidence": [
+            "seymour_2016"
+          ]
+        },
+        {
+          "_type": "TABLE_ROW",
+          "name": "row_systolic",
+          "input_entries": [
+            "-",
+            "True",
+            "-"
+          ],
+          "output_entries": [
+            "1"
+          ],
+          "evidence": [
+            "seymour_2016"
+          ]
+        },
+        {
+          "_type": "TABLE_ROW",
+          "name": "row_mentation",
+          "input_entries": [
+            "-",
+            "-",
+            "True"
+          ],
+          "output_entries": [
+            "1"
+          ],
+          "evidence": [
+            "seymour_2016"
+          ]
+        }
+      ]
+    }
+  ],
+  "rule_sets": [
+    {
+      "_type": "RULE_SET",
+      "name": "escalation",
+      "policy": "first",
+      "rules": [
+        {
+          "_type": "RULE",
+          "name": "escalate",
+          "priority": 1,
+          "condition": "sepsis_likely",
+          "emits": [
+            "sepsis_card"
+          ],
+          "evidence": [
+            "seymour_2016"
+          ]
+        }
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "_type": "OUTPUT_DEFINITION",
+      "name": "qsofa_score",
+      "type": "Integer",
+      "expression": "qsofa.points",
+      "action_class": "score",
+      "rm_class": "OBSERVATION",
+      "target_template_id": "Sepsis screen",
+      "target_path": "/content[openEHR-EHR-OBSERVATION.sepsis_screen_score.v1]/data[at0001]/events[at0002]/data[at0003]/items[at0004]/value"
+    },
+    {
+      "_type": "OUTPUT_DEFINITION",
+      "name": "sepsis_likely",
+      "type": "Boolean",
+      "expression": "qsofa.points >= 2",
+      "action_class": "observation_note"
+    }
+  ],
+  "cards": [
+    {
+      "_type": "CARD_DEFINITION",
+      "name": "sepsis_card",
+      "summary": "card_summary",
+      "detail": "card_detail",
+      "indicator": "critical",
+      "source_label": "source_label"
+    }
+  ],
+  "evidence": [
+    {
+      "_type": "EVIDENCE_REFERENCE",
+      "name": "seymour_2016",
+      "citation": "seymour_2016_citation",
+      "uri": "https://doi.org/10.1001/jama.2016.0288"
+    }
+  ],
+  "terminology": {
+    "_type": "MODULE_TERMINOLOGY",
+    "term_definitions": [
+      {
+        "_type": "TERM_SET",
+        "language": "en",
+        "terms": [
+          {
+            "_type": "TERM",
+            "code": "respiratory_rate",
+            "text": "Respiratory rate"
+          },
+          {
+            "_type": "TERM",
+            "code": "systolic_pressure",
+            "text": "Systolic blood pressure"
+          },
+          {
+            "_type": "TERM",
+            "code": "altered_mentation",
+            "text": "Altered mentation"
+          },
+          {
+            "_type": "TERM",
+            "code": "findings",
+            "text": "Bedside findings of the last six hours"
+          },
+          {
+            "_type": "TERM",
+            "code": "rate",
+            "text": "Respiratory rate"
+          },
+          {
+            "_type": "TERM",
+            "code": "systolic",
+            "text": "Systolic blood pressure"
+          },
+          {
+            "_type": "TERM",
+            "code": "altered",
+            "text": "Altered mentation"
+          },
+          {
+            "_type": "TERM",
+            "code": "fast_breathing",
+            "text": "Respiratory rate of 22 per minute or more"
+          },
+          {
+            "_type": "TERM",
+            "code": "low_systolic",
+            "text": "Systolic blood pressure of 100 mm Hg or less"
+          },
+          {
+            "_type": "TERM",
+            "code": "mentation_altered",
+            "text": "Mentation altered"
+          },
+          {
+            "_type": "TERM",
+            "code": "qsofa",
+            "text": "Bedside screen criteria"
+          },
+          {
+            "_type": "TERM",
+            "code": "breathing",
+            "text": "Respiratory rate criterion"
+          },
+          {
+            "_type": "TERM",
+            "code": "pressure",
+            "text": "Systolic pressure criterion"
+          },
+          {
+            "_type": "TERM",
+            "code": "mentation",
+            "text": "Mentation criterion"
+          },
+          {
+            "_type": "TERM",
+            "code": "points",
+            "text": "Criteria met"
+          },
+          {
+            "_type": "TERM",
+            "code": "row_breathing",
+            "text": "Respiratory rate of 22 per minute or more"
+          },
+          {
+            "_type": "TERM",
+            "code": "row_systolic",
+            "text": "Systolic blood pressure of 100 mm Hg or less"
+          },
+          {
+            "_type": "TERM",
+            "code": "row_mentation",
+            "text": "Altered mentation"
+          },
+          {
+            "_type": "TERM",
+            "code": "qsofa_score",
+            "text": "Number of screen criteria met"
+          },
+          {
+            "_type": "TERM",
+            "code": "sepsis_likely",
+            "text": "Sepsis likely"
+          },
+          {
+            "_type": "TERM",
+            "code": "escalation",
+            "text": "Escalation advice"
+          },
+          {
+            "_type": "TERM",
+            "code": "escalate",
+            "text": "Two or more criteria met"
+          },
+          {
+            "_type": "TERM",
+            "code": "sepsis_card",
+            "text": "Sepsis screen card"
+          },
+          {
+            "_type": "TERM",
+            "code": "card_summary",
+            "text": "Sepsis is likely: start the sepsis bundle and call the physician"
+          },
+          {
+            "_type": "TERM",
+            "code": "card_detail",
+            "text": "{qsofa_score} of the three bedside criteria are met. Confirm the findings at the bedside before acting on them."
+          },
+          {
+            "_type": "TERM",
+            "code": "source_label",
+            "text": "FerroHEALTH example author"
+          },
+          {
+            "_type": "TERM",
+            "code": "not_available",
+            "text": "not available"
+          },
+          {
+            "_type": "TERM",
+            "code": "population_text",
+            "text": "Adult inpatients with a suspected infection"
+          },
+          {
+            "_type": "TERM",
+            "code": "users_ward_nurse",
+            "text": "Ward nurses"
+          },
+          {
+            "_type": "TERM",
+            "code": "users_physician",
+            "text": "Physicians"
+          },
+          {
+            "_type": "TERM",
+            "code": "seymour_2016",
+            "text": "Seymour et al. 2016"
+          },
+          {
+            "_type": "TERM",
+            "code": "seymour_2016_citation",
+            "text": "Seymour CW et al. Assessment of clinical criteria for sepsis. JAMA 2016;315(8):762-774."
+          },
+          {
+            "_type": "TERM",
+            "code": "screen",
+            "text": "Screen"
+          },
+          {
+            "_type": "TERM",
+            "code": "two_criteria_at_the_thresholds",
+            "text": "Respiratory rate and systolic pressure exactly at their thresholds"
+          },
+          {
+            "_type": "TERM",
+            "code": "systolic_in_kilopascal",
+            "text": "Systolic pressure recorded in kilopascal and converted by UCUM"
+          },
+          {
+            "_type": "TERM",
+            "code": "altered_mentation_alone",
+            "text": "Only the mentation criterion is met"
+          },
+          {
+            "_type": "TERM",
+            "code": "just_below_the_thresholds",
+            "text": "Both measurements one unit short of their thresholds"
+          },
+          {
+            "_type": "TERM",
+            "code": "findings_older_than_six_hours",
+            "text": "The only findings lie outside the six-hour window, so the required inputs are not filled"
+          }
+        ]
+      }
+    ]
+  },
+  "dependencies": {
+    "_type": "DEPENDENCY_MANIFEST",
+    "rm_release": "1.2.0",
+    "artefacts": [
+      {
+        "_type": "ARTEFACT_PIN",
+        "kind": "archetype",
+        "id": "openEHR-EHR-OBSERVATION.sepsis_screen_findings.v1"
+      },
+      {
+        "_type": "ARTEFACT_PIN",
+        "kind": "archetype",
+        "id": "openEHR-EHR-OBSERVATION.sepsis_screen_score.v1"
+      },
+      {
+        "_type": "ARTEFACT_PIN",
+        "kind": "operational_template",
+        "id": "Sepsis screen",
+        "digest": {
+          "_type": "CONTENT_DIGEST",
+          "algorithm": "sha-256",
+          "value": "3d5d5e9e403033ded64c5adb764c60d6e770d0564708d892cb87037b46c07311"
+        }
+      }
+    ]
+  },
+  "test_cases": [
+    {
+      "_type": "TEST_CASE",
+      "name": "two_criteria_at_the_thresholds",
+      "description": "two_criteria_at_the_thresholds_text",
+      "instant": {
+        "_type": "Iso8601_date_time",
+        "value": "2026-12-01T10:00:00+01:00"
+      },
+      "time_zone": "Europe/Amsterdam",
+      "tzdb_version": "2026a",
+      "clinical_use": false,
+      "compositions": [
+        {
+          "_type": "COMPOSITION",
+          "uid": {
+            "_type": "OBJECT_VERSION_ID",
+            "value": "3f6a1c2e-8b4d-4e7f-9a10-2b3c4d5e6f70::example.org::1"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Sepsis screen"
+          },
+          "archetype_node_id": "openEHR-EHR-COMPOSITION.sepsis_screen.v1",
+          "archetype_details": {
+            "_type": "ARCHETYPED",
+            "archetype_id": {
+              "_type": "ARCHETYPE_ID",
+              "value": "openEHR-EHR-COMPOSITION.sepsis_screen.v1"
+            },
+            "template_id": {
+              "_type": "TEMPLATE_ID",
+              "value": "Sepsis screen"
+            },
+            "rm_version": "1.2.0"
+          },
+          "language": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {
+              "_type": "TERMINOLOGY_ID",
+              "value": "ISO_639-1"
+            },
+            "code_string": "en"
+          },
+          "territory": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {
+              "_type": "TERMINOLOGY_ID",
+              "value": "ISO_3166-1"
+            },
+            "code_string": "NL"
+          },
+          "category": {
+            "_type": "DV_CODED_TEXT",
+            "value": "event",
+            "defining_code": {
+              "_type": "CODE_PHRASE",
+              "terminology_id": {
+                "_type": "TERMINOLOGY_ID",
+                "value": "openehr"
+              },
+              "code_string": "433"
+            }
+          },
+          "composer": {
+            "_type": "PARTY_SELF"
+          },
+          "context": {
+            "_type": "EVENT_CONTEXT",
+            "start_time": {
+              "_type": "DV_DATE_TIME",
+              "value": "2026-12-01T09:30:00+01:00"
+            },
+            "setting": {
+              "_type": "DV_CODED_TEXT",
+              "value": "secondary nursing care",
+              "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {
+                  "_type": "TERMINOLOGY_ID",
+                  "value": "openehr"
+                },
+                "code_string": "233"
+              }
+            }
+          },
+          "content": [
+            {
+              "_type": "OBSERVATION",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "Sepsis screen findings"
+              },
+              "archetype_node_id": "openEHR-EHR-OBSERVATION.sepsis_screen_findings.v1",
+              "language": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {
+                  "_type": "TERMINOLOGY_ID",
+                  "value": "ISO_639-1"
+                },
+                "code_string": "en"
+              },
+              "encoding": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {
+                  "_type": "TERMINOLOGY_ID",
+                  "value": "IANA_character-sets"
+                },
+                "code_string": "UTF-8"
+              },
+              "subject": {
+                "_type": "PARTY_SELF"
+              },
+              "data": {
+                "_type": "HISTORY",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "History"
+                },
+                "archetype_node_id": "at0001",
+                "origin": {
+                  "_type": "DV_DATE_TIME",
+                  "value": "2026-12-01T09:30:00+01:00"
+                },
+                "events": [
+                  {
+                    "_type": "POINT_EVENT",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "Any event"
+                    },
+                    "archetype_node_id": "at0002",
+                    "time": {
+                      "_type": "DV_DATE_TIME",
+                      "value": "2026-12-01T09:30:00+01:00"
+                    },
+                    "data": {
+                      "_type": "ITEM_TREE",
+                      "name": {
+                        "_type": "DV_TEXT",
+                        "value": "Tree"
+                      },
+                      "archetype_node_id": "at0003",
+                      "items": [
+                        {
+                          "_type": "ELEMENT",
+                          "name": {
+                            "_type": "DV_TEXT",
+                            "value": "Respiratory rate"
+                          },
+                          "archetype_node_id": "at0004",
+                          "value": {
+                            "_type": "DV_QUANTITY",
+                            "magnitude": 22.0,
+                            "units": "/min"
+                          }
+                        },
+                        {
+                          "_type": "ELEMENT",
+                          "name": {
+                            "_type": "DV_TEXT",
+                            "value": "Systolic pressure"
+                          },
+                          "archetype_node_id": "at0005",
+                          "value": {
+                            "_type": "DV_QUANTITY",
+                            "magnitude": 100.0,
+                            "units": "mm[Hg]"
+                          }
+                        },
+                        {
+                          "_type": "ELEMENT",
+                          "name": {
+                            "_type": "DV_TEXT",
+                            "value": "Altered mentation"
+                          },
+                          "archetype_node_id": "at0006",
+                          "value": {
+                            "_type": "DV_BOOLEAN",
+                            "value": false
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "expected_status": "completed",
+      "expected_outputs": [
+        {
+          "_type": "OUTPUT_VALUE",
+          "name": "qsofa_score",
+          "state": "present",
+          "value": 2
+        },
+        {
+          "_type": "OUTPUT_VALUE",
+          "name": "sepsis_likely",
+          "state": "present",
+          "value": true
+        }
+      ],
+      "expected_table_outcomes": [
+        {
+          "_type": "TABLE_OUTCOME",
+          "table": "qsofa",
+          "rows": [
+            "row_breathing",
+            "row_systolic"
+          ],
+          "state": "present"
+        }
+      ],
+      "expected_rule_outcomes": [
+        {
+          "_type": "RULE_OUTCOME",
+          "rule_set": "escalation",
+          "rule": "escalate",
+          "outcome": "fired"
+        }
+      ],
+      "expected_cards": [
+        "sepsis_card"
+      ]
+    },
+    {
+      "_type": "TEST_CASE",
+      "name": "systolic_in_kilopascal",
+      "description": "systolic_in_kilopascal_text",
+      "instant": {
+        "_type": "Iso8601_date_time",
+        "value": "2026-12-01T10:00:00+01:00"
+      },
+      "time_zone": "Europe/Amsterdam",
+      "tzdb_version": "2026a",
+      "clinical_use": false,
+      "compositions": [
+        {
+          "_type": "COMPOSITION",
+          "uid": {
+            "_type": "OBJECT_VERSION_ID",
+            "value": "4a7b2d3f-9c5e-4f80-8b21-3c4d5e6f7a81::example.org::1"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Sepsis screen"
+          },
+          "archetype_node_id": "openEHR-EHR-COMPOSITION.sepsis_screen.v1",
+          "archetype_details": {
+            "_type": "ARCHETYPED",
+            "archetype_id": {
+              "_type": "ARCHETYPE_ID",
+              "value": "openEHR-EHR-COMPOSITION.sepsis_screen.v1"
+            },
+            "template_id": {
+              "_type": "TEMPLATE_ID",
+              "value": "Sepsis screen"
+            },
+            "rm_version": "1.2.0"
+          },
+          "language": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {
+              "_type": "TERMINOLOGY_ID",
+              "value": "ISO_639-1"
+            },
+            "code_string": "en"
+          },
+          "territory": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {
+              "_type": "TERMINOLOGY_ID",
+              "value": "ISO_3166-1"
+            },
+            "code_string": "NL"
+          },
+          "category": {
+            "_type": "DV_CODED_TEXT",
+            "value": "event",
+            "defining_code": {
+              "_type": "CODE_PHRASE",
+              "terminology_id": {
+                "_type": "TERMINOLOGY_ID",
+                "value": "openehr"
+              },
+              "code_string": "433"
+            }
+          },
+          "composer": {
+            "_type": "PARTY_SELF"
+          },
+          "context": {
+            "_type": "EVENT_CONTEXT",
+            "start_time": {
+              "_type": "DV_DATE_TIME",
+              "value": "2026-12-01T09:45:00+01:00"
+            },
+            "setting": {
+              "_type": "DV_CODED_TEXT",
+              "value": "secondary nursing care",
+              "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {
+                  "_type": "TERMINOLOGY_ID",
+                  "value": "openehr"
+                },
+                "code_string": "233"
+              }
+            }
+          },
+          "content": [
+            {
+              "_type": "OBSERVATION",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "Sepsis screen findings"
+              },
+              "archetype_node_id": "openEHR-EHR-OBSERVATION.sepsis_screen_findings.v1",
+              "language": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {
+                  "_type": "TERMINOLOGY_ID",
+                  "value": "ISO_639-1"
+                },
+                "code_string": "en"
+              },
+              "encoding": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {
+                  "_type": "TERMINOLOGY_ID",
+                  "value": "IANA_character-sets"
+                },
+                "code_string": "UTF-8"
+              },
+              "subject": {
+                "_type": "PARTY_SELF"
+              },
+              "data": {
+                "_type": "HISTORY",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "History"
+                },
+                "archetype_node_id": "at0001",
+                "origin": {
+                  "_type": "DV_DATE_TIME",
+                  "value": "2026-12-01T09:45:00+01:00"
+                },
+                "events": [
+                  {
+                    "_type": "POINT_EVENT",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "Any event"
+                    },
+                    "archetype_node_id": "at0002",
+                    "time": {
+                      "_type": "DV_DATE_TIME",
+                      "value": "2026-12-01T09:45:00+01:00"
+                    },
+                    "data": {
+                      "_type": "ITEM_TREE",
+                      "name": {
+                        "_type": "DV_TEXT",
+                        "value": "Tree"
+                      },
+                      "archetype_node_id": "at0003",
+                      "items": [
+                        {
+                          "_type": "ELEMENT",
+                          "name": {
+                            "_type": "DV_TEXT",
+                            "value": "Respiratory rate"
+                          },
+                          "archetype_node_id": "at0004",
+                          "value": {
+                            "_type": "DV_QUANTITY",
+                            "magnitude": 24.0,
+                            "units": "/min"
+                          }
+                        },
+                        {
+                          "_type": "ELEMENT",
+                          "name": {
+                            "_type": "DV_TEXT",
+                            "value": "Systolic pressure"
+                          },
+                          "archetype_node_id": "at0005",
+                          "value": {
+                            "_type": "DV_QUANTITY",
+                            "magnitude": 13.0,
+                            "units": "kPa"
+                          }
+                        },
+                        {
+                          "_type": "ELEMENT",
+                          "name": {
+                            "_type": "DV_TEXT",
+                            "value": "Altered mentation"
+                          },
+                          "archetype_node_id": "at0006",
+                          "value": {
+                            "_type": "DV_BOOLEAN",
+                            "value": false
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "expected_status": "completed",
+      "expected_outputs": [
+        {
+          "_type": "OUTPUT_VALUE",
+          "name": "qsofa_score",
+          "state": "present",
+          "value": 2
+        },
+        {
+          "_type": "OUTPUT_VALUE",
+          "name": "sepsis_likely",
+          "state": "present",
+          "value": true
+        }
+      ],
+      "expected_table_outcomes": [
+        {
+          "_type": "TABLE_OUTCOME",
+          "table": "qsofa",
+          "rows": [
+            "row_breathing",
+            "row_systolic"
+          ],
+          "state": "present"
+        }
+      ],
+      "expected_rule_outcomes": [
+        {
+          "_type": "RULE_OUTCOME",
+          "rule_set": "escalation",
+          "rule": "escalate",
+          "outcome": "fired"
+        }
+      ],
+      "expected_cards": [
+        "sepsis_card"
+      ]
+    },
+    {
+      "_type": "TEST_CASE",
+      "name": "altered_mentation_alone",
+      "description": "altered_mentation_alone_text",
+      "instant": {
+        "_type": "Iso8601_date_time",
+        "value": "2026-12-01T10:00:00+01:00"
+      },
+      "time_zone": "Europe/Amsterdam",
+      "tzdb_version": "2026a",
+      "clinical_use": false,
+      "compositions": [
+        {
+          "_type": "COMPOSITION",
+          "uid": {
+            "_type": "OBJECT_VERSION_ID",
+            "value": "5b8c3e4a-0d6f-4a91-9c32-4d5e6f7a8b92::example.org::1"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Sepsis screen"
+          },
+          "archetype_node_id": "openEHR-EHR-COMPOSITION.sepsis_screen.v1",
+          "archetype_details": {
+            "_type": "ARCHETYPED",
+            "archetype_id": {
+              "_type": "ARCHETYPE_ID",
+              "value": "openEHR-EHR-COMPOSITION.sepsis_screen.v1"
+            },
+            "template_id": {
+              "_type": "TEMPLATE_ID",
+              "value": "Sepsis screen"
+            },
+            "rm_version": "1.2.0"
+          },
+          "language": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {
+              "_type": "TERMINOLOGY_ID",
+              "value": "ISO_639-1"
+            },
+            "code_string": "en"
+          },
+          "territory": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {
+              "_type": "TERMINOLOGY_ID",
+              "value": "ISO_3166-1"
+            },
+            "code_string": "NL"
+          },
+          "category": {
+            "_type": "DV_CODED_TEXT",
+            "value": "event",
+            "defining_code": {
+              "_type": "CODE_PHRASE",
+              "terminology_id": {
+                "_type": "TERMINOLOGY_ID",
+                "value": "openehr"
+              },
+              "code_string": "433"
+            }
+          },
+          "composer": {
+            "_type": "PARTY_SELF"
+          },
+          "context": {
+            "_type": "EVENT_CONTEXT",
+            "start_time": {
+              "_type": "DV_DATE_TIME",
+              "value": "2026-12-01T08:15:00+01:00"
+            },
+            "setting": {
+              "_type": "DV_CODED_TEXT",
+              "value": "secondary nursing care",
+              "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {
+                  "_type": "TERMINOLOGY_ID",
+                  "value": "openehr"
+                },
+                "code_string": "233"
+              }
+            }
+          },
+          "content": [
+            {
+              "_type": "OBSERVATION",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "Sepsis screen findings"
+              },
+              "archetype_node_id": "openEHR-EHR-OBSERVATION.sepsis_screen_findings.v1",
+              "language": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {
+                  "_type": "TERMINOLOGY_ID",
+                  "value": "ISO_639-1"
+                },
+                "code_string": "en"
+              },
+              "encoding": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {
+                  "_type": "TERMINOLOGY_ID",
+                  "value": "IANA_character-sets"
+                },
+                "code_string": "UTF-8"
+              },
+              "subject": {
+                "_type": "PARTY_SELF"
+              },
+              "data": {
+                "_type": "HISTORY",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "History"
+                },
+                "archetype_node_id": "at0001",
+                "origin": {
+                  "_type": "DV_DATE_TIME",
+                  "value": "2026-12-01T08:15:00+01:00"
+                },
+                "events": [
+                  {
+                    "_type": "POINT_EVENT",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "Any event"
+                    },
+                    "archetype_node_id": "at0002",
+                    "time": {
+                      "_type": "DV_DATE_TIME",
+                      "value": "2026-12-01T08:15:00+01:00"
+                    },
+                    "data": {
+                      "_type": "ITEM_TREE",
+                      "name": {
+                        "_type": "DV_TEXT",
+                        "value": "Tree"
+                      },
+                      "archetype_node_id": "at0003",
+                      "items": [
+                        {
+                          "_type": "ELEMENT",
+                          "name": {
+                            "_type": "DV_TEXT",
+                            "value": "Respiratory rate"
+                          },
+                          "archetype_node_id": "at0004",
+                          "value": {
+                            "_type": "DV_QUANTITY",
+                            "magnitude": 18.0,
+                            "units": "/min"
+                          }
+                        },
+                        {
+                          "_type": "ELEMENT",
+                          "name": {
+                            "_type": "DV_TEXT",
+                            "value": "Systolic pressure"
+                          },
+                          "archetype_node_id": "at0005",
+                          "value": {
+                            "_type": "DV_QUANTITY",
+                            "magnitude": 118.0,
+                            "units": "mm[Hg]"
+                          }
+                        },
+                        {
+                          "_type": "ELEMENT",
+                          "name": {
+                            "_type": "DV_TEXT",
+                            "value": "Altered mentation"
+                          },
+                          "archetype_node_id": "at0006",
+                          "value": {
+                            "_type": "DV_BOOLEAN",
+                            "value": true
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "expected_status": "completed",
+      "expected_outputs": [
+        {
+          "_type": "OUTPUT_VALUE",
+          "name": "qsofa_score",
+          "state": "present",
+          "value": 1
+        },
+        {
+          "_type": "OUTPUT_VALUE",
+          "name": "sepsis_likely",
+          "state": "present",
+          "value": false
+        }
+      ],
+      "expected_table_outcomes": [
+        {
+          "_type": "TABLE_OUTCOME",
+          "table": "qsofa",
+          "rows": [
+            "row_mentation"
+          ],
+          "state": "present"
+        }
+      ],
+      "expected_rule_outcomes": [
+        {
+          "_type": "RULE_OUTCOME",
+          "rule_set": "escalation",
+          "rule": "escalate",
+          "outcome": "not_fired"
+        }
+      ]
+    },
+    {
+      "_type": "TEST_CASE",
+      "name": "just_below_the_thresholds",
+      "description": "just_below_the_thresholds_text",
+      "instant": {
+        "_type": "Iso8601_date_time",
+        "value": "2026-12-01T10:00:00+01:00"
+      },
+      "time_zone": "Europe/Amsterdam",
+      "tzdb_version": "2026a",
+      "clinical_use": false,
+      "compositions": [
+        {
+          "_type": "COMPOSITION",
+          "uid": {
+            "_type": "OBJECT_VERSION_ID",
+            "value": "6c9d4f5b-1e7a-4ba2-8d43-5e6f7a8b9ca3::example.org::1"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Sepsis screen"
+          },
+          "archetype_node_id": "openEHR-EHR-COMPOSITION.sepsis_screen.v1",
+          "archetype_details": {
+            "_type": "ARCHETYPED",
+            "archetype_id": {
+              "_type": "ARCHETYPE_ID",
+              "value": "openEHR-EHR-COMPOSITION.sepsis_screen.v1"
+            },
+            "template_id": {
+              "_type": "TEMPLATE_ID",
+              "value": "Sepsis screen"
+            },
+            "rm_version": "1.2.0"
+          },
+          "language": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {
+              "_type": "TERMINOLOGY_ID",
+              "value": "ISO_639-1"
+            },
+            "code_string": "en"
+          },
+          "territory": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {
+              "_type": "TERMINOLOGY_ID",
+              "value": "ISO_3166-1"
+            },
+            "code_string": "NL"
+          },
+          "category": {
+            "_type": "DV_CODED_TEXT",
+            "value": "event",
+            "defining_code": {
+              "_type": "CODE_PHRASE",
+              "terminology_id": {
+                "_type": "TERMINOLOGY_ID",
+                "value": "openehr"
+              },
+              "code_string": "433"
+            }
+          },
+          "composer": {
+            "_type": "PARTY_SELF"
+          },
+          "context": {
+            "_type": "EVENT_CONTEXT",
+            "start_time": {
+              "_type": "DV_DATE_TIME",
+              "value": "2026-12-01T09:00:00+01:00"
+            },
+            "setting": {
+              "_type": "DV_CODED_TEXT",
+              "value": "secondary nursing care",
+              "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {
+                  "_type": "TERMINOLOGY_ID",
+                  "value": "openehr"
+                },
+                "code_string": "233"
+              }
+            }
+          },
+          "content": [
+            {
+              "_type": "OBSERVATION",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "Sepsis screen findings"
+              },
+              "archetype_node_id": "openEHR-EHR-OBSERVATION.sepsis_screen_findings.v1",
+              "language": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {
+                  "_type": "TERMINOLOGY_ID",
+                  "value": "ISO_639-1"
+                },
+                "code_string": "en"
+              },
+              "encoding": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {
+                  "_type": "TERMINOLOGY_ID",
+                  "value": "IANA_character-sets"
+                },
+                "code_string": "UTF-8"
+              },
+              "subject": {
+                "_type": "PARTY_SELF"
+              },
+              "data": {
+                "_type": "HISTORY",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "History"
+                },
+                "archetype_node_id": "at0001",
+                "origin": {
+                  "_type": "DV_DATE_TIME",
+                  "value": "2026-12-01T09:00:00+01:00"
+                },
+                "events": [
+                  {
+                    "_type": "POINT_EVENT",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "Any event"
+                    },
+                    "archetype_node_id": "at0002",
+                    "time": {
+                      "_type": "DV_DATE_TIME",
+                      "value": "2026-12-01T09:00:00+01:00"
+                    },
+                    "data": {
+                      "_type": "ITEM_TREE",
+                      "name": {
+                        "_type": "DV_TEXT",
+                        "value": "Tree"
+                      },
+                      "archetype_node_id": "at0003",
+                      "items": [
+                        {
+                          "_type": "ELEMENT",
+                          "name": {
+                            "_type": "DV_TEXT",
+                            "value": "Respiratory rate"
+                          },
+                          "archetype_node_id": "at0004",
+                          "value": {
+                            "_type": "DV_QUANTITY",
+                            "magnitude": 21.0,
+                            "units": "/min"
+                          }
+                        },
+                        {
+                          "_type": "ELEMENT",
+                          "name": {
+                            "_type": "DV_TEXT",
+                            "value": "Systolic pressure"
+                          },
+                          "archetype_node_id": "at0005",
+                          "value": {
+                            "_type": "DV_QUANTITY",
+                            "magnitude": 101.0,
+                            "units": "mm[Hg]"
+                          }
+                        },
+                        {
+                          "_type": "ELEMENT",
+                          "name": {
+                            "_type": "DV_TEXT",
+                            "value": "Altered mentation"
+                          },
+                          "archetype_node_id": "at0006",
+                          "value": {
+                            "_type": "DV_BOOLEAN",
+                            "value": false
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "expected_status": "completed",
+      "expected_outputs": [
+        {
+          "_type": "OUTPUT_VALUE",
+          "name": "qsofa_score",
+          "state": "present",
+          "value": 0
+        },
+        {
+          "_type": "OUTPUT_VALUE",
+          "name": "sepsis_likely",
+          "state": "present",
+          "value": false
+        }
+      ],
+      "expected_table_outcomes": [
+        {
+          "_type": "TABLE_OUTCOME",
+          "table": "qsofa",
+          "state": "present"
+        }
+      ],
+      "expected_rule_outcomes": [
+        {
+          "_type": "RULE_OUTCOME",
+          "rule_set": "escalation",
+          "rule": "escalate",
+          "outcome": "not_fired"
+        }
+      ]
+    },
+    {
+      "_type": "TEST_CASE",
+      "name": "findings_older_than_six_hours",
+      "description": "findings_older_than_six_hours_text",
+      "instant": {
+        "_type": "Iso8601_date_time",
+        "value": "2026-12-01T10:00:00+01:00"
+      },
+      "time_zone": "Europe/Amsterdam",
+      "tzdb_version": "2026a",
+      "clinical_use": false,
+      "compositions": [
+        {
+          "_type": "COMPOSITION",
+          "uid": {
+            "_type": "OBJECT_VERSION_ID",
+            "value": "7d0e5a6c-2f8b-4cb3-9e54-6f7a8b9cadb4::example.org::1"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Sepsis screen"
+          },
+          "archetype_node_id": "openEHR-EHR-COMPOSITION.sepsis_screen.v1",
+          "archetype_details": {
+            "_type": "ARCHETYPED",
+            "archetype_id": {
+              "_type": "ARCHETYPE_ID",
+              "value": "openEHR-EHR-COMPOSITION.sepsis_screen.v1"
+            },
+            "template_id": {
+              "_type": "TEMPLATE_ID",
+              "value": "Sepsis screen"
+            },
+            "rm_version": "1.2.0"
+          },
+          "language": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {
+              "_type": "TERMINOLOGY_ID",
+              "value": "ISO_639-1"
+            },
+            "code_string": "en"
+          },
+          "territory": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {
+              "_type": "TERMINOLOGY_ID",
+              "value": "ISO_3166-1"
+            },
+            "code_string": "NL"
+          },
+          "category": {
+            "_type": "DV_CODED_TEXT",
+            "value": "event",
+            "defining_code": {
+              "_type": "CODE_PHRASE",
+              "terminology_id": {
+                "_type": "TERMINOLOGY_ID",
+                "value": "openehr"
+              },
+              "code_string": "433"
+            }
+          },
+          "composer": {
+            "_type": "PARTY_SELF"
+          },
+          "context": {
+            "_type": "EVENT_CONTEXT",
+            "start_time": {
+              "_type": "DV_DATE_TIME",
+              "value": "2026-12-01T03:00:00+01:00"
+            },
+            "setting": {
+              "_type": "DV_CODED_TEXT",
+              "value": "secondary nursing care",
+              "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {
+                  "_type": "TERMINOLOGY_ID",
+                  "value": "openehr"
+                },
+                "code_string": "233"
+              }
+            }
+          },
+          "content": [
+            {
+              "_type": "OBSERVATION",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "Sepsis screen findings"
+              },
+              "archetype_node_id": "openEHR-EHR-OBSERVATION.sepsis_screen_findings.v1",
+              "language": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {
+                  "_type": "TERMINOLOGY_ID",
+                  "value": "ISO_639-1"
+                },
+                "code_string": "en"
+              },
+              "encoding": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {
+                  "_type": "TERMINOLOGY_ID",
+                  "value": "IANA_character-sets"
+                },
+                "code_string": "UTF-8"
+              },
+              "subject": {
+                "_type": "PARTY_SELF"
+              },
+              "data": {
+                "_type": "HISTORY",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "History"
+                },
+                "archetype_node_id": "at0001",
+                "origin": {
+                  "_type": "DV_DATE_TIME",
+                  "value": "2026-12-01T03:00:00+01:00"
+                },
+                "events": [
+                  {
+                    "_type": "POINT_EVENT",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "Any event"
+                    },
+                    "archetype_node_id": "at0002",
+                    "time": {
+                      "_type": "DV_DATE_TIME",
+                      "value": "2026-12-01T03:00:00+01:00"
+                    },
+                    "data": {
+                      "_type": "ITEM_TREE",
+                      "name": {
+                        "_type": "DV_TEXT",
+                        "value": "Tree"
+                      },
+                      "archetype_node_id": "at0003",
+                      "items": [
+                        {
+                          "_type": "ELEMENT",
+                          "name": {
+                            "_type": "DV_TEXT",
+                            "value": "Respiratory rate"
+                          },
+                          "archetype_node_id": "at0004",
+                          "value": {
+                            "_type": "DV_QUANTITY",
+                            "magnitude": 26.0,
+                            "units": "/min"
+                          }
+                        },
+                        {
+                          "_type": "ELEMENT",
+                          "name": {
+                            "_type": "DV_TEXT",
+                            "value": "Systolic pressure"
+                          },
+                          "archetype_node_id": "at0005",
+                          "value": {
+                            "_type": "DV_QUANTITY",
+                            "magnitude": 92.0,
+                            "units": "mm[Hg]"
+                          }
+                        },
+                        {
+                          "_type": "ELEMENT",
+                          "name": {
+                            "_type": "DV_TEXT",
+                            "value": "Altered mentation"
+                          },
+                          "archetype_node_id": "at0006",
+                          "value": {
+                            "_type": "DV_BOOLEAN",
+                            "value": true
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "expected_status": "data_required"
+    }
+  ],
+  "authentication": {
+    "_type": "ARTEFACT_AUTHENTICATION",
+    "digest": {
+      "_type": "CONTENT_DIGEST",
+      "algorithm": "sha-256",
+      "value": "8c46b11f5b1017d35c1fb9f048c599e1f7dca76cb7c4bcc43e3c5999847479ab"
+    },
+    "signatures": [
+      {
+        "_type": "ARTEFACT_SIGNATURE",
+        "created": {
+          "_type": "Iso8601_date_time",
+          "value": "2026-12-13T12:00:00Z"
+        },
+        "format": "jws",
+        "key_id": "example-content-2026-12",
+        "signer": "org.example",
+        "value": "eyJhbGciOiJNTC1EU0EtNjUiLCJiNjQiOmZhbHNlLCJjcml0IjpbImI2NCJdLCJraWQiOiJleGFtcGxlLWNvbnRlbnQtMjAyNi0xMiJ9..GaOPbkQqepj1dzIm8sR16-84czNKIkiag44YNhxBeBc9bMkT3hoccr4-SS9tl_yKJ0Y8uT19Pn_r0McMAi-I9x0hGtCW_RfDbpXgHz0210hCBwKX7QlGi_CtKlu_qYZajhOIAPiEJ5QK8PK4w6FNHEWJfVQV5hQStFGOekJTCrSMRq4L2zoRUU0lGWBZ8A-IVh8TLvILtWztmHwV6TAVm-6Ly9VIsSjh03GU_SmptxhPwoD2cwkglpih8cohGi9VGnE26xSwuAJgS4tGWRA0AI3Q5bpwe4XTq1g7WhpC4sGbjkQt_BjyEztdEedu8pqI2sOpWeXUtFll_xiiSg_yEwjg9y5uWjHn83JfkyIDb3Q0kmxPqD0I2Ke3flVcZLuADoI_i6WkbrvHKpuI_OeydbZRNy6MAUI1jUf23WgoyrB7upfXBR4Hd6It1Ykiz3nXw5UyS2YjNhMuHgVnq8sYztok32rEzVOhF8kfpstp6ZaZIX-bgPMU5IJJWnKNwFh8uJWuPdKnNBzqOL1iMjWAIRzbDLOBSD-F3ZEVkFkl03TiHDsEZewr_8d_w31_3OFDjOnm0CCQ-QGTC3e4wuIOaXLy5wB7unGdxWP2ki-AHNBex9uFZyCYMRKFU_AFZAdUUkOAi3rJqL6fj28Z08XllJZmim7GDENTy1-HowEcFoRym9yZkZLrjmr40cxNSfZHzTkiiORc8ZiZdr2BayZFm3NmnZphBsayiO2iGqeYHtf2rfFOEg5dkAI_RLZ6Uo2htEQCZGN9kTY99lFY2c2UjmE32abyT_icBvWu-fd7MO-qcLOYSO2mwuHKXVcLGf5pID5XC59m5lcvPRt4pXjeht0MoxR8FbJ7vYFu6PP8tDyppsegPHbQ4xRz1EQuZ6qPZ60ADyeVAMw358h4aYh8wMGwjGuz_CXtVzaCoSiiVX-x5MZZ4mf8XGkA5bC2i26cVb2jSk9NZrmjz6Tx3Q-JG3k07GuMzRtsLrMJHKv9_Rut1geAOldgirZYvPJ-yT6bmrnaF6Y5sxZgGOjObCS8n7CHUX2dOSwq5Oy_uADUdcbOpxDdXQpKqFFEpG8fDTFSACgpAsTAnxSWNwCuRB-HoB9MgDqgLuFzyH3IQObxAU8tpmxVM67Y4IMvhlXVtG7kONyRxHcG0HTn6DZfxyPtOp1Otgl9qnSj_e4XMVYFST2VLocvA17VGnLoZvdcxXJA5y9lk6_Wtw17-xvFCeCICqJf2MJ_DwdCOju79mQfrH5SVVjSxO-G57mK62KDrsZqhIO-xVvi7DuNjm3AC6a6333LnSWrVw6PgiFx8kFwaaz9j5-6dR2MTfK5LsvjU1QDzwowaDsTbT5WOEMvr656E_UB85I8ZvaJOxHYrgbdf23KabctM8gXe8T8StN79mP9w-PNqjZC_pjZK_75G7oUqUEPMivynDHyEzgUHEpOVmNknpErXk6IzUg_uuHdv9YD4VitUYeRWli2dD5ebDgHTDNiUQUA972qw3rIX-G8t1uWGsBvJImbeSWNiwTVjYq4q90bsFLDE1-z-zgd93d2VFN2uco8Z4B4rrCqPCin8gMqHSaLdIFY1vItXTNtJbSuPGDxvtKKLuAFPHuhH1hjV3nAK-hNywJqQt7X-NaGplDS1YRUYDLvvJTTqdBHvIJt8eDOflvunUXy0SfiF4mnIevmqb6roFNTjrYF_qkQvf2_BruGTZ7ccUtkHy47n_4FXRYYlsDIEultUea-qSSPX35F5OXTH2IX2YDPszDtc55O7Ysbn095E0E8KB1F41sAa12E_OQvxfcYT3K36w96CvLP8NR--fueH1tzqVz3ht0JyMDgK1fqQEwwCjiSbjJinfGG6I7TrBcmAR5gQe-pcGW1-yaJXvpIzIIEPdYvapbCZnn0hnhb5TNAtl8NhzGA-X_KoEVy5WaCsS0TaB1-MHoUojUGVnRxCifRSFoZ-jFdi286gQc-OgYB2K_K8xjGyVh_pzZ0HKauRFwmxbc-37vsyuHr2IUYO1pbMa6_7gmQMD0SVK-mmIHx52ESKH1tqpX_q2EuDizQX484fnVknUXtXRKHlxkSV_MDnlVwZScfg6wprLfJgDoGT3UnvHTg1RHTp-IMmHL1slEgHtmc1ESdYFdaKWtHoywqhMkqVnyAfYE747c_AX14SSEDQ05WRjpFvYrX-oP-dQsXGt4SKHeFH9vz4xp8UqYc2G1GvxNOW2ZwVnHcnW8dgHn5Yk6o4SFOG_f4_iIrQu0c0yiHkaTidemdHfvX_BFwZ1XPQz-5LrK5qSKLtGFEkn-dL0kT1dMik3jp05KmQnKNo8stk1RO-s72c6598HUA9SBzfjGoNJk3wNRineqlcghs2lR0lR4PBjKffwoLiscru7oL9nBM8epVSmnOU1SBJpJvIQaEAYi7ZyEHER2xXqGbbVftdCQDu57goOMTHhNT8UTcNGrkTVac9masIMNy92gdZey5pOSL-Gs62gRmfNIX8A2tF8RM7Q6ctIebJvXOdJDK4e_ExONSueXe7zNhN8vf-Aef2uRU1AacMZodOzQ441ZbI8jnMwLox8GT9hHn2uRgsINeBTFxiahTTUBZXQVOT5TdG5xwNhfsypwlss5xx8e5R0vlY9tCt98Z0zzdt1_9ZduNpCQJCSZ0EzJbgPt_5XLgI-gUH6jzco5moZT_0yZorN7tqrxB9wCkCSzrW6pnvLaKUbx7o5hoh58bBMNQJH7JsnBSWLGvDhGuw_G66KsoDMLLCvuw10sh5rBMCI_0ABHHmvH0XAznPQHLyrWqMTIOAFRCK0Sf1EcC3ft7z7BqxQ_1HasCHOCC0V2OFI7s0YBACe7lsa0uOhxjjSQG-3GL7U-eK-73R0qOCbjkS6nIzl9Pyt62KG_KOKpYEqrxPAZik_iY56Jcg5ezjbWJnOAp_uqx5BGrwpEnmc5M1m5uZ15P0GJBL6fouMaFe2Pw9rDz5A6PBgAnrA_5YnVmGEL7obnslDcE8WHcZjlcvJlNvmLrpPbkCLANQRMu6mL1nAC-vLZGrrbmBrTHEA_kE5nzFUhIDv0TBUaFhWbeokWZZJn5d9xnn5Q1X4yRusDr0ap6XfBz46Y-et3S_GAHtNljJ0sdlHAVUJZc21e49dD2Z3FENpUZsFI6r85dFHiNvF2sQThBrP00d0_qtda-agbt4KsaKMCSBlxSOT4nkzlEOqw5b0US-OGFaLPzZuSeU769uokRAxppDhfnK0A-60A8Rggetkd2gzIm3LyaG-v6d3ncuN3GisI3m5RXpHzN3EQ19snJovEfrWT-R4obGPhq7t4Hy5Blv_0o6FPI6kKUSR22uV-rKKtaqVmp5kDVm94hIvaUhIWIej1Ar8URE1ZyJ_I9cwPqJsI9u7CjY3dqSpk8wdradNH-JJkvh06AZ930Jy29VkHET1Ok91OQyy4ezVXVk1KMEBuDMxWmpO4VPMwITmXdPJ6PW2rC1lLMvM2B707fAX8TvFcSYtYAp7rijZ71yMoQBBV-jWGnDk3IIGIV_I6-NNBVScDfMPqvcbt97HpVAzmK5PyueuxpxIB1UbLFOhYFBTnXa6oCN-oAIEoF70OM17JR2VF4_H9K3u1ldQ6mFzKxdzYjRqQiWhRddQHDIfRG-LlROBBqSin8AF7GEkJ0l2ogP9fL5Fn8YIaFgvSON6gUPnXPDgX8Qg-Jsd43HUMIrk5T_Qymsgjezz2recYUJsxSmDPVZXApd1tS_nNEfrzcMVu_VEVHPMUnRpFhs6aKlggds0l1zHfZLXGI0R9teidF6pr0lrvqF1o5eLCHOp-a2BcA112mo3nOMzbKtwGLfd5KZ5EtK3mNi0diLjdM9BnrN9bkpLhIP5VQK7p3RhfeZeb4qcl7v5hjU9dkxrhsN9g6LPGwl2gTdf82dJmum9d60uQP0ANchqshTtw3yvZKRsGJFKd03i0VOat_ZVtBpGDnLUUs3Ii4OWBfoJ3TYULFlTHXb4XmY-drEp7oy0t5UEQX4z18MoNLnEdPIu-QZl2WNR_1fTCsiG2vzLT0hV9CkBy48yq5mTkwfbge9S4GoAlsH4NnqnbsrPP9VSY-4715jkq8bHaIdU-vbfGfaA60pOHGsWHVzDPX3IyDAT-TnHAF6V6X-Qo2910H8B-Y4j7oI0QmRXaFjCZ8r0GH224jakYMLOAJC2GoOhf1V6eAAdrc-4zZGAbTBkA94CSh3EoC1hygEdfza0cpw783A_8QwXkIeeyenNNLQ87v_ZBk4WfhqxKbT1WC9q6S8TE6jZM0xG2LhrRr6vtmRZOPjWdtxPMGbyQL7D1Rq1BH5AxebgKiCrby92IqX2OChPEoKjNJZXGKnbimvtzo7UJZXrYmN8Lu-gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABgoPFBgd"
+      }
+    ],
+    "approvals": [
+      {
+        "_type": "ARTEFACT_APPROVAL",
+        "approver": "Example Clinical Content Board",
+        "approved": {
+          "_type": "Iso8601_date_time",
+          "value": "2026-12-01T00:00:00Z"
+        },
+        "digest": {
+          "_type": "CONTENT_DIGEST",
+          "algorithm": "sha-256",
+          "value": "8c46b11f5b1017d35c1fb9f048c599e1f7dca76cb7c4bcc43e3c5999847479ab"
+        }
+      }
+    ]
+  }
+}
