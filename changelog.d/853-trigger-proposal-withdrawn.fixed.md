@@ -1,0 +1,1 @@
+- A pending trigger proposal is withdrawn once no state trigger of its item holds. Before, it stayed pending after its condition stopped holding.

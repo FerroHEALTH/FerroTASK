@@ -155,11 +155,6 @@ struct Halt<'a> {
     uid: &'a str,
 }
 
-/// The entity tag of the halt `id` in force.
-fn halt_tag(id: &str) -> Tag {
-    Tag::new(id, "on")
-}
-
 /// `GET /halt`: the global switch, safe mode and every halted artefact by
 /// its identifier.
 ///
@@ -183,7 +178,10 @@ pub async fn get(
     if !in_force(&api).await?.holds(&id) {
         return Err(ApiError::new(proc::NOT_FOUND, "no such halt is in force"));
     }
-    Ok(binding::read(&Halt { uid: &id }, Some(&halt_tag(&id))))
+    Ok(binding::read(
+        &Halt { uid: &id },
+        Some(&Tag::new(&id, "on")),
+    ))
 }
 
 /// A halt to set: the artefact it names, none for the global halt, and why.
@@ -217,7 +215,7 @@ pub async fn halt(
         .map_err(refusal)?;
     Ok(Created {
         location: format!("/halt/{id}"),
-        tag: Some(halt_tag(&id)),
+        tag: Some(Tag::new(&id, "on")),
         identifier: Halt { uid: &id },
         representation: Halt { uid: &id },
     }
@@ -244,7 +242,7 @@ pub async fn release(
     if !in_force(&api).await?.holds(&id) {
         return Err(ApiError::new(proc::NOT_FOUND, "no such halt is in force"));
     }
-    halt_tag(&id).check(&headers)?;
+    Tag::new(&id, "on").check(&headers)?;
     let scope = scope(&api, &id).await?;
     service(&api)?
         .release(&principal.person, scope, &reason)
@@ -335,7 +333,7 @@ pub async fn held(
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
-    let points: Vec<Held> = commit::held(api.store.pool())
+    let points: Vec<Held> = commit::held::points(api.store.pool(), page.window())
         .await
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
@@ -348,7 +346,7 @@ pub async fn held(
             request_id: point.request_id,
         })
         .collect();
-    Ok(binding::read(&page.apply(points), None))
+    Ok(binding::read(&points, None))
 }
 
 /// A decision on a held commit point.

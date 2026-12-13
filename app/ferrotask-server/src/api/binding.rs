@@ -11,11 +11,12 @@
 //! `412` with the current tag. `Prefer: return=minimal|identifier|
 //! representation` chooses the body of a created record or event, minimal
 //! by default, and `Location` is sent only on `201`. A JSON body that does
-//! not read answers `400` with the binding's error body.
+//! not read answers `400` with the binding's problem details.
 
 use axum::Json;
 use axum::body::Bytes;
 use axum::response::{IntoResponse, Response};
+use ferrotask_store::page::Window;
 use http::{HeaderMap, HeaderValue, StatusCode, header};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -161,15 +162,30 @@ pub fn if_match(headers: &HeaderMap) -> Result<Vec<String>, ApiError> {
     Ok(strong)
 }
 
-/// The page `offset` and `fetch` ask for (ITS-REST Query API, "Common
-/// Headers and Query Parameters": `offset` the 0-based row to start from,
-/// default 0, and `fetch` the number of rows).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// The rows a listing answers when the request names no `fetch`; no
+/// specification fixes the cap: our own design.
+pub const DEFAULT_FETCH: usize = 50;
+
+/// The page `offset` and `fetch` ask for.
+///
+/// ITS-REST Query API, "Common Headers and Query Parameters": `offset` is
+/// the 0-based row to start from, default 0, and `fetch` the number of
+/// rows, [`DEFAULT_FETCH`] when the request names none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Page {
     /// The first row.
     pub offset: usize,
-    /// The number of rows; all that remain when absent.
-    pub fetch: Option<usize>,
+    /// The most rows.
+    pub fetch: usize,
+}
+
+impl Default for Page {
+    fn default() -> Self {
+        Self {
+            offset: 0,
+            fetch: DEFAULT_FETCH,
+        }
+    }
 }
 
 impl Page {
@@ -191,21 +207,27 @@ impl Page {
             };
             match name {
                 "offset" => page.offset = number()?,
-                "fetch" => page.fetch = Some(number()?),
+                "fetch" => page.fetch = number()?,
                 _ => {}
             }
         }
         Ok(page)
     }
 
-    /// The rows of `rows` this page holds.
+    /// The page as the store's statements apply it.
+    #[must_use]
+    pub fn window(self) -> Window {
+        Window::new(self.offset, self.fetch)
+    }
+
+    /// The rows of `rows` this page holds, for a listing whose rows the
+    /// caller's CDR decides on after the read.
     #[must_use]
     pub fn apply<T>(self, rows: Vec<T>) -> Vec<T> {
-        let rows = rows.into_iter().skip(self.offset);
-        match self.fetch {
-            Some(fetch) => rows.take(fetch).collect(),
-            None => rows.collect(),
-        }
+        rows.into_iter()
+            .skip(self.offset)
+            .take(self.fetch)
+            .collect()
     }
 }
 
@@ -335,7 +357,9 @@ impl<I: Serialize, R: Serialize> Created<I, R> {
 mod tests {
     use http::{HeaderMap, HeaderValue, StatusCode};
 
-    use super::{Page, Prefer, Return, Tag, audit_description, if_match, no_committer};
+    use super::{
+        DEFAULT_FETCH, Page, Prefer, Return, Tag, audit_description, if_match, no_committer,
+    };
 
     fn headers(name: &'static str, value: &'static str) -> HeaderMap {
         let mut headers = HeaderMap::new();
@@ -403,6 +427,12 @@ mod tests {
         let page = Page::of(Some("from_sequence=2&offset=1&fetch=2")).unwrap();
         assert_eq!(vec![2, 3], page.apply(vec![1, 2, 3, 4]));
         assert_eq!(vec![1, 2], Page::of(None).unwrap().apply(vec![1, 2]));
+        let rows: Vec<usize> = (0..DEFAULT_FETCH + 5).collect();
+        assert_eq!(
+            DEFAULT_FETCH,
+            Page::of(None).unwrap().apply(rows).len(),
+            "a request without fetch answers at most the default cap"
+        );
         assert!(Page::of(Some("fetch=-1")).is_err());
     }
 

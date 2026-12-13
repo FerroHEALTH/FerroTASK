@@ -9,8 +9,8 @@
 //!
 //! The members are applied in order in one transaction. A transition or an
 //! allocation names a task with the row version its caller read and is
-//! applied as the bulk operations of [`crate::bulk`] apply it, to a
-//! coordination task only; a creation runs [`executor::create_in`]. The
+//! applied to a coordination task only ([`ferrotask_engine::bulk::admit`]),
+//! under its own row version and its own subject's key; a creation runs [`executor::create_in`]. The
 //! first member that is refused or stale rolls the whole set back and the
 //! error names its position. Each member's record, with the record or
 //! event it made, is kept sealed under its execution's subject key, so an
@@ -18,28 +18,30 @@
 //! design over the draft's all-or-none rule.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use ferrotask_engine::allocation::{Caller, Operation};
 use ferrotask_engine::bulk::{self, BulkRefusal, Member};
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::execution::Act;
-use ferrotask_engine::perform::Rights;
+use ferrotask_engine::perform::{self, Rights};
 use ferrotask_engine::phase::Create;
 use jiff::ZonedDateTime;
 use openehr_proc::draft::proc_2_0::definition::performer_spec::PerformerSpec;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
-use sqlx::{PgConnection, PgPool};
+use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::allocation::{self, Request};
-use crate::bulk::{MemberError, admitted};
+use crate::allocation::{self, AllocationError, Request};
 use crate::execution;
 use crate::executor::{self, ExecutorError, Transitioning};
 use crate::history;
 use crate::seal::{SEAL_ALGORITHM, SealError, SubjectKey};
 use crate::transition::Recording;
+use crate::unit::{State, Unit};
 
 /// The column a member's sealed record is bound to.
 const COLUMN: &str = "change_set_member.record";
@@ -135,6 +137,43 @@ pub struct Applied {
     pub result: String,
 }
 
+/// Why a member was not applied.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum MemberError {
+    /// The task is no coordination task.
+    #[error(transparent)]
+    Refused(#[from] BulkRefusal),
+    /// The transition was refused, the task was stale, or a read or write
+    /// failed.
+    #[error(transparent)]
+    Transition(#[from] ExecutorError),
+    /// The allocation was refused, the task was stale, or a read or write
+    /// failed.
+    #[error(transparent)]
+    Allocation(#[from] AllocationError),
+}
+
+/// Reads the state of the execution that holds the task `item` and checks
+/// that a change set admits the task.
+async fn admitted(
+    tx: &mut Unit<'_>,
+    item: Uuid,
+    subject: Option<&SubjectKey>,
+) -> Result<Arc<State>, MemberError> {
+    let stored = execution::item(tx, item, subject)
+        .await
+        .map_err(ExecutorError::from)?;
+    let ItemExecution::TaskExecution(task) = &stored.record else {
+        return Err(ExecutorError::NotATask.into());
+    };
+    let state = tx.state(stored.execution_id, subject).await?;
+    let work = perform::work_of(&state.definition, &state.task_definitions, &task.item_id)
+        .ok_or(ExecutorError::NotInDefinition)?;
+    bulk::admit(&work)?;
+    Ok(state)
+}
+
 /// A change set that applied nothing.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -186,10 +225,11 @@ pub async fn apply<C: CdrPort + Sync>(
         bulk::members(&targets).map_err(ChangeSetError::List)?;
     }
     let mut tx = pool.begin().await?;
+    let mut unit = Unit::new(&mut tx);
     let mut applied = Vec::with_capacity(members.len());
     for (index, member) in members.iter().enumerate() {
         let done =
-            one(&mut tx, cdr, header, member)
+            one(&mut unit, cdr, header, member)
                 .await
                 .map_err(|cause| ChangeSetError::Member {
                     index,
@@ -207,7 +247,7 @@ pub async fn apply<C: CdrPort + Sync>(
     .bind(actor)
     .bind(&header.at.value)
     .bind(count)
-    .execute(&mut *tx)
+    .execute(&mut *unit)
     .await?;
     for (position, (member, done)) in members.iter().zip(&applied).enumerate() {
         let member_id = crate::seal::random_id()?;
@@ -235,7 +275,7 @@ pub async fn apply<C: CdrPort + Sync>(
         .bind(clear)
         .bind(sealed)
         .bind(algorithm)
-        .execute(&mut *tx)
+        .execute(&mut *unit)
         .await?;
     }
     tx.commit().await?;
@@ -244,7 +284,7 @@ pub async fn apply<C: CdrPort + Sync>(
 
 /// Applies one member in `tx`.
 async fn one<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     header: Header<'_>,
     member: &Applying<'_>,

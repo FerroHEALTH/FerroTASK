@@ -1,5 +1,14 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
+cases/automation/allowed.case.json
+cases/automation/ceiling.case.json
+cases/automation/grant-basis.case.json
+cases/automation/grant-binding.case.json
+cases/automation/grant-withdrawn.case.json
+cases/automation/inputs.case.json
+cases/automation/kind.case.json
+cases/automation/no-grant.case.json
+cases/automation/value.case.json
 cases/invalid/action-plan.case.json
 cases/invalid/action.case.json
 cases/invalid/automation.case.json
@@ -60,6 +69,11 @@ cases/request/instant.case.json
 cases/request/not-clinical.case.json
 cases/request/parameter.case.json
 cases/request/zone.case.json
+cases/service/draft-ehr.case.json
+cases/service/draft-inputs.case.json
+cases/service/draft-template.case.json
+cases/service/module.case.json
+cases/service/result-unknown.case.json
 cases/valid/hit-any.case.json
 cases/valid/hit-collect.case.json
 cases/valid/hit-first.case.json
@@ -69,16 +83,4 @@ cases/valid/status-completed.case.json
 cases/valid/status-data-required.case.json
 cases/valid/status-failed.case.json
 cases/valid/status-not-applicable.case.json
-pending A-CEILING: the corpus automation cases (#833)
-pending A-GRANT-BASIS: the corpus automation cases (#833)
-pending A-GRANT-BINDING: the corpus automation cases (#833)
-pending A-GRANT-WITHDRAWN: the corpus automation cases (#833)
-pending A-INPUTS: the corpus automation cases (#833)
-pending A-KIND: the corpus automation cases (#833)
-pending A-NO-GRANT: the corpus automation cases (#833)
-pending A-VALUE: the corpus automation cases (#833)
-pending R-DRAFT: the composition being edited joins an evaluation's retrieve (#765)
-pending R-MODULE: the evaluation service's request cases in the corpus (#833)
-pending R-RESULT-UNKNOWN: the evaluation service's request cases in the corpus (#833)
-pending automation:allowed: the corpus automation cases (#833)
-total 81
+total 83

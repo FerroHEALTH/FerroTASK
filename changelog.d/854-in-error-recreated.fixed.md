@@ -1,0 +1,1 @@
+- Marking a required task in error while its group is open creates a new execution of it in `planned`, recorded by the engine. Before, none was created.

@@ -20,9 +20,9 @@ mod anchor;
 #[cfg(test)]
 mod approvals;
 #[cfg(test)]
-mod bulk;
-#[cfg(test)]
 mod cds_jti;
+#[cfg(test)]
+mod change_set;
 #[cfg(test)]
 mod choice;
 #[cfg(test)]
@@ -102,6 +102,8 @@ mod sink;
 #[cfg(test)]
 mod standby;
 #[cfg(test)]
+mod statements;
+#[cfg(test)]
 mod support;
 #[cfg(test)]
 mod task_ops;
@@ -109,6 +111,8 @@ mod task_ops;
 mod timers;
 #[cfg(test)]
 mod timing;
+#[cfg(test)]
+mod tp_cases;
 #[cfg(test)]
 mod transport;
 #[cfg(test)]

@@ -23,17 +23,13 @@ use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::cdr::{CdrPort as _, Template, TemplateId};
 use ferrotask_server::api::grant::Grant;
-use ferrotask_server::api::{Admission, Admit, Api, BASE, Keys, Operations, Principal, routes};
+use ferrotask_server::api::{Admission, Admit, Api, BASE, Keys, Principal, routes};
 use ferrotask_server::audit::AccessLog;
 use ferrotask_server::audit::cdr::Recorder;
-use ferrotask_server::commit::HeldPoints;
-use ferrotask_server::declaration::CdrDeclaration;
-use ferrotask_server::halt::HaltService;
 use ferrotask_server::scheduler::Service;
 use ferrotask_server::settings::migrate::run as seed_settings;
 use ferrotask_server::settings::rights::Person;
 use ferrotask_server::settings::rights::Role;
-use ferrotask_server::settings::service::SettingsService;
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_testkit::containers::{Cdr, cdr};
@@ -194,29 +190,29 @@ fn deploy(version: &str) -> Value {
     })
 }
 
-/// The binding's refusal code an error body carries first.
+/// The binding's refusal code a problem's `codes` member carries first.
 pub(crate) fn code(body: &Value) -> &str {
-    body["errors"][0]["defining_code"]["code_string"]
-        .as_str()
-        .unwrap_or_default()
+    body["codes"][0]["code"].as_str().unwrap_or_default()
 }
 
 pub(crate) struct Case {
     pub(crate) stores: Stores,
-    client: reqwest::Client,
-    base: String,
+    pub(crate) client: reqwest::Client,
+    pub(crate) base: String,
     subject_id: String,
     namespace: String,
-    ehr_id: String,
+    pub(crate) ehr_id: String,
     outsider: String,
-    admin: String,
-    second: String,
+    pub(crate) admin: String,
+    pub(crate) second: String,
     corrector: String,
     servers: Vec<tokio::task::JoinHandle<()>>,
     records: Arc<crate::access::Memory>,
+    pub(crate) service: Service,
+    pub(crate) log: AccessLog,
     _nowhere: MockServer,
     _token: MockServer,
-    _cdr: Cdr,
+    pub(crate) cdr: Cdr,
 }
 
 impl Drop for Case {
@@ -388,7 +384,7 @@ async fn serve(
 
 /// Serves the API as [`serve`] does, for `nurse`, with the settings and
 /// halt routes' services.
-async fn serve_as(
+pub(crate) async fn serve_as(
     stores: &Stores,
     service: Service,
     (cdr, trust): (ItsRestCdr, Keyring),
@@ -405,22 +401,7 @@ async fn serve_as(
     let cache = SettingsCache::new(stores.application.clone());
     cache.refresh().await;
     let kek = Arc::new(Kek::new("kek-a", &[0x4b; 32]).unwrap());
-    let operations = Operations {
-        settings: SettingsService::new(
-            stores.application.clone(),
-            Arc::clone(&lane),
-            "ferrotask-admin",
-            CdrDeclaration::default(),
-            log.clone(),
-        ),
-        halts: HaltService::new(stores.application.clone(), Arc::clone(&lane), log.clone()),
-        held: HeldPoints::new(
-            stores.application.clone(),
-            Arc::clone(&lane),
-            service.cdr().clone(),
-            Arc::clone(&kek),
-        ),
-    };
+    let operations = crate::cds_binding_e2e::operations(stores, &lane, (&service, &kek), log);
     let api = Api::new(
         Arc::new(Fixed(Principal {
             person: nurse,
@@ -432,7 +413,7 @@ async fn serve_as(
             cdr: recorder.wrap(cdr),
             grant: Grant::from_claim(
                 "user/plan-*.cruds user/module-*.cruds user/execution-*.cruds user/task-*.cruds \
-                 user/evaluation-*.cruds",
+                 user/evaluation-*.cruds user/admin-subscription.cruds",
                 Honoured::default(),
                 None,
             ),
@@ -447,11 +428,11 @@ async fn serve_as(
                 LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap(),
             ),
         },
-    );
-    let app = Router::new().nest(
-        BASE,
-        routes().router(api.with_operations(operations).with_module_trust(trust)),
-    );
+    )
+    .with_operations(operations)
+    .with_module_trust(trust)
+    .with_subscriptions();
+    let app = Router::new().nest(BASE, routes().router(api));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {
@@ -461,7 +442,7 @@ async fn serve_as(
 }
 
 pub(crate) async fn case() -> Case {
-    Box::pin(trusting(|_served| Keyring::new())).await
+    Box::pin(trusting(|_served| Keyring::default())).await
 }
 
 /// A case whose caller's server loads a `published` decision module under
@@ -497,6 +478,7 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
         Ok(Template::Adl14(xml)) => xml.into_bytes(),
         _ => ferrotask_testkit::seed::TEMPLATE.as_bytes().to_vec(),
     };
+    let case_service = service.clone();
     let (base, server) = serve(&stores, service.clone(), (adapter(&cdr), trust(&opt)), &log).await;
     let nowhere = MockServer::start().await;
     Mock::given(any())
@@ -506,14 +488,14 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
     let (outsider, other) = serve(
         &stores,
         service.clone(),
-        (adapter_at(&nowhere.uri()), Keyring::new()),
+        (adapter_at(&nowhere.uri()), Keyring::default()),
         &log,
     )
     .await;
     let (admin, first) = serve_as(
         &stores,
         service.clone(),
-        (adapter(&cdr), Keyring::new()),
+        (adapter(&cdr), Keyring::default()),
         &log,
         Person::new("admin-1", [Role::Administrator, Role::ClinicalApprover]),
         Vec::new(),
@@ -522,7 +504,7 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
     let (second, other_admin) = serve_as(
         &stores,
         service.clone(),
-        (adapter(&cdr), Keyring::new()),
+        (adapter(&cdr), Keyring::default()),
         &log,
         Person::new("admin-2", [Role::Administrator]),
         Vec::new(),
@@ -531,7 +513,7 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
     let (corrector, third) = serve_as(
         &stores,
         service,
-        (adapter(&cdr), Keyring::new()),
+        (adapter(&cdr), Keyring::default()),
         &log,
         Person::new(CORRECTOR, [Role::RecordCorrector, Role::Assigner]),
         vec![ward_nurse()],
@@ -553,7 +535,9 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
         records,
         _nowhere: nowhere,
         _token: token,
-        _cdr: cdr,
+        service: case_service,
+        log,
+        cdr,
     }
 }
 
@@ -676,6 +660,20 @@ async fn through_the_api() {
     let (status, deployed) = case.post("/deployment", &deploy("1.0.0")).await;
     assert_eq!(StatusCode::CREATED, status, "{deployed}");
     assert_eq!(1, deployed["version"]);
+    let history = format!(
+        "/versioned_deployment/{}/revision_history",
+        deployed["deployment"].as_str().unwrap()
+    );
+    let (status, history) = answer(case.client.get(case.url(&history)).send().await.unwrap()).await;
+    assert_eq!(StatusCode::OK, status, "{history}");
+    assert_eq!("REVISION_HISTORY", history["_type"], "{history}");
+    assert!(
+        history["items"][0]["version_id"]["value"]
+            .as_str()
+            .unwrap()
+            .ends_with("::ferrotask::1"),
+        "{history}"
+    );
 
     let (status, created) = case.create(&definition_id("1.0.0"), json!({})).await;
     assert_eq!(StatusCode::CREATED, status, "{created}");
@@ -863,7 +861,8 @@ async fn a_decision_is_explained_by_reference_to_a_caller_who_reads_its_ehr() {
 }
 
 async fn explained() {
-    use ferrotask_server::evaluation::{Results as _, StoreResults};
+    use ferrotask_cds::service::Results as _;
+    use ferrotask_server::evaluation::StoreResults;
     let case = Box::pin(case()).await;
     let uid = uuid::Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_0081);
     StoreResults::new(
@@ -916,7 +915,7 @@ async fn the_settings_and_halts_are_governed_through_the_api() {
 /// A request of `method` on `path` of `base` with `If-Match` and the
 /// `openehr-audit-details` header when given, answering its status, its
 /// `ETag` and its body.
-async fn send(
+pub(crate) async fn send(
     case: &Case,
     base: &str,
     request: (reqwest::Method, &str),
@@ -1788,7 +1787,7 @@ async fn change_sets() {
         .await;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
     assert_eq!("P-COORDINATION", code(&refused), "{refused}");
-    assert_eq!(json!(["/members/2"]), refused["validationErrors"]);
+    assert_eq!(json!(["/members/2"]), refused["violations"]);
     let (_, after) = case.get("/work_plan_execution").await;
     assert_eq!(
         before, after,

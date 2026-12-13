@@ -150,6 +150,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
+name = "bit-set"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "08807e080ed7f9d5433fa9b275196cfc35414f66a0c79d864dc51a0d825231a3"
+dependencies = [
+ "bit-vec",
+]
+
+[[package]]
+name = "bit-vec"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e764a1d40d510daf35e07be9eb06e75770908c27d411ee6c92109c9840eaaf7"
+
+[[package]]
 name = "bitfields"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -752,10 +767,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
-name = "ferrobridge-fhirpath"
-version = "0.11.0"
+name = "fancy-regex"
+version = "0.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "746ccec536506c9b068a627c7937880b587abde970ced5e007b30efad5fc2fbb"
+checksum = "f4c0c707940e9d2a4b631e00c38ca68e562893adadfb411ec81e4dad22e052f2"
+dependencies = [
+ "bit-set",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
+name = "ferrobridge-fhirpath"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6b01c4f6aa3bac79f2f3f53a7bfb86014f99f9260b3fd33504d3d976f7ddbb2"
 dependencies = [
  "base64 0.23.1",
  "chumsky",
@@ -766,6 +792,7 @@ dependencies = [
  "regex",
  "rust_decimal",
  "serde_json",
+ "stacker",
  "thiserror",
  "tracing",
 ]
@@ -790,6 +817,7 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
  "ferrohealth-openpgp-pq",
+ "ferrotask-cds-hooks",
  "ferrotask-engine",
  "ferrotask-tp",
  "hex",
@@ -801,12 +829,25 @@ dependencies = [
  "openehr-lang",
  "openehr-proc",
  "openehr-rm",
+ "openehr-sdt",
  "rust_decimal",
  "serde",
  "serde_json",
  "serde_path_to_error",
  "sha2 0.11.3",
  "sha3 0.12.0",
+ "thiserror",
+ "uuid",
+]
+
+[[package]]
+name = "ferrotask-cds-hooks"
+version = "0.0.0"
+dependencies = [
+ "fhir-types",
+ "jiff",
+ "serde",
+ "serde_json",
  "thiserror",
  "uuid",
 ]
@@ -877,9 +918,9 @@ dependencies = [
 
 [[package]]
 name = "fhir-types"
-version = "0.9.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dbb25021207bf76c0b0ecd597236700a100dfed1eaf59173f6d22d21ea4249f3"
+checksum = "8b74bae5f88c274ff3b377004b1cf57c4342488e50bbb3c3124df2c16d21a1ae"
 dependencies = [
  "quick-xml",
  "regex",
@@ -1422,9 +1463,9 @@ checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 
 [[package]]
 name = "openehr-adl"
-version = "0.14.1"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "52c56d07b815cb72248987bd077f55fbaafa17b30d3b61c41d41fd1c5d1cb1f6"
+checksum = "cb6ab4ae8f545ce5cf6bbcaf3518447257c502def18130697eec15fa39f64d1d"
 dependencies = [
  "indexmap",
  "jiff",
@@ -1442,9 +1483,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-am"
-version = "0.14.1"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3f9dacdc9de5dc6d73902123783eaef7eddfcfeba67834cd22f267ac1482061"
+checksum = "0fb23261350a9f74a8f68068a7a6f11f24bd1dacc5119d678b0e4ca801321f2c"
 dependencies = [
  "indexmap",
  "openehr-base",
@@ -1455,9 +1496,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-base"
-version = "0.14.1"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "21004696294fc70ad0ccd0c956fdd2d1cedb15baa16acc7fb9e84c8520ba2d8a"
+checksum = "0904c8a4380c146b47706278d1c113c27fd53cf40904877997a788c75df189a6"
 dependencies = [
  "serde",
  "serde_json",
@@ -1467,9 +1508,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-cds"
-version = "0.14.1"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d8f7f16dc843580ed0ed1abaa5e69ef717ea864debb8e72e0ac3ea67757b74f3"
+checksum = "8abce5a998a395276aedf3d860f1239770fae635710ba0a8b7824e2d915dab95"
 dependencies = [
  "openehr-base",
  "openehr-rm",
@@ -1478,9 +1519,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-its"
-version = "0.14.1"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e3c64fbb9d16607e2cf766a66af9993253b380329d4ec60af900e495b605b2ab"
+checksum = "73840fd42cb9791aa804b6aea763e697fb5f48c2441326748213dda7806230aa"
 dependencies = [
  "indexmap",
  "openehr-am",
@@ -1499,9 +1540,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-lang"
-version = "0.14.1"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d518dbf122972630a036ce0a5eb8f73c8ac3c62775aef6c4c96d982db66de7dd"
+checksum = "cdaed9f4cd4059e2d70ad1efe1e5635cdad6b0f36e6c63562f37cee4c4c3f070"
 dependencies = [
  "chumsky",
  "indexmap",
@@ -1516,9 +1557,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-proc"
-version = "0.14.1"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e0f83adc54fccc74ea6bb04442a647f1a6c9add26516e8a85c50317f6677e011"
+checksum = "68775c95014ad8371dc8384cb2031d30ded0f5468212630fdaf535c33375795d"
 dependencies = [
  "openehr-base",
  "openehr-cds",
@@ -1529,9 +1570,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-query"
-version = "0.14.1"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fa4e4bf96ce27d559dedeb01171f2fbc3509dc4006762ebb4be208284495f4c8"
+checksum = "c80fe7f200e6bdf6a5f262ec4347a377eba6f4d336b92f17a333e2ec22e8a5a8"
 dependencies = [
  "chumsky",
  "logos",
@@ -1540,9 +1581,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-rm"
-version = "0.14.1"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6536fbe030b1e20c0fa4efb394f87372120014e2f1d98be6032d695b49aced23"
+checksum = "fa08da388ba404407f97758baf5c1146b9201f7baa41e37d659ba768cd9cacbf"
 dependencies = [
  "openehr-base",
  "openehr-term",
@@ -1556,10 +1597,30 @@ dependencies = [
 ]
 
 [[package]]
-name = "openehr-term"
-version = "0.14.1"
+name = "openehr-sdt"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c8ed1fc03ed08e1ecfabcd7a56586da7910b72728b77ce3dc4049228d7fc511"
+checksum = "04c827d8a7f17b9b5fd3daf2d74f0140510263ee0c19e4119089002d24ac666f"
+dependencies = [
+ "fancy-regex",
+ "indexmap",
+ "openehr-am",
+ "openehr-base",
+ "openehr-its",
+ "openehr-lang",
+ "openehr-rm",
+ "openehr-term",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "openehr-term"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4506ce321c3a078eaab92f5906daa382eb1f4758c26f317adc0429750b525205"
 dependencies = [
  "openehr-base",
  "roxmltree",
@@ -2437,6 +2498,7 @@ version = "1.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
 dependencies = [
+ "getrandom 0.4.4",
  "js-sys",
  "serde_core",
  "sha1_smol",

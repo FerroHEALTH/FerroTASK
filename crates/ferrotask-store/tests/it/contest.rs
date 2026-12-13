@@ -32,7 +32,7 @@ use crate::executor::{activate, create, group, task, work_plan};
 use crate::journal_sink::{POLICY, UNREAD, application, highest, keyring, privacy, sink};
 use crate::priority::{activated, at, codes, kek, kinds, lookup, party, priorities};
 use crate::records::{DEFINITION, EHR};
-use crate::support::{Served, admitted, login_as, migrated, run};
+use crate::support::{Served, admitted, application_store, login_as, migrated, run};
 
 /// The decision record whose `worklist_priority` the cases contest.
 const DECISION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_d701);
@@ -360,8 +360,7 @@ async fn an_erasure_shreds_the_statement_with_the_key() {
     if !admitted("an_erasure_shreds_the_statement_with_the_key") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (postgres, owner, store) = application_store().await;
     let privacy_role = login_as(&postgres, &owner, "ferrotask_privacy").await;
     let key = subject::key_for(store.pool(), EHR, &lookup(), &kek())
         .await

@@ -3,7 +3,7 @@
   "info": {
     "title": "FerroTASK REST API",
     "version": "v1",
-    "description": "The PROC 2.0.0 draft's service operations bound to HTTP as an openEHR ITS-REST binding under /ferrotask/rest/openehr/v1 (docs/architecture.md section 11.1; the drafts' chapter REST binding (ITS)). Every refusal carries the ITS-REST error body with codes of the openehr_proc terminology.",
+    "description": "The PROC 2.0.0 draft's service operations bound to HTTP as an openEHR ITS-REST binding under /ferrotask/rest/openehr/v1 (docs/architecture.md section 11.1; the drafts' chapter REST binding (ITS)). Every refusal is RFC 9457 problem details (application/problem+json) whose codes extension member names its codes of the openehr_proc or openehr_cds terminology.",
     "license": {
       "name": "BUSL-1.1",
       "identifier": "BUSL-1.1"
@@ -102,7 +102,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row.",
+            "description": "The number of rows; 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -344,7 +344,7 @@
       "post": {
         "operationId": "apply_change_set",
         "summary": "Apply a change set",
-        "description": "The PROC 2.0.0 draft's create_execution for several subjects, bulk_transition and bulk_assign as one CHANGE_SET: every member is applied or none, a transition or an allocation reaching a coordination task only, and the set is kept at /change_set/{uid}. A refusal names the member's position in validationErrors.",
+        "description": "The PROC 2.0.0 draft's create_execution for several subjects, bulk_transition and bulk_assign as one CHANGE_SET: every member is applied or none, a transition or an allocation reaching a coordination task only, and the set is kept at /change_set/{uid}. A refusal names the member's position in its violations member.",
         "tags": [
           "worklist"
         ],
@@ -601,7 +601,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row.",
+            "description": "The number of rows; 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -837,7 +837,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row.",
+            "description": "The number of rows; 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -1070,7 +1070,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row.",
+            "description": "The number of rows; 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -1336,6 +1336,79 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/definition/cds/{module_id}/data_requirement": {
+      "get": {
+        "operationId": "data_requirements",
+        "summary": "Read a module's data requirements",
+        "description": "data_requirements (CDS master10) of a deployed module's import closure: each requirement's compiled query and its window at instant in time_zone (master14 C2).",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/module-*.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "module_id",
+            "in": "path",
+            "required": true,
+            "description": "The module's complete identifier.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "instant",
+            "in": "query",
+            "required": true,
+            "description": "An RFC 3339 instant.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "time_zone",
+            "in": "query",
+            "required": true,
+            "description": "An IANA time zone.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The list of DATA_REQUIREMENT_READOUT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CdsNotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
           }
         }
       }
@@ -1625,7 +1698,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row.",
+            "description": "The number of rows; 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -1763,7 +1836,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row.",
+            "description": "The number of rows; 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -2524,6 +2597,162 @@
         }
       }
     },
+    "/ehr/{ehr_id}/evaluation": {
+      "post": {
+        "operationId": "evaluate",
+        "summary": "Evaluate a deployed module",
+        "description": "evaluate (CDS master10) of an EVALUATION_REQUEST for the EHR of the path, under the caller's CDR access, requested by the caller; 201 with the result's Location whatever its status (master14 C3). The compositions of context.draft_compositions join the retrieve as the latest versions they edit, FLAT when openehr-template-id names their template. A refused request answers 422 with its R- code and keeps nothing.",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.c"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ehr_id",
+            "in": "path",
+            "required": true,
+            "description": "The EHR's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "openehr-template-id",
+            "in": "header",
+            "required": false,
+            "description": "The template of a FLAT composition the body carries; without it every composition is canonical JSON.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              },
+              "description": "The EVALUATION_REQUEST; its subject is the EHR of the path."
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The EVALUATION_RESULT kept.",
+            "headers": {
+              "Location": {
+                "description": "The record created, below {base}.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CdsNotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdsCdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          },
+          "422": {
+            "$ref": "#/components/responses/CdsUnprocessable"
+          }
+        }
+      }
+    },
+    "/ehr/{ehr_id}/evaluation/{uid}": {
+      "get": {
+        "operationId": "get_result",
+        "summary": "Read an evaluation result",
+        "description": "get_result (CDS master10); an unknown uid and one the caller may not read both answer 404 with R-RESULT-UNKNOWN (master14 C4).",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ehr_id",
+            "in": "path",
+            "required": true,
+            "description": "The EHR's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The result's uid.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The EVALUATION_RESULT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ResultUnknown"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdsCdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          }
+        }
+      }
+    },
     "/ehr/{ehr_id}/task_execution/{uid}": {
       "get": {
         "operationId": "get_ehr_task",
@@ -2596,6 +2825,331 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/ehr/{ehr_id}/unattended_act": {
+      "get": {
+        "operationId": "list_unattended_acts",
+        "summary": "List an EHR's unattended acts",
+        "description": "Every UNATTENDED_ACT_RECORD of the EHR the caller reads, each with its uid, in the order recorded (master14 C11).",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ehr_id",
+            "in": "path",
+            "required": true,
+            "description": "The EHR's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The acts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CdsNotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdsCdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          }
+        }
+      }
+    },
+    "/ehr/{ehr_id}/unattended_act/{uid}": {
+      "get": {
+        "operationId": "get_unattended_act",
+        "summary": "Read an unattended act",
+        "description": "One UNATTENDED_ACT_RECORD (master14 C11).",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ehr_id",
+            "in": "path",
+            "required": true,
+            "description": "The EHR's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The act's uid, <decision record uid>::<output>.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The act.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CdsNotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdsCdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          }
+        }
+      }
+    },
+    "/ehr/{ehr_id}/unattended_act/{uid}/contest": {
+      "post": {
+        "operationId": "contest",
+        "summary": "Contest an unattended act",
+        "description": "A privacy officer records the data subject's point of view on the act (GDPR Art 22(3), section 10.2); answered 201 with the contest's Location and its tag, which the review names.",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.u"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ehr_id",
+            "in": "path",
+            "required": true,
+            "description": "The EHR's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The act's uid, <decision record uid>::<output>.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              },
+              "description": "The CONTEST: its point_of_view."
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The contest recorded.",
+            "headers": {
+              "Location": {
+                "description": "The record created, below {base}.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CdsNotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdsCdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          },
+          "409": {
+            "$ref": "#/components/responses/CdsConflict"
+          }
+        }
+      }
+    },
+    "/ehr/{ehr_id}/unattended_act/{uid}/contest/{cid}/review": {
+      "post": {
+        "operationId": "review_contest",
+        "summary": "Review a contest",
+        "description": "The reviewer's outcome on the contest (upheld, rejected or superseded) with the comment as its reason, under If-Match with the contest's tag.",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.u"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ehr_id",
+            "in": "path",
+            "required": true,
+            "description": "The EHR's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The act's uid, <decision record uid>::<output>.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "description": "The contest's uid.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The strong entity tag the record's read answered; a missing one answers 400, a stale or weak one 412.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              },
+              "description": "The CONTEST_REVIEW."
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The outcome recorded.",
+            "headers": {
+              "Location": {
+                "description": "The record created, below {base}.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CdsNotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdsCdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          },
+          "409": {
+            "$ref": "#/components/responses/CdsConflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/CdsStale"
           }
         }
       }
@@ -2826,7 +3380,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row (ITS-REST Query API).",
+            "description": "The number of rows (ITS-REST Query API); 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -3501,7 +4055,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row.",
+            "description": "The number of rows; 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -3959,7 +4513,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row (ITS-REST Query API).",
+            "description": "The number of rows (ITS-REST Query API); 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -4037,7 +4591,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row (ITS-REST Query API).",
+            "description": "The number of rows (ITS-REST Query API); 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -4368,7 +4922,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row.",
+            "description": "The number of rows; 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -4575,6 +5129,206 @@
           },
           "422": {
             "$ref": "#/components/responses/Unprocessable"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/subscription": {
+      "post": {
+        "operationId": "subscribe",
+        "summary": "Subscribe to history events",
+        "description": "The PROC 2.0.0 draft's subscribe: a SUBSCRIPTION with its SUBSCRIPTION_FILTER and https endpoint. Each matching event recorded after it is made, or from from_sequence, is posted as an EVENT_DELIVERY per execution in sequence order and retried until a 2xx answer (rule R17). Needs the subscriber's execution-<definitionId>.r for every definition the filter can match.",
+        "tags": [
+          "subscriptions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-subscription.c"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=minimal (the default), return=identifier or return=representation.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The SUBSCRIPTION without what the service assigns.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created; Location names it, ETag is its tag, and the body follows Prefer.",
+            "headers": {
+              "Location": {
+                "description": "Where it is.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Its strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/subscription/{uid}": {
+      "get": {
+        "operationId": "get_subscription",
+        "summary": "Read a subscription",
+        "description": "The SUBSCRIPTION, ended or not, with the subjects of its filter that are not erased.",
+        "tags": [
+          "subscriptions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-subscription.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The subscription's uid.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The SUBSCRIPTION; ETag is its tag.",
+            "headers": {
+              "ETag": {
+                "description": "Its strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "end_subscription",
+        "summary": "End a subscription",
+        "description": "Records ended_time and keeps the subscription; no event is delivered for it after.",
+        "tags": [
+          "subscriptions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-subscription.d"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The subscription's uid.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The strong entity tag the read answered; a missing one answers 400, a stale or weak one 412.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Ended."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -5348,6 +6102,113 @@
         }
       }
     },
+    "/user_mapping": {
+      "get": {
+        "operationId": "list_user_mappings",
+        "summary": "List the user mappings",
+        "description": "The newest row of every user mapping (section 11.3), for an administrator.",
+        "tags": [
+          "governance"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-user_mapping.s"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The mappings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/user_mapping/change_request": {
+      "post": {
+        "operationId": "propose_user_mapping",
+        "summary": "Propose a user mapping",
+        "description": "Proposes a user mapping, new or, with uid, a change of one; a change request of the kind user_mapping read and approved under /change_request/{uid} by a second administrator.",
+        "tags": [
+          "governance"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-user_mapping.c"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              },
+              "description": "client_iss, user_id, cdr_subject and, for a change, uid."
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The change request.",
+            "headers": {
+              "Location": {
+                "description": "The record created, below {base}.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
     "/work_plan_execution": {
       "post": {
         "operationId": "create_group_execution",
@@ -5553,7 +6414,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row (ITS-REST Query API).",
+            "description": "The number of rows (ITS-REST Query API); 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -5633,7 +6494,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row (ITS-REST Query API).",
+            "description": "The number of rows (ITS-REST Query API); 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -5904,7 +6765,7 @@
             "name": "fetch",
             "in": "query",
             "required": false,
-            "description": "The number of rows; absent, every remaining row (ITS-REST Query API).",
+            "description": "The number of rows (ITS-REST Query API); 50 when absent.",
             "schema": {
               "type": "integer",
               "minimum": 0
@@ -6416,6 +7277,263 @@
           }
         ]
       }
+    },
+    "/ehr/{ehr_id}/decision_trigger": {
+      "post": {
+        "operationId": "decision_trigger",
+        "summary": "Evaluate the deployments a trigger matches",
+        "description": "A DECISION_TRIGGER evaluates every deployment whose TRIGGER_BINDING matches it and the caller's grant covers, under the caller's CDR access; 200 with a DECISION_TRIGGER_RESULT, one result per deployment evaluated and one message per refused request (CDS master14 C5).",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.c"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ehr_id",
+            "in": "path",
+            "required": true,
+            "description": "The EHR's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "openehr-template-id",
+            "in": "header",
+            "required": false,
+            "description": "The template of a FLAT composition the body carries; without it every composition is canonical JSON.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              },
+              "description": "The DECISION_TRIGGER."
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "200": {
+            "description": "The DECISION_TRIGGER_RESULT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/CdsUnprocessable"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdsCdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          }
+        }
+      }
+    },
+    "/decision_service": {
+      "get": {
+        "operationId": "list_decision_services",
+        "summary": "List the decision services",
+        "description": "One DECISION_SERVICE_DESCRIPTOR per deployment that binds a trigger, to a caller whose grant covers every module, in the language Accept-Language names, then the deployment's, then the module's original (CDS master14 C6, C10).",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.s"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "The language of the titles and descriptions.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The DECISION_SERVICE_DESCRIPTOR list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          }
+        }
+      }
+    },
+    "/ehr/{ehr_id}/evaluation/{uid}/feedback": {
+      "post": {
+        "operationId": "card_feedback",
+        "summary": "Record card feedback",
+        "description": "A CARD_FEEDBACK recorded on the result's decision record (CDS master14 C7); a card the result did not emit answers 422 with B-CARD.",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.c"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ehr_id",
+            "in": "path",
+            "required": true,
+            "description": "The EHR's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The result's uid.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              },
+              "description": "The CARD_FEEDBACK."
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "201": {
+            "description": "The feedback is recorded."
+          },
+          "404": {
+            "$ref": "#/components/responses/ResultUnknown"
+          },
+          "422": {
+            "$ref": "#/components/responses/CdsCardRefused"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdsCdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          }
+        }
+      }
+    },
+    "/versioned_deployment/{deployment_id}/revision_history": {
+      "get": {
+        "operationId": "get_deployment_revision_history",
+        "summary": "Read a deployment's revision history",
+        "description": "Every version of the deployment as an ITS-REST REVISION_HISTORY, each version named by its version_uid <deployment_id>::ferrotask::<version> (CDS master14).",
+        "tags": [
+          "deployments"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/plan-*.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deployment_id",
+            "in": "path",
+            "required": true,
+            "description": "The deployment's id, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The REVISION_HISTORY.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6442,9 +7560,18 @@
               "user/admin-setting.c": "Create the setting governance records.",
               "user/admin-setting.r": "Read the setting governance records.",
               "user/admin-setting.s": "List the setting governance records.",
+              "user/admin-subscription.c": "Make an event subscription.",
+              "user/admin-subscription.d": "End an event subscription.",
+              "user/admin-subscription.r": "Read an event subscription.",
+              "user/admin-user_mapping.c": "Propose a user mapping.",
+              "user/admin-user_mapping.s": "List the user mappings.",
+              "user/evaluation-*.c": "Evaluate a module.",
               "user/evaluation-*.r": "Read evaluations and decision records of every definition or module.",
+              "user/evaluation-*.s": "List the decision services a deployment of a decision module serves.",
+              "user/evaluation-*.u": "Contest an unattended act or review a contest.",
               "user/execution-*.c": "Create work plan executions of every definition or module.",
               "user/execution-*.r": "Read work plan executions of every definition or module.",
+              "user/execution-*.s": "Search work plan executions of every definition or module.",
               "user/execution-*.u": "Update work plan executions of every definition or module.",
               "user/module-*.c": "Load decision modules of every identifier.",
               "user/module-*.d": "Retire, or withdraw a grant on decision modules of every identifier.",
@@ -6456,11 +7583,10 @@
               "user/plan-*.r": "Read Task Planning definitions of every definition or module.",
               "user/plan-*.s": "List Task Planning definitions of every identifier.",
               "user/plan-*.u": "Update Task Planning definitions of every definition or module.",
-              "user/task-*.r": "Read task executions of every definition or module.",
-              "user/task-*.u": "Update task executions of every definition or module.",
-              "user/execution-*.s": "Search work plan executions of every definition or module.",
               "user/task-*.c": "Create task executions of every definition or module.",
-              "user/task-*.s": "Search task executions of every definition or module."
+              "user/task-*.r": "Read task executions of every definition or module.",
+              "user/task-*.s": "Search task executions of every definition or module.",
+              "user/task-*.u": "Update task executions of every definition or module."
             }
           }
         }
@@ -6470,19 +7596,19 @@
       "BadRequest": {
         "description": "The body, a header or a path parameter is not what the route reads, or a change carries no If-Match. Codes: P-REQUEST, P-IF-MATCH.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
       },
       "CdrFailed": {
-        "description": "The CDR refused or failed a call the operation needs; validationErrors names its upstream status, refusal class and request id. Codes: P-CDR.",
+        "description": "The CDR refused or failed a call the operation needs; upstream_status, refusal_class and cdr_request_id name the failed call. Codes: P-CDR.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6490,9 +7616,9 @@
       "CdsBadRequest": {
         "description": "A route of the CDS binding: the request is not what the route reads. Codes: B-REQUEST.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6500,9 +7626,9 @@
       "CdsCdrFailed": {
         "description": "A route of the CDS binding: the CDR refused or failed a call the operation needs. Codes: B-CDR.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6510,9 +7636,9 @@
       "CdsForbidden": {
         "description": "A route of the CDS binding: the access token does not permit the request. Codes: B-FORBIDDEN.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6520,9 +7646,9 @@
       "CdsNotFound": {
         "description": "A route of the CDS binding: the record does not exist or the caller may not read it. Codes: B-NOT-FOUND.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6530,9 +7656,9 @@
       "CdsUnauthenticated": {
         "description": "A route of the CDS binding: the request carries no valid access token. Codes: B-UNAUTHENTICATED.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6540,9 +7666,9 @@
       "CdsUnavailable": {
         "description": "A route of the CDS binding: the store could not be read or written, or the access token could not be checked. Codes: B-UNAVAILABLE.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6550,9 +7676,9 @@
       "Conflict": {
         "description": "The record's state refuses the operation, other content is loaded under the identifier, or the definition may not be used or deployed; a performer cancels a required task, the task's owner refuses the allocation, the proposal is decided, the hold has ended, a discretionary item's limit is reached, the task may not be retried, or a replacement is of another concept. Codes: P-STATE, P-IDENTIFIER, P-DEFINITION, P-NOT-DEPLOYABLE, P-REQUIRED, P-OWNER, P-NOT-PENDING, P-NOT-OPEN, P-MAX, P-RETRY, P-CONCEPT.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6560,9 +7686,9 @@
       "Failed": {
         "description": "The operation failed in the service. Codes: P-FAILED.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6570,19 +7696,19 @@
       "Forbidden": {
         "description": "The access token does not permit the request, or the caller is no configured system; the caller may not cause the move, decide the proposal or acknowledge the hold, post the notification, or correct records. Codes: P-FORBIDDEN, P-CAUSE, P-DECIDER, P-FROM, P-RIGHT.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
       },
       "LostInRestore": {
-        "description": "The decision record was lost in a point-in-time restore; validationErrors names the restore point. Codes: B-LOST-IN-RESTORE.",
+        "description": "The decision record was lost in a point-in-time restore; restore_point names the restore. Codes: B-LOST-IN-RESTORE.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6590,9 +7716,9 @@
       "NotFound": {
         "description": "The record does not exist or the caller may not read it; for a callback, no open dispatch of the caller has the correlation id. Codes: P-NOT-FOUND, P-CORRELATION.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6600,9 +7726,9 @@
       "Stale": {
         "description": "The entity tag If-Match names is not the current one; ETag names the current one. Codes: P-STALE.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6610,9 +7736,9 @@
       "Unauthenticated": {
         "description": "The request carries no valid access token. Codes: P-UNAUTHENTICATED.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6620,9 +7746,9 @@
       "Unavailable": {
         "description": "The store could not be read or written, or the access token could not be checked. Codes: P-UNAVAILABLE.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6630,9 +7756,59 @@
       "Unprocessable": {
         "description": "The request is read and the operation refuses what it carries; a definition is refused with each definition rule it breaks. Codes: P-PARAMETER, P-POLICY, P-PERFORMER, P-COORDINATION, P-OFFERED, L- codes on a module, P-ZONE, P-SUBJECT, P-COMMIT, P-ENTRIES, D1, D2, D3, D4, D5, D6, D7, D8.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "CdsUnprocessable": {
+        "description": "A route of the CDS binding: the evaluation request is refused by the module's request checks and no result is kept. Codes: R-MODULE, R-DRAFT, R- codes of master13.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "CdsStale": {
+        "description": "A route of the CDS binding: the entity tag If-Match names is not the current one. Codes: B-STALE.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "CdsConflict": {
+        "description": "A route of the CDS binding: the record's state refuses the change, such as an act contested already or a contest reviewed already. Codes: P-STATE.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "ResultUnknown": {
+        "description": "No result the caller may read has this uid, unknown and unreadable alike. Codes: R-RESULT-UNKNOWN.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "CdsCardRefused": {
+        "description": "A route of the CDS binding: the feedback names a card the result did not emit, or a suggestion the card does not carry. Codes: B-CARD.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6832,47 +8008,79 @@
           "value"
         ]
       },
-      "Error": {
+      "Problem": {
         "type": "object",
-        "description": "The ITS-REST error body: the OpenAPI Error schema's members and the coded errors of ITS-REST Overview, HTTP status codes.",
+        "description": "RFC 9457 problem details. The type is one of FerroTASK's problem types under https://ferrotask.eu/problems/, chosen by the status. The extension member codes names each code of the openehr_proc or openehr_cds terminology the refusal carries.",
         "properties": {
-          "message": {
+          "type": {
+            "type": "string",
+            "format": "uri"
+          },
+          "title": {
             "type": "string"
           },
-          "validationErrors": {
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "codes": {
             "type": "array",
+            "description": "The refusal's codes, each of the openehr_proc or openehr_cds terminology.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "terminology": {
+                  "enum": [
+                    "openehr_proc",
+                    "openehr_cds"
+                  ]
+                },
+                "code": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "terminology",
+                "code"
+              ]
+            }
+          },
+          "violations": {
+            "type": "array",
+            "description": "Each rule and JSON pointer the request breaks, or the change set member at fault.",
             "items": {
               "type": "string"
             }
           },
-          "errors": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "description": "A DV_CODED_TEXT whose defining_code names a code of openehr_proc or openehr_cds.",
-              "properties": {
-                "_type": {
-                  "const": "DV_CODED_TEXT"
-                },
-                "value": {
-                  "type": "string"
-                },
-                "defining_code": {
-                  "type": "object"
-                }
-              },
-              "required": [
-                "_type",
-                "value",
-                "defining_code"
-              ]
-            }
+          "upstream_status": {
+            "type": "integer",
+            "description": "The status the CDR or its authorization server answered a failed call with."
+          },
+          "refusal_class": {
+            "type": "string",
+            "description": "The class of the CDR's refusal."
+          },
+          "cdr_request_id": {
+            "type": "string",
+            "description": "The X-Request-Id the failed CDR call was sent with."
+          },
+          "restore_point": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The point-in-time restore a lost record was lost in."
           }
         },
         "required": [
-          "message",
-          "validationErrors",
-          "errors"
+          "type",
+          "title",
+          "status",
+          "codes"
         ]
       },
       "EventIdentifier": {

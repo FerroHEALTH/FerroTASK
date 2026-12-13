@@ -8,28 +8,22 @@
 //! without `FERROTASK_E2E=1`.
 
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
-use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
+use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::feed::{ItsRestFeed, Reader as FeedReader};
 use ferrotask_engine::change::FeedDomain;
 use ferrotask_store::feed;
 use ferrotask_testkit::containers::cdr;
-use openehr_its::rest::client::{Credentials, RetryPolicy};
+use openehr_its::rest::client::Credentials;
 use url::Url;
 
+use crate::cdr::one_try_config;
 use crate::reference_cdr_e2e::{READER, lane, seeded};
 use crate::settings_e2e::{admitted, offered, stores};
 
 /// An adapter whose base URL the case moves between the CDR and nowhere.
 fn switchable(at: &Arc<Mutex<Option<Url>>>) -> ItsRestCdr {
-    let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
-        .with_timeout(Duration::from_secs(5))
-        .with_retry(RetryPolicy {
-            max_attempts: 1,
-            initial_backoff: Duration::from_millis(1),
-            max_backoff: Duration::from_millis(1),
-        });
+    let config = one_try_config();
     let at = Arc::clone(at);
     ItsRestCdr::new(
         &config,

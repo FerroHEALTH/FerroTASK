@@ -19,11 +19,12 @@ use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::evaluate::terminology::{Answer, Question, TerminologyServer};
 use ferrotask_cds::load::LoadContext;
+use ferrotask_cds::service::{Deployed, Service};
 use ferrotask_cds::set::{LoadedModule, ModuleSet};
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::cdr::{CdrPort, EhrId, Template, TemplateId};
 use ferrotask_server::deploy::{Deployer, Request};
-use ferrotask_server::evaluation::{Deployed, Service, StoreResults};
+use ferrotask_server::evaluation::StoreResults;
 use ferrotask_store::history;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_testkit::containers::cdr;
@@ -169,11 +170,11 @@ async fn loaded(adapter: &ItsRestCdr) -> Arc<LoadedModule> {
     };
     let artefacts = Artefacts::new([xml.into_bytes()]).unwrap();
     let context = LoadContext {
-        keyring: &Keyring::new(),
+        keyring: &Keyring::default(),
         artefacts: &artefacts,
         definitions: &NoPlans,
     };
-    ModuleSet::new().load(&module(), &context).unwrap()
+    ModuleSet::default().load(&module(), &context).unwrap()
 }
 
 /// A request to evaluate `module` for `ehr` now, for no clinical use.
@@ -193,6 +194,7 @@ fn request(module: &LoadedModule, ehr: &EhrId) -> EvaluationRequest {
         requested_time: instant.clone(),
         instant,
         request_id: Some("e2e-evaluation".to_owned()),
+        context: None,
     }
 }
 
@@ -221,25 +223,21 @@ async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
                 .collect();
             let settings =
                 RawValue::from_string(r#"{"hooks":["patient-view"]}"#.to_owned()).unwrap();
-            Deployer::<ItsRestCdr>::new(
-                stores.application.clone(),
-                stores.lane(&stores.application),
-                Vec::new(),
-            )
-            .deploy(
-                &adapter,
-                &Request {
-                    deployment: None,
-                    artefact_hash: hash,
-                    template_hashes: vec![TEMPLATE_HASH],
-                    stored_queries: &queries,
-                    watches: &[],
-                    settings: &settings,
-                    set_by: "deployer",
-                },
-            )
-            .await
-            .unwrap();
+            Deployer::new(stores.application.clone(), stores.lane(&stores.application))
+                .deploy(
+                    &adapter,
+                    &Request {
+                        deployment: None,
+                        artefact_hash: hash,
+                        template_hashes: vec![TEMPLATE_HASH],
+                        stored_queries: &queries,
+                        watches: &[],
+                        settings: &settings,
+                        set_by: "deployer",
+                    },
+                )
+                .await
+                .unwrap();
             let mut service = Service::new(
                 StoreResults::new(stores.application.pool().clone(), lookup(), kek()),
                 "ferrotask e2e",
@@ -278,7 +276,7 @@ async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
                 .inputs
                 .iter()
                 .flatten()
-                .map(|input| input.version_uid.value().to_owned())
+                .map(|input| input.version_uid.as_ref().unwrap().value().to_owned())
                 .collect();
             let committed: BTreeSet<String> = evaluated
                 .versions

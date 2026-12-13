@@ -160,11 +160,8 @@ async fn a_deployed_requirement_compiles_against_the_seeded_cdr_and_reads_its_no
             );
             let stores = stores().await;
             approve(&stores, &ARTEFACT, &TEMPLATE_HASH, "approved").await;
-            let deployer: Deployer<ItsRestCdr> = Deployer::new(
-                stores.application.clone(),
-                stores.lane(&stores.application),
-                Vec::new(),
-            );
+            let deployer =
+                Deployer::new(stores.application.clone(), stores.lane(&stores.application));
             let queries = [compiled.stored_query(&ARTEFACT)];
             let settings =
                 RawValue::from_string(r#"{"hooks":["patient-view"]}"#.to_owned()).unwrap();

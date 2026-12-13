@@ -1,0 +1,11 @@
+{
+  "suite": "service",
+  "rule": "R-RESULT-UNKNOWN",
+  "title": "master13 R-RESULT-UNKNOWN: get_result of a uid the service never made is refused",
+  "module": {
+    "base": "cha2ds2_vasc"
+  },
+  "expect": {
+    "result_unknown": true
+  }
+}

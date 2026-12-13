@@ -34,6 +34,7 @@ use openehr_proc::draft::proc_2_0::definition::plan_event::PlanEvent;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::start_spec::StartSpec;
 use openehr_proc::draft::proc_2_0::definition::state_trigger::StateTrigger;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
@@ -48,14 +49,13 @@ use uuid::Uuid;
 
 use ferrotask_engine::arm::Specs;
 
-use super::{
-    Record, State, ended, exit_item, live_scope, mark, occurred, open_records, read_by, regate,
-};
+use super::{Record, ended, exit_item, live_scope, mark, occurred, open_records, read_by, regate};
 use crate::execution::{self, ExecutionError};
 use crate::executor::{ExecutorError, minter};
 use crate::moves as store_moves;
 use crate::scope::ScopeId;
 use crate::transition::Recording;
+use crate::unit::{State, Unit};
 
 /// Where a state trigger sits among an item's events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,7 +102,7 @@ fn values_of<'v>(
 /// evaluated, and another [`ExecutorError`] for a step the engine refuses
 /// or a read or write that fails; the caller rolls `tx` back.
 pub(crate) async fn evaluate(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     execution_id: Uuid,
     variable: Option<&str>,
     now: &ZonedDateTime,
@@ -110,10 +110,10 @@ pub(crate) async fn evaluate(
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     withdraw_ended(tx, execution_id, now, recording).await?;
     let mut moved = Vec::new();
-    if !any_armed(tx, execution_id).await? {
+    if !any_armed(&*tx.definition(execution_id).await?) {
         return Ok(moved);
     }
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     if state.work_plan.record.status != ExecutionStatus::Active {
         return Ok(moved);
     }
@@ -129,14 +129,14 @@ pub(crate) async fn evaluate(
 
 /// Evaluates the exit condition and state triggers of the open item `uid`.
 async fn item(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     execution_id: Uuid,
     uid: &HierObjectId,
     variable: Option<&str>,
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     if state.work_plan.record.status != ExecutionStatus::Active {
         return Ok(Vec::new());
     }
@@ -208,7 +208,7 @@ async fn item(
 /// evaluated by its edge; the first that occurs and takes effect at once
 /// lets its event occur.
 async fn triggers(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     state: &State,
     (record, specs, scope): (&Record, Specs<'_>, ScopeId),
     values: &[&ContextValue],
@@ -218,6 +218,7 @@ async fn triggers(
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let execution_id = state.work_plan.execution_id;
     let uid = record.uid();
+    let mut any_true = false;
     for (among, trigger) in state_triggers(record, specs) {
         let policy = match among {
             Among::Start(_) => specs.start.map(|start| &start.confirmation),
@@ -232,6 +233,7 @@ async fn triggers(
         let true_mark = format!("trigger-true/{slot}");
         let seen = occurred(tx, scope, &armed_mark).await?;
         if seen && !reads(state, Some(&trigger.condition), variable)? {
+            any_true |= occurred(tx, scope, &true_mark).await?;
             continue;
         }
         let when = if seen {
@@ -252,6 +254,7 @@ async fn triggers(
         } else {
             unmark(tx, scope, &true_mark).await?;
         }
+        any_true |= is_true;
         if !occurs {
             continue;
         }
@@ -273,6 +276,19 @@ async fn triggers(
             return occur(tx, state, record, among, None, now, recording).await;
         }
     }
+    if !any_true {
+        // NOTE: PROC 2.0.0 draft, PROPOSAL: a pending proposal whose condition no longer holds is withdrawn.
+        withdraw(
+            tx,
+            state,
+            uid,
+            &ProposalKind::Trigger,
+            Withdrawal::BasisGone,
+            now,
+            recording,
+        )
+        .await?;
+    }
     Ok(Vec::new())
 }
 
@@ -291,14 +307,14 @@ async fn triggers(
 /// [`ExecutorError`] for a step the engine refuses or a read or write that
 /// fails.
 pub(crate) async fn confirmed(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     proposal: &Proposal,
     attribution: Attribution,
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let execution_id = execution::uuid(&proposal.work_plan_execution)?;
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     let record = state
         .record(execution::uuid(&proposal.target)?)
         .ok_or(ExecutionError::Inconsistent)?;
@@ -381,7 +397,7 @@ fn state_triggers<'s>(record: &Record, specs: Specs<'s>) -> Vec<(Among, &'s Stat
 /// marked in the task's scope, and an exit event ends the item's scope.
 /// `confirmed` names the person and proposal of a confirmed trigger.
 async fn occur(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     state: &State,
     record: &Record,
     among: Among,
@@ -475,7 +491,7 @@ struct Move<'a> {
 /// confirmation rule asks for that; withdraws a pending proposal of the
 /// move when the condition no longer gives it.
 async fn decide(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     state: &State,
     step: Move<'_>,
     gives: bool,
@@ -637,7 +653,7 @@ pub(crate) async fn prior(
 
 /// Withdraws each pending proposal of `kind` on `target` for `why`.
 async fn withdraw(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     state: &State,
     target: &HierObjectId,
     kind: &ProposalKind,
@@ -659,7 +675,7 @@ async fn withdraw(
 
 /// Withdraws `proposal` at row version `expected` for `why`.
 async fn end(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     proposal: &Proposal,
     expected: i64,
     why: Withdrawal,
@@ -683,7 +699,7 @@ async fn end(
 /// Withdraws every pending proposal of `execution_id` whose target ended
 /// (`PROPOSAL`: "or when its target ends").
 async fn withdraw_ended(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     execution_id: Uuid,
     now: &ZonedDateTime,
     recording: Recording<'_>,
@@ -693,12 +709,12 @@ async fn withdraw_ended(
          WHERE execution_id = $1 AND proposal_state = 'pending' ORDER BY target",
     )
     .bind(execution_id)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await?;
     if targets.is_empty() {
         return Ok(());
     }
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     for target in targets {
         let uid: Uuid = target.parse().map_err(|source| ExecutionError::Uid {
             uid: target.clone(),
@@ -748,7 +764,7 @@ pub(super) enum Gated {
 /// `data_absent` proposal; false and unknown ones wait, withdrawing a
 /// pending proposal of either kind.
 pub(super) async fn preconditions(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     state: &State,
     task: &TaskExecution,
     start: &StartSpec,
@@ -896,47 +912,40 @@ pub(crate) fn gated_by(
     Ok(plans)
 }
 
-/// Whether the definition `execution_id` runs arms any condition: a
-/// precondition, an exit condition or a state trigger, so an execution
-/// that arms none is not read again for them.
-///
-/// # Errors
-///
-/// Returns an [`ExecutorError`] when the definition cannot be read.
-pub(crate) async fn any_armed(
-    tx: &mut PgConnection,
-    execution_id: Uuid,
-) -> Result<bool, ExecutorError> {
-    let definition = crate::rearm::definition(tx, execution_id)
-        .await
-        .map_err(|error| ExecutorError::Read(Box::new(error)))?;
-    Ok(definition.plans.iter().any(|plan| {
-        armed_in(Specs::of_plan(plan)) || item_arms(&PlanItem::TaskGroup(plan.body.clone()))
-    }))
+/// Whether `definition` arms any condition: a precondition, an exit
+/// condition or a state trigger, so an execution that arms none is not
+/// evaluated for them.
+pub(crate) fn any_armed(definition: &WorkPlan) -> bool {
+    any_item(definition, armed_in)
 }
 
-/// Whether `item` or an item within it arms a condition.
-fn item_arms(item: &PlanItem) -> bool {
-    if armed_in(Specs::of(item)) {
-        return true;
-    }
-    match item {
-        PlanItem::TaskGroup(group) => group
-            .members
-            .iter()
-            .chain(
-                group
-                    .discretionary_items
+/// Whether the specs of a plan of `definition`, or of an item within one,
+/// are `wanted`.
+pub(crate) fn any_item(definition: &WorkPlan, wanted: fn(Specs<'_>) -> bool) -> bool {
+    fn within(item: &PlanItem, wanted: fn(Specs<'_>) -> bool) -> bool {
+        wanted(Specs::of(item))
+            || match item {
+                PlanItem::TaskGroup(group) => group
+                    .members
                     .iter()
-                    .flatten()
-                    .map(|discretionary| &*discretionary.item),
-            )
-            .any(item_arms),
-        PlanItem::ChoiceGroup(choice) => {
-            choice.branches.iter().any(|branch| item_arms(&branch.body))
-        }
-        _ => false,
+                    .chain(
+                        group
+                            .discretionary_items
+                            .iter()
+                            .flatten()
+                            .map(|discretionary| &*discretionary.item),
+                    )
+                    .any(|member| within(member, wanted)),
+                PlanItem::ChoiceGroup(choice) => choice
+                    .branches
+                    .iter()
+                    .any(|branch| within(&branch.body, wanted)),
+                _ => false,
+            }
     }
+    definition.plans.iter().any(|plan| {
+        wanted(Specs::of_plan(plan)) || within(&PlanItem::TaskGroup(plan.body.clone()), wanted)
+    })
 }
 
 /// Whether `specs` arm a condition.

@@ -1,251 +1,36 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The CDS evaluation service of the CDS 3.0.0 draft, master10 "The
-//! evaluation service": `evaluate` and `get_result` over the modules a
-//! deployment serves.
+//! The CDS evaluation service's server half (`ferrotask_cds::service`).
 //!
-//! `evaluate` refuses a request by master13's request refusals before it
-//! reads any data, reads the subject's EHR through the caller's CDR port,
-//! evaluates with `ferrotask_cds::evaluate`, and keeps the result in the
-//! [`Results`] store under a `uid` it makes. `get_result` answers a result
-//! only to a caller whose CDR port reads the subject's EHR, and refuses an
-//! unknown `uid` and one the caller may not read with the one code
-//! `R-RESULT-UNKNOWN`. The transport is the engine's (master10), so this is
-//! the service the REST API calls, and [`Decisions`] is the same service as
-//! the engine's `DecisionService` port a plan's decision calls go through.
+//! CDS 3.0.0 draft master10 and master14: the execution store as its
+//! result store, each result the sealed decision record of its `uid`
+//! (`docs/architecture.md` section 8.4); the request a `DECISION_TRIGGER`
+//! makes of each deployment whose `TRIGGER_BINDING` matches it; and the
+//! `CARD_FEEDBACK` recorded on a result, by the native route and by the
+//! CDS Hooks adapter alike (rules C5, C7 and C12).
 
-use std::collections::BTreeMap;
-use std::future::Future;
 use std::sync::Arc;
 
 use ferrotask_cds::canonical::{NotCanonicalisable, jcs_data};
-use ferrotask_cds::evaluate::request::{RequestRefusal, admit};
-use ferrotask_cds::evaluate::retrieve::Ehr;
-use ferrotask_cds::evaluate::terminology::TerminologyServer;
-use ferrotask_cds::evaluate::{Engine, Failure, evaluate, failed};
-use ferrotask_cds::set::LoadedModule;
-use ferrotask_engine::cdr::{CdrPort, EhrId};
-use ferrotask_engine::dispatch::decision::{DecisionService, Evaluated};
+use ferrotask_cds::service::Results;
 use ferrotask_store::decision::{self, DecisionError, NewRecord};
 use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::seal::{Kek, LookupKeys};
 use ferrotask_store::subject::{SubjectError, key_for};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_cds::draft::cds_3_0::binding::card_feedback::CardFeedback;
+use openehr_cds::draft::cds_3_0::binding::decision_trigger::DecisionTrigger;
+use openehr_cds::draft::cds_3_0::binding::feedback_outcome::FeedbackOutcome;
+use openehr_cds::draft::cds_3_0::binding::trigger_binding::TriggerBinding;
+use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
+use openehr_cds::draft::cds_3_0::result::evaluation_context::EvaluationContext;
 use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
 use openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult;
-use sqlx::PgPool;
+use openehr_cds::draft::cds_3_0::result::trigger_kind::TriggerKind;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
-
-/// A refusal of master13's request refusals, which creates no result.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum Refusal {
-    /// `R-MODULE`: the request names no module the deployment serves by
-    /// its complete identifier.
-    #[error("R-MODULE: no loaded module has that complete identifier")]
-    Module,
-    /// A refusal the module's checks of the request decide.
-    #[error(transparent)]
-    Request(#[from] RequestRefusal),
-    /// `R-RESULT-UNKNOWN`: `get_result` names a `uid` the engine does not
-    /// hold or the caller may not read, the same code for both.
-    #[error("R-RESULT-UNKNOWN: no result the caller may read has that uid")]
-    ResultUnknown,
-}
-
-impl Refusal {
-    /// Returns the refusal code of master13.
-    #[must_use]
-    pub fn code(&self) -> &'static str {
-        match self {
-            Self::Module => "R-MODULE",
-            Self::Request(refusal) => refusal.code(),
-            Self::ResultUnknown => "R-RESULT-UNKNOWN",
-        }
-    }
-}
-
-/// Why a call of the service gave no answer.
-#[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum ServiceError<C: std::error::Error + 'static, R: std::error::Error + 'static> {
-    /// The request was refused.
-    #[error(transparent)]
-    Refused(#[from] Refusal),
-    /// The CDR failed the access check of `get_result`.
-    #[error("the CDR did not answer whether the caller reads the subject's EHR")]
-    Cdr(#[source] C),
-    /// The result store failed.
-    #[error("the evaluation result store failed")]
-    Results(#[source] R),
-}
-
-impl<C: std::error::Error + 'static, R: std::error::Error + 'static> ServiceError<C, R> {
-    /// Returns the refusal, when the request was refused.
-    #[must_use]
-    pub fn refusal(&self) -> Option<&Refusal> {
-        match self {
-            Self::Refused(refusal) => Some(refusal),
-            Self::Cdr(_) | Self::Results(_) => None,
-        }
-    }
-}
-
-/// Where the service keeps every result it created (master10: "for as long
-/// as the deployment keeps decision records").
-pub trait Results {
-    /// A store call that failed.
-    type Error: std::error::Error + Send + Sync + 'static;
-
-    /// Keeps `result` under its `uid`, with the data category its retention
-    /// follows.
-    fn put(
-        &self,
-        result: &EvaluationResult,
-        data_category: &str,
-    ) -> impl Future<Output = Result<(), Self::Error>> + Send;
-
-    /// Returns the result kept under `uid`, `None` when none is kept.
-    fn get(
-        &self,
-        uid: Uuid,
-    ) -> impl Future<Output = Result<Option<EvaluationResult>, Self::Error>> + Send;
-}
-
-/// What a deployment serves a module with.
-#[derive(Debug, Clone)]
-pub struct Deployed {
-    /// The deployed parameter values, which a request's own override.
-    pub parameters: BTreeMap<String, String>,
-    /// The data category the module's results are retained under (section
-    /// 8.1, Retention).
-    pub data_category: String,
-}
-
-/// The evaluation service over the modules a deployment serves.
-#[derive(Debug)]
-pub struct Service<R> {
-    modules: BTreeMap<String, (Arc<LoadedModule>, Deployed)>,
-    results: R,
-    engine: String,
-    tzdb_version: String,
-}
-
-impl<R: Results + Sync> Service<R> {
-    /// Returns a service serving no module, keeping its results in
-    /// `results`, that names itself `engine` with the tz database version
-    /// `tzdb_version` in every result.
-    #[must_use]
-    pub fn new(results: R, engine: impl Into<String>, tzdb_version: impl Into<String>) -> Self {
-        Self {
-            modules: BTreeMap::new(),
-            results,
-            engine: engine.into(),
-            tzdb_version: tzdb_version.into(),
-        }
-    }
-
-    /// Serves `module` under its complete identifier with `deployed`.
-    pub fn serve(&mut self, module: Arc<LoadedModule>, deployed: Deployed) {
-        self.modules
-            .insert(module.module().id.value.clone(), (module, deployed));
-    }
-
-    /// Returns the result store.
-    #[must_use]
-    pub fn results(&self) -> &R {
-        &self.results
-    }
-
-    /// `evaluate(request)`: admits `request`, reads the subject's EHR
-    /// through `cdr`, the caller's port, evaluates asking `terminology`, and
-    /// returns the `uid` of the result it kept.
-    ///
-    /// A CDR that fails a compiled query gives a kept result with status
-    /// `failed` and `cdr_failure` (master10, "Status").
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ServiceError::Refused`] with the refusal code of master13
-    /// before any data is read, and [`ServiceError::Results`] when the
-    /// result cannot be kept; neither leaves a result.
-    pub async fn evaluate<C, T>(
-        &self,
-        request: EvaluationRequest,
-        cdr: &C,
-        terminology: &T,
-    ) -> Result<HierObjectId, ServiceError<C::Error, R::Error>>
-    where
-        C: CdrPort + Sync,
-        T: TerminologyServer + Sync,
-    {
-        let (module, deployed) = self
-            .modules
-            .get(&request.module.value)
-            .ok_or(Refusal::Module)?;
-        let subject = EhrId::new(request.subject.value());
-        let admitted = admit(module, request, &deployed.parameters).map_err(Refusal::from)?;
-        let engine = Engine {
-            uid: Uuid::new_v4(),
-            name: self.engine.clone(),
-            tzdb_version: self.tzdb_version.clone(),
-        };
-        let result = match Ehr::read(module, &subject, cdr).await {
-            Ok(ehr) => evaluate(module, &admitted, &ehr, terminology, &engine).await,
-            Err(error) => {
-                let failure = if error.is_cdr() {
-                    Failure::Cdr
-                } else {
-                    Failure::Engine
-                };
-                failed(module, &admitted, &engine, failure, error.to_string())
-            }
-        };
-        self.results
-            .put(&result, &deployed.data_category)
-            .await
-            .map_err(ServiceError::Results)?;
-        Ok(result.uid)
-    }
-
-    /// `get_result(uid)`: returns the result kept under `uid` to a caller
-    /// whose CDR port `cdr` reads the result's subject's EHR.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Refusal::ResultUnknown`] for a `uid` no result is kept
-    /// under and for one the caller may not read alike,
-    /// [`ServiceError::Cdr`] when the CDR does not answer the access check
-    /// and [`ServiceError::Results`] when the store fails.
-    pub async fn get_result<C>(
-        &self,
-        uid: &HierObjectId,
-        cdr: &C,
-    ) -> Result<EvaluationResult, ServiceError<C::Error, R::Error>>
-    where
-        C: CdrPort + Sync,
-    {
-        // NOTE: a uid that is no UUID names no result the engine made (master10 EVALUATION_RESULT.uid).
-        let Ok(key) = Uuid::parse_str(uid.value()) else {
-            return Err(Refusal::ResultUnknown.into());
-        };
-        let result = self
-            .results
-            .get(key)
-            .await
-            .map_err(ServiceError::Results)?
-            .ok_or(Refusal::ResultUnknown)?;
-        let readable = cdr
-            .reads_ehr(&EhrId::new(result.subject.value()))
-            .await
-            .map_err(ServiceError::Cdr)?;
-        if readable {
-            Ok(result)
-        } else {
-            Err(Refusal::ResultUnknown.into())
-        }
-    }
-}
 
 /// A result store call that failed.
 #[derive(Debug, thiserror::Error)]
@@ -286,8 +71,8 @@ pub(crate) fn canonical(result: &EvaluationResult) -> Result<Vec<u8>, StoreError
 /// lives as long as decision records and an erasure shreds it with the key.
 pub struct StoreResults {
     pool: PgPool,
-    lookup: LookupKeys,
-    kek: Kek,
+    lookup: Arc<LookupKeys>,
+    kek: Arc<Kek>,
 }
 
 impl std::fmt::Debug for StoreResults {
@@ -302,6 +87,13 @@ impl StoreResults {
     /// keys.
     #[must_use]
     pub fn new(pool: PgPool, lookup: LookupKeys, kek: Kek) -> Self {
+        Self::shared(pool, Arc::new(lookup), Arc::new(kek))
+    }
+
+    /// Returns the store as [`StoreResults::new`] does, over keys a caller
+    /// holds shared.
+    #[must_use]
+    pub fn shared(pool: PgPool, lookup: Arc<LookupKeys>, kek: Arc<Kek>) -> Self {
         Self { pool, lookup, kek }
     }
 }
@@ -339,60 +131,150 @@ impl Results for StoreResults {
     }
 }
 
-/// The evaluation service as the `DECISION_SERVICE` a running plan's
-/// decision calls go through.
+/// Whether `trigger` holds the data its kind needs (CDS 3.0.0 draft
+/// master14, `DECISION_TRIGGER`, invariant `Kind_data`).
+#[must_use]
+pub fn kind_data(trigger: &DecisionTrigger) -> bool {
+    match trigger.kind {
+        TriggerKind::CompositionEdit => trigger.composition.is_some(),
+        TriggerKind::CompositionCommitted => trigger.version_uid.is_some(),
+        TriggerKind::TaskReached => trigger.task_execution.is_some(),
+        TriggerKind::CdsHook => trigger.hook.is_some(),
+        TriggerKind::RecordOpened | TriggerKind::Other(_) => true,
+    }
+}
+
+/// Whether `binding` serves `trigger`.
 ///
-/// PROC 2.0.0 draft, "Decision calls", "Evaluation": each request is
-/// evaluated through `cdr`, the engine's own reading identity, asking
-/// `terminology`.
-pub struct Decisions<'a, R, C, T> {
-    service: &'a Service<R>,
-    cdr: &'a C,
-    terminology: &'a T,
-}
-
-impl<R, C, T> std::fmt::Debug for Decisions<'_, R, C, T> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Decisions").finish_non_exhaustive()
-    }
-}
-
-impl<'a, R, C, T> Decisions<'a, R, C, T> {
-    /// Returns the port over `service`, reading through `cdr` and asking
-    /// `terminology`.
-    #[must_use]
-    pub fn new(service: &'a Service<R>, cdr: &'a C, terminology: &'a T) -> Self {
-        Self {
-            service,
-            cdr,
-            terminology,
-        }
-    }
-}
-
-impl<R, C, T> DecisionService for Decisions<'_, R, C, T>
-where
-    R: Results + Sync,
-    C: CdrPort + Sync,
-    T: TerminologyServer + Sync,
-{
-    type Error = ServiceError<C::Error, R::Error>;
-
-    async fn evaluate(&self, request: &EvaluationRequest) -> Result<Evaluated, Self::Error> {
-        match self
-            .service
-            .evaluate(request.clone(), self.cdr, self.terminology)
-            .await
-        {
-            Ok(uid) => Ok(Evaluated::Created(uid)),
-            Err(ServiceError::Refused(refusal)) => {
-                Ok(Evaluated::Refused(refusal.code().to_owned()))
+/// The same kind, and for a composition trigger no templates or the
+/// trigger's, for `cds_hook` the same hook (CDS 3.0.0 draft master14,
+/// "Triggers and the decision service descriptor").
+#[must_use]
+pub fn matches(binding: &TriggerBinding, trigger: &DecisionTrigger) -> bool {
+    binding.kind == trigger.kind
+        && match trigger.kind {
+            TriggerKind::CompositionEdit | TriggerKind::CompositionCommitted => {
+                binding.template_ids.as_ref().is_none_or(|ids| {
+                    trigger
+                        .template_id
+                        .as_ref()
+                        .is_some_and(|id| ids.contains(id))
+                })
             }
-            Err(failure) => Err(failure),
+            TriggerKind::CdsHook => binding.hook.is_some() && binding.hook == trigger.hook,
+            TriggerKind::RecordOpened | TriggerKind::TaskReached | TriggerKind::Other(_) => true,
         }
-    }
+}
 
-    async fn get_result(&self, uid: &HierObjectId) -> Result<EvaluationResult, Self::Error> {
-        self.service.get_result(uid, self.cdr).await
+/// The `EVALUATION_REQUEST` `trigger` makes of `module` for `subject` by
+/// `requested_by` at `requested_time`, its composition being edited the
+/// one draft of its context.
+#[must_use]
+pub fn request(
+    trigger: &DecisionTrigger,
+    module: &ModuleId,
+    subject: HierObjectId,
+    requested_by: &str,
+    requested_time: Iso8601DateTime,
+) -> EvaluationRequest {
+    EvaluationRequest {
+        module: module.clone(),
+        subject,
+        instant: trigger.instant.clone(),
+        time_zone: trigger.time_zone.clone(),
+        inputs: None,
+        parameters: None,
+        clinical_use: trigger.clinical_use,
+        requested_by: requested_by.to_owned(),
+        requested_time,
+        request_id: trigger.request_id.clone(),
+        context: Some(Box::new(EvaluationContext {
+            trigger: Some(trigger.kind.clone()),
+            template_id: trigger.template_id.clone(),
+            draft_compositions: trigger
+                .composition
+                .as_ref()
+                .map(|composition| vec![(**composition).clone()]),
+            task_execution: trigger.task_execution.clone(),
+        })),
     }
+}
+
+/// Why a `CARD_FEEDBACK` does not apply to its result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Unfit {
+    /// The result emitted no card of that name (`B-CARD`).
+    #[error("the result emitted no card of that name")]
+    Card,
+    /// An accepted suggestion is none the card carries (`B-CARD`).
+    #[error("an accepted suggestion is none the card carries")]
+    Suggestion,
+    /// An override reason on an accepted card (`Override_reason`).
+    #[error("an override reason is given for an accepted card")]
+    OverrideReason,
+}
+
+/// Checks `feedback` against the result it answers and the module's card
+/// definitions `module`.
+///
+/// # Errors
+///
+/// Returns the [`Unfit`] it breaks.
+pub fn fits(
+    feedback: &CardFeedback,
+    result: &EvaluationResult,
+    module: &ferrotask_cds::set::LoadedModule,
+) -> Result<(), Unfit> {
+    if feedback.override_reason.is_some() && feedback.outcome != FeedbackOutcome::Overridden {
+        return Err(Unfit::OverrideReason);
+    }
+    if !result
+        .cards
+        .iter()
+        .flatten()
+        .any(|card| card.name == feedback.card)
+    {
+        return Err(Unfit::Card);
+    }
+    let carried: Vec<&str> = module
+        .module()
+        .cards
+        .iter()
+        .flatten()
+        .filter(|card| card.name == feedback.card)
+        .flat_map(|card| card.suggestions.iter().flatten())
+        .map(|suggestion| suggestion.name.as_str())
+        .collect();
+    if feedback
+        .accepted_suggestions
+        .iter()
+        .flatten()
+        .any(|name| !carried.contains(&name.as_str()))
+    {
+        return Err(Unfit::Suggestion);
+    }
+    Ok(())
+}
+
+/// Records `feedback` inside `tx` as a `cds_feedback` event of the chain
+/// of the decision record `decision_uid`, sealed under its key; `false`
+/// when no such record is kept.
+///
+/// # Errors
+///
+/// Returns [`StoreError`] when it has no canonical form or the store
+/// refuses it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a feedback's JSON form is the seam its canonical bytes are taken over"
+)]
+pub async fn record_feedback(
+    tx: &mut PgConnection,
+    decision_uid: Uuid,
+    feedback: &CardFeedback,
+    kek: &Kek,
+) -> Result<bool, StoreError> {
+    let value: serde_json::Value = serde_json::to_value(feedback)?;
+    let body = jcs_data(&value)?;
+    Ok(decision::append(tx, decision_uid, decision::CDS_FEEDBACK, &body, kek).await?)
 }

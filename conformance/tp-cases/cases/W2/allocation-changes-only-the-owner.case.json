@@ -1,0 +1,284 @@
+{
+  "rule": "W2",
+  "title": "PROC 2.0.0 draft, Conformance W2 and \"Worklist operations\": claim, release, assign and reassign change only the owner, release of an underway task also applies the release transition, and each records an ALLOCATION_EVENT",
+  "runner": "store",
+  "definition": {
+    "document": {
+      "_type": "WORK_PLAN",
+      "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+      },
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Fluids"
+      },
+      "archetype_node_id": "id1",
+      "original_language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "en"
+      },
+      "subject_kind": "individual",
+      "context": [],
+      "plans": [
+        {
+          "_type": "TASK_PLAN",
+          "id": "p1",
+          "archetype_node_id": "id2",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "plan"
+          },
+          "body": {
+            "_type": "TASK_GROUP",
+            "id": "body",
+            "archetype_node_id": "id8",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "body"
+            },
+            "required": true,
+            "ordering": "parallel",
+            "join": "all",
+            "members": [
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "t",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "t"
+                },
+                "required": true
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "u",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "u"
+                },
+                "required": true
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "allocate",
+      "item": "t",
+      "operation": "claim",
+      "by": "nurse-a",
+      "at": "2027-01-04T12:01:00Z",
+      "expect": {
+        "outcome": "accepted",
+        "owners": [
+          [
+            "t#1",
+            "nurse-a"
+          ],
+          [
+            "u#1",
+            null
+          ]
+        ],
+        "tasks": [
+          [
+            "t",
+            1,
+            "available"
+          ],
+          [
+            "u",
+            1,
+            "available"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "perform",
+      "item": "t",
+      "verb": "commence",
+      "at": "2027-01-04T12:02:00Z",
+      "expect": {
+        "outcome": "accepted",
+        "tasks": [
+          [
+            "t",
+            1,
+            "underway"
+          ],
+          [
+            "u",
+            1,
+            "available"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "allocate",
+      "item": "t",
+      "operation": "release",
+      "by": "nurse-a",
+      "at": "2027-01-04T12:03:00Z",
+      "expect": {
+        "outcome": "accepted",
+        "owners": [
+          [
+            "t#1",
+            null
+          ],
+          [
+            "u#1",
+            null
+          ]
+        ],
+        "tasks": [
+          [
+            "t",
+            1,
+            "available"
+          ],
+          [
+            "u",
+            1,
+            "available"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "allocate",
+      "item": "t",
+      "operation": "assign",
+      "by": "coordinator",
+      "rights": {
+        "assign": true,
+        "reassign": true
+      },
+      "party": "nurse-b",
+      "at": "2027-01-04T12:04:00Z",
+      "expect": {
+        "outcome": "accepted",
+        "owners": [
+          [
+            "t#1",
+            "nurse-b"
+          ],
+          [
+            "u#1",
+            null
+          ]
+        ],
+        "tasks": [
+          [
+            "t",
+            1,
+            "available"
+          ],
+          [
+            "u",
+            1,
+            "available"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "allocate",
+      "item": "t",
+      "operation": "reassign",
+      "by": "coordinator",
+      "rights": {
+        "assign": true,
+        "reassign": true
+      },
+      "party": "nurse-c",
+      "at": "2027-01-04T12:05:00Z",
+      "expect": {
+        "outcome": "accepted",
+        "owners": [
+          [
+            "t#1",
+            "nurse-c"
+          ],
+          [
+            "u#1",
+            null
+          ]
+        ],
+        "tasks": [
+          [
+            "t",
+            1,
+            "available"
+          ],
+          [
+            "u",
+            1,
+            "available"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "read_history",
+      "select": {
+        "where": {
+          "/_type": "ALLOCATION_EVENT"
+        },
+        "fields": [
+          "/target/value",
+          "/kind",
+          "/source",
+          "/actor/name",
+          "/owner/name",
+          "/previous_owner/name"
+        ]
+      },
+      "expect": {
+        "events": [
+          [
+            "t#1",
+            "claimed",
+            "performer",
+            "nurse-a",
+            "nurse-a",
+            null
+          ],
+          [
+            "t#1",
+            "released",
+            "performer",
+            "nurse-a",
+            null,
+            "nurse-a"
+          ],
+          [
+            "t#1",
+            "assigned",
+            "performer",
+            "coordinator",
+            "nurse-b",
+            null
+          ],
+          [
+            "t#1",
+            "reassigned",
+            "performer",
+            "coordinator",
+            "nurse-c",
+            "nurse-b"
+          ]
+        ]
+      }
+    }
+  ]
+}

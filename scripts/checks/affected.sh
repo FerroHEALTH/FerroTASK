@@ -97,12 +97,19 @@ classify() {
     scripts/checks/design-record.sh | scripts/checks/ci-gates.sh) echo inert ;;
     scripts/checks/doc-length.sh | scripts/checks/doc-length.txt) echo inert ;;
     scripts/checks/draft-bmm.sh | scripts/checks/image-registry.sh) echo inert ;;
+    scripts/checks/duplication.sh | scripts/checks/duplication.count) echo inert ;;
+    scripts/checks/duplication-baseline.txt | scripts/checks/file-length.sh) echo inert ;;
+    scripts/checks/file-length-allow.txt | scripts/checks/forwarders.sh) echo inert ;;
+    scripts/checks/forwarders.count | scripts/checks/forwarders-baseline.txt) echo inert ;;
     # The GHCR mirror helper, run by mirror-images.yml and the image-registry
     # guard, which no cargo result reads.
     scripts/mirror/*) echo inert ;;
     scripts/checks/usage-report-off.sh | scripts/vendor/ferropulse-schemas.sh) echo inert ;;
     # The badge gate and the badges and pass lists it holds; a corpus test
-    # that reads a pass list names it here when it lands.
+    # that reads a pass list names it here when it lands. The TP cases are
+    # run by ferrotask-tp's `conformance` test and, for a store case,
+    # ferrotask-store's `tp_cases`.
+    conformance/tp-cases/*) echo "packages ferrotask-tp ferrotask-store" ;;
     scripts/checks/conformance.sh | conformance/*) echo inert ;;
     # The release lane's inputs, which no cargo result reads: the image, the
     # quickstart and the scanner's configuration (release-dry-run.yml

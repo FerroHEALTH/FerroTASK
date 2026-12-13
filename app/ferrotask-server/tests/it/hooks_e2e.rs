@@ -153,7 +153,7 @@ pub(crate) async fn uploaded(
         artefacts: &artefacts,
         definitions: &NoPlans,
     };
-    let module = ModuleSet::new().load(text, &context).unwrap();
+    let module = ModuleSet::default().load(text, &context).unwrap();
     let hash = module.content_hash();
     let template_hash: [u8; 32] =
         hex::decode(ferrotask_cds::canonical::DigestAlgorithm::Sha256.hex(template))
@@ -223,7 +223,7 @@ pub(crate) async fn prepared(cdr: &ItsRestCdr) -> (Stores, Vec<u8>) {
 pub(crate) fn binding() -> Box<serde_json::value::RawValue> {
     serde_json::value::RawValue::from_string(
         json!({
-            "hooks": [{"id": SERVICE, "hook": "patient-view", "title": "Notes", "description": "A card when the record holds notes."}],
+            "triggers": [{"_type": "TRIGGER_BINDING", "kind": "cds_hook", "hook": "patient-view", "service_id": SERVICE}],
             "data_category": "notes"
         })
         .to_string(),
@@ -376,7 +376,7 @@ impl Bed {
                     .await
                     .unwrap();
                 let artefacts = Artefacts::new([opt]).unwrap();
-                ModuleSet::new()
+                ModuleSet::default()
                     .load(
                         &module.text,
                         &LoadContext {
@@ -392,25 +392,21 @@ impl Bed {
                 .iter()
                 .map(|requirement| requirement.stored_query(&artefact))
                 .collect();
-            Deployer::<ItsRestCdr>::new(
-                stores.application.clone(),
-                stores.lane(&stores.application),
-                Vec::new(),
-            )
-            .deploy(
-                cdr,
-                &Request {
-                    deployment: None,
-                    artefact_hash: artefact,
-                    template_hashes: vec![template],
-                    stored_queries: &queries,
-                    watches: &[],
-                    settings: &settings,
-                    set_by: "deployer",
-                },
-            )
-            .await
-            .unwrap();
+            Deployer::new(stores.application.clone(), stores.lane(&stores.application))
+                .deploy(
+                    cdr,
+                    &Request {
+                        deployment: None,
+                        artefact_hash: artefact,
+                        template_hashes: vec![template],
+                        stored_queries: &queries,
+                        watches: &[],
+                        settings: &settings,
+                        set_by: "deployer",
+                    },
+                )
+                .await
+                .unwrap();
         } else {
             run(
                 &stores.owner,
@@ -548,7 +544,7 @@ async fn a_hook_call_answers_its_card_kept_with_the_client_the_hook_instance_and
             .await
             .unwrap();
         assert_eq!(
-            json!({"services": [{"hook": "patient-view", "title": "Notes", "description": "A card when the record holds notes.", "id": SERVICE}]}),
+            json!({"services": [{"hook": "patient-view", "title": "e2e_note_card", "description": "Show a card when the end-to-end seed's EHR holds a note, for tests only.", "id": SERVICE}]}),
             listed
         );
         let patient = seed.ehrs[0].subject.id().to_owned();
@@ -867,7 +863,12 @@ async fn a_login_that_meets_the_assurance_minimum_gets_cards_and_one_below_it_ge
         None,
     );
     map(&mappings, EPD, LOW_USER, LOW_CLINICIAN).await;
-    if offered(CASE, cdr.restart_authenticated(&issuer, ASSURANCE).await).is_none() {
+    if offered(
+        CASE,
+        cdr.restart_authenticated(&issuer, ASSURANCE, None).await,
+    )
+    .is_none()
+    {
         return;
     }
     *at.lock().unwrap() = url::Url::parse(cdr.base_url()).unwrap();

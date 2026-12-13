@@ -1,0 +1,227 @@
+{
+  "rule": "E24",
+  "title": "PROC 2.0.0 draft, Conformance E24 and Aggregate state: a required member cancelled by an exit with outcome cancelled counts as succeeded, and its group completes",
+  "modules": [],
+  "steps": [
+    {
+      "action": "create",
+      "definition": {
+        "document": {
+          "_type": "WORK_PLAN",
+          "definition_id": {
+            "_type": "DEFINITION_ID",
+            "value": "org.example.ward::openEHR-PROC-WORK_PLAN.ward_round.v1.0.0"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Ward round"
+          },
+          "archetype_node_id": "id1",
+          "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+          },
+          "subject_kind": "individual",
+          "plans": [
+            {
+              "_type": "TASK_PLAN",
+              "id": "p1",
+              "archetype_node_id": "id2",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "plan"
+              },
+              "body": {
+                "_type": "TASK_GROUP",
+                "id": "body",
+                "archetype_node_id": "id8",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "body"
+                },
+                "required": true,
+                "ordering": "parallel",
+                "join": "all",
+                "members": [
+                  {
+                    "_type": "TASK_GROUP",
+                    "id": "drain",
+                    "archetype_node_id": "id8",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "drain care"
+                    },
+                    "required": true,
+                    "ordering": "parallel",
+                    "join": "all",
+                    "exit": {
+                      "_type": "EXIT_SPEC",
+                      "events": [
+                        {
+                          "_type": "NOTIFICATION_EVENT",
+                          "kind": {
+                            "_type": "DV_CODED_TEXT",
+                            "value": "no longer needed",
+                            "defining_code": {
+                              "_type": "CODE_PHRASE",
+                              "terminology_id": {
+                                "_type": "TERMINOLOGY_ID",
+                                "value": "local"
+                              },
+                              "code_string": "at1"
+                            }
+                          }
+                        }
+                      ],
+                      "interrupting": true,
+                      "outcome": "cancelled",
+                      "confirmation": "none"
+                    },
+                    "members": [
+                      {
+                        "_type": "PERFORMABLE_TASK",
+                        "id": "check",
+                        "archetype_node_id": "id9",
+                        "name": {
+                          "_type": "DV_TEXT",
+                          "value": "Check the drain"
+                        },
+                        "required": true
+                      }
+                    ]
+                  },
+                  {
+                    "_type": "PERFORMABLE_TASK",
+                    "id": "chart",
+                    "archetype_node_id": "id9",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "Chart the fluids"
+                    },
+                    "required": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "execution": {
+          "/status": "planned"
+        }
+      }
+    },
+    {
+      "action": "activate",
+      "expect": {
+        "tasks": [
+          [
+            "chart",
+            1,
+            "planned",
+            false
+          ],
+          [
+            "check",
+            1,
+            "planned",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "exit",
+      "item": "drain",
+      "expect": {
+        "tasks": [
+          [
+            "chart",
+            1,
+            "planned",
+            false
+          ],
+          [
+            "check",
+            1,
+            "cancelled",
+            false
+          ]
+        ],
+        "groups": [
+          [
+            "body",
+            "planned"
+          ],
+          [
+            "drain",
+            "cancelled"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "transition",
+      "item": "chart",
+      "verb": "enable",
+      "cause": "availability",
+      "expect": {
+        "tasks": [
+          [
+            "chart",
+            1,
+            "available",
+            false
+          ],
+          [
+            "check",
+            1,
+            "cancelled",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "perform",
+      "item": "chart",
+      "verb": "complete",
+      "expect": {
+        "tasks": [
+          [
+            "chart",
+            1,
+            "completed",
+            false
+          ],
+          [
+            "check",
+            1,
+            "cancelled",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "aggregate",
+      "items": [
+        "body"
+      ],
+      "expect": {
+        "groups": [
+          [
+            "body",
+            "completed"
+          ],
+          [
+            "drain",
+            "cancelled"
+          ]
+        ]
+      }
+    }
+  ]
+}

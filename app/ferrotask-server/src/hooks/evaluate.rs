@@ -1,39 +1,38 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! One evaluation of a deployed decision module for one EHR through a CDR
-//! port, now, in the deployment's time zone: the CDS Hooks service's under
-//! the user's exchanged token (`docs/architecture.md` section 11.3) and the
+//! One evaluation of a deployed decision module for one EHR through the
+//! evaluation service (`ferrotask_cds::service`), now, in the deployment's
+//! time zone: the CDS Hooks adapter's under the user's exchanged token, as
+//! the `DECISION_TRIGGER` of kind `cds_hook` a hook call makes (CDS 3.0.0
+//! draft master14, rule C12; `docs/architecture.md` section 11.3), and the
 //! re-evaluation's under the service identity (section 10.1). A CDR `404`
 //! for the EHR's data is absence (section 9.1).
 
 use std::collections::BTreeMap;
+use std::convert::Infallible;
+use std::sync::Arc;
 
 use ferrotask_cdr::error::CdrError;
-use ferrotask_cds::evaluate::request::admit;
+use ferrotask_cds::evaluate::Evaluation;
 use ferrotask_cds::evaluate::retrieve::{Ehr, ReadError};
-use ferrotask_cds::evaluate::{Engine, Evaluation, evaluate_rendering};
+use ferrotask_cds::service::{Deployed, NO_EHR, Service, ServiceError};
 use ferrotask_cds::set::LoadedModule;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
-use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
+use openehr_cds::draft::cds_3_0::binding::decision_trigger::DecisionTrigger;
 use openehr_cds::draft::cds_3_0::result::evaluation_status::EvaluationStatus;
-use uuid::Uuid;
+use openehr_cds::draft::cds_3_0::result::trigger_kind::TriggerKind;
 
 use crate::hooks::answer::Failure;
 use crate::hooks::terminology::{Terminologies, Watched};
 use crate::settings::snapshot::Snapshot;
 
-/// The EHR id an evaluation is made under when its patient has no EHR the
-/// reader may see: every input is then absent, so the result names no
-/// patient (section 9.1; FerroTASK's own design).
-pub(crate) const NO_EHR: &str = "00000000-0000-0000-0000-000000000000";
-
 /// What one evaluation asks.
 pub(crate) struct Ask<'a> {
     /// The module.
-    pub(crate) module: &'a LoadedModule,
+    pub(crate) module: &'a Arc<LoadedModule>,
     /// The deployment's parameter values.
     pub(crate) parameters: &'a BTreeMap<String, String>,
     /// The runtime settings the evaluation reads its zone and terminology
@@ -43,8 +42,8 @@ pub(crate) struct Ask<'a> {
     pub(crate) ehr: Option<&'a EhrId>,
     /// Who asks.
     pub(crate) requested_by: String,
-    /// The caller's own identifier for the request.
-    pub(crate) request_id: Option<String>,
+    /// The CDS Hooks hook and its `hookInstance`, when a hook call asks.
+    pub(crate) hook: Option<(&'a str, &'a str)>,
     /// The terminology clients.
     pub(crate) terminologies: &'a Terminologies,
     /// The engine's name and its tz database version.
@@ -63,7 +62,6 @@ pub(crate) async fn evaluate<C>(ask: Ask<'_>, cdr: &C) -> Result<Evaluation, Fai
 where
     C: CdrPort<Error = CdrError> + Sync,
 {
-    let module = ask.module;
     let zone_name = ask
         .snapshot
         .groups()
@@ -73,48 +71,68 @@ where
         .ok_or(Failure::Unconfigured("locale.time_zone"))?;
     let zone = jiff::tz::TimeZone::get(&zone_name)
         .map_err(|_unread| Failure::Unconfigured("locale.time_zone"))?;
-    let now = jiff::Timestamp::now().to_zoned_datetime(zone);
-    let instant = Iso8601DateTime {
-        value: now.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string(),
+    let now = Iso8601DateTime {
+        value: jiff::Timestamp::now()
+            .to_zoned_datetime(zone)
+            .strftime("%Y-%m-%dT%H:%M:%S%:z")
+            .to_string(),
     };
-    let subject = ask.ehr.map_or(NO_EHR, EhrId::as_str);
-    let request = EvaluationRequest {
-        module: module.module().id.clone(),
-        subject: HierObjectId::new(subject)
-            .map_err(|_unread| Failure::Engine("the EHR id is no object id".to_owned()))?,
-        requested_time: instant.clone(),
-        instant,
+    let subject = HierObjectId::new(ask.ehr.map_or(NO_EHR, EhrId::as_str))
+        .map_err(|_unread| Failure::Engine("the EHR id is no object id".to_owned()))?;
+    let trigger = DecisionTrigger {
+        kind: TriggerKind::CdsHook,
+        template_id: None,
+        composition: None,
+        version_uid: None,
+        task_execution: None,
+        hook: ask.hook.map(|(hook, _)| hook.to_owned()),
+        instant: now.clone(),
         time_zone: zone_name,
-        inputs: None,
-        parameters: None,
         clinical_use: true,
-        requested_by: ask.requested_by,
-        request_id: ask.request_id,
+        request_id: ask.hook.map(|(_, instance)| instance.to_owned()),
     };
-    let admitted = admit(module, request, ask.parameters)
-        .map_err(|refusal| Failure::Engine(refusal.code().to_owned()))?;
-    let read = match ask.ehr {
-        None => Ehr::new(),
-        Some(ehr) => match Ehr::read(module, ehr, cdr).await {
-            Ok(read) => read,
-            Err(ReadError::Cdr { source, .. })
-                if source.status() == Some(http::StatusCode::NOT_FOUND) =>
-            {
-                Ehr::new()
-            }
-            Err(ReadError::Cdr { source, .. }) => return Err(Failure::Cdr(Box::new(source))),
-            Err(other) => return Err(Failure::Engine(other.to_string())),
+    let mut request = crate::evaluation::request(
+        &trigger,
+        &ask.module.module().id,
+        subject,
+        &ask.requested_by,
+        now,
+    );
+    if ask.hook.is_none() {
+        request.context = None;
+    }
+    let mut service = Service::new((), ask.engine.0, ask.engine.1);
+    service.serve(
+        Arc::clone(ask.module),
+        Deployed {
+            parameters: ask.parameters.clone(),
+            data_category: String::new(),
         },
+    );
+    let prepared = service
+        .prepare::<C, Infallible>(request, cdr)
+        .await
+        .map_err(|error| match error {
+            ServiceError::Cdr(source) => Failure::Cdr(Box::new(source)),
+            other => Failure::Engine(
+                other
+                    .refusal()
+                    .map_or_else(|| other.to_string(), |refusal| refusal.code().to_owned()),
+            ),
+        })?;
+    let read = match prepared.read(cdr).await {
+        Ok(read) => read,
+        Err(ReadError::Cdr { source, .. })
+            if source.status() == Some(http::StatusCode::NOT_FOUND) =>
+        {
+            Ehr::default()
+        }
+        Err(ReadError::Cdr { source, .. }) => return Err(Failure::Cdr(Box::new(source))),
+        Err(other) => return Err(Failure::Engine(other.to_string())),
     };
     let terminology = ask.terminologies.current(ask.snapshot);
     let watched = Watched::new(terminology.as_ref());
-    // NOTE: docs/architecture.md section 8.4: a decision record's uid is a UUIDv7, which a restore's lost window is read by.
-    let engine = Engine {
-        uid: Uuid::now_v7(),
-        name: ask.engine.0.to_owned(),
-        tzdb_version: ask.engine.1.to_owned(),
-    };
-    let evaluation = evaluate_rendering(module, &admitted, &read, &watched, &engine).await;
+    let evaluation = prepared.evaluate(&read, &watched).await;
     if evaluation.result.status == EvaluationStatus::Failed {
         return Err(match watched.failed() {
             Some(outage) => Failure::Terminology { outage },

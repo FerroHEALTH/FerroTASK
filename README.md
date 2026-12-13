@@ -93,8 +93,8 @@ worklists and clinical apps over an openEHR back end.
 |---|---|---|---|
 | Work plans | Task Planning 2.0.0 draft | Loads, approves and deploys work plans, runs their executions with tasks, groups, repeats, timers, holds and proposals, and keeps a hash-chained history of every event | built |
 | Rules in plans | Task Planning 2.0.0 draft, openEHR Expression Language | Evaluates a plan's conditions against the patient's data and calls decision modules for its decisions | built |
-| Decision modules | CDS 3.0.0 draft | Loads, approves and evaluates decision modules, with a decision record for each evaluation and an explanation by reference | built; the REST evaluation route is planned |
-| Decision-time cards | HL7 CDS Hooks 2.0.1 | A CDS Hooks service per hook a deployment binds, with cards rendered from a module's outputs and feedback recorded | built |
+| Decision modules | CDS 3.0.0 draft | Loads, approves and evaluates decision modules through the decision service (evaluation, trigger, discovery and feedback, with the composition being edited as a draft input), with a decision record for each evaluation and an explanation by reference | built |
+| Decision-time cards | HL7 CDS Hooks 2.0.1 | A CDS Hooks adapter onto the decision service, one service per hook binding of a deployment, with cards rendered from a module's outputs and feedback recorded | built |
 | The record | openEHR ITS-REST 1.1.0 | Reads by stored AQL, learns of changes from the CDR's change feed or an AQL poll, and commits each result as a contribution | built |
 | The worklist | Task Planning 2.0.0 draft | Who may claim, start and finish which task, filtered for each caller | built |
 | The viewer | none (FerroHEALTH's own design) | A server-drawn web viewer of plans, tasks and decision results, built with FerroUI | planned |

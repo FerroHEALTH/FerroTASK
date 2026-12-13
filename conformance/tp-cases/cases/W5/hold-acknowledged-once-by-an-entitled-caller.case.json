@@ -1,0 +1,170 @@
+{
+  "rule": "W5",
+  "title": "PROC 2.0.0 draft, Conformance W5 and \"Task operations\": acknowledge_hold is refused for a caller who may not answer the hold and for a hold that is no longer open",
+  "runner": "store",
+  "definition": {
+    "document": {
+      "_type": "WORK_PLAN",
+      "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+      },
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Fluids"
+      },
+      "archetype_node_id": "id1",
+      "original_language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "en"
+      },
+      "subject_kind": "individual",
+      "context": [],
+      "plans": [
+        {
+          "_type": "TASK_PLAN",
+          "id": "p1",
+          "archetype_node_id": "id2",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "plan"
+          },
+          "body": {
+            "_type": "TASK_GROUP",
+            "id": "body",
+            "archetype_node_id": "id8",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "body"
+            },
+            "required": true,
+            "ordering": "parallel",
+            "join": "any",
+            "members": [
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "a",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "a"
+                },
+                "required": true
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "b",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "b"
+                },
+                "required": true
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "perform",
+      "item": "b",
+      "verb": "commence",
+      "at": "2027-01-04T12:05:00Z",
+      "expect": {
+        "outcome": "accepted"
+      }
+    },
+    {
+      "action": "perform",
+      "item": "a",
+      "verb": "complete",
+      "at": "2027-01-04T12:10:00Z",
+      "expect": {
+        "outcome": "accepted",
+        "tasks": [
+          [
+            "a",
+            1,
+            "completed"
+          ],
+          [
+            "b",
+            1,
+            "underway"
+          ]
+        ],
+        "holds": [
+          [
+            "b#1",
+            "open"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "acknowledge_hold",
+      "item": "b",
+      "as": "other",
+      "at": "2027-01-04T12:15:00Z",
+      "expect": {
+        "outcome": {
+          "error": "the hold was not acknowledged: only the task's owner or a party with the right to reassign answers the hold"
+        },
+        "holds": [
+          [
+            "b#1",
+            "open"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "acknowledge_hold",
+      "item": "b",
+      "as": "reassigner",
+      "at": "2027-01-04T12:20:00Z",
+      "expect": {
+        "outcome": "accepted",
+        "tasks": [
+          [
+            "a",
+            1,
+            "completed"
+          ],
+          [
+            "b",
+            1,
+            "cancelled"
+          ]
+        ],
+        "holds": [
+          [
+            "b#1",
+            "acknowledged"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "acknowledge_hold",
+      "item": "b",
+      "as": "reassigner",
+      "at": "2027-01-04T12:25:00Z",
+      "expect": {
+        "outcome": {
+          "error": "the hold was not acknowledged: the hold is acknowledged, not open"
+        },
+        "holds": [
+          [
+            "b#1",
+            "acknowledged"
+          ]
+        ]
+      }
+    }
+  ]
+}

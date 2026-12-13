@@ -156,6 +156,9 @@ async fn dispatched_through<C: Channel + Sync>(case: &Case, channel: &C) -> Uuid
     )
     .await
     .unwrap();
+    if let Some(failure) = &made.failure {
+        panic!("the dispatch was not made: {failure:?}");
+    }
     let now = "2026-12-11T09:31:00+00:00[UTC]".parse().unwrap();
     dispatch::sent(
         pool,
@@ -498,12 +501,13 @@ async fn over_the_wire() {
             "client_id": "ferrotask-at-lab",
             "client_auth": "private_key_jwt",
             "private_key_file": key.path(),
-            "algorithm": "ML-DSA-65"
+            "assertion_alg": "ML-DSA-65"
         }}
     }))
     .unwrap();
     let client =
-        OutboundClient::build(&endpoint, "credentials.systems.endpoint", &ServerTls).unwrap();
+        OutboundClient::build_sharing_tls(&endpoint, "credentials.systems.endpoint", &ServerTls)
+            .unwrap();
     let channel = HttpChannel::new(
         (case.stores.application.clone(), cache),
         BTreeMap::from([(

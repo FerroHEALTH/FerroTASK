@@ -4,11 +4,15 @@
 //! The CDR's location comes from the `cdr` runtime setting, and the CDR
 //! indicator reports a deployment that names none.
 
+use std::time::Duration;
+
 use ferrohealth_health::registry::Outcome;
+use ferrotask_cdr::adapter::{Config, client_tls};
 use ferrotask_server::cdr::base_url;
 use ferrotask_server::indicator::{CDR_UNKNOWN, CDR_UNSET, cdr_outcome};
 use ferrotask_server::settings::schema::Groups;
 use ferrotask_server::settings::snapshot::Snapshot;
+use openehr_its::rest::client::RetryPolicy;
 
 fn snapshot(url: Option<&str>) -> Snapshot {
     let mut groups = Groups::default();
@@ -72,12 +76,10 @@ fn an_assurance_refusal_degrades_the_health_document_with_its_status_and_request
 
 #[tokio::test]
 async fn the_replay_reads_a_served_template_a_missing_one_and_a_failure_apart() {
-    use std::time::Duration;
-
-    use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
+    use ferrotask_cdr::adapter::ItsRestCdr;
     use ferrotask_server::cdr::Served;
     use ferrotask_store::upload::{ServedTemplates, TemplateFormat};
-    use openehr_its::rest::client::{Credentials, RetryPolicy};
+    use openehr_its::rest::client::Credentials;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -93,13 +95,7 @@ async fn the_replay_reads_a_served_template_a_missing_one_and_a_failure_apart() 
             .mount(&server)
             .await;
     }
-    let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
-        .with_timeout(Duration::from_secs(5))
-        .with_retry(RetryPolicy {
-            max_attempts: 1,
-            initial_backoff: Duration::from_millis(1),
-            max_backoff: Duration::from_millis(1),
-        });
+    let config = one_try_config();
     let url = url::Url::parse(&format!("{}/openehr/v1", server.uri())).unwrap();
     let cdr =
         ItsRestCdr::new(&config, move || Some(url.clone()), Credentials::bearer("t")).unwrap();
@@ -126,4 +122,16 @@ async fn the_replay_reads_a_served_template_a_missing_one_and_a_failure_apart() 
             .is_err(),
         "a failure is no answer"
     );
+}
+
+/// A CDR client configuration with a five-second timeout and one attempt
+/// per call, so a refused or failing CDR answers at once in a case.
+pub(crate) fn one_try_config() -> Config {
+    Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
+        .with_timeout(Duration::from_secs(5))
+        .with_retry(RetryPolicy {
+            max_attempts: 1,
+            initial_backoff: Duration::from_millis(1),
+            max_backoff: Duration::from_millis(1),
+        })
 }

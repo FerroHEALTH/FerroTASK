@@ -218,7 +218,7 @@ impl Reevaluator {
                     snapshot: &snapshot,
                     ehr: Some(&ehr),
                     requested_by: self.client_id.clone(),
-                    request_id: None,
+                    hook: None,
                     terminologies: &self.terminologies,
                     engine: (
                         &format!("ferrotask {}", env!("CARGO_PKG_VERSION")),

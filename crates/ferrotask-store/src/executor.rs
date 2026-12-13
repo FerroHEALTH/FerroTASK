@@ -19,7 +19,7 @@ use ferrotask_engine::arm::{self, ArmError, NoAppointments, RecordTimers, Timeli
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::condition::outcome;
 use ferrotask_engine::execution::{
-    self as execution_ops, Act, Attempt, Concept, EndError, Ended, Ending, Loaded, OpenTask,
+    self as execution_ops, Act, Concept, EndError, Ended, Ending, Loaded, OpenTask,
     Replace as ExecutionReplace, ReplaceError, Retry as ExecutionRetry, RetryError, Work,
 };
 use ferrotask_engine::focus;
@@ -64,12 +64,13 @@ use uuid::Uuid;
 
 use crate::execution::{self, Change, ExecutionError, Replacement, Write};
 use crate::halt::{self, HaltError};
-use crate::history::Head;
+use crate::history::{self, Head};
 use crate::moves::{self as store_moves, MoveError};
 use crate::scope::{self, ScopeError};
 use crate::seal::{IdSource, SealError, SubjectKey, random_id};
 use crate::timer::{self, NewTimer, TimerError};
 use crate::transition::{Applied, Recording};
+use crate::unit::Unit;
 
 /// An executor step that was not taken; its transaction commits nothing.
 #[derive(Debug, thiserror::Error)]
@@ -163,6 +164,12 @@ pub enum ExecutorError {
     /// A timer could not be armed.
     #[error("a timer could not be armed")]
     Timer(#[from] TimerError),
+    /// The watches a reached item needs could not be named.
+    #[error("the watches of a reached item could not be named")]
+    Arming(#[source] Box<ferrotask_engine::change::arming::ArmingError>),
+    /// A watch could not be armed.
+    #[error("a watch could not be armed")]
+    Watch(#[from] crate::watch::WatchError),
     /// The act's instant is no RFC 3339 instant.
     #[error("the act's instant is no instant")]
     Instant(#[source] jiff::Error),
@@ -456,7 +463,7 @@ pub async fn activate<C: CdrPort + Sync>(
     definition: &WorkPlan,
     act: Act<'_>,
     recording: Recording<'_>,
-) -> Result<Head, ExecutorError> {
+) -> Result<i64, ExecutorError> {
     let mut tx = pool.begin().await?;
     let stored = execution::work_plan(&mut tx, execution_id, recording.subject).await?;
     if let Some(expected) = expected
@@ -527,10 +534,19 @@ pub async fn activate<C: CdrPort + Sync>(
     };
     let mut events = activated.events;
     events.append(&mut activated.reached.events);
+    let events = pending(events)?;
+    let back = history::from_end(&events, |event| {
+        history::moves_status_of(event, execution_id)
+    })?;
     let mut tx = pool.begin().await?;
-    let head =
-        execution::write(&mut tx, execution_id, &change, pending(events)?, recording).await?;
-    arm_timers(&mut tx, execution_id, &armed).await?;
+    let mut unit = Unit::new(&mut tx);
+    let status = unit
+        .write(execution_id, &change, events, recording)
+        .await?
+        .seq
+        .saturating_sub(back);
+    let key = recording.subject;
+    crate::watch::arm_reach(&mut unit, execution_id, definition, &armed, &items, key).await?;
     let reached: Vec<HierObjectId> = activated
         .reached
         .tasks
@@ -538,19 +554,12 @@ pub async fn activate<C: CdrPort + Sync>(
         .map(|task| task.uid.clone())
         .collect();
     let mut enabled =
-        crate::advance::enable_reached(&mut tx, execution_id, &reached, &now, recording).await?;
-    enabled.extend(crate::choice::settle_open(&mut tx, cdr, execution_id, &now, recording).await?);
-    if enabled.is_empty() {
-        tx.commit().await?;
-        return Ok(head);
-    }
-    after_moves(&mut tx, cdr, execution_id, enabled, &now, recording).await?;
-    let head = crate::history::last(&mut tx, execution_id)
-        .await
-        .map_err(ExecutionError::from)?
-        .unwrap_or(head);
+        crate::advance::enable_reached(&mut unit, execution_id, &reached, &now, recording).await?;
+    enabled
+        .extend(crate::choice::settle_open(&mut unit, cdr, execution_id, &now, recording).await?);
+    after_moves(&mut unit, cdr, execution_id, enabled, &now, recording).await?;
     tx.commit().await?;
-    Ok(head)
+    Ok(status)
 }
 
 /// The live scope `timer` of the record `record` is armed in: the
@@ -723,7 +732,7 @@ pub async fn add_discretionary(
     pool: &PgPool,
     addition: Addition<'_>,
     recording: Recording<'_>,
-) -> Result<Head, ExecutorError> {
+) -> Result<i64, ExecutorError> {
     let key = recording.subject;
     let mut tx = pool.begin().await?;
     let stored = execution::item(&mut tx, addition.group, key).await?;
@@ -751,7 +760,7 @@ pub async fn add_discretionary(
     scope::touch(&mut tx, group_scope.id, addition.scope_version).await?;
     let applicability = match addition.offer.applicability.as_deref() {
         Some(expression) => {
-            let state = crate::timing::State::read(&mut tx, stored.execution_id, key).await?;
+            let state = Unit::new(&mut tx).state(stored.execution_id, key).await?;
             let values = execution::values(&mut tx, stored.execution_id, key).await?;
             let visible = crate::timing::read_by(&state, Some(&group.uid), &values);
             Some(
@@ -803,6 +812,7 @@ pub async fn add_discretionary(
     }];
     writes.extend(items.iter().map(Write::New));
     events.extend(pending(reached.events)?);
+    let back = i64::try_from(events.len().saturating_sub(1)).unwrap_or(i64::MAX);
     let head = execution::write(
         &mut tx,
         stored.execution_id,
@@ -815,7 +825,7 @@ pub async fn add_discretionary(
     )
     .await?;
     tx.commit().await?;
-    Ok(head)
+    Ok(head.seq.saturating_sub(back))
 }
 
 /// Whether every member execution of the group `group` has ended.
@@ -869,24 +879,6 @@ fn mark_discretionary(reached: &mut Reached) {
 /// version.
 pub(crate) type Tasks = Vec<(TaskExecution, i64)>;
 
-/// Reads the item executions of `execution_id`, splitting off its task
-/// executions.
-pub(crate) async fn tasks_of(
-    tx: &mut PgConnection,
-    execution_id: Uuid,
-    key: Option<&SubjectKey>,
-) -> Result<(Tasks, Vec<execution::Stored<ItemExecution>>), ExecutorError> {
-    let items = execution::items(tx, execution_id, key).await?;
-    let tasks = items
-        .iter()
-        .filter_map(|stored| match &stored.record {
-            ItemExecution::TaskExecution(task) => Some((task.as_ref().clone(), stored.row_version)),
-            ItemExecution::GroupExecution(_) => None,
-        })
-        .collect();
-    Ok((tasks, items))
-}
-
 /// Retries the terminal task execution `task` as a new execution of its
 /// item, and returns the new execution's uid (PROC 2.0.0 draft, "Retry";
 /// rule E5).
@@ -917,51 +909,14 @@ pub async fn retry(
     if stored.row_version != expected {
         return Err(ExecutorError::Conflict { expected });
     }
-    let work_plan = execution::work_plan(&mut tx, stored.execution_id, key).await?;
-    let items = execution::items(&mut tx, stored.execution_id, key).await?;
-    let heads: Vec<_> = items.iter().map(|item| item_parts(&item.record)).collect();
-    let enclosing = if let Some(parent) = &old.parent {
-        let state = heads
-            .iter()
-            .find(|head| head.0 == parent)
-            .map(|head| head.3)
-            .ok_or(ExecutionError::Inconsistent)?;
-        open_or_ended(state)?
-    } else {
-        let plans = execution::plans(&mut tx, stored.execution_id).await?;
-        let plan = plans
-            .iter()
-            .find(|plan| plan.record.uid == old.plan_execution)
-            .ok_or(ExecutionError::Inconsistent)?;
-        if matches!(
-            plan.record.status,
-            ExecutionStatus::Planned | ExecutionStatus::Active | ExecutionStatus::Suspended
-        ) {
-            Enclosing::Open
-        } else {
-            Enclosing::Ended
-        }
-    };
-    let attempt = if heads.iter().any(|head| head.4 == Some(&old.uid)) {
-        Attempt::Retried
-    } else {
-        Attempt::Latest
-    };
-    let number = heads
-        .iter()
-        .filter(|head| head.1 == &old.plan_execution && head.2 == old.item_id)
-        .map(|head| head.5)
-        .max()
-        .unwrap_or(old.execution_number)
-        .checked_add(1)
-        .ok_or(ExecutionError::Inconsistent)?;
+    let place = crate::recreate::retry_place(&mut tx, stored.execution_id, old, key).await?;
     let new_id = random_id().map_err(ExecutorError::Mint)?;
     let retried = execution_ops::retry(&ExecutionRetry {
         old,
-        execution: &work_plan.record.status,
-        enclosing,
-        attempt,
-        number,
+        execution: &place.status,
+        enclosing: place.enclosing,
+        attempt: place.attempt,
+        number: place.number,
         uid: new_id.into(),
         act,
     })?;
@@ -994,7 +949,7 @@ type ItemParts<'a> = (
     i32,
 );
 
-fn item_parts(item: &ItemExecution) -> ItemParts<'_> {
+pub(crate) fn item_parts(item: &ItemExecution) -> ItemParts<'_> {
     match item {
         ItemExecution::GroupExecution(group) => (
             &group.uid,
@@ -1015,7 +970,7 @@ fn item_parts(item: &ItemExecution) -> ItemParts<'_> {
     }
 }
 
-fn open_or_ended(state: &TaskState) -> Result<Enclosing, ExecutorError> {
+pub(crate) fn open_or_ended(state: &TaskState) -> Result<Enclosing, ExecutorError> {
     Ok(
         if lifecycle::outcome(state)
             .map_err(ExecutorError::State)?
@@ -1037,6 +992,7 @@ pub(crate) struct EndRead {
     pub(crate) work_plan: execution::Stored<WorkPlanExecution>,
     pub(crate) plans: Vec<execution::Stored<TaskPlanExecution>>,
     pub(crate) tasks: Tasks,
+    pub(crate) groups: Vec<(GroupExecution, i64)>,
 }
 
 pub(crate) async fn read_for_end(
@@ -1046,11 +1002,19 @@ pub(crate) async fn read_for_end(
 ) -> Result<EndRead, ExecutorError> {
     let work_plan = execution::work_plan(tx, execution_id, key).await?;
     let plans = execution::plans(tx, execution_id).await?;
-    let (tasks, _) = tasks_of(tx, execution_id, key).await?;
+    let mut tasks = Vec::new();
+    let mut groups = Vec::new();
+    for stored in execution::items(tx, execution_id, key).await? {
+        match stored.record {
+            ItemExecution::TaskExecution(task) => tasks.push((*task, stored.row_version)),
+            ItemExecution::GroupExecution(group) => groups.push((*group, stored.row_version)),
+        }
+    }
     Ok(EndRead {
         work_plan,
         plans,
         tasks,
+        groups,
     })
 }
 
@@ -1145,7 +1109,7 @@ pub async fn end(
     classify: Classify<'_>,
     act: Act<'_>,
     recording: Recording<'_>,
-) -> Result<Head, ExecutorError> {
+) -> Result<i64, ExecutorError> {
     if matches!(ending, Ending::Replace(_)) {
         return Err(ExecutorError::NotAnEnd);
     }
@@ -1177,17 +1141,15 @@ pub async fn end(
             .await
             .map_err(|error| ExecutionError::Hold(Box::new(error)))?;
     }
-    let head = execution::write(
-        &mut tx,
-        execution_id,
-        &end_change(&read, &ended, &tasks),
-        pending(ended.events.clone())?,
-        recording,
-    )
-    .await?;
+    let events = pending(ended.events.clone())?;
+    let back = history::from_end(&events, |event| {
+        history::moves_status_of(event, execution_id)
+    })?;
+    let change = end_change(&read, &ended, &tasks);
+    let head = execution::write(&mut tx, execution_id, &change, events, recording).await?;
     leave_scopes(&mut tx, execution_id, head.seq).await?;
     tx.commit().await?;
-    Ok(head)
+    Ok(head.seq.saturating_sub(back))
 }
 
 /// A `replace_execution` of a running execution by one of a newer version
@@ -1403,7 +1365,7 @@ pub async fn transition<C: CdrPort + Sync>(
     recording: Recording<'_>,
 ) -> Result<Applied, ExecutorError> {
     let mut tx = pool.begin().await?;
-    let applied = transition_in(&mut tx, cdr, transitioning, recording).await?;
+    let applied = transition_in(&mut Unit::new(&mut tx), cdr, transitioning, recording).await?;
     tx.commit().await?;
     Ok(applied)
 }
@@ -1415,7 +1377,7 @@ pub async fn transition<C: CdrPort + Sync>(
 ///
 /// As [`transition`]; the caller rolls `tx` back on an error.
 pub async fn transition_in<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     transitioning: Transitioning<'_>,
     recording: Recording<'_>,
@@ -1447,26 +1409,28 @@ pub async fn transition_in<C: CdrPort + Sync>(
     })?;
     let moved_task = moved.task.clone();
     let record = ItemExecution::from(moved.task);
-    let head = match execution::write(
-        tx,
-        stored.execution_id,
-        &Change {
-            items: vec![Write::Changed {
-                record: &record,
-                row_version: expected,
-            }],
-            ..Change::default()
-        },
-        vec![moved.event],
-        recording,
-    )
-    .await
+    let head = match tx
+        .write(
+            stored.execution_id,
+            &Change {
+                items: vec![Write::Changed {
+                    record: &record,
+                    row_version: expected,
+                }],
+                ..Change::default()
+            },
+            vec![moved.event],
+            recording,
+        )
+        .await
     {
         Ok(head) => head,
-        Err(ExecutionError::Conflict) => return Err(ExecutorError::Conflict { expected }),
-        Err(error) => return Err(error.into()),
+        Err(ExecutorError::Execution(ExecutionError::Conflict)) => {
+            return Err(ExecutorError::Conflict { expected });
+        }
+        Err(error) => return Err(error),
     };
-    let head = after_move(
+    let last = after_move(
         tx,
         cdr,
         &Moved {
@@ -1480,7 +1444,8 @@ pub async fn transition_in<C: CdrPort + Sync>(
     .unwrap_or(head);
     Ok(Applied {
         row_version: expected.saturating_add(1),
-        head,
+        head: last,
+        event: head.seq,
     })
 }
 
@@ -1512,7 +1477,7 @@ pub struct Moved<'a> {
 /// `cdr` cannot resolve, and another [`ExecutorError`] when a read or
 /// write fails.
 pub async fn after_move<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     moved: &Moved<'_>,
     recording: Recording<'_>,
@@ -1533,6 +1498,16 @@ pub async fn after_move<C: CdrPort + Sync>(
                 release_hold(tx, moved.execution_id, &task, moved.now, recording).await?
         {
             head = Some(released);
+        }
+        if task.state == TaskState::EnteredInError {
+            Box::pin(crate::recreate::recreate_in_error(
+                tx,
+                moved.execution_id,
+                &task,
+                moved.now,
+                recording,
+            ))
+            .await?;
         }
         queue.extend(
             crate::timing::after(tx, cdr, moved.execution_id, &task, moved.now, recording).await?,
@@ -1562,7 +1537,7 @@ pub async fn after_move<C: CdrPort + Sync>(
             .await?,
         );
     }
-    Ok(crate::history::last(tx, moved.execution_id)
+    Ok(history::last(tx, moved.execution_id)
         .await
         .map_err(ExecutionError::from)?
         .or(head))
@@ -1579,7 +1554,7 @@ const MOVES_PER_STEP: usize = 4096;
 ///
 /// As [`after_move`].
 pub(crate) async fn after_moves<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     execution_id: Uuid,
     moved: Vec<TaskExecution>,

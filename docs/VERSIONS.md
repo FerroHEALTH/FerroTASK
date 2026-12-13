@@ -48,6 +48,24 @@ commit digest in each workflow and moved by Dependabot.
 | cargo-llvm-cov | `0.9.2` | `.github/workflows/sonar.yml` |
 | cargo-fuzz | `0.13.2` | `.github/workflows/fuzz.yml` |
 
+The clone detector of `scripts/checks/duplication.sh` (#818) also runs on a
+developer machine, so its pins live here and the guard reads them from this
+table: the release, the official image of that release by digest, and the
+sha256 of each release archive `scripts/checks/duplication.sh --install`
+fetches into `target/tools/` for a machine with neither the binary on `PATH`
+nor docker or podman. The guard refuses a binary that answers another
+version. Bumping jscpd moves every row together, plus a fresh `--update` of
+the count when the new release counts differently.
+
+| Tool | Pin | Read by |
+|---|---|---|
+| `jscpd` | `5.4.2` (release v5.4.2 of github.com/kucherenko/jscpd, 2026-10-20) | `scripts/checks/duplication.sh` |
+| `jscpd image` | `ghcr.io/kucherenko/jscpd:5.4.2@sha256:112bc771493f25ec412ebf61bef738dc1fbe80d3793090e6a5eeac827ef0ee79` | `scripts/checks/duplication.sh` (docker, podman) |
+| `jscpd darwin-arm64` | `b51d22d7c7610d27d8fd022577021ff3266a10f13295a2e545a8b8e126133a88` (`jscpd-darwin-arm64.tar.gz`) | `scripts/checks/duplication.sh --install` |
+| `jscpd darwin-x64` | `ae8d24aba2719df7682b1bb2c5021ab096116b8240c45fdae88654fc1ff36b17` (`jscpd-darwin-x64.tar.gz`) | `scripts/checks/duplication.sh --install` |
+| `jscpd linux-x64` | `5f18a6b70b4210782fc3c401c780ba994a2777249cd44d97d6fa460f6fff4570` (`jscpd-linux-x64-musl.tar.gz`) | `scripts/checks/duplication.sh --install` |
+| `jscpd linux-arm64` | `3635d652ae08ae10bfbc6821bfa8ac14080101f317fb5f45f4b590d5d32b9339` (`jscpd-linux-arm64-musl.tar.gz`) | `scripts/checks/duplication.sh --install` |
+
 ## The release lane
 
 The tools the release lane installs (`docs/release.md`): Trivy from its
@@ -147,7 +165,7 @@ value of a Pin cell against each file the row's "Repeated in" cell names.
 
 | Item | Pin | Ground | Repeated in |
 |---|---|---|---|
-| EL grammar | `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` at `767ce2137eef5fbf4e74251280244a831c2c874c`, the commit `openehr-lang` `0.14.1` parses | the grammar EL Appendix A includes; `openehr-lang` vendors and parses it, and FerroTASK keeps no second copy (`scripts/checks/versions.sh` refuses any tracked `*.g4`) | `docs/architecture.md` |
+| EL grammar | `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` at `767ce2137eef5fbf4e74251280244a831c2c874c`, the commit `openehr-lang` `0.15.0` parses | the grammar EL Appendix A includes; `openehr-lang` vendors and parses it, and FerroTASK keeps no second copy (`scripts/checks/versions.sh` refuses any tracked `*.g4`) | `docs/architecture.md` |
 | openEHR BASE | `Release-1.2.0`, `openEHR/specifications-BASE` at `fba868df1fad9fe15ae0483f3e3ac1c3fa94d735`; STABLE | the foundation types the engine uses, read through `openehr-base` | `docs/architecture.md` |
 | openEHR RM | `1.1.0`, the `v1_1` module of `openehr-rm` | the RM the engine's values and bindings name | `docs/architecture.md` |
 | openEHR AQL | `Release-1.1.0`, `openEHR/specifications-QUERY` at `b03c48000d17eeae1e4f8868bfba3dfb59df8b3f`; STABLE | the query language of input bindings and stored queries, read through `openehr-query` | `docs/architecture.md` |
@@ -166,33 +184,33 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 
 | Crate | Pin | Home |
 |---|---|---|
-| `openehr-base` | `0.14.1` | FerroEHR |
-| `openehr-rm` | `0.14.1` | FerroEHR |
-| `openehr-its` | `0.14.1` | FerroEHR |
-| `openehr-query` | `0.14.1` | FerroEHR |
-| `openehr-sdt` | `0.14.1` | FerroEHR |
-| `openehr-adl` | `0.14.1` | FerroEHR |
-| `openehr-am` | `0.14.1` | FerroEHR |
-| `openehr-term` | `0.14.1` | FerroEHR |
-| `openehr-lang` | `0.14.1` | FerroEHR |
-| `openehr-proc` | `0.14.1` | FerroEHR |
-| `openehr-cds` | `0.14.1` | FerroEHR |
+| `openehr-base` | `0.15.0` | FerroEHR |
+| `openehr-rm` | `0.15.0` | FerroEHR |
+| `openehr-its` | `0.15.0` | FerroEHR |
+| `openehr-query` | `0.15.0` | FerroEHR |
+| `openehr-sdt` | `0.15.0` | FerroEHR |
+| `openehr-adl` | `0.15.0` | FerroEHR |
+| `openehr-am` | `0.15.0` | FerroEHR |
+| `openehr-term` | `0.15.0` | FerroEHR |
+| `openehr-lang` | `0.15.0` | FerroEHR |
+| `openehr-proc` | `0.15.0` | FerroEHR |
+| `openehr-cds` | `0.15.0` | FerroEHR |
 | `ferrohealth-config` | `0.5.3` | FerroSYS |
 | `ferrohealth-secret` | `0.2.2` | FerroSYS |
-| `ferrohealth-telemetry` | `0.6.4` | FerroSYS |
+| `ferrohealth-telemetry` | `0.6.5` | FerroSYS |
 | `ferrohealth-health` | `0.1.1` | FerroSYS |
-| `ferrohealth-server` | `0.16.5` | FerroSYS |
+| `ferrohealth-server` | `0.16.6` | FerroSYS |
 | `ferrohealth-usage-report` | `0.9.1` | FerroSYS |
 | `ferrohealth-perf` | `0.29.0` | FerroSYS |
 | `ferrohealth-openpgp-pq` | `=0.1.0` | FerroSYS |
 | `ferrohealth-smart` | `0.43.0` | FerroSMART |
 | `ferrohealth-session` | `0.39.0` | FerroSMART |
 | `ferrohealth-ui` | `=0.6.11` | FerroUI |
-| `ehds-logging` | `0.48.0` | FerroAUDIT |
-| `ihe-atna` | `0.48.0` | FerroAUDIT |
-| `fhir-types` | `0.9.0` | FerroBRIDGE |
-| `ferrobridge-term` | `0.34.1` | FerroBRIDGE |
-| `ferrobridge-fhirpath` | `0.11.0` | FerroBRIDGE |
+| `ehds-logging` | `0.48.1` | FerroAUDIT |
+| `ihe-atna` | `0.48.1` | FerroAUDIT |
+| `fhir-types` | `0.9.1` | FerroBRIDGE |
+| `ferrobridge-term` | `0.35.1` | FerroBRIDGE |
+| `ferrobridge-fhirpath` | `0.12.1` | FerroBRIDGE |
 
 ## Contracts
 

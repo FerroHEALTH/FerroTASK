@@ -1,0 +1,235 @@
+{
+  "rule": "E15",
+  "title": "PROC 2.0.0 draft, Conformance E15 and \"Data requirements and change detection\": a change of an archetype no armed watch names reads nothing and evaluates nothing, and a matching change reads only the variable whose requirement names it",
+  "runner": "store",
+  "definition": {
+    "document": {
+      "_type": "WORK_PLAN",
+      "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+      },
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Fluids"
+      },
+      "archetype_node_id": "id1",
+      "original_language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "en"
+      },
+      "subject_kind": "individual",
+      "context": [
+        {
+          "_type": "EXTERNAL_VARIABLE",
+          "name": "lactate",
+          "type": "Real",
+          "patient_derived": false,
+          "output": "value",
+          "refresh": "on_change",
+          "populating_call": {
+            "_type": "QUERY_CALL",
+            "query_name": "org.example::lactate",
+            "query_version": "1.0.0"
+          },
+          "data_requirements": [
+            {
+              "_type": "DATA_REQUIREMENT",
+              "name": "lactate",
+              "archetype_id": "openEHR-EHR-EVALUATION.ferrotask_note.v1",
+              "template_id": "ferrotask.e2e_note.v1",
+              "elements": [
+                {
+                  "_type": "ELEMENT_BINDING",
+                  "name": "v",
+                  "path": "/data[at0001]/items[at0002]/value",
+                  "rm_type": "DV_TEXT"
+                }
+              ],
+              "cardinality": "many"
+            }
+          ]
+        },
+        {
+          "_type": "EXTERNAL_VARIABLE",
+          "name": "weight",
+          "type": "Real",
+          "patient_derived": false,
+          "output": "value",
+          "refresh": "on_change",
+          "populating_call": {
+            "_type": "QUERY_CALL",
+            "query_name": "org.example::weight",
+            "query_version": "1.0.0"
+          },
+          "data_requirements": [
+            {
+              "_type": "DATA_REQUIREMENT",
+              "name": "weight",
+              "archetype_id": "openEHR-EHR-OBSERVATION.body_weight.v2",
+              "template_id": "vitals.v1",
+              "elements": [
+                {
+                  "_type": "ELEMENT_BINDING",
+                  "name": "v",
+                  "path": "/data[at0002]/events[at0003]/data[at0001]/items[at0004]/value",
+                  "rm_type": "DV_TEXT"
+                }
+              ],
+              "cardinality": "many"
+            }
+          ]
+        }
+      ],
+      "plans": [
+        {
+          "_type": "TASK_PLAN",
+          "id": "p1",
+          "archetype_node_id": "id2",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "plan"
+          },
+          "body": {
+            "_type": "TASK_GROUP",
+            "id": "body",
+            "archetype_node_id": "id8",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "body"
+            },
+            "required": true,
+            "ordering": "parallel",
+            "join": "all",
+            "members": [
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "dose",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "dose"
+                },
+                "required": true,
+                "start": {
+                  "_type": "START_SPEC",
+                  "override": "prohibited",
+                  "confirmation": "required",
+                  "preconditions": [
+                    {
+                      "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+                      "expression": "$lactate > 2.0 or $weight > 100.0",
+                      "type": "Boolean"
+                    }
+                  ]
+                }
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "later",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "later"
+                },
+                "required": true
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "observe",
+      "expect": {
+        "tasks": [
+          [
+            "dose",
+            1,
+            "planned"
+          ],
+          [
+            "later",
+            1,
+            "available"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "change",
+      "archetypes": [
+        "openEHR-EHR-OBSERVATION.pulse.v2"
+      ],
+      "template": "vitals.v1",
+      "contribution": "c-1",
+      "expect": {
+        "outcome": "accepted",
+        "matched": 0
+      }
+    },
+    {
+      "action": "reread",
+      "at": "2027-01-04T12:10:00Z",
+      "rows": {
+        "org.example::lactate": 4.2,
+        "org.example::weight": 70.0
+      },
+      "expect": {
+        "reads": [],
+        "tasks": [
+          [
+            "dose",
+            1,
+            "planned"
+          ],
+          [
+            "later",
+            1,
+            "available"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "change",
+      "archetypes": [
+        "openEHR-EHR-EVALUATION.ferrotask_note.v1"
+      ],
+      "template": "ferrotask.e2e_note.v1",
+      "contribution": "c-2",
+      "expect": {
+        "outcome": "accepted",
+        "matched": 1
+      }
+    },
+    {
+      "action": "reread",
+      "at": "2027-01-04T12:20:00Z",
+      "rows": {
+        "org.example::lactate": 4.2,
+        "org.example::weight": 70.0
+      },
+      "expect": {
+        "reads": [
+          "org.example::lactate"
+        ],
+        "tasks": [
+          [
+            "dose",
+            1,
+            "available"
+          ],
+          [
+            "later",
+            1,
+            "available"
+          ]
+        ]
+      }
+    }
+  ]
+}

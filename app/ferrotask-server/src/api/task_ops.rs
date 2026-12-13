@@ -34,7 +34,6 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use openehr_proc::draft::proc_2_0::definition::performer_spec::PerformerSpec;
 use openehr_proc::draft::proc_2_0::history::allocation_kind::AllocationKind;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde::{Deserialize, Serialize};
@@ -42,8 +41,8 @@ use uuid::Uuid;
 
 use crate::api::binding::{self, Created, Prefer, Return, Tag};
 use crate::api::error::{ApiError, proc};
-use crate::api::executions::{appended, caller, head};
-use crate::api::tasks::EventIdentifier;
+use crate::api::executions::caller;
+use crate::api::tasks::task_event;
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
 
@@ -156,7 +155,7 @@ pub async fn allocate(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    let (task_id, execution_id, expected, key) = api.task_at(&principal, &text, &headers).await?;
+    let (task_id, _, expected, key) = api.task_at(&principal, &text, &headers).await?;
     let body: UpdateAllocation = binding::json(&body)?;
     let assigning = matches!(
         body.kind,
@@ -185,14 +184,13 @@ pub async fn allocate(
         .worklist
         .claim_lapse_minutes
         .map(|minutes| jiff::SignedDuration::from_mins(i64::from(minutes)));
-    let from = head(&api, execution_id).await?;
     let (kind, owner, roles, mine) = (
         body.kind.clone(),
         body.owner,
         body.roles,
         principal.roles.clone(),
     );
-    allocation::apply(
+    let allocated = allocation::apply(
         api.store.pool(),
         task_id,
         expected,
@@ -217,60 +215,7 @@ pub async fn allocate(
     )
     .await
     .map_err(allocation_refused)?;
-    event(
-        &api,
-        execution_id,
-        task_id,
-        from,
-        "ALLOCATION_EVENT",
-        key.as_ref(),
-        &headers,
-    )
-    .await
-}
-
-/// The `201` answer naming the first event of `kind` appended for the task
-/// after `from`.
-async fn event(
-    api: &Api,
-    execution_id: Uuid,
-    task_id: Uuid,
-    from: i64,
-    kind: &str,
-    key: Option<&SubjectKey>,
-    headers: &HeaderMap,
-) -> Result<Response, ApiError> {
-    let sequence = appended(api, execution_id, from, kind, key, |event| {
-        names_task(event, task_id)
-    })
-    .await?
-    .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the operation recorded no event"))?;
-    let after = executor::read_task(api.store.pool(), task_id, key)
-        .await
-        .map_err(executor_error)?;
-    Ok(Created {
-        location: format!("/work_plan_execution/{execution_id}/history/{sequence}"),
-        tag: Some(Tag::new(task_id, after.row_version)),
-        identifier: EventIdentifier {
-            work_plan_execution: execution_id.to_string(),
-            sequence,
-        },
-        representation: after.task,
-    }
-    .answer(Prefer::of(headers)))
-}
-
-/// Whether `event` names the task execution `task_id`.
-fn names_task(event: &ExecutionEvent, task_id: Uuid) -> bool {
-    let task = task_id.to_string();
-    match event {
-        ExecutionEvent::AllocationEvent(event) => event.target.value() == task,
-        ExecutionEvent::StructureEvent(event) => event
-            .item_execution
-            .as_ref()
-            .is_some_and(|uid| uid.value() == task),
-        _ => false,
-    }
+    task_event(&api, task_id, allocated.event, key.as_ref(), &headers).await
 }
 
 /// A `retry`: the binding's task execution naming `retry_of`.

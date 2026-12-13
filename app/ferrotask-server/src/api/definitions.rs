@@ -73,7 +73,7 @@ pub struct Finding {
 }
 
 impl Finding {
-    /// The finding as one `validationErrors` line: its rule, its JSON
+    /// The finding as one `violations` line: its rule, its JSON
     /// pointer, its invariant and what breaks it.
     fn line(&self) -> String {
         let mut line = self.rule.clone();
@@ -740,7 +740,7 @@ async fn load_module(
         artefacts: &artefacts,
         definitions: &definitions,
     };
-    let mut set = ModuleSet::new();
+    let mut set = ModuleSet::default();
     for (canonical, _) in &modules {
         let text = std::str::from_utf8(canonical).map_err(|error| ApiError::store(&error))?;
         set.load(text, &context).map_err(|failure| {
@@ -875,14 +875,13 @@ pub async fn list<K: Kinded>(
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let artefacts = library::list(&mut conn)
+    let artefacts = library::list(&mut conn, K::KIND, page.window())
         .await
         .map_err(|error| ApiError::store(&error))?
         .iter()
-        .filter(|stored| stored.kind == K::KIND)
         .map(Described::of)
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(binding::read(&page.apply(artefacts), None))
+    Ok(binding::read(&artefacts, None))
 }
 
 /// A load report: how the automation policy handles every output and

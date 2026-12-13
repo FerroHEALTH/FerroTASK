@@ -24,14 +24,13 @@ use axum::response::Response;
 use ferrohealth_smart::openehr::smart_scopes::Permission;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
 use ferrotask_engine::execution::{Act, Caller, Concept, Ending, Loaded, Source, Work};
-use ferrotask_engine::focus::{self, Resolution};
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::perform;
 use ferrotask_engine::phase::{Create as Creating, Supplied};
 use ferrotask_store::control;
 use ferrotask_store::execution::{self, Stored};
 use ferrotask_store::executor::{self, Replacing};
-use ferrotask_store::history;
+use ferrotask_store::history::{self, Slice};
 use ferrotask_store::library;
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::subject;
@@ -56,6 +55,7 @@ use uuid::Uuid;
 
 use crate::api::binding::{self, Created, Page, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
+use crate::api::tasks::event_created;
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
 use crate::smart::table::Family;
@@ -115,13 +115,6 @@ pub struct UpdateStatus {
 #[derive(Debug, Serialize)]
 struct Identifier {
     uid: String,
-}
-
-/// The body of a created event under `Prefer: return=identifier`.
-#[derive(Debug, Serialize)]
-pub(crate) struct EventIdentifier {
-    pub(crate) work_plan_execution: String,
-    pub(crate) sequence: i64,
 }
 
 /// The caller as the events of their act name them.
@@ -203,19 +196,7 @@ async fn ehr_of(principal: &Principal, subject: &PartyProxy) -> Result<HierObjec
             "an individual subject names the person by external_ref",
         )
     })?;
-    let resolution = focus::resolve(&principal.cdr, Some(ObjectRef::PartyRef(reference)))
-        .await
-        .map_err(|error| match error {
-            focus::ReachedError::Cdr(error) => ApiError::cdr(&error),
-            error => ApiError::new(proc::SUBJECT, error.to_string()),
-        })?;
-    let Resolution::Patient { ehr, .. } = resolution else {
-        return Err(ApiError::new(
-            proc::SUBJECT,
-            "the individual subject's EHR cannot be resolved",
-        ));
-    };
-    Ok(ehr)
+    crate::api::subjects::ehr_of_party(principal, reference).await
 }
 
 impl Api {
@@ -661,34 +642,9 @@ pub async fn create_group(
     make(&api, &principal, &headers, body, Target::Group).await
 }
 
-/// The sequence of the first event of `kind` appended to the execution's
-/// history after `after`, which `matches`, opened under `key`.
-pub(crate) async fn appended(
-    api: &Api,
-    execution_id: Uuid,
-    after: i64,
-    kind: &str,
-    key: Option<&SubjectKey>,
-    matches: impl Fn(&ExecutionEvent) -> bool,
-) -> Result<Option<i64>, ApiError> {
-    let rows = history::rows(api.store.pool(), execution_id)
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    for row in rows
-        .iter()
-        .filter(|row| row.seq > after && row.event_kind == kind)
-    {
-        if let Some(event) = open(row, key)?
-            && matches(&event)
-        {
-            return Ok(Some(row.seq));
-        }
-    }
-    Ok(None)
-}
-
 /// Makes the move of the execution `execution_id` from `from` to `to`,
-/// each pair its draft operation.
+/// each pair its draft operation, and returns the sequence of its status
+/// event.
 async fn move_status(
     api: &Api,
     principal: &Principal,
@@ -697,71 +653,77 @@ async fn move_status(
     expected: i64,
     running: &Running,
     act: Act<'_>,
-) -> Result<(), ApiError> {
+) -> Result<i64, ApiError> {
     let recording = running.recording(api);
     let classify = |task: &TaskExecution| running.classify(task);
     match (from, to) {
-        (ExecutionStatus::Planned, ExecutionStatus::Active) => executor::activate(
-            api.store.pool(),
-            api.service.cdr(),
-            execution_id,
-            Some(expected),
-            &running.plan,
-            act,
-            recording,
-        )
-        .await
-        .map(|_| ()),
-        (ExecutionStatus::Active, ExecutionStatus::Suspended) => control::suspend(
-            api.store.pool(),
-            api.service.cdr(),
-            execution_id,
-            &classify,
-            act,
-            recording,
-        )
-        .await
-        .map(|_| ()),
-        (ExecutionStatus::Suspended, ExecutionStatus::Active) => control::resume(
-            api.store.pool(),
-            api.service.cdr(),
-            execution_id,
-            &classify,
-            act,
-            recording,
-        )
-        .await
-        .map(|_| ()),
-        (_, ExecutionStatus::Cancelled) => executor::end(
-            api.store.pool(),
-            execution_id,
-            &Ending::Cancel,
-            &classify,
-            act,
-            recording,
-        )
-        .await
-        .map(|_| ()),
-        (_, ExecutionStatus::Abandoned) => executor::end(
-            api.store.pool(),
-            execution_id,
-            &Ending::Abandon,
-            &classify,
-            act,
-            recording,
-        )
-        .await
-        .map(|_| ()),
-        (_, ExecutionStatus::EnteredInError) => control::mark_in_error(
-            api.store.pool(),
-            execution_id,
-            &classify,
-            principal.person.holds(Role::RecordCorrector),
-            act,
-            recording,
-        )
-        .await
-        .map(|_| ()),
+        (ExecutionStatus::Planned, ExecutionStatus::Active) => {
+            executor::activate(
+                api.store.pool(),
+                api.service.cdr(),
+                execution_id,
+                Some(expected),
+                &running.plan,
+                act,
+                recording,
+            )
+            .await
+        }
+        (ExecutionStatus::Active, ExecutionStatus::Suspended) => {
+            control::suspend(
+                api.store.pool(),
+                api.service.cdr(),
+                execution_id,
+                &classify,
+                act,
+                recording,
+            )
+            .await
+        }
+        (ExecutionStatus::Suspended, ExecutionStatus::Active) => {
+            control::resume(
+                api.store.pool(),
+                api.service.cdr(),
+                execution_id,
+                &classify,
+                act,
+                recording,
+            )
+            .await
+        }
+        (_, ExecutionStatus::Cancelled) => {
+            executor::end(
+                api.store.pool(),
+                execution_id,
+                &Ending::Cancel,
+                &classify,
+                act,
+                recording,
+            )
+            .await
+        }
+        (_, ExecutionStatus::Abandoned) => {
+            executor::end(
+                api.store.pool(),
+                execution_id,
+                &Ending::Abandon,
+                &classify,
+                act,
+                recording,
+            )
+            .await
+        }
+        (_, ExecutionStatus::EnteredInError) => {
+            control::mark_in_error(
+                api.store.pool(),
+                execution_id,
+                &classify,
+                principal.person.holds(Role::RecordCorrector),
+                act,
+                recording,
+            )
+            .await
+        }
         _ => {
             return Err(ApiError::new(
                 proc::STATE,
@@ -770,20 +732,6 @@ async fn move_status(
         }
     }
     .map_err(executor_error)
-}
-
-/// Whether `event` is a status change of the work plan execution
-/// `execution_id` itself.
-fn status_of(event: &ExecutionEvent, execution_id: Uuid) -> bool {
-    use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
-    let ExecutionEvent::ExecutionStatusEvent(event) = event else {
-        return false;
-    };
-    let target = match event.as_ref() {
-        ExecutionStatusEvent::ExecutionStatusEvent(data) => &data.target,
-        _ => return false,
-    };
-    execution::uuid(target).is_ok_and(|uid| uid == execution_id)
 }
 
 /// An execution the caller reads, with its definition.
@@ -869,15 +817,6 @@ impl Api {
     }
 }
 
-/// The newest sequence of the execution's history, `0` for none.
-pub(crate) async fn head(api: &Api, execution_id: Uuid) -> Result<i64, ApiError> {
-    Ok(history::rows(api.store.pool(), execution_id)
-        .await
-        .map_err(|error| ApiError::store(&error))?
-        .last()
-        .map_or(0, |row| row.seq))
-}
-
 /// The event of `row`, opened under `key` when it is sealed; `None` for a
 /// row sealed under another key.
 fn open(row: &history::Row, key: Option<&SubjectKey>) -> Result<Option<ExecutionEvent>, ApiError> {
@@ -921,7 +860,6 @@ pub async fn status(
     authorised(&principal, &before.record)?;
     Tag::new(execution_id, before.row_version).check(&headers)?;
     let body: UpdateStatus = binding::json(&body)?;
-    let from = head(&api, execution_id).await?;
     let running = api.running(execution_id, key).await?;
     let at = api.now().await?;
     let who = caller(&principal);
@@ -930,7 +868,7 @@ pub async fn status(
         at: &at,
         reason: body.reason.as_ref(),
     };
-    move_status(
+    let sequence = move_status(
         &api,
         &principal,
         execution_id,
@@ -940,27 +878,13 @@ pub async fn status(
         act,
     )
     .await?;
-    let sequence = appended(
-        &api,
-        execution_id,
-        from,
-        "EXECUTION_STATUS_EVENT",
-        running.key.as_ref(),
-        |event| status_of(event, execution_id),
-    )
-    .await?
-    .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the status change recorded no event"))?;
     let after = api.work_plan_of(execution_id, running.key.as_ref()).await?;
-    Ok(Created {
-        location: format!("/work_plan_execution/{execution_id}/history/{sequence}"),
-        tag: Some(Tag::new(execution_id, after.row_version)),
-        identifier: EventIdentifier {
-            work_plan_execution: execution_id.to_string(),
-            sequence,
-        },
-        representation: after.record,
-    }
-    .answer(Prefer::of(&headers)))
+    Ok(event_created(
+        (execution_id, sequence),
+        Tag::new(execution_id, after.row_version),
+        after.record,
+        &headers,
+    ))
 }
 
 /// A work plan execution with its records resolved, the binding's
@@ -1056,24 +980,35 @@ pub async fn get_in_ehr(
     read_execution(&api, &principal, uid(&text)?, Some(&ehr_id), &headers).await
 }
 
-/// The events of the execution the caller may see, in sequence order.
+/// The events of the execution the caller may see from sequence `first`
+/// to `last`, in sequence order, paged by `page`.
 pub(crate) async fn events(
     api: &Api,
     principal: &Principal,
     execution_id: Uuid,
+    range: (i64, i64),
+    page: Page,
 ) -> Result<Vec<ExecutionEvent>, ApiError> {
     let key = api.execution_key(principal, execution_id).await?;
     let stored = api.work_plan_of(execution_id, key.as_ref()).await?;
     authorised(principal, &stored.record)?;
-    let rows = history::rows(api.store.pool(), execution_id)
+    let key_ids = history::key_ids(api.store.pool(), execution_id)
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let key_ids: std::collections::BTreeSet<Uuid> =
-        rows.iter().filter_map(|row| row.key_id).collect();
+    // NOTE: docs/architecture.md section 11.1: an event of a patient the caller does not read is absent from the answer.
     let keys = api.readable_keys(principal, key_ids).await?;
+    let readable: Vec<Uuid> = keys.keys().copied().collect();
+    let slice = Slice::page(
+        execution_id,
+        range,
+        &readable,
+        (page.offset, Some(page.fetch)),
+    );
+    let rows = history::slice(api.store.pool(), &slice)
+        .await
+        .map_err(|error| ApiError::store(&error))?;
     let mut events = Vec::with_capacity(rows.len());
     for row in &rows {
-        // NOTE: docs/architecture.md section 11.1: an event of a patient the caller does not read is absent from the answer.
         let key = row.key_id.and_then(|key_id| keys.get(&key_id));
         if let Some(event) = open(row, key)? {
             events.push(event);
@@ -1131,12 +1066,8 @@ pub async fn history(
             }
         }
     }
-    let events = events(&api, &principal, execution_id)
-        .await?
-        .into_iter()
-        .filter(|event| (from..=to).contains(&history::sequence(event)))
-        .collect();
-    Ok(binding::read(&page.apply(events), None))
+    let events = events(&api, &principal, execution_id, (from, to), page).await?;
+    Ok(binding::read(&events, None))
 }
 
 /// One event of the execution's history by its sequence number.
@@ -1153,10 +1084,7 @@ pub async fn event(
     let sequence: i64 = sequence
         .parse()
         .map_err(|_not_a_number| ApiError::new(proc::REQUEST, "the sequence is no integer"))?;
-    let events = events(&api, &principal, uid(&text)?).await?;
-    let event = events
-        .into_iter()
-        .find(|event| history::sequence(event) == sequence)
-        .ok_or_else(not_found)?;
-    Ok(binding::read(&event, None))
+    let range = (sequence, sequence);
+    let events = events(&api, &principal, uid(&text)?, range, Page::default()).await?;
+    Ok(binding::read(events.first().ok_or_else(not_found)?, None))
 }
