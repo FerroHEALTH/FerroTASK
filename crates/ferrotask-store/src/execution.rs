@@ -36,7 +36,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferrotask_engine::history::Pending;
+use ferrotask_engine::history::{self, Pending};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
@@ -46,8 +46,6 @@ use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -786,7 +784,7 @@ struct Expected {
 
 impl Expected {
     /// Notes that the write stores `record`, which it creates when `new`.
-    fn stores<R: ferrotask_engine::history::Record>(
+    fn stores<R: history::Record>(
         &mut self,
         record: &R,
         new: bool,
@@ -1299,22 +1297,21 @@ pub async fn replace(
     Ok(head)
 }
 
-/// Whether `events` hold a status event of `execution` naming `other`: its
-/// end in `related_execution`, or its creation in `replaces`.
+/// Whether `events` hold a change of `execution` naming `other`: its end in
+/// `replaced_by`, or its creation in `replaces`.
 fn events_name(events: &[Pending], execution: Uuid, other: Uuid) -> bool {
+    let other = other.to_string();
     events.iter().any(|pending| {
-        let ExecutionEvent::ExecutionStatusEvent(status) = pending.event() else {
-            return false;
-        };
-        let (target, related) = match status.as_ref() {
-            ExecutionStatusEvent::ExecutionStatusEvent(data) => {
-                (&data.target, data.related_execution.as_ref())
-            }
-            ExecutionStatusEvent::WorkPlanExecutionCreatedEvent(created) => {
-                (&created.target, created.replaces.as_ref())
-            }
-            ExecutionStatusEvent::TaskPlanExecutionCreatedEvent(_) => return false,
-        };
-        uuid(target).ok() == Some(execution) && related.and_then(|id| uuid(id).ok()) == Some(other)
+        let event = pending.event();
+        history::target(event).is_some_and(|target| uuid(target).ok() == Some(execution))
+            && history::change(event).is_some_and(|change| {
+                ["replaced_by", "replaces"].iter().any(|name| {
+                    change
+                        .get(*name)
+                        .and_then(|id| id.get("value"))
+                        .and_then(serde_json::Value::as_str)
+                        == Some(other.as_str())
+                })
+            })
     })
 }

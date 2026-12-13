@@ -22,7 +22,7 @@
 use ferrotask_engine::condition::armed::{
     self, Basis, Evaluation, Preconditions, Triggered, Verdict,
 };
-use ferrotask_engine::history::{Attribution, Pending};
+use ferrotask_engine::history::Attribution;
 use ferrotask_engine::lifecycle::{EngineMove, Item};
 use ferrotask_engine::moves::Stamp;
 use ferrotask_engine::moves::confirmation::{self, Effect};
@@ -44,7 +44,6 @@ use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -608,7 +607,7 @@ async fn propose(
         execution_id,
         &made.proposal,
         recording,
-        vec![Pending::new(ExecutionEvent::from(made.event))?],
+        vec![made.event],
     )
     .await
     .map_err(|error| ExecutorError::Hold(Box::new(error)))?;
@@ -701,7 +700,7 @@ async fn end(
         &withdrawn.proposal,
         expected,
         recording,
-        vec![Pending::new(ExecutionEvent::from(withdrawn.event))?],
+        vec![withdrawn.event],
     )
     .await
     .map_err(|error| ExecutorError::Hold(Box::new(error)))?;

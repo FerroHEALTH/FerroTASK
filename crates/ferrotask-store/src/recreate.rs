@@ -7,7 +7,6 @@
 //! ("Entered in error"). No specification governs the reads: our own design.
 
 use ferrotask_engine::execution::{self as execution_ops, Attempt};
-use ferrotask_engine::history::Pending;
 use ferrotask_engine::lifecycle::Enclosing;
 use ferrotask_engine::phase;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -15,8 +14,6 @@ use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use sqlx::PgConnection;
 use uuid::Uuid;
 

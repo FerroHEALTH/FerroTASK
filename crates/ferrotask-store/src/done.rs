@@ -18,9 +18,7 @@
 
 use std::fmt;
 
-use ferrotask_engine::history::{
-    self, Attribution, EventRefusal, Header, ItemExecution as EventItem, Move,
-};
+use ferrotask_engine::history::{self, Attribution, EventRefusal, Header, Move};
 use ferrotask_engine::lifecycle::{Cause, Commits, Item, Task, WorkedBy};
 use sqlx::PgPool;
 
@@ -220,7 +218,7 @@ fn completed(
     let mut record = task.clone();
     record.state = step.to().clone();
     record.entries.get_or_insert_with(Vec::new).push(entry);
-    let pending = step.event(header, &*task, &record)?;
+    let pending = step.event(header, &**task, &record)?;
     Ok(Step {
         record: ItemExecution::TaskExecution(record),
         events: vec![pending],

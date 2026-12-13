@@ -15,9 +15,7 @@
 //! No specification governs the store: our own design.
 
 use ferrotask_engine::cdr::CdrPort;
-use ferrotask_engine::history::{
-    self, Attribution, Header, ItemExecution as HistoryItem, Move as HistoryMove, Pending,
-};
+use ferrotask_engine::history::{self, Attribution, Header, Move as HistoryMove, Pending};
 use ferrotask_engine::lifecycle::{Item, Task};
 use ferrotask_engine::moves::hold::{self, Answerer, HoldRefusal};
 use ferrotask_engine::moves::{Move, Stamp};
@@ -26,7 +24,6 @@ use openehr_proc::draft::proc_2_0::execution::hold::Hold;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use sqlx::{PgConnection, PgPool};
 
@@ -132,19 +129,18 @@ pub async fn acknowledge<C: CdrPort + Sync>(
             } else {
                 Answerer::Other
             };
-            let mut ended = hold::acknowledge(
+            hold::acknowledge(
                 &stored.record,
                 answerer,
                 acknowledging.actor.clone(),
+                acknowledging.comment.map(str::to_owned),
                 facts,
                 &task.state,
                 Stamp {
                     sequence: 0,
                     now: acknowledging.now,
                 },
-            )?;
-            ended.event.comment = acknowledging.comment.map(str::to_owned);
-            Ok(ended)
+            )
         },
     )
     .await?;

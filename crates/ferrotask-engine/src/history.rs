@@ -378,6 +378,12 @@ pub fn cleared(event: &ExecutionEvent) -> &[String] {
     each!(event, event => event.cleared.as_deref().unwrap_or_default())
 }
 
+/// Returns the `time` of `event`.
+#[must_use]
+pub fn time(event: &ExecutionEvent) -> &Iso8601DateTime {
+    each!(event, event => &event.time)
+}
+
 /// Returns the `sequence` of `event`.
 #[must_use]
 pub fn sequence(event: &ExecutionEvent) -> i64 {

@@ -56,7 +56,7 @@ pub enum CodeError {
     State(#[source] lifecycle::Refusal),
     /// The history model refused the event.
     #[error(transparent)]
-    Event(#[from] ferrotask_engine::history::EventRefusal),
+    Event(#[from] history::EventRefusal),
     /// The record could not be read or written.
     #[error(transparent)]
     Execution(#[from] ExecutionError),
