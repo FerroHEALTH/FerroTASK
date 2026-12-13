@@ -375,18 +375,16 @@ impl Checker<'_> {
                     DecisionCallFault::UnknownInput(mapping.parameter.clone()),
                 )),
                 Some(input) => {
-                    if let Some(expression) = &mapping.expression {
-                        if let Some(found) = expression_type(expression)
-                            && !conforms(found, &input.r#type)
-                        {
-                            faults.push((
-                                at("expression"),
-                                DecisionCallFault::InputType {
-                                    found: found.to_owned(),
-                                    declared: input.r#type.clone(),
-                                },
-                            ));
-                        }
+                    if let Some(found) = mapping.expression.as_deref().and_then(expression_type)
+                        && !conforms(found, &input.r#type)
+                    {
+                        faults.push((
+                            at("expression"),
+                            DecisionCallFault::InputType {
+                                found: found.to_owned(),
+                                declared: input.r#type.clone(),
+                            },
+                        ));
                     }
                 }
             }
