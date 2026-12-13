@@ -109,14 +109,17 @@ fn individual() -> WorkPlan {
     serde_json::from_value(plan("individual", &[timed("t1")])).unwrap()
 }
 
-/// A group plan whose first task times out and whose second is focused on
-/// the mandatory `patient`, so the timeout's reach resolves the patient's
-/// EHR through the CDR (PROC 2.0.0 draft, "Group subjects").
+/// A group plan whose first, optional task times out, which reaches its
+/// second, focused on the mandatory `patient`, so the timeout's reach
+/// resolves the patient's EHR through the CDR (PROC 2.0.0 draft, "Group
+/// subjects").
 fn group() -> WorkPlan {
     let mut focused = task("t2");
     focused["focus"] =
         json!({"_type": "CONTEXT_EXPRESSION", "expression": "patient", "type": "PARTY_REF"});
-    let mut definition = plan("group", &[timed("t1"), focused]);
+    let mut first = timed("t1");
+    first["required"] = json!(false);
+    let mut definition = plan("group", &[first, focused]);
     definition["context"] = json!([{
         "_type": "PARAMETER_VARIABLE", "name": "patient", "type": "PARTY_REF",
         "patient_derived": false, "is_mandatory": true
