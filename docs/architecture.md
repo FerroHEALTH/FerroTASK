@@ -759,7 +759,7 @@ time (section 8.3).
 | Event | Source in FerroTASK |
 |---|---|
 | `TIMELINE_EVENT`, `CLOCK_EVENT`, `DURATION_EVENT` | the durable timer table |
-| `APPOINTMENT_EVENT` | the durable timer table, re-armed when the scheduling system moves the appointment |
+| `APPOINTMENT_EVENT` | the durable timer table, at the points of the appointment its expression names. A scheduling system reports them through `notify`: the kind `appointment_set`, `appointment_moved` or `appointment_cancelled`, with the appointment's `OBJECT_REF` and its start and end beside it. Each report is kept in the `appointment` table, and the execution's timers are derived again in the notification's transaction (`ferrotask_store::appointment`); a timer already claimed or fired is left as it is. No scheduling standard is named: FerroTASK's own design over the draft's "when the scheduling system notifies it" (E21) |
 | `ITEM_EVENT` | the engine's own transition records |
 | `NOTIFICATION_EVENT` | the `notify` operation of the API, from a person or system its `from` admits |
 | `STATE_TRIGGER` | CDR change detection (section 9.3) through the watch index of data requirements, re-evaluating the condition |
@@ -4102,9 +4102,9 @@ its own form (master11, master13).
 - **Performance** is measured against the previous release before v0.1.0
   and every stable release after it (the family's perf gate), and the gate
   holds the CDS Hooks latency budget of section 11.2 (p99 400 ms at the
-  service). A latency test holds a cold call, with an empty token cache so
-  the call signs an assertion and pays a token exchange, plus its
-  evaluation, within that p99 400 ms on the reference setup.
+  service): `perf.yml`, on a runner alone, holds a cold call, with an empty
+  token cache so it signs an assertion and pays a token exchange, plus its
+  evaluation, within that p99; CI holds the call's exchange and CDR calls.
 
 ## 17. Supply chain and release
 

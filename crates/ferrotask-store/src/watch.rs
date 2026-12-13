@@ -439,7 +439,7 @@ pub(crate) async fn arm_reached(
 ///
 /// # Errors
 ///
-/// As [`crate::executor::arm_timers`] and [`arm_reached`].
+/// As [`crate::arming::arm_timers`] and [`arm_reached`].
 pub(crate) async fn arm_reach(
     tx: &mut PgConnection,
     execution_id: Uuid,
@@ -448,6 +448,6 @@ pub(crate) async fn arm_reach(
     items: &[ItemExecution],
     key: Option<&SubjectKey>,
 ) -> Result<(), ExecutorError> {
-    crate::executor::arm_timers(tx, execution_id, armed).await?;
+    crate::arming::arm_timers(tx, execution_id, armed).await?;
     Box::pin(arm_reached(tx, execution_id, definition, items, key)).await
 }
