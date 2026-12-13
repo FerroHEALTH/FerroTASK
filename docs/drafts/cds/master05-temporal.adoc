@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: CC-BY-ND-3.0
 = Temporal semantics
 
 [[cds-temporal]]

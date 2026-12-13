@@ -27,7 +27,12 @@
 #      (PNG and ICO, which have none either), test fixtures, the fuzz seeds
 #      (inputs a target reads whole) and the changelog fragments (text the
 #      release cut moves into CHANGELOG.md, which carries the header) carry no
-#      header.
+#      header. The specification drafts under docs/drafts/ take openEHR's own
+#      specification licences instead (the owner's decision of 2026-12-13):
+#      their text (AsciiDoc and Markdown) claims CC-BY-ND-3.0, every other
+#      file there that carries a header claims CC-BY-SA-3.0, and each draft
+#      schema (`*.bmm.json`, JSON with no header) names CC BY-SA 3.0 in its
+#      `schema_description`. No file outside docs/drafts/ claims either.
 #
 # Usage:
 #   scripts/checks/versions.sh [--root DIR]   check this repository, or DIR
@@ -166,6 +171,22 @@ self_test() {
   case_dir
   printf '# SPDX-FileCopyrightText: Cadasto B.V.\n# SPDX-License-Identifier: MIT\n' > "$d/run.sh"
   expect 1 "a first-party file claiming another licence"
+  case_dir
+  printf '# SPDX-FileCopyrightText: Cadasto B.V.\n# SPDX-License-Identifier: CC-BY-ND-3.0\n' > "$d/run.sh"
+  expect 1 "a file outside the drafts claiming a draft licence"
+  case_dir
+  mkdir -p "$d/docs/drafts/proc/examples"
+  printf '// SPDX-FileCopyrightText: Cadasto B.V.\n// SPDX-License-Identifier: CC-BY-ND-3.0\n= A draft\n' > "$d/docs/drafts/proc/draft.adoc"
+  printf '<!-- SPDX-FileCopyrightText: Cadasto B.V. -->\n<!-- SPDX-License-Identifier: CC-BY-SA-3.0 -->\n<template/>\n' > "$d/docs/drafts/proc/examples/t.opt"
+  printf '{\n  "schema_description": "A draft schema. Licence: CC BY-SA 3.0."\n}\n' > "$d/docs/drafts/proc/draft.bmm.json"
+  expect 0 "draft text under CC BY-ND 3.0 and a draft artefact under CC BY-SA 3.0"
+  printf '{\n  "schema_description": "A draft schema."\n}\n' > "$d/docs/drafts/proc/draft.bmm.json"
+  expect 1 "a draft schema that names no licence"
+  printf '{\n  "schema_description": "A draft schema. Licence: CC BY-SA 3.0."\n}\n' > "$d/docs/drafts/proc/draft.bmm.json"
+  printf '// SPDX-FileCopyrightText: Cadasto B.V.\n// SPDX-License-Identifier: BUSL-1.1\n= A draft\n' > "$d/docs/drafts/proc/draft.adoc"
+  expect 1 "draft text under BUSL-1.1"
+  printf '// SPDX-FileCopyrightText: Cadasto B.V.\n// SPDX-License-Identifier: CC-BY-SA-3.0\n= A draft\n' > "$d/docs/drafts/proc/draft.adoc"
+  expect 1 "draft text under the artefact licence"
   case_dir
   mkdir -p "$d/docs/specs/openehr-proc"
   printf 'upstream text\nSPDX-License-Identifier: CC-BY-4.0\n' > "$d/docs/specs/openehr-proc/page.md"
@@ -342,10 +363,24 @@ while IFS= read -r file; do
   [[ -f "$file" ]] || continue
   head -n 25 "$file" | grep -q 'SPDX-FileCopyrightText: Cadasto B.V.' ||
     drift "$file carries no SPDX-FileCopyrightText: Cadasto B.V. header"
-  if head -n 25 "$file" | grep 'SPDX-License-Identifier:' | grep -qv 'BUSL-1.1'; then
-    drift "$file claims a licence other than BUSL-1.1"
+  want=BUSL-1.1
+  case "$file" in
+    docs/drafts/*.adoc | docs/drafts/*.md) want=CC-BY-ND-3.0 ;;
+    docs/drafts/*) want=CC-BY-SA-3.0 ;;
+    *) ;;
+  esac
+  if [[ "$want" != BUSL-1.1 ]] && ! head -n 25 "$file" | grep -q "SPDX-License-Identifier: $want"; then
+    drift "$file does not claim its licence $want"
+  fi
+  if head -n 25 "$file" | grep 'SPDX-License-Identifier:' | grep -qv "SPDX-License-Identifier: $want"; then
+    drift "$file claims a licence other than $want"
   fi
 done < <(git ls-files)
+while IFS= read -r file; do
+  [[ -f "$file" ]] || continue
+  grep -q '"schema_description": ".*CC BY-SA 3.0' "$file" ||
+    drift "$file, a draft schema, does not name CC BY-SA 3.0 in its schema_description"
+done < <(git ls-files 'docs/drafts/*.bmm.json')
 
 if [[ "$fail" -ne 0 ]]; then
   echo "versions: drift found; docs/VERSIONS.md is the source of truth" >&2

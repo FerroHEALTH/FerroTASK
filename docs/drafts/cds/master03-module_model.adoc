@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: CC-BY-ND-3.0
 = The module model
 
 The package `org.openehr.cds.module` holds the module, its identity, lifecycle, intended use, inputs, parameters, imports, dependency manifest and authentication. Every class name in this document is unique across the RM, BASE and LANG schemas the module schema includes, so the merged schema holds one class per name.

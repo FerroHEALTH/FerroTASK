@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: CC-BY-ND-3.0
 = Preface
 
 == Purpose
@@ -29,7 +29,7 @@ The draft does not keep compatibility with GDL2. No GDL2 form constrains a choic
 
 == Licence of this text
 
-This text is FerroHEALTH's own work, under the Business Source License 1.1 with Cadasto B.V. as the Licensor and the Apache License 2.0 as the Change License (the `LICENSE` file at the root of the repository). It contains no prose from any openEHR specification. Where it builds on an openEHR concept it names the source document and section, and the reader should read that source for its wording. `SOURCES.md` beside this document records every source with its pin and licence.
+This text is FerroHEALTH's own work, copyright Cadasto B.V., under the licences of the openEHR specifications: the text under Creative Commons Attribution-NoDerivs 3.0 (CC BY-ND 3.0), and the computable form and the examples under Creative Commons Attribution-ShareAlike 3.0 (CC BY-SA 3.0). It contains no prose from any openEHR specification. Where it builds on an openEHR concept it names the source document and section, and the reader should read that source for its wording. `SOURCES.md` beside this document records every source with its pin and licence.
 
 == Base versions
 

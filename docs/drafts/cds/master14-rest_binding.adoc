@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: CC-BY-ND-3.0
 = REST binding (ITS)
 
 This chapter binds the operations of `DECISION_SERVICE` (<<_the_evaluation_service>>) and the governance records of <<_automation_ceiling_and_action_classes>> to HTTP in the style of the openEHR ITS-REST API Release-1.1.0 (written "ITS-REST"). An engine that offers it claims the class *REST service* (<<_conformance_classes>>). Where this chapter is silent, ITS-REST Overview, "Requests and responses", applies. The binding takes the look and feel of ITS-REST (paths named after classes, lifecycle events as resources, the `openehr-*` headers, and versioning by `ETag` and `If-Match`) and does not claim conformance to ITS-REST itself: where this chapter departs from ITS-REST, as for the entity tag and the error body, the chapter governs. Its classes form the package `org.openehr.cds.binding`.

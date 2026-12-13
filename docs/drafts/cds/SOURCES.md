@@ -1,5 +1,5 @@
 <!-- SPDX-FileCopyrightText: Cadasto B.V. -->
-<!-- SPDX-License-Identifier: BUSL-1.1 -->
+<!-- SPDX-License-Identifier: CC-BY-ND-3.0 -->
 
 # Sources: openEHR Decision Modules, CDS 3.0.0-draft
 
@@ -19,28 +19,23 @@ openEHR publication. Issue #450 tracks it, and the research behind it is
 
 ## Licence
 
-**Decision: the text, the schema and the examples are under the Business
-Source License 1.1**, Licensor Cadasto B.V., Change License Apache 2.0 four
-years after each version, like every first-party file of this repository.
+The drafts take the licences openEHR publishes its own specifications
+under, as the RM and AM releases do (the owner's decision of 2026-12-13):
 
-Ground:
+- the specification text, every `.adoc` and `.md` file here, is under the
+  Creative Commons Attribution-NoDerivs 3.0 licence, CC BY-ND 3.0
+  (<https://creativecommons.org/licenses/by-nd/3.0/>);
+- the computable artefacts, the P_BMM schema and every file under
+  `examples/`, are under the Creative Commons Attribution-ShareAlike 3.0
+  licence, CC BY-SA 3.0 (<https://creativecommons.org/licenses/by-sa/3.0/>).
 
-- `.claude/memory/license-busl.md` puts all of FerroTASK's own code and text
-  under BUSL-1.1, and `scripts/checks/versions.sh` refuses a first-party
-  file that claims another licence. The JSON files carry no header, since
-  JSON has no comment syntax, and the guard exempts them; they are under the
-  same licence.
-- Only generator-emitted code is Apache-2.0 in the family. This schema is
-  hand-designed, so it is BUSL-1.1 like FerroEHR's authored CDS and PROC
-  schemas (`tools/openehr-codegen/authored/bmm/PROVENANCE.md` in FerroEHR).
-- The text contains no openEHR prose, so the CC BY-ND 3.0 of the openEHR
-  specifications does not reach it. Where it builds on an openEHR concept it
-  cites the document and section.
-
-Offering the draft to openEHR under the licence openEHR uses for its
-specifications, or under a more open one, is a relicensing that only the
-Licensor can grant. The openEHR consultation on relicensing Task Planning
-(Discourse topic 16969, June 2026) is the precedent to watch.
+The copyright holder is Cadasto B.V. A text file carries
+`SPDX-License-Identifier: CC-BY-ND-3.0`, a computable file that has a
+comment syntax `CC-BY-SA-3.0`, and the schema, which is JSON and carries no
+header, names its licence in its `schema_description`;
+`scripts/checks/versions.sh` holds every file under `docs/drafts/` to
+exactly these and every other first-party file of the repository to the
+Business Source License 1.1.
 
 ## The worked sepsis screen module
 

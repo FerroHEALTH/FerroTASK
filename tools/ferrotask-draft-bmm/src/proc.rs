@@ -50,7 +50,7 @@ const ENUM_PACKAGES: &[(&str, &str)] = &[
     ("STRUCTURE_EVENT_KIND", HISTORY),
 ];
 
-const DESCRIPTION: &str = "openEHR Task Planning 2.0.0, a FerroHEALTH-authored draft (Cadasto B.V.); unofficial, no openEHR publication. Structure only; the specification text is docs/drafts/proc/openehr_proc.adoc, from whose class tables this schema is derived.";
+const DESCRIPTION: &str = "openEHR Task Planning 2.0.0, a FerroHEALTH-authored draft (Cadasto B.V.); unofficial, no openEHR publication. Structure only; the specification text is docs/drafts/proc/openehr_proc.adoc, from whose class tables this schema is derived. Licence: CC BY-SA 3.0, copyright Cadasto B.V.";
 
 /// The schema header, before the packages and the class definitions.
 fn header() -> Obj {

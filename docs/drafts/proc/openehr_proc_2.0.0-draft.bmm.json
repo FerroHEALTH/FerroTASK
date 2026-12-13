@@ -5,7 +5,7 @@
   "rm_release": "2.0.0-draft",
   "schema_revision": "2.0.0-draft.3",
   "schema_lifecycle_state": "draft",
-  "schema_description": "openEHR Task Planning 2.0.0, a FerroHEALTH-authored draft (Cadasto B.V.); unofficial, no openEHR publication. Structure only; the specification text is docs/drafts/proc/openehr_proc.adoc, from whose class tables this schema is derived.",
+  "schema_description": "openEHR Task Planning 2.0.0, a FerroHEALTH-authored draft (Cadasto B.V.); unofficial, no openEHR publication. Structure only; the specification text is docs/drafts/proc/openehr_proc.adoc, from whose class tables this schema is derived. Licence: CC BY-SA 3.0, copyright Cadasto B.V.",
   "schema_author": "FerroHEALTH (Cadasto B.V.)",
   "includes": {
     "openehr_base_1.3.0": {
