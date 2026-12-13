@@ -35,8 +35,12 @@
 //! performer's verb through the task operation `transition`, with the
 //! performer's checks; `aggregate` reads a group's state from its members;
 //! `override_choice` checks a performer's choice of another branch; and
-//! `add_discretionary` checks an addition against the offer. A rule whose engine part has not landed is a `pending` line of
-//! the pass list naming the issue that builds it.
+//! `add_discretionary` checks an addition against the offer. A case whose
+//! `runner` is `store` runs against PostgreSQL in `ferrotask-store`'s
+//! `tp_cases` test, which holds its line of the pass list; here its rule
+//! counts as covered and its line is kept as listed. A rule whose engine
+//! part has not landed is a `pending` line of the pass list naming the
+//! issue that builds it.
 //!
 //! The run is held to the committed list: a case that passes and is not
 //! listed, or a listed pass that fails, fails this test, and so does a rule
@@ -1677,6 +1681,9 @@ fn run(case: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// The line a store case not yet listed is written with.
+const STORE_RUN: &str = "runs in ferrotask-store's tp_cases under FERROTASK_E2E=1";
+
 /// The pass list as written: each case path with its listed result, the
 /// pending lines by rule, and the total.
 #[derive(Debug, Default)]
@@ -1734,23 +1741,37 @@ fn the_cases_hold_to_the_pass_list() {
     let mut files = BTreeMap::new();
     case_files(&corpus().join("cases"), &mut files);
     let mut results = BTreeMap::new();
+    let mut stored = BTreeSet::new();
     let mut covered = BTreeSet::new();
     for (path, file) in &files {
         let case: Value = serde_json::from_slice(&std::fs::read(file).expect("the case reads"))
             .unwrap_or_else(|error| panic!("{path} is no JSON: {error}"));
         covered.insert(case["rule"].as_str().unwrap_or_default().to_owned());
-        results.insert(path.clone(), run(&case));
+        if case["runner"] == "store" {
+            stored.insert(path.clone());
+        } else {
+            results.insert(path.clone(), run(&case));
+        }
     }
     let list_path = corpus().join("pass-list.txt");
     let committed = std::fs::read_to_string(&list_path).unwrap_or_default();
     let list = read_pass_list(&committed);
+    // NOTE: the case format's own: a store case runs in ferrotask-store's `tp_cases`, which holds its line.
+    for path in &stored {
+        let listed = match list.fails.get(path) {
+            Some(reason) => Err(reason.clone()),
+            None if list.passes.contains(path) => Ok(()),
+            None => Err(STORE_RUN.to_owned()),
+        };
+        results.insert(path.clone(), listed);
+    }
     let expected = write_pass_list(&results, &list.pending);
     if std::env::var("FERROTASK_PASS_LIST").as_deref() == Ok("write") {
         std::fs::write(&list_path, &expected).expect("the pass list writes");
         return;
     }
     let mut problems = Vec::new();
-    for (path, result) in &results {
+    for (path, result) in results.iter().filter(|(path, _)| !stored.contains(*path)) {
         match (result, list.passes.contains(path)) {
             (Ok(()), false) => problems.push(format!("{path} passes and is not listed as a pass")),
             (Err(reason), true) => {

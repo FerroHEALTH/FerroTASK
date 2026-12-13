@@ -102,7 +102,10 @@ classify() {
     scripts/mirror/*) echo inert ;;
     scripts/checks/usage-report-off.sh | scripts/vendor/ferropulse-schemas.sh) echo inert ;;
     # The badge gate and the badges and pass lists it holds; a corpus test
-    # that reads a pass list names it here when it lands.
+    # that reads a pass list names it here when it lands. The TP cases are
+    # run by ferrotask-tp's `conformance` test and, for a store case,
+    # ferrotask-store's `tp_cases`.
+    conformance/tp-cases/*) echo "packages ferrotask-tp ferrotask-store" ;;
     scripts/checks/conformance.sh | conformance/*) echo inert ;;
     # The release lane's inputs, which no cargo result reads: the image, the
     # quickstart and the scanner's configuration (release-dry-run.yml

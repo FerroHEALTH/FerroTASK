@@ -1,0 +1,169 @@
+{
+  "rule": "E7",
+  "title": "PROC 2.0.0 draft, Conformance E7 and \"Engine moves, confirmation and the never-list\", item 7: a run that reads known patient values and moves on them writes none of them into the history",
+  "runner": "store",
+  "definition": {
+    "document": {
+      "_type": "WORK_PLAN",
+      "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+      },
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Fluids"
+      },
+      "archetype_node_id": "id1",
+      "original_language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "en"
+      },
+      "subject_kind": "individual",
+      "context": [
+        {
+          "_type": "LOCAL_VARIABLE",
+          "name": "lactate",
+          "type": "Real",
+          "patient_derived": true
+        }
+      ],
+      "plans": [
+        {
+          "_type": "TASK_PLAN",
+          "id": "p1",
+          "archetype_node_id": "id2",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "plan"
+          },
+          "body": {
+            "_type": "TASK_GROUP",
+            "id": "body",
+            "archetype_node_id": "id8",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "body"
+            },
+            "required": true,
+            "ordering": "parallel",
+            "join": "all",
+            "members": [
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "dose",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "dose"
+                },
+                "required": true,
+                "exit": {
+                  "_type": "EXIT_SPEC",
+                  "events": [
+                    {
+                      "_type": "STATE_TRIGGER",
+                      "condition": {
+                        "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+                        "expression": "$lactate > 4.0",
+                        "type": "Boolean"
+                      },
+                      "edge": "becomes_true"
+                    }
+                  ],
+                  "interrupting": false,
+                  "outcome": "cancelled",
+                  "confirmation": "required"
+                }
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "later",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "later"
+                },
+                "required": true
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "set",
+      "variable": "lactate",
+      "value": 5.27,
+      "at": "2027-01-04T12:10:00Z",
+      "expect": {
+        "outcome": "accepted"
+      }
+    },
+    {
+      "action": "set",
+      "variable": "lactate",
+      "value": 6.13,
+      "at": "2027-01-04T12:15:00Z",
+      "expect": {
+        "outcome": "accepted"
+      }
+    },
+    {
+      "action": "confirm_move",
+      "kind": "trigger",
+      "at": "2027-01-04T12:20:00Z",
+      "expect": {
+        "outcome": "accepted"
+      }
+    },
+    {
+      "action": "perform",
+      "item": "later",
+      "verb": "commence",
+      "at": "2027-01-04T12:25:00Z",
+      "expect": {
+        "outcome": "accepted"
+      }
+    },
+    {
+      "action": "perform",
+      "item": "later",
+      "verb": "finish",
+      "at": "2027-01-04T12:30:00Z",
+      "expect": {
+        "outcome": "accepted",
+        "tasks": [
+          [
+            "dose",
+            1,
+            "cancelled"
+          ],
+          [
+            "later",
+            1,
+            "completed"
+          ]
+        ],
+        "groups": [
+          [
+            "body",
+            "completed"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "read_history",
+      "values": [
+        5.27,
+        6.13
+      ],
+      "expect": {
+        "clinical": []
+      }
+    }
+  ]
+}

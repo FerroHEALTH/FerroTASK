@@ -1,0 +1,175 @@
+{
+  "rule": "E4",
+  "title": "PROC 2.0.0 draft, Conformance E4 and \"Aggregate state\": a choice whose conditions are all false and that has no default ends cancelled with no branch body reached",
+  "runner": "store",
+  "definition": {
+    "document": {
+      "_type": "WORK_PLAN",
+      "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+      },
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Fluids"
+      },
+      "archetype_node_id": "id1",
+      "original_language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "en"
+      },
+      "subject_kind": "individual",
+      "context": [
+        {
+          "_type": "LOCAL_VARIABLE",
+          "name": "level",
+          "type": "Integer",
+          "patient_derived": false
+        }
+      ],
+      "plans": [
+        {
+          "_type": "TASK_PLAN",
+          "id": "p1",
+          "archetype_node_id": "id2",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "plan"
+          },
+          "body": {
+            "_type": "TASK_GROUP",
+            "id": "body",
+            "archetype_node_id": "id8",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "body"
+            },
+            "required": true,
+            "ordering": "sequential",
+            "join": "all",
+            "members": [
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "first",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "first"
+                },
+                "required": true
+              },
+              {
+                "_type": "CHOICE_GROUP",
+                "id": "pick",
+                "archetype_node_id": "id5",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "pick"
+                },
+                "required": false,
+                "choice_kind": "condition",
+                "override": "prohibited",
+                "confirmation": "none",
+                "branches": [
+                  {
+                    "_type": "CHOICE_BRANCH",
+                    "id": "high",
+                    "is_default": false,
+                    "condition": {
+                      "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+                      "expression": "$level > 2",
+                      "type": "Boolean"
+                    },
+                    "body": {
+                      "_type": "PERFORMABLE_TASK",
+                      "id": "high_task",
+                      "archetype_node_id": "id9",
+                      "name": {
+                        "_type": "DV_TEXT",
+                        "value": "high_task"
+                      },
+                      "required": true
+                    }
+                  },
+                  {
+                    "_type": "CHOICE_BRANCH",
+                    "id": "low",
+                    "is_default": false,
+                    "condition": {
+                      "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+                      "expression": "$level < 1",
+                      "type": "Boolean"
+                    },
+                    "body": {
+                      "_type": "PERFORMABLE_TASK",
+                      "id": "low_task",
+                      "archetype_node_id": "id9",
+                      "name": {
+                        "_type": "DV_TEXT",
+                        "value": "low_task"
+                      },
+                      "required": true
+                    }
+                  }
+                ]
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "last",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "last"
+                },
+                "required": true
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "set",
+      "variable": "level",
+      "value": 1,
+      "at": "2027-01-04T12:05:00Z",
+      "expect": {
+        "outcome": "accepted"
+      }
+    },
+    {
+      "action": "perform",
+      "item": "first",
+      "verb": "complete",
+      "at": "2027-01-04T12:10:00Z",
+      "expect": {
+        "outcome": "accepted",
+        "tasks": [
+          [
+            "first",
+            1,
+            "completed"
+          ],
+          [
+            "last",
+            1,
+            "available"
+          ]
+        ],
+        "groups": [
+          [
+            "body",
+            "available"
+          ],
+          [
+            "pick",
+            "cancelled"
+          ]
+        ]
+      }
+    }
+  ]
+}
