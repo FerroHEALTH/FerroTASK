@@ -258,3 +258,41 @@ pub(crate) async fn run(
         Err(failures.join("; "))
     }
 }
+
+/// A completed result whose `cards` and `actions` are the ones given,
+/// `None` leaving the member out.
+fn emitting(cards: Option<&str>, actions: Option<&str>) -> EvaluationResult {
+    let mut result = json!({
+        "_type": "EVALUATION_RESULT",
+        "uid": {"_type": "HIER_OBJECT_ID", "value": "0196f1f4-8c3a-7d2e-9b1a-3c5d7e9f0081"},
+        "module": {"_type": "MODULE_ID", "value": "org.example::sepsis_screen.v1.2.0"},
+        "module_digest": {"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": "aa"},
+        "requested_by": "nurse",
+        "clinical_use": true,
+        "subject": {"_type": "HIER_OBJECT_ID", "value": EHR},
+        "instant": {"_type": "Iso8601_date_time", "value": "2026-12-12T09:00:00Z"},
+        "time_zone": "Europe/Amsterdam",
+        "tzdb_version": "2026a",
+        "engine": "ferrotask test",
+        "status": "completed",
+    });
+    for (member, items) in [("cards", cards), ("actions", actions)] {
+        if let Some(items) = items {
+            result[member] = serde_json::from_str::<Value>(items).unwrap();
+        }
+    }
+    serde_json::from_value(result).unwrap()
+}
+
+// NOTE: CDS 3.0.0 draft master10, Kept results and decision records: a card or an action keeps the result.
+#[test]
+fn a_card_or_an_action_keeps_the_result_and_nothing_else_does() {
+    let item = r#"[{"_type": "EMITTED_ITEM", "name": "sepsis_card", "uuid": "0196f1f4-8c3a-7d2e-9b1a-3c5d7e9f0082", "rules": ["sepsis_likely"]}]"#;
+    assert!(ferrotask_cds::service::emits(&emitting(Some(item), None)));
+    assert!(ferrotask_cds::service::emits(&emitting(None, Some(item))));
+    assert!(!ferrotask_cds::service::emits(&emitting(None, None)));
+    assert!(!ferrotask_cds::service::emits(&emitting(
+        Some("[]"),
+        Some("[]")
+    )));
+}

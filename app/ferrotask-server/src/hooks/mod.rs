@@ -498,7 +498,7 @@ impl Call<'_> {
 
     /// The rendering languages in order: the client's, the deployment's
     /// `language`, then the default (section 25.5; CDS 3.0.0 draft master14,
-    /// rule C10).
+    /// rule C6).
     fn languages(&self) -> Vec<String> {
         let groups = self.snapshot.groups();
         groups

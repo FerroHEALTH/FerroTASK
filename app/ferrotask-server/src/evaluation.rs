@@ -8,7 +8,7 @@
 //! (`docs/architecture.md` section 8.4); the request a trigger makes of
 //! each deployment whose `TRIGGER_BINDING` matches it; and the
 //! `CARD_FEEDBACK` recorded on a result, by the native route and by the
-//! CDS Hooks adapter alike (rules C5, C7 and C12).
+//! CDS Hooks adapter alike (rules C7 and C8).
 
 use std::sync::Arc;
 
@@ -63,7 +63,7 @@ pub(crate) fn canonical(result: &EvaluationResult) -> Result<Vec<u8>, StoreError
 
 /// The execution store as the result store.
 ///
-/// Each result is the decision record of its `uid`, sealed under the
+/// Each kept result is the decision record of its `uid`, sealed under the
 /// subject's EHR key (`docs/architecture.md` sections 8.4 and 8.5), so it
 /// lives as long as decision records and an erasure shreds it with the key.
 pub struct StoreResults {

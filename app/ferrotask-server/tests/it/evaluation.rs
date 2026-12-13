@@ -122,6 +122,13 @@ fn case(module: &LoadedModule) -> TestCase {
     module.module().test_cases.as_ref().unwrap()[0].clone()
 }
 
+/// The example's case that emits no card and no action.
+fn quiet(module: &LoadedModule) -> TestCase {
+    let case = module.module().test_cases.as_ref().unwrap()[1].clone();
+    assert!(case.expected_cards.is_none() && case.expected_actions.is_none());
+    case
+}
+
 /// A request for the case's instant, zone and inputs.
 fn request(module: &LoadedModule, case: &TestCase) -> EvaluationRequest {
     EvaluationRequest {
@@ -199,12 +206,14 @@ async fn evaluate_keeps_the_result_and_get_result_returns_it() {
     let case = case(&module);
     let cdr = cdr(&module, &case);
     let service = service(&module);
-    let uid = service
+    let answered = service
         .evaluate(request(&module, &case), &cdr, &Fixtures::of(&case))
         .await
         .unwrap();
+    assert!(answered.kept, "the result emits a card");
+    let uid = answered.result.uid.clone();
     let result = service.get_result(&uid, &cdr).await.unwrap();
-    assert_eq!(uid, result.uid);
+    assert_eq!(answered.result, result);
     assert_eq!(EvaluationStatus::Completed, result.status);
     assert_eq!(
         case.expected_status.as_ref(),
@@ -317,7 +326,9 @@ async fn get_result_refuses_an_unknown_and_an_unreadable_uid_alike() {
     let uid = service
         .evaluate(request(&module, &case), &cdr, &Fixtures::of(&case))
         .await
-        .unwrap();
+        .unwrap()
+        .result
+        .uid;
     let unknown = HierObjectId::new(Uuid::from_u128(7).to_string()).unwrap();
     let refused = service.get_result(&unknown, &cdr).await.unwrap_err();
     let hidden = cdr.hiding(EhrId::new(EHR));
@@ -334,24 +345,70 @@ async fn get_result_refuses_an_unknown_and_an_unreadable_uid_alike() {
     assert_eq!(refused.to_string(), unreadable.to_string());
 }
 
+// NOTE: CDS 3.0.0 draft master10, Kept results and decision records: a result that emits nothing and was not asked for is answered and not kept.
+#[tokio::test]
+async fn a_result_nobody_asked_to_keep_is_answered_and_not_kept() {
+    let module = load(&example());
+    let case = quiet(&module);
+    let cdr = cdr(&module, &case);
+    let service = service(&module);
+    let answered = service
+        .evaluate(request(&module, &case), &cdr, &Fixtures::of(&case))
+        .await
+        .unwrap();
+    assert!(!answered.kept);
+    assert_eq!(EvaluationStatus::Completed, answered.result.status);
+    assert_eq!(0, service.results().len(), "nothing is kept");
+    let refused = service
+        .get_result(&answered.result.uid, &cdr)
+        .await
+        .unwrap_err();
+    assert_eq!(Some(&Refusal::ResultUnknown), refused.refusal());
+}
+
+// NOTE: CDS 3.0.0 draft master10, Kept results and decision records: `record` keeps a result that emits nothing.
+#[tokio::test]
+async fn a_request_that_sets_record_keeps_its_result() {
+    let module = load(&example());
+    let case = quiet(&module);
+    let cdr = cdr(&module, &case);
+    let service = service(&module);
+    let answered = service
+        .evaluate(
+            EvaluationRequest {
+                record: Some(true),
+                ..request(&module, &case)
+            },
+            &cdr,
+            &Fixtures::of(&case),
+        )
+        .await
+        .unwrap();
+    assert!(answered.kept);
+    assert_eq!(1, service.results().len());
+    assert_eq!(
+        answered.result,
+        service
+            .get_result(&answered.result.uid, &cdr)
+            .await
+            .unwrap()
+    );
+}
+
 // NOTE: CDS 3.0.0 draft master10, Messages: a CDR that fails a compiled query gives
 // status `failed` with `cdr_failure`.
 #[tokio::test]
-async fn a_failed_cdr_keeps_a_failed_result_with_cdr_failure() {
+async fn a_failed_cdr_answers_a_failed_result_with_cdr_failure() {
     let module = load(&example());
     let case = case(&module);
     let cdr = cdr(&module, &case).failing();
     let service = service(&module);
-    let uid = service
+    let answered = service
         .evaluate(request(&module, &case), &cdr, &Fixtures::of(&case))
         .await
         .unwrap();
-    let kept = service
-        .results()
-        .get(Uuid::parse_str(uid.value()).unwrap())
-        .await
-        .unwrap()
-        .unwrap();
+    assert!(!answered.kept, "a failed result emits nothing");
+    let kept = answered.result;
     assert_eq!(EvaluationStatus::Failed, kept.status);
     assert!(
         kept.messages
@@ -390,7 +447,9 @@ async fn the_store_keeps_each_result_as_a_sealed_decision_record() {
     let uid = service
         .evaluate(request(&module, &case), &cdr, &Fixtures::of(&case))
         .await
-        .unwrap();
+        .unwrap()
+        .result
+        .uid;
     let kept = service.get_result(&uid, &cdr).await.unwrap();
     assert_eq!(uid, kept.uid);
     assert_eq!(EvaluationStatus::Completed, kept.status);

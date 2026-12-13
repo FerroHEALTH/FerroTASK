@@ -4,8 +4,8 @@
 //! One evaluation of a deployed decision module for one EHR through the
 //! evaluation service (`ferrotask_cds::service`), now, in the deployment's
 //! time zone: the CDS Hooks adapter's under the user's exchanged token, as
-//! the `DECISION_TRIGGER` of kind `cds_hook` a hook call makes (CDS 3.0.0
-//! draft master14, rule C12; `docs/architecture.md` section 11.3), and the
+//! the trigger request of kind `cds_hook` a hook call makes (CDS 3.0.0
+//! draft master14, rule C8; `docs/architecture.md` section 11.3), and the
 //! re-evaluation's under the service identity (section 10.1). A CDR `404`
 //! for the EHR's data is absence (section 9.1).
 

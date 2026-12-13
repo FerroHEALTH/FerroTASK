@@ -173,7 +173,8 @@ async fn loaded(adapter: &ItsRestCdr) -> Arc<LoadedModule> {
     ModuleSet::default().load(&module(), &context).unwrap()
 }
 
-/// A request to evaluate `module` for `ehr` now, for no clinical use.
+/// A request to evaluate `module` for `ehr` now, for no clinical use, that
+/// keeps its result.
 fn request(module: &LoadedModule, ehr: &EhrId) -> EvaluationRequest {
     let instant: Iso8601DateTime = serde_json::from_str(
         r#"{"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00+01:00"}"#,
@@ -190,7 +191,7 @@ fn request(module: &LoadedModule, ehr: &EhrId) -> EvaluationRequest {
         requested_time: instant.clone(),
         instant,
         request_id: Some("e2e-evaluation".to_owned()),
-        record: None,
+        record: Some(true),
         context: None,
     }
 }
@@ -255,7 +256,9 @@ async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
                     &NoTerminology,
                 )
                 .await
-                .unwrap();
+                .unwrap()
+                .result
+                .uid;
             let result = service.get_result(&uid, &adapter).await.unwrap();
             assert_eq!(EvaluationStatus::Completed, result.status, "{result:?}");
             let count = result

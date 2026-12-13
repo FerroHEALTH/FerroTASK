@@ -3,7 +3,7 @@
 
 //! The evaluation, unattended act, contest and user mapping routes of the
 //! CDS binding against the reference CDR (CDS 3.0.0 draft master14, rules
-//! C2 to C4 and C11; `docs/architecture.md` sections 10.2, 11.1 and
+//! C2 to C4 and "Resources"; `docs/architecture.md` sections 10.2, 11.1 and
 //! 11.3). Each case says it skipped and returns at once without
 //! `FERROTASK_E2E=1`.
 
@@ -236,14 +236,35 @@ async fn evaluated() {
 
 /// A trigger, the discovery and a card's feedback through the decision
 /// service (CDS 3.0.0 draft master14, rules C5 to C7).
-async fn triggered(case: &Case, officer: &str) {
-    let none = (None, None);
-    let ehr = &case.ehr_id;
+/// Whether the decision record of the result `uid` holds the one feedback
+/// given on its card (master14, rule C7).
+async fn holds_the_feedback(case: &Case, officer: &str, uid: &str) {
+    let (status, _, record) = send(
+        case,
+        officer,
+        (Method::GET, &format!("/decision_record/{uid}")),
+        (None, None),
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{record}");
+    assert_eq!(uid, record["result"]["value"], "{record}");
+    assert_eq!(
+        crate::hooks_module::CARD,
+        record["feedback"][0]["card"],
+        "the feedback joins the result's decision record: {record}"
+    );
+    assert_eq!(1, record["feedback"].as_array().unwrap().len(), "{record}");
+}
+
+/// Whether `GET /decision_service` lists the deployed module with its two
+/// triggers.
+async fn lists_the_service(case: &Case, officer: &str) {
     let (status, _, listed) = send(
         case,
         officer,
         (Method::GET, "/decision_service"),
-        none,
+        (None, None),
         None,
     )
     .await;
@@ -255,6 +276,12 @@ async fn triggered(case: &Case, officer: &str) {
         listed[0]["triggers"].as_array().unwrap().len(),
         "{listed}"
     );
+}
+
+async fn triggered(case: &Case, officer: &str) {
+    let none = (None, None);
+    let ehr = &case.ehr_id;
+    lists_the_service(case, officer).await;
     let draft: Value = serde_json::from_str(&ferrotask_testkit::seed::note(0)).unwrap();
     let triggered = |context: Value| {
         json!({
@@ -323,6 +350,7 @@ async fn triggered(case: &Case, officer: &str) {
     )
     .await;
     assert_eq!(StatusCode::CREATED, status, "{recorded}");
+    holds_the_feedback(case, officer, uid).await;
     let opened = triggered(json!({"_type": "EVALUATION_CONTEXT", "trigger": "record_opened"}));
     let (status, answered) = trigger(&opened).await;
     assert_eq!(StatusCode::OK, status, "{answered}");

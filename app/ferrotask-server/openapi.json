@@ -3,7 +3,7 @@
   "info": {
     "title": "FerroTASK REST API",
     "version": "v1",
-    "description": "The PROC 2.0.0 draft's service operations bound to HTTP as an openEHR ITS-REST binding under /ferrotask/rest/openehr/v1 (docs/architecture.md section 11.1; the drafts' chapter REST binding (ITS)). Every refusal is RFC 9457 problem details (application/problem+json) whose codes extension member names its codes of the openehr_proc or openehr_cds terminology.",
+    "description": "The PROC 2.0.0 draft's service operations bound to HTTP as an openEHR ITS-REST binding under /ferrotask/rest/openehr/v1 (docs/architecture.md section 11.1; the drafts' chapter REST binding (ITS)). Every refusal is RFC 9457 problem details (application/problem+json) whose codes extension member names its codes of the openehr_proc or openehr_cds terminology. The CDS binding's rules are master14 C1 to C8: C1 If-Match on every change of a record, C2 a strong ETag on every record answered, C3 Location only on 201 with Prefer and offset and fetch, C4 404 for a record the caller may not read, C5 the problem details and their openehr_cds codes, C6 the card language, C7 card feedback in the result's decision record, C8 one kept result per CDS Hooks call.",
     "license": {
       "name": "BUSL-1.1",
       "identifier": "BUSL-1.1"
@@ -630,10 +630,10 @@
     "/decision_record/{uid}": {
       "get": {
         "operationId": "get_decision_record",
-        "summary": "Explain a decision record",
-        "description": "One decision record by reference under the caller's access (GDPR Art 15(1)(h), Art 22, as C-203/22 reads them): the module and its digest, the engine, the instant, each input by composition version, entry position and digest, each requirement's state and exclusions counted by reason, the rule and table outcomes, the outputs by name and state, and the actions and cards. It holds no value: the EPD resolves the values under its own access control. A record of an EHR the caller does not read answers 404; an id from a restore's lost window answers 410.",
+        "summary": "Read the decision record of a kept result",
+        "description": "The DECISION_RECORD (CDS master10) of the kept result uid: the result, its subject and module, the CARD_FEEDBACK given on its cards by either transport (master14 C7, C8) and the UNATTENDED_ACT_RECORD uid of each output acted on without a person. It repeats nothing of the result. A record of an EHR the caller does not read answers 404 (master14 C4); an id from a restore's lost window answers 410.",
         "tags": [
-          "explanations"
+          "evaluations"
         ],
         "security": [
           {
@@ -656,11 +656,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The explanation.",
+            "description": "The DECISION_RECORD.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Explanation"
+                  "$ref": "#/components/schemas/Rm"
                 }
               }
             }
@@ -758,7 +758,7 @@
       "get": {
         "operationId": "list_decision_services",
         "summary": "List the decision services",
-        "description": "One DECISION_SERVICE_DESCRIPTOR per deployment that binds a trigger, to a caller whose grant covers every module, in the language Accept-Language names, then the deployment's, then the module's original (CDS master14 C6, C10).",
+        "description": "One DECISION_SERVICE_DESCRIPTOR per deployment that binds a trigger, to a caller whose grant covers every module, in the language Accept-Language names, then the deployment's, then the module's original (CDS master14 C6).",
         "tags": [
           "evaluations"
         ],
@@ -2178,7 +2178,7 @@
       "post": {
         "operationId": "evaluate",
         "summary": "Evaluate a module, or the modules a trigger binds",
-        "description": "evaluate (CDS master10) of an EVALUATION_REQUEST for the EHR its subject names, under the caller's CDR access, requested by the caller. A request that names its module answers 201 with the result's Location whatever its status (master14 C3); a refused one answers 422 with its R- code and keeps nothing. A request that names no module and carries a context.trigger evaluates every deployment whose TRIGGER_BINDING matches it and the caller's grant covers, and answers 200 with one EVALUATION_ANSWER per deployment, a refused request answered by its R- code. The compositions of context.draft_compositions join the retrieve as the latest versions they edit, FLAT when openehr-template-id names their template.",
+        "description": "evaluate (CDS master10) of an EVALUATION_REQUEST for the EHR its subject names, under the caller's CDR access, requested by the caller (master14 C4). A request that names its module answers 201 with the result's Location, whatever its status, when the result is kept: the request sets record, or the result emits a card or an action (master10, \"Kept results and decision records\"); it answers 200 with the result and no Location when the result is not kept (master14 C3). A refused one answers 422 with its R- code and keeps nothing (master14 C5). A request that names no module and carries a context.trigger evaluates every deployment whose TRIGGER_BINDING matches it and the caller's grant covers, and answers 200 with one EVALUATION_ANSWER per deployment, a refused request answered by its R- code. The compositions of context.draft_compositions join the retrieve as the latest versions they edit, FLAT when openehr-template-id names their template.",
         "tags": [
           "evaluations"
         ],
@@ -2213,7 +2213,7 @@
         },
         "responses": {
           "201": {
-            "description": "The EVALUATION_RESULT kept.",
+            "description": "The EVALUATION_RESULT, kept.",
             "headers": {
               "Location": {
                 "description": "The record created, below {base}.",
@@ -2252,7 +2252,7 @@
             "$ref": "#/components/responses/CdsUnprocessable"
           },
           "200": {
-            "description": "One EVALUATION_ANSWER per deployment the trigger binds.",
+            "description": "The EVALUATION_RESULT of a request that names its module, not kept; or one EVALUATION_ANSWER per deployment the trigger binds.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2268,7 +2268,7 @@
       "get": {
         "operationId": "get_result",
         "summary": "Read an evaluation result",
-        "description": "get_result (CDS master10); an unknown uid and one the caller may not read both answer 404 with R-RESULT-UNKNOWN (master14 C4).",
+        "description": "get_result (CDS master10) of a kept result; an unknown uid and one the caller may not read both answer 404 with R-RESULT-UNKNOWN (master14 C4, C5). With view=explanation it answers the result without parameters, supplied_inputs, each output's value and each input's anchor_time (master14, \"The evaluation request\").",
         "tags": [
           "evaluations"
         ],
@@ -2288,11 +2288,23 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "description": "explanation: the result's explanation view.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "explanation"
+              ]
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The EVALUATION_RESULT.",
+            "description": "The EVALUATION_RESULT, or its explanation view.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4274,7 +4286,7 @@
       "get": {
         "operationId": "list_unattended_acts",
         "summary": "List an EHR's unattended acts",
-        "description": "Every UNATTENDED_ACT_RECORD of the EHR the caller reads, each with its uid, in the order recorded (master14 C11).",
+        "description": "Every UNATTENDED_ACT_RECORD of the EHR the caller reads, each with its uid, in the order recorded (master14 \"Resources\").",
         "tags": [
           "evaluations"
         ],
@@ -4332,7 +4344,7 @@
       "get": {
         "operationId": "get_unattended_act",
         "summary": "Read an unattended act",
-        "description": "One UNATTENDED_ACT_RECORD (master14 C11).",
+        "description": "One UNATTENDED_ACT_RECORD (master14 \"Resources\").",
         "tags": [
           "evaluations"
         ],
@@ -6259,181 +6271,6 @@
           "version_uid",
           "entry_position",
           "digest"
-        ]
-      },
-      "Explanation": {
-        "type": "object",
-        "description": "A decision record by reference, with no value: the CDS 3.0.0 draft's EVALUATION_RESULT with every value left out (docs/architecture.md section 11.4).",
-        "properties": {
-          "decision_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "module": {
-            "type": "string"
-          },
-          "module_digest": {
-            "$ref": "#/components/schemas/Digest"
-          },
-          "engine": {
-            "type": "string"
-          },
-          "tzdb_version": {
-            "type": "string"
-          },
-          "instant": {
-            "type": "string"
-          },
-          "time_zone": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "ehr_id": {
-            "type": "string"
-          },
-          "requested_by": {
-            "type": "string"
-          },
-          "clinical_use": {
-            "type": "boolean"
-          },
-          "parameters": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The parameter names, without their values."
-          },
-          "supplied_inputs": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The supplied input names, without their values."
-          },
-          "inputs": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ExplainedInput"
-            }
-          },
-          "exclusions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Rm"
-            },
-            "description": "EXCLUSION_RECORDs: the entries each requirement left out, counted by reason."
-          },
-          "requirement_states": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Rm"
-            }
-          },
-          "unmet_requirements": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "applicability": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Rm"
-            }
-          },
-          "rule_outcomes": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Rm"
-            }
-          },
-          "table_outcomes": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Rm"
-            }
-          },
-          "outputs": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "description": "An output by name and state, without its value.",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "state": {
-                  "type": "string"
-                },
-                "reasons": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "name",
-                "state"
-              ]
-            }
-          },
-          "actions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Rm"
-            }
-          },
-          "cards": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Rm"
-            }
-          },
-          "terminology": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Rm"
-            }
-          },
-          "messages": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "description": "A message by severity and code, without its text.",
-              "properties": {
-                "severity": {
-                  "type": "string"
-                },
-                "code": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "severity",
-                "code"
-              ]
-            }
-          }
-        },
-        "required": [
-          "decision_id",
-          "module",
-          "module_digest",
-          "engine",
-          "tzdb_version",
-          "instant",
-          "time_zone",
-          "status",
-          "ehr_id",
-          "inputs",
-          "exclusions",
-          "outputs",
-          "actions",
-          "cards"
         ]
       },
       "History": {

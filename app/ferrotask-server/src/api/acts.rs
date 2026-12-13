@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The unattended act and contest routes on the CDS binding (CDS 3.0.0
-//! draft master14, "Resources" and rule C11; `docs/architecture.md`
+//! draft master14, "Resources"; `docs/architecture.md`
 //! sections 10.2 and 11.1; GDPR Art 22(3)).
 //!
 //! Every `UNATTENDED_ACT_RECORD` of an EHR is readable at
