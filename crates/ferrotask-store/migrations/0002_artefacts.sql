@@ -27,16 +27,15 @@ CREATE TABLE artefact (
   canonical bytea NOT NULL,
   CONSTRAINT artefact_canonical_size CHECK (octet_length(canonical) <= 1048576),
   -- The content hash names the canonical bytes, so a parse cached under it
-  -- never goes stale. A decision module's canonical form leaves its
-  -- `authentication` out (CDS 3.0.0 draft, Canonical form).
+  -- never goes stale. An artefact's canonical form leaves its
+  -- `authentication` out (CDS 3.0.0 draft, Canonical form; PROC 2.0.0
+  -- draft, "Approval and publication").
   CONSTRAINT artefact_content_hash CHECK (content_hash = sha256(canonical)),
-  -- A decision module's root `authentication` member as RFC 8785 JSON, which
-  -- its signature is verified with against the canonical bytes; NULL when it
-  -- carries none.
+  -- The artefact's root `authentication` member as RFC 8785 JSON: a
+  -- module's signature is verified with it against the canonical bytes, and
+  -- a definition's approvals are read from it; NULL when it carries none.
   authentication bytea,
-  CONSTRAINT artefact_authentication CHECK (
-    (kind = 'cds' OR authentication IS NULL) AND octet_length(authentication) <= 1048576
-  ),
+  CONSTRAINT artefact_authentication CHECK (octet_length(authentication) <= 1048576),
   -- The identities the artefact names as its authors (section 10.2).
   authors text[] NOT NULL,
   uploader text NOT NULL CHECK (uploader <> ''),
