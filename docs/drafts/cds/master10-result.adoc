@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: CC-BY-ND-3.0
 = The evaluation result
 
 Every evaluation returns an *evaluation result*: what was evaluated, for whom, when, with which data, what each rule and table decided and why, and what the module produced. It is the explanation a clinician reads, the record an auditor keeps, and the value a task plan's `DECISION_CALL` refers to. The package is `org.openehr.cds.result`.

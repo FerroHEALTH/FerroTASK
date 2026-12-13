@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: CC-BY-ND-3.0
 = Expressions and types
 
 Every expression in a module is openEHR Expression Language text, parsed by the EL grammar at the pin of the preface and typed by BMM (EL, Basics, Typing). This chapter states which EL constructs a module may use, the type environment an expression is checked in, how absent and unknown values propagate, the number and quantity rules, and the classes for definitions and functions. The package is `org.openehr.cds.logic`, with `DECISION_CONTEXT` in `org.openehr.cds.context`.

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: CC-BY-ND-3.0
 = Test suites
 
 A module carries its own tests. Each case pins the instant and zone, supplies the inputs, parameters and compositions, answers every terminology question, and states the expected status, outputs, rule outcomes, table outcomes, actions and cards. A module reaches `published` only when every case passes on the engine that evaluates it. The package is `org.openehr.cds.test`.

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: CC-BY-ND-3.0
 = Outputs, actions and cards
 
 A module produces three kinds of result. An *output* is a typed value, such as a score. An *action* is a proposal built from a template, such as a draft order for a clinician to sign. A *card* is a rendering for a person, with suggestions that point at actions. Every output and action carries an action class (<<_automation_ceiling_and_action_classes>>). The package is `org.openehr.cds.output`.

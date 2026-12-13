@@ -10,7 +10,7 @@
 # cancel the first, and that run's `conclusion`, the required check, would
 # report a failure.
 # Its guard reads its escape label from the API when it runs instead
-# (`no-changelog` for changelog-guard; `no-crate-bump` and its guard join
+# (`no-changelog` for changelog-guard, `spec` for spec-pr; `no-crate-bump` and its guard join
 # with the first published crate), and this workflow re-runs a guard whose verdict a later label change may have flipped. Re-running a job
 # re-runs its dependent jobs (the REST API, re-run a job from a workflow run),
 # so `conclusion` reports again in the same run.
@@ -58,7 +58,7 @@ jobs:
     name: pr-guards
     if: >-
       (github.event_name == 'pull_request'
-        && github.event.label.name == 'no-changelog')
+        && (github.event.label.name == 'no-changelog' || github.event.label.name == 'spec'))
       || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -78,6 +78,7 @@ jobs:
           # Each guard job and the label that escapes it.
           guards=(
             "changelog-guard no-changelog"
+            "spec-pr spec"
           )
           # Every API read goes through retry: GitHub answers 5xx bursts of a minute
           # or more, so it backs off for about five minutes before failing the job.

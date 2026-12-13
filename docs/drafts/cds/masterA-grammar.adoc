@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: CC-BY-ND-3.0
 = Grammar
 
 Expressions are EL and follow the EL grammar at the pin of the preface; this specification adds no production to it. The text forms this specification does add are given below in ABNF (RFC 5234, with the case-sensitive string notation of RFC 7405). `ALPHA`, `DIGIT` and `HEXDIG` are the core rules of RFC 5234.

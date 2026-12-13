@@ -162,7 +162,7 @@ fn module(spec: &Value, set: &ModuleSet) -> Result<Value, String> {
     let mut document = match (spec.get("base"), spec.get("document")) {
         (Some(base), None) => {
             let name = base.as_str().ok_or("base is no name")?;
-            let path = root().join(format!("docs/drafts/cds/examples/{name}.module.json"));
+            let path = root().join(format!("conformance/cds-cases/bases/{name}.module.json"));
             let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             serde_json::from_slice(&bytes).map_err(|e| e.to_string())?
         }
