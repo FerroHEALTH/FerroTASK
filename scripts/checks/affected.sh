@@ -95,6 +95,7 @@ classify() {
     scripts/checks/test-timing.sh | scripts/checks/one-form.sh) echo inert ;;
     scripts/checks/generated-files.sh | scripts/checks/generated.list) echo inert ;;
     scripts/checks/design-record.sh | scripts/checks/ci-gates.sh) echo inert ;;
+    scripts/checks/doc-length.sh | scripts/checks/doc-length.txt) echo inert ;;
     scripts/checks/draft-bmm.sh | scripts/checks/image-registry.sh) echo inert ;;
     # The GHCR mirror helper, run by mirror-images.yml and the image-registry
     # guard, which no cargo result reads.
