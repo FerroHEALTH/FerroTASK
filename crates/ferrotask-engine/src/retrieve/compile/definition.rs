@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 
 use openehr_cds::draft::cds_3_0::data::data_requirement::DataRequirement;
 use openehr_its::opt14::types::{
-    CArchetypeRoot, CAttribute, CObject, Intervalofinteger, OperationalTemplate,
+    CArchetypeRoot, CAttribute, CObject, CPrimitive, Intervalofinteger, OperationalTemplate,
 };
 use openehr_rm::Generation;
 
@@ -22,9 +22,19 @@ use super::{Element, Fault, RequirementError};
 use crate::retrieve::templates::{Templates, archetype_roots};
 
 /// What a path reaches in one archetype root: the RM types of the one node
-/// it ends at.
+/// it ends at, and whether every node constrains its date to a full date.
 struct Reach {
     types: BTreeSet<String>,
+    full_date: bool,
+}
+
+/// What the path checks learned of a requirement.
+pub(super) struct Checked {
+    /// The events node its rows follow, when it gives one row per event.
+    pub(super) events: Option<String>,
+    /// Whether every template constrains its anchor to at least a full
+    /// date (master06, "The time predicate").
+    pub(super) anchor_full_date: bool,
 }
 
 /// One node a walk stands on.
@@ -47,8 +57,7 @@ struct Bound<'p> {
 }
 
 /// Checks the element and anchor paths against the templates the
-/// requirement is judged by, and returns the events node its rows follow,
-/// when it gives one row per event.
+/// requirement is judged by, and returns what the time predicate needs.
 pub(super) fn check(
     requirement: &DataRequirement,
     rm_class: &str,
@@ -56,7 +65,7 @@ pub(super) fn check(
     templates: &Templates,
     rm: Generation,
     path: &str,
-) -> Result<Option<String>, RequirementError> {
+) -> Result<Checked, RequirementError> {
     let archetype_id = requirement.archetype_id.as_str();
     let anchor_path = requirement
         .window
@@ -118,10 +127,12 @@ pub(super) fn check(
             }
         }
     }
+    let mut anchor_full_date = true;
     if let Some(anchor) = anchor_path {
         let pointer = format!("{path}/window");
         for root in &roots {
             let reach = reach(root, anchor, skip, rm, &format!("{pointer}/anchor"))?;
+            anchor_full_date &= reach.full_date;
             if let Some(constrained) = reach.types.iter().find(|constrained| {
                 !rm_is_a(rm, base(constrained), "DV_DATE_TIME")
                     && !rm_is_a(rm, base(constrained), "DV_DATE")
@@ -132,8 +143,60 @@ pub(super) fn check(
                 ));
             }
         }
+    } else {
+        let default = default_anchor(rm_class, events.as_deref());
+        anchor_full_date = default.is_some_and(|anchor| {
+            roots.iter().all(|root| {
+                reach(root, &anchor, usize::MAX, rm, path).is_ok_and(|reach| reach.full_date)
+            })
+        });
     }
-    Ok(events)
+    Ok(Checked {
+        events,
+        anchor_full_date,
+    })
+}
+
+/// The path within the entry of the default anchor of master06, "Time
+/// window and anchor"; `None` for the composition's `context/start_time`.
+fn default_anchor(rm_class: &str, events: Option<&str>) -> Option<String> {
+    match (rm_class, events) {
+        ("OBSERVATION", Some(events)) => Some(format!("{events}/time")),
+        ("OBSERVATION", None) => Some("/data/origin".to_owned()),
+        ("ACTION", _) => Some("/time".to_owned()),
+        _ => None,
+    }
+}
+
+/// Whether the node `at` constrains its `value` to a date of at least year,
+/// month and day: a `C_DATE` or `C_DATE_TIME` pattern that opens with
+/// `YYYY-MM-DD`.
+fn full_date(at: &At<'_>) -> bool {
+    let At::Constrained { attributes, .. } = at else {
+        return false;
+    };
+    let Some(value) = attributes
+        .iter()
+        .find(|attribute| attribute_name(attribute) == "value")
+    else {
+        return false;
+    };
+    let children = match value {
+        CAttribute::CMultipleAttribute(multiple) => &multiple.children,
+        CAttribute::CSingleAttribute(single) => &single.children,
+    };
+    !children.is_empty()
+        && children.iter().all(|child| {
+            let CObject::CPrimitiveObject(object) = child else {
+                return false;
+            };
+            let pattern = match object.item.as_deref() {
+                Some(CPrimitive::CDate(date)) => date.pattern.as_deref(),
+                Some(CPrimitive::CDateTime(date_time)) => date_time.pattern.as_deref(),
+                _ => None,
+            };
+            pattern.is_some_and(|pattern| pattern.starts_with("YYYY-MM-DD"))
+        })
 }
 
 /// Returns the RM types the template admits at the one node the
@@ -237,7 +300,10 @@ fn reach(
             At::Constrained { rm_type, .. } | At::Open(rm_type) => (*rm_type).to_owned(),
         })
         .collect();
-    Ok(Reach { types })
+    Ok(Reach {
+        types,
+        full_date: standing.iter().all(full_date),
+    })
 }
 
 /// Takes one step from `at` along the attribute `name`, to the children the

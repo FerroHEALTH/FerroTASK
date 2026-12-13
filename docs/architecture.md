@@ -2042,10 +2042,10 @@ The query is built as an `openehr-query` syntax tree and printed by
 that crate's canonical printer with no string joining, and it reads every
 candidate entry of the requirement's archetype in one EHR, parameterised by
 EHR id. Every path is checked at load against the deployment's operational
-templates. The window and the currency are never compiled into the
-query, since AQL compares neither by the draft's temporal rules; the engine
-applies the window, the currency, the selection, the uncertain-row rule,
-the order, the reduction and the cardinality to the rows the CDR returns.
+templates. A window or a currency adds the draft's time predicate, whose
+literals each request fills at its instant; it only narrows what the CDR
+returns, and the engine applies the window, the currency, the selection,
+the uncertain-row rule, the order, the reduction and the cardinality.
 A terminology function in a selection is never compiled into AQL either:
 the engine evaluates the selection on each row after the read (5.4).
 
