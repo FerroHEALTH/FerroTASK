@@ -9,6 +9,6 @@
   `openehr-audit-details`. `POST /definition` loads a decision module by
   every CDS 3.0.0 load check, a published one only under the deployment's
   `[[keys.module_trust]]` keys, `GET /definition` lists the artefacts,
-  `GET .../load_report` reads the automation policy's report, and `PUT
+  `GET /definition/{id}?view=load_report` reads the automation policy's report, and `PUT
   .../lifecycle_state` moves a definition or a module under `If-Match`. A
   refusal of the automation policy answers `P-POLICY`.

@@ -167,7 +167,7 @@ async fn through_the_routes() {
     assert_eq!(vec!["cds", "tp"], kinds, "one list of both kinds: {listed}");
 
     let (status, report) = case
-        .get(&format!("/definition/{MODULE_ID}/load_report"))
+        .get(&format!("/definition/{MODULE_ID}?view=load_report"))
         .await;
     assert_eq!(StatusCode::OK, status, "{report}");
     assert_eq!("note_count", report["outputs"][0]["output"]);

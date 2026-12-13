@@ -661,21 +661,66 @@ fn represented(stored: &StoredArtefact) -> Result<Read, ApiError> {
     })
 }
 
+/// The `view` a definition read names and the rest of its query.
+fn view_of(query: Option<&str>) -> (Option<String>, String) {
+    let mut view = None;
+    let mut rest = url::form_urlencoded::Serializer::new(String::new());
+    for (name, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
+        if name == "view" {
+            view = Some(value.into_owned());
+        } else {
+            rest.append_pair(&name, &value);
+        }
+    }
+    (view, rest.finish())
+}
+
 /// `GET /definition/{definition_id}`: `get_definition`, the work plan or
 /// task definition or the decision module loaded under its complete
 /// identifier, with its entity tag.
 ///
+/// With `view=load_report` it answers the automation policy's load report
+/// of the artefact, and with `view=data_requirement`, `instant` and
+/// `time_zone` a deployed module's `data_requirements` (CDS 3.0.0 draft
+/// master10).
+///
 /// # Errors
 ///
 /// [`proc::NOT_FOUND`] when none is loaded, the forbidden code of its
-/// family, and [`proc::UNAVAILABLE`].
+/// family, [`proc::REQUEST`] for a query the read does not take or a
+/// definition's data requirements, the errors of `data_requirements`, and
+/// [`proc::UNAVAILABLE`].
 pub async fn get(
     api: Shared,
     principal: Principal,
     Path(definition_id): Path<String>,
+    RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
-    let (stored, tag) = tagged(&api, &principal, &definition_id).await?;
-    Ok(binding::read(&represented(&stored)?, Some(&tag)))
+    let (view, rest) = view_of(query.as_deref());
+    match view.as_deref() {
+        None if rest.is_empty() => {
+            let (stored, tag) = tagged(&api, &principal, &definition_id).await?;
+            Ok(binding::read(&represented(&stored)?, Some(&tag)))
+        }
+        Some("load_report") if rest.is_empty() => {
+            let stored = artefact(&api, &principal, &definition_id).await?;
+            report(&api, &stored)
+        }
+        Some("data_requirement") => {
+            let stored = artefact(&api, &principal, &definition_id).await?;
+            if stored.kind != ArtefactKind::Cds {
+                return Err(ApiError::new(
+                    proc::REQUEST,
+                    "only a decision module has data requirements",
+                ));
+            }
+            crate::api::evaluations::data_requirements(&api, &definition_id, &rest).await
+        }
+        _ => Err(ApiError::new(
+            proc::REQUEST,
+            "the read takes view=load_report, or view=data_requirement with instant and time_zone",
+        )),
+    }
 }
 
 /// The artefact loaded under `id`, which `principal`'s grant covers, with
@@ -743,19 +788,9 @@ struct LoadAnswer {
     refusals: Vec<String>,
 }
 
-/// `GET /definition/{id}/load_report`: the automation policy's load report
-/// of the artefact (`docs/architecture.md` section 10.3).
-///
-/// # Errors
-///
-/// The not-found code when none is loaded, the forbidden code of its
-/// family, and the unavailable code.
-pub async fn report(
-    api: Shared,
-    principal: Principal,
-    Path(id): Path<String>,
-) -> Result<Response, ApiError> {
-    let stored = artefact(&api, &principal, &id).await?;
+/// `GET /definition/{id}?view=load_report`: the automation policy's load
+/// report of the artefact `stored` (`docs/architecture.md` section 10.3).
+fn report(api: &Shared, stored: &StoredArtefact) -> Result<Response, ApiError> {
     let decl = crate::approval::declared(stored.kind, &stored.canonical)
         .map_err(|error| ApiError::store(&error))?;
     let settings = api.settings()?;

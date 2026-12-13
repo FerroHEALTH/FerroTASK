@@ -188,13 +188,11 @@ each route for every resource:
 | `POST` | `/definition/validation` | `user/plan-*.c` | the record or body | any caller the scope admits |
 | `GET` | `/definition` | `user/plan-*.s` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
 | `GET` | `/definition/{definition_id}` | `user/plan-*.r` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
-| `GET` | `/definition/{definition_id}/load_report` | `user/plan-*.r` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
 | `GET` | `/definition/{definition_id}/approval` | `user/plan-*.r` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
 | `POST` | `/definition/{definition_id}/approval` | `user/plan-*.u` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
 | `GET` | `/definition/{definition_id}/approval/{row}` | `user/plan-*.r` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
 | `POST` | `/definition/{definition_id}/retirement` | `user/plan-*.d` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
 | `PUT` | `/definition/{definition_id}/lifecycle_state` | `user/plan-*.u` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
-| `GET` | `/definition/{definition_id}/data_requirement` | `user/module-*.r` | the path's `definition_id` | any caller the scope admits |
 | `GET` | `/definition/{definition_id}/automation_grant` | `user/module-*.r` | the path's `definition_id` | any caller the scope admits |
 | `POST` | `/definition/{definition_id}/automation_grant` | `user/module-*.u` | the path's `definition_id` | any caller the scope admits |
 | `GET` | `/definition/{definition_id}/automation_grant/{grant}` | `user/module-*.r` | the path's `definition_id` | any caller the scope admits |
@@ -252,7 +250,6 @@ each route for every resource:
 | `POST` | `/halt` | `user/admin-halt.c` | the area `halt` | an administrator or a clinical approver |
 | `GET` | `/halt/{id}` | `user/admin-halt.r` | the area `halt` | an administrator or a clinical approver |
 | `DELETE` | `/halt/{id}` | `user/admin-halt.d` | the area `halt` | an administrator or a clinical approver |
-| `GET` | `/held_commit` | `user/admin-halt.s` | the area `halt` | an administrator or a clinical approver |
 | `POST` | `/held_commit/{commit_id}/decision` | `user/admin-halt.u` | the area `halt` | an administrator or a clinical approver |
 | `POST` | `/subscription` | `user/admin-subscription.c` | the area `subscription` | any caller the scope admits |
 | `GET` | `/subscription/{uid}` | `user/admin-subscription.r` | the area `subscription` | any caller the scope admits |
