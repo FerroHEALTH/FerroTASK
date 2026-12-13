@@ -1,0 +1,57 @@
+{
+  "benchmark": "retrieve",
+  "readings": 35040,
+  "every_minutes": 15,
+  "before": {
+    "rows": 10000,
+    "p50_millis": 390,
+    "max_millis": 579
+  },
+  "windows": [
+    {
+      "start_offset": "-PT6H",
+      "rows_kept": 25,
+      "after": {
+        "rows": 241,
+        "p50_millis": 377,
+        "max_millis": 472
+      }
+    },
+    {
+      "start_offset": "-P1D",
+      "rows_kept": 97,
+      "after": {
+        "rows": 337,
+        "p50_millis": 429,
+        "max_millis": 445
+      }
+    },
+    {
+      "start_offset": "-P7D",
+      "rows_kept": 673,
+      "after": {
+        "rows": 913,
+        "p50_millis": 535,
+        "max_millis": 722
+      }
+    },
+    {
+      "start_offset": "-P30D",
+      "rows_kept": 2881,
+      "after": {
+        "rows": 3121,
+        "p50_millis": 454,
+        "max_millis": 574
+      }
+    },
+    {
+      "start_offset": "-P90D",
+      "rows_kept": 8641,
+      "after": {
+        "rows": 8881,
+        "p50_millis": 639,
+        "max_millis": 715
+      }
+    }
+  ]
+}

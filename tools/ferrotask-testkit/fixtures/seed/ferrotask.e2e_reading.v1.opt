@@ -199,7 +199,7 @@
                         </occurrences>
                         <node_id></node_id>
                         <item xsi:type="C_DATE_TIME">
-                          <pattern>YYYY-MM-DDTHH:MM:SS</pattern>
+                          <pattern>yyyy-mm-ddTHH:MM:SS</pattern>
                         </item>
                       </children>
                     </attributes>
