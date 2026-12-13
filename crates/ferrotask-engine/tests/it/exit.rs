@@ -10,7 +10,7 @@
 use crate::fixture::{blank_task, uid};
 use ferrotask_engine::execution::{OpenTask, Work};
 use ferrotask_engine::exit::{self, Exit, ExitError, Exited, SettledItem};
-use ferrotask_engine::history::{Attribution, Pending};
+use ferrotask_engine::history::{self, Attribution, Pending};
 use ferrotask_engine::lifecycle::{Commits, Task, WorkedBy};
 use ferrotask_engine::moves::Stamp;
 use ferrotask_engine::moves::hold::{self, Answerer};
@@ -27,8 +27,6 @@ use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use serde_json::json;
 
@@ -124,39 +122,49 @@ fn holds() -> impl FnMut() -> HierObjectId {
     }
 }
 
-/// Each event as `(class, item, detail)`: a transition's verb and state, a
-/// structure event's kind, a dispatch event's kind, a status change.
+/// Each event as `(item, detail)`: a transition's verb and state, an
+/// aggregate change's state, a hold's creation, an occurrence's kind, a
+/// dispatch event's kind and a status change.
 fn events(events: &[Pending]) -> Vec<(String, String)> {
+    let item = |target: Option<&HierObjectId>| {
+        let target = target.map_or("", HierObjectId::value);
+        if target == uid(900).value() {
+            return "ward_round".to_owned();
+        }
+        (1..10)
+            .find(|n| uid(*n).value() == target)
+            .map_or_else(String::new, |n| format!("t{n}"))
+    };
     events
         .iter()
-        .map(|pending| match pending.event() {
-            ExecutionEvent::TaskTransitionEvent(event) => match event.as_ref() {
-                TaskTransitionEvent::TaskTransitionEvent(data) => (
-                    data.item_id.clone(),
-                    format!(
-                        "{} {}",
-                        data.transition
-                            .as_ref()
-                            .map_or("aggregate", TaskTransition::as_str),
-                        data.to_state.as_str()
-                    ),
+        .map(|pending| {
+            let event = pending.event();
+            let change = history::change(event);
+            let set = |name: &str| {
+                change
+                    .and_then(|change| change.get(name))
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+            };
+            match event {
+                ExecutionEvent::TaskTransitionEvent(moved) => (
+                    item(moved.target.as_ref()),
+                    format!("{} {}", moved.transition.as_str(), set("state").unwrap()),
                 ),
-                TaskTransitionEvent::ItemExecutionCreatedEvent(_) => {
-                    panic!("an exit creates nothing")
+                ExecutionEvent::RecordEvent(_) if set("_type").as_deref() == Some("HOLD") => {
+                    (String::new(), "hold_opened".to_owned())
                 }
-            },
-            ExecutionEvent::StructureEvent(event) => (
-                event.item_id.clone().unwrap_or_default(),
-                event.kind.as_str().to_owned(),
-            ),
-            ExecutionEvent::DispatchEvent(event) => (String::new(), event.kind.as_str().to_owned()),
-            ExecutionEvent::ExecutionStatusEvent(event) => match event.as_ref() {
-                ExecutionStatusEvent::ExecutionStatusEvent(data) => {
-                    (String::new(), data.to_status.as_str().to_owned())
-                }
-                _ => panic!("a status change"),
-            },
-            other => panic!("an exit records no {other:?}"),
+                ExecutionEvent::RecordEvent(record) => match set("state") {
+                    Some(state) => (item(record.target.as_ref()), format!("aggregate {state}")),
+                    None => (String::new(), set("status").unwrap()),
+                },
+                ExecutionEvent::OccurrenceEvent(occurrence) => (
+                    occurrence.item_id.clone().unwrap_or_default(),
+                    "exited".to_owned(),
+                ),
+                ExecutionEvent::DispatchEvent(event) => (String::new(), event.kind.as_str().to_owned()),
+                other => panic!("an exit records no {other:?}"),
+            }
         })
         .collect()
 }
@@ -213,7 +221,7 @@ fn a_non_interrupting_exit_ends_unstarted_work_and_completes_when_started_work_e
         ],
         events(&exiting.events)
     );
-    let settled = exit::settle(Exited::Group(&group), &spec.outcome, &now).unwrap();
+    let settled = exit::settle(Exited::Group(&group), spec.outcome.as_ref().unwrap(), &now).unwrap();
     let SettledItem::Group(exited) = &settled.item else {
         panic!("a group settles as a group");
     };
@@ -314,6 +322,7 @@ fn a_hold_ends_by_acknowledgement_or_once_its_hold_until_passes_with_the_exit_s_
         &exiting.holds[0],
         Answerer::Owner,
         person(),
+        None,
         person_task,
         &TaskState::Underway,
         Stamp {
@@ -441,11 +450,8 @@ fn a_confirmed_exit_is_the_confirming_person_s_act() {
     let ExecutionEvent::TaskTransitionEvent(event) = exiting.events[0].event() else {
         panic!("a transition");
     };
-    let TaskTransitionEvent::TaskTransitionEvent(data) = event.as_ref() else {
-        panic!("a move");
-    };
-    assert_eq!(EventSource::Performer, data.source);
-    assert_eq!(Some(uid(600)), data.proposal);
+    assert_eq!(EventSource::Performer, event.source);
+    assert_eq!(Some(uid(600)), event.proposal);
     let unconfirmed = exit::exit(
         &Exit {
             spec: &spec,

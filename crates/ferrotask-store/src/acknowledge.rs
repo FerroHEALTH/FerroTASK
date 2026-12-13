@@ -298,10 +298,3 @@ fn outcome(
     let event = step.event(header, &task, &moved)?;
     Ok((moved, event))
 }
-
-/// The instant `now` as a record's time.
-fn header_time(
-    now: &ZonedDateTime,
-) -> openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime {
-    Header::new(now, Attribution::system()).time().clone()
-}
