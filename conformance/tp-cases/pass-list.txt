@@ -125,9 +125,16 @@ cases/E14/join-count.case.json
 cases/E14/join-unreachable-none.case.json
 cases/E14/join-unreachable-one.case.json
 cases/E16/replace-names-both.case.json
+cases/E17/beyond-max-additions-refused.case.json
 cases/E18/notify-leaves-the-task-open.case.json
 cases/E18/planned-task-fails.case.json
 cases/E18/underway-task-is-held.case.json
+cases/E19/choice-override-allowed.case.json
+cases/E19/choice-override-prohibited.case.json
+cases/E19/choice-override-with-reason.case.json
+cases/E19/start-early-allowed.case.json
+cases/E19/start-early-prohibited.case.json
+cases/E19/start-early-with-reason.case.json
 cases/E2/repeat-reaches-one-iteration.case.json
 cases/E2/sequential-reaches-one.case.json
 cases/E20/before-the-item-is-reached.case.json
@@ -139,6 +146,8 @@ cases/E22/data-required.case.json
 cases/E22/failed.case.json
 cases/E22/not-applicable.case.json
 cases/E22/refused.case.json
+cases/E24/exit-cancelled-member-succeeds.case.json
+cases/E24/performer-cancel-of-required-refused.case.json
 cases/E25/after-end.case.json
 cases/E25/after-start.case.json
 cases/E25/before-end.case.json
@@ -160,10 +169,7 @@ cases/E9/exit-hold-released.case.json
 cases/L/worked-example-loads.case.json
 pending E11: callbacks (#834)
 pending E15: change detection (#834)
-pending E17: discretionary items (#834)
-pending E19: start_early and choice overrides (#834)
 pending E23: condition classification and data_absent proposals (#834)
-pending E24: required members cancelled (#834)
 pending E4: group and plan aggregate state (#834)
 pending E6: entered in error in an open group (#834)
 pending E7: engine moves and the never-list (#834)
@@ -179,4 +185,4 @@ pending W2: allocation on task executions (#834)
 pending W3: bulk operations (#834)
 pending W4: population counts (#834)
 pending W5: confirm, reject and acknowledge (#834)
-total 179
+total 185
