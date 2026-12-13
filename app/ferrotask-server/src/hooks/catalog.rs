@@ -74,8 +74,8 @@ pub struct Deployed {
 /// How a deployed module is named to a reader: its title and its purpose.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Described {
-    /// The module's concept, the name its identifier carries (CDS 3.0.0
-    /// draft master03, `MODULE_ID`).
+    /// The module's title, or the concept its identifier carries (CDS
+    /// 3.0.0 draft master03, "Intended use").
     pub title: String,
     /// The module's purpose in the rendering language.
     pub purpose: Option<String>,
@@ -83,7 +83,6 @@ pub struct Described {
 
 /// Describes `module` in the first of `languages` it carries, then in its
 /// original language.
-// NOTE: CDS 3.0.0 draft master14, DECISION_SERVICE_DESCRIPTOR.title: the module model has no title, so the identifier's concept stands for it.
 #[must_use]
 pub fn describe<'a>(
     module: &LoadedModule,
@@ -91,19 +90,25 @@ pub fn describe<'a>(
 ) -> Described {
     let definition = module.module();
     let language = ferrotask_cds::render::language(module, languages);
-    let id = definition.id.value.as_str();
-    let concept = id.split_once("::").map_or(id, |(_, rest)| rest);
-    let title = concept
-        .split_once(".v")
-        .map_or(concept, |(concept, _)| concept)
-        .to_owned();
-    let purpose = definition
+    let item = definition
         .description
         .as_ref()
         .and_then(|description| description.details.as_ref())
-        .and_then(|details| details.get(&language).or_else(|| details.values().next()))
-        .map(|item| item.purpose.clone());
-    Described { title, purpose }
+        .and_then(|details| details.get(&language).or_else(|| details.values().next()));
+    let id = definition.id.value.as_str();
+    let concept = id.split_once("::").map_or(id, |(_, rest)| rest);
+    let title = item
+        .and_then(|item| item.other_details.as_ref()?.get("title").cloned())
+        .unwrap_or_else(|| {
+            concept
+                .split_once(".v")
+                .map_or(concept, |(concept, _)| concept)
+                .to_owned()
+        });
+    Described {
+        title,
+        purpose: item.map(|item| item.purpose.clone()),
+    }
 }
 
 /// One hook a deployment binds: a `TRIGGER_BINDING` of kind `cds_hook`.
