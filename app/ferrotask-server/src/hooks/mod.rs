@@ -191,16 +191,7 @@ pub fn routes(wiring: Wiring<'_>) -> Router {
         );
         return Router::new();
     };
-    let built = ferrotask_cdr::credentials::ServiceToken::new(identity.grant.clone())
-        .ok()
-        .and_then(|token| {
-            ferrotask_cdr::credentials::ServiceCdr::new(
-                &ferrotask_cdr::adapter::Config::new((*identity.tls).clone()),
-                crate::cdr::location(Arc::clone(wiring.settings)),
-                token,
-            )
-            .ok()
-        });
+    let built = crate::cdr::service_cdr(identity, wiring.settings, None).ok();
     let Some(cdr) = built else {
         tracing::error!(
             "the CDS Service's CDR client does not build; the CDS Service is not served"
