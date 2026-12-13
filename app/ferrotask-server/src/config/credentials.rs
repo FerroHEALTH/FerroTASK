@@ -25,8 +25,12 @@
 //! a person's calls reach the CDR under that person's identity (sections 9.5
 //! and 11.3); FerroTASK authenticates to it as the service identity's client,
 //! so it needs `[credentials.service_cdr]`, and its scope is the `cdr`
-//! runtime setting's ceiling, never a key of the table. No specification
-//! governs the keys: our own design.
+//! runtime setting's ceiling, never a key of the table.
+//! `[[credentials.systems]]` is one entry per external system or
+//! organisation FerroTASK dispatches to (section 7.6): its `service` name or
+//! its `organisation`'s `PARTY_REF`, and its `endpoint`, the family's
+//! outbound table with the system's origin `url`, its TLS, its credential
+//! and its retry. No specification governs the keys: our own design.
 
 use std::path::PathBuf;
 
@@ -34,6 +38,7 @@ use std::sync::Arc;
 
 use ferrohealth_smart::client::assertion::AssertionKey;
 use ferrohealth_smart::client::{ClientCredentials, Endpoint, PresentedTls, Tls};
+use ferrohealth_smart::config::endpoint::EndpointSection;
 use ferrohealth_smart::config::onward::{OnwardLane, OnwardSection};
 use ferrohealth_smart::jws::algorithm::Algorithm;
 use ferrohealth_smart::kind::IssuerKind;
@@ -65,6 +70,36 @@ pub struct CredentialsSection {
     /// The CDR authorization server's token exchange for a person's calls.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub onward: Option<OnwardSection>,
+    /// The outbound client of each external system or organisation.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub systems: Vec<SystemSection>,
+}
+
+/// One `[[credentials.systems]]` entry as written.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SystemSection {
+    /// The system, by the name a `SYSTEM_CALL.service` gives; one of
+    /// `service` and `organisation`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
+    /// The organisation, by the `PARTY_REF` an external request's
+    /// `recipient.organisation` names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organisation: Option<OrganisationSection>,
+    /// The outbound client: the origin every endpoint of the target lies
+    /// under, its TLS, its credential and its retry.
+    pub endpoint: EndpointSection,
+}
+
+/// An organisation's `PARTY_REF`.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganisationSection {
+    /// The `PARTY_REF`'s namespace.
+    pub namespace: String,
+    /// The `PARTY_REF`'s id.
+    pub id: String,
 }
 
 /// A `[credentials.privacy_cdr]` or `[credentials.service_cdr]` table as
@@ -142,6 +177,9 @@ pub struct CredentialsSettings {
     pub service_cdr: Option<PrivacyCdr>,
     /// The token exchange for a person's calls, when one is configured.
     pub onward: Option<OnwardCdr>,
+    /// The outbound table of each external system or organisation, by
+    /// whom it addresses.
+    pub systems: std::collections::BTreeMap<crate::dispatch::Addressee, EndpointSection>,
 }
 
 impl CredentialsSection {
@@ -171,12 +209,60 @@ impl CredentialsSection {
             .as_ref()
             .map(|section| onward(section, service_cdr.as_ref()))
             .transpose()?;
+        let systems = systems(&self.systems)?;
         Ok(CredentialsSettings {
             privacy_cdr,
             service_cdr,
             onward,
+            systems,
         })
     }
+}
+
+/// Resolves `[[credentials.systems]]`: each entry names one service or one
+/// organisation, none twice, with an `https` origin.
+fn systems(
+    entries: &[SystemSection],
+) -> Result<std::collections::BTreeMap<crate::dispatch::Addressee, EndpointSection>, Error> {
+    let mut systems = std::collections::BTreeMap::new();
+    for entry in entries {
+        let addressee = match (&entry.service, &entry.organisation) {
+            (Some(service), None) if !service.is_empty() => {
+                crate::dispatch::Addressee::Service(service.clone())
+            }
+            (None, Some(organisation)) => crate::dispatch::Addressee::Organisation(
+                ferrotask_engine::automation::load::Organisation {
+                    namespace: organisation.namespace.clone(),
+                    id: organisation.id.clone(),
+                },
+            ),
+            _ => {
+                return Err(refused(
+                    "systems",
+                    "service",
+                    "each entry names exactly one of service and organisation",
+                ));
+            }
+        };
+        if Url::parse(entry.endpoint.url.expose())
+            .ok()
+            .is_none_or(|url| url.scheme() != "https")
+        {
+            return Err(refused(
+                "systems",
+                "endpoint.url",
+                "a system's origin must be an https URL",
+            ));
+        }
+        if systems.insert(addressee, entry.endpoint.clone()).is_some() {
+            return Err(refused(
+                "systems",
+                "service",
+                "no service or organisation is named twice",
+            ));
+        }
+    }
+    Ok(systems)
 }
 
 /// Resolves the `onward` table, authenticating as `service`'s client.

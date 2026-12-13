@@ -32,6 +32,7 @@ pub mod config;
 pub mod contest;
 pub mod declaration;
 pub mod deploy;
+pub mod dispatch;
 pub mod done;
 pub mod evaluation;
 pub mod halt;

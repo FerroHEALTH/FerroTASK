@@ -690,7 +690,10 @@ CREATE INDEX hold_due ON hold (hold_until, hold_id) WHERE hold_state = 'open' AN
 -- went to, so a CALLBACK_NOTIFICATION is matched by that id alone and
 -- accepted only from that sender (section 7.6). A blocking dispatch that
 -- was made stays open until its task ends; every other one is closed when
--- it is recorded. It names no patient.
+-- it is recorded. It names no patient. A cancellation a timeout, an exit
+-- or the end of the execution records for an open dispatch is owed to its
+-- target until it is delivered: cancel_state 'owed', then 'delivered', each
+-- attempt that fails counted with the answer it got.
 CREATE TABLE dispatch (
   correlation_id uuid PRIMARY KEY,
   execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
@@ -702,6 +705,11 @@ CREATE TABLE dispatch (
   dispatch_state text NOT NULL CHECK (dispatch_state IN ('open', 'closed')),
   sent_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   closed_at timestamptz,
+  cancel_state text CHECK (cancel_state IN ('owed', 'delivered')),
+  cancel_attempts integer NOT NULL DEFAULT 0 CHECK (cancel_attempts >= 0),
+  cancel_next_at timestamptz,
+  cancel_failure text,
+  CONSTRAINT dispatch_cancel_owed_when CHECK ((cancel_state = 'owed') = (cancel_next_at IS NOT NULL)),
   CONSTRAINT dispatch_one_target CHECK (
     (service IS NOT NULL AND operation IS NOT NULL
       AND organisation_namespace IS NULL AND organisation_id IS NULL)
@@ -712,8 +720,10 @@ CREATE TABLE dispatch (
 );
 CREATE INDEX dispatch_by_execution ON dispatch (execution_id);
 CREATE UNIQUE INDEX dispatch_one_open ON dispatch (task_execution_id) WHERE dispatch_state = 'open';
+CREATE INDEX dispatch_cancel_owed ON dispatch (cancel_next_at) WHERE cancel_state = 'owed';
 
--- A dispatch keeps its execution, task and sender, and never reopens.
+-- A dispatch keeps its execution, task and sender, and never reopens; once
+-- closed only its owed cancellation moves on, and a delivered one stays.
 CREATE FUNCTION refuse_dispatch_change() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -721,7 +731,10 @@ BEGIN
       NEW.organisation_namespace, NEW.organisation_id, NEW.sent_at)
     IS DISTINCT FROM (OLD.correlation_id, OLD.execution_id, OLD.task_execution_id, OLD.service,
       OLD.operation, OLD.organisation_namespace, OLD.organisation_id, OLD.sent_at)
-    OR OLD.dispatch_state = 'closed'
+    OR (OLD.dispatch_state = 'closed'
+      AND (NEW.dispatch_state, NEW.closed_at) IS DISTINCT FROM (OLD.dispatch_state, OLD.closed_at))
+    OR OLD.cancel_state = 'delivered'
+    OR (OLD.cancel_state = 'owed' AND NEW.cancel_state IS NULL)
   THEN
     RAISE EXCEPTION 'dispatch % keeps its sender and closes once', OLD.correlation_id
       USING ERRCODE = 'check_violation', CONSTRAINT = 'dispatch_keeps_sender';

@@ -1174,6 +1174,23 @@ unattended. An `EXTERNAL_REQUEST_TASK` is a person's dispatch, made inside
 that person's own request under their identity. FerroTASK's own design
 under owner decision 9.
 
+**The dispatch on the wire.** A dispatch is a `POST` to the endpoint the
+`systems` setting gives the operation or the organisation, of a
+`DISPATCH_REQUEST`: `correlation_id`, `callback` (the callback route under
+`[auth] public_url`), `task_execution`, and `service` and `operation` for a
+system call or `request_kind` for an external request. Its cancellation is
+a `POST` of a `DISPATCH_CANCELLATION` naming the `correlation_id` to the
+same endpoint. Each goes through the outbound client of the target's
+`[[credentials.systems]]` entry (the family's endpoint table: its origin
+`url`, TLS, credential and retry), and an endpoint outside that origin is
+refused, so a change of the runtime setting never sends a system's token to
+another host. A `2xx` answer delivers it; any other is an error carrying the
+status. A cancellation a timeout, an exit or the end of the execution
+records is owed on its `dispatch` row in the transaction that records it,
+and a lane delivers it, waiting twice as long after each failed attempt up
+to ten minutes and recording the failure on the row, until a `2xx` answer.
+FerroTASK's own design.
+
 **An operation missing at dispatch.** An artefact naming an operation or an
 endpoint `systems` does not configure is refused at load. When the setting
 changes later, every dispatch checks the current snapshot: a missing
@@ -4501,9 +4518,9 @@ Each becomes a tracker issue, settled by the work of its milestone.
 - **Q9. Allocation.** Settled with #80 (section 7.7): the `performers` list
   of the `roles` runtime setting maps each role claim a customer's IdP
   issues to a role code, matched by terminology and code.
-- **Q11. External systems.** The wire shape of an organisation endpoint and
-  of an operation's endpoint for `SYSTEM_CALL` systems beyond `cdr.aql`. Each operation's signature, its action class and the rule for
-  calling it unattended are decided (section 7.6).
+- **Q11. External systems.** Settled (section 7.6, "The dispatch on the
+  wire"): a `DISPATCH_REQUEST` and a `DISPATCH_CANCELLATION` posted to the
+  endpoint, under the client `[[credentials.systems]]` names.
 - **Q12. Plan iconography.** The terms of the draw.io palettes, before the
   console uses them.
 - **Q13. Commit key placement.** Settled with #71 (section 9.4): a template
@@ -5207,7 +5224,7 @@ names every change.
 | `[store]` | bootstrap | the application, owner and retention store URLs with their `_file` secrets, and the pool size: how the process reaches the settings at all |
 | `[journal] sink` | bootstrap | the location of the published-head sink (8.5); a restore checks the store against it, so it cannot live in the store it checks |
 | `[keys]` | bootstrap | every key source: the lookup keys, the key-encryption key, the process role's journal key, the three roles' journal certificates a replay verifies against (`journal_certificates_file`), the anchor signing key (8.5), each of the algorithm section 26 requires, and the public keys a `published` decision module's signature verifies under, by signer namespace (`[[keys.module_trust]]`, 6.8), which only the operator who runs the deployment changes, in the file, read at start; a newly trusted key admits no module by itself, since every module also waits for its clinical approver (10.2), the second person the change needs; keys never enter the store |
-| `[credentials]` | bootstrap | the service identity's client key and mTLS certificate for the CDR (9.5), the privacy role's own CDR client credentials under `[credentials.privacy_cdr]` (8.5: `issuer` or `token_endpoint`, `client_id`, `assertion_key_file`, `assertion_key_id`, `cdr_trust_roots_file`), and the client credentials of the terminology server and of each external system, as `_file` secrets |
+| `[credentials]` | bootstrap | the service identity's client key and mTLS certificate for the CDR (9.5), the privacy role's own CDR client credentials under `[credentials.privacy_cdr]` (8.5: `issuer` or `token_endpoint`, `client_id`, `assertion_key_file`, `assertion_key_id`, `cdr_trust_roots_file`), and the client credentials of the terminology server, as `_file` secrets, and under `[[credentials.systems]]` one entry per external system or organisation, its `service` name or its `organisation`'s `PARTY_REF` with its `endpoint`, the family's outbound table (origin `url`, TLS, credential and retry) |
 | `[auth]` | bootstrap | `ferrohealth-smart`'s section: each authorisation server whose tokens the resource server trusts, with its audience (11.5), and the `post_quantum_only` switch, on unless set (26); beside it `public_url`, FerroTASK's public base URL, the default audience and the base of each CDS Hooks endpoint URL a client's JWT names (11.2), and `administrator_claim`, the role that names the administrator: without them no operator can sign in to make the first change |
 | `[audit]` | bootstrap | the audit record repository of `ihe-atna` with its credentials, the spool directory and the category map (11.5): every runtime settings step writes its access record through this lane, so the lane cannot be configured from the settings it records |
 | `[usage_report]` | bootstrap | the FerroPULSE switch of `ferrohealth-usage-report`, read at start and off in every test lane |

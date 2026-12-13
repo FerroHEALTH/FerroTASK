@@ -92,6 +92,37 @@ over `commit_audit/time_committed` through one stored query it registers,
 watch, never `composition-*`, so register those templates on the client
 at the authorization server.
 
+## External systems
+
+FerroTASK dispatches a system task, and its cancellation, to the endpoint
+the `systems` runtime setting gives its operation or organisation. Give each
+one a `[[credentials.systems]]` entry: `service` (the name a
+`SYSTEM_CALL.service` gives) or `organisation = { namespace, id }`, and an
+`endpoint` table with the system's origin `url`, its `tls`, its
+`credentials` (an OAuth 2.0 client credentials grant under `oauth`) and its
+`retry`. An operation endpoint outside that origin is refused. Each dispatch
+names its callback route under `[auth] public_url`, so set it. A
+cancellation that does not reach its system is tried again, waiting twice as
+long each time up to ten minutes, and the last failure stays on the
+dispatch.
+
+```toml
+[[credentials.systems]]
+service = "https://lab.example/orders"
+
+[credentials.systems.endpoint]
+url = "https://lab.example"
+
+[credentials.systems.endpoint.tls]
+trust_roots_file = "/etc/ferrotask/lab-roots.pem"
+
+[credentials.systems.endpoint.credentials.oauth]
+token_endpoint = "https://auth.lab.example/token"
+client_id = "ferrotask"
+client_auth = "private_key_jwt"
+private_key_file = "/run/secrets/lab-client.pem"
+```
+
 ## Who may call the API
 
 The REST API under `{base}/ferrotask/rest/openehr/v1` is a SMART App Launch 2.2.0 resource
