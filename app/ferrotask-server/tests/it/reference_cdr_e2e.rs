@@ -182,7 +182,17 @@ async fn a_deployed_requirement_compiles_against_the_seeded_cdr_and_reads_its_no
                 .unwrap();
             for ehr in &seed.ehrs {
                 let rows = adapter
-                    .query(&compiled.request(&ARTEFACT, &ehr.ehr_id))
+                    .query(
+                        &compiled
+                            .request(
+                                &ARTEFACT,
+                                &ehr.ehr_id,
+                                &"2026-03-31T10:00:00+00:00[UTC]"
+                                    .parse::<jiff::ZonedDateTime>()
+                                    .unwrap(),
+                            )
+                            .unwrap(),
+                    )
                     .await
                     .unwrap();
                 assert_eq!(

@@ -10,8 +10,9 @@
 //! [`compile`] checks a `DATA_REQUIREMENT` once at load and builds its one
 //! AQL query as an `openehr-query` tree, printed by that crate's canonical
 //! printer, which reads every candidate entry of the archetype in one EHR.
-//! The window and the currency are never compiled into the query, since AQL
-//! compares neither by the draft's temporal rules. [`rows`] runs the steps
+//! A window or a currency adds the draft's time predicate, which only
+//! narrows what the CDR returns: the window and the currency are applied
+//! in full to the rows by the draft's temporal rules. [`rows`] runs the steps
 //! that follow on the rows the caller expanded from the returned entries:
 //! the window, the currency, the selection verdicts, the uncertain-row
 //! rule, the order, the reduction and the cardinality. [`templates`] holds the

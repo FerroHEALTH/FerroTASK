@@ -79,7 +79,16 @@ fn cdr(module: &LoadedModule, compositions: &[(String, Value)]) -> Result<Fixtur
         ]);
     }
     for requirement in module.requirements() {
-        let query = requirement.request(&module.content_hash(), &ehr).query;
+        let query = requirement
+            .request(
+                &module.content_hash(),
+                &ehr,
+                &"2026-03-31T10:00:00+00:00[UTC]"
+                    .parse::<jiff::ZonedDateTime>()
+                    .unwrap(),
+            )
+            .unwrap()
+            .query;
         cdr = cdr.with_rows(
             &query,
             Some(&ehr),
