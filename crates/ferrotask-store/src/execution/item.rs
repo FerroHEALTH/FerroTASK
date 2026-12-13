@@ -14,6 +14,7 @@ use super::{
     Encoded, ExecutionError, Expected, ITEM_COLUMN, ItemHead, Opening, Scoping, Write, encode,
     ended, item_head, names_a_patient, uuid,
 };
+use crate::keys::Sealing;
 use crate::scope::ScopeKind;
 use crate::transition::Recording;
 
@@ -79,14 +80,18 @@ pub(super) async fn write_item(
     let head = item_head(record);
     let id = uuid(head.uid)?;
     let plan_execution = uuid(head.plan_execution)?;
+    let sealing = crate::keys::sealing(tx, record, recording).await?;
     let encoded = encode(
         record,
         names_a_patient(record),
         ITEM_COLUMN,
         id,
-        recording.subject,
+        sealing.key(),
     )?;
-    let listed = crate::worklist::task_columns(record, encoded.key_id.and(recording.subject))?;
+    let listed = crate::worklist::task_columns(record, encoded.key_id.and(sealing.key()))?;
+    if let Sealing::Patient(key) = sealing {
+        expected.patients.insert(id, key);
+    }
     let Some(row_version) = row_version else {
         let inserted = insert_item(
             tx,

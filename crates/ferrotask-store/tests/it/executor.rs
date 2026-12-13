@@ -175,6 +175,7 @@ pub(crate) fn recording(key: &SubjectKey) -> Recording<'_> {
         data_category: "default",
         subject: Some(key),
         service: Some(crate::support::SERVICE),
+        keyring: None,
     }
 }
 
@@ -187,8 +188,7 @@ pub(crate) async fn create(
     create_with(store, plan, key, &[volume()]).await
 }
 
-/// Creates [`EXECUTION`] of `plan` for the subject of `key` with
-/// `parameters`.
+/// Creates [`EXECUTION`] of `plan` for `key`'s subject with `parameters`.
 pub(crate) async fn create_with(
     store: &Store,
     plan: &WorkPlan,

@@ -501,6 +501,7 @@ where
                     data_category: self.data_category,
                     subject: key,
                     service: None,
+                    keyring: None,
                 },
             )
             .await;

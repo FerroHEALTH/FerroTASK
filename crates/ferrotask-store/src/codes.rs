@@ -104,7 +104,7 @@ pub async fn set_in(
     setting: Setting<'_>,
     recording: Recording<'_>,
 ) -> Result<Head, CodeError> {
-    let stored = execution::item(tx, setting.task, recording.subject).await?;
+    let stored = execution::item(tx, setting.task, recording.keys()).await?;
     let ItemExecution::TaskExecution(task) = stored.record else {
         return Err(CodeError::NotATask);
     };

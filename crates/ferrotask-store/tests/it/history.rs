@@ -37,6 +37,7 @@ const RECORDING: Recording<'static> = Recording {
     data_category: "default",
     subject: None,
     service: None,
+    keyring: None,
 };
 
 /// The task `t1` in `state`.
@@ -212,6 +213,7 @@ async fn a_refused_or_failed_transition_stores_nothing() {
             data_category: "",
             subject: None,
             service: None,
+            keyring: None,
         },
         |_| Ok::<_, std::io::Error>(step("available", "commence", "underway")),
     )

@@ -37,6 +37,15 @@ CREATE TABLE subject_key (
   CONSTRAINT subject_key_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm'))
 );
 
+-- A party-keyed subject (a focus that resolved to no EHR) linked to the
+-- EHR's subject it later resolved to, so erasing the EHR's subject erases
+-- the party's key with it (section 8.5).
+CREATE TABLE subject_key_link (
+  party_key_id uuid NOT NULL REFERENCES subject_key (key_id) ON DELETE CASCADE,
+  ehr_key_id uuid NOT NULL REFERENCES subject_key (key_id) ON DELETE CASCADE,
+  PRIMARY KEY (party_key_id, ehr_key_id)
+);
+
 -- One row: the id of the current lookup key, changed only by
 -- `keys rotate-lookup` under the journal lock (section 25.9). It is unset
 -- until the server records the first lookup key it is configured with.

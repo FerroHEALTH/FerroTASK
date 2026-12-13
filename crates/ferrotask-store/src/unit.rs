@@ -29,6 +29,7 @@ use uuid::Uuid;
 use crate::execution::{self, Change, ExecutionError, Stored, Write, item_head};
 use crate::executor::ExecutorError;
 use crate::history::Head;
+use crate::keys::Keys;
 use crate::seal::SubjectKey;
 use crate::timing::task_definitions;
 use crate::transition::Recording;
@@ -77,13 +78,14 @@ impl<'c> Unit<'c> {
     pub(crate) async fn state(
         &mut self,
         execution_id: Uuid,
-        key: Option<&SubjectKey>,
+        keys: impl Into<Keys<'_>>,
     ) -> Result<Arc<State>, ExecutorError> {
-        let key_id = key.map(SubjectKey::key_id);
+        let keys = keys.into();
+        let key_id = keys.subject().map(SubjectKey::key_id);
         if let Some((_, state)) = self.kept(execution_id).filter(|(kept, _)| *kept == key_id) {
             return Ok(Arc::clone(state));
         }
-        let state = Arc::new(State::read(self.conn, execution_id, key).await?);
+        let state = Arc::new(State::read(self.conn, execution_id, keys).await?);
         self.kept = Some((key_id, Arc::clone(&state)));
         Ok(state)
     }
@@ -153,11 +155,12 @@ impl State {
     pub(crate) async fn read(
         tx: &mut PgConnection,
         execution_id: Uuid,
-        key: Option<&SubjectKey>,
+        keys: impl Into<Keys<'_>>,
     ) -> Result<Self, ExecutorError> {
-        let work_plan = execution::work_plan(tx, execution_id, key).await?;
+        let keys = keys.into();
+        let work_plan = execution::work_plan(tx, execution_id, keys.subject()).await?;
         let plans = execution::plans(tx, execution_id).await?;
-        let items = execution::items(tx, execution_id, key).await?;
+        let items = execution::items(tx, execution_id, keys).await?;
         let definition = crate::rearm::definition(tx, execution_id)
             .await
             .map_err(|error| ExecutorError::Read(Box::new(error)))?;
