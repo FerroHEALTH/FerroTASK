@@ -3,11 +3,12 @@
 
 //! The history model of the PROC 2.0.0 draft: every row of the transition
 //! table recorded as its `TASK_TRANSITION_EVENT` with the source its cause
-//! can have, one admitted event per `EXECUTION_EVENT` class, and a refusal
-//! per invariant the classes name. Every id is synthetic.
+//! can have, every change carried as the attributes it set and cleared and
+//! rebuilt by applying it, one admitted event per `EXECUTION_EVENT` class,
+//! and a refusal per invariant the classes name. Every id is synthetic.
 
 use ferrotask_engine::history::{
-    Attribution, EventRefusal, Header, ItemExecution, Move, Pending, aggregate, sources, transition,
+    self, Attribution, Delta, EventRefusal, Header, Move, Pending, Record, sources, transition,
 };
 use ferrotask_engine::lifecycle::{Cause, Commits, EngineMove, Item, TABLE, Task, WorkedBy};
 use jiff::ZonedDateTime;
@@ -19,9 +20,14 @@ use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+
+use crate::fixture::{self, blank_task};
 
 const PERSON: Item = Item::Task(Task {
     worked_by: WorkedBy::Person,
@@ -65,11 +71,12 @@ fn attribution(source: &EventSource) -> Attribution {
     Attribution::new(source.clone(), names_actor.then(actor)).unwrap()
 }
 
-fn execution() -> ItemExecution {
-    ItemExecution {
+fn task(state: &TaskState) -> TaskExecution {
+    TaskExecution {
         uid: ITEM.parse().unwrap(),
         item_id: "screen".to_owned(),
-        execution_number: 1,
+        state: state.clone(),
+        ..blank_task()
     }
 }
 
@@ -114,9 +121,7 @@ fn causes() -> Vec<Cause> {
     causes
 }
 
-fn proposal_for(
-    cause: &Cause,
-) -> Option<openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId> {
+fn proposal_for(cause: &Cause) -> Option<HierObjectId> {
     matches!(cause, Cause::Confirmed(_))
         .then(|| "3c1d2e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5".parse().unwrap())
 }
@@ -136,32 +141,27 @@ fn every_row_of_the_table_is_recorded_as_its_transition_event() {
                 };
                 for source in sources(&cause) {
                     let header = Header::new(&time(), attribution(source));
-                    let Ok((to, pending)) = transition(
-                        &execution(),
-                        &step,
-                        header,
-                        Vec::new(),
-                        proposal_for(&cause),
-                    ) else {
+                    let Ok(moved) = transition(&step, &header, proposal_for(&cause)) else {
                         continue;
                     };
                     covered = true;
-                    assert_eq!(row.to(), &to);
+                    assert_eq!(row.to(), moved.to());
+                    let before = task(row.from());
+                    let after = task(moved.to());
+                    let pending = moved.event(header, &before, &after).unwrap();
                     let ExecutionEvent::TaskTransitionEvent(event) = pending.at(9) else {
                         panic!("a move is a TASK_TRANSITION_EVENT");
                     };
-                    let TaskTransitionEvent::TaskTransitionEvent(data) = *event else {
-                        panic!("a move after creation is no creation event");
-                    };
-                    assert_eq!(9, data.sequence);
-                    assert_eq!(Some(row.from().clone()), data.from_state);
-                    assert_eq!(Some(row.verb().clone()), data.transition);
-                    assert_eq!(*row.to(), data.to_state);
-                    assert_eq!(source, &data.source);
-                    assert_eq!(ITEM, data.item_execution.value());
+                    assert_eq!(9, event.sequence);
+                    assert_eq!(*row.verb(), event.transition);
+                    assert_eq!(source, &event.source);
+                    assert_eq!(Some(ITEM), event.target.as_ref().map(HierObjectId::value));
+                    let change = event.change.as_deref().unwrap();
+                    assert_eq!(row.to().as_str(), change["state"], "{row:?}");
+                    assert_eq!("TASK_EXECUTION", change["_type"]);
                     assert_eq!(
                         matches!(cause, Cause::Confirmed(_)),
-                        data.proposal.is_some()
+                        event.proposal.is_some()
                     );
                 }
             }
@@ -182,7 +182,7 @@ fn a_move_the_table_refuses_is_never_recorded() {
     };
     let header = Header::new(&time(), attribution(&EventSource::Performer));
     assert!(matches!(
-        transition(&execution(), &step, header, Vec::new(), None),
+        transition(&step, &header, None),
         Err(EventRefusal::Move(_))
     ));
 }
@@ -197,7 +197,7 @@ fn a_source_the_cause_cannot_have_is_refused() {
     };
     let header = Header::new(&time(), attribution(&EventSource::Performer));
     assert!(matches!(
-        transition(&execution(), &step, header, Vec::new(), None),
+        transition(&step, &header, None),
         Err(EventRefusal::Source { .. })
     ));
     let timeout = Cause::Engine(EngineMove::Timeout(TimeoutOutcome::Fail));
@@ -213,10 +213,10 @@ fn a_proposal_is_named_exactly_by_a_confirmed_move() {
         verb: &TaskTransition::Enable,
         cause: &confirmed,
     };
-    let header = || Header::new(&time(), attribution(&EventSource::Performer));
+    let header = Header::new(&time(), attribution(&EventSource::Performer));
     assert_eq!(
         Err(EventRefusal::Proposal),
-        transition(&execution(), &step, header(), Vec::new(), None).map(|_| ())
+        transition(&step, &header, None).map(|_| ())
     );
     let performer = Move {
         cause: &Cause::Performer,
@@ -225,14 +225,7 @@ fn a_proposal_is_named_exactly_by_a_confirmed_move() {
     };
     assert_eq!(
         Err(EventRefusal::Proposal),
-        transition(
-            &execution(),
-            &performer,
-            header(),
-            Vec::new(),
-            proposal_for(&confirmed)
-        )
-        .map(|_| ())
+        transition(&performer, &header, proposal_for(&confirmed)).map(|_| ())
     );
 }
 
@@ -267,31 +260,154 @@ fn the_actor_is_named_exactly_when_the_source_is_a_party() {
     ));
 }
 
+fn group(state: TaskState) -> ItemExecution {
+    ItemExecution::GroupExecution(Box::new(GroupExecution {
+        uid: ITEM.parse().unwrap(),
+        plan_execution: EXECUTION.parse().unwrap(),
+        item_id: "screen".to_owned(),
+        execution_number: 1,
+        iteration: None,
+        parent: None,
+        retry_of: None,
+        discretionary: false,
+        focus: None,
+        ehr_id: None,
+        state,
+        available_time: None,
+        earliest_start: None,
+        due_time: None,
+        start_time: None,
+        end_time: None,
+        chosen_branch: None,
+        added_items: None,
+    }))
+}
+
 #[test]
-fn an_aggregate_change_names_no_verb_and_is_the_engines() {
-    let pending = aggregate(
-        &execution(),
-        &TaskState::Underway,
-        &TaskState::Completed,
+fn an_aggregate_change_is_a_record_event_of_the_groups_state() {
+    let pending = history::changed(
         Header::new(&time(), Attribution::system()),
+        &group(TaskState::Underway),
+        &group(TaskState::Completed),
     )
     .unwrap();
-    let ExecutionEvent::TaskTransitionEvent(event) = pending.at(3) else {
-        panic!("an aggregate change is a TASK_TRANSITION_EVENT");
+    let ExecutionEvent::RecordEvent(event) = pending.at(3) else {
+        panic!("an aggregate change names no verb");
     };
-    let TaskTransitionEvent::TaskTransitionEvent(data) = *event else {
-        panic!("an aggregate change is no creation event");
-    };
-    assert_eq!(None, data.transition);
-    assert!(
-        aggregate(
-            &execution(),
-            &TaskState::Underway,
-            &TaskState::Completed,
-            Header::new(&time(), attribution(&EventSource::Performer)),
+    let change = event.change.as_deref().unwrap().as_object().unwrap();
+    assert_eq!(2, change.len(), "only _type and state: {change:?}");
+    assert_eq!("completed", change["state"]);
+    assert_eq!(
+        Err(EventRefusal::Unchanged),
+        history::changed(
+            Header::new(&time(), Attribution::system()),
+            &group(TaskState::Underway),
+            &group(TaskState::Underway),
         )
-        .is_err()
+        .map(|_| ())
     );
+}
+
+#[test]
+fn a_creation_carries_every_attribute_and_a_change_only_what_it_set_and_cleared() {
+    let mut before = fixture::task(1, "screen", TaskState::Available);
+    before.owner = Some(Box::new(actor()));
+    let created = Delta::of(None, &before).unwrap().unwrap();
+    let event = history::event(
+        Header::new(&time(), Attribution::system()),
+        history::Verb::Record,
+        Some(created),
+    )
+    .unwrap()
+    .at(1);
+    let mut record = serde_json::Map::new();
+    history::apply(&mut record, &event);
+    assert_eq!(serde_json::to_value(&before).unwrap(), serde_json::Value::Object(record.clone()));
+
+    let mut after = before.clone();
+    after.owner = None;
+    after.state = TaskState::Underway;
+    let changed = history::changed(Header::new(&time(), Attribution::system()), &before, &after)
+        .unwrap()
+        .at(2);
+    let change = history::change(&changed).unwrap();
+    assert_eq!(2, change.len(), "only _type and state: {change:?}");
+    assert_eq!(["owner".to_owned()], history::cleared(&changed));
+    history::apply(&mut record, &changed);
+    assert_eq!(serde_json::to_value(&after).unwrap(), serde_json::Value::Object(record));
+}
+
+#[test]
+fn a_context_values_value_and_the_history_head_are_in_no_change() {
+    let mut execution = fixture::execution(ExecutionStatus::Planned);
+    let created = Delta::of(None, &execution).unwrap().unwrap();
+    let event = history::event(
+        Header::new(&time(), Attribution::system()),
+        history::Verb::Record,
+        Some(created),
+    )
+    .unwrap()
+    .at(1);
+    assert!(!history::change(&event).unwrap().contains_key("history_head"));
+    let before = execution.clone();
+    execution.history_head = fixture::uid(5);
+    assert_eq!(None, Delta::of(Some(&before), &execution).unwrap());
+}
+
+/// A record class with an attribute the generated model does not have yet,
+/// to show that the history carries it with no change to its code.
+#[derive(serde::Serialize)]
+struct Later {
+    #[serde(rename = "_type")]
+    class: &'static str,
+    uid: HierObjectId,
+    state: &'static str,
+    added_later: Option<&'static str>,
+}
+
+impl Record for Later {
+    fn uid(&self) -> &HierObjectId {
+        &self.uid
+    }
+}
+
+#[test]
+fn an_attribute_added_later_is_carried_and_rebuilt_by_the_generic_path() {
+    let later = |added_later| Later {
+        class: "TASK_EXECUTION",
+        uid: ITEM.parse().unwrap(),
+        state: "underway",
+        added_later,
+    };
+    let header = || Header::new(&time(), Attribution::system());
+    let created = history::record(header(), None, &later(None)).unwrap().unwrap().at(1);
+    let set = history::changed(header(), &later(None), &later(Some("set")))
+        .unwrap()
+        .at(2);
+    assert_eq!("set", history::change(&set).unwrap()["added_later"]);
+    let mut record = serde_json::Map::new();
+    history::apply(&mut record, &created);
+    history::apply(&mut record, &set);
+    assert_eq!(serde_json::to_value(later(Some("set"))).unwrap(), serde_json::Value::Object(record));
+}
+
+#[test]
+fn a_terminal_status_changes_only_to_entered_in_error() {
+    let header = || Header::new(&time(), Attribution::system());
+    let completed = fixture::execution(ExecutionStatus::Completed);
+    let mut active = completed.clone();
+    active.status = ExecutionStatus::Active;
+    assert!(matches!(
+        history::changed(header(), &completed, &active),
+        Err(EventRefusal::Status { .. })
+    ));
+    let mut marked = completed.clone();
+    marked.status = ExecutionStatus::EnteredInError;
+    assert!(history::changed(header(), &completed, &marked).is_ok());
+    assert!(matches!(
+        history::changed(header(), &marked, &completed),
+        Err(EventRefusal::Status { .. })
+    ));
 }
 
 /// A synthetic event of each concrete class, as canonical JSON.
@@ -308,39 +424,26 @@ fn event(class: &str) -> serde_json::Value {
         "source": "system"
     });
     let fields = match class {
-        "EXECUTION_STATUS_EVENT" => serde_json::json!({
-            "target": id(EXECUTION), "from_status": "active", "to_status": "completed"
-        }),
-        "WORK_PLAN_EXECUTION_CREATED_EVENT" => serde_json::json!({
-            "target": id(EXECUTION), "to_status": "planned",
-            "definition": {"_type": "DEFINITION_ID",
-                "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"},
-            "subject_kind": "individual",
-            "subject": {"_type": "PARTY_SELF"},
-            "time_zone": "Europe/Amsterdam"
-        }),
-        "TASK_PLAN_EXECUTION_CREATED_EVENT" => serde_json::json!({
-            "target": id(ITEM), "to_status": "planned", "plan_id": "main", "execution_number": 1
+        "RECORD_EVENT" => serde_json::json!({
+            "target": id(EXECUTION),
+            "change": {"_type": "WORK_PLAN_EXECUTION", "status": "completed"}
         }),
         "TASK_TRANSITION_EVENT" => serde_json::json!({
-            "item_execution": id(ITEM), "item_id": "screen", "execution_number": 1,
-            "transition": "enable", "from_state": "planned", "to_state": "available"
+            "target": id(ITEM), "transition": "enable",
+            "change": {"_type": "TASK_EXECUTION", "state": "available"}
         }),
-        "ITEM_EXECUTION_CREATED_EVENT" => serde_json::json!({
-            "item_execution": id(ITEM), "item_id": "screen", "execution_number": 1,
-            "to_state": "planned", "plan_execution": id(EXECUTION), "is_group": false,
-            "discretionary": false
+        "ALLOCATION_EVENT" => serde_json::json!({
+            "target": id(ITEM), "kind": "released", "cleared": ["owner"]
         }),
-        "ALLOCATION_EVENT" => serde_json::json!({"target": id(ITEM), "kind": "released"}),
         "DISPATCH_EVENT" => serde_json::json!({
-            "task_execution": id(ITEM), "correlation_id": "c-1", "kind": "sent"
+            "target": id(ITEM), "correlation_id": "c-1", "kind": "sent",
+            "change": {"_type": "TASK_EXECUTION", "correlation_id": "c-1"}
         }),
         "DECISION_EVENT" => serde_json::json!({
             "module": {"_type": "MODULE_ID", "value": "org.example::sepsis_screen.v1.2.0"},
             "bound_variables": ["risk"]
         }),
-        "CONTEXT_EVENT" => serde_json::json!({"variable": "lactate", "kind": "populated"}),
-        "STRUCTURE_EVENT" => serde_json::json!({"kind": "timer_fired", "item_id": "screen"}),
+        "OCCURRENCE_EVENT" => serde_json::json!({"kind": "timer", "item_id": "screen"}),
         other => panic!("{other} is no event class"),
     };
     for (key, value) in fields.as_object().unwrap() {
@@ -348,19 +451,6 @@ fn event(class: &str) -> serde_json::Value {
     }
     body
 }
-
-const CLASSES: [&str; 10] = [
-    "EXECUTION_STATUS_EVENT",
-    "WORK_PLAN_EXECUTION_CREATED_EVENT",
-    "TASK_PLAN_EXECUTION_CREATED_EVENT",
-    "TASK_TRANSITION_EVENT",
-    "ITEM_EXECUTION_CREATED_EVENT",
-    "ALLOCATION_EVENT",
-    "DISPATCH_EVENT",
-    "DECISION_EVENT",
-    "CONTEXT_EVENT",
-    "STRUCTURE_EVENT",
-];
 
 #[expect(
     clippy::disallowed_types,
@@ -372,7 +462,7 @@ fn pending(body: serde_json::Value) -> Result<Pending, EventRefusal> {
 
 #[test]
 fn an_event_of_every_class_is_admitted_and_numbered_by_the_history() {
-    for class in CLASSES {
+    for class in history::CLASSES {
         let pending = pending(event(class)).unwrap();
         let numbered = serde_json::to_value(pending.at(42)).unwrap();
         assert_eq!(class, numbered["_type"], "{class}");
@@ -398,60 +488,36 @@ fn each_class_invariant_refuses_its_negative_case() {
         assert!(pending(body).is_err(), "{class} {patch}");
     };
     let actor = serde_json::to_value(actor()).unwrap();
-    refused("CONTEXT_EVENT", serde_json::json!({"actor": actor}));
-    refused("CONTEXT_EVENT", serde_json::json!({"source": "performer"}));
+    refused("RECORD_EVENT", serde_json::json!({"actor": actor}));
+    refused("RECORD_EVENT", serde_json::json!({"source": "performer"}));
+    refused("RECORD_EVENT", serde_json::json!({"change": null}));
+    refused("RECORD_EVENT", serde_json::json!({"target": null}));
     refused(
-        "EXECUTION_STATUS_EVENT",
-        serde_json::json!({"from_status": null}),
+        "RECORD_EVENT",
+        serde_json::json!({"change": {"_type": "PARTY_SELF"}}),
     );
     refused(
-        "EXECUTION_STATUS_EVENT",
-        serde_json::json!({"from_status": "completed"}),
-    );
-    refused(
-        "EXECUTION_STATUS_EVENT",
-        serde_json::json!({"from_status": "completed", "to_status": "active"}),
+        "RECORD_EVENT",
+        serde_json::json!({"change": {"_type": "CONTEXT_VALUE", "value": 140}}),
     );
     refused(
         "TASK_TRANSITION_EVENT",
-        serde_json::json!({"from_state": null}),
+        serde_json::json!({"change": {"_type": "TASK_EXECUTION", "owner": null}}),
     );
     refused(
-        "ITEM_EXECUTION_CREATED_EVENT",
-        serde_json::json!({"from_state": "planned"}),
+        "TASK_TRANSITION_EVENT",
+        serde_json::json!({"change": {"_type": "HOLD", "state": "open"}}),
     );
-    refused(
-        "ALLOCATION_EVENT",
-        serde_json::json!({"owner": actor, "source": "system"}),
-    );
+    refused("ALLOCATION_EVENT", serde_json::json!({"cleared": null}));
     refused("ALLOCATION_EVENT", serde_json::json!({"kind": "claimed"}));
-    refused(
-        "DISPATCH_EVENT",
-        serde_json::json!({"outcome": "completed"}),
-    );
+    refused("DISPATCH_EVENT", serde_json::json!({"outcome": "completed"}));
     refused(
         "DISPATCH_EVENT",
         serde_json::json!({"kind": "callback", "outcome": "completed"}),
     );
     refused(
-        "STRUCTURE_EVENT",
-        serde_json::json!({"kind": "proposal_made"}),
+        "OCCURRENCE_EVENT",
+        serde_json::json!({"target": {"_type": "HIER_OBJECT_ID", "value": ITEM}}),
     );
-    refused(
-        "STRUCTURE_EVENT",
-        serde_json::json!({"record": {"_type": "HIER_OBJECT_ID", "value": ITEM}}),
-    );
-    refused(
-        "STRUCTURE_EVENT",
-        serde_json::json!({"kind": "due_time_set"}),
-    );
-    let marked = serde_json::json!({"from_status": "completed", "to_status": "entered_in_error"});
-    let mut body = event("EXECUTION_STATUS_EVENT");
-    for (key, value) in marked.as_object().unwrap() {
-        body[key] = value.clone();
-    }
-    assert!(
-        pending(body).is_ok(),
-        "a terminal execution is marked in error"
-    );
+    refused("OCCURRENCE_EVENT", serde_json::json!({"kind": "notification"}));
 }

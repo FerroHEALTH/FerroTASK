@@ -23,7 +23,6 @@ use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use serde_json::json;
 
@@ -103,14 +102,13 @@ fn reached(plan: &WorkPlan) -> ferrotask_engine::phase::Reached {
 }
 
 fn created_ehr(reached: &ferrotask_engine::phase::Reached) -> Option<String> {
-    reached.events.iter().find_map(|event| match event {
-        ExecutionEvent::TaskTransitionEvent(transition) => match transition.as_ref() {
-            TaskTransitionEvent::ItemExecutionCreatedEvent(created) if !created.is_group => {
-                Some(created.ehr_id.as_ref().map(|ehr| ehr.value().to_owned()))
-            }
-            _ => None,
-        },
-        _ => None,
+    reached.events.iter().find_map(|event| {
+        let change = ferrotask_engine::history::change(event.event())?;
+        (change.get("_type")? == "TASK_EXECUTION" && change.contains_key("plan_execution")).then(|| {
+            change
+                .get("ehr_id")
+                .map(|ehr| ehr["value"].as_str().unwrap().to_owned())
+        })
     })?
 }
 
@@ -210,13 +208,12 @@ async fn a_person_whose_ehr_does_not_resolve_fails_the_execution_with_its_reason
     let task = &reached.tasks[0];
     assert_eq!(TaskState::Failed, task.state);
     assert_eq!(None, task.ehr_id);
-    let Some(ExecutionEvent::TaskTransitionEvent(failed)) = reached.events.last() else {
+    let Some(ExecutionEvent::TaskTransitionEvent(failed)) =
+        reached.events.last().map(ferrotask_engine::history::Pending::event)
+    else {
         panic!("the failure is recorded last");
     };
-    let TaskTransitionEvent::TaskTransitionEvent(failed) = failed.as_ref() else {
-        panic!("a move");
-    };
-    assert_eq!(TaskState::Failed, failed.to_state);
+    assert_eq!("failed", failed.change.as_deref().unwrap()["state"]);
     assert_eq!(
         focus::UNRESOLVED,
         failed.reason.as_deref().unwrap().defining_code.code_string

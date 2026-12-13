@@ -23,7 +23,6 @@ use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::history::dispatch_kind::DispatchKind;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
@@ -127,12 +126,9 @@ fn notification(outcome: CallbackOutcome) -> CallbackNotification {
 /// The transition event among `events`, with its source and reason.
 fn transition(events: Vec<ExecutionEvent>) -> Option<(TaskTransition, EventSource, bool)> {
     events.into_iter().find_map(|event| match event {
-        ExecutionEvent::TaskTransitionEvent(event) => match *event {
-            TaskTransitionEvent::TaskTransitionEvent(data) => {
-                Some((data.transition.unwrap(), data.source, data.reason.is_some()))
-            }
-            TaskTransitionEvent::ItemExecutionCreatedEvent(_) => None,
-        },
+        ExecutionEvent::TaskTransitionEvent(event) => {
+            Some((event.transition, event.source, event.reason.is_some()))
+        }
         _ => None,
     })
 }

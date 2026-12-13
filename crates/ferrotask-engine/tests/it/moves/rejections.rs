@@ -36,9 +36,9 @@ fn a_rejected_proposal_leaves_its_target_unchanged() {
     assert_eq!(ProposalState::Rejected, decided.proposal.state);
     assert_eq!(Some(Box::new(person())), decided.proposal.decided_by);
     assert!(decided.proposal.decided_time.is_some());
-    assert_eq!(StructureEventKind::ProposalRejected, decided.event.kind);
-    assert_eq!(EventSource::Performer, decided.event.source);
-    assert_eq!(Some(Box::new(reason())), decided.event.reason);
+    assert_eq!("rejected", json(&decided.event)["change"]["state"]);
+    assert_eq!(EventSource::Performer.as_str(), json(&decided.event)["source"]);
+    assert_eq!(serde_json::to_value(reason()).unwrap(), json(&decided.event)["reason"]);
     assert_eq!(None, decided.act);
     assert_eq!(None, decided.attribution);
 }
@@ -85,12 +85,12 @@ fn a_proposal_whose_basis_no_longer_gives_the_move_is_withdrawn() {
     assert_eq!(ProposalState::Withdrawn, decided.proposal.state);
     assert_eq!(None, decided.proposal.decided_by);
     assert!(decided.proposal.decided_time.is_some());
-    assert_eq!(StructureEventKind::ProposalWithdrawn, decided.event.kind);
-    assert_eq!(EventSource::System, decided.event.source);
-    assert_eq!(None, decided.event.actor);
+    assert_eq!("withdrawn", json(&decided.event)["change"]["state"]);
+    assert_eq!(EventSource::System.as_str(), json(&decided.event)["source"]);
+    assert_eq!(None, json(&decided.event).get("actor"));
     assert_eq!(
-        Some(Withdrawal::BasisGone.comment().to_owned()),
-        decided.event.comment
+        Withdrawal::BasisGone.comment(),
+        json(&decided.event)["comment"]
     );
 }
 
@@ -100,8 +100,8 @@ fn a_proposal_whose_target_ended_is_withdrawn() {
     let decided = proposal::withdraw(&enable(), Withdrawal::TargetEnded, stamp(5, &now)).unwrap();
     assert_eq!(ProposalState::Withdrawn, decided.proposal.state);
     assert_eq!(
-        Some(Withdrawal::TargetEnded.comment().to_owned()),
-        decided.event.comment
+        Withdrawal::TargetEnded.comment(),
+        json(&decided.event)["comment"]
     );
 }
 
