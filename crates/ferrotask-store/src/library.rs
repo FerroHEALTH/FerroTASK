@@ -312,26 +312,32 @@ pub fn parsed(canonical: &[u8]) -> Result<Arc<WorkPlan>, serde_json::Error> {
     Ok(plan)
 }
 
-/// Returns the work plan the execution `execution_id` runs, `None` for no
-/// such execution, parsed once per content hash ([`parsed`]).
+/// Returns the content hash and the work plan the execution `execution_id`
+/// runs, `None` for no such execution, parsed once per content hash
+/// ([`parsed`]).
 ///
 /// # Errors
 ///
-/// Returns [`ArtefactError::Store`] when the read fails and
+/// Returns [`ArtefactError::Store`] when the read fails,
+/// [`ArtefactError::State`] for a hash of another length and
 /// [`ArtefactError::Definition`] for a definition that is no work plan.
 pub async fn work_plan_of(
     conn: &mut PgConnection,
     execution_id: uuid::Uuid,
-) -> Result<Option<Arc<WorkPlan>>, ArtefactError> {
-    let canonical: Option<Vec<u8>> = sqlx::query_scalar(
-        "SELECT a.canonical FROM artefact a \
+) -> Result<Option<([u8; 32], Arc<WorkPlan>)>, ArtefactError> {
+    let row: Option<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
+        "SELECT a.content_hash, a.canonical FROM artefact a \
          JOIN work_plan_execution w ON w.artefact_hash = a.content_hash \
          WHERE w.execution_id = $1",
     )
     .bind(execution_id)
     .fetch_optional(conn)
     .await?;
-    canonical
-        .map(|canonical| parsed(&canonical).map_err(ArtefactError::Definition))
-        .transpose()
+    row.map(|(hash, canonical)| {
+        let hash = <[u8; 32]>::try_from(hash.as_slice()).map_err(|_length| {
+            ArtefactError::State("an artefact hash of another length".to_owned())
+        })?;
+        Ok((hash, parsed(&canonical).map_err(ArtefactError::Definition)?))
+    })
+    .transpose()
 }

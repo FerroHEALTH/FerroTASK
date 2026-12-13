@@ -244,6 +244,7 @@ pub(crate) async fn definition(
     crate::library::work_plan_of(tx, execution_id)
         .await
         .map_err(|error| RearmError::Definition(execution_id, error))?
+        .map(|(_, plan)| plan)
         .ok_or(RearmError::Execution(ExecutionError::Unknown))
 }
 

@@ -1,0 +1,141 @@
+{
+  "rule": "E23",
+  "title": "PROC 2.0.0 draft, Conformance E23 and \"Availability\": a precondition lactate > 2 over a lactate that is not recorded is absent-driven: the task stays planned with a pending data_absent proposal, and confirming it makes the task available",
+  "runner": "store",
+  "definition": {
+    "document": {
+      "_type": "WORK_PLAN",
+      "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+      },
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Fluids"
+      },
+      "archetype_node_id": "id1",
+      "original_language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "en"
+      },
+      "subject_kind": "individual",
+      "context": [
+        {
+          "_type": "LOCAL_VARIABLE",
+          "name": "lactate",
+          "type": "Real",
+          "patient_derived": true
+        }
+      ],
+      "plans": [
+        {
+          "_type": "TASK_PLAN",
+          "id": "p1",
+          "archetype_node_id": "id2",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "plan"
+          },
+          "body": {
+            "_type": "TASK_GROUP",
+            "id": "body",
+            "archetype_node_id": "id8",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "body"
+            },
+            "required": true,
+            "ordering": "parallel",
+            "join": "all",
+            "members": [
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "dose",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "dose"
+                },
+                "required": true,
+                "start": {
+                  "_type": "START_SPEC",
+                  "override": "prohibited",
+                  "confirmation": "required",
+                  "preconditions": [
+                    {
+                      "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+                      "expression": "$lactate > 2.0",
+                      "type": "Boolean"
+                    }
+                  ]
+                }
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "later",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "later"
+                },
+                "required": true
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "observe",
+      "expect": {
+        "tasks": [
+          [
+            "dose",
+            1,
+            "planned"
+          ],
+          [
+            "later",
+            1,
+            "available"
+          ]
+        ],
+        "proposals": [
+          [
+            "data_absent",
+            "pending"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "confirm_move",
+      "kind": "data_absent",
+      "at": "2027-01-04T12:10:00Z",
+      "expect": {
+        "outcome": "accepted",
+        "tasks": [
+          [
+            "dose",
+            1,
+            "available"
+          ],
+          [
+            "later",
+            1,
+            "available"
+          ]
+        ],
+        "proposals": [
+          [
+            "data_absent",
+            "confirmed"
+          ]
+        ]
+      }
+    }
+  ]
+}
