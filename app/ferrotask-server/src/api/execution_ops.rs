@@ -34,7 +34,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::binding::{self, Created, Prefer, Return, Tag};
 use crate::api::error::{ApiError, proc};
-use crate::api::executions::{EventIdentifier, appended, caller, head};
+use crate::api::executions::caller;
+use crate::api::tasks::event_created;
 use crate::api::{Principal, Shared, executor_error, uid};
 
 /// `PUT /work_plan_execution/{uid}`: `update_execution` of a `planned`
@@ -224,14 +225,13 @@ pub async fn notify(
     let kind = kind_of(&running.plan, &body.kind);
     let attribution = Attribution::new(EventSource::Notification, Some(principal.actor.clone()))
         .map_err(|error| ApiError::store(&error))?;
-    let from = head(&api, execution_id).await?;
     let at = api.now().await?;
     let now = at
         .value
         .parse::<jiff::Timestamp>()
         .map_err(|error| ApiError::store(&error))?
         .to_zoned_datetime(jiff::tz::TimeZone::UTC);
-    timing::notify(
+    let (head, _) = timing::notify(
         api.store.pool(),
         api.service.cdr(),
         execution_id,
@@ -252,25 +252,12 @@ pub async fn notify(
     )
     .await
     .map_err(executor_error)?;
-    let sequence = appended(
-        &api,
-        execution_id,
-        from,
-        "STRUCTURE_EVENT",
-        running.key.as_ref(),
-        |_| true,
-    )
-    .await?
-    .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the notification recorded no event"))?;
+    let sequence = head.seq;
     let after = api.work_plan_of(execution_id, running.key.as_ref()).await?;
-    Ok(Created {
-        location: format!("/work_plan_execution/{execution_id}/history/{sequence}"),
-        tag: Some(Tag::new(execution_id, after.row_version)),
-        identifier: EventIdentifier {
-            work_plan_execution: execution_id.to_string(),
-            sequence,
-        },
-        representation: after.record,
-    }
-    .answer(Prefer::of(&headers)))
+    Ok(event_created(
+        (execution_id, sequence),
+        Tag::new(execution_id, after.row_version),
+        after.record,
+        &headers,
+    ))
 }
