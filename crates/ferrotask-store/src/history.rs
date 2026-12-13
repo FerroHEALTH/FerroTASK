@@ -15,6 +15,7 @@
 //! instance's chain and checks it from its origin or from the newest anchor.
 //! No specification governs the row and its chain: our own design.
 
+use ferrotask_engine::history::Pending;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
@@ -310,6 +311,33 @@ pub enum HistoryError {
         /// The row's sequence number.
         seq: i64,
     },
+}
+
+/// How far before the last of `events` the first that `is` sits: appended
+/// as one batch whose last event made a head, it takes the head's sequence
+/// less this.
+///
+/// # Errors
+///
+/// Returns [`crate::execution::ExecutionError::Unrecorded`] when none of
+/// `events` `is`.
+pub(crate) fn from_end(
+    events: &[Pending],
+    is: impl Fn(&ExecutionEvent) -> bool,
+) -> Result<i64, crate::execution::ExecutionError> {
+    let at = events
+        .iter()
+        .position(|pending| is(pending.event()))
+        .ok_or(crate::execution::ExecutionError::Unrecorded)?;
+    let back = events.len().saturating_sub(at).saturating_sub(1);
+    Ok(i64::try_from(back).unwrap_or(i64::MAX))
+}
+
+/// Whether `event` records a status move of the record `uid`.
+pub(crate) fn moves_status_of(event: &ExecutionEvent, uid: Uuid) -> bool {
+    matches!(event, ExecutionEvent::ExecutionStatusEvent(status)
+        if matches!(status.as_ref(), ExecutionStatusEvent::ExecutionStatusEvent(data)
+            if data.target.value() == uid.to_string()))
 }
 
 /// The newest row of `instance_id`'s history as a [`Head`], if it has one.
