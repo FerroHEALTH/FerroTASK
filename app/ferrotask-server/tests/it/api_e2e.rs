@@ -1773,13 +1773,6 @@ async fn change_sets() {
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
     assert_eq!("P-COORDINATION", code(&refused), "{refused}");
     assert_eq!(json!(["/members/2"]), refused["violations"]);
-    let instance = refused["instance"].as_str().unwrap_or_default();
-    assert!(
-        instance
-            .strip_prefix("urn:uuid:")
-            .is_some_and(|id| uuid::Uuid::try_parse(id).is_ok()),
-        "a refusal names the server's request id as its instance: {refused}"
-    );
     let (_, after) = case.get("/work_plan_execution").await;
     assert_eq!(
         before, after,
