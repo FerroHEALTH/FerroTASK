@@ -101,6 +101,46 @@ those endpoints' certificates chain to; without it `POST /subscription`
 answers `503` and no event is delivered. A delivery that is not answered
 `2xx` is tried again, waiting twice as long each time up to ten minutes.
 
+## External systems
+
+FerroTASK dispatches a system task, and its cancellation, to the endpoint
+the `systems` runtime setting gives its operation or organisation. A
+dispatch is a `POST` of a `DISPATCH_REQUEST` with `correlation_id`,
+`callback` (the callback route under `[auth] public_url`),
+`task_execution`, and `service` and `operation` for a system call or
+`request_kind` for an external request; its cancellation is a `POST` of a
+`DISPATCH_CANCELLATION` naming the `correlation_id` to the same endpoint.
+A `2xx` answer delivers either. A cancellation a timeout, an exit or the
+end of an execution records is owed on its dispatch in the same
+transaction. Give each
+one a `[[credentials.systems]]` entry: `service` (the name a
+`SYSTEM_CALL.service` gives) or `organisation = { namespace, id }`, and an
+`endpoint` table with the system's origin `url`, its `tls`, its
+`credentials` (an OAuth 2.0 client credentials grant under `oauth`) and its
+`retry`; the token endpoint is verified against the same `tls`. An
+operation endpoint outside that origin is refused. Each dispatch
+names its callback route under `[auth] public_url`, so set it. A
+cancellation that does not reach its system is tried again, waiting twice as
+long each time up to ten minutes, and the last failure stays on the
+dispatch.
+
+```toml
+[[credentials.systems]]
+service = "https://lab.example/orders"
+
+[credentials.systems.endpoint]
+url = "https://lab.example"
+
+[credentials.systems.endpoint.tls]
+trust_roots_file = "/etc/ferrotask/lab-roots.pem"
+
+[credentials.systems.endpoint.credentials.oauth]
+token_endpoint = "https://auth.lab.example/token"
+client_id = "ferrotask"
+client_auth = "private_key_jwt"
+private_key_file = "/run/secrets/lab-client.pem"
+```
+
 ## Who may call the API
 
 The REST API under `{base}/ferrotask/rest/openehr/v1` is a SMART App Launch 2.2.0 resource
