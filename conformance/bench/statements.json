@@ -1,0 +1,11 @@
+{
+  "note": "The count gates of the perf gate (docs/architecture.md section 16, #97): the most SQL statements one operation may run, read from pg_stat_statements. A count above its ceiling fails the suite; a ceiling only falls.",
+  "ceilings": {
+    "cds_hook_call": 19,
+    "cds_hook_cdr_calls": 5,
+    "commit_pass_1": 15,
+    "commit_pass_4": 42,
+    "scheduler_tick_64": 85,
+    "worklist_query": 5
+  }
+}

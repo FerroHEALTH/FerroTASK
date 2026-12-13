@@ -31,6 +31,7 @@ use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
 use ferrotask_store::subject;
 use ferrotask_testkit::containers::{Cdr, cdr};
 use ferrotask_testkit::seed::{Plan, Seeded, Seeder, TEMPLATE_ID};
+use ferrotask_testkit::statements;
 use openehr_its::rest::client::{Credentials, RetryPolicy};
 use openehr_rm::v1_2::composition::composition::Composition;
 use openehr_sdt::flat::convert::composition_to_flat;
@@ -707,6 +708,34 @@ async fn a_performers_commit_during_a_halt_reaches_the_cdr_and_is_never_a_commit
                 .await
                 .unwrap();
             assert_eq!(0, points, "a performer's commit is never stored");
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_commit_pass_stays_within_its_statements() {
+    if !admitted("a_commit_pass_stays_within_its_statements") {
+        return;
+    }
+    deviates_on_ehrbase(
+        &[655, 656],
+        "a_commit_pass_stays_within_its_statements",
+        async move {
+            let case = case().await;
+            let committer = case.committer();
+            for (points, gate) in [(1, "commit_pass_1"), (4, "commit_pass_4")] {
+                for n in 0..points {
+                    case.intend(&key(&format!("{gate}-{n}"))).await;
+                }
+                statements::reset(case.stores.owner.pool()).await.unwrap();
+                let pass = committer.pass().await.unwrap();
+                let counted = statements::count(case.stores.owner.pool(), "task_app")
+                    .await
+                    .unwrap();
+                assert_eq!(points, pass.len());
+                statements::within(gate, counted).unwrap();
+            }
         },
     )
     .await;
