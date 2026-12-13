@@ -23,8 +23,8 @@ use ferrohealth_server::serve::{ServeError as StackError, run, shutdown_signal};
 use ferrohealth_server::stack::{self, StackPolicy};
 use ferrohealth_telemetry::request_log::RequestLog;
 use ferrohealth_telemetry::telemetry::Telemetry;
-use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
-use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
+use ferrotask_cdr::adapter::ItsRestCdr;
+use ferrotask_cdr::credentials::ServiceCdr;
 use ferrotask_store::journal::JournalSigner;
 use ferrotask_store::seal::{Kek, LookupKeys};
 use ferrotask_store::sink::Sink;
@@ -346,15 +346,7 @@ fn service_cdr(
     cache: &Arc<SettingsCache>,
     refusal: &'static str,
 ) -> Option<ServiceCdr> {
-    let token = match ServiceToken::new(identity.grant.clone()) {
-        Ok(token) => token,
-        Err(error) => {
-            tracing::error!(error = %error, "{refusal}");
-            return None;
-        }
-    };
-    let config = CdrConfig::new((*identity.tls).clone());
-    match ServiceCdr::new(&config, crate::cdr::location(Arc::clone(cache)), token) {
+    match crate::cdr::service_cdr(identity, cache, None) {
         Ok(cdr) => Some(cdr),
         Err(error) => {
             tracing::error!(error = %error, "{refusal}");
@@ -504,17 +496,7 @@ fn rest_api(parts: &RestApi<'_>) -> Router {
     let Some(service) = service(identity, parts.cache, access) else {
         return Router::new();
     };
-    let built = ServiceToken::new(identity.grant.clone())
-        .ok()
-        .and_then(|token| {
-            let config = CdrConfig::new((*identity.tls).clone());
-            ServiceCdr::new(
-                &config,
-                crate::cdr::location(Arc::clone(parts.cache)),
-                token,
-            )
-            .ok()
-        });
+    let built = crate::cdr::service_cdr(identity, parts.cache, None).ok();
     let Some(base) = built else {
         tracing::error!("the REST API's CDR client does not build; the REST API is not served");
         return Router::new();

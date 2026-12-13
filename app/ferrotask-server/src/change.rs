@@ -306,12 +306,9 @@ impl<S> std::fmt::Debug for ChangeLane<S> {
 /// A change lane that could not be built.
 #[derive(Debug, thiserror::Error)]
 pub enum LaneBuildError {
-    /// The service identity's token source does not build.
-    #[error("the service identity's CDR client does not build")]
-    Token(#[source] Box<dyn std::error::Error + Send + Sync>),
-    /// The CDR client does not build.
-    #[error("the CDR client does not build")]
-    Client(#[source] ferrotask_cdr::adapter::BuildError),
+    /// The service identity's CDR client does not build.
+    #[error(transparent)]
+    Client(#[from] crate::cdr::ServiceClientError),
 }
 
 /// What one poll did.
@@ -350,12 +347,8 @@ impl<S: ChangeSink> ChangeLane<S> {
             crate::audit::system(&identity.grant.client_id),
             crate::cdr::location(Arc::clone(&settings)),
         );
+        let cdr = crate::cdr::service_cdr(&identity, &settings, None)?.into_cdr();
         let config = CdrConfig::new(*identity.tls);
-        let token = ServiceToken::new(identity.grant.clone())
-            .map_err(|error| LaneBuildError::Token(Box::new(error)))?;
-        let cdr = ServiceCdr::new(&config, crate::cdr::location(Arc::clone(&settings)), token)
-            .map_err(LaneBuildError::Client)?
-            .into_cdr();
         let poller = Poller::Identity(Box::new(Identity {
             grant: identity.grant,
             config,
