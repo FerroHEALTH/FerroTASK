@@ -104,7 +104,7 @@ async fn in_flight(limiter: &Limiter, count: u32) {
 #[tokio::test]
 #[expect(
     clippy::disallowed_types,
-    reason = "the error body is read as JSON, the wire seam it is answered at"
+    reason = "the problem is read as JSON, the wire seam it is answered at"
 )]
 async fn an_evaluation_over_its_client_s_bound_answers_503_with_retry_after() {
     let key = ml_dsa("pq-1");
@@ -129,11 +129,12 @@ async fn an_evaluation_over_its_client_s_bound_answers_503_with_retry_after() {
         busy.headers()["retry-after"],
         RETRY_AFTER_SECONDS.to_string().as_str()
     );
-    assert_eq!(busy.headers()["content-type"], "application/json");
+    assert_eq!(busy.headers()["content-type"], "application/problem+json");
     let body: serde_json::Value = busy.json().await.unwrap();
+    assert_eq!("https://ferrotask.eu/problems/unavailable", body["type"]);
     assert_eq!(
-        "B-UNAVAILABLE",
-        body["errors"][0]["defining_code"]["code_string"]
+        serde_json::json!([{"terminology": "openehr_cds", "code": "B-UNAVAILABLE"}]),
+        body["codes"]
     );
     release.add_permits(1);
     assert_eq!(StatusCode::OK, first.await.unwrap());

@@ -2800,7 +2800,9 @@ evaluation service") defines `evaluate`, `get_result` and
 `data_requirements`. FerroTASK's REST API binds those operations to HTTP
 as an openEHR ITS-REST binding (owner decision of 2026-12-12): each draft
 carries the binding as its chapter "REST binding (ITS)", which this section
-summarises. Decision support is openEHR-first: the CDS draft's decision
+summarises. By the owner's direction of 2026-12-12 the binding has the
+openEHR look and feel (class-named paths, events as resources, the
+`openehr-*` headers, `ETag` and `If-Match`) without copying ITS-REST. Decision support is openEHR-first: the CDS draft's decision
 service is the primary interface, and CDS Hooks 2.0.1 (11.2) is an adapter
 onto it.
 
@@ -2881,18 +2883,17 @@ weak tag never matches, so the weak `ETag` ITS-REST asks for (Overview,
 serialisation, canonical JSON, so a strong tag is honest. FerroTASK's own
 decision, citing RFC 9110; the conflict is upstream report #760.
 
-**Refusals.** Every refusal carries the ITS-REST error body: `message`,
-`validationErrors` (the OpenAPI `Error` schema's required members) and
-`errors`, each a `DV_CODED_TEXT` whose `defining_code` names a code of the
-`openehr_proc` or `openehr_cds` terminology, as the Overview's "HTTP
-status codes" example shows. The prose and the schema disagree
-(upstream report #759); the body satisfies both. A detail names rules,
-states and paths and never a clinical value, an identifier or a token. A
-CDR failure adds its upstream status, refusal class and request id as
-`validationErrors` strings, never its body (section 9.1). The statuses are
-ITS-REST's: `400`, `404` for a record that does not exist or may not be
-read, `409` for a move the current state refuses, `412`, `422` for a
-semantic refusal, `502` for a CDR failure and `503` for an outage.
+**Refusals.** Every refusal is RFC 9457 problem details through
+`ferrohealth-server`'s `problem` module, as FerroEHR answers; ITS-REST
+makes only the statuses normative (Overview, "HTTP status codes"). The
+`type` is FerroTASK's, one per status under `https://ferrotask.eu/problems/`.
+The extension member `codes` names each `openehr_proc` or `openehr_cds`
+code as `{terminology, code}`, `violations` each rule and JSON pointer, a
+CDR failure `upstream_status`, `refusal_class` and `cdr_request_id` (never
+its body, section 9.1), and a record lost in a restore `restore_point`; a
+`detail` names no clinical value, identifier or token. The statuses are
+ITS-REST's: `400`, `404` (absent or unreadable), `409` (refused by the
+state), `412`, `422`, `502` (a CDR failure) and `503`.
 
 **The resources.** Each draft's chapter holds the full table; in short:
 
@@ -4283,8 +4284,7 @@ Language, ITS-REST and the openEHR licence statements.
 8. **ITS-REST:** the error body of a refusal is shown in the Overview's
    "HTTP status codes" as `message`, `code` and coded `errors`, while the
    OpenAPI `Error` schema requires `message` and `validationErrors`. The
-   binding's body carries all of them (section 11.1, #759). No patch: the
-   two statements are both kept and both met.
+   binding answers RFC 9457 problems instead (11.1, #759). No patch.
 9. **ITS-REST:** Overview, "ETag and Last-Modified", asks for a weak
    `ETag`, which a client returns in `If-Match`, while RFC 9110 §13.1.1
    requires the strong comparison for `If-Match`, under which a weak tag
@@ -4706,7 +4706,7 @@ each call, so a bound lowered at run time applies to the next evaluation,
 and while the settings cannot be served it admits none. An evaluation of
 the REST API is a `POST` to `/ehr/{ehr_id}/evaluation` or `/ehr/{ehr_id}/decision_trigger`, held inside the
 guard for as long as its request runs; one over the bound answers `503`
-with `Retry-After: 1` and the ITS-REST error body. The bound on AQL queries in
+with `Retry-After: 1` and its problem details (section 11.1). The bound on AQL queries in
 flight is the deployment's, shared by every replica: each poll query takes
 one of the `cdr` setting's `poll_in_flight` slots, each a transaction-level
 advisory lock (`ferrotask_store::poll::slot`), for as long as it runs, and

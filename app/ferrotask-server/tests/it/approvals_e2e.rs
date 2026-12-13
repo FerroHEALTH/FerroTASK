@@ -253,7 +253,7 @@ async fn through_the_routes() {
         .await;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{grant}");
     assert!(
-        grant["validationErrors"]
+        grant["violations"]
             .as_array()
             .unwrap()
             .iter()

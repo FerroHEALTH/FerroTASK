@@ -3,7 +3,7 @@
 
 //! The guard in front of the REST API: the `ferrohealth-smart` layer
 //! reading [`crate::smart::table`], the roles of the `roles` runtime
-//! setting, and the binding's error body every refusal answers with.
+//! setting, and the binding's problem details every refusal answers with.
 //!
 //! Each request reads the roles once at entry ([`Roster`]): the layer builds
 //! the route's requirement from them, and the handler's [`Acting`] maps the
@@ -221,7 +221,7 @@ impl Classify for Classifier {
     }
 }
 
-/// The error body every refusal answers with, carrying the challenge.
+/// The problem details every refusal answers with, carrying the challenge.
 #[derive(Debug, Clone)]
 pub struct Refused {
     /// The realm every challenge names.
