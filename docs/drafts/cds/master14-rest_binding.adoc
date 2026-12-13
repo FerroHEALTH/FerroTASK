@@ -25,7 +25,7 @@ Each resource has one address, and no path carries an EHR: a record names its pa
 |`GET /definition/{module_id}` |read |none |`200`
 |`PUT /definition/{module_id}/lifecycle_state` |move the lifecycle |the state; IM |`200` or `204`
 |`GET /definition/{module_id}?view=data_requirement` |`data_requirements` |none; `instant`, `time_zone` |`200`, `List<DATA_REQUIREMENT_READOUT>`
-|`POST /evaluation` |`evaluate` |`EVALUATION_REQUEST` |`201` with `Location: /evaluation/{uid}` and the result for a request that names its module; `200` with `List<EVALUATION_ANSWER>` for a trigger
+|`POST /evaluation` |`evaluate` |`EVALUATION_REQUEST` |`201` with `Location: /evaluation/{uid}` and the result for a request that names its module and whose result is kept; `200` with the result and no `Location` for one whose result is not kept; `200` with `List<EVALUATION_ANSWER>` for a trigger
 |`GET /evaluation/{uid}` |`get_result` |none |`200`, `EVALUATION_RESULT`
 |`GET /decision_record/{uid}` |the decision record of a result |none |`200`, `DECISION_RECORD`
 |`POST /decision_record/{uid}/feedback` |card feedback |`CARD_FEEDBACK` |`201`
@@ -34,7 +34,7 @@ Each resource has one address, and no path carries an EHR: a record names its pa
 
 == The evaluation request
 
-An `EVALUATION_REQUEST` posted to `/evaluation` names the EHR it evaluates for in its `subject`; an EHR the caller may not read is refused with `B-NOT-FOUND` (C4). `requested_by` is the authenticated caller, whatever the body says. A request that names its module and is refused answers `422` with its `R-` code and creates no result. A trigger request answers `200` with one `EVALUATION_ANSWER` per module the implementation binds to the trigger, refused ones included. Background triggers, such as a task plan's decision task or a change feed of the CDR, call the same service inside the engine and need no route.
+An `EVALUATION_REQUEST` posted to `/evaluation` names the EHR it evaluates for in its `subject`; an EHR the caller may not read is refused with `B-NOT-FOUND` (C4). `requested_by` is the authenticated caller, whatever the body says. A request that names its module and is refused answers `422` with its `R-` code and creates no result. A result that is not kept (<<_the_evaluation_service>>) has no address, so its answer carries no `Location`. A trigger request answers `200` with one `EVALUATION_ANSWER` per module the implementation binds to the trigger, refused ones included. Background triggers, such as a task plan's decision task or a change feed of the CDR, call the same service inside the engine and need no route.
 
 `GET /evaluation/{uid}` with the query parameter `view=explanation` answers the result without `supplied_inputs`, `parameters` and the `value` of each output: what was evaluated, with which data by reference, and what each rule and table decided.
 

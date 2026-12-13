@@ -18,12 +18,16 @@
 //! asks.
 
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_proc::draft::proc_2_0::definition::performer_spec::PerformerSpec;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::history::allocation_kind::AllocationKind;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
+
+use crate::arm::events::{self, Poster};
 
 use crate::history::delta::Delta;
 use crate::history::{self, Attribution, EventRefusal, Header, Moved, Pending, Verb};
@@ -110,6 +114,9 @@ pub enum Operation {
         party: PartyProxy,
         /// Whether it matches the task's `PERFORMER_SPEC`.
         matches: Match,
+        /// The roles it was matched by, which the `ALLOCATION_EVENT`
+        /// records (rule W6).
+        roles: Vec<DvCodedText>,
     },
     /// The lapse of an inactive claim: the engine clears the owner of an
     /// `available` task the deployment's claim time has passed on, which
@@ -121,6 +128,9 @@ pub enum Operation {
         party: PartyProxy,
         /// Whether it matches the task's `PERFORMER_SPEC`.
         matches: Match,
+        /// The roles it was matched by, which the `ALLOCATION_EVENT`
+        /// records (rule W6).
+        roles: Vec<DvCodedText>,
     },
 }
 
@@ -209,6 +219,7 @@ pub struct Allocation {
     owner: Option<PartyProxy>,
     previous: Option<PartyProxy>,
     moved: Option<TaskState>,
+    owner_roles: Vec<DvCodedText>,
     source: EventSource,
     actor: Option<PartyProxy>,
 }
@@ -262,7 +273,7 @@ impl Allocation {
             header.clone(),
             Verb::Allocation {
                 kind: self.kind.clone(),
-                owner_roles: Vec::new(),
+                owner_roles: self.owner_roles.clone(),
             },
             Delta::of(Some(task), &owned)?,
         )?];
@@ -311,6 +322,10 @@ pub fn allocate(
     }
     let kind = operation.kind();
     let previous = target.owner.cloned();
+    let owner_roles = match &operation {
+        Operation::Assign { roles, .. } | Operation::Reassign { roles, .. } => roles.clone(),
+        _ => Vec::new(),
+    };
     let (owner, moved) = match operation {
         Operation::Claim(matches) => {
             if *target.state != TaskState::Available {
@@ -365,14 +380,14 @@ pub fn allocate(
             }
             (None, None)
         }
-        Operation::Assign { party, matches } => {
+        Operation::Assign { party, matches, .. } => {
             assignable(caller, target, outcome, matches, &kind)?;
             if target.owner.is_some() {
                 return Err(Refusal::Owned);
             }
             (Some(party), None)
         }
-        Operation::Reassign { party, matches } => {
+        Operation::Reassign { party, matches, .. } => {
             assignable(caller, target, outcome, matches, &kind)?;
             match target.owner {
                 None => return Err(Refusal::Unowned),
@@ -387,6 +402,7 @@ pub fn allocate(
         owner,
         previous,
         moved,
+        owner_roles,
         source: caller.source(),
         actor: caller.party().cloned(),
     })
@@ -411,4 +427,23 @@ fn assignable(
         return Err(Refusal::NoMatch);
     }
     Ok(())
+}
+
+/// Whether a party holding `roles` matches `spec`: any party when the task
+/// names none. A spec naming a `party` expression matches no one, since
+/// FerroTASK evaluates none.
+#[must_use]
+pub fn matches(spec: Option<&PerformerSpec>, roles: &[DvCodedText]) -> Match {
+    let poster = Poster {
+        roles,
+        function: None,
+        location: None,
+        organisation: None,
+        party: None,
+    };
+    if spec.is_none_or(|spec| events::admits(spec, &poster, None)) {
+        Match::Matches
+    } else {
+        Match::DoesNotMatch
+    }
 }

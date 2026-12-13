@@ -68,7 +68,8 @@ fn the_draft_example_compiles_to_the_draft_query_shape() {
     assert_eq!(
         "SELECT c/uid/value, c/context/start_time, e \
          FROM EHR h[ehr_id/value=$ehr_id] CONTAINS COMPOSITION c \
-         CONTAINS EVALUATION e[openEHR-EHR-EVALUATION.problem_diagnosis.v1]",
+         CONTAINS EVALUATION e[openEHR-EHR-EVALUATION.problem_diagnosis.v1] \
+         ORDER BY c/uid/value",
         diagnoses.aql()
     );
 }
@@ -82,7 +83,8 @@ fn a_named_template_adds_the_where_clause_with_an_escaped_literal() {
         "SELECT c/uid/value, c/context/start_time, e \
          FROM EHR h[ehr_id/value=$ehr_id] CONTAINS COMPOSITION c \
          CONTAINS OBSERVATION e[openEHR-EHR-OBSERVATION.ferrotask_reading.v1] \
-         WHERE c/archetype_details/template_id/value = 'ferrotask.o\\'clock.v1'",
+         WHERE c/archetype_details/template_id/value = 'ferrotask.o\\'clock.v1' \
+         ORDER BY c/uid/value",
         compiled.aql()
     );
 }
@@ -114,7 +116,8 @@ fn a_window_or_a_currency_compiles_the_time_predicate_on_the_event_time() {
          CONTAINS COMPOSITION c \
          CONTAINS OBSERVATION e[openEHR-EHR-OBSERVATION.ferrotask_reading.v1] \
          CONTAINS EVENT v[at0002] \
-         WHERE v/time/value >= $anchor_from AND v/time/value < $anchor_before",
+         WHERE v/time/value >= $anchor_from AND v/time/value < $anchor_before \
+         ORDER BY c/uid/value",
         bounded.aql()
     );
     let read = openehr_query::parser::parse_str(bounded.aql()).unwrap();
@@ -125,7 +128,7 @@ fn a_window_or_a_currency_compiles_the_time_predicate_on_the_event_time() {
     assert!(
         currency
             .aql()
-            .ends_with("WHERE v/time/value >= $anchor_from"),
+            .ends_with("WHERE v/time/value >= $anchor_from ORDER BY c/uid/value"),
         "a currency alone bounds below: {}",
         currency.aql()
     );

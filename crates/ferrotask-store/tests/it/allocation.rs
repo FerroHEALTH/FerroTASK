@@ -377,6 +377,7 @@ fn assign_to(id: &str) -> Operation {
     Operation::Assign {
         party: party(id),
         matches: Match::Matches,
+        roles: Vec::new(),
     }
 }
 
@@ -384,5 +385,6 @@ fn reassign_to(id: &str) -> Operation {
     Operation::Reassign {
         party: party(id),
         matches: Match::Matches,
+        roles: Vec::new(),
     }
 }
