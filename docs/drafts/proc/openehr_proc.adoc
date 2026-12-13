@@ -3021,7 +3021,12 @@ This chapter binds the operations of <<_service_model>> to HTTP in the
 style of the openEHR ITS-REST API Release-1.1.0 (written "ITS-REST"). A
 service that offers it claims the conformance class R (<<_conformance_classes>>).
 Where this chapter is silent, ITS-REST Overview, "Requests and responses",
-applies. The binding classes of this chapter form the package
+applies. The binding takes the look and feel of ITS-REST (paths named after
+classes, lifecycle events as resources, the `openehr-*` headers, and
+versioning by `ETag` and `If-Match`) and does not claim conformance to
+ITS-REST itself: where a rule of this chapter departs from ITS-REST, as R7
+does for the entity tag and R15 for the error body, the rule governs. The
+binding classes of this chapter form the package
 `org.openehr.proc.binding`.
 
 The binding takes ITS-REST's own precedents and applies them to this
@@ -3151,7 +3156,7 @@ history records.
 |A record the caller may not see SHALL be answered `404`, never `403`, so a refusal reveals nothing.
 
 |R15
-|A refusal SHALL carry the error body of ITS-REST Overview, "HTTP status codes", with `message`, `validationErrors` and `errors`, whatever the `Prefer` header. Each member of `errors` is a `DV_CODED_TEXT` whose `defining_code` has `terminology_id` `openehr_proc` and a code of the table below, and whose `value` is the code. `validationErrors` holds one string per failure, naming its rule or code and its JSON pointer where it has one. ITS-REST's prose and its OpenAPI `Error` schema describe the body differently; this body satisfies both.
+|A refusal SHALL be RFC 9457 problem details, `application/problem+json`, whatever the `Prefer` header. The extension member `codes` SHALL hold one object per code the refusal carries, with `terminology` `openehr_proc` and `code` a code of the table below, so a client reads the refusal by its code and never by `type` or `detail`. The extension member `violations`, when present, holds one string per failure, naming its rule or code and its JSON pointer where it has one. `detail` SHALL NOT carry a clinical value, an identifier or a token (RFC 9457 §5). ITS-REST makes the status codes normative and shows its error body only as an example (Overview, "HTTP status codes"); this binding keeps the statuses and takes RFC 9457 for the body. FerroHEALTH's own decision.
 |===
 
 An example refusal of a transition:
@@ -3159,18 +3164,14 @@ An example refusal of a transition:
 [source,json]
 ----
 {
-  "message": "The transition is not in the table for the task's state.",
-  "validationErrors": ["P-STATE /transition"],
-  "errors": [
-    {
-      "_type": "DV_CODED_TEXT",
-      "value": "P-STATE",
-      "defining_code": {
-        "terminology_id": { "value": "openehr_proc" },
-        "code_string": "P-STATE"
-      }
-    }
-  ]
+  "type": "https://ferrotask.eu/problems/conflict",
+  "title": "The operation is refused in the record's current state",
+  "status": 409,
+  "detail": "The transition is not in the table for the task's state.",
+  "codes": [
+    { "terminology": "openehr_proc", "code": "P-STATE" }
+  ],
+  "violations": ["P-STATE /transition"]
 }
 ----
 
@@ -3213,7 +3214,7 @@ The terminology `openehr_proc` holds these codes, and the definition rules
 |`P-COMMIT` |422 |A composition or entries the task does not take.
 |`P-POLICY` |422 |The service's automation policy refuses an approval's confirmed action classes or a grant.
 |`P-FAILED` |500 |The operation failed in the service.
-|`P-CDR` |502 |The CDR refused or failed a call the operation needs; `validationErrors` names its upstream status, its refusal class and the request id sent, never its body.
+|`P-CDR` |502 |The CDR refused or failed a call the operation needs; the extension members `upstream_status`, `refusal_class` and `cdr_request_id` name its upstream status, its refusal class and the request id sent, never its body.
 |`P-UNAVAILABLE` |503 |The service could not read or write its store, or could not check the access token.
 |===
 

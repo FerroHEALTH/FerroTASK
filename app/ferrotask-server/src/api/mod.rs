@@ -10,7 +10,7 @@
 //! at `/work_plan_execution/{uid}` and, for one patient, also under
 //! `/ehr/{ehr_id}/`, a task at `/task_execution/{uid}`. A lifecycle move is
 //! a `POST` of its event to the record ([`binding`]), and every refusal
-//! answers ITS-REST's error body ([`error`]). A decision record is
+//! answers RFC 9457 problem details ([`error`]). A decision record is
 //! explained by reference at `/decision_record/{uid}` ([`explanations`]). [`routes`] builds the router
 //! and the list of its operations from one table, and `openapi.json` beside
 //! the crate describes them; a test holds the two equal.

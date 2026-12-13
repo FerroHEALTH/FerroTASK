@@ -3,7 +3,7 @@
   "info": {
     "title": "FerroTASK REST API",
     "version": "v1",
-    "description": "The PROC 2.0.0 draft's service operations bound to HTTP as an openEHR ITS-REST binding under /ferrotask/rest/openehr/v1 (docs/architecture.md section 11.1; the drafts' chapter REST binding (ITS)). Every refusal carries the ITS-REST error body with codes of the openehr_proc terminology.",
+    "description": "The PROC 2.0.0 draft's service operations bound to HTTP as an openEHR ITS-REST binding under /ferrotask/rest/openehr/v1 (docs/architecture.md section 11.1; the drafts' chapter REST binding (ITS)). Every refusal is RFC 9457 problem details (application/problem+json) whose codes extension member names its codes of the openehr_proc or openehr_cds terminology.",
     "license": {
       "name": "BUSL-1.1",
       "identifier": "BUSL-1.1"
@@ -344,7 +344,7 @@
       "post": {
         "operationId": "apply_change_set",
         "summary": "Apply a change set",
-        "description": "The PROC 2.0.0 draft's create_execution for several subjects, bulk_transition and bulk_assign as one CHANGE_SET: every member is applied or none, a transition or an allocation reaching a coordination task only, and the set is kept at /change_set/{uid}. A refusal names the member's position in validationErrors.",
+        "description": "The PROC 2.0.0 draft's create_execution for several subjects, bulk_transition and bulk_assign as one CHANGE_SET: every member is applied or none, a transition or an allocation reaching a coordination task only, and the set is kept at /change_set/{uid}. A refusal names the member's position in its violations member.",
         "tags": [
           "worklist"
         ],
@@ -6673,19 +6673,19 @@
       "BadRequest": {
         "description": "The body, a header or a path parameter is not what the route reads, or a change carries no If-Match. Codes: P-REQUEST, P-IF-MATCH.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
       },
       "CdrFailed": {
-        "description": "The CDR refused or failed a call the operation needs; validationErrors names its upstream status, refusal class and request id. Codes: P-CDR.",
+        "description": "The CDR refused or failed a call the operation needs; upstream_status, refusal_class and cdr_request_id name the failed call. Codes: P-CDR.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6693,9 +6693,9 @@
       "CdsBadRequest": {
         "description": "A route of the CDS binding: the request is not what the route reads. Codes: B-REQUEST.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6703,9 +6703,9 @@
       "CdsCdrFailed": {
         "description": "A route of the CDS binding: the CDR refused or failed a call the operation needs. Codes: B-CDR.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6713,9 +6713,9 @@
       "CdsForbidden": {
         "description": "A route of the CDS binding: the access token does not permit the request. Codes: B-FORBIDDEN.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6723,9 +6723,9 @@
       "CdsNotFound": {
         "description": "A route of the CDS binding: the record does not exist or the caller may not read it. Codes: B-NOT-FOUND.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6733,9 +6733,9 @@
       "CdsUnauthenticated": {
         "description": "A route of the CDS binding: the request carries no valid access token. Codes: B-UNAUTHENTICATED.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6743,9 +6743,9 @@
       "CdsUnavailable": {
         "description": "A route of the CDS binding: the store could not be read or written, or the access token could not be checked. Codes: B-UNAVAILABLE.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6753,9 +6753,9 @@
       "Conflict": {
         "description": "The record's state refuses the operation, other content is loaded under the identifier, or the definition may not be used or deployed; a performer cancels a required task, the task's owner refuses the allocation, the proposal is decided, the hold has ended, a discretionary item's limit is reached, the task may not be retried, or a replacement is of another concept. Codes: P-STATE, P-IDENTIFIER, P-DEFINITION, P-NOT-DEPLOYABLE, P-REQUIRED, P-OWNER, P-NOT-PENDING, P-NOT-OPEN, P-MAX, P-RETRY, P-CONCEPT.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6763,9 +6763,9 @@
       "Failed": {
         "description": "The operation failed in the service. Codes: P-FAILED.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6773,19 +6773,19 @@
       "Forbidden": {
         "description": "The access token does not permit the request, or the caller is no configured system; the caller may not cause the move, decide the proposal or acknowledge the hold, post the notification, or correct records. Codes: P-FORBIDDEN, P-CAUSE, P-DECIDER, P-FROM, P-RIGHT.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
       },
       "LostInRestore": {
-        "description": "The decision record was lost in a point-in-time restore; validationErrors names the restore point. Codes: B-LOST-IN-RESTORE.",
+        "description": "The decision record was lost in a point-in-time restore; restore_point names the restore. Codes: B-LOST-IN-RESTORE.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6793,9 +6793,9 @@
       "NotFound": {
         "description": "The record does not exist or the caller may not read it; for a callback, no open dispatch of the caller has the correlation id. Codes: P-NOT-FOUND, P-CORRELATION.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6803,9 +6803,9 @@
       "Stale": {
         "description": "The entity tag If-Match names is not the current one; ETag names the current one. Codes: P-STALE.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6813,9 +6813,9 @@
       "Unauthenticated": {
         "description": "The request carries no valid access token. Codes: P-UNAUTHENTICATED.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6823,9 +6823,9 @@
       "Unavailable": {
         "description": "The store could not be read or written, or the access token could not be checked. Codes: P-UNAVAILABLE.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -6833,9 +6833,9 @@
       "Unprocessable": {
         "description": "The request is read and the operation refuses what it carries; a definition is refused with each definition rule it breaks. Codes: P-PARAMETER, P-POLICY, P-PERFORMER, P-COORDINATION, P-OFFERED, L- codes on a module, P-ZONE, P-SUBJECT, P-COMMIT, P-ENTRIES, D1, D2, D3, D4, D5, D6, D7, D8.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -7035,47 +7035,79 @@
           "value"
         ]
       },
-      "Error": {
+      "Problem": {
         "type": "object",
-        "description": "The ITS-REST error body: the OpenAPI Error schema's members and the coded errors of ITS-REST Overview, HTTP status codes.",
+        "description": "RFC 9457 problem details. The type is one of FerroTASK's problem types under https://ferrotask.eu/problems/, chosen by the status. The extension member codes names each code of the openehr_proc or openehr_cds terminology the refusal carries.",
         "properties": {
-          "message": {
+          "type": {
+            "type": "string",
+            "format": "uri"
+          },
+          "title": {
             "type": "string"
           },
-          "validationErrors": {
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "codes": {
             "type": "array",
+            "description": "The refusal's codes, each of the openehr_proc or openehr_cds terminology.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "terminology": {
+                  "enum": [
+                    "openehr_proc",
+                    "openehr_cds"
+                  ]
+                },
+                "code": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "terminology",
+                "code"
+              ]
+            }
+          },
+          "violations": {
+            "type": "array",
+            "description": "Each rule and JSON pointer the request breaks, or the change set member at fault.",
             "items": {
               "type": "string"
             }
           },
-          "errors": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "description": "A DV_CODED_TEXT whose defining_code names a code of openehr_proc or openehr_cds.",
-              "properties": {
-                "_type": {
-                  "const": "DV_CODED_TEXT"
-                },
-                "value": {
-                  "type": "string"
-                },
-                "defining_code": {
-                  "type": "object"
-                }
-              },
-              "required": [
-                "_type",
-                "value",
-                "defining_code"
-              ]
-            }
+          "upstream_status": {
+            "type": "integer",
+            "description": "The status the CDR or its authorization server answered a failed call with."
+          },
+          "refusal_class": {
+            "type": "string",
+            "description": "The class of the CDR's refusal."
+          },
+          "cdr_request_id": {
+            "type": "string",
+            "description": "The X-Request-Id the failed CDR call was sent with."
+          },
+          "restore_point": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The point-in-time restore a lost record was lost in."
           }
         },
         "required": [
-          "message",
-          "validationErrors",
-          "errors"
+          "type",
+          "title",
+          "status",
+          "codes"
         ]
       },
       "EventIdentifier": {
