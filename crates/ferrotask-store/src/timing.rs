@@ -227,8 +227,8 @@ fn ended(state: &TaskState) -> Result<bool, ExecutorError> {
         .is_terminal())
 }
 
-/// The task definitions `definition`'s tasks refine, from the Task Planning
-/// artefacts that declare their complete `DEFINITION_ID`.
+/// The task definitions the tasks of `definitions` refine, from the Task
+/// Planning artefacts that declare their complete `DEFINITION_ID`.
 ///
 /// # Errors
 ///
@@ -236,10 +236,10 @@ fn ended(state: &TaskState) -> Result<bool, ExecutorError> {
 /// [`ExecutorError::TaskDefinition`] for one that does not read.
 pub async fn task_definitions(
     tx: &mut PgConnection,
-    definition: &WorkPlan,
+    definitions: &[&WorkPlan],
 ) -> Result<Vec<TaskDefinition>, ExecutorError> {
     let mut named = BTreeSet::new();
-    for plan in &definition.plans {
+    for plan in definitions.iter().flat_map(|definition| &definition.plans) {
         collect_refs(&PlanItem::TaskGroup(plan.body.clone()), &mut named);
     }
     named_definitions(tx, named).await

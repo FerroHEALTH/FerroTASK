@@ -28,7 +28,7 @@ use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_engine::phase::Create;
 use ferrotask_store::executor::{self, ExecutorError};
-use ferrotask_store::seal::{SealError, SubjectKey};
+use ferrotask_store::seal::{Kek, SealError};
 use ferrotask_store::store::{Store, migrate};
 use ferrotask_store::transition::Recording;
 use ferrotask_testkit::containers::postgres;
@@ -316,7 +316,7 @@ async fn execute(
     plan: &WorkPlan,
     hash: &str,
 ) -> Result<(Duration, Duration, Uuid), DefinitionBenchError> {
-    let key = SubjectKey::generate()?;
+    let key = Kek::new("bench-kek", &[0x4b; 32])?.generate_key()?;
     let recording = Recording {
         data_category: "default",
         subject: Some(&key),

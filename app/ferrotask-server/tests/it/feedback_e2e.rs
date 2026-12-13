@@ -113,6 +113,7 @@ async fn worklist_offers(bed: &Bed, allowed: BTreeSet<Uuid>) -> usize {
             offset: 0,
             limit: 10,
             subject: CLINICIAN,
+            kek: &crate::worklist_e2e::kek(),
         },
     )
     .await

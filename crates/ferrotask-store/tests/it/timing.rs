@@ -73,7 +73,7 @@ pub(crate) async fn activated(plan: &WorkPlan) -> (Store, Store, SubjectKey, Pos
     crate::records::artefact(&owner, plan).await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
     crate::records::definition(&application).await;
-    let key = SubjectKey::generate().unwrap();
+    let key = crate::support::subject_key();
     create(&application, plan, &key).await.unwrap();
     activate(&application, plan, &key).await.unwrap();
     (owner, application, key, postgres)

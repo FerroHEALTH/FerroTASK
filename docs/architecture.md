@@ -997,15 +997,14 @@ whose claim their token carries. A role matches by terminology and code,
 never by its text. FerroTASK's own design: the draft leaves identity to the
 deployment.
 
-`query_worklist` (`ferrotask_server::worklist`) first locates every
-execution with an open task in the filter's states, with the subject keys
-that seal its records, before it opens a record. It asks the CDR, under the
-caller's own token, whether the caller reads each of those EHRs, once per
-EHR per request with 8 calls in flight, and opens only the records of
-the EHRs it reads (section 11.3). A task offered by role or ownership then passes the
-`WORKLIST_FILTER`, the draft's order applies, and the page and the total
-are taken from what remains, so a task the caller may not read changes no
-count, page or order (EHDS Art 8). A pending proposal whose `basis` names
+`query_worklist` (`ferrotask_server::worklist`) reads sets: opening no
+record, it names the keys of the tasks the caller sees by role or by an
+HMAC of the owner under a key derived from the key-encryption key, asks the
+CDR under the caller's own token whether the caller reads each EHR (8 calls
+in flight), then filters, orders, counts and pages the tasks under the keys
+it reads in one statement and opens only the page (section 11.3), so a task
+the caller may not read changes no count, page or order (EHDS Art 8). A
+pending proposal on the page whose `basis` names
 patient-derived variables is shown on its task only after each of them is
 read again under the caller's token and gives the value the background read
 stored; a basis the caller's token cannot read again (a variable a decision
