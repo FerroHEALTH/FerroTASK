@@ -930,15 +930,6 @@ fn the_draft_s_dispatch_invariants_are_refused() {
             task("SYSTEM_REQUEST_TASK", r#", "blocking": true"#),
             ResolveError::CallUnresolved,
         ),
-        (
-            task(
-                "SYSTEM_REQUEST_TASK",
-                r#", "blocking": true, "call": {"_type": "DECISION_CALL",
-                    "service": {"_type": "DV_URI", "value": "urn:example:cds"}, "operation": "evaluate",
-                    "module": {"_type": "MODULE_ID", "value": "org.example::screen.v1.0.0"}}"#,
-            ),
-            ResolveError::NotASystemCall,
-        ),
     ];
     for (task, expected) in cases {
         assert_eq!(
@@ -947,4 +938,17 @@ fn the_draft_s_dispatch_invariants_are_refused() {
             "{expected}"
         );
     }
+    // NOTE: PROC 2.0.0 draft, SYSTEM_REQUEST_TASK.call is a SYSTEM_CALL, so only a refined definition can name a DECISION_CALL.
+    let decision = definition(
+        "SYSTEM_REQUEST_TASK",
+        r#", "call": {"_type": "DECISION_CALL", "module": {"_type": "MODULE_ID", "value": "org.example::screen.v1.0.0"}}"#,
+    );
+    assert_eq!(
+        Err(ResolveError::NotASystemCall),
+        resolve(
+            &task("SYSTEM_REQUEST_TASK", r#", "blocking": true"#),
+            Some(&decision),
+            &execution()
+        )
+    );
 }

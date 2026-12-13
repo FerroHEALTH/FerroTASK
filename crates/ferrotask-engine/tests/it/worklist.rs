@@ -40,6 +40,10 @@ fn coded(terminology: &str, code: &str) -> Value {
     })
 }
 
+fn term(terminology: &str, code: &str) -> Value {
+    json!({"_type": "Terminology_code", "terminology_id": terminology, "code_string": code})
+}
+
 fn role(code: &str) -> DvCodedText {
     serde_json::from_value(coded("local", code)).unwrap()
 }
@@ -223,7 +227,7 @@ fn the_entry_carries_the_task_and_its_execution() {
     let item = item(&["nurse"], &json!({}));
     let task = task(
         1,
-        &json!({"priority": coded("openehr", "urgent"), "due_time": at("2027-01-04T10:00:00Z")}),
+        &json!({"priority": term("openehr", "urgent"), "due_time": at("2027-01-04T10:00:00Z")}),
     );
     let proposal = HierObjectId::new(uid(70)).unwrap();
     let mut offered = offered(&task, &execution, &item);
@@ -267,19 +271,19 @@ fn a_task_that_commits_to_an_ehr_is_no_coordination_task() {
 fn the_order_is_priority_then_due_then_available_then_uid() {
     let entries = vec![
         entry(1, &json!({})),
-        entry(2, &json!({"priority": coded("openehr", "routine")})),
-        entry(3, &json!({"priority": coded("openehr", "stat")})),
+        entry(2, &json!({"priority": term("openehr", "routine")})),
+        entry(3, &json!({"priority": term("openehr", "stat")})),
         entry(
             4,
-            &json!({"priority": coded("openehr", "urgent"), "due_time": at("2027-01-04T11:00:00Z")}),
+            &json!({"priority": term("openehr", "urgent"), "due_time": at("2027-01-04T11:00:00Z")}),
         ),
         entry(
             5,
-            &json!({"priority": coded("openehr", "urgent"), "due_time": at("2027-01-04T10:00:00Z")}),
+            &json!({"priority": term("openehr", "urgent"), "due_time": at("2027-01-04T10:00:00Z")}),
         ),
-        entry(6, &json!({"priority": coded("openehr", "asap")})),
-        entry(7, &json!({"priority": coded("local", "very-high")})),
-        entry(8, &json!({"priority": coded("openehr", "urgent")})),
+        entry(6, &json!({"priority": term("openehr", "asap")})),
+        entry(7, &json!({"priority": term("local", "very-high")})),
+        entry(8, &json!({"priority": term("openehr", "urgent")})),
     ];
     let ordered = order(entries).unwrap();
     assert_eq!(
@@ -305,21 +309,21 @@ fn ties_on_priority_and_due_time_order_by_available_time_then_uid_twice_alike() 
         vec![
             entry(
                 14,
-                &json!({"priority": coded("openehr", "urgent"), "due_time": due}),
+                &json!({"priority": term("openehr", "urgent"), "due_time": due}),
             ),
             entry(
                 11,
-                &json!({"priority": coded("openehr", "urgent"), "due_time": due,
+                &json!({"priority": term("openehr", "urgent"), "due_time": due,
                 "available_time": at("2027-01-04T09:00:00Z")}),
             ),
             entry(
                 12,
-                &json!({"priority": coded("openehr", "urgent"), "due_time": due,
+                &json!({"priority": term("openehr", "urgent"), "due_time": due,
                 "available_time": at("2027-01-04T08:00:00Z")}),
             ),
             entry(
                 13,
-                &json!({"priority": coded("openehr", "urgent"), "due_time": due}),
+                &json!({"priority": term("openehr", "urgent"), "due_time": due}),
             ),
         ]
     };
@@ -446,17 +450,17 @@ fn the_definition_priority_due_and_coordination_members() {
         "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.discharge.v1.0.0"});
     assert!(passes(&json!({"definitions": [mine]}), &json!({})));
     assert!(!passes(&json!({"definitions": [other]}), &json!({})));
-    let urgent = json!({"priority": coded("openehr", "urgent")});
+    let urgent = json!({"priority": term("openehr", "urgent")});
     assert!(passes(
-        &json!({"priorities": [coded("openehr", "urgent")]}),
+        &json!({"priorities": [term("openehr", "urgent")]}),
         &urgent
     ));
     assert!(!passes(
-        &json!({"priorities": [coded("openehr", "stat")]}),
+        &json!({"priorities": [term("openehr", "stat")]}),
         &urgent
     ));
     assert!(!passes(
-        &json!({"priorities": [coded("openehr", "urgent")]}),
+        &json!({"priorities": [term("openehr", "urgent")]}),
         &json!({})
     ));
     let due = json!({"due_time": at("2027-01-04T10:00:00Z")});
@@ -487,7 +491,9 @@ fn a_party_ref_is_read_from_every_party_proxy_form() {
 }
 
 /// The `TERMINOLOGY_CODE` a coded text's defining code names.
-fn code(coded: &DvCodedText) -> openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode {
+fn code(
+    coded: &DvCodedText,
+) -> openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode {
     openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode {
         terminology_id: coded.defining_code.terminology_id.value.clone(),
         terminology_version: None,

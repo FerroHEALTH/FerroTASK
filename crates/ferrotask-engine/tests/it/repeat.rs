@@ -263,8 +263,10 @@ async fn too_few_instances_for_the_join_count_fail_the_repeat_s_own_execution_at
         };
         assert_eq!(None, repeat.iteration);
         assert_eq!(TaskState::Failed, repeat.state);
-        let Some(ExecutionEvent::TaskTransitionEvent(failed)) =
-            reached.events.last().map(ferrotask_engine::history::Pending::event)
+        let Some(ExecutionEvent::TaskTransitionEvent(failed)) = reached
+            .events
+            .last()
+            .map(ferrotask_engine::history::Pending::event)
         else {
             panic!("the failure is recorded last");
         };
