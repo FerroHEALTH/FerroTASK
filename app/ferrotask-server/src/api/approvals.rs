@@ -376,6 +376,7 @@ pub async fn approve<K: Kinded>(
     let approved =
         policy(&decl, &confirmation, &settings.groups().systems).map_err(|e| policy_refusal(&e))?;
     let classes = crate::approval::stored_classes(&confirmation);
+    let signatures = crate::approval::stored_signatures(&confirmation, &settings.groups().systems);
     let mut tx = api
         .store
         .pool()
@@ -393,6 +394,7 @@ pub async fn approve<K: Kinded>(
             reason: &body.reason,
             risk_reference: &body.risk_reference,
             action_classes: &classes,
+            operation_signatures: &signatures,
         },
     )
     .await
