@@ -194,11 +194,9 @@ fn deploy(version: &str) -> Value {
     })
 }
 
-/// The binding's refusal code an error body carries first.
+/// The binding's refusal code a problem's `codes` member carries first.
 pub(crate) fn code(body: &Value) -> &str {
-    body["errors"][0]["defining_code"]["code_string"]
-        .as_str()
-        .unwrap_or_default()
+    body["codes"][0]["code"].as_str().unwrap_or_default()
 }
 
 pub(crate) struct Case {
@@ -1788,7 +1786,7 @@ async fn change_sets() {
         .await;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
     assert_eq!("P-COORDINATION", code(&refused), "{refused}");
-    assert_eq!(json!(["/members/2"]), refused["validationErrors"]);
+    assert_eq!(json!(["/members/2"]), refused["violations"]);
     let (_, after) = case.get("/work_plan_execution").await;
     assert_eq!(
         before, after,

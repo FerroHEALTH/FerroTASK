@@ -334,7 +334,7 @@ fn applying<'a>(
 /// `Inv_target_by_change`, [`proc::COORDINATION`] for a member that is no
 /// coordination task, [`proc::STALE`] for a stale `preceding_version`, the
 /// refusal of the member's own operation naming its position in
-/// `validationErrors`, [`proc::CDR`] and [`proc::UNAVAILABLE`]; nothing is
+/// `violations`, [`proc::CDR`] and [`proc::UNAVAILABLE`]; nothing is
 /// then applied.
 pub async fn post(
     api: Shared,

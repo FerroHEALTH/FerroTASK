@@ -22,7 +22,9 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::execution::Stored;
+use crate::halt::{self, HaltError};
 use crate::history::{self, EventTarget, Head, HistoryError};
+use crate::timer::ClaimInstant;
 use crate::transition::Recording;
 
 /// A proposal or hold write or read that failed.
@@ -54,6 +56,9 @@ pub enum MoveError {
     /// A history append failed.
     #[error("the record's history was not written")]
     History(#[source] HistoryError),
+    /// The halts in force could not be read.
+    #[error("the halts in force could not be read")]
+    Halts(#[source] HaltError),
     /// A statement failed.
     #[error("a proposal or hold statement failed")]
     Store(#[source] sqlx::Error),
@@ -333,24 +338,40 @@ pub async fn hold(tx: &mut PgConnection, hold_id: &str) -> Result<Option<Stored<
     read(tx, "hold", hold_id).await
 }
 
-/// Reads up to `limit` open holds whose `hold_until` is at or before `now`,
+/// Reads up to `limit` open holds whose `hold_until` has passed at `at`,
 /// earliest first, locking each and skipping one another replica holds.
+///
+/// A hold is held, and not read, while the store is in safe mode or the
+/// global halt is set, while a halt of its execution's artefact is set, and
+/// while its execution is suspended, as a timer is (`timer::claim_due`).
 ///
 /// # Errors
 ///
-/// Returns [`MoveError::Store`] when the read fails and [`MoveError::Json`]
-/// when a stored record does not decode.
+/// Returns [`MoveError::Halts`] when the halts cannot be read,
+/// [`MoveError::Store`] when the read fails and [`MoveError::Json`] when a
+/// stored record does not decode.
 pub async fn due_holds(
     tx: &mut PgConnection,
-    now: Timestamp,
+    at: ClaimInstant,
     limit: i64,
 ) -> Result<Vec<Stored<Hold>>, MoveError> {
+    let halts = halt::in_force(&mut *tx).await.map_err(MoveError::Halts)?;
+    if halts.all() {
+        return Ok(Vec::new());
+    }
+    let halted: Vec<Vec<u8>> = halts.artefacts.iter().map(|hash| hash.to_vec()).collect();
     let rows: Vec<(Uuid, String, i64)> = sqlx::query_as(
-        "SELECT execution_id, record::text, row_version FROM hold \
-         WHERE hold_state = 'open' AND hold_until <= timestamptz 'epoch' + $1 * interval '1 microsecond' \
-         ORDER BY hold_until, hold_id LIMIT $2 FOR UPDATE SKIP LOCKED",
+        "SELECT h.execution_id, h.record::text, h.row_version FROM hold h \
+         WHERE h.hold_state = 'open' \
+           AND h.hold_until <= coalesce(timestamptz 'epoch' + $1 * interval '1 microsecond', clock_timestamp()) \
+           AND NOT EXISTS ( \
+             SELECT 1 FROM work_plan_execution p \
+             WHERE p.execution_id = h.execution_id \
+               AND (p.artefact_hash = ANY($2) OR p.status = 'suspended')) \
+         ORDER BY h.hold_until, h.hold_id LIMIT $3 FOR UPDATE OF h SKIP LOCKED",
     )
-    .bind(now.as_microsecond())
+    .bind(at.micros())
+    .bind(halted)
     .bind(limit)
     .fetch_all(&mut *tx)
     .await
