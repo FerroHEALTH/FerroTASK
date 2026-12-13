@@ -140,9 +140,7 @@ pub(crate) async fn recreate_in_error(
             items: vec![Write::New(&record)],
             ..Change::default()
         },
-        vec![Pending::new(ExecutionEvent::from(
-            TaskTransitionEvent::from(made.event),
-        ))?],
+        vec![made.event],
         recording,
     )
     .await?;

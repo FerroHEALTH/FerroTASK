@@ -106,7 +106,7 @@ pub(super) async fn write_item(
         if inserted != 1 {
             return Err(ExecutionError::Foreign);
         }
-        expected.created.push(id);
+        expected.stores(record, true)?;
         scoping.opens.push(Opening {
             record: id,
             kind: if head.is_group {
@@ -154,6 +154,7 @@ pub(super) async fn write_item(
     if updated.rows_affected() != 1 {
         return Err(ExecutionError::Conflict);
     }
+    expected.stores(record, false)?;
     if state != head.state.as_str() {
         expected
             .moved
