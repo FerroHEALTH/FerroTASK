@@ -336,11 +336,10 @@ async fn release_of_an_underway_task_returns_it_to_the_worklist() {
     };
     let moved = serde_json::to_value(moved).unwrap();
     assert_eq!(
-        ("release", "underway", "available", "performer"),
+        ("release", "available", "performer"),
         (
             moved["transition"].as_str().unwrap(),
-            moved["from_state"].as_str().unwrap(),
-            moved["to_state"].as_str().unwrap(),
+            moved["change"]["state"].as_str().unwrap(),
             moved["source"].as_str().unwrap()
         )
     );

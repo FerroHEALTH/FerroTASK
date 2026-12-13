@@ -17,6 +17,7 @@ use std::collections::BTreeSet;
 
 use ferrotask_engine::history::{self, Pending};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -33,6 +34,9 @@ pub(super) async fn append(
     events: Vec<Pending>,
     expected: &Expected,
 ) -> Result<Head, ExecutionError> {
+    if events.is_empty() {
+        return Err(ExecutionError::Unrecorded);
+    }
     agrees(&events, expected)?;
     let mut head = None;
     for pending in events {
@@ -55,7 +59,6 @@ pub(super) async fn append(
 /// holds the value the last event that names an attribute set, or lacks one
 /// it cleared. Read newest first, so nothing is copied.
 fn agrees(events: &[Pending], expected: &Expected) -> Result<(), ExecutionError> {
-    // NOTE: no specification governs this: our own design; a proposal or hold an event changes is written beside this write, so only the write's own records are checked.
     let mut decided: BTreeSet<(&str, &str)> = BTreeSet::new();
     let mut named: BTreeSet<&str> = BTreeSet::new();
     for event in events.iter().rev().map(Pending::event) {
@@ -63,7 +66,10 @@ fn agrees(events: &[Pending], expected: &Expected) -> Result<(), ExecutionError>
             continue;
         };
         let Some(stored) = expected.records.get(target) else {
-            continue;
+            if beside(event) {
+                continue;
+            }
+            return Err(ExecutionError::Mismatch);
         };
         named.insert(target);
         let Some(record) = stored else {
@@ -88,4 +94,14 @@ fn agrees(events: &[Pending], expected: &Expected) -> Result<(), ExecutionError>
         return Err(ExecutionError::Mismatch);
     }
     Ok(())
+}
+
+/// Whether `event` changes a proposal or a hold, which the caller writes
+/// beside the execution records.
+// NOTE: no specification governs this: our own design; proposals and holds have a store of their own.
+fn beside(event: &ExecutionEvent) -> bool {
+    history::read::change(event)
+        .and_then(|change| change.get("_type"))
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|class| matches!(class, "PROPOSAL" | "HOLD"))
 }

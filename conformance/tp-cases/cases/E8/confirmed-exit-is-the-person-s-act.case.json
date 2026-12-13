@@ -167,8 +167,8 @@
       "select": {
         "where": {
           "/_type": "TASK_TRANSITION_EVENT",
-          "/item_execution/value": "dose#1",
-          "/to_state": "cancelled"
+          "/target/value": "dose#1",
+          "/change/state": "cancelled"
         },
         "fields": [
           "/source",

@@ -323,12 +323,20 @@ pub(super) async fn complete_the_plan(store: &Store, key: &SubjectKey) {
             }],
             ..Change::default()
         },
-        records::pending([crate::events::status(
-            0,
-            execution::uuid(&completed.uid).unwrap(),
-            "completed",
-            None,
-        )]),
+        vec![
+            ferrotask_engine::history::changed(
+                ferrotask_engine::history::Header::at(
+                    serde_json::from_value(
+                        json!({"_type": "Iso8601_date_time", "value": crate::events::TIME}),
+                    )
+                    .unwrap(),
+                    ferrotask_engine::history::Attribution::system(),
+                ),
+                &plan_record[0].record,
+                &completed,
+            )
+            .unwrap(),
+        ],
         recording(key),
     )
     .await
