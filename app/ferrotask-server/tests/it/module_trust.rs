@@ -27,7 +27,8 @@ use tempfile::TempDir;
 use uuid::Uuid;
 
 use crate::deploy_e2e::run;
-use crate::hooks_e2e::{binding, uploaded};
+use crate::hooks_e2e::binding;
+use crate::hooks_module::uploaded;
 use crate::hooks_module::{MODULE_ID, SIGNER, Signed, signed};
 use crate::settings_e2e::{admitted, stores};
 

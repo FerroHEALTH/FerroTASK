@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: BUSL-1.1
 # Known file-length breaches: "<lines> <path> #<issue>". A listed file passes
 # while it does not grow past its recorded count; the split removes the entry.
-1004 app/ferrotask-server/src/api/definitions.rs #829
 1162 app/ferrotask-server/src/api/executions.rs #829
 1072 app/ferrotask-server/src/commit.rs #829
 1016 app/ferrotask-server/src/lib.rs #829

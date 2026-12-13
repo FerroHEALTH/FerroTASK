@@ -70,8 +70,7 @@ use ferrotask_store::journal::replay::{Keyring, Replayed, Report};
 use ferrotask_store::privacy::Journal as PrivacyJournal;
 use ferrotask_store::recovery::{self, Rearmed};
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
-use ferrotask_store::sink::Sink;
-use ferrotask_store::sink::file::FileSink;
+use ferrotask_store::sink::{Sink, file::FileSink};
 use ferrotask_store::store::Store;
 use ferrotask_store::subject;
 use ferrotask_store::timer::ClaimInstant;
@@ -821,6 +820,7 @@ async fn a_halt_a_retirement_and_an_upload_of_the_lost_window_are_replayed_befor
             declared_id: "lost_window",
             version_label: "1.0.0",
             canonical: br#"{"declared_id":"lost_window"}"#,
+            authentication: None,
             authors: &["author".to_owned()],
             uploader: "uploader",
             templates: &[UploadedTemplate {
