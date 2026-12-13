@@ -195,6 +195,16 @@ pub enum ReadError<E: std::error::Error + 'static> {
         #[source]
         source: E,
     },
+    /// A window bound of the requirement leaves the range of a date-time
+    /// at the request's instant.
+    #[error("a window bound of the data requirement `{requirement}` is out of range")]
+    Bound {
+        /// The requirement whose bound is out of range.
+        requirement: String,
+        /// The bound's failure.
+        #[source]
+        source: ferrotask_engine::temporal::OutOfRange,
+    },
     /// A row names no composition version uid in its first column.
     #[error("a row of the data requirement `{requirement}` names no composition version")]
     Row {
@@ -225,12 +235,13 @@ impl Ehr {
     /// # Errors
     ///
     /// Returns [`ReadError::Cdr`] when the CDR fails a query or a read,
+    /// [`ReadError::Bound`] for a window bound out of range,
     /// [`ReadError::Row`] for a row with no version uid, and
     /// [`ReadError::Composition`] for a composition that does not
     /// serialise.
     pub async fn read<C: CdrPort + Sync>(
         module: &LoadedModule,
-        ehr: &EhrId,
+        (ehr, now): (&EhrId, &jiff::ZonedDateTime),
         cdr: &C,
     ) -> Result<Self, ReadError<C::Error>> {
         let mut versions: BTreeMap<String, &str> = BTreeMap::new();
@@ -242,12 +253,16 @@ impl Ehr {
                 continue;
             }
             let hash = module.content_hash();
-            reads.extend(
-                module
-                    .requirements()
-                    .iter()
-                    .map(|requirement| (requirement, requirement.request(&hash, ehr))),
-            );
+            for requirement in module.requirements() {
+                let request =
+                    requirement
+                        .request(&hash, ehr, now)
+                        .map_err(|source| ReadError::Bound {
+                            requirement: requirement.name().to_owned(),
+                            source,
+                        })?;
+                reads.push((requirement, request));
+            }
             stack.extend(module.imports().values().map(Arc::as_ref));
         }
         for (requirement, request) in &reads {
