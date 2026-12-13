@@ -165,7 +165,7 @@ corpus is pinned by commit, and no moving tag or `latest` URL is used.
 | Task Planning | FerroHEALTH's PROC 2.0.0 draft at the commit of `docs/drafts/proc/`, with its computable form `openehr_proc_2.0.0-draft.bmm.json`; it pins the BASE, RM, LANG and CDS versions it builds on in its "Base versions" | the design of record for execution; section 2.1 |
 | Decision support | FerroHEALTH's CDS 3.0.0 draft at the commit of `docs/drafts/cds/`, with its computable form | the design of record for decision modules; GDL2 Release-2.0.1 is not implemented |
 | Expression Language (LANG) | development, `openEHR/specifications-LANG` at `46406fe57c606aba7c0c7a9fd60a31bc7749c175`; EL DEVELOPMENT | Task Planning conditions are EL text (the PROC draft's "The expression profile"); no released EL text exists (LANG Release-1.0.0 predates EL) |
-| EL grammar | the grammar `openehr-lang` vendors and parses: `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` with their imports, at `767ce2137eef5fbf4e74251280244a831c2c874c` (2026-10-09), parsed by `openehr-lang` `0.14.2`, the version FerroTASK pins; FerroTASK records the pin and keeps no second copy (the family reuse rule); Apache-2.0 | the grammar EL Appendix A names; its published include path is wrong (upstream report 1); FerroTASK takes the pin of the crate that parses it, section 24 |
+| EL grammar | the grammar `openehr-lang` vendors and parses: `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` with their imports, at `767ce2137eef5fbf4e74251280244a831c2c874c` (2026-10-09), parsed by `openehr-lang` `0.15.0`, the version FerroTASK pins; FerroTASK records the pin and keeps no second copy (the family reuse rule); Apache-2.0 | the grammar EL Appendix A names; its published include path is wrong (upstream report 1); FerroTASK takes the pin of the crate that parses it, section 24 |
 | BASE | Release-1.2.0 (STABLE), `openEHR/specifications-BASE` tag `Release-1.2.0` at `fba868df1fad9fe15ae0483f3e3ac1c3fa94d735` | the foundation types both drafts use (`Iso8601_*`, `Hash`, `List`, `Interval`, `AUTHORED_RESOURCE`); the drafts' "Base versions" name what they take from the development line |
 | RM | 1.1.0, the released generation, through the `v1_1` module of the published `openehr-rm` crate | the generation FerroTASK commits and reads; the drafts build on RM 1.2.0, and the reference CDR emits RM 1.1.0 and 1.2.0 side by side and defaults to 1.2.0 (Q15, answered for RM 1.1.0 in section 20) |
 | AQL (QUERY) | Release-1.1.0 (STABLE), `openEHR/specifications-QUERY` tag `Release-1.1.0` at `b03c48000d17eeae1e4f8868bfba3dfb59df8b3f` | the query language data requirements compile to, and of stored queries |
@@ -2913,7 +2913,7 @@ state), `412`, `422`, `502` (a CDR failure) and `503`.
 | Change sets | `POST /change_set` and `GET /change_set/{uid}` |
 | Worklist and population | `GET` and `POST /worklist` (`query_worklist`: the caller's open task executions and proposals, filtered by role and re-checked under the caller's own token at list time, 11.3, in the draft's order by `priority`, an A2b value reverted once section 10.1 no longer allows it), `GET` and `POST /population` |
 | Callbacks | `POST /callback_notification` with a `CALLBACK_NOTIFICATION` from a configured system, authenticated as that system, matched by `correlation_id` alone and accepted only from the dispatch's target (7.6) |
-| Evaluations | `POST /ehr/{ehr_id}/evaluation` (`evaluate`, with the composition being edited as a draft input), `GET /ehr/{ehr_id}/evaluation/{uid}` (`get_result` for a caller who reads that EHR), `POST /ehr/{ehr_id}/decision_trigger`, `GET /decision_service`, `POST .../feedback` and `GET /definition/cds/{id}/data_requirement` (master10); the trigger, the discovery and the feedback route planned, #765 |
+| Evaluations | `POST /ehr/{ehr_id}/evaluation` (`evaluate`, with the composition being edited as a draft input), `GET /ehr/{ehr_id}/evaluation/{uid}` (`get_result` for a caller who reads that EHR), `POST /ehr/{ehr_id}/decision_trigger`, `GET /decision_service`, `POST .../feedback` and `GET /definition/cds/{id}/data_requirement` (master10); a deployment's `TRIGGER_BINDING`s choose what a trigger evaluates and what discovery lists |
 | Decision records and contests | `GET /decision_record/{uid}` (11.4); `GET /ehr/{ehr_id}/unattended_act` and `GET /ehr/{ehr_id}/unattended_act/{uid}`, an act's `uid` being `<decision record uid>::<output>` since master10 gives an act none (our own design), `POST .../contest` and `.../contest/{cid}/review` under `If-Match` with the contest's tag (section 10.2, GDPR Art 22(3)) |
 | Settings, user mapping, halts | `GET /setting` and `GET /setting/{group}`, the group's settings version in its tag; a change to a setting or a user mapping is a `change_request` decided by a second person (`POST /setting/{group}/change_request` under `If-Match`, `GET /user_mapping`, `POST /user_mapping/change_request`, `GET /change_request`, `POST /change_request/{id}/decision`, `DELETE /change_request/{id}` by its proposer; a user mapping's request is named by the mapping's UUID, a setting's by an integer, and a user mapping proposal is never refused or withdrawn, a later proposal replaces it); `POST /halt`, `GET` and `DELETE /halt/{id}` with `id` `global` or an artefact's complete identifier and a release's reason in `openehr-audit-details`, `GET /held_commit` and `POST /held_commit/{commit_id}/decision`, `GET` and `DELETE /safe_mode` (sections 11.3, 25.1, 25.10, 25.11) |
 | Subscriptions | `POST /subscription` with a `SUBSCRIPTION`, `GET` and `DELETE /subscription/{uid}` under `If-Match`, which records `ended_time` and keeps it (PROC draft, "Event subscription"). A subscription needs `admin-subscription` and the subscriber's `execution-<definitionId>.r` for every definition its filter can match (`execution-*.r` when it names neither a definition nor an execution); each subject of the filter is stored by its EHR's key, its `PARTY_REF` sealed under that key, so an erasure takes it out. The delivery lane posts one `EVENT_DELIVERY` per execution to the `https` endpoint, verified against `[credentials.outbound] trust_roots_file`, from the event after the last one recorded before the subscription was made (or from `from_sequence`), in sequence order, and retries each until a `2xx` answer, at least once (rule R17); without `[credentials.outbound]` no subscription is taken |
@@ -2936,17 +2936,17 @@ with the composition it is editing as a draft input, and a hook call is
 the same evaluation a trigger of kind `cds_hook` makes, kept as one result
 so feedback by either transport reaches one record (CDS draft, "REST
 binding (ITS)", rule C12). The adapter checks the client JWT, maps the
-user, resolves the patient, builds the trigger and renders the cards; the
-hook-to-deployment binding moves into `DEPLOYMENT.triggers` and discovery
-becomes a view of `GET /decision_service` with #766. Today:
+user, resolves the patient, builds the trigger of kind `cds_hook` and
+evaluates through the service's admission and retrieve, and renders the
+cards; discovery is a view of the deployments' `TRIGGER_BINDING`s.
 
-- **Discovery** (`GET {base}/cds-services`) lists one service per deployment
-  binding of a hook (`patient-view`, `order-select`, `order-sign`,
-  `encounter-start`, `encounter-discharge`, or any hook a deployment names)
-  to a decision module that defines cards. A deployment of a decision
-  module states, as its settings, each hook it binds with the service id,
-  title and description discovery lists, its parameter values and the data
-  category of its decision records; a module whose approval is in force
+- **Discovery** (`GET {base}/cds-services`) lists one service per
+  `TRIGGER_BINDING` of kind `cds_hook` (`patient-view`, `order-select`,
+  `order-sign`, `encounter-start`, `encounter-discharge`, or any hook a
+  deployment names), its `service_id` the service id, titled by the module's
+  concept and described by its purpose. A deployment of a decision module
+  states, as its settings, its `triggers`, its `language`, its parameter
+  values and the data category of its decision records; a module whose approval is in force
   serves, loaded against the OPTs its approval names with the
   `[[keys.module_trust]]` keys (section 25.11). FerroTASK's own design.
 - **A service call** resolves the hook's `context.patientId` to an EHR id

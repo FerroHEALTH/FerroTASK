@@ -201,6 +201,7 @@ each route for every resource:
 | `POST` | `/deployment` | `user/plan-*.u` | the record or body | any caller the scope admits |
 | `GET` | `/deployment/{deployment_id}` | `user/plan-*.r` | the record or body | any caller the scope admits |
 | `PUT` | `/deployment/{deployment_id}` | `user/plan-*.u` | the record or body | any caller the scope admits |
+| `GET` | `/versioned_deployment/{deployment_id}/revision_history` | `user/plan-*.r` | the record or body | any caller the scope admits |
 | `POST` | `/ehr/{ehr_id}/work_plan_execution` | `user/execution-*.c` | the record or body | any caller the scope admits |
 | `POST` | `/work_plan_execution` | `user/execution-*.c` | the record or body | any caller the scope admits |
 | `GET` | `/work_plan_execution/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
@@ -240,6 +241,9 @@ each route for every resource:
 | `GET` | `/decision_record/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
 | `POST` | `/ehr/{ehr_id}/evaluation` | `user/evaluation-*.c` | the record or body | any caller the scope admits |
 | `GET` | `/ehr/{ehr_id}/evaluation/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/ehr/{ehr_id}/evaluation/{uid}/feedback` | `user/evaluation-*.c` | the record or body | any caller the scope admits |
+| `POST` | `/ehr/{ehr_id}/decision_trigger` | `user/evaluation-*.c` | the record or body | any caller the scope admits |
+| `GET` | `/decision_service` | `user/evaluation-*.s` | every resource | any caller the scope admits |
 | `GET` | `/ehr/{ehr_id}/unattended_act` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
 | `GET` | `/ehr/{ehr_id}/unattended_act/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
 | `POST` | `/ehr/{ehr_id}/unattended_act/{uid}/contest` | `user/evaluation-*.u` | the record or body | the privacy officer |

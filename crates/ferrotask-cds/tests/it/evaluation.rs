@@ -106,6 +106,7 @@ pub(crate) async fn evaluate_case_rendering(
         requested_by: "test".to_owned(),
         requested_time: case.instant.clone(),
         request_id: None,
+        context: None,
     };
     let admitted = admit(module, request, &std::collections::BTreeMap::new()).expect("admitted");
     let mut ehr = Ehr::default();
