@@ -29,8 +29,8 @@ Release-1.6.0. TP is CC BY-ND 3.0 like every openEHR specification:
 implementing it is permitted, publishing a modified copy is not, so a
 vendored copy stays verbatim. The Specifications Editorial Committee (SEC)
 asked the Foundation Board to move TP to CC0; the consultation ran from 26
-October to 25 November 2026 and the CIC Board decides in December 2026. The
-README's Specification status section records the decision once published
+October to 25 November 2026 and the CIC Board decides in December 2026. 
+`docs/architecture.md` section 2.2 records the decision once published
 (issue #5).
 
 **Family naming.** The README and the family site name FerroEHR and the

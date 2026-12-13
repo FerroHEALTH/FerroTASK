@@ -1,0 +1,266 @@
+<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+
+# Deploying FerroTASK
+
+FerroTASK runs beside an openEHR CDR it reaches over ITS-REST 1.1.0. This
+page covers what the CDR and the authorization server must grant, who may
+call the API, and what works against a CDR other than the reference CDR,
+FerroEHR. The design behind each point is in
+[`architecture.md`](architecture.md) sections 9 and 11;
+`ferrotask config check` repeats the CDR requirements when
+`[credentials.service_cdr]` is set.
+
+## The service identity
+
+FerroTASK learns what changed on the CDR from the reference CDR's change
+feed, an extension of that CDR, where the deployment has one. Set
+`[credentials.service_cdr]` and the `cdr` runtime setting's
+`change_feed_reader`. On the reference CDR, the service identity's `AGENT`
+needs a `read_change_feed` grant naming that reader, which `ferroehr
+party-binding grant --issuer <issuer> --client-id <client> --operation
+read_change_feed --element reader=<reader>` writes; `[authz.grants] allowed` must admit
+`read_change_feed`, the identity's token asks for the scope
+`__ferroehr.outbox`, and with `[authz.rbac]` on it needs the CDR's admin
+role. The CDR's `[record.change_feed] retention` must be at least
+FerroTASK's backup horizon plus a week; the default `42d` covers the
+default 35 days.
+
+The service identity authenticates by `private_key_jwt` with an ML-DSA-65
+key (`assertion_key_file`; a classical key stops `config check` and the
+start, and no client secret is taken), and over mutual TLS with a
+certificate-bound token (RFC 8705) when `client_certificate_file` and
+`client_key_file` are set. On a CDR with an assurance minimum, list it in the
+CDR's `[[authz.strong_clients]]` with its issuer, client id,
+`authentication = "private_key_jwt"` and, under mutual TLS,
+`certificate_bound = true`. Without that entry every background read answers
+`401`: the change lane applies nothing, backs off, reads on from its own
+position, and the health document's `cdr_assurance` indicator names
+`cdr_assurance_refused` with the status and the request id.
+
+Background work (the change lane, and timer-driven and `STATE_TRIGGER`
+evaluations) reads only under the service identity, never under a person's
+token, and its reads are held to every EHDS Art 8 restriction on the EHR:
+the CDR must bind a system caller by every restriction in force, whoever it
+names, as the reference CDR does and declares with
+`ferroehr-restriction-binds-system` in its SMART discovery document. A CDR
+that exempts service clients from restrictions cannot run FerroTASK's
+background work within Art 8. The identity asks for the least it needs:
+`__ferroehr.outbox` for the change feed, or
+`system/aql-eu.ferrotask::changes_since.s` and one
+`system/composition-<template>.r` per watched template for the AQL poll.
+
+Every engine commit runs under the service identity too, and on the
+reference CDR it needs two grants beside the change feed's, each admitted
+by `[authz.grants] allowed`:
+
+- `commit_composition`, with the origin `relay` and a `facility` for each
+  facility its plans commit for, since the CDR admits a system client's
+  commit only under such a grant;
+- `query_system_wide`, since the CDR counts a system client's `system/aql-*`
+  scopes only under it, and FerroTASK registers and runs stored queries
+  alone: the AQL poll, each data requirement's query and the commit key's
+  lookup.
+
+The CDR names the identity's `AGENT` as the committer of each engine
+commit.
+
+A2b, unattended clinical writes, runs only against a CDR that declares
+`ferroehr-restriction-binds-system` in its SMART discovery document,
+`{rest_root}/.well-known/smart-configuration`. The server starts without
+waiting on the CDR, with A2b suspended; the service identity reads the
+declaration at once and every `capability_interval_seconds`, and while it is
+unread or missing every A2b action becomes an A2a proposal and the health
+document's `cdr_declaration` indicator says why. Turning `unattended_clinical`
+on is refused against a CDR that answered without the declaration.
+
+A call made for a person reaches the CDR under a token exchanged for that
+person (RFC 8693) at the CDR's authorization server. Set
+`[credentials.onward]`, `ferrohealth-smart`'s onward table naming that
+server and the CDR's audience; FerroTASK authenticates to it as the
+`[credentials.service_cdr]` client with `private_key_jwt`. The scope it asks
+for is the `cdr` runtime setting's `scope_ceiling`, and with no ceiling a
+person's call reads nothing. A caller's token must come from that
+authorization server, and a refused exchange is never retried under the
+service identity.
+
+Where the CDR has no feed, or no reader is set, FerroTASK polls with AQL
+over `commit_audit/time_committed` through one stored query it registers,
+`eu.ferrotask::changes_since`. The service identity's token then asks for
+`system/aql-eu.ferrotask::changes_since.s` and
+`system/composition-<template>.r` for each template the deployments
+watch, never `composition-*`, so register those templates on the client
+at the authorization server.
+
+## Who may call the API
+
+The REST API under `{base}/ferrotask/rest/openehr/v1` is a SMART App Launch 2.2.0 resource
+server. Every request carries an access token of an authorization server
+that `[auth]` names, one `[auth.issuer.<name>]` table each, with the audience
+`[auth] public_url` unless the table names its own. The token must verify
+with ML-DSA-44, ML-DSA-65 or ML-DSA-87: `post_quantum_only` is on unless you
+set it to `false`, for an authorization server that cannot sign ML-DSA, and
+then the classical algorithms are admitted beside ML-DSA. A request without
+a valid token gets `401` with the bearer challenge, a token without the
+route's scope or role `403`, and a token whose issuer's key set cannot be
+read `503`, each in ITS-REST's error body with its `openehr_proc` or
+`openehr_cds` code. With no issuer configured, every API
+route answers `401`, while the health routes stay open.
+
+Each route needs a SMART on openEHR scope, `<compartment>/<family>-<id>.<permissions>`
+(the `smart_app_launch` draft of openEHR ITS-REST, Scopes), with the
+families the PROC 2.0.0 and CDS 3.0.0 drafts' chapters "REST binding (ITS)"
+add: `plan-`, `execution-` and `task-` over a work plan's `DEFINITION_ID`,
+`module-` and `evaluation-` over a `MODULE_ID`, and `admin-` over a
+governance area. The id is a pattern as for templates, so
+`user/task-org.example::*.u` moves the tasks of the `org.example`
+definitions. A route checks the resource its path names at the guard, and
+the record it touches, or the definition its body names, once the handler
+has read it. A `patient/` scope counts only for a token of the issuer
+`[credentials.onward]` exchanges at the CDR, and then only on a record of
+its `ehrId`, never on one without an EHR; a bare `system/execution-*` or
+`system/task-*` counts only for a client the `systems` runtime setting
+names. Register the scopes on each client at the authorization server. A
+route no row names is refused. The table gives the `user/` scope that grants
+each route for every resource:
+
+| Method | Route | Scope | Resource | Who, beside the scope |
+|---|---|---|---|---|
+| `POST` | `/definition/proc` | `user/plan-*.c` | the record or body | any caller the scope admits |
+| `POST` | `/definition/validation` | `user/plan-*.c` | the record or body | any caller the scope admits |
+| `GET` | `/definition/proc/{definition_id}` | `user/plan-*.r` | the path's `definition_id` | any caller the scope admits |
+| `GET` | `/definition/proc` | `user/plan-*.s` | every resource | any caller the scope admits |
+| `GET` | `/definition/proc/{definition_id}/load_report` | `user/plan-*.r` | the path's `definition_id` | any caller the scope admits |
+| `GET` | `/definition/proc/{definition_id}/approval` | `user/plan-*.r` | the path's `definition_id` | any caller the scope admits |
+| `POST` | `/definition/proc/{definition_id}/approval` | `user/plan-*.u` | the path's `definition_id` | any caller the scope admits |
+| `GET` | `/definition/proc/{definition_id}/approval/{row}` | `user/plan-*.r` | the path's `definition_id` | any caller the scope admits |
+| `POST` | `/definition/proc/{definition_id}/retirement` | `user/plan-*.d` | the path's `definition_id` | any caller the scope admits |
+| `GET` | `/definition/cds` | `user/module-*.s` | every resource | any caller the scope admits |
+| `GET` | `/definition/cds/{module_id}/load_report` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
+| `GET` | `/definition/cds/{module_id}/approval` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
+| `POST` | `/definition/cds/{module_id}/approval` | `user/module-*.u` | the path's `module_id` | any caller the scope admits |
+| `GET` | `/definition/cds/{module_id}/approval/{row}` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
+| `POST` | `/definition/cds/{module_id}/retirement` | `user/module-*.d` | the path's `module_id` | any caller the scope admits |
+| `PUT` | `/definition/proc/{definition_id}/lifecycle_state` | `user/plan-*.u` | the path's `definition_id` | any caller the scope admits |
+| `POST` | `/definition/cds` | `user/module-*.c` | the record or body | any caller the scope admits |
+| `GET` | `/definition/cds/{module_id}` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
+| `GET` | `/definition/cds/{module_id}/automation_grant` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
+| `POST` | `/definition/cds/{module_id}/automation_grant` | `user/module-*.u` | the path's `module_id` | any caller the scope admits |
+| `GET` | `/definition/cds/{module_id}/automation_grant/{grant}` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
+| `DELETE` | `/definition/cds/{module_id}/automation_grant/{grant}` | `user/module-*.d` | the path's `module_id` | any caller the scope admits |
+| `POST` | `/deployment` | `user/plan-*.u` | the record or body | any caller the scope admits |
+| `GET` | `/deployment/{deployment_id}` | `user/plan-*.r` | the record or body | any caller the scope admits |
+| `PUT` | `/deployment/{deployment_id}` | `user/plan-*.u` | the record or body | any caller the scope admits |
+| `POST` | `/ehr/{ehr_id}/work_plan_execution` | `user/execution-*.c` | the record or body | any caller the scope admits |
+| `POST` | `/work_plan_execution` | `user/execution-*.c` | the record or body | any caller the scope admits |
+| `GET` | `/work_plan_execution/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
+| `GET` | `/ehr/{ehr_id}/work_plan_execution/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/work_plan_execution/{uid}/status` | `user/execution-*.u` | the record or body | any caller the scope admits |
+| `GET` | `/work_plan_execution/{uid}/history` | `user/execution-*.r` | the record or body | any caller the scope admits |
+| `GET` | `/work_plan_execution/{uid}/history/{sequence}` | `user/execution-*.r` | the record or body | any caller the scope admits |
+| `GET` | `/task_execution/{uid}` | `user/task-*.r` | the record or body | any caller the scope admits |
+| `GET` | `/ehr/{ehr_id}/task_execution/{uid}` | `user/task-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/task_execution/{uid}/transition` | `user/task-*.u` | the record or body | any caller the scope admits |
+| `PUT` | `/work_plan_execution/{uid}` | `user/execution-*.u` | the record or body | any caller the scope admits |
+| `POST` | `/work_plan_execution/{uid}/notification` | `user/execution-*.u` | the record or body | any caller the scope admits |
+| `GET` | `/work_plan_execution` | `user/execution-*.s` | every resource | any caller the scope admits |
+| `GET` | `/ehr/{ehr_id}/work_plan_execution` | `user/execution-*.s` | every resource | any caller the scope admits |
+| `POST` | `/work_plan_execution/query` | `user/execution-*.s` | every resource | any caller the scope admits |
+| `GET` | `/population` | `user/execution-*.s` | every resource | any caller the scope admits |
+| `POST` | `/population` | `user/execution-*.s` | every resource | any caller the scope admits |
+| `GET` | `/task_plan_execution/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
+| `GET` | `/history_segment/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
+| `GET` | `/group_execution/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/group_execution/{uid}/discretionary_item` | `user/execution-*.u` | the record or body | any caller the scope admits |
+| `POST` | `/group_execution/{uid}/branch_choice` | `user/execution-*.u` | the record or body | any caller the scope admits |
+| `GET` | `/proposal/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/proposal/{uid}/decision` | `user/execution-*.u` | the record or body | any caller the scope admits |
+| `POST` | `/change_set` | `user/execution-*.u` | the record or body | any caller the scope admits |
+| `GET` | `/change_set/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/task_execution/{uid}/allocation` | `user/task-*.u` | the record or body | any caller the scope admits |
+| `POST` | `/task_execution` | `user/task-*.c` | the record or body | any caller the scope admits |
+| `PUT` | `/task_execution/{uid}/priority` | `user/task-*.u` | the record or body | any caller the scope admits |
+| `DELETE` | `/task_execution/{uid}/priority` | `user/task-*.u` | the record or body | any caller the scope admits |
+| `PUT` | `/task_execution/{uid}/business_status` | `user/task-*.u` | the record or body | any caller the scope admits |
+| `GET` | `/hold/{uid}` | `user/task-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/hold/{uid}/acknowledgement` | `user/task-*.u` | the record or body | any caller the scope admits |
+| `GET` | `/worklist` | `user/task-*.s` | every resource | any caller the scope admits |
+| `POST` | `/worklist` | `user/task-*.s` | every resource | any caller the scope admits |
+| `POST` | `/callback_notification` | `user/task-*.u` | every resource | any caller the scope admits |
+| `GET` | `/decision_record/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/ehr/{ehr_id}/evaluation` | `user/evaluation-*.c` | the record or body | any caller the scope admits; the route is planned (#764) |
+| `GET` | `/setting` | `user/admin-setting.s` | the area `setting` | an administrator, a clinical approver or the privacy officer |
+| `GET` | `/setting/{group}` | `user/admin-setting.r` | the area `setting` | an administrator, a clinical approver or the privacy officer |
+| `POST` | `/setting/{group}/change_request` | `user/admin-setting.c` | the area `setting` | an administrator, a clinical approver or the privacy officer |
+| `GET` | `/change_request` | `user/admin-change_request.s` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
+| `GET` | `/change_request/{id}` | `user/admin-change_request.r` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
+| `POST` | `/change_request/{id}/decision` | `user/admin-change_request.u` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
+| `DELETE` | `/change_request/{id}` | `user/admin-change_request.d` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
+| `GET` | `/halt` | `user/admin-halt.s` | the area `halt` | an administrator or a clinical approver |
+| `POST` | `/halt` | `user/admin-halt.c` | the area `halt` | an administrator or a clinical approver |
+| `GET` | `/halt/{id}` | `user/admin-halt.r` | the area `halt` | an administrator or a clinical approver |
+| `DELETE` | `/halt/{id}` | `user/admin-halt.d` | the area `halt` | an administrator or a clinical approver |
+| `GET` | `/held_commit` | `user/admin-halt.s` | the area `halt` | an administrator or a clinical approver |
+| `POST` | `/held_commit/{commit_id}/decision` | `user/admin-halt.u` | the area `halt` | an administrator or a clinical approver |
+| `GET` | `/safe_mode` | `user/admin-safe_mode.r` | the area `safe_mode` | an administrator or a clinical approver |
+| `DELETE` | `/safe_mode` | `user/admin-safe_mode.d` | the area `safe_mode` | an administrator or a clinical approver |
+
+The roles come from the token's `roles`, `groups` or `entitlements` claim
+(RFC 9068 §2.2.3.1). `[auth] administrator_claim` names the administrator's
+role; the `roles` runtime setting names the clinical approver, the privacy
+officer, the operator and the reviewing role, and a change to it applies
+from the next request.
+
+A CDS client calls the CDS Hooks service with its own signed JWT (CDS Hooks
+2.0.1, Trusting CDS Clients). List each trusted client in the `cds_clients`
+runtime setting by its `iss`, with its `jku` allow-list or the `jwks_uri` of
+the key set it handed over, and set `[auth] public_url`, which every JWT's
+`aud` names. A JWT is signed ES384, RS384 or ML-DSA, and each `jti` is
+accepted once across every replica.
+
+## CDR compatibility
+
+FerroTASK speaks ITS-REST 1.1.0 to its CDR. CI runs every end-to-end suite
+against the reference CDR, FerroEHR. A second lane,
+`.github/workflows/e2e-ehrbase.yml`, runs the same ITS-REST suites against
+EHRbase at its newest release: 2.40.0 today, on the preconfigured
+PostgreSQL its README names, pinned by digest in
+[`VERSIONS.md`](VERSIONS.md) and moved by Dependabot when EHRbase
+publishes a release. That lane is informational and gates no merge.
+
+FerroTASK runs against EHRbase only once EHRbase resolves the deviations
+below. Each is an upstream report on this tracker, and each test that meets
+one runs under an expected-failure marker naming the report, which fails as
+"now passes" once EHRbase resolves it.
+
+- [#655](https://github.com/FerroHEALTH/FerroTASK/issues/655): a stored query's `ResultSet.name` carries the version, outside the `QueryName` format `[{namespace}::]{query-name}` (ITS-REST 1.1.0 Query API, `ResultSet`), so no stored query answer reads: no data requirement reads and no commit key is looked up.
+- [#656](https://github.com/FerroHEALTH/FerroTASK/issues/656): a contribution whose `audit` is the `UPDATE_AUDIT` clients are asked to send is refused `400` (ITS-REST 1.1.0 EHR API, `contribution_create`), so no engine result is committed.
+- [#657](https://github.com/FerroHEALTH/FerroTASK/issues/657): an `EHR` answer has no `ehr_access` (ITS-REST 1.1.0 EHR API, `Ehr`; RM 1.1.0 `EHR.ehr_access` 1..1), so no subject resolves to its EHR.
+- [#654](https://github.com/FerroHEALTH/FerroTASK/issues/654): `v/commit_audit/time_committed/value` on a `VERSION` is refused in `WHERE` and `ORDER BY` (ITS-REST 1.1.0 Query API; AQL 1.1.0 sections 3.13.3 and 3.13.5), so the AQL change poll does not run.
+- [#651](https://github.com/FerroHEALTH/FerroTASK/issues/651): an operational template without a `description` is refused (ITS-REST 1.1.0 Definition API; BASE 1.2.0 `AUTHORED_RESOURCE.description` 0..1).
+- [#652](https://github.com/FerroHEALTH/FerroTASK/issues/652): a subject namespace with a `.` or `=` is refused (ITS-REST 1.1.0 EHR API, `ehr_create`; BASE 1.2.0 `OBJECT_REF.namespace`).
+- [#653](https://github.com/FerroHEALTH/FerroTASK/issues/653): concurrent first `POST /ehr` calls for distinct subjects answer `409` (ITS-REST 1.1.0 EHR API, `409_EHR`).
+
+What works against EHRbase 2.40.0 today: uploading and fetching an ADL 1.4
+operational template that has a description, compiling a data requirement
+against the template the CDR serves, creating an EHR, and committing a
+composition in canonical JSON and reading it back at its version with its
+RM release unchanged.
+
+What degrades by design on any CDR without the reference CDR's extensions:
+there is no change feed, so the change lane polls with AQL; there is no
+`ferroehr-restriction-binds-system` declaration, so A2b stays suspended and
+the health document's `cdr_declaration` indicator says why; and there is no
+EHR existence check, so `ferrotask erasure reconcile` reports that the CDR
+has none and raises no candidate.
+
+EHDS Art 8: EHRbase's documentation, its
+[Security page](https://docs.ehrbase.org/docs/EHRbase/Explore/Security) and
+the "Authentication Types" section of its
+[README at v2.40.0](https://github.com/ehrbase/ehrbase/blob/v2.40.0/README.md),
+describes authentication (none, HTTP Basic or OAuth 2.0) and a role per API
+group (openEHR, admin, management). It names no per-EHR access restriction
+and is silent on whether a system or service client is bound by one.
+EHRbase therefore declares no binding of a system caller, FerroTASK's
+background reads on it cannot be held to Art 8, and A2b stays suspended
+against it.

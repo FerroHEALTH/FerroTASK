@@ -29,6 +29,7 @@ use tokio::sync::watch;
 use crate::audit::AccessLog;
 use crate::audit::cdr::{Recorded, Recorder};
 use crate::config::credentials::{CredentialsSettings, PrivacyCdr};
+use crate::declaration::CdrDeclaration;
 use crate::journal::Lane;
 use crate::settings::rights::{Person, Role};
 use crate::settings::snapshot::SettingsCache;
@@ -37,6 +38,7 @@ use ferrotask_cdr::commit::compose::{CommitTemplate, ComposeError, FlatDocument,
 use ferrotask_cdr::commit::key::{CommitKey, KeyError};
 use ferrotask_cdr::commit::point::{self, Attempt, AttemptError, Outcome};
 use ferrotask_cdr::error::CdrError;
+use ferrotask_engine::automation::class::A2bAction;
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, VersionUid};
 use ferrotask_store::commit::{
@@ -304,6 +306,7 @@ pub struct Committer<P> {
     backoff: Backoff,
     draw: fn() -> f64,
     registered: AtomicBool,
+    authority: Option<crate::priority::Priorities>,
 }
 
 impl<P> std::fmt::Debug for Committer<P> {
@@ -327,7 +330,18 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             backoff,
             draw: jitter,
             registered: AtomicBool::new(false),
+            authority: None,
         }
+    }
+
+    /// Returns this committer re-running, through `authority`, the run-time
+    /// checks of an unattended score before each write of a point keyed to
+    /// its decision record (`docs/architecture.md` section 10.3). Without
+    /// it, such a point is held and never written.
+    #[must_use]
+    pub fn with_authority(mut self, authority: crate::priority::Priorities) -> Self {
+        self.authority = Some(authority);
+        self
     }
 
     /// Returns this committer with `draw` as the source of the backoff's
@@ -396,8 +410,18 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
         let made = u32::try_from(claimed.attempts)
             .unwrap_or(u32::MAX)
             .saturating_add(1);
+        let authorised = match claimed.decision {
+            Some(_) => self.authorised(&mut tx, &claimed.artefact_hash).await?,
+            None => true,
+        };
         let (result, kept) = if halts.halts(&claimed.artefact_hash) {
             self.reconcile(&ehr, &key).await
+        } else if !authorised {
+            let (result, mut kept) = self.reconcile(&ehr, &key).await;
+            if matches!(result, Ok(Ended::Held)) {
+                kept.class = Some(UNAUTHORISED);
+            }
+            (result, kept)
         } else {
             let composition: Composition = serde_json::from_slice(&opened.composition)?;
             let result = self
@@ -467,6 +491,27 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
 }
 
 impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
+    /// Re-runs, inside `tx`, the run-time checks of an unattended score on
+    /// the program `artefact` was last approved with; `false` without an
+    /// authority or when a check fails (CDS 3.0.0 draft master03).
+    async fn authorised(
+        &self,
+        tx: &mut sqlx::PgConnection,
+        artefact: &[u8; 32],
+    ) -> Result<bool, CommitError> {
+        let Some(authority) = &self.authority else {
+            return Ok(false);
+        };
+        let templates = ferrotask_store::artefact::approved_templates(&mut *tx, artefact)
+            .await
+            .map_err(|error| CommitError::Act(Box::new(error)))?;
+        let standing = authority
+            .standing(tx, A2bAction::Score, (artefact, &templates), true)
+            .await
+            .map_err(|error| CommitError::Act(Box::new(error)))?;
+        Ok(standing.is_ok())
+    }
+
     /// Asks the CDR for `key` and writes `composition` once when it holds
     /// none (section 9.4).
     async fn write(
@@ -563,6 +608,10 @@ fn committed_act(act: &[u8], version: &str) -> Result<Vec<u8>, CommitError> {
     crate::reevaluate::canonical_act(&record).map_err(boxed)
 }
 
+/// The refusal class of a decision-keyed point held because its
+/// authorisation no longer holds at the write.
+pub const UNAUTHORISED: &str = "unauthorised";
+
 /// Returns a uniform draw in `[0, 1)` for the backoff's jitter.
 fn jitter() -> f64 {
     rand::random::<f64>()
@@ -593,6 +642,7 @@ pub struct CommitLane {
     config: CdrConfig,
     kek: Arc<Kek>,
     recorder: Recorder,
+    authority: crate::priority::Priorities,
     cached: tokio::sync::Mutex<Option<(ScopeSet, Arc<RecordedCommitter>)>>,
 }
 
@@ -629,12 +679,14 @@ pub enum LaneError {
 impl CommitLane {
     /// The lane over `store` under the service identity `identity`, the
     /// points' keys unwrapped under `kek`, each commit and key query
-    /// recorded in `access` (`docs/architecture.md` section 11.5).
+    /// recorded in `access` (`docs/architecture.md` section 11.5), an
+    /// unattended score's authorisation re-checked with the CDR's
+    /// `declaration` before its write (section 10.3).
     #[must_use]
     pub fn new(
         store: Store,
         settings: Arc<SettingsCache>,
-        identity: PrivacyCdr,
+        (identity, declaration): (PrivacyCdr, CdrDeclaration),
         kek: Arc<Kek>,
         access: AccessLog,
     ) -> Self {
@@ -643,6 +695,12 @@ impl CommitLane {
             crate::audit::system(&identity.grant.client_id),
             crate::cdr::location(Arc::clone(&settings)),
         );
+        let authority = crate::priority::Priorities::new(
+            store.clone(),
+            Arc::clone(&kek),
+            &identity.grant.client_id,
+            declaration,
+        );
         Self {
             store,
             settings,
@@ -650,6 +708,7 @@ impl CommitLane {
             config: CdrConfig::new(*identity.tls),
             kek,
             recorder,
+            authority,
             cached: tokio::sync::Mutex::new(None),
         }
     }
@@ -717,13 +776,16 @@ impl CommitLane {
                         token,
                     )
                     .map_err(LaneError::Client)?;
-                    let committer = Arc::new(Committer::new(
-                        self.store.clone(),
-                        self.recorder.wrap(cdr),
-                        &self.grant.client_id,
-                        Arc::clone(&self.kek),
-                        backoff,
-                    ));
+                    let committer = Arc::new(
+                        Committer::new(
+                            self.store.clone(),
+                            self.recorder.wrap(cdr),
+                            &self.grant.client_id,
+                            Arc::clone(&self.kek),
+                            backoff,
+                        )
+                        .with_authority(self.authority.clone()),
+                    );
                     *cached = Some((scopes, Arc::clone(&committer)));
                     committer
                 }
@@ -766,13 +828,19 @@ impl CommitLane {
 pub fn start(
     store: &Store,
     settings: &Arc<SettingsCache>,
-    credentials: &CredentialsSettings,
+    (credentials, declaration): (&CredentialsSettings, &CdrDeclaration),
     kek: Option<Arc<Kek>>,
     access: Option<AccessLog>,
     stop: watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
     let (identity, kek, access) = (credentials.service_cdr.clone()?, kek?, access?);
-    let lane = CommitLane::new(store.clone(), Arc::clone(settings), identity, kek, access);
+    let lane = CommitLane::new(
+        store.clone(),
+        Arc::clone(settings),
+        (identity, declaration.clone()),
+        kek,
+        access,
+    );
     Some(tokio::spawn(lane.run(stop)))
 }
 
