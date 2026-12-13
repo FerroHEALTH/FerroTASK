@@ -25,11 +25,10 @@ use axum::extract::Path;
 use axum::response::{IntoResponse, Response};
 use ferrotask_cds::service::DraftTemplate;
 use ferrotask_engine::cdr::{CdrPort, TemplateId};
+use ferrotask_engine::governance::DecisionServiceDescriptor;
 use http::{HeaderMap, StatusCode};
-use openehr_base::containers::NonEmptyVec;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::binding::card_feedback::CardFeedback;
-use openehr_cds::draft::cds_3_0::binding::decision_service_descriptor::DecisionServiceDescriptor;
 use openehr_cds::draft::cds_3_0::binding::decision_trigger::DecisionTrigger;
 use openehr_cds::draft::cds_3_0::binding::decision_trigger_result::DecisionTriggerResult;
 use openehr_cds::draft::cds_3_0::result::evaluation_message::EvaluationMessage;
@@ -250,7 +249,10 @@ pub async fn decision_service(
     let descriptors: Vec<DecisionServiceDescriptor> = deployed
         .iter()
         .filter_map(|deployment| {
-            let triggers = NonEmptyVec::try_from(deployment.settings.triggers.clone()).ok()?;
+            if deployment.settings.triggers.is_empty() {
+                return None;
+            }
+            let triggers = deployment.settings.triggers.clone();
             let described = describe(
                 &deployment.module,
                 wanted
@@ -271,7 +273,7 @@ pub async fn decision_service(
                 title: described.title,
                 description: described.purpose,
                 triggers,
-                data_requirements: (!requirements.is_empty()).then_some(requirements),
+                data_requirements: requirements,
             })
         })
         .collect();

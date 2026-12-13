@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use ferrotask_cds::canonical::{NotCanonicalisable, jcs_data};
 use ferrotask_cds::service::Results;
+use ferrotask_engine::governance::TriggerBinding;
 use ferrotask_store::decision::{self, DecisionError, NewRecord};
 use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::seal::{Kek, LookupKeys};
@@ -23,7 +24,6 @@ use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTi
 use openehr_cds::draft::cds_3_0::binding::card_feedback::CardFeedback;
 use openehr_cds::draft::cds_3_0::binding::decision_trigger::DecisionTrigger;
 use openehr_cds::draft::cds_3_0::binding::feedback_outcome::FeedbackOutcome;
-use openehr_cds::draft::cds_3_0::binding::trigger_binding::TriggerBinding;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
 use openehr_cds::draft::cds_3_0::result::evaluation_context::EvaluationContext;
 use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
@@ -154,12 +154,11 @@ pub fn matches(binding: &TriggerBinding, trigger: &DecisionTrigger) -> bool {
     binding.kind == trigger.kind
         && match trigger.kind {
             TriggerKind::CompositionEdit | TriggerKind::CompositionCommitted => {
-                binding.template_ids.as_ref().is_none_or(|ids| {
-                    trigger
+                binding.template_ids.is_empty()
+                    || trigger
                         .template_id
                         .as_ref()
-                        .is_some_and(|id| ids.contains(id))
-                })
+                        .is_some_and(|id| binding.template_ids.contains(id))
             }
             TriggerKind::CdsHook => binding.hook.is_some() && binding.hook == trigger.hook,
             TriggerKind::RecordOpened | TriggerKind::TaskReached | TriggerKind::Other(_) => true,

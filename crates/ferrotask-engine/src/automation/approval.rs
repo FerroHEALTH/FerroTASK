@@ -409,8 +409,8 @@ impl Grant {
             (Some(art22), Some(art9), Some(measures), Some(assessment)) if problems.is_empty() => {
                 Ok(Self {
                     basis: Basis {
-                        art22: art22.clone(),
-                        art9: art9.clone(),
+                        art22: *art22,
+                        art9: *art9,
                         measures_reference: measures.to_owned(),
                         assessment_reference: assessment.to_owned(),
                     },

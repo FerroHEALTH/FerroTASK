@@ -31,13 +31,12 @@ use ferrotask_engine::automation::approval::{
     Author, BasisRequest, Grant, GrantRequest, approve as policy,
 };
 use ferrotask_engine::automation::class::A2bAction;
+use ferrotask_engine::governance::{Art9Ground, Art22Ground};
 use ferrotask_store::approval::{self, Enabling, GrantRow, Withdrawal};
 use ferrotask_store::artefact::ApprovalState;
 use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::library::{self, StoredArtefact};
 use ferrotask_store::page::Window;
-use openehr_cds::draft::cds_3_0::module::art9_ground::Art9Ground;
-use openehr_cds::draft::cds_3_0::module::art22_ground::Art22Ground;
 use serde::{Deserialize, Serialize};
 
 use crate::api::approvals::{holding, policy_refusal, refusal};
@@ -50,10 +49,10 @@ use crate::settings::rights::Role;
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Basis {
-    /// The GDPR Art 22(2) ground, as `ART22_GROUND` spells it.
-    pub art22: Option<String>,
-    /// The GDPR Art 9(2) ground, as `ART9_GROUND` spells it.
-    pub art9: Option<String>,
+    /// The GDPR Art 22(2) ground (profile, `ART22_GROUND`).
+    pub art22: Option<Art22Ground>,
+    /// The GDPR Art 9(2) ground (profile, `ART9_GROUND`).
+    pub art9: Option<Art9Ground>,
     /// The reference to the suitable measures.
     pub measures_reference: Option<String>,
     /// The reference to the controller's Art 35 assessment.
@@ -206,8 +205,8 @@ async fn checked(
         reason: body.reason.clone(),
         risk_reference: body.risk_reference.clone(),
         basis: BasisRequest {
-            art22: body.basis.art22.as_deref().map(Art22Ground::from_wire),
-            art9: body.basis.art9.as_deref().map(Art9Ground::from_wire),
+            art22: body.basis.art22,
+            art9: body.basis.art9,
             measures_reference: body.basis.measures_reference.clone(),
             assessment_reference: body.basis.assessment_reference.clone(),
         },
