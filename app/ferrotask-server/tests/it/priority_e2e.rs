@@ -99,7 +99,7 @@ pub(crate) fn work_plan() -> WorkPlan {
 }
 
 /// Inserts an approved artefact `hash` with `canonical`, as `owner`.
-async fn approved(stores: &Stores, hash: [u8; 32], kind: &str, canonical: &[u8]) {
+pub(crate) async fn approved(stores: &Stores, hash: [u8; 32], kind: &str, canonical: &[u8]) {
     let (hash, canonical, opt) = (hex::encode(hash), hex::encode(canonical), hex::encode(OPT));
     run(
         &stores.owner,
