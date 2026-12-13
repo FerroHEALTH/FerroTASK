@@ -144,6 +144,7 @@ each route for every resource:
 | `PUT` | `/definition/proc/{definition_id}/lifecycle_state` | `user/plan-*.u` | the path's `definition_id` | any caller the scope admits |
 | `POST` | `/definition/cds` | `user/module-*.c` | the record or body | any caller the scope admits |
 | `GET` | `/definition/cds/{module_id}` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
+| `GET` | `/definition/cds/{module_id}/data_requirement` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
 | `GET` | `/definition/cds/{module_id}/automation_grant` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
 | `POST` | `/definition/cds/{module_id}/automation_grant` | `user/module-*.u` | the path's `module_id` | any caller the scope admits |
 | `GET` | `/definition/cds/{module_id}/automation_grant/{grant}` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
@@ -188,11 +189,18 @@ each route for every resource:
 | `POST` | `/worklist` | `user/task-*.s` | every resource | any caller the scope admits |
 | `POST` | `/callback_notification` | `user/task-*.u` | every resource | any caller the scope admits |
 | `GET` | `/decision_record/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
-| `POST` | `/ehr/{ehr_id}/evaluation` | `user/evaluation-*.c` | the record or body | any caller the scope admits; the route is planned (#764) |
+| `POST` | `/ehr/{ehr_id}/evaluation` | `user/evaluation-*.c` | the record or body | any caller the scope admits |
+| `GET` | `/ehr/{ehr_id}/evaluation/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
+| `GET` | `/ehr/{ehr_id}/unattended_act` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
+| `GET` | `/ehr/{ehr_id}/unattended_act/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/ehr/{ehr_id}/unattended_act/{uid}/contest` | `user/evaluation-*.u` | the record or body | the privacy officer |
+| `POST` | `/ehr/{ehr_id}/unattended_act/{uid}/contest/{cid}/review` | `user/evaluation-*.u` | the record or body | the reviewing role |
 | `GET` | `/setting` | `user/admin-setting.s` | the area `setting` | an administrator, a clinical approver or the privacy officer |
 | `GET` | `/setting/{group}` | `user/admin-setting.r` | the area `setting` | an administrator, a clinical approver or the privacy officer |
 | `POST` | `/setting/{group}/change_request` | `user/admin-setting.c` | the area `setting` | an administrator, a clinical approver or the privacy officer |
 | `GET` | `/change_request` | `user/admin-change_request.s` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
+| `GET` | `/user_mapping` | `user/admin-user_mapping.s` | the area `user_mapping` | an administrator |
+| `POST` | `/user_mapping/change_request` | `user/admin-user_mapping.c` | the area `user_mapping` | an administrator |
 | `GET` | `/change_request/{id}` | `user/admin-change_request.r` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
 | `POST` | `/change_request/{id}/decision` | `user/admin-change_request.u` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
 | `DELETE` | `/change_request/{id}` | `user/admin-change_request.d` | the area `change_request` | an administrator, a clinical approver or the privacy officer |

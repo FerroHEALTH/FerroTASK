@@ -93,6 +93,24 @@ async fn sealed(pool: &sqlx::PgPool, id: Uuid) {
     }
 }
 
+/// Claims the next point for one test replica, as a pass of one claims
+/// it.
+async fn claim_one(
+    tx: &mut sqlx::PgConnection,
+    attempted: &[Uuid],
+    halts: &Halts,
+) -> Result<Option<commit::Claimed>, CommitPointError> {
+    let (mut claimed, _until) = commit::lease::claim(
+        tx,
+        ("replica", Duration::from_secs(60)),
+        1,
+        attempted,
+        halts,
+    )
+    .await?;
+    Ok(claimed.pop())
+}
+
 #[tokio::test]
 async fn a_commit_point_is_one_sealed_row_per_key_claimed_by_one_transaction() {
     if !admitted("a_commit_point_is_one_sealed_row_per_key_claimed_by_one_transaction") {
@@ -123,18 +141,12 @@ async fn a_commit_point_is_one_sealed_row_per_key_claimed_by_one_transaction() {
     sealed(pool, id).await;
 
     let mut first = pool.begin().await.unwrap();
-    let claimed = commit::claim(&mut first, &[], &CALM)
-        .await
-        .unwrap()
-        .unwrap();
+    let claimed = claim_one(&mut first, &[], &CALM).await.unwrap().unwrap();
     assert_eq!(id, claimed.commit_id);
     assert_eq!(State::Intent, claimed.state);
     let mut second = pool.begin().await.unwrap();
     assert!(
-        commit::claim(&mut second, &[], &CALM)
-            .await
-            .unwrap()
-            .is_none(),
+        claim_one(&mut second, &[], &CALM).await.unwrap().is_none(),
         "a claimed point is skipped by every other transaction"
     );
     second.rollback().await.unwrap();
@@ -166,7 +178,7 @@ async fn a_commit_point_is_one_sealed_row_per_key_claimed_by_one_transaction() {
     assert_eq!(Some("req-1"), kept.request_id.as_deref());
 
     let mut tx = pool.begin().await.unwrap();
-    let claimed = commit::claim(&mut tx, &[], &CALM).await.unwrap().unwrap();
+    let claimed = claim_one(&mut tx, &[], &CALM).await.unwrap().unwrap();
     let opened = claimed.open(&mut tx, &kek()).await.unwrap();
     commit::committed(&mut tx, &opened.subject, id, "v::ferroehr.test::1")
         .await
@@ -184,15 +196,12 @@ async fn a_commit_point_is_one_sealed_row_per_key_claimed_by_one_transaction() {
             .as_slice()
     );
     let mut tx = pool.begin().await.unwrap();
-    assert!(commit::claim(&mut tx, &[], &CALM).await.unwrap().is_none());
+    assert!(claim_one(&mut tx, &[], &CALM).await.unwrap().is_none());
     let other = commit::record(&mut tx, &subject, &point(EXECUTION, "k::2"))
         .await
         .unwrap();
     assert!(
-        commit::claim(&mut tx, &[other], &CALM)
-            .await
-            .unwrap()
-            .is_none(),
+        claim_one(&mut tx, &[other], &CALM).await.unwrap().is_none(),
         "a point attempted in this pass is not claimed again"
     );
     assert_eq!("commit_point.composition_sealed", COMPOSITION_COLUMN);
@@ -217,7 +226,7 @@ async fn a_point_whose_budget_ran_out_waits_in_commit_pending_and_keeps_every_at
     tx.commit().await.unwrap();
 
     let mut tx = pool.begin().await.unwrap();
-    let claimed = commit::claim(&mut tx, &[], &CALM).await.unwrap().unwrap();
+    let claimed = claim_one(&mut tx, &[], &CALM).await.unwrap().unwrap();
     let opened = claimed.open(&mut tx, &kek()).await.unwrap();
     commit::record_attempt(&mut tx, &opened.subject, id, br#"{"attempt":2}"#)
         .await
@@ -237,7 +246,7 @@ async fn a_point_whose_budget_ran_out_waits_in_commit_pending_and_keeps_every_at
     );
     let mut tx = pool.begin().await.unwrap();
     assert!(
-        commit::claim(&mut tx, &[], &CALM).await.unwrap().is_none(),
+        claim_one(&mut tx, &[], &CALM).await.unwrap().is_none(),
         "a pending point waits its delay"
     );
     let halted = Halts {
@@ -245,10 +254,7 @@ async fn a_point_whose_budget_ran_out_waits_in_commit_pending_and_keeps_every_at
         ..Halts::default()
     };
     assert!(
-        commit::claim(&mut tx, &[], &halted)
-            .await
-            .unwrap()
-            .is_some(),
+        claim_one(&mut tx, &[], &halted).await.unwrap().is_some(),
         "a halt reaches a point at once"
     );
     tx.rollback().await.unwrap();
