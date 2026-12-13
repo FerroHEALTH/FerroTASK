@@ -687,10 +687,7 @@ async fn through_the_api() {
     let (status, deployed) = case.post("/deployment", &deploy("1.0.0")).await;
     assert_eq!(StatusCode::CREATED, status, "{deployed}");
     assert_eq!(1, deployed["version"]);
-    assert_eq!(
-        "author", deployed["deployment"]["deployed_by"],
-        "{deployed}"
-    );
+    assert_eq!(NURSE, deployed["deployment"]["deployed_by"], "{deployed}");
     let history = format!("/deployment/{}/history", deployed["uid"].as_str().unwrap());
     let (status, history) = answer(case.client.get(case.url(&history)).send().await.unwrap()).await;
     assert_eq!(StatusCode::OK, status, "{history}");
