@@ -324,11 +324,13 @@ fn assign(task: &TaskExecution, party: &PartyProxy) -> Operation {
         Operation::Reassign {
             party,
             matches: Match::Matches,
+            roles: Vec::new(),
         }
     } else {
         Operation::Assign {
             party,
             matches: Match::Matches,
+            roles: Vec::new(),
         }
     }
 }
