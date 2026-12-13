@@ -55,6 +55,7 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("dispatch", &["INSERT", "SELECT", "UPDATE"]),
     ("erase_event_pending", &["DELETE", "INSERT", "SELECT"]),
     ("erased_member", &["DELETE", "SELECT"]),
+    ("erased_member.erased_at", &["UPDATE"]),
     ("erasure_replay_missing", &["SELECT"]),
     ("erasure_request", &["INSERT"]),
     ("feed_position", &["INSERT", "SELECT", "UPDATE"]),

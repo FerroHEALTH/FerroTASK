@@ -347,9 +347,9 @@ async fn an_erased_patient_s_optional_member_ends_and_the_other_patient_s_task_r
         "the scheduler takes the member once"
     );
     assert_eq!(
-        ("active".to_owned(), "underway".to_owned()),
+        ("active".to_owned(), "available".to_owned()),
         progress(&case.owner).await,
-        "an optional erased member is ignored, so the group waits for the other"
+        "an optional erased member is ignored, so the group waits on the other, not yet started"
     );
 
     move_kept(&case, "commence").await;
