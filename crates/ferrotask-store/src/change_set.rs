@@ -30,7 +30,7 @@ use openehr_proc::draft::proc_2_0::definition::performer_spec::PerformerSpec;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
-use sqlx::{PgConnection, PgPool};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::allocation::{self, Request};
@@ -40,6 +40,7 @@ use crate::executor::{self, ExecutorError, Transitioning};
 use crate::history;
 use crate::seal::{SEAL_ALGORITHM, SealError, SubjectKey};
 use crate::transition::Recording;
+use crate::unit::Unit;
 
 /// The column a member's sealed record is bound to.
 const COLUMN: &str = "change_set_member.record";
@@ -186,10 +187,11 @@ pub async fn apply<C: CdrPort + Sync>(
         bulk::members(&targets).map_err(ChangeSetError::List)?;
     }
     let mut tx = pool.begin().await?;
+    let mut unit = Unit::new(&mut tx);
     let mut applied = Vec::with_capacity(members.len());
     for (index, member) in members.iter().enumerate() {
         let done =
-            one(&mut tx, cdr, header, member)
+            one(&mut unit, cdr, header, member)
                 .await
                 .map_err(|cause| ChangeSetError::Member {
                     index,
@@ -207,7 +209,7 @@ pub async fn apply<C: CdrPort + Sync>(
     .bind(actor)
     .bind(&header.at.value)
     .bind(count)
-    .execute(&mut *tx)
+    .execute(&mut *unit)
     .await?;
     for (position, (member, done)) in members.iter().zip(&applied).enumerate() {
         let member_id = crate::seal::random_id()?;
@@ -235,7 +237,7 @@ pub async fn apply<C: CdrPort + Sync>(
         .bind(clear)
         .bind(sealed)
         .bind(algorithm)
-        .execute(&mut *tx)
+        .execute(&mut *unit)
         .await?;
     }
     tx.commit().await?;
@@ -244,7 +246,7 @@ pub async fn apply<C: CdrPort + Sync>(
 
 /// Applies one member in `tx`.
 async fn one<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     header: Header<'_>,
     member: &Applying<'_>,

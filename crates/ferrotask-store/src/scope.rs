@@ -402,33 +402,23 @@ pub async fn leave(
         level = children.into_iter().map(ScopeId).collect();
     }
     let all: Vec<Uuid> = left.scopes.iter().map(|scope| scope.id.0).collect();
-    let timers: Vec<Uuid> = sqlx::query_scalar(
-        "UPDATE timer SET disarmed_at = clock_timestamp() \
-         WHERE scope_id = ANY($1) AND fired_at IS NULL AND claimed_at IS NULL AND disarmed_at IS NULL \
-         RETURNING timer_id",
+    let (timers, subscriptions, watches): (Vec<Uuid>, Vec<Uuid>, Vec<Uuid>) = sqlx::query_as(
+        "WITH t AS (UPDATE timer SET disarmed_at = clock_timestamp() \
+           WHERE scope_id = ANY($1) AND fired_at IS NULL AND claimed_at IS NULL \
+             AND disarmed_at IS NULL RETURNING timer_id), \
+         s AS (UPDATE subscription SET disarmed_at = clock_timestamp() \
+           WHERE scope_id = ANY($1) AND disarmed_at IS NULL RETURNING subscription_id), \
+         w AS (UPDATE watch SET disarmed_at = clock_timestamp() \
+           WHERE scope_id = ANY($1) AND disarmed_at IS NULL RETURNING watch_id) \
+         SELECT ARRAY(SELECT timer_id FROM t), ARRAY(SELECT subscription_id FROM s), \
+           ARRAY(SELECT watch_id FROM w)",
     )
     .bind(&all)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(ScopeError::Store)?;
-    let subscriptions: Vec<Uuid> = sqlx::query_scalar(
-        "UPDATE subscription SET disarmed_at = clock_timestamp() \
-         WHERE scope_id = ANY($1) AND disarmed_at IS NULL RETURNING subscription_id",
-    )
-    .bind(&all)
-    .fetch_all(&mut *tx)
+    .fetch_one(&mut *tx)
     .await
     .map_err(ScopeError::Store)?;
     left.disarmed_timers = timers.into_iter().map(TimerId).collect();
     left.disarmed_timers.sort();
-    let watches: Vec<Uuid> = sqlx::query_scalar(
-        "UPDATE watch SET disarmed_at = clock_timestamp() \
-         WHERE scope_id = ANY($1) AND disarmed_at IS NULL RETURNING watch_id",
-    )
-    .bind(&all)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(ScopeError::Store)?;
     left.disarmed_subscriptions = subscriptions.into_iter().map(SubscriptionId).collect();
     left.disarmed_subscriptions.sort();
     left.disarmed_watches = watches.into_iter().map(WatchId).collect();
