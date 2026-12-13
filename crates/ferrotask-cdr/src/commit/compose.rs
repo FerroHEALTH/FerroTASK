@@ -242,12 +242,29 @@ impl CommitTemplate {
         origin: &Origin,
         now: Timestamp,
     ) -> Result<Composition, ComposeError> {
-        let mut composition =
+        let composition =
             submitted_rm_from_flat(flat, &self.0, &now.to_string()).map_err(|refused| {
                 ComposeError::Flat {
                     path: flat_path(&refused),
                 }
             })?;
+        self.checked(composition, key, origin)
+    }
+
+    /// Stamps every entry of the canonical `composition` with `key` and
+    /// `origin`, and checks it as an RM instance of the template.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ComposeError`] for a composition with no entry or with a
+    /// `GENERIC_ENTRY`, and one the RM instance check refuses, with every
+    /// violation's path.
+    pub fn checked(
+        &self,
+        mut composition: Composition,
+        key: &CommitKey,
+        origin: &Origin,
+    ) -> Result<Composition, ComposeError> {
         let entries = stamp(&mut composition, key, origin)?;
         let violations: Vec<Violation> = validate_composition_typed(&composition, &self.0)
             .into_iter()

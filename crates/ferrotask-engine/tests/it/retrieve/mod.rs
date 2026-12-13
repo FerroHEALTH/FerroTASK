@@ -6,6 +6,7 @@
 
 mod compile;
 mod definition;
+mod paging;
 mod predicate;
 mod rows;
 mod templates;

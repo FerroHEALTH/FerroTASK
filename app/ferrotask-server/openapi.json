@@ -4077,7 +4077,7 @@
       "post": {
         "operationId": "transition",
         "summary": "Move a task",
-        "description": "A POST of UPDATE_TASK_TRANSITION: the PROC 2.0.0 draft's transition at the entity tag If-Match names, committing the performer's FLAT document through the task's template first when the body carries one.",
+        "description": "A POST of UPDATE_TASK_TRANSITION: the PROC 2.0.0 draft's transition at the entity tag If-Match names, committing the performer's composition, canonical or FLAT, checked against the task's template first when the body carries one.",
         "tags": [
           "tasks"
         ],
@@ -6564,7 +6564,7 @@
           },
           "composition": {
             "type": "object",
-            "description": "A FLAT document built through the task's template, named in openehr-template-id."
+            "description": "A COMPOSITION in canonical JSON, with _type, or a FLAT document of the template openehr-template-id names (rule R11)."
           }
         },
         "required": [
@@ -6618,7 +6618,7 @@
       },
       "UpdateAllocation": {
         "type": "object",
-        "description": "The binding's UPDATE_ALLOCATION, with the PERFORMER_SPEC roles the assigner states the new owner holds.",
+        "description": "The binding's UPDATE_ALLOCATION; owner_roles are the roles the caller states the new owner holds, matched against the task's PERFORMER_SPEC and recorded in the ALLOCATION_EVENT (rule W6).",
         "properties": {
           "kind": {
             "type": "string",
@@ -6632,7 +6632,7 @@
           "owner": {
             "$ref": "#/components/schemas/Rm"
           },
-          "roles": {
+          "owner_roles": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Rm"
