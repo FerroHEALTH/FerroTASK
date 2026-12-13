@@ -158,11 +158,6 @@ impl ChangeRequest {
     }
 }
 
-/// The entity tag of the open change request `id`.
-fn open_tag(id: i64) -> Tag {
-    Tag::new(id, "proposed")
-}
-
 /// The body of a created change request under `Prefer: return=identifier`.
 #[derive(Debug, Serialize)]
 struct Identifier {
@@ -207,7 +202,7 @@ pub async fn propose(
     let request = pending(&api, proposal).await?;
     Ok(Created {
         location: format!("/change_request/{proposal}"),
-        tag: Some(open_tag(proposal)),
+        tag: Some(Tag::new(proposal, "proposed")),
         identifier: Identifier { uid: proposal },
         representation: request,
     }
@@ -296,7 +291,7 @@ pub async fn request(
         Named::Setting(id) => id,
     };
     let request = pending(&api, id).await?;
-    Ok(binding::read(&request, Some(&open_tag(id))))
+    Ok(binding::read(&request, Some(&Tag::new(id, "proposed"))))
 }
 
 /// A decision on a change request.
@@ -355,7 +350,7 @@ pub async fn decide(
         Named::Setting(id) => id,
     };
     pending(&api, id).await?;
-    open_tag(id).check(&headers)?;
+    Tag::new(id, "proposed").check(&headers)?;
     let decision: Decision = binding::json(&body)?;
     let service = service(&api)?;
     let committed = match decision.state {
@@ -392,7 +387,7 @@ pub async fn withdraw(
         ));
     };
     pending(&api, id).await?;
-    open_tag(id).check(&headers)?;
+    Tag::new(id, "proposed").check(&headers)?;
     service(&api)?
         .withdraw(&principal.person, id)
         .await

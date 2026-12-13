@@ -33,6 +33,9 @@ reqsign-aws-v4.workspace = true
 reqsign-core.workspace = true
 reqsign-crypto-rustcrypto.workspace = true
 reqwest = { workspace = true, features = ["rustls"] }
+# The TLS configuration the object-lock sink calls over, which the server
+# builds from the family's outbound TLS table.
+rustls.workspace = true
 hmac.workspace = true
 openehr-base.workspace = true
 # The VALUE_STATE of a context value the executor stores.
@@ -50,6 +53,8 @@ zeroize.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+# The family provider the sink tests build their TLS over.
+ferrohealth-server.workspace = true
 openehr-its.workspace = true
 openehr-rm.workspace = true
 openehr-base.workspace = true
