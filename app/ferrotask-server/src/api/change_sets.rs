@@ -24,77 +24,68 @@ use ferrotask_engine::allocation::{Caller, Operation, Rights as AllocationRights
 use ferrotask_engine::bulk::{BulkRefusal, Member};
 use ferrotask_engine::perform::Rights;
 use ferrotask_store::change_set::{self, Applying, Change, ChangeSetError, Header, MemberError};
+use openehr_base::containers::NonEmptyVec;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_proc::draft::proc_2_0::binding::change_set::ChangeSet;
+use openehr_proc::draft::proc_2_0::binding::change_set_member::ChangeSetMember;
+use openehr_proc::draft::proc_2_0::binding::create_work_plan_execution::CreateWorkPlanExecution;
+use openehr_proc::draft::proc_2_0::binding::update_task_transition::UpdateTaskTransition;
 use openehr_proc::draft::proc_2_0::definition::performer_spec::PerformerSpec;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::history::allocation_kind::AllocationKind;
-use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
-use serde::{Deserialize, Serialize};
-use serde_json::value::RawValue;
+use serde::Serialize;
 use uuid::Uuid;
 
 use crate::api::binding::{self, Created, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
-use crate::api::executions::{Create, Prepared, caller, prepare_member};
-use crate::api::task_ops::{UpdateAllocation, allocation_refused, matches};
-use crate::api::tasks::UpdateTaskTransition;
+use crate::api::executions::{Prepared, caller, prepare_member};
+use crate::api::task_ops::{UpdateAllocation, allocation_refused, operation};
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
 use crate::smart::table::Family;
 
-/// A `CHANGE_SET` as a client posts it: the members, and none of the
-/// attributes the service assigns.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ChangeSetIn {
-    /// The changes, applied in order.
-    pub members: Vec<MemberIn>,
-}
-
-/// A `CHANGE_SET_MEMBER` as a client posts it.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MemberIn {
-    /// The task the change applies to; absent for a creation.
-    pub target: Option<HierObjectId>,
-    /// The target's entity tag, as `If-Match` would carry it.
-    pub preceding_version: Option<String>,
-    /// The change, named by its `_type`.
-    pub change: Box<RawValue>,
-}
-
 /// The change of a member, by its `_type`.
-#[derive(Debug, Deserialize)]
-#[serde(tag = "_type")]
 enum ChangeIn {
-    #[serde(rename = "UPDATE_TASK_TRANSITION")]
     Transition(Box<UpdateTaskTransition>),
-    #[serde(rename = "UPDATE_ALLOCATION")]
     Allocation(Box<UpdateAllocation>),
-    #[serde(rename = "CREATE_WORK_PLAN_EXECUTION")]
-    Create(Box<Create>),
+    Create(Box<CreateWorkPlanExecution>),
 }
 
-/// A `CHANGE_SET_MEMBER` as kept and answered.
-#[derive(Debug, Serialize, Deserialize)]
-struct MemberRecord {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    target: Option<HierObjectId>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    preceding_version: Option<String>,
-    change: Box<RawValue>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    result: Option<HierObjectId>,
-}
-
-/// A `CHANGE_SET` as answered.
-#[derive(Debug, Serialize)]
-struct ChangeSetOut {
-    uid: HierObjectId,
-    members: Vec<MemberRecord>,
-    actor: PartyProxy,
-    time: Iso8601DateTime,
+impl ChangeIn {
+    /// Reads `change` as the `UPDATE_*` or `CREATE_*` class its `_type`
+    /// names.
+    fn of(member: &ChangeSetMember) -> Result<Self, String> {
+        let read = |error: serde_json::Error| error.to_string();
+        let class = member
+            .change
+            .get("_type")
+            .and_then(|class| class.as_str())
+            .unwrap_or_default();
+        let change = member.change.clone();
+        match class {
+            "UPDATE_TASK_TRANSITION" => Ok(Self::Transition(Box::new(
+                serde_json::from_value(change).map_err(read)?,
+            ))),
+            "UPDATE_ALLOCATION" => {
+                let mut change = change;
+                if let Some(members) = change.as_object_mut() {
+                    members.remove("_type");
+                }
+                Ok(Self::Allocation(Box::new(
+                    serde_json::from_value(change).map_err(read)?,
+                )))
+            }
+            "CREATE_WORK_PLAN_EXECUTION" => Ok(Self::Create(Box::new(
+                serde_json::from_value(change).map_err(read)?,
+            ))),
+            _ => Err(
+                "a change is an UPDATE_TASK_TRANSITION, an UPDATE_ALLOCATION or a \
+                 CREATE_WORK_PLAN_EXECUTION named by its _type"
+                    .to_owned(),
+            ),
+        }
+    }
 }
 
 /// One member read and checked, ready to apply.
@@ -148,10 +139,10 @@ async fn ready(
     api: &Api,
     principal: &Principal,
     index: usize,
-    member: &MemberIn,
+    member: &ChangeSetMember,
 ) -> Result<Ready, ApiError> {
-    let change: ChangeIn = serde_json::from_str(member.change.get()).map_err(|error| {
-        ApiError::new(proc::REQUEST, error.to_string()).detail(format!("/members/{index}/change"))
+    let change = ChangeIn::of(member).map_err(|error| {
+        ApiError::new(proc::REQUEST, error).detail(format!("/members/{index}/change"))
     })?;
     if let ChangeIn::Create(body) = change {
         if member.target.is_some() || member.preceding_version.is_some() {
@@ -185,7 +176,12 @@ async fn ready(
     )?;
     match change {
         ChangeIn::Transition(body) => {
-            if body.composition.is_some() || !body.entries.is_empty() {
+            if body.composition.is_some()
+                || body
+                    .entries
+                    .as_ref()
+                    .is_some_and(|entries| !entries.is_empty())
+            {
                 return Err(ApiError::new(
                     proc::COORDINATION,
                     "a change set's transition commits nothing",
@@ -234,26 +230,6 @@ fn refused(error: ChangeSetError) -> ApiError {
     }
 }
 
-/// The allocation an `UPDATE_ALLOCATION` asks for.
-fn operation(
-    body: &UpdateAllocation,
-    mine: &[openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText],
-    spec: Option<&PerformerSpec>,
-) -> Operation {
-    match (&body.kind, &body.owner) {
-        (AllocationKind::Claimed, _) => Operation::Claim(matches(spec, mine)),
-        (AllocationKind::Assigned, Some(party)) => Operation::Assign {
-            matches: matches(spec, &body.roles),
-            party: party.clone(),
-        },
-        (AllocationKind::Reassigned, Some(party)) => Operation::Reassign {
-            matches: matches(spec, &body.roles),
-            party: party.clone(),
-        },
-        _ => Operation::Release,
-    }
-}
-
 /// The allocation a member chooses for the task it reaches.
 type Chooser = Box<dyn Fn(&TaskExecution, Option<&PerformerSpec>) -> Operation + Send + Sync>;
 
@@ -262,11 +238,7 @@ fn chooser(
     body: &UpdateAllocation,
     mine: &[openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText],
 ) -> Chooser {
-    let body = UpdateAllocation {
-        kind: body.kind.clone(),
-        owner: body.owner.clone(),
-        roles: body.roles.clone(),
-    };
+    let body = body.clone();
     let mine = mine.to_vec();
     Box::new(move |_, spec| operation(&body, &mine, spec))
 }
@@ -289,7 +261,7 @@ fn applying<'a>(
                 change: Change::Transition {
                     verb: &body.transition,
                     rights,
-                    reason: body.reason.as_ref(),
+                    reason: body.reason.as_deref(),
                     comment: body.comment.as_deref(),
                 },
                 subject: key.as_ref(),
@@ -343,7 +315,19 @@ pub async fn post(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
-    let set: ChangeSetIn = binding::json(&body)?;
+    let set: ChangeSet = binding::json(&body)?;
+    if set.uid.is_some() || set.actor.is_some() || set.time.is_some() {
+        return Err(ApiError::new(
+            proc::PARAMETER,
+            "uid, actor and time of a change set are assigned by the service",
+        ));
+    }
+    if set.members.iter().any(|member| member.result.is_some()) {
+        return Err(ApiError::new(
+            proc::PARAMETER,
+            "a member's result is assigned by the service",
+        ));
+    }
     let mut readied = Vec::with_capacity(set.members.len());
     for (index, member) in set.members.iter().enumerate() {
         readied.push(ready(&api, &principal, index, member).await?);
@@ -351,15 +335,7 @@ pub async fn post(
     let records: Vec<String> = set
         .members
         .iter()
-        .map(|member| {
-            serde_json::to_string(&MemberRecord {
-                target: member.target.clone(),
-                preceding_version: member.preceding_version.clone(),
-                change: member.change.clone(),
-                result: None,
-            })
-            .map_err(|error| ApiError::store(&error))
-        })
+        .map(|member| serde_json::to_string(member).map_err(|error| ApiError::store(&error)))
         .collect::<Result<_, _>>()?;
     let at = api.now().await?;
     let now = at
@@ -437,11 +413,7 @@ struct Identifier {
 }
 
 /// The change set `set_id` with the members the caller may read.
-async fn read_set(
-    api: &Api,
-    principal: &Principal,
-    set_id: Uuid,
-) -> Result<ChangeSetOut, ApiError> {
+async fn read_set(api: &Api, principal: &Principal, set_id: Uuid) -> Result<ChangeSet, ApiError> {
     let key_ids: BTreeSet<Uuid> = change_set::sealing_keys(api.store.pool(), set_id)
         .await
         .map_err(|error| ApiError::store(&error))?
@@ -456,7 +428,7 @@ async fn read_set(
         .members
         .into_iter()
         .map(|(record, result)| {
-            let mut member: MemberRecord =
+            let mut member: ChangeSetMember =
                 serde_json::from_str(&record).map_err(|error| ApiError::store(&error))?;
             member.result = Some(HierObjectId::new(result).map_err(|_not_an_id| {
                 ApiError::new(
@@ -468,14 +440,12 @@ async fn read_set(
         })
         .collect::<Result<Vec<_>, ApiError>>()?;
     // NOTE: PROC 2.0.0 draft, "REST binding (ITS)", rule R14: a change set none of whose members the caller may read is answered as unknown.
-    if members.is_empty() {
-        return Err(not_found());
-    }
-    Ok(ChangeSetOut {
-        uid: HierObjectId::from(set_id),
+    let members = NonEmptyVec::new(members).map_err(|_none_readable| not_found())?;
+    Ok(ChangeSet {
+        uid: Some(HierObjectId::from(set_id)),
         members,
-        actor: stored.actor,
-        time: Iso8601DateTime { value: stored.time },
+        actor: Some(Box::new(stored.actor)),
+        time: Some(Box::new(Iso8601DateTime { value: stored.time })),
     })
 }
 
