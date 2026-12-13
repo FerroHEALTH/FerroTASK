@@ -785,10 +785,16 @@ fn mark_discretionary(reached: &mut Reached) -> Result<(), EventRefusal> {
             group.discretionary = true;
             ItemExecution::GroupExecution(Box::new(group.clone()))
         })
-        .chain(reached.tasks.iter_mut().filter(|task| task.uid == root).map(|task| {
-            task.discretionary = true;
-            ItemExecution::TaskExecution(Box::new(task.clone()))
-        }))
+        .chain(
+            reached
+                .tasks
+                .iter_mut()
+                .filter(|task| task.uid == root)
+                .map(|task| {
+                    task.discretionary = true;
+                    ItemExecution::TaskExecution(Box::new(task.clone()))
+                }),
+        )
         .collect::<Vec<_>>();
     for record in &marked {
         for event in &mut reached.events {

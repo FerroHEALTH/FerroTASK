@@ -85,7 +85,9 @@ const SUBJECT_ATTRIBUTES: [&str; 6] = [
 #[must_use]
 pub fn names_a_subject(event: &ExecutionEvent) -> bool {
     history::change(event).is_some_and(|change| {
-        SUBJECT_ATTRIBUTES.iter().any(|name| change.contains_key(*name))
+        SUBJECT_ATTRIBUTES
+            .iter()
+            .any(|name| change.contains_key(*name))
             || (change.get("_type").and_then(serde_json::Value::as_str) == Some("CONTEXT_VALUE")
                 && change.contains_key("source"))
     })

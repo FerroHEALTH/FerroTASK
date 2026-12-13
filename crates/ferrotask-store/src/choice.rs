@@ -402,13 +402,12 @@ fn patient_derived(
     variable: &openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable,
 ) -> Option<String> {
     use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
-    let (name, patient) = match variable {
-        ContextVariable::ConstantVariable(v) => (&v.name, v.patient_derived),
-        ContextVariable::ExternalVariable(v) => (&v.name, v.patient_derived),
-        ContextVariable::LocalVariable(v) => (&v.name, v.patient_derived),
-        ContextVariable::ParameterVariable(v) => (&v.name, v.patient_derived),
+    let name = match variable {
+        ContextVariable::ExternalVariable(v) => &v.name,
+        ContextVariable::LocalVariable(v) => &v.name,
+        ContextVariable::ParameterVariable(v) => &v.name,
     };
-    patient.then(|| name.clone())
+    ferrotask_tp::rules::patient_derived(variable).then(|| name.clone())
 }
 
 /// One choice to apply: the group, the branch, who chose and how.

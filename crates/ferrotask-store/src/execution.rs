@@ -784,11 +784,7 @@ struct Expected {
 
 impl Expected {
     /// Notes that the write stores `record`, which it creates when `new`.
-    fn stores<R: history::Record>(
-        &mut self,
-        record: &R,
-        new: bool,
-    ) -> Result<(), ExecutionError> {
+    fn stores<R: history::Record>(&mut self, record: &R, new: bool) -> Result<(), ExecutionError> {
         #[expect(
             clippy::disallowed_types,
             reason = "a record's canonical JSON, the form EXECUTION_EVENT.change carries, compared at the store's write seam"
