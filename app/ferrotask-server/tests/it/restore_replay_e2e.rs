@@ -127,6 +127,7 @@ async fn an_approval_a_grant_withdrawal_and_a_user_mapping_retirement_hold_again
         crate::restore_drill_e2e::approved(stores).await;
         draft(stores).await;
         let actions = vec!["score".to_owned()];
+        let outputs = vec!["out".to_owned()];
         let mut tx = stores.application.pool().begin().await.unwrap();
         let enabled = enable(
             &mut tx,
@@ -136,6 +137,7 @@ async fn an_approval_a_grant_withdrawal_and_a_user_mapping_retirement_hold_again
                 artefact: &artefact(),
                 actions: &actions,
                 tasks: &[],
+                outputs: &outputs,
                 approver: "approver-2",
                 reason: "safe",
                 risk_reference: "risk-2",

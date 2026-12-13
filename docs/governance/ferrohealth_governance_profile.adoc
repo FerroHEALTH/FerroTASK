@@ -215,8 +215,9 @@ FerroTASK serves these routes beside the CDS REST binding, under the same base U
 |===
 |Method and path |Operation |Body |Success
 
-|`POST /definition/{module_id}/automation_grant` |grant |`AUTOMATION_GRANT` without what the service assigns |`201`, `Location: /definition/{module_id}/automation_grant/{uid}`
-|`GET /definition/{module_id}/automation_grant`, `GET .../automation_grant/{uid}`, `DELETE .../automation_grant/{uid}` |list, read, withdraw |none; IM and the reason in `openehr-audit-details` on `DELETE` |`200`, `200`, `204`
+|`POST /definition/{module_id}/approval` with `_type` `AUTOMATION_GRANT` |grant |`AUTOMATION_GRANT` without what the service assigns, its `outputs` each a `score` output of the module |`201`, `Location: /definition/{module_id}/approval/grant-{n}`
+|`POST /definition/{module_id}/approval` with `_type` `GRANT_WITHDRAWAL` |withdraw |`{"grant": "grant-{n}", "reason": …}`; IM on the grant's row |`201`, `Location: /definition/{module_id}/approval/grant-{m}`
+|`GET /definition/{module_id}/approval`, `GET .../approval/grant-{n}` |list and read the approval records, the grants and withdrawals among them |none |`200`
 |`POST /deployment` |deploy |`DEPLOYMENT` |`201`, `Location: /deployment/{version_uid}`
 |`PUT /deployment/{versioned_object_uid}` |redeploy |`DEPLOYMENT`; IM with the preceding version |`200` or `204`
 |`GET /deployment/{uid_based_id}` |read |none |`200`
@@ -227,7 +228,7 @@ FerroTASK serves these routes beside the CDS REST binding, under the same base U
 |`POST /unattended_act/{uid}/contest/{cid}/review` |review a contest |`CONTEST_REVIEW`; IM |`201`
 |===
 
-The engine assigns a grant's `uid`, `approver` (the caller) and `approved`; withdrawing a grant sets `withdrawn` and keeps it, so a grant is reached under its module's `module-` scope, whose `u` permission covers approval, grant and deployment and whose `d` permission covers withdrawing a grant or a deployment. An `evaluation-` scope's `u` permission covers a contest and its review.
+The engine assigns a grant's `uid`, `approver` (the caller) and `approved`; withdrawing a grant sets `withdrawn` and keeps it, so a grant is reached under its module's `module-` scope, whose `u` permission covers approval, grant, withdrawal and deployment and whose `d` permission covers withdrawing a deployment. An `evaluation-` scope's `u` permission covers a contest and its review.
 
 FerroTASK adds these codes to the terminology `openehr_cds`:
 

@@ -226,6 +226,7 @@ impl Scores {
             .standing(
                 &mut tx,
                 (artefact_hash, &scoring.module.template_hashes),
+                &scoring.output.name,
                 scoring.inputs_present,
             )
             .await?

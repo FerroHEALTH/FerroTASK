@@ -163,22 +163,15 @@ fn template<'a>(base: &str, extensions: &'a Extensions) -> Option<&'a str> {
         .map(|matched| relative(base, matched.as_str()))
 }
 
-/// The requirement `rule` sets at the guard for a request on `path`: the
-/// rule's family and permission on the resource the path names, on every
-/// resource, or, for a route whose resource is a record, only a valid token
-/// here and the grant at the handler once the record is read.
-fn granting(rule: &Rule, path: &str) -> Requirement {
+/// The requirement `rule` sets at the guard: the rule's family and
+/// permission on every resource or on its governance area, or, for a route
+/// whose resource is a record, only a valid token here and the grant at the
+/// handler once the record is read.
+fn granting(rule: &Rule) -> Requirement {
     let resource = match rule.resource {
         Resource::Record => return Requirement::Caller,
         Resource::Every => None,
         Resource::Area(area) => Some(area.to_owned()),
-        Resource::Path(name) => {
-            match table::parameter(rule.route, table::below_api(path).unwrap_or(path), name) {
-                Some(value) => Some(value.to_owned()),
-                // NOTE: no specification governs this: our own design; a path that names no resource fails closed.
-                None => return Requirement::Refused,
-            }
-        }
     };
     Requirement::OpenEhr {
         family: ResourceFamily::Extension(rule.family.extension()),
@@ -205,7 +198,7 @@ impl Classify for Classifier {
             Place::Unknown => return Some(Target::new("unscoped", Requirement::Refused)),
             Place::Rule(rule) => rule,
         };
-        let scope = granting(rule, relative);
+        let scope = granting(rule);
         let roles = extensions
             .get::<Arc<RoleMap>>()
             .map_or_else(RoleMap::default, |map| RoleMap::clone(map));

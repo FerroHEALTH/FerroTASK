@@ -77,6 +77,7 @@ fn actions() -> Vec<String> {
 
 async fn enabled_by(store: &Store, approver: &str) -> Result<i64, ArtefactError> {
     let actions = actions();
+    let outputs = vec!["out".to_owned()];
     let mut tx = store.pool().begin().await.unwrap();
     let enabled = enable(
         &mut tx,
@@ -86,6 +87,7 @@ async fn enabled_by(store: &Store, approver: &str) -> Result<i64, ArtefactError>
             artefact: &ARTEFACT,
             actions: &actions,
             tasks: &[],
+            outputs: &outputs,
             approver,
             reason: "safe",
             risk_reference: "risk-2",
@@ -193,15 +195,26 @@ async fn a_withdrawn_grant_is_no_longer_the_grant_that_acts() {
     }
     let grant_id = enabled_by(&store, "approver").await.unwrap();
     let mut conn = store.pool().acquire().await.unwrap();
-    let held = grant(&mut conn, &ARTEFACT, &[TEMPLATE]).await.unwrap();
+    let held = grant(&mut conn, &ARTEFACT, &[TEMPLATE], Some("out"))
+        .await
+        .unwrap();
     assert_eq!(held.map(|held| held.id), Some(grant_id));
+    assert_eq!(
+        None,
+        grant(&mut conn, &ARTEFACT, &[TEMPLATE], Some("other"))
+            .await
+            .unwrap(),
+        "a grant covers only the outputs it names"
+    );
     drop(conn);
 
     withdrawn_by(&store, grant_id).await.unwrap();
     let mut conn = store.pool().acquire().await.unwrap();
     assert_eq!(
         None,
-        grant(&mut conn, &ARTEFACT, &[TEMPLATE]).await.unwrap()
+        grant(&mut conn, &ARTEFACT, &[TEMPLATE], Some("out"))
+            .await
+            .unwrap()
     );
     assert!(withdrawn(&mut conn, grant_id).await.unwrap());
     let rows = grants(&mut conn, Some(&ARTEFACT), Window::ALL)
@@ -318,7 +331,9 @@ async fn the_replay_applies_each_step_again_under_its_entry() {
     );
     assert_eq!(written(&store).await, written(&same).await);
     let mut conn = same.pool().acquire().await.unwrap();
-    let held = grant(&mut conn, &ARTEFACT, &[TEMPLATE]).await.unwrap();
+    let held = grant(&mut conn, &ARTEFACT, &[TEMPLATE], Some("out"))
+        .await
+        .unwrap();
     assert!(
         held.is_some(),
         "the grant enabled after the withdrawal acts"

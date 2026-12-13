@@ -62,9 +62,10 @@ async fn deployed(port: &ItsRestCdr) -> (Stores, Signed, [u8; 32]) {
     run(
         &stores.owner,
         format!(
-            "INSERT INTO automation_grant (artefact_hash, state, actions, approver, reason, risk_reference, art22_ground, art9_ground, measures_reference, dpia_reference, journal_entry, template_hashes) \
-             VALUES (decode('{}', 'hex'), 'enabled', ARRAY['score'], 'clinician-b', 'ok', 'risk-1', 'law', 'substantial_public_interest', 'measures-1', 'dpia-1', decode(repeat('ee', 32), 'hex'), ARRAY[decode('{}', 'hex')])",
+            "INSERT INTO automation_grant (artefact_hash, state, actions, outputs, approver, reason, risk_reference, art22_ground, art9_ground, measures_reference, dpia_reference, journal_entry, template_hashes) \
+             VALUES (decode('{}', 'hex'), 'enabled', ARRAY['score'], ARRAY['{}'], 'clinician-b', 'ok', 'risk-1', 'law', 'substantial_public_interest', 'measures-1', 'dpia-1', decode(repeat('ee', 32), 'hex'), ARRAY[decode('{}', 'hex')])",
             hex::encode(artefact),
+            SCORE_OUTPUT,
             hex::encode(template)
         ),
     )

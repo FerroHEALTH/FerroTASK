@@ -450,9 +450,9 @@ pub fn routes() -> Routes {
 
 impl Routes {
     /// The definition tree: one address per work plan definition or
-    /// decision module, its kind read from its content, with its load
-    /// report, approvals, retirement and lifecycle move, and a module's data
-    /// requirements and A2b grants.
+    /// decision module, its kind read from its content, with its approval
+    /// records (approvals, retirements, A2b grants and their withdrawals)
+    /// and its lifecycle move.
     fn definitions(self) -> Self {
         self.route(
             &Method::POST,
@@ -501,30 +501,6 @@ impl Routes {
             "/definition/{definition_id}/lifecycle_state",
             "set_lifecycle_state",
             definitions::set_lifecycle,
-        )
-        .route(
-            &Method::GET,
-            "/definition/{definition_id}/automation_grant",
-            "list_grants",
-            grants::list,
-        )
-        .route(
-            &Method::POST,
-            "/definition/{definition_id}/automation_grant",
-            "enable_grant",
-            grants::enable,
-        )
-        .route(
-            &Method::GET,
-            "/definition/{definition_id}/automation_grant/{grant}",
-            "get_grant",
-            grants::get,
-        )
-        .route(
-            &Method::DELETE,
-            "/definition/{definition_id}/automation_grant/{grant}",
-            "withdraw_grant",
-            grants::withdraw,
         )
     }
 
