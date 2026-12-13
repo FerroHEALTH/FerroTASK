@@ -210,8 +210,8 @@ pub(crate) fn statuses(
     events
         .iter()
         .filter_map(|event| {
-            let target = ferrotask_engine::history::target(event.event())?;
-            let status = ferrotask_engine::history::change(event.event())?.get("status")?;
+            let target = ferrotask_engine::history::read::target(event.event())?;
+            let status = ferrotask_engine::history::read::change(event.event())?.get("status")?;
             Some((target.clone(), ExecutionStatus::from_wire(status.as_str()?)))
         })
         .collect()

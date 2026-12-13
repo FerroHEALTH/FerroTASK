@@ -784,7 +784,11 @@ struct Expected {
 
 impl Expected {
     /// Notes that the write stores `record`, which it creates when `new`.
-    fn stores<R: history::Record>(&mut self, record: &R, new: bool) -> Result<(), ExecutionError> {
+    fn stores<R: history::delta::Record>(
+        &mut self,
+        record: &R,
+        new: bool,
+    ) -> Result<(), ExecutionError> {
         let serde_json::Value::Object(json) = serde_json::to_value(record)? else {
             return Err(ExecutionError::Inconsistent);
         };
@@ -1295,8 +1299,8 @@ fn events_name(events: &[Pending], execution: Uuid, other: Uuid) -> bool {
     let other = other.to_string();
     events.iter().any(|pending| {
         let event = pending.event();
-        history::target(event).is_some_and(|target| uuid(target).ok() == Some(execution))
-            && history::change(event).is_some_and(|change| {
+        history::read::target(event).is_some_and(|target| uuid(target).ok() == Some(execution))
+            && history::read::change(event).is_some_and(|change| {
                 ["replaced_by", "replaces"].iter().any(|name| {
                     change
                         .get(*name)

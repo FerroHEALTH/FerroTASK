@@ -655,7 +655,7 @@ pub fn stamp(
         .filter(|record| {
             stamped
                 .iter()
-                .any(|(uid, _, _)| uid == history::Record::uid(record))
+                .any(|(uid, _, _)| uid == history::delta::Record::uid(record))
         })
         .collect::<Vec<_>>();
     for event in events.iter_mut().chain(reached.events.iter_mut()) {

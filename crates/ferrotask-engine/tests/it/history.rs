@@ -7,8 +7,9 @@
 //! rebuilt by applying it, one admitted event per `EXECUTION_EVENT` class,
 //! and a refusal per invariant the classes name. Every id is synthetic.
 
+use ferrotask_engine::history::delta::{Delta, Record};
 use ferrotask_engine::history::{
-    self, Attribution, Delta, EventRefusal, Header, Move, Pending, Record, sources, transition,
+    self, Attribution, EventRefusal, Header, Move, Pending, sources, transition,
 };
 use ferrotask_engine::lifecycle::{Cause, Commits, EngineMove, Item, TABLE, Task, WorkedBy};
 use jiff::ZonedDateTime;
@@ -321,7 +322,7 @@ fn a_creation_carries_every_attribute_and_a_change_only_what_it_set_and_cleared(
     .unwrap()
     .at(1);
     let mut record = serde_json::Map::new();
-    history::apply(&mut record, &event);
+    history::read::apply(&mut record, &event);
     assert_eq!(
         serde_json::to_value(&before).unwrap(),
         serde_json::Value::Object(record.clone())
@@ -333,10 +334,10 @@ fn a_creation_carries_every_attribute_and_a_change_only_what_it_set_and_cleared(
     let changed = history::changed(Header::new(&time(), Attribution::system()), &before, &after)
         .unwrap()
         .at(2);
-    let change = history::change(&changed).unwrap();
+    let change = history::read::change(&changed).unwrap();
     assert_eq!(2, change.len(), "only _type and state: {change:?}");
-    assert_eq!(["owner".to_owned()], history::cleared(&changed));
-    history::apply(&mut record, &changed);
+    assert_eq!(["owner".to_owned()], history::read::cleared(&changed));
+    history::read::apply(&mut record, &changed);
     assert_eq!(
         serde_json::to_value(&after).unwrap(),
         serde_json::Value::Object(record)
@@ -355,7 +356,7 @@ fn a_context_values_value_and_the_history_head_are_in_no_change() {
     .unwrap()
     .at(1);
     assert!(
-        !history::change(&event)
+        !history::read::change(&event)
             .unwrap()
             .contains_key("history_head")
     );
@@ -397,10 +398,13 @@ fn an_attribute_added_later_is_carried_and_rebuilt_by_the_generic_path() {
     let set = history::changed(header(), &later(None), &later(Some("set")))
         .unwrap()
         .at(2);
-    assert_eq!("set", history::change(&set).unwrap()["added_afterwards"]);
+    assert_eq!(
+        "set",
+        history::read::change(&set).unwrap()["added_afterwards"]
+    );
     let mut record = serde_json::Map::new();
-    history::apply(&mut record, &created);
-    history::apply(&mut record, &set);
+    history::read::apply(&mut record, &created);
+    history::read::apply(&mut record, &set);
     assert_eq!(
         serde_json::to_value(later(Some("set"))).unwrap(),
         serde_json::Value::Object(record)
@@ -478,7 +482,7 @@ fn pending(body: serde_json::Value) -> Result<Pending, EventRefusal> {
 
 #[test]
 fn an_event_of_every_class_is_admitted_and_numbered_by_the_history() {
-    for class in history::CLASSES {
+    for class in history::read::CLASSES {
         let pending = pending(event(class)).unwrap();
         let numbered = serde_json::to_value(pending.at(42)).unwrap();
         assert_eq!(class, numbered["_type"], "{class}");

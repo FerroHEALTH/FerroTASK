@@ -4,10 +4,10 @@
 //! Discretionary items (PROC 2.0.0 draft, `DISCRETIONARY_ITEM`).
 //!
 //! [`admit`] checks a performer's `add_discretionary_item` against the
-//! offer's applicability, authorised roles and count, and [`added`] writes
-//! the `RECORD_EVENT` of the group's `added_items` that records the
-//! addition with its actor. An added item joins the group execution after
-//! its existing members.
+//! offer's applicability, authorised roles and count; the caller records the
+//! addition as the `RECORD_EVENT` of the group's `added_items`, with its
+//! actor. An added item joins the group execution after its existing
+//! members.
 
 use openehr_proc::draft::proc_2_0::definition::discretionary_item::DiscretionaryItem;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;

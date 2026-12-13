@@ -866,7 +866,7 @@ async fn priorities(
             None => row.body.clone(),
         };
         if let Some(event) = history::decode(&row.event_kind, &body).unwrap()
-            && let Some(change) = ferrotask_engine::history::change(&event)
+            && let Some(change) = ferrotask_engine::history::read::change(&event)
             && change.get("_type") == Some(&json!("TASK_EXECUTION"))
             && change.contains_key("uid")
         {

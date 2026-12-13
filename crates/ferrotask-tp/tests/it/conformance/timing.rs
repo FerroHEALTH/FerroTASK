@@ -226,7 +226,7 @@ fn record_events(run: &mut Run, events: &[Pending]) {
                 ]));
             }
             event => {
-                let Some(change) = ferrotask_engine::history::change(event) else {
+                let Some(change) = ferrotask_engine::history::read::change(event) else {
                     continue;
                 };
                 let later = change

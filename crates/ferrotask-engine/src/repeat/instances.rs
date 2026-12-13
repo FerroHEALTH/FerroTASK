@@ -311,7 +311,7 @@ fn root(instance: &Reached) -> Option<HierObjectId> {
     instance
         .events
         .iter()
-        .find_map(|event| history::target(event.event()).cloned())
+        .find_map(|event| history::read::target(event.event()).cloned())
 }
 
 /// The JSON form of a primitive element.

@@ -385,7 +385,7 @@ fn a_waiting_task_is_retimed_from_its_targets_end_with_its_events_and_wake_timer
         "the timeout's due time is earlier than the relation's"
     );
     assert_eq!(1, retimed.events.len(), "one change sets both times");
-    let change = ferrotask_engine::history::change(retimed.events[0].event()).unwrap();
+    let change = ferrotask_engine::history::read::change(retimed.events[0].event()).unwrap();
     assert_eq!(
         vec!["_type", "due_time", "earliest_start"],
         change.keys().map(String::as_str).collect::<Vec<_>>()

@@ -920,7 +920,7 @@ async fn read_history(
     let rows = case.history().await;
     if expect.get("contiguous").is_some() {
         let contiguous = rows.iter().zip(1_i64..).all(|((seq, event), expected)| {
-            *seq == expected && ferrotask_engine::history::sequence(event) == expected
+            *seq == expected && ferrotask_engine::history::read::sequence(event) == expected
         });
         got.insert("contiguous".to_owned(), Value::from(contiguous));
     }

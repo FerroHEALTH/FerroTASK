@@ -7,11 +7,11 @@
 //! Every change of an execution record is in one `EXECUTION_EVENT` of the
 //! generated `openehr_proc::draft::proc_2_0::history` classes, whose
 //! `target` names the record and whose `change` and `cleared` carry what it
-//! set and made absent ("History model", rules 5 and 6). [`Delta::of`] is
-//! the one way a record change becomes those three attributes, for every
+//! set and made absent ("History model", rules 5 and 6). [`delta::Delta::of`]
+//! is the one way a record change becomes those three attributes, for every
 //! record class, by comparing the record's canonical JSON before and after;
-//! [`apply`] is its inverse, the one fold a reader rebuilds a record with.
-//! A new attribute of a record class therefore needs no change here.
+//! [`read::apply`] is its inverse, the one fold a reader rebuilds a record
+//! with. A new attribute of a record class therefore needs no change here.
 //!
 //! [`transition`] checks a task lifecycle move against
 //! [`lifecycle::transition`] and the event's attribution against the move's
@@ -36,15 +36,8 @@ use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTi
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
 use openehr_proc::draft::proc_2_0::execution::callback_outcome::CallbackOutcome;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
-use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
-use openehr_proc::draft::proc_2_0::execution::hold::Hold;
-use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
-use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
-use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
-use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
-use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 use openehr_proc::draft::proc_2_0::history::allocation_event::AllocationEvent;
 use openehr_proc::draft::proc_2_0::history::allocation_kind::AllocationKind;
 use openehr_proc::draft::proc_2_0::history::decision_event::DecisionEvent;
@@ -58,7 +51,7 @@ use openehr_proc::draft::proc_2_0::history::record_event::RecordEvent;
 use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::lifecycle::{self, Cause, EngineMove, Item, Refusal};
 
@@ -77,6 +70,14 @@ macro_rules! each {
         }
     };
 }
+
+mod check;
+pub mod delta;
+pub mod read;
+
+use self::check::check;
+use self::delta::{Delta, Record, object};
+use self::read::target;
 
 /// Who or what caused an event: its `source`, and the `actor` exactly when
 /// the source names one.
@@ -229,234 +230,6 @@ impl Header {
         self
     }
 }
-
-/// A record class of the history model's rule 5, whose changes events
-/// carry.
-pub trait Record: serde::Serialize {
-    /// Returns the record's uid, which an event's `target` names.
-    fn uid(&self) -> &HierObjectId;
-}
-
-macro_rules! record {
-    ($($class:ty),+) => {
-        $(impl Record for $class {
-            fn uid(&self) -> &HierObjectId {
-                &self.uid
-            }
-        })+
-    };
-}
-
-record!(
-    WorkPlanExecution,
-    TaskPlanExecution,
-    GroupExecution,
-    TaskExecution,
-    ContextValue,
-    Proposal,
-    Hold
-);
-
-impl Record for ItemExecution {
-    fn uid(&self) -> &HierObjectId {
-        match self {
-            Self::GroupExecution(group) => &group.uid,
-            Self::TaskExecution(task) => &task.uid,
-        }
-    }
-}
-
-/// The attributes no change holds: `CONTEXT_VALUE.value`, a clinical value
-/// (rule 4), and `WORK_PLAN_EXECUTION.history_head`, which is always the
-/// segment that holds the newest event.
-// NOTE: PROC 2.0.0 draft, "History model", rule 5: the two attributes a change never holds.
-pub const SILENT: [(&str, &str); 2] = [
-    ("CONTEXT_VALUE", "value"),
-    ("WORK_PLAN_EXECUTION", "history_head"),
-];
-
-const TYPE: &str = "_type";
-
-/// What an event sets on its target: the attributes it set with their new
-/// values, and the names of those it made absent.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Delta {
-    target: HierObjectId,
-    change: Map<String, Value>,
-    cleared: Vec<String>,
-}
-
-impl Delta {
-    /// Returns what turns `before` into `after`, or what creates `after`
-    /// when `before` is `None`; `None` when nothing changed.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`EventRefusal::Record`] when a record does not encode as a
-    /// JSON object with its `_type`.
-    pub fn of<R: Record>(before: Option<&R>, after: &R) -> Result<Option<Self>, EventRefusal> {
-        let mut change = object(after)?;
-        let class = class(&change)?.to_owned();
-        change.retain(|name, _| !silent(&class, name));
-        let mut cleared = Vec::new();
-        if let Some(before) = before {
-            let before = object(before)?;
-            status_change(before.get("status"), change.get("status"))?;
-            for (name, value) in before {
-                if name == TYPE || silent(&class, &name) {
-                    continue;
-                }
-                match change.get(&name) {
-                    None => cleared.push(name),
-                    Some(now) if *now == value => {
-                        change.remove(&name);
-                    }
-                    Some(_) => {}
-                }
-            }
-        }
-        if change.len() == 1 && cleared.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(Self {
-            target: after.uid().clone(),
-            change,
-            cleared,
-        }))
-    }
-
-    /// Returns the record the delta changes.
-    #[must_use]
-    pub fn target(&self) -> &HierObjectId {
-        &self.target
-    }
-
-    /// Returns whether the delta sets or clears `attribute`.
-    #[must_use]
-    pub fn touches(&self, attribute: &str) -> bool {
-        self.change.contains_key(attribute) || self.cleared.iter().any(|name| name == attribute)
-    }
-}
-
-/// A status changes only out of an open one, or from a terminal one to
-/// `entered_in_error`, which never changes ("Enumerations",
-/// `EXECUTION_STATUS`).
-fn status_change(from: Option<&Value>, to: Option<&Value>) -> Result<(), EventRefusal> {
-    const TERMINAL: [&str; 5] = [
-        "completed",
-        "cancelled",
-        "abandoned",
-        "failed",
-        "entered_in_error",
-    ];
-    let (Some(from), Some(to)) = (from.and_then(Value::as_str), to.and_then(Value::as_str)) else {
-        return Ok(());
-    };
-    // NOTE: PROC 2.0.0 draft, "Enumerations", EXECUTION_STATUS: a terminal status changes only to entered_in_error, which never changes.
-    if from != to
-        && TERMINAL.contains(&from)
-        && (from == "entered_in_error" || to != "entered_in_error")
-    {
-        return Err(EventRefusal::Status {
-            from: from.to_owned(),
-            to: to.to_owned(),
-        });
-    }
-    Ok(())
-}
-
-fn object<R: serde::Serialize>(record: &R) -> Result<Map<String, Value>, EventRefusal> {
-    match serde_json::to_value(record).map_err(|_unencodable| EventRefusal::Record)? {
-        Value::Object(map) => Ok(map),
-        _ => Err(EventRefusal::Record),
-    }
-}
-
-fn class(record: &Map<String, Value>) -> Result<&str, EventRefusal> {
-    record
-        .get(TYPE)
-        .and_then(Value::as_str)
-        .ok_or(EventRefusal::Record)
-}
-
-fn silent(class: &str, attribute: &str) -> bool {
-    SILENT.contains(&(class, attribute))
-}
-
-/// Applies the `change` and `cleared` of `event` to `record`, the target's
-/// canonical JSON so far, empty before its creation (rule 5). An event with
-/// no change leaves it as it is.
-pub fn apply(record: &mut Map<String, Value>, event: &ExecutionEvent) {
-    each!(event, event => {
-        if let Some(cleared) = &event.cleared {
-            for name in cleared {
-                record.remove(name);
-            }
-        }
-        if let Some(change) = event.change.as_deref().and_then(Value::as_object) {
-            record.extend(change.iter().map(|(name, value)| (name.clone(), value.clone())));
-        }
-    });
-}
-
-/// Returns the record `event` changes, if any.
-#[must_use]
-pub fn target(event: &ExecutionEvent) -> Option<&HierObjectId> {
-    each!(event, event => event.target.as_ref())
-}
-
-/// Returns the attributes `event` sets on its target, with `_type`.
-#[must_use]
-pub fn change(event: &ExecutionEvent) -> Option<&Map<String, Value>> {
-    each!(event, event => event.change.as_deref().and_then(Value::as_object))
-}
-
-/// Returns the names of the attributes `event` made absent on its target.
-#[must_use]
-pub fn cleared(event: &ExecutionEvent) -> &[String] {
-    each!(event, event => event.cleared.as_deref().unwrap_or_default())
-}
-
-/// Returns the `time` of `event`.
-#[must_use]
-pub fn time(event: &ExecutionEvent) -> &Iso8601DateTime {
-    each!(event, event => &event.time)
-}
-
-/// Returns the `sequence` of `event`.
-#[must_use]
-pub fn sequence(event: &ExecutionEvent) -> i64 {
-    each!(event, event => event.sequence)
-}
-
-/// Returns the `source` of `event`.
-#[must_use]
-pub fn source(event: &ExecutionEvent) -> &EventSource {
-    each!(event, event => &event.source)
-}
-
-/// Returns the class name of `event`.
-#[must_use]
-pub fn class_of(event: &ExecutionEvent) -> &'static str {
-    match event {
-        ExecutionEvent::AllocationEvent(_) => "ALLOCATION_EVENT",
-        ExecutionEvent::DecisionEvent(_) => "DECISION_EVENT",
-        ExecutionEvent::DispatchEvent(_) => "DISPATCH_EVENT",
-        ExecutionEvent::OccurrenceEvent(_) => "OCCURRENCE_EVENT",
-        ExecutionEvent::RecordEvent(_) => "RECORD_EVENT",
-        ExecutionEvent::TaskTransitionEvent(_) => "TASK_TRANSITION_EVENT",
-    }
-}
-
-/// The class names of the concrete `EXECUTION_EVENT`s.
-pub const CLASSES: [&str; 6] = [
-    "ALLOCATION_EVENT",
-    "DECISION_EVENT",
-    "DISPATCH_EVENT",
-    "OCCURRENCE_EVENT",
-    "RECORD_EVENT",
-    "TASK_TRANSITION_EVENT",
-];
 
 /// The meaning an event carries beside its change: none for a
 /// `RECORD_EVENT`, the verb of each other class with a change.
@@ -659,12 +432,8 @@ pub fn event(header: Header, verb: Verb, delta: Option<Delta>) -> Result<Pending
     } = header;
     let actor = actor.map(Box::new);
     let reason = reason.map(Box::new);
-    let (target, change, cleared) = match delta {
-        Some(Delta {
-            target,
-            change,
-            cleared,
-        }) => (
+    let (target, change, cleared) = match delta.map(Delta::into_parts) {
+        Some((target, change, cleared)) => (
             Some(target),
             Some(Box::new(Value::Object(change))),
             (!cleared.is_empty()).then_some(cleared),
@@ -798,10 +567,12 @@ pub fn value_uid(
 ///
 /// Returns the [`EventRefusal`] of [`Delta::of`].
 pub fn value_set(header: Header, value: &ContextValue) -> Result<Pending, EventRefusal> {
-    let mut delta = Delta::of(None, value)?.ok_or(EventRefusal::Unchanged)?;
-    if value.source.is_none() {
-        delta.cleared.push("source".to_owned());
-    }
+    let delta = Delta::of(None, value)?.ok_or(EventRefusal::Unchanged)?;
+    let delta = if value.source.is_none() {
+        delta.clearing("source")
+    } else {
+        delta
+    };
     event(header, Verb::Record, Some(delta))
 }
 
@@ -830,85 +601,6 @@ pub fn occurrence(header: Header, occurrence: Occurrence) -> Result<Pending, Eve
         notification: occurrence.notification.map(Box::new),
     })
 }
-
-/// Checks the invariants of the event's class.
-fn check(event: &ExecutionEvent) -> Result<(), EventRefusal> {
-    let (source, actor) = each!(event, event => (&event.source, event.actor.as_deref()));
-    Attribution::new(source.clone(), actor.cloned())?;
-    let target = target(event);
-    let change = change(event);
-    let cleared = cleared(event);
-    // NOTE: PROC 2.0.0 draft, EXECUTION_EVENT invariants Inv_change_has_target and Inv_change_is_record.
-    let changes = change.is_some() || !cleared.is_empty();
-    if changes && target.is_none() {
-        return Err(refusal("EXECUTION_EVENT", "Inv_change_has_target"));
-    }
-    let class = change
-        .and_then(|change| change.get(TYPE))
-        .and_then(Value::as_str);
-    if let Some(change) = change
-        && class.is_none_or(|class| {
-            !RECORDS.contains(&class) || change.keys().any(|name| silent(class, name))
-        })
-    {
-        return Err(refusal("EXECUTION_EVENT", "Inv_change_is_record"));
-    }
-    match event {
-        // NOTE: PROC 2.0.0 draft, RECORD_EVENT invariant Inv_changes_something.
-        ExecutionEvent::RecordEvent(_) if !changes => {
-            Err(refusal("RECORD_EVENT", "Inv_changes_something"))
-        }
-        // NOTE: PROC 2.0.0 draft, TASK_TRANSITION_EVENT invariant Inv_target_task, with a group's mark_in_error.
-        ExecutionEvent::TaskTransitionEvent(_)
-            if !matches!(class, Some("TASK_EXECUTION" | "GROUP_EXECUTION"))
-                || !change.is_some_and(|change| change.contains_key("state")) =>
-        {
-            Err(refusal("TASK_TRANSITION_EVENT", "Inv_target_task"))
-        }
-        // NOTE: PROC 2.0.0 draft, ALLOCATION_EVENT invariant Inv_owner_by_kind.
-        ExecutionEvent::AllocationEvent(allocation)
-            if matches!(allocation.kind, AllocationKind::Other(_))
-                || (allocation.kind == AllocationKind::Released)
-                    != cleared.iter().any(|name| name == "owner") =>
-        {
-            Err(refusal("ALLOCATION_EVENT", "Inv_owner_by_kind"))
-        }
-        ExecutionEvent::DispatchEvent(dispatch) => {
-            let callback = dispatch.kind == DispatchKind::Callback;
-            if callback != dispatch.outcome.is_some()
-                || callback != (dispatch.source == EventSource::Callback)
-            {
-                return Err(refusal(
-                    "DISPATCH_EVENT",
-                    "outcome and source callback exactly for a callback",
-                ));
-            }
-            Ok(())
-        }
-        // NOTE: PROC 2.0.0 draft, OCCURRENCE_EVENT invariants Inv_no_change and Inv_notification_kind.
-        ExecutionEvent::OccurrenceEvent(occurrence)
-            if target.is_some()
-                || changes
-                || matches!(occurrence.kind, OccurrenceKind::Other(_))
-                || (occurrence.kind == OccurrenceKind::Notification)
-                    != occurrence.notification.is_some() =>
-        {
-            Err(refusal("OCCURRENCE_EVENT", "Inv_notification_kind"))
-        }
-        _ => Ok(()),
-    }
-}
-
-/// The record classes of rule 5.
-pub const RECORDS: [&str; 7] = [
-    "WORK_PLAN_EXECUTION",
-    "TASK_PLAN_EXECUTION",
-    "GROUP_EXECUTION",
-    "TASK_EXECUTION",
-    "CONTEXT_VALUE",
-    "PROPOSAL",
-    "HOLD",
-];
 
 /// An event the history model refuses.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -1031,6 +723,6 @@ pub fn sources(cause: &Cause) -> &'static [EventSource] {
     }
 }
 
-fn refusal(class: &'static str, rule: &'static str) -> EventRefusal {
+pub(super) fn refusal(class: &'static str, rule: &'static str) -> EventRefusal {
     EventRefusal::Kind { class, rule }
 }

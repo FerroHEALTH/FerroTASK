@@ -172,7 +172,7 @@ pub(crate) async fn group_state(store: &Store, key: &SubjectKey, item: &str) -> 
 pub(crate) async fn structure(store: &Store, key: &SubjectKey) -> Vec<String> {
     let mut found = Vec::new();
     for event in decoded(store, key).await {
-        let change = ferrotask_engine::history::change(&event);
+        let change = ferrotask_engine::history::read::change(&event);
         let creates = |class: &str| {
             change.is_some_and(|change| {
                 change.get("_type").and_then(Value::as_str) == Some(class)
@@ -207,7 +207,7 @@ async fn created_by(
     number: i32,
 ) -> Option<PartyProxy> {
     decoded(store, key).await.into_iter().find_map(|event| {
-        let change = ferrotask_engine::history::change(&event)?;
+        let change = ferrotask_engine::history::read::change(&event)?;
         (change.get("item_id")? == item
             && change.get("execution_number")? == number
             && change.contains_key("uid"))
