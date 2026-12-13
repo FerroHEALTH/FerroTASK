@@ -19,6 +19,7 @@ use crate::journal_sink::{POLICY, UNREAD, application, highest, keyring, sink};
 use crate::support::{Served, admitted, application_store, login_as, migrated};
 
 const MODULE: &[u8] = br#"{"_type":"DECISION_MODULE","id":"ferrotask_test"}"#;
+const AUTHENTICATION: &[u8] = br#"{"digest":{"algorithm":"sha-256","value":"00"}}"#;
 const TEMPLATE_ID: &str = "ferrotask.follow_up.v1";
 const OPT: &[u8] =
     b"<template><template_id><value>ferrotask.follow_up.v1</value></template_id></template>";
@@ -34,6 +35,7 @@ async fn uploaded(store: &Store) -> [u8; 32] {
             declared_id: "ferrotask_test",
             version_label: "1.0.0",
             canonical: MODULE,
+            authentication: Some(AUTHENTICATION),
             authors: &["author-1".to_owned()],
             uploader: "uploader-1",
             templates: &[UploadedTemplate {
@@ -49,11 +51,13 @@ async fn uploaded(store: &Store) -> [u8; 32] {
     hash
 }
 
-async fn artefacts(store: &Store) -> Vec<(Vec<u8>, String, Vec<u8>)> {
-    sqlx::query_as("SELECT content_hash, kind, canonical FROM artefact ORDER BY content_hash")
-        .fetch_all(store.pool())
-        .await
-        .unwrap()
+async fn artefacts(store: &Store) -> Vec<(Vec<u8>, String, Vec<u8>, Option<Vec<u8>>)> {
+    sqlx::query_as(
+        "SELECT content_hash, kind, canonical, authentication FROM artefact ORDER BY content_hash",
+    )
+    .fetch_all(store.pool())
+    .await
+    .unwrap()
 }
 
 #[tokio::test]
@@ -69,6 +73,11 @@ async fn a_replayed_upload_applies_again_only_when_the_cdr_serves_the_same_templ
         .await
         .unwrap();
     assert_eq!(TEMPLATE_ID, held.1, "the template is stored by its hash");
+    assert_eq!(
+        Some(AUTHENTICATION.to_vec()),
+        artefacts(&store).await[0].3,
+        "the module's authentication is stored beside its canonical bytes"
+    );
     assert_eq!(
         Outcome::Clean,
         publish(store.pool(), &sink, POLICY).await.unwrap().outcome

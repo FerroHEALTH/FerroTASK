@@ -211,15 +211,18 @@ pub async fn serving(conn: &mut PgConnection) -> Result<Vec<Serving>, sqlx::Erro
     Ok(found)
 }
 
-/// Returns the canonical bytes of every stored decision module, by its
-/// complete identifier, the first upload of each.
+/// Returns the canonical bytes of every stored decision module with its
+/// `authentication` as RFC 8785 JSON, by its complete identifier, the first
+/// upload of each.
 ///
 /// # Errors
 ///
 /// Returns the failing statement's error.
-pub async fn modules(conn: &mut PgConnection) -> Result<Vec<(String, Vec<u8>)>, sqlx::Error> {
+pub async fn modules(
+    conn: &mut PgConnection,
+) -> Result<Vec<(String, Vec<u8>, Option<Vec<u8>>)>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT DISTINCT ON (declared_id) declared_id, canonical FROM artefact \
+        "SELECT DISTINCT ON (declared_id) declared_id, canonical, authentication FROM artefact \
          WHERE kind = 'cds' ORDER BY declared_id, uploaded_at",
     )
     .fetch_all(&mut *conn)

@@ -42,6 +42,7 @@ pub mod grants;
 pub mod group_ops;
 pub mod halts;
 pub mod listing;
+pub mod modules;
 pub mod onward;
 pub mod proposal_ops;
 pub mod settings;

@@ -7,7 +7,8 @@
 //! manifest, a definition whose decision call resolves against it, the
 //! load report, an approval that records the classes the module carries
 //! and refuses its uploader, a refused grant, a lifecycle move and a
-//! retirement, each step with its journal entry. Each case says it skipped
+//! retirement, each step with its journal entry, and a published module
+//! uploaded through the route that the hooks catalog serves. Each case says it skipped
 //! and returns at once without `FERROTASK_E2E=1`.
 
 #![expect(
@@ -15,6 +16,7 @@
     reason = "the API's bodies are read and written as JSON, the wire seam"
 )]
 
+use ferrotask_server::hooks::catalog::{Catalog as _, StoreCatalog};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
@@ -400,4 +402,63 @@ async fn a_published_module_loads_only_under_a_trusted_key() {
         "a module signed under the trusted key loads: {loaded}"
     );
     assert_eq!(SIGNED_ID, loaded["declared_id"], "{loaded}");
+}
+
+#[tokio::test]
+async fn a_published_module_uploaded_through_the_api_is_served_by_the_hooks_catalog() {
+    const CASE: &str = "a_published_module_uploaded_through_the_api_is_served_by_the_hooks_catalog";
+    if !admitted(CASE) {
+        return;
+    }
+    let mut module: Option<Signed> = None;
+    let case = Box::pin(trusting(|served| {
+        let trusted = signed(served, |_| {});
+        let keyring = trusted.keyring.clone();
+        module = Some(trusted);
+        keyring
+    }))
+    .await;
+    let module = module.unwrap();
+    let body: Value = serde_json::from_str(&module.text).unwrap();
+    let (status, loaded) = case.post("/definition", &body).await;
+    assert_eq!(StatusCode::CREATED, status, "{loaded}");
+    let (status, read) = case.get(&format!("/definition/{SIGNED_ID}")).await;
+    assert_eq!(StatusCode::OK, status, "{read}");
+    assert_eq!(
+        body["authentication"], read["definition"]["authentication"],
+        "the module reads back with its authentication"
+    );
+    let (status, _, approved) = case
+        .act(
+            Some("approver"),
+            (
+                Method::POST,
+                &format!("/definition/{SIGNED_ID}/approval"),
+            ),
+            (None, None),
+            Some(&json!({
+                "outputs": {"note_count": "observation_note"},
+                "reason": "reviewed",
+                "risk_reference": "risk-1"
+            })),
+        )
+        .await;
+    assert_eq!(StatusCode::CREATED, status, "{approved}");
+    let artefact = loaded["content_hash"].as_str().unwrap();
+    crate::deploy_e2e::run(
+        &case.stores.owner,
+        format!(
+            "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) \
+             VALUES ('{}', 1, decode('{artefact}', 'hex'), '{}', 'deployer', decode(repeat('ee', 32), 'hex'))",
+            uuid::Uuid::new_v4(),
+            crate::hooks_e2e::binding().get()
+        ),
+    )
+    .await;
+    let catalog = StoreCatalog::new(case.stores.application.clone(), module.keyring.clone());
+    assert_eq!(
+        1,
+        catalog.services().await.unwrap().len(),
+        "the uploaded module's hook is served under its trusted key"
+    );
 }

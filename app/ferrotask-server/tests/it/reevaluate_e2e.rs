@@ -38,7 +38,8 @@ use uuid::Uuid;
 
 use crate::access::{ORIGIN, memory};
 use crate::deploy_e2e::run;
-use crate::hooks_e2e::{Bed, prepared, uploaded};
+use crate::hooks_e2e::{Bed, prepared};
+use crate::hooks_module::uploaded;
 use crate::hooks_module::{
     PRIORITY_MODULE_ID, PRIORITY_OUTPUT, SCORE_OUTPUT, SCORE_TEXT, Signed, a2b, signed,
 };
