@@ -921,9 +921,13 @@ async fn explained() {
         "the record repeats nothing of the result: {record}"
     );
 
-    for path in [
-        format!("/decision_record/{uid}"),
-        format!("/evaluation/{uid}?view=explanation"),
+    for (read, path, refusal) in [
+        ("record", format!("/decision_record/{uid}"), "B-NOT-FOUND"),
+        (
+            "explanation",
+            format!("/evaluation/{uid}?view=explanation"),
+            "R-RESULT-UNKNOWN",
+        ),
     ] {
         let response = case
             .client
@@ -932,7 +936,8 @@ async fn explained() {
             .await
             .unwrap();
         let (status, refused) = answer(response).await;
-        assert_eq!(StatusCode::NOT_FOUND, status, "{path}: {refused}");
+        assert_eq!(StatusCode::NOT_FOUND, status, "{read}: {refused}");
+        assert_eq!(refusal, code(&refused), "{read}");
     }
     let (status, _) = case
         .get(&format!(
