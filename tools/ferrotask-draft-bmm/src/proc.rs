@@ -128,7 +128,8 @@ impl Packages {
 ///
 /// # Errors
 /// Returns an error when a chapter anchor the reader relies on is missing or
-/// a class table lies outside a chapter that defines classes.
+/// a class table lies outside a chapter that defines classes, or an
+/// enumeration table cannot be read.
 pub(crate) fn generate(text: &str) -> Result<String, Error> {
     let lines: Vec<&str> = text.lines().collect();
     let mut marks = Vec::with_capacity(CHAPTERS.len());
@@ -142,7 +143,13 @@ pub(crate) fn generate(text: &str) -> Result<String, Error> {
             upsert(
                 &mut classes,
                 name,
-                table::enumeration(name, table::body(&lines, at)),
+                table::enumeration(name, table::body(&lines, at)).map_err(|source| {
+                    Error::Enumeration {
+                        file: TEXT.to_owned(),
+                        enumeration: name.to_owned(),
+                        source,
+                    }
+                })?,
             );
             let package = ENUM_PACKAGES
                 .iter()
