@@ -16,13 +16,13 @@
 use axum::body::Bytes;
 use axum::response::{IntoResponse, Response};
 use ferrotask_store::user_mapping::{Row, State};
-use http::{HeaderMap, StatusCode};
+use http::{HeaderMap, Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::api::binding::{self, Created, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
-use crate::api::{Api, Principal, Shared};
+use crate::api::{Api, Principal, Routes, Shared};
 use crate::user_mapping::Refusal;
 
 /// The kind of a user mapping change request.
@@ -123,7 +123,7 @@ pub async fn propose(
     let uid = row.mapping_id;
     Ok(Created {
         location: format!("/change_request/{uid}"),
-        tag: Some(open_tag(uid)),
+        tag: Some(Tag::new(uid, PROPOSED)),
         identifier: Identifier { uid },
         representation: Mapping::from(row),
     }
@@ -156,7 +156,7 @@ pub(crate) async fn request(
     uid: Uuid,
 ) -> Result<Response, ApiError> {
     let open = open(api, principal, uid).await?;
-    Ok(binding::read(&open, Some(&open_tag(uid))))
+    Ok(binding::read(&open, Some(&Tag::new(uid, PROPOSED))))
 }
 
 /// `POST /change_request/{uid}/decision` of a user mapping: a second
@@ -175,7 +175,7 @@ pub(crate) async fn decide(
     (headers, approved): (&HeaderMap, bool),
 ) -> Result<Response, ApiError> {
     open(api, principal, uid).await?;
-    open_tag(uid).check(headers)?;
+    Tag::new(uid, PROPOSED).check(headers)?;
     if !approved {
         return Err(ApiError::new(
             proc::STATE,
@@ -189,14 +189,6 @@ pub(crate) async fn decide(
     Ok((StatusCode::OK, axum::Json(Mapping::from(row))).into_response())
 }
 
-/// The refusal of `DELETE /change_request/{uid}` for a user mapping.
-pub(crate) fn withdraw() -> ApiError {
-    ApiError::new(
-        proc::STATE,
-        "a user mapping proposal is replaced by another, never withdrawn",
-    )
-}
-
 /// The open proposal of the mapping `uid`.
 async fn open(api: &Api, principal: &Principal, uid: Uuid) -> Result<Mapping, ApiError> {
     pending(api, principal)
@@ -206,10 +198,8 @@ async fn open(api: &Api, principal: &Principal, uid: Uuid) -> Result<Mapping, Ap
         .ok_or_else(|| ApiError::new(proc::NOT_FOUND, "no open change request has this id"))
 }
 
-/// The entity tag of the open proposal of `uid`.
-fn open_tag(uid: Uuid) -> Tag {
-    Tag::new(uid, "proposed")
-}
+/// The version part of an open proposal's entity tag.
+const PROPOSED: &str = "proposed";
 
 /// The mapping service.
 fn mappings(api: &Api) -> Result<&crate::user_mapping::UserMappings, ApiError> {
@@ -225,5 +215,18 @@ fn refusal(refused: &Refusal) -> ApiError {
         Refusal::Unknown => ApiError::new(proc::NOT_FOUND, message),
         Refusal::Conflict(_) => ApiError::new(proc::STATE, message),
         Refusal::Unavailable(_) | Refusal::Store(_) => ApiError::new(proc::UNAVAILABLE, message),
+    }
+}
+
+impl Routes {
+    /// The user mapping routes.
+    pub(super) fn user_mappings(self) -> Self {
+        self.route(&Method::GET, "/user_mapping", "list_user_mappings", list)
+            .route(
+                &Method::POST,
+                "/user_mapping/change_request",
+                "propose_user_mapping",
+                propose,
+            )
     }
 }

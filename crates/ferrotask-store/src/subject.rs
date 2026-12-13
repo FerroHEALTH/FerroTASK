@@ -172,23 +172,15 @@ pub async fn existing(
     lookup: &LookupKeys,
     kek: &Kek,
 ) -> Result<Option<SubjectKey>, SubjectError> {
-    let found: Option<(Uuid, Vec<u8>, String, String)> = sqlx::query_as(
-        "SELECT key_id, wrapped_key, wrap_algorithm, kek_id FROM subject_key \
-         WHERE ehr_index = ANY($1)",
-    )
-    .bind(lookup.indexes(ehr_id))
-    .fetch_optional(pool)
-    .await?;
-    let Some((key_id, wrapped, algorithm, wrapped_under)) = found else {
-        return Ok(None);
-    };
-    if wrapped_under != kek.id() {
-        return Err(SubjectError::KekMissing {
-            key_id,
-            kek_id: wrapped_under,
-        });
+    let found: Option<Uuid> =
+        sqlx::query_scalar("SELECT key_id FROM subject_key WHERE ehr_index = ANY($1)")
+            .bind(lookup.indexes(ehr_id))
+            .fetch_optional(pool)
+            .await?;
+    match found {
+        Some(key_id) => key_by_id(pool, key_id, kek).await,
+        None => Ok(None),
     }
-    Ok(Some(kek.unwrap_key(key_id, &algorithm, &wrapped)?))
 }
 
 /// Returns the subject key `key_id`, `None` once an erasure deleted it.

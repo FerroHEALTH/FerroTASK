@@ -22,7 +22,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, RawQuery};
 use axum::response::Response;
 use ferrotask_cds::set::LoadedModule;
-use http::{HeaderMap, StatusCode};
+use http::{HeaderMap, Method, StatusCode};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::result::data_requirement_readout::DataRequirementReadout;
@@ -31,7 +31,7 @@ use serde::Serialize;
 
 use crate::api::binding::{self, Created, Prefer};
 use crate::api::error::{ApiError, Code, Terminology, cds};
-use crate::api::{Principal, Shared};
+use crate::api::{Principal, Routes, Shared};
 use crate::evaluation::{Deployed, Refusal, Results, Service, ServiceError, StoreResults};
 use crate::hooks::terminology::Watched;
 
@@ -274,6 +274,49 @@ where
         }
         ServiceError::Cdr(_) => ApiError::new(cds::CDR, "the CDR did not answer the access check"),
         ServiceError::Results(cause) => ApiError::store(cause).in_cds(),
+    }
+}
+
+impl Routes {
+    /// The evaluation service's routes and the unattended acts and their
+    /// contests (CDS 3.0.0 draft master14).
+    pub(super) fn evaluations(self) -> Self {
+        self.route(
+            &Method::POST,
+            "/ehr/{ehr_id}/evaluation",
+            "evaluate",
+            evaluate,
+        )
+        .route(
+            &Method::GET,
+            "/ehr/{ehr_id}/evaluation/{uid}",
+            "get_result",
+            get_result,
+        )
+        .route(
+            &Method::GET,
+            "/ehr/{ehr_id}/unattended_act",
+            "list_unattended_acts",
+            crate::api::acts::list,
+        )
+        .route(
+            &Method::GET,
+            "/ehr/{ehr_id}/unattended_act/{uid}",
+            "get_unattended_act",
+            crate::api::acts::get,
+        )
+        .route(
+            &Method::POST,
+            "/ehr/{ehr_id}/unattended_act/{uid}/contest",
+            "contest",
+            crate::api::acts::contest,
+        )
+        .route(
+            &Method::POST,
+            "/ehr/{ehr_id}/unattended_act/{uid}/contest/{cid}/review",
+            "review_contest",
+            crate::api::acts::review,
+        )
     }
 }
 

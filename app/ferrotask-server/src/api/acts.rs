@@ -129,13 +129,7 @@ pub async fn contest(
     let body: Contest = binding::json(&body).map_err(ApiError::in_cds)?;
     let act = one(&api, &principal, &ehr_id, &uid).await?;
     let (decision, output) = owner(&act)?;
-    let now = api
-        .now()
-        .await?
-        .value
-        .parse::<jiff::Timestamp>()
-        .map_err(|error| ApiError::store(&error))?
-        .to_zoned_datetime(jiff::tz::TimeZone::UTC);
+    let now = crate::api::proposal_ops::now(&api).await?;
     let contested = api
         .operations()
         .map_err(ApiError::in_cds)?
@@ -152,7 +146,7 @@ pub async fn contest(
     let cid = contested.contest.to_string();
     Ok(Created {
         location: format!("/ehr/{ehr_id}/unattended_act/{uid}/contest/{cid}"),
-        tag: Some(open_tag(&cid)),
+        tag: Some(Tag::new(&cid, OPEN)),
         identifier: Identifier { uid: cid.clone() },
         representation: Contested {
             kind: "CONTEST",
@@ -183,7 +177,9 @@ pub async fn review(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers).map_err(ApiError::in_cds)?;
-    open_tag(&cid).check(&headers).map_err(ApiError::in_cds)?;
+    Tag::new(&cid, OPEN)
+        .check(&headers)
+        .map_err(ApiError::in_cds)?;
     let body: Review = binding::json(&body).map_err(ApiError::in_cds)?;
     one(&api, &principal, &ehr_id, &uid).await?;
     let contest = Uuid::try_parse(&cid)
@@ -220,10 +216,9 @@ pub async fn review(
     .answer(Prefer::of(&headers)))
 }
 
-/// The tag of an open contest, which a review names in `If-Match`.
-fn open_tag(cid: &str) -> Tag {
-    Tag::new(cid, "open")
-}
+/// The version part of an open contest's entity tag, which a review
+/// names in `If-Match`.
+const OPEN: &str = "open";
 
 /// Every act of the EHR `ehr_id` `principal` reads.
 async fn acts(api: &Api, principal: &Principal, ehr_id: &str) -> Result<Vec<Act>, ApiError> {
@@ -234,7 +229,7 @@ async fn acts(api: &Api, principal: &Principal, ehr_id: &str) -> Result<Vec<Act>
         .await
         .map_err(|error| ApiError::cdr(&error).in_cds())?
     {
-        return Err(not_found());
+        return Err(ApiError::new(cds::NOT_FOUND, NOT_FOUND));
     }
     let Some(key) = subject::existing(api.store.pool(), ehr_id, &api.lookup, &api.kek)
         .await
@@ -273,7 +268,7 @@ async fn one(api: &Api, principal: &Principal, ehr_id: &str, uid: &str) -> Resul
         .await?
         .into_iter()
         .find(|act| act.uid == uid)
-        .ok_or_else(not_found)
+        .ok_or_else(|| ApiError::new(cds::NOT_FOUND, NOT_FOUND))
 }
 
 /// The complete identifier of the module the decision record `decision`
@@ -298,7 +293,7 @@ fn owner(act: &Act) -> Result<(Uuid, Output), ApiError> {
         .uid
         .split_once(SEPARATOR)
         .and_then(|(decision, _)| Uuid::try_parse(decision).ok())
-        .ok_or_else(not_found)?;
+        .ok_or_else(|| ApiError::new(cds::NOT_FOUND, NOT_FOUND))?;
     let output = match act.record.kind {
         UnattendedActKind::Apply => Output::WorklistPriority,
         UnattendedActKind::Commit => Output::Score,
@@ -311,10 +306,8 @@ fn owner(act: &Act) -> Result<(Uuid, Output), ApiError> {
     Ok((decision, output))
 }
 
-/// The refusal of an unknown or unreadable act.
-fn not_found() -> ApiError {
-    ApiError::new(cds::NOT_FOUND, "no such unattended act is readable")
-}
+/// The text of the refusal of an unknown or unreadable act.
+const NOT_FOUND: &str = "no such unattended act is readable";
 
 /// The refusal that answers a contest step's refusal.
 fn refusal(refused: &Refusal) -> ApiError {
@@ -324,7 +317,7 @@ fn refusal(refused: &Refusal) -> ApiError {
         Refusal::NoStatement | Refusal::NoReason => ApiError::new(cds::REQUEST, message),
         Refusal::Store(
             ContestError::UnknownDecision | ContestError::UnknownContest | ContestError::Erased,
-        ) => not_found(),
+        ) => ApiError::new(cds::NOT_FOUND, NOT_FOUND),
         Refusal::Store(
             ContestError::NoPriority
             | ContestError::Contested

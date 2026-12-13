@@ -23,17 +23,13 @@ use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::cdr::{CdrPort as _, Template, TemplateId};
 use ferrotask_server::api::grant::Grant;
-use ferrotask_server::api::{Admission, Admit, Api, BASE, Keys, Operations, Principal, routes};
+use ferrotask_server::api::{Admission, Admit, Api, BASE, Keys, Principal, routes};
 use ferrotask_server::audit::AccessLog;
 use ferrotask_server::audit::cdr::Recorder;
-use ferrotask_server::commit::HeldPoints;
-use ferrotask_server::declaration::CdrDeclaration;
-use ferrotask_server::halt::HaltService;
 use ferrotask_server::scheduler::Service;
 use ferrotask_server::settings::migrate::run as seed_settings;
 use ferrotask_server::settings::rights::Person;
 use ferrotask_server::settings::rights::Role;
-use ferrotask_server::settings::service::SettingsService;
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_testkit::containers::{Cdr, cdr};
@@ -405,34 +401,7 @@ pub(crate) async fn serve_as(
     let cache = SettingsCache::new(stores.application.clone());
     cache.refresh().await;
     let kek = Arc::new(Kek::new("kek-a", &[0x4b; 32]).unwrap());
-    let operations = Operations {
-        settings: SettingsService::new(
-            stores.application.clone(),
-            Arc::clone(&lane),
-            "ferrotask-admin",
-            CdrDeclaration::default(),
-            log.clone(),
-        ),
-        halts: HaltService::new(stores.application.clone(), Arc::clone(&lane), log.clone()),
-        held: HeldPoints::new(
-            stores.application.clone(),
-            Arc::clone(&lane),
-            service.cdr().clone(),
-            Arc::clone(&kek),
-        ),
-        contests: ferrotask_server::contest::Contests::new(
-            stores.application.clone(),
-            Arc::clone(&kek),
-            Arc::clone(&lane),
-            log.clone(),
-            "ferrotask-service",
-        ),
-        mappings: ferrotask_server::user_mapping::UserMappings::new(
-            stores.application.clone(),
-            Arc::clone(&lane),
-            None,
-        ),
-    };
+    let operations = crate::cds_binding_e2e::operations(stores, &lane, (&service, &kek), log);
     let api = Api::new(
         Arc::new(Fixed(Principal {
             person: nurse,

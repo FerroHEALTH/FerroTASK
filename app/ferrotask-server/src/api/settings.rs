@@ -256,6 +256,21 @@ pub async fn requests(
     Ok(binding::read(&page.apply(requests), None))
 }
 
+/// The change request a path names: a setting's by its integer id, a user
+/// mapping's by the mapping's UUID.
+enum Named {
+    Setting(i64),
+    Mapping(uuid::Uuid),
+}
+
+/// The change request `text` names.
+fn named(text: &str) -> Result<Named, ApiError> {
+    match uuid::Uuid::try_parse(text) {
+        Ok(mapping) => Ok(Named::Mapping(mapping)),
+        Err(_not_uuid) => request_id(text).map(Named::Setting),
+    }
+}
+
 /// The change request id a path names.
 fn request_id(text: &str) -> Result<i64, ApiError> {
     text.parse().map_err(|_not_a_number| {
@@ -274,10 +289,12 @@ pub async fn request(
     principal: Principal,
     Path(text): Path<String>,
 ) -> Result<Response, ApiError> {
-    if let Ok(uid) = uuid::Uuid::try_parse(&text) {
-        return crate::api::user_mappings::request(&api, &principal, uid).await;
-    }
-    let id = request_id(&text)?;
+    let id = match named(&text)? {
+        Named::Mapping(mapping) => {
+            return crate::api::user_mappings::request(&api, &principal, mapping).await;
+        }
+        Named::Setting(id) => id,
+    };
     let request = pending(&api, id).await?;
     Ok(binding::read(&request, Some(&open_tag(id))))
 }
@@ -323,13 +340,20 @@ pub async fn decide(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
-    if let Ok(uid) = uuid::Uuid::try_parse(&text) {
-        let decision: Decision = binding::json(&body)?;
-        let approved = matches!(decision.state, Decided::Approved);
-        return crate::api::user_mappings::decide(&api, &principal, uid, (&headers, approved))
+    let id = match named(&text)? {
+        Named::Mapping(mapping) => {
+            let decision: Decision = binding::json(&body)?;
+            let approved = matches!(decision.state, Decided::Approved);
+            return crate::api::user_mappings::decide(
+                &api,
+                &principal,
+                mapping,
+                (&headers, approved),
+            )
             .await;
-    }
-    let id = request_id(&text)?;
+        }
+        Named::Setting(id) => id,
+    };
     pending(&api, id).await?;
     open_tag(id).check(&headers)?;
     let decision: Decision = binding::json(&body)?;
@@ -361,10 +385,12 @@ pub async fn withdraw(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
-    if uuid::Uuid::try_parse(&text).is_ok() {
-        return Err(crate::api::user_mappings::withdraw());
-    }
-    let id = request_id(&text)?;
+    let Named::Setting(id) = named(&text)? else {
+        return Err(ApiError::new(
+            proc::STATE,
+            "a user mapping proposal is replaced by another, never withdrawn",
+        ));
+    };
     pending(&api, id).await?;
     open_tag(id).check(&headers)?;
     service(&api)?

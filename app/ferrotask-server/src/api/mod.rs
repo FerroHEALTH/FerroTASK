@@ -481,6 +481,7 @@ pub fn routes() -> Routes {
     )
     .records()
     .evaluations()
+    .user_mappings()
 }
 
 /// The list, load report, approval and retirement routes of the artefacts
@@ -539,49 +540,6 @@ artefact_routes!(
     "definition"
 );
 artefact_routes!(artefacts_cds, approvals::Cds, "cds", "module_id", "module");
-
-impl Routes {
-    /// The evaluation service's routes and the unattended acts and their
-    /// contests (CDS 3.0.0 draft master14).
-    fn evaluations(self) -> Self {
-        self.route(
-            &Method::POST,
-            "/ehr/{ehr_id}/evaluation",
-            "evaluate",
-            evaluations::evaluate,
-        )
-        .route(
-            &Method::GET,
-            "/ehr/{ehr_id}/evaluation/{uid}",
-            "get_result",
-            evaluations::get_result,
-        )
-        .route(
-            &Method::GET,
-            "/ehr/{ehr_id}/unattended_act",
-            "list_unattended_acts",
-            acts::list,
-        )
-        .route(
-            &Method::GET,
-            "/ehr/{ehr_id}/unattended_act/{uid}",
-            "get_unattended_act",
-            acts::get,
-        )
-        .route(
-            &Method::POST,
-            "/ehr/{ehr_id}/unattended_act/{uid}/contest",
-            "contest",
-            acts::contest,
-        )
-        .route(
-            &Method::POST,
-            "/ehr/{ehr_id}/unattended_act/{uid}/contest/{cid}/review",
-            "review_contest",
-            acts::review,
-        )
-    }
-}
 
 impl Routes {
     /// The routes only work plan definitions or decision modules have: the
@@ -677,18 +635,6 @@ impl Routes {
                 "/change_request/{id}",
                 "withdraw_change_request",
                 settings::withdraw,
-            )
-            .route(
-                &Method::GET,
-                "/user_mapping",
-                "list_user_mappings",
-                user_mappings::list,
-            )
-            .route(
-                &Method::POST,
-                "/user_mapping/change_request",
-                "propose_user_mapping",
-                user_mappings::propose,
             )
             .route(&Method::GET, "/halt", "list_halts", halts::list)
             .route(&Method::POST, "/halt", "halt", halts::halt)

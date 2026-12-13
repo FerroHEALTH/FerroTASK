@@ -12,6 +12,16 @@
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_server::settings::rights::{Person, Role};
 use ferrotask_store::decision::{self, UNATTENDED_ACT};
+use std::sync::Arc;
+
+use ferrotask_server::api::Operations;
+use ferrotask_server::audit::AccessLog;
+use ferrotask_server::commit::HeldPoints;
+use ferrotask_server::declaration::CdrDeclaration;
+use ferrotask_server::halt::HaltService;
+use ferrotask_server::journal::Lane;
+use ferrotask_server::scheduler::Service;
+use ferrotask_server::settings::service::SettingsService;
 use ferrotask_store::seal::Kek;
 use ferrotask_testkit::seed::TEMPLATE_ID;
 use reqwest::{Method, StatusCode};
@@ -22,7 +32,48 @@ use crate::api_e2e::{Case, case, code, send, serve_as};
 use crate::commit_e2e::adapter;
 use crate::hooks_e2e::{Bed, uploaded};
 use crate::hooks_module::{MODULE_ID, signed};
-use crate::settings_e2e::{admitted, deviates_on_ehrbase};
+use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase};
+
+/// The services of the settings, halt, held commit, contest and user
+/// mapping routes over `stores`, journalling through `lane`, each step
+/// audited in `log`.
+pub(crate) fn operations(
+    stores: &Stores,
+    lane: &Arc<Lane>,
+    (service, kek): (&Service, &Arc<Kek>),
+    log: &AccessLog,
+) -> Operations {
+    let lane = Arc::clone(lane);
+    let kek = Arc::clone(kek);
+    Operations {
+        settings: SettingsService::new(
+            stores.application.clone(),
+            Arc::clone(&lane),
+            "ferrotask-admin",
+            CdrDeclaration::default(),
+            log.clone(),
+        ),
+        halts: HaltService::new(stores.application.clone(), Arc::clone(&lane), log.clone()),
+        held: HeldPoints::new(
+            stores.application.clone(),
+            Arc::clone(&lane),
+            service.cdr().clone(),
+            Arc::clone(&kek),
+        ),
+        contests: ferrotask_server::contest::Contests::new(
+            stores.application.clone(),
+            Arc::clone(&kek),
+            Arc::clone(&lane),
+            log.clone(),
+            "ferrotask-service",
+        ),
+        mappings: ferrotask_server::user_mapping::UserMappings::new(
+            stores.application.clone(),
+            Arc::clone(&lane),
+            None,
+        ),
+    }
+}
 
 /// Deploys the end-to-end note module on the case's CDR and serves the
 /// binding, trusting its signer, for a privacy officer and for a reviewer.
