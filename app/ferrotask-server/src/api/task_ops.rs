@@ -18,8 +18,7 @@ use axum::body::Bytes;
 use axum::extract::Path;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use ferrotask_engine::allocation::{Caller, Match, Operation, Refusal, Rights};
-use ferrotask_engine::arm::events::{self, Poster};
+use ferrotask_engine::allocation::{Caller, Operation, Refusal, Rights, matches};
 use ferrotask_engine::execution::Act;
 use ferrotask_store::allocation::{self, AllocationError, Request};
 use ferrotask_store::codes::{self, CodeError, Coded, Setting};
@@ -28,10 +27,10 @@ use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::transition::Recording;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
+use openehr_proc::draft::proc_2_0::binding::update_allocation::UpdateAllocation;
 use openehr_proc::draft::proc_2_0::definition::performer_spec::PerformerSpec;
 use openehr_proc::draft::proc_2_0::history::allocation_kind::AllocationKind;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -75,56 +74,27 @@ fn stale() -> ApiError {
     ApiError::new(proc::STALE, "the task changed since it was read")
 }
 
-/// An allocation, the binding's `UPDATE_ALLOCATION` with the roles the
-/// assigner states for the new owner.
-// TODO(#873): read the generated `UPDATE_ALLOCATION` once the draft says how an owner's match is judged.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateAllocation {
-    /// The allocation.
-    pub kind: AllocationKind,
-    /// The new owner, for `assigned` and `reassigned`.
-    pub owner: Option<PartyProxy>,
-    /// The `PERFORMER_SPEC` roles the assigner states the new owner holds.
-    #[serde(default)]
-    pub roles: Vec<DvCodedText>,
-}
-
 /// The allocation `body` asks for, the caller holding `mine`.
 pub(crate) fn operation(
     body: &UpdateAllocation,
     mine: &[DvCodedText],
     spec: Option<&PerformerSpec>,
 ) -> Operation {
-    match (&body.kind, &body.owner) {
+    // NOTE: PROC 2.0.0 draft, rule W6: with no directory of people, the new owner is matched by the roles the caller states, and those roles are recorded.
+    let stated = body.owner_roles.as_deref().unwrap_or_default();
+    match (&body.kind, body.owner.as_deref()) {
         (AllocationKind::Claimed, _) => Operation::Claim(matches(spec, mine)),
         (AllocationKind::Assigned, Some(party)) => Operation::Assign {
-            matches: matches(spec, &body.roles),
+            matches: matches(spec, stated),
             party: party.clone(),
+            roles: stated.to_vec(),
         },
         (AllocationKind::Reassigned, Some(party)) => Operation::Reassign {
-            matches: matches(spec, &body.roles),
+            matches: matches(spec, stated),
             party: party.clone(),
+            roles: stated.to_vec(),
         },
         _ => Operation::Release,
-    }
-}
-
-/// Whether a party holding `roles` matches `spec`: any party when the task
-/// names none. A spec naming a `party` expression matches no one, since
-/// FerroTASK evaluates none.
-pub(crate) fn matches(spec: Option<&PerformerSpec>, roles: &[DvCodedText]) -> Match {
-    let poster = Poster {
-        roles,
-        function: None,
-        location: None,
-        organisation: None,
-        party: None,
-    };
-    if spec.is_none_or(|spec| events::admits(spec, &poster, None)) {
-        Match::Matches
-    } else {
-        Match::DoesNotMatch
     }
 }
 

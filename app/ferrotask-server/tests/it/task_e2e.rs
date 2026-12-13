@@ -26,7 +26,7 @@ use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::perform::Rights;
 use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_server::commit::{CommitError, Committer, Ended};
-use ferrotask_server::task::{self, Output, PerformerCommit, Request, TaskError};
+use ferrotask_server::task::{self, Output, Performed, PerformerCommit, Request, TaskError};
 use ferrotask_store::execution;
 use ferrotask_store::executor;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
@@ -302,7 +302,7 @@ impl Case {
                 task_definitions: &[],
                 commit: commit.then_some(PerformerCommit {
                     template: &self.template,
-                    flat: &self.flat,
+                    content: Performed::Flat(&self.flat),
                     committer: &caller.actor,
                     description: None,
                 }),

@@ -46,6 +46,7 @@ use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use openehr_rm::v1_2::composition::composition::Composition;
 use uuid::Uuid;
 
 use crate::commit::{CommitError, Composed, Intent};
@@ -122,17 +123,37 @@ pub fn key(execution: Uuid, task: &TaskExecution, point: &str) -> Result<CommitK
     CommitKey::new(execution, task.item_id.as_str(), point, iteration).map_err(TaskError::Key)
 }
 
-/// A performer's FLAT document, committed with the move.
+/// A performer's composition, committed with the move (PROC 2.0.0 draft,
+/// rule R11).
 #[derive(Clone, Copy)]
 pub struct PerformerCommit<'a> {
     /// The task's template.
     pub template: &'a CommitTemplate,
     /// The content.
-    pub flat: &'a FlatDocument,
+    pub content: Performed<'a>,
     /// The committer the contribution's audit names: the performer.
     pub committer: &'a PartyProxy,
     /// The audit description.
     pub description: Option<&'a str>,
+}
+
+/// The composition a performer posts: a FLAT document of the task's
+/// template, or a canonical `COMPOSITION`.
+#[derive(Clone, Copy)]
+pub enum Performed<'a> {
+    /// A document in the Simplified Format `openehr-template-id` names.
+    Flat(&'a FlatDocument),
+    /// A `COMPOSITION` in canonical JSON.
+    Canonical(&'a Composition),
+}
+
+impl std::fmt::Debug for Performed<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Flat(_) => "Flat",
+            Self::Canonical(_) => "Canonical",
+        })
+    }
 }
 
 impl std::fmt::Debug for PerformerCommit<'_> {
@@ -233,9 +254,14 @@ where
         let ehr = EhrId::new(home.value());
         let key = key(read.execution_id, &read.task, ENTRIES)?;
         let now = instant(request.act.at)?;
-        let composition = commit
-            .template
-            .compose(commit.flat, &key, &Origin::Task, now)?;
+        let composition = match commit.content {
+            Performed::Flat(flat) => commit.template.compose(flat, &key, &Origin::Task, now)?,
+            Performed::Canonical(composition) => {
+                commit
+                    .template
+                    .checked(composition.clone(), &key, &Origin::Task)?
+            }
+        };
         let outcome = point::attempt(
             cdr,
             Attempt {
