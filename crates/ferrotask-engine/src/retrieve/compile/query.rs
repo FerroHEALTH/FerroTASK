@@ -6,7 +6,7 @@
 
 use openehr_query::ast::{
     ArchetypePredicate, ClassExprOperand, ColumnExpr, CompareOperand, ContainsConstraint,
-    ContainsExpr, IdentifiedExpr, IdentifiedPath, NodePredicate, ObjectPath, PathPart,
+    ContainsExpr, IdentifiedExpr, IdentifiedPath, NodePredicate, ObjectPath, OrderByExpr, PathPart,
     PathPredicate, PathPredicateOperand, Primitive, SelectClause, SelectExpr, SelectQuery,
     StandardPredicate, Terminal, WhereExpr,
 };
@@ -107,7 +107,11 @@ pub(super) fn build(
         },
         from: ehr,
         where_,
-        order_by: Vec::new(),
+        // NOTE: CDS 3.0.0 draft master06, Paging: the engine's one order, by the composition's version identifier.
+        order_by: vec![OrderByExpr {
+            path: path("c", &["uid", "value"]),
+            order: None,
+        }],
         limit: None,
     }
 }
