@@ -59,9 +59,6 @@ const ACTIVATED: &str = "2026-12-11T09:00:00Z";
 /// The subject every group plan's `patient` names.
 const PATIENT: &str = "synthetic-subject-1";
 
-/// The EHR the stub CDR resolves [`PATIENT`] to.
-const PATIENT_EHR: &str = "7d44b88c-4199-4bad-97dc-d78268e01398";
-
 fn task(id: &str) -> Value {
     json!({
         "_type": "PERFORMABLE_TASK", "id": id, "archetype_node_id": "id9",
@@ -110,9 +107,8 @@ fn individual() -> WorkPlan {
 }
 
 /// A group plan whose first, optional task times out, which reaches its
-/// second, focused on the mandatory `patient`, so the timeout's reach
-/// resolves the patient's EHR through the CDR (PROC 2.0.0 draft, "Group
-/// subjects").
+/// second, focused on the mandatory `patient`, so the timeout's reach asks
+/// the CDR for the patient's EHR (PROC 2.0.0 draft, "Group subjects").
 fn group() -> WorkPlan {
     let mut focused = task("t2");
     focused["focus"] =
@@ -418,7 +414,7 @@ async fn token() -> Json<Value> {
     Json(json!({"access_token": "unchecked", "token_type": "Bearer", "expires_in": 600}))
 }
 
-async fn ehr(State(seen): State<Seen>) -> Json<Value> {
+async fn ehr(State(seen): State<Seen>) -> axum::http::StatusCode {
     let open: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM pg_stat_activity \
          WHERE usename = 'task_app' AND xact_start IS NOT NULL AND pid <> pg_backend_pid()",
@@ -429,19 +425,8 @@ async fn ehr(State(seen): State<Seen>) -> Json<Value> {
     seen.open.lock().unwrap().push(open);
     // NOTE: no specification governs this: our own design; the answer is held long enough that an open transaction would be seen.
     tokio::time::sleep(Duration::from_millis(300)).await;
-    Json(json!({
-        "system_id": {"value": "9624982A-9F42-41A5-9318-AE13D5F5031F"},
-        "ehr_id": {"value": PATIENT_EHR},
-        "ehr_status": {
-            "id": {"_type": "OBJECT_VERSION_ID", "value": "8849182c-82ad-4088-a07f-48ead4180515::openEHRSys.example.com::1"},
-            "namespace": "local", "type": "EHR_STATUS"
-        },
-        "ehr_access": {
-            "id": {"_type": "OBJECT_VERSION_ID", "value": "59a8d0ac-140e-4feb-b2d6-af99f8e68af8::openEHRSys.example.com::1"},
-            "namespace": "local", "type": "EHR_ACCESS"
-        },
-        "time_created": {"value": "2015-01-20T19:30:22.765+01:00"}
-    }))
+    // NOTE: docs/architecture.md section 9.1: a 404 is no EHR for the subject, so the focused task fails with its reason.
+    axum::http::StatusCode::NOT_FOUND
 }
 
 #[tokio::test]
