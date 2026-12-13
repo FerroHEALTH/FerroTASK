@@ -170,8 +170,11 @@ async fn under_a_restricted_default_the_service_identity_reads_the_feed_and_a_to
     if offered(CASE, restarted).is_none() {
         return;
     }
-    let (service, _endpoint) =
-        adapter(&cdr, issuer.token(SERVICE, OUTBOX, &["ADMIN"]).unwrap()).await;
+    let (service, _endpoint) = adapter(
+        &cdr,
+        issuer.token(SERVICE, OUTBOX, &["ADMIN"], None).unwrap(),
+    )
+    .await;
     let lane = ChangeLane::with_cdr(
         stores.application.clone(),
         SettingsCache::new(stores.application.clone()),
@@ -371,7 +374,7 @@ async fn the_strong_client_reads_under_the_minimum_restricted_data_stays_absent_
         return;
     }
 
-    let (service, _endpoint) = adapter(&cdr, issuer.token(SERVICE, READ, &[]).unwrap()).await;
+    let (service, _endpoint) = adapter(&cdr, issuer.token(SERVICE, READ, &[], None).unwrap()).await;
     assert_eq!(
         Some(seeded.ehr_id.clone()),
         service.cdr().ehr_of(&seeded.subject).await.unwrap(),
@@ -401,7 +404,8 @@ async fn the_strong_client_reads_under_the_minimum_restricted_data_stays_absent_
     assert_eq!(Declaration::Declared, declaration.refresh(&service).await);
     assert!(declaration.binds_system_caller(), "A2b is enabled");
 
-    let (unlisted, _endpoint) = adapter(&cdr, issuer.token(UNLISTED, READ, &[]).unwrap()).await;
+    let (unlisted, _endpoint) =
+        adapter(&cdr, issuer.token(UNLISTED, READ, &[], None).unwrap()).await;
     let refused = unlisted.cdr().ehr_of(&seeded.subject).await.unwrap_err();
     assert!(refused.assurance_refused(), "{refused:?}");
 }
@@ -465,7 +469,7 @@ async fn over_mutual_tls_a_certificate_bound_token_reads_under_the_minimum_and_a
         "the certificate-bound token reads under the minimum over mutual TLS (RFC 8705 §3)"
     );
 
-    let unbound = issuer.token(SERVICE, READ, &[]).unwrap();
+    let unbound = issuer.token(SERVICE, READ, &[], None).unwrap();
     let (unbound, _endpoint) = adapter_over(&cdr, unbound, mutual_tls(&listener)).await;
     let refused = unbound.cdr().ehr_of(&seeded.subject).await.unwrap_err();
     assert!(
@@ -580,7 +584,8 @@ async fn an_engine_commit_under_the_service_identity_names_its_agent_and_the_dec
     )
     .await
     .unwrap();
-    let (service, _endpoint) = adapter(&cdr, issuer.token(SERVICE, COMMIT, &[]).unwrap()).await;
+    let (service, _endpoint) =
+        adapter(&cdr, issuer.token(SERVICE, COMMIT, &[], None).unwrap()).await;
     let committer = Committer::new(
         stores.application.clone(),
         service.cdr().clone(),
@@ -603,7 +608,7 @@ async fn an_engine_commit_under_the_service_identity_names_its_agent_and_the_dec
             ehr.as_str(),
             version.as_str()
         ))
-        .bearer_auth(issuer.token(SERVICE, READ, &[]).unwrap())
+        .bearer_auth(issuer.token(SERVICE, READ, &[], None).unwrap())
         .send()
         .await
         .unwrap()

@@ -38,7 +38,7 @@ use ferrotask_store::sink::Sink;
 use ferrotask_store::sink::file::FileSink;
 use ferrotask_store::store::{Store, StoreError, migrate};
 use ferrotask_store::transport::{StoreOptions, TransportError};
-use ferrotask_testkit::containers::{Cdr, HarnessError, cdr, postgres};
+use ferrotask_testkit::containers::{CDR_READER_ISSUER, Cdr, HarnessError, cdr, postgres};
 use ferrotask_testkit::seed::{Plan, SeedError, Seeder};
 use openehr_its::rest::client::{Credentials, RetryPolicy};
 use serde::Serialize;
@@ -463,7 +463,8 @@ pub(crate) async fn run(options: &Options) -> Result<bool, ChangeBenchError> {
         return Err(ChangeBenchError::Settings);
     }
     let cdr = cdr().await?;
-    cdr.grant_change_feed(READER).await?;
+    cdr.grant_change_feed_to(CDR_READER_ISSUER, READER, READER)
+        .await?;
     let seeder = Seeder::new(cdr.base_url())?;
     let made = seeder
         .seed(&Plan {

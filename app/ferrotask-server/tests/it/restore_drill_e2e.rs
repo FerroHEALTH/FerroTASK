@@ -78,7 +78,7 @@ use ferrotask_store::timer::ClaimInstant;
 use ferrotask_store::transition::Recording;
 use ferrotask_store::transport::StoreOptions;
 use ferrotask_store::upload::{TemplateFormat, Upload, UploadedTemplate, upload};
-use ferrotask_testkit::containers::{CdrKind, CdrOptions, cdr, cdr_with};
+use ferrotask_testkit::containers::{CDR_READER_ISSUER, CdrKind, CdrOptions, cdr, cdr_with};
 use ferrotask_testkit::seed::TEMPLATE_ID;
 use jiff::Timestamp;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -1174,7 +1174,13 @@ async fn an_erase_event_parked_in_a_sink_outage_is_read_again_and_erases_the_ehr
     let Some(cdr) = offered(CASE, cdr_with(CdrOptions { admin: true }).await) else {
         return;
     };
-    if offered(CASE, cdr.grant_change_feed(READER).await).is_none() {
+    if offered(
+        CASE,
+        cdr.grant_change_feed_to(CDR_READER_ISSUER, READER, READER)
+            .await,
+    )
+    .is_none()
+    {
         return;
     }
     let stores = stores().await;

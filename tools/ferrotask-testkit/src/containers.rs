@@ -73,7 +73,7 @@ const CDR_GRANTS_ALLOWED: &str = "read_change_feed,commit_composition,query_syst
 
 /// The issuer a reader's grant names; the harness runs the CDR with
 /// authentication off, so no token of it is ever checked.
-const CDR_READER_ISSUER: &str = "urn:ferrotask:e2e";
+pub const CDR_READER_ISSUER: &str = "urn:ferrotask:e2e";
 
 /// The path of the openEHR REST API on EHRbase: its servlet context path
 /// `/ehrbase` and its `openehr-api.context-path` `/rest/openehr`, then the
@@ -776,13 +776,17 @@ impl Cdr {
         }
     }
 
-    /// Grants `reader` the CDR's change feed and returns once the CDR
-    /// serves it, so every later commit writes its outbox row for `reader`.
-    ///
-    /// The grant is committed in the CDR's party store on the operator's
+    /// Grants `reader` the CDR's change feed for the OAuth 2.0 client
+    /// `client_id` of `issuer`, which binds that client to an `AGENT` of the
+    /// CDR's party store, and returns once the CDR serves the feed, so
+    /// every later commit writes its outbox row for `reader`. It is run
+    /// while authentication is off, before a restart with it on. The
+    /// grant is committed in the CDR's party store on the operator's
     /// authority, as its documentation states for a deployment's first
     /// grant (`ferroehr party-binding grant`), and the CDR takes it up on a
     /// later request: until then it answers the feed `404`.
+    /// [`CDR_READER_ISSUER`] is the issuer of a reader whose token is never
+    /// checked, while authentication is off.
     ///
     /// # Errors
     ///
@@ -791,20 +795,6 @@ impl Cdr {
     /// [`HarnessError::GrantRefused`] when it fails, [`HarnessError::Probe`]
     /// when a feed read cannot be sent, and [`HarnessError::FeedRefused`]
     /// when the CDR does not serve the feed within twenty reads.
-    pub async fn grant_change_feed(&self, reader: &str) -> Result<(), HarnessError> {
-        self.grant_change_feed_to(CDR_READER_ISSUER, reader, reader)
-            .await
-    }
-
-    /// Grants `reader` the CDR's change feed for the OAuth 2.0 client
-    /// `client_id` of `issuer`, which binds that client to an `AGENT` of the
-    /// CDR's party store, and returns once the CDR serves the feed, so
-    /// every later commit writes its outbox row for `reader`. It is run
-    /// while authentication is off, before a restart with it on.
-    ///
-    /// # Errors
-    ///
-    /// As [`Cdr::grant_change_feed`].
     pub async fn grant_change_feed_to(
         &self,
         issuer: &str,
@@ -868,7 +858,7 @@ impl Cdr {
     ///
     /// # Errors
     ///
-    /// As [`Cdr::grant_change_feed`], [`HarnessError::RoleRefused`] when the
+    /// As [`Cdr::grant_change_feed_to`], [`HarnessError::RoleRefused`] when the
     /// `ROLE` cannot be read or written, and [`HarnessError::NotOffered`] on
     /// a CDR other than the reference CDR.
     #[expect(

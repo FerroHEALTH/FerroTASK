@@ -14,7 +14,7 @@ use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
 use ferrotask_cdr::feed::{ItsRestFeed, Reader as FeedReader};
 use ferrotask_engine::change::FeedDomain;
 use ferrotask_store::feed;
-use ferrotask_testkit::containers::cdr;
+use ferrotask_testkit::containers::{CDR_READER_ISSUER, cdr};
 use openehr_its::rest::client::{Credentials, RetryPolicy};
 use url::Url;
 
@@ -47,7 +47,13 @@ async fn events_committed_during_an_outage_are_processed_after_it_by_the_feed_an
         return;
     }
     let cdr = cdr().await.unwrap();
-    if offered(CASE, cdr.grant_change_feed(READER).await).is_none() {
+    if offered(
+        CASE,
+        cdr.grant_change_feed_to(CDR_READER_ISSUER, READER, READER)
+            .await,
+    )
+    .is_none()
+    {
         return;
     }
     let stores = stores().await;
