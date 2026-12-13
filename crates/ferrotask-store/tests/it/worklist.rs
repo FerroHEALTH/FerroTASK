@@ -3,14 +3,18 @@
 
 //! The open tasks the worklist offers, read through the store
 //! (`docs/architecture.md` section 7.7): the keys of the tasks a caller
-//! sees by role are located before any record opens, and a page holds only
-//! the tasks under the keys the caller passes, in the states asked for.
+//! sees by role are located before any record opens; a page holds the
+//! tasks the caller sees in the states asked for, held to a compartment's
+//! keys when it names one, counts them only when asked, leaves a task out
+//! once an erasure removed its key, and opens only the keys of its own
+//! tasks.
 //! Each case says it skipped and returns at once without `FERROTASK_E2E=1`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-use ferrotask_store::seal::{Kek, SubjectKey};
+use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
 use ferrotask_store::store::Store;
+use ferrotask_store::subject;
 use ferrotask_store::worklist::{self, Definitions, Selection, Viewing};
 use ferrotask_testkit::containers::Postgres;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
@@ -64,8 +68,8 @@ async fn seeded() -> (Seeded, SubjectKey, SubjectKey, Definitions) {
         "performer": {"_type": "PERFORMER_SPEC", "roles": [nurse()]}
     });
     records::definition_of(&store, &work_plan(&group("body", "parallel", &[performed]))).await;
-    let individual = crate::support::subject_key();
-    let focused = crate::support::subject_key();
+    let individual = stored_key(&store, "ehr-individual").await;
+    let focused = stored_key(&store, "ehr-focused").await;
     seed_with(
         &store,
         INDIVIDUAL,
@@ -81,6 +85,7 @@ async fn seeded() -> (Seeded, SubjectKey, SubjectKey, Definitions) {
     (
         Seeded {
             _postgres: postgres,
+            owner,
             store,
         },
         individual,
@@ -92,11 +97,30 @@ async fn seeded() -> (Seeded, SubjectKey, SubjectKey, Definitions) {
 /// The seeded store and the container it runs in.
 struct Seeded {
     _postgres: Postgres,
+    owner: Store,
     store: Store,
+}
+
+impl Seeded {
+    /// The owner's pool, which an erasure's deletion runs as here.
+    fn owner_pool(&self) -> &sqlx::PgPool {
+        self.owner.pool()
+    }
 }
 
 fn kek() -> Kek {
     Kek::new("kek-suite", &[0x4b; 32]).unwrap()
+}
+
+fn lookup() -> LookupKeys {
+    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
+}
+
+/// The subject key of `ehr_id`, made and stored as a commit makes it.
+async fn stored_key(store: &Store, ehr_id: &str) -> SubjectKey {
+    subject::key_for(store.pool(), ehr_id, &lookup(), &kek())
+        .await
+        .unwrap()
 }
 
 fn me() -> PartyProxy {
@@ -128,9 +152,25 @@ async fn the_keys_of_the_tasks_a_caller_sees_are_located_before_a_record_opens()
     );
 }
 
+/// The uids of a page's tasks.
+fn uids(page: &worklist::Page) -> BTreeSet<String> {
+    page.order
+        .iter()
+        .map(|(at, index)| {
+            page.offerings[*at].tasks[*index]
+                .task
+                .uid
+                .value()
+                .to_owned()
+        })
+        .collect()
+}
+
 #[tokio::test]
-async fn a_page_opens_only_the_tasks_under_the_keys_passed_in_the_states_asked_for() {
-    if !admitted("a_page_opens_only_the_tasks_under_the_keys_passed_in_the_states_asked_for") {
+async fn a_page_holds_the_tasks_a_caller_sees_held_to_a_compartment_and_counted_when_asked() {
+    if !admitted(
+        "a_page_holds_the_tasks_a_caller_sees_held_to_a_compartment_and_counted_when_asked",
+    ) {
         return;
     }
     let (seeded, individual, focused, definitions) = seeded().await;
@@ -138,66 +178,165 @@ async fn a_page_opens_only_the_tasks_under_the_keys_passed_in_the_states_asked_f
     let kek = kek();
     let viewing = Viewing::new(&kek, &me(), &[nurse()]).unwrap();
     let filter = no_filter();
-    let none = BTreeMap::new();
-    let selection = |keys, states| Selection {
+    let selection = |compartment, states, count| Selection {
         filter: &filter,
         states,
         viewing: &viewing,
         kek: &kek,
-        keys,
+        compartment,
         offset: 0,
         limit: 10,
+        count,
     };
-    let unread = worklist::page(store.pool(), &definitions, &selection(&none, &OPEN))
+    let page = worklist::page(store.pool(), &definitions, &selection(None, &OPEN, true))
         .await
         .unwrap();
+    assert_eq!(Some(2), page.total);
     assert_eq!(
-        (0, true),
-        (unread.total, unread.offerings.is_empty()),
-        "an individual's execution and a focused task stay unread without their keys"
+        BTreeSet::from([task_of(INDIVIDUAL).to_string(), task_of(GROUP).to_string()]),
+        uids(&page)
     );
-
-    let focused_key_id = focused.key_id();
-    let keys = BTreeMap::from([
-        (individual.key_id(), individual),
-        (focused.key_id(), focused),
-    ]);
-    let page = worklist::page(store.pool(), &definitions, &selection(&keys, &OPEN))
-        .await
-        .unwrap();
-    assert_eq!(2, page.total);
-    let tasks: Vec<_> = page
+    assert_eq!(
+        BTreeSet::from([individual.key_id(), focused.key_id()]),
+        page.keys.keys().copied().collect::<BTreeSet<_>>(),
+        "the page opens the keys of its own tasks"
+    );
+    let group_task = page
         .order
         .iter()
         .map(|(at, index)| &page.offerings[*at].tasks[*index])
-        .collect();
-    let uids: BTreeSet<String> = tasks
-        .iter()
-        .map(|open| open.task.uid.value().to_owned())
-        .collect();
-    assert_eq!(
-        BTreeSet::from([task_of(INDIVIDUAL).to_string(), task_of(GROUP).to_string()]),
-        uids
-    );
-    let group_task = tasks
-        .iter()
         .find(|open| open.task.uid.value() == task_of(GROUP).to_string())
         .unwrap();
-    assert_eq!(Some(focused_key_id), group_task.key_id);
+    assert_eq!(Some(focused.key_id()), group_task.key_id);
     assert!(
         page.offerings
             .iter()
             .all(|offering| offering.proposals.is_empty() && offering.holds.is_empty())
     );
-    let available_only = worklist::page(
+    let uncounted = worklist::page(store.pool(), &definitions, &selection(None, &OPEN, false))
+        .await
+        .unwrap();
+    assert_eq!(None, uncounted.total, "a page counts only when asked");
+    assert_eq!(uids(&page), uids(&uncounted));
+
+    let own = [individual.key_id()];
+    let confined = worklist::page(
         store.pool(),
         &definitions,
-        &selection(&keys, &[TaskState::Available]),
+        &selection(Some(&own), &OPEN, true),
     )
     .await
     .unwrap();
     assert_eq!(
-        1, available_only.total,
+        (Some(1), BTreeSet::from([task_of(INDIVIDUAL).to_string()])),
+        (confined.total, uids(&confined)),
+        "a compartment holds the page to its EHR's keys"
+    );
+    let nowhere = worklist::page(
+        store.pool(),
+        &definitions,
+        &selection(Some(&[]), &OPEN, true),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (Some(0), true, true),
+        (
+            nowhere.total,
+            nowhere.offerings.is_empty(),
+            nowhere.keys.is_empty()
+        ),
+        "a compartment of no EHR sees nothing and opens no key"
+    );
+
+    let available_only = worklist::page(
+        store.pool(),
+        &definitions,
+        &selection(None, &[TaskState::Available], true),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        Some(1),
+        available_only.total,
         "only the states asked for are read"
     );
+}
+
+#[tokio::test]
+async fn a_task_whose_key_an_erasure_removed_leaves_no_trace_in_the_count_or_the_page() {
+    if !admitted("a_task_whose_key_an_erasure_removed_leaves_no_trace_in_the_count_or_the_page") {
+        return;
+    }
+    let (seeded, _individual, focused, definitions) = seeded().await;
+    let store = &seeded.store;
+    let kek = kek();
+    let viewing = Viewing::new(&kek, &me(), &[nurse()]).unwrap();
+    let filter = no_filter();
+    let selection = Selection {
+        filter: &filter,
+        states: &OPEN,
+        viewing: &viewing,
+        kek: &kek,
+        compartment: None,
+        offset: 0,
+        limit: 10,
+        count: true,
+    };
+    sqlx::query("DELETE FROM subject_key WHERE key_id = $1")
+        .bind(focused.key_id())
+        .execute(seeded.owner_pool())
+        .await
+        .unwrap();
+    let erased = worklist::page(store.pool(), &definitions, &selection)
+        .await
+        .unwrap();
+    assert_eq!(
+        (Some(1), BTreeSet::from([task_of(INDIVIDUAL).to_string()])),
+        (erased.total, uids(&erased)),
+        "a task whose key an erasure removed leaves no trace in the count or the page"
+    );
+}
+
+#[tokio::test]
+async fn a_page_opens_no_more_subject_keys_than_it_holds_tasks() {
+    if !admitted("a_page_opens_no_more_subject_keys_than_it_holds_tasks") {
+        return;
+    }
+    let (seeded, _individual, _focused, _definitions) = seeded().await;
+    let store = &seeded.store;
+    for index in 0..30_u128 {
+        let execution = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0c00 + index);
+        let key = stored_key(store, &format!("ehr-{index}")).await;
+        seed_with(store, execution, Some(&key), "available", true, false).await;
+    }
+    let definitions = worklist::definitions(store.pool(), &OPEN).await.unwrap();
+    let kek = kek();
+    let viewing = Viewing::new(&kek, &me(), &[nurse()]).unwrap();
+    let filter = no_filter();
+    for limit in [5, 20] {
+        let page = worklist::page(
+            store.pool(),
+            &definitions,
+            &Selection {
+                filter: &filter,
+                states: &OPEN,
+                viewing: &viewing,
+                kek: &kek,
+                compartment: None,
+                offset: 0,
+                limit,
+                count: true,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(Some(32), page.total);
+        assert_eq!(limit, page.order.len());
+        assert!(
+            page.keys.len() <= limit,
+            "a page of {limit} of 32 tasks opens {} subject keys",
+            page.keys.len()
+        );
+    }
 }

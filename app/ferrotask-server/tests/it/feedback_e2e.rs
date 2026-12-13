@@ -13,12 +13,11 @@
 
 #![expect(clippy::disallowed_types, reason = "the CDS Hooks wire speaks JSON")]
 
-use std::collections::BTreeSet;
 use std::sync::atomic::AtomicUsize;
 use std::sync::{OnceLock, PoisonError};
 
 use ferrotask_engine::worklist::Viewer;
-use ferrotask_server::worklist::{self, Query};
+use ferrotask_server::worklist::{self, Compartment, Query};
 use ferrotask_store::hook::offers;
 use ferrotask_testkit::containers::cdr;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
@@ -32,7 +31,7 @@ use crate::reference_cdr_e2e::{adapter, seeded};
 use crate::settings_e2e::{admitted, deviates_on_ehrbase};
 use crate::smart::Captured;
 use crate::user_mapping_e2e::Exchange;
-use crate::worklist_e2e::{Answers, Reads, no_filter};
+use crate::worklist_e2e::{Answers, no_filter};
 
 /// Every warning the process logs from the first case that asks, which
 /// the refusal case reads its own lines from.
@@ -87,22 +86,15 @@ fn accepted(card: &Value) -> Value {
     }])
 }
 
-/// The offers on the clinician's worklist while the clinician reads the
-/// EHRs whose keys `allowed` holds.
-async fn worklist_offers(bed: &Bed, allowed: BTreeSet<Uuid>) -> usize {
+/// The offers on the clinician's worklist in `compartment`.
+async fn worklist_offers(bed: &Bed, compartment: Compartment<'_>) -> usize {
     let me = PartyProxy::PartySelf(PartySelf { external_ref: None });
-    let reads = Reads {
-        pool: bed.stores.application.pool(),
-        allowed,
-        asked: AtomicUsize::new(0),
-    };
     let answers = Answers {
         holds: true,
         asked: AtomicUsize::new(0),
     };
     let page = worklist::query(
         bed.stores.application.pool(),
-        &reads,
         &answers,
         Query {
             filter: &no_filter(),
@@ -114,6 +106,8 @@ async fn worklist_offers(bed: &Bed, allowed: BTreeSet<Uuid>) -> usize {
             limit: 10,
             subject: CLINICIAN,
             kek: &crate::worklist_e2e::kek(),
+            compartment,
+            count: false,
         },
     )
     .await
@@ -122,6 +116,29 @@ async fn worklist_offers(bed: &Bed, allowed: BTreeSet<Uuid>) -> usize {
         assert_eq!(ACTION, offer.action_name);
     }
     page.offers.len()
+}
+
+/// Checks the offer is on the clinician's worklist, and in a compartment
+/// only in that of its own EHR, whose key is `key_id`.
+async fn offered_by_compartment(bed: &Bed, key_id: Uuid) {
+    let own: Vec<u8> = sqlx::query_scalar("SELECT ehr_index FROM subject_key WHERE key_id = $1")
+        .bind(key_id)
+        .fetch_one(bed.stores.application.pool())
+        .await
+        .unwrap();
+    let (own, other) = ([own], [vec![0x5a; 32]]);
+    for (compartment, shown) in [
+        (Compartment::Every, 1),
+        (Compartment::Ehr(Some(&own)), 1),
+        (Compartment::Ehr(Some(&other)), 0),
+        (Compartment::Ehr(None), 0),
+    ] {
+        assert_eq!(
+            shown,
+            worklist_offers(bed, compartment).await,
+            "the offer is on the clinician's worklist, and in a compartment only of its own EHR"
+        );
+    }
 }
 
 async fn executions(bed: &Bed) -> i64 {
@@ -191,13 +208,7 @@ async fn an_accepted_suggestion_joins_the_record_and_offers_each_action_once_and
         );
         assert_eq!(before, executions(&bed).await, "feedback activates no plan");
         let key_id = chain[0].key_id.unwrap();
-        for (allowed, shown) in [(BTreeSet::from([key_id]), 1), (BTreeSet::new(), 0)] {
-            assert_eq!(
-                shown,
-                worklist_offers(&bed, allowed).await,
-                "the offer is on the clinician's worklist only while the clinician reads the EHR"
-            );
-        }
+        offered_by_compartment(&bed, key_id).await;
         let overridden = bed.card(&patient).await;
         let answered = bed
             .feedback(

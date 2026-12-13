@@ -1002,23 +1002,22 @@ whose claim their token carries. A role matches by terminology and code,
 never by its text. FerroTASK's own design: the draft leaves identity to the
 deployment.
 
-`query_worklist` (`ferrotask_server::worklist`) reads sets: opening no
-record, it names the keys of the tasks the caller sees by role or by an
-HMAC of the owner under a key derived from the key-encryption key, asks the
-CDR under the caller's own token whether the caller reads each EHR (8 calls
-in flight), then filters, orders, counts and pages the tasks under the keys
-it reads in one statement and opens only the page (section 11.3), so a task
-the caller may not read changes no count, page or order (EHDS Art 8). A
-pending proposal on the page whose `basis` names
+`query_worklist` (`ferrotask_server::worklist`) decides what the caller
+sees in one statement and opens no key to decide it: a task is seen by role
+or by an HMAC of the owner under a key derived from the key-encryption key,
+and a task whose subject key an erasure destroyed is left out. A token with
+only `patient/` scopes is held to its launch EHR's subject keys, found by
+the EHR's blind lookup index (`subject_key.ehr_index`, section 8.5); a
+token with no launch EHR sees nothing. The statement walks
+`item_execution_worklist_order` in the order above and stops at the page,
+opening only the page's subject keys and records (section 11.3). The total
+is counted only for `count=true`, which reads every task the caller sees
+(section 11.1). A pending proposal on the page whose `basis` names
 patient-derived variables is shown on its task only after each of them is
 read again under the caller's token and gives the value the background read
 stored; a basis the caller's token cannot read again (a variable a decision
-call or a `QUERY_CALL` with an `input_map` binds) withholds it. The probe
-keeps no cache across requests, so a restriction the CDR applies takes
-effect on the next query. Measured with `ferrotask-bench probe` against the
-testkit's reference CDR, a probe takes 2.5 to 9 ms at the median, and 10,
-100 and 1,000 EHRs take 20, 85 and 316 ms with 8 calls in flight, against
-99, 652 and 3,411 ms one call after another. FerroTASK's own design.
+call or a `QUERY_CALL` with an `input_map` binds) withholds it. FerroTASK's
+own design.
 
 A claim lapses: a `claim` arms a timer in the task's scope, due once the
 `claim_lapse_minutes` of the `worklist` runtime setting have passed, and
@@ -2910,7 +2909,7 @@ state), `412`, `422`, `502` (a CDR failure) and `503`.
 | Task executions | `GET /task_execution/{uid}`, `POST .../transition` by a verb of section 7.3's table that a performer may cause, `POST .../allocation` for `claim`, `release`, `assign` and `reassign`, `PATCH` of `priority` (`null` clears a clinician's pin) or `business_status`, `POST /task_execution` with `retry_of` |
 | Proposals and holds | `GET /proposal/{uid}` and `POST .../decision` (`confirm_move`, `reject_move`), `GET /hold/{uid}` and `POST .../acknowledgement` |
 | Change sets | `POST /change_set` and `GET /change_set/{uid}` |
-| Worklist | `GET` and `POST /worklist` (`query_worklist`: the caller's open task executions and proposals, filtered by role and re-checked under the caller's own token at list time, 11.3, in the draft's order by `priority`, an A2b value reverted once section 10.1 no longer allows it) |
+| Worklist | `GET` and `POST /worklist` (`query_worklist`: the caller's open task executions and proposals, filtered by role and ownership and held to a `patient/` token's EHR, each proposal re-checked under the caller's own token at list time, 11.3, in the draft's order by `priority`, an A2b value reverted once section 10.1 no longer allows it; no total unless `count=true`, which reads every task the caller sees and names it in the `openehr-total-count` header, 7.7) |
 | Callbacks | `POST /callback_notification` with a `CALLBACK_NOTIFICATION` from a configured system, authenticated as that system, matched by `correlation_id` alone and accepted only from the dispatch's target (7.6) |
 | Evaluations | `POST /evaluation` (`evaluate` for the EHR its `subject` names, with the composition being edited as a draft input), `GET /evaluation/{uid}` (`get_result` for a caller who reads that EHR), `POST /decision_trigger` for the EHR `openehr-ehr-id` names, `GET /decision_service`, `POST /decision_record/{uid}/feedback` and `GET /definition/{id}/data_requirement` (master10); a deployment's `TRIGGER_BINDING`s choose what a trigger evaluates and what discovery lists |
 | Decision records and contests | `GET /decision_record/{uid}` (11.4); `GET /unattended_act?ehr_id=` and `GET /unattended_act/{uid}`, an act's `uid` being `<decision record uid>::<output>` since master10 gives an act none (our own design), `POST .../contest` and `.../contest/{cid}/review` under `If-Match` with the contest's tag (section 10.2, GDPR Art 22(3)) |
@@ -3097,8 +3096,10 @@ cards; discovery is a view of the deployments' `TRIGGER_BINDING`s.
 
 ### 11.3 Acting for the user, and EHDS Art 8
 
-The worklist, the explanation and every CDS Hooks evaluation run on behalf of
-the user, under that user's access. "The fact that a natural person has
+The worklist's re-check of a proposal, the explanation and every CDS Hooks
+evaluation run on behalf of the user, under that user's access. The
+worklist's selection reads no patient data from the CDR: it is workflow
+state, decided by role, ownership and compartment (section 7.7). "The fact that a natural person has
 restricted access … shall not be visible to healthcare providers" (EHDS
 Art 8). **FerroTASK's own design** for meeting it rests on one property: the CDR
 enforces every restriction on the identity each read is made under. A read
