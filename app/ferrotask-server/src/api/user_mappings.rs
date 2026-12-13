@@ -4,25 +4,25 @@
 //! The user mapping routes (`docs/architecture.md` section 11.3), over
 //! [`UserMappings`](crate::user_mapping::UserMappings).
 //!
-//! `GET /user_mapping` lists the newest row of every mapping. A change is a
-//! change request of the kind `user_mapping`, beside the settings' own:
-//! `POST /user_mapping/change_request` proposes it, and it is read, listed
-//! and approved through `/change_request/{uid}`, its `uid` the mapping's
+//! The settings group `user_mapping` holds the mappings: `GET
+//! /setting/user_mapping` lists the newest row of every mapping. A change
+//! is a change request of that group, beside the settings' own: `POST
+//! /change_request` with the group `user_mapping` proposes it, and it is
+//! read, listed and approved through `/change_request/{uid}`, its `uid` the mapping's
 //! UUID where a setting's is an integer. A second administrator approves
 //! it; a proposal is never refused or withdrawn, a later proposal replaces
 //! it. No specification governs the binding of user mappings: our own
 //! design.
 
-use axum::body::Bytes;
 use axum::response::{IntoResponse, Response};
 use ferrotask_store::user_mapping::{Row, State};
-use http::{HeaderMap, Method, StatusCode};
+use http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::api::binding::{self, Created, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
-use crate::api::{Api, Principal, Routes, Shared};
+use crate::api::{Api, Principal};
 use crate::user_mapping::Refusal;
 
 /// The kind of a user mapping change request.
@@ -77,14 +77,14 @@ struct Identifier {
     uid: Uuid,
 }
 
-/// `GET /user_mapping`: the newest row of every mapping.
+/// `GET /setting/user_mapping`: the newest row of every mapping.
 ///
 /// # Errors
 ///
 /// [`proc::FORBIDDEN`] for a person who is no administrator and
 /// [`proc::UNAVAILABLE`].
-pub async fn list(api: Shared, principal: Principal) -> Result<Response, ApiError> {
-    let rows = mappings(&api)?
+pub(crate) async fn list(api: &Api, principal: &Principal) -> Result<Response, ApiError> {
+    let rows = mappings(api)?
         .list(&principal.person)
         .await
         .map_err(|refused| refusal(&refused))?;
@@ -92,9 +92,9 @@ pub async fn list(api: Shared, principal: Principal) -> Result<Response, ApiErro
     Ok(binding::read(&rows, None))
 }
 
-/// `POST /user_mapping/change_request`: proposes a mapping, a new one or,
-/// with `uid`, a change of that mapping; answered `201` with its
-/// `Location` under `/change_request`.
+/// `POST /change_request` of the group `user_mapping`: proposes a mapping,
+/// a new one or, with `uid`, a change of that mapping; answered `201` with
+/// its `Location` under `/change_request`.
 ///
 /// # Errors
 ///
@@ -102,15 +102,15 @@ pub async fn list(api: Shared, principal: Principal) -> Result<Response, ApiErro
 /// for a person who is no administrator, [`proc::PARAMETER`] for an empty
 /// field, [`proc::NOT_FOUND`], [`proc::STATE`] for a conflict and
 /// [`proc::UNAVAILABLE`].
-pub async fn propose(
-    api: Shared,
-    principal: Principal,
-    headers: HeaderMap,
-    body: Bytes,
+pub(crate) async fn propose(
+    api: &Api,
+    principal: &Principal,
+    headers: &HeaderMap,
+    value: &serde_json::value::RawValue,
 ) -> Result<Response, ApiError> {
-    binding::no_committer(&headers)?;
-    let body: Proposal = binding::json(&body)?;
-    let row = mappings(&api)?
+    let body: Proposal = serde_json::from_str(value.get())
+        .map_err(|_unread| ApiError::new(proc::REQUEST, "the value is no user mapping"))?;
+    let row = mappings(api)?
         .propose(
             &principal.person,
             body.uid,
@@ -127,7 +127,7 @@ pub async fn propose(
         identifier: Identifier { uid },
         representation: Mapping::from(row),
     }
-    .answer(Prefer::of(&headers)))
+    .answer(Prefer::of(headers)))
 }
 
 /// The open user mapping change requests `principal` may see: none for a
@@ -215,18 +215,5 @@ fn refusal(refused: &Refusal) -> ApiError {
         Refusal::Unknown => ApiError::new(proc::NOT_FOUND, message),
         Refusal::Conflict(_) => ApiError::new(proc::STATE, message),
         Refusal::Unavailable(_) | Refusal::Store(_) => ApiError::new(proc::UNAVAILABLE, message),
-    }
-}
-
-impl Routes {
-    /// The user mapping routes.
-    pub(super) fn user_mappings(self) -> Self {
-        self.route(&Method::GET, "/user_mapping", "list_user_mappings", list)
-            .route(
-                &Method::POST,
-                "/user_mapping/change_request",
-                "propose_user_mapping",
-                propose,
-            )
     }
 }

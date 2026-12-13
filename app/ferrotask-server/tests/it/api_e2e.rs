@@ -981,7 +981,8 @@ async fn governed() {
     let tag = tag.unwrap();
     let mut value = limits["value"].clone();
     value["per_api_client"] = json!(value["per_api_client"].as_u64().unwrap() + 1);
-    let change = (Method::POST, "/setting/limits/change_request");
+    let value = json!({"group": "limits", "value": value});
+    let change = (Method::POST, "/change_request");
     let (status, _, missing) = send(&case, &admin, change.clone(), none, Some(&value)).await;
     assert_eq!(StatusCode::BAD_REQUEST, status);
     assert_eq!("P-IF-MATCH", code(&missing));
@@ -1007,7 +1008,8 @@ async fn governed() {
         send(&case, &admin, (Method::GET, "/setting/roles"), none, None).await;
     let mut widened = roles["value"].clone();
     widened["operator"] = json!("ops");
-    let propose = (Method::POST, "/setting/roles/change_request");
+    let mut widened = json!({"group": "roles", "value": widened});
+    let propose = (Method::POST, "/change_request");
     let (status, request_tag, proposed) = send(
         &case,
         &admin,
@@ -1063,7 +1065,7 @@ async fn governed() {
     .await;
     assert_eq!(StatusCode::NOT_FOUND, status);
     let (_, roles_tag, _) = send(&case, &admin, (Method::GET, "/setting/roles"), none, None).await;
-    widened["operator"] = json!("ops-2");
+    widened["value"]["operator"] = json!("ops-2");
     let (status, withdraw_tag, again) = send(
         &case,
         &admin,

@@ -1,6 +1,6 @@
 - The runtime settings and the halts on the REST API. `GET /setting` and
   `GET /setting/{group}` read the groups, the settings version in the
-  entity tag; `POST /setting/{group}/change_request` under `If-Match`
+  entity tag; `POST /change_request` naming the group, under `If-Match`
   applies an operational or safe change at once and makes any other a
   change request that `GET /change_request` lists, a second person
   decides with `POST /change_request/{id}/decision` and its proposer

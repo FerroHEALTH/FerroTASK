@@ -4,5 +4,5 @@
   - `GET /definition/{module_id}?view=data_requirement` returns each compiled query and its window at an instant.
   - `GET /unattended_act?ehr_id=` and `GET /unattended_act/{uid}` read an EHR's unattended acts.
   - `POST /unattended_act/{uid}/contest` lets a privacy officer contest an act. `POST …/contest/{cid}/review` gives a reviewer's outcome under `If-Match`.
-- User mappings are listed at `GET /user_mapping` and proposed at `POST /user_mapping/change_request`. A second administrator approves a proposal through `/change_request/{uid}`, beside the settings' change requests.
+- User mappings are the settings group `user_mapping`, listed at `GET /setting/user_mapping` and proposed at `POST /change_request`. A second administrator approves a proposal through `/change_request/{uid}`, beside the settings' change requests.
 - Every evaluation result's `uid` is a UUIDv7.

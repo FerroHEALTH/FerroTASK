@@ -136,6 +136,124 @@
             "$ref": "#/components/responses/Unavailable"
           }
         }
+      },
+      "post": {
+        "operationId": "propose_change",
+        "summary": "Propose a change",
+        "description": "Proposes a settings group's new value under If-Match on the group's tag, or for the group user_mapping a user mapping (a new one, or with uid a change of one), whose request a second administrator approves. A setting's change in the safe direction takes effect at once and answers 200 with the group's new tag; any other is a change request answered 201 with its Location.",
+        "tags": [
+          "governance"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-change_request.c"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The strong entity tag the record's read answered; a missing one answers 400, a stale or weak one 412.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=minimal (the default), return=identifier or return=representation.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "{\"group\": <group name>, \"value\": <the group's new value, or for user_mapping {uid?, client_iss, user_id, cdr_subject}>}.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "group",
+                  "value"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "group": {
+                    "type": "string"
+                  },
+                  "value": {}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The change took effect.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created; Location names it, ETag is its tag, and the body follows Prefer.",
+            "headers": {
+              "Location": {
+                "description": "Where it is.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Its strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
       }
     },
     "/change_request/{id}": {
@@ -3415,7 +3533,7 @@
       "get": {
         "operationId": "get_setting",
         "summary": "Read a settings group",
-        "description": "One group's current value; ETag names its settings version.",
+        "description": "One group's current value; ETag names its settings version. The group user_mapping answers the newest row of every user mapping, to an administrator.",
         "tags": [
           "governance"
         ],
@@ -3467,121 +3585,6 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      }
-    },
-    "/setting/{group}/change_request": {
-      "post": {
-        "operationId": "propose_setting",
-        "summary": "Propose a group's new value",
-        "description": "Proposes the body as the group's value in place of the version If-Match names. A change in the safe direction takes effect at once and answers 200 with the group; any other is a change request waiting for its approver, answered 201.",
-        "tags": [
-          "governance"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/admin-setting.c"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "group",
-            "in": "path",
-            "required": true,
-            "description": "The settings group's name.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "description": "The strong entity tag the record's read answered; a missing one answers 400, a stale or weak one 412.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Prefer",
-            "in": "header",
-            "required": false,
-            "description": "return=minimal (the default), return=identifier or return=representation.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The group's new value.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Rm"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The change took effect.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            },
-            "headers": {
-              "ETag": {
-                "description": "The record's strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "Created; Location names it, ETag is its tag, and the body follows Prefer.",
-            "headers": {
-              "Location": {
-                "description": "Where it is.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "ETag": {
-                "description": "Its strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "412": {
-            "$ref": "#/components/responses/Stale"
-          },
-          "422": {
-            "$ref": "#/components/responses/Unprocessable"
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -4687,113 +4690,6 @@
         }
       }
     },
-    "/user_mapping": {
-      "get": {
-        "operationId": "list_user_mappings",
-        "summary": "List the user mappings",
-        "description": "The newest row of every user mapping (section 11.3), for an administrator.",
-        "tags": [
-          "governance"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/admin-user_mapping.s"
-            ]
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The mappings.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      }
-    },
-    "/user_mapping/change_request": {
-      "post": {
-        "operationId": "propose_user_mapping",
-        "summary": "Propose a user mapping",
-        "description": "Proposes a user mapping, new or, with uid, a change of one; a change request of the kind user_mapping read and approved under /change_request/{uid} by a second administrator.",
-        "tags": [
-          "governance"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/admin-user_mapping.c"
-            ]
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Rm"
-              },
-              "description": "client_iss, user_id, cdr_subject and, for a change, uid."
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "The change request.",
-            "headers": {
-              "Location": {
-                "description": "The record created, below {base}.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/Unprocessable"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      }
-    },
     "/work_plan_execution": {
       "get": {
         "operationId": "list_executions",
@@ -5885,14 +5781,11 @@
               "user/admin-halt.r": "Read the halt governance records.",
               "user/admin-halt.s": "List the halt governance records.",
               "user/admin-halt.u": "Decide the halt governance records.",
-              "user/admin-setting.c": "Create the setting governance records.",
               "user/admin-setting.r": "Read the setting governance records.",
               "user/admin-setting.s": "List the setting governance records.",
               "user/admin-subscription.c": "Make an event subscription.",
               "user/admin-subscription.d": "End an event subscription.",
               "user/admin-subscription.r": "Read an event subscription.",
-              "user/admin-user_mapping.c": "Propose a user mapping.",
-              "user/admin-user_mapping.s": "List the user mappings.",
               "user/evaluation-*.c": "Evaluate a module.",
               "user/evaluation-*.r": "Read evaluations and decision records of every definition or module.",
               "user/evaluation-*.s": "List the decision services a deployment of a decision module serves.",
@@ -5914,7 +5807,8 @@
               "user/task-*.c": "Create task executions of every definition or module.",
               "user/task-*.r": "Read task executions of every definition or module.",
               "user/task-*.s": "Search task executions of every definition or module.",
-              "user/task-*.u": "Update task executions of every definition or module."
+              "user/task-*.u": "Update task executions of every definition or module.",
+              "user/admin-change_request.c": "Propose a change to a settings group or a user mapping."
             }
           }
         }
