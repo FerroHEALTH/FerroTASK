@@ -44,8 +44,8 @@ use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::set::{LoadFailure, ModuleSet};
 use ferrotask_cds::suite;
 use ferrotask_cds::trust::Keyring;
-use ferrotask_testkit::pass_list::{self, Run};
 use ferrotask_engine::governance::Deployment;
+use ferrotask_testkit::pass_list::{self, Run};
 use serde_json::{Value, json};
 
 use crate::evaluation::engine;
@@ -317,12 +317,14 @@ fn deploy(set: &ModuleSet, id: &str, spec: &Value) -> Result<Vec<Value>, String>
     let loaded = set.get(id).ok_or("the module is not loaded")?;
     let new = spec.get("new").and_then(Value::as_bool).unwrap_or(true);
     let mut document = spec.get("deployment").cloned().unwrap_or_else(|| json!({}));
-    let members = document.as_object_mut().ok_or("the deployment is no object")?;
+    let members = document
+        .as_object_mut()
+        .ok_or("the deployment is no object")?;
     members.insert("_type".to_owned(), json!("DEPLOYMENT"));
     members.insert("definition".to_owned(), json!(id));
-    members.entry("data_category").or_insert_with(|| {
-        json!({"terminology_id": "local", "code_string": "notes"})
-    });
+    members
+        .entry("data_category")
+        .or_insert_with(|| json!({"terminology_id": "local", "code_string": "notes"}));
     let deployment: Deployment =
         serde_json::from_value(document).map_err(|error| error.to_string())?;
     let artefacts = artefacts();
@@ -333,14 +335,16 @@ fn deploy(set: &ModuleSet, id: &str, spec: &Value) -> Result<Vec<Value>, String>
         artefacts: &artefacts,
         definitions: &plans,
     };
-    Ok(match set.check_deployment(loaded, (&deployment, new), &context) {
-        Ok(()) => Vec::new(),
-        Err(error) => error
-            .refusals()
-            .iter()
-            .map(|r| json!({"code": r.code.to_string(), "pointer": r.pointer}))
-            .collect(),
-    })
+    Ok(
+        match set.check_deployment(loaded, (&deployment, new), &context) {
+            Ok(()) => Vec::new(),
+            Err(error) => error
+                .refusals()
+                .iter()
+                .map(|r| json!({"code": r.code.to_string(), "pointer": r.pointer}))
+                .collect(),
+        },
+    )
 }
 
 /// Whether the module witnesses a valid case's rule.

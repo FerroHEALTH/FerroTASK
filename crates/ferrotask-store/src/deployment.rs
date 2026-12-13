@@ -382,13 +382,15 @@ pub async fn current(
     .bind(deployment.as_str())
     .fetch_optional(&mut *conn)
     .await?;
-    Ok(row.map(|(version, artefact_hash, settings, set_by, set_at)| Current {
-        version,
-        artefact_hash,
-        settings,
-        set_by,
-        set_at,
-    }))
+    Ok(row.map(
+        |(version, artefact_hash, settings, set_by, set_at)| Current {
+            version,
+            artefact_hash,
+            settings,
+            set_by,
+            set_at,
+        },
+    ))
 }
 
 /// One version of a deployment as its revision history lists it.

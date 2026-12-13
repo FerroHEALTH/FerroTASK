@@ -163,13 +163,19 @@ fn a_new_deployment_of_a_deprecated_module() {
             "/description/lifecycle_state".to_owned()
         )]
     );
-    assert_eq!(deploy_as(&module, &deployment(&module, &[]), false), Vec::new());
+    assert_eq!(
+        deploy_as(&module, &deployment(&module, &[]), false),
+        Vec::new()
+    );
 }
 
 #[test]
 fn a_deployed_value_of_another_type() {
     let module = with_parameter();
-    let found = deploy(&module, &deployment(&module, &[("cut_off", json!("seventy"))]));
+    let found = deploy(
+        &module,
+        &deployment(&module, &[("cut_off", json!("seventy"))]),
+    );
     assert_eq!(found, [(LoadCode::Param, "/parameters/0".to_owned())]);
 }
 

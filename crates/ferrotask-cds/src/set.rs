@@ -20,13 +20,13 @@ use openehr_cds::draft::cds_3_0::module::module_signature::ModuleSignature;
 use openehr_cds::draft::cds_3_0::module::signature_item::SignatureItem;
 
 use crate::canonical::{DigestAlgorithm, authentication_bytes, module_bytes};
-use ferrotask_engine::governance::{DefinitionKind, Deployment};
 use crate::check::expr::Expressions;
 use crate::check::{Ctx, items, run};
 use crate::lifecycle::LifecycleState;
 use crate::load::{LoadContext, deployed_literal};
 use crate::read::read;
 use crate::refusal::{Findings, LoadCode, LoadError};
+use ferrotask_engine::governance::{DefinitionKind, Deployment};
 use ferrotask_tp::id::ModuleIdParts;
 
 /// A module that passed every load check.
@@ -282,13 +282,7 @@ impl ModuleSet {
                 deployed_literal(module, supplied).map(|literal| (supplied.name.clone(), literal))
             })
             .collect();
-        let mut ctx = Ctx::new(
-            &module.module,
-            &module.canonical,
-            context,
-            self,
-            &literals,
-        );
+        let mut ctx = Ctx::new(&module.module, &module.canonical, context, self, &literals);
         let declared = items(&module.module.parameters);
         for supplied in &deployment.parameters {
             match declared.iter().position(|p| p.name == supplied.name) {
@@ -300,7 +294,10 @@ impl ModuleSet {
                 Some(index) if !literals.contains_key(&supplied.name) => ctx.refuse(
                     LoadCode::Param,
                     format!("/parameters/{index}"),
-                    format!("the deployed value of `{}` is no value of its type", supplied.name),
+                    format!(
+                        "the deployed value of `{}` is no value of its type",
+                        supplied.name
+                    ),
                 ),
                 Some(_) => {}
             }

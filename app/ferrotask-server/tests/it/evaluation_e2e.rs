@@ -217,8 +217,10 @@ async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
                 .iter()
                 .map(|requirement| requirement.stored_query(&hash))
                 .collect();
-            let settings =
-                crate::hooks_e2e::deployment("org.example::deployed.v1.0.0", &serde_json::json!({}));
+            let settings = crate::hooks_e2e::deployment(
+                "org.example::deployed.v1.0.0",
+                &serde_json::json!({}),
+            );
             Deployer::new(stores.application.clone(), stores.lane(&stores.application))
                 .deploy(
                     &adapter,

@@ -16,9 +16,9 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use openehr_base::v1_3::base_types::identification::party_ref::PartyRef;
 use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
-use openehr_cds::draft::cds_3_0::result::named_value::NamedValue;
 use openehr_cds::draft::cds_3_0::module::content_digest::ContentDigest;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
+use openehr_cds::draft::cds_3_0::result::named_value::NamedValue;
 use openehr_cds::draft::cds_3_0::result::trigger_kind::TriggerKind;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde::{Deserialize, Serialize};

@@ -32,8 +32,8 @@ use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::change::watch::specs;
 use ferrotask_engine::governance::{DefinitionKind, Deployment};
 use ferrotask_engine::retrieve::templates::Templates;
-use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::artefact::ArtefactError;
+use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::library;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 

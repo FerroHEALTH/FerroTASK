@@ -29,7 +29,7 @@ use openehr_rm::v1_2::common::generic::revision_history::RevisionHistory;
 use crate::api::binding::{self, Created, Prefer, Return, Tag};
 use crate::api::error::{ApiError, Terminology, proc};
 use crate::api::{Principal, Shared};
-use crate::deploy::{DefinitionError, DeployError, Definition, Deployer};
+use crate::deploy::{Definition, DefinitionError, DeployError, Deployer};
 
 /// A deployment version, as a read and a representation answer it.
 #[derive(Debug, Serialize)]
@@ -123,9 +123,7 @@ async fn run(
             DefinitionError::Deploy(DeployError::Unregistered(unregistered)) => {
                 ApiError::new(proc::DEFINITION, unregistered.to_string())
             }
-            DefinitionError::Deploy(DeployError::Register { source, .. }) => {
-                ApiError::cdr(&source)
-            }
+            DefinitionError::Deploy(DeployError::Register { source, .. }) => ApiError::cdr(&source),
             DefinitionError::Deploy(DeployError::Store(DeploymentError::Stale { .. })) => {
                 ApiError::new(proc::STALE, "the deployment changed since it was read")
             }
