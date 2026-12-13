@@ -26,6 +26,7 @@
 [![CodeQL](https://img.shields.io/github/actions/workflow/status/FerroHEALTH/FerroTASK/codeql.yml?branch=main&logo=github&label=CodeQL)](https://github.com/FerroHEALTH/FerroTASK/actions/workflows/codeql.yml)
 [![Signed releases](https://img.shields.io/badge/releases-signed-brightgreen?logo=github)](docs/release.md#the-legs)
 [![SLSA Build L3](https://slsa.dev/images/gh-badge-level3.svg)](docs/release.md#the-legs)
+[![perf gate](https://img.shields.io/github/actions/workflow/status/FerroHEALTH/FerroTASK/perf.yml?branch=main&logo=githubactions&logoColor=white&label=perf%20gate)](https://github.com/FerroHEALTH/FerroTASK/actions/workflows/perf.yml)
 
 **Standards**<br>
 [![openEHR EL](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fspec-el.json)](docs/specs/lang/PROVENANCE.md)
@@ -83,9 +84,8 @@ action that writes to the record without a person needs its own grant, a
 CDR that binds the service identity by every EHDS Art 8 restriction, and a
 switch that is off by default.
 
-It is for hospitals and regions that keep records in openEHR and want care
-pathways and decision support to run over them, and for vendors that build
-worklists and clinical apps over an openEHR back end.
+It is for hospitals and regions that keep records in openEHR and want care pathways
+and decision support to run over them, and for vendors of openEHR worklists and apps.
 
 ## What it implements
 
