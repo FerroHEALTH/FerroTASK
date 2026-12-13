@@ -474,6 +474,10 @@ operator console and v0.1.0 the first stable release.
   the CDR port answered from a directory of synthetic files (`cdr.toml`,
   compositions, templates and result sets) with every call logged. The
   corpus runners join it with their issues.
+- `tools/forwarders`: the forwarder ratchet's detector, which parses the
+  hand-written Rust with `syn` and lists each function whose whole body
+  forwards to one other call, for `scripts/checks/forwarders.sh`; it
+  depends on no workspace crate.
 - `tools/ferrotask-bench`: the store benchmarks, never shipped.
   `ferrotask-bench history` times the store's own `history::append` at 1,
   1,000, 10,000 and 100,000 records, concurrent appends across 50,000
@@ -555,6 +559,12 @@ operator console and v0.1.0 the first stable release.
   existing `errata` issue, its header, zero context, and each patch applied
   to the pinned text), `writing-style.sh`, `bash-compat.sh`,
   `test-timing.sh` (no engine-crate test sleeps or reads the clock),
+  the three ratchets that fail a rise and pass a fall (#818):
+  `duplication.sh` (jscpd over the hand-written tree against
+  `duplication.count`), `forwarders.sh` (the functions that only forward,
+  listed by `tools/forwarders`, against `forwarders.count`) and
+  `file-length.sh` (the 1,000-line cap with `file-length-allow.txt`),
+  lowered on `main` by `.github/workflows/ratchet-tighten.yml`,
   `generated-files.sh` (one banner, the attribute and a registered
   generator in `generated.list` for every generated file, changed only with
   its generator), `one-form.sh` (no serde or clap alias), `design-record.sh`

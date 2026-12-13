@@ -4047,6 +4047,7 @@ the testkit are not published. FerroTASK's own design, the family's practice.
 | `tools/ferrotask-testkit` | the fixture CDR adapter, the fixture terminology adapter, the corpus runners, the clock sidecars, containers (PostgreSQL 19 or 18 and the reference CDR, each image by digest) behind an end-to-end gate, and the seeding of the reference CDR from FerroTASK's own template | test support |
 | `tools/ferrotask-draft-bmm` | generates each draft's P_BMM 2.4 schema from its class and enumeration tables, held by `scripts/checks/draft-bmm.sh` (section 4.1) | tool |
 | `tools/ferrotask-bench` | the benchmarks behind the `bench` badges | tool |
+| `tools/forwarders` | lists the functions whose whole body forwards to one other call, for the forwarder ratchet `scripts/checks/forwarders.sh` (#818); reads source text and depends on no workspace crate | tool |
 | `docs/drafts/` | the PROC 2.0.0 and CDS 3.0.0 drafts with their computable forms and examples | FerroHEALTH's own text |
 | `docs/specs/` | the vendored corpora of section 14, and FerroTASK's own patches beside each (section 14.1) | vendored; patches hand-written |
 

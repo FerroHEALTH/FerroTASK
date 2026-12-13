@@ -172,6 +172,29 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/checks/draft-bmm.sh
 
+      # ---- ratchets ----------------------------------------------------
+      # The duplicated lines, the forwarders and the files over the length
+      # cap of the hand-written Rust may fall and never rise
+      # (.claude/rules/rust-style.md, #818). A fall passes with a note;
+      # ratchet-tighten.yml records it on main.
+      - name: self-tests / The file-length, duplication and forwarder ratchets
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          bash scripts/checks/file-length.sh --self-test
+          bash scripts/checks/duplication.sh --pull
+          bash scripts/checks/duplication.sh --self-test
+          bash scripts/checks/forwarders.sh --self-test
+      - name: file-length
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/file-length.sh
+      - name: duplication
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/duplication.sh
+      - name: forwarders
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/forwarders.sh
+
       # ---- comment-style -----------------------------------------------
       - name: comment-style
         if: ${{ !cancelled() }}
