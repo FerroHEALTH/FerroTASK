@@ -134,14 +134,23 @@ pub enum Error {
         /// The key it needs.
         needs: String,
     },
-    /// A CDR client's TLS that does not build from its roots, certificate
-    /// and key.
+    /// A CDR client's TLS table whose roots or client identity do not read
+    /// or do not build.
     #[error("{key} is refused: the TLS client does not build")]
     Tls {
         /// The key.
         key: String,
-        /// Why.
+        /// Why, naming the key and never the material.
         #[source]
-        source: rustls::Error,
+        source: Box<ferrohealth_server::tls_client::TlsClientError>,
+    },
+    /// A CDR client's `oauth` table that `ferrohealth-smart` refuses.
+    #[error("{key} is refused")]
+    Oauth {
+        /// The key.
+        key: String,
+        /// Why, naming the key and never a secret.
+        #[source]
+        source: Box<ferrohealth_smart::config::ConfigError>,
     },
 }
