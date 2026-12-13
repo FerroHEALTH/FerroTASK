@@ -183,9 +183,8 @@ functions.
 
 ## Crates
 
-None published yet. The workspace crates hold their crates.io names at
-0.0.0; any library FerroTASK publishes is listed here with its crates.io
-and docs.rs badges.
+None published yet. The workspace crates hold their crates.io names at 0.0.0;
+any library FerroTASK publishes is listed here with its crates.io and docs.rs badges.
 
 ## Part of FerroHEALTH
 
