@@ -178,7 +178,7 @@ async fn run(
         .flat_map(WatchSpec::requirements)
         .map(|requirement| requirement.stored_query(&hash))
         .collect();
-    let deployer = Deployer::new(api.store.clone(), api.lane.clone(), Vec::new());
+    let deployer = Deployer::new(api.store.clone(), api.lane.clone());
     let written = deployer
         .deploy(
             &principal.cdr,
@@ -200,9 +200,7 @@ async fn run(
             DeployError::Unregistered(unregistered) => {
                 ApiError::new(proc::DEFINITION, unregistered.to_string())
             }
-            DeployError::Register { source, .. } | DeployError::Step { source, .. } => {
-                ApiError::cdr(&source)
-            }
+            DeployError::Register { source, .. } => ApiError::cdr(&source),
             DeployError::Store(DeploymentError::Stale { .. }) => {
                 ApiError::new(proc::STALE, "the deployment changed since it was read")
             }

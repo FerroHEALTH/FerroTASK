@@ -166,12 +166,6 @@ pub struct Keyring {
 }
 
 impl Keyring {
-    /// Returns a keyring that trusts no key.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Trusts `key` for modules signed under `namespace`.
     #[must_use]
     pub fn with_key(mut self, namespace: impl Into<String>, key: TrustedKey) -> Self {

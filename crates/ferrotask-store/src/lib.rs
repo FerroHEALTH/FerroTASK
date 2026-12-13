@@ -54,7 +54,6 @@ pub mod allocation;
 pub mod anchor;
 pub mod approval;
 pub mod artefact;
-pub mod bulk;
 pub mod chain;
 pub mod change_set;
 pub mod choice;

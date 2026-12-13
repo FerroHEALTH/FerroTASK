@@ -498,7 +498,7 @@ fn d3_a_published_definition_naming_a_modified_module_is_refused() {
     let mut modules = Modules::example();
     modules.add(modified, ModuleKind::Decision);
     let Err(ferrotask_tp::library::LoadError::Refused(found)) =
-        validate_in(&Library::new(), &modules, &document)
+        validate_in(&Library::default(), &modules, &document)
     else {
         panic!("refused");
     };
@@ -561,7 +561,7 @@ fn d4_an_assignment_is_refused() {
 fn d5_a_module_that_is_not_loaded_is_refused() {
     let document = example();
     let Err(ferrotask_tp::library::LoadError::Refused(found)) =
-        validate_in(&Library::new(), &Modules::default(), &document)
+        validate_in(&Library::default(), &Modules::default(), &document)
     else {
         panic!("refused");
     };
