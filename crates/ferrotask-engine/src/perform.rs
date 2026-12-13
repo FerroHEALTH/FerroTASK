@@ -132,8 +132,10 @@ pub fn refined<'a>(
     })
 }
 
-/// The `definition_ref` of a task item.
-fn definition_ref(item: &PlanItem) -> Option<&DefinitionId> {
+/// The `definition_ref` of a task item; `None` for a group or a task that
+/// refines no task definition.
+#[must_use]
+pub fn definition_ref(item: &PlanItem) -> Option<&DefinitionId> {
     match item {
         PlanItem::PerformableTask(task) => task.definition_ref.as_ref(),
         PlanItem::SubPlanTask(task) => task.definition_ref.as_ref(),

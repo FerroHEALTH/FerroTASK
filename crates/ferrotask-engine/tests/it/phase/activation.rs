@@ -295,16 +295,8 @@ fn reach_creates_nothing_beyond_a_choice_group() {
     clippy::disallowed_types,
     reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
 )]
-fn coded(code: &str) -> serde_json::Value {
-    json!({
-        "_type": "DV_CODED_TEXT",
-        "value": code,
-        "defining_code": {
-            "_type": "CODE_PHRASE",
-            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"},
-            "code_string": code
-        }
-    })
+fn priority(code: &str) -> serde_json::Value {
+    json!({"_type": "CONTEXT_EXPRESSION", "expression": format!("[openehr::{code}]")})
 }
 
 fn task_definition(name: &str, priority: Option<&str>) -> TaskDefinition {
@@ -320,7 +312,7 @@ fn task_definition(name: &str, priority: Option<&str>) -> TaskDefinition {
         "task_kind": "performable"
     });
     if let Some(priority) = priority {
-        definition["priority"] = coded(priority);
+        definition["priority"] = self::priority(priority);
     }
     serde_json::from_value(definition).unwrap()
 }
@@ -336,7 +328,7 @@ fn refining(id: &str, definition: &str, priority: Option<&str>) -> serde_json::V
         "value": format!("org.example.ward::openEHR-PROC-TASK_DEFINITION.{definition}.v1.0.0")
     });
     if let Some(priority) = priority {
-        item["priority"] = coded(priority);
+        item["priority"] = self::priority(priority);
     }
     item
 }
@@ -344,7 +336,9 @@ fn refining(id: &str, definition: &str, priority: Option<&str>) -> serde_json::V
 #[test]
 fn a_task_execution_takes_the_priority_of_its_task_else_of_its_definition() {
     let mut own = task("own");
-    own["priority"] = coded("stat");
+    own["priority"] = priority("stat");
+    let mut reads = task("reads");
+    reads["priority"] = json!({"_type": "CONTEXT_EXPRESSION", "expression": "$screen_priority"});
     let body: PlanItem = serde_json::from_value(group(
         "round",
         "parallel",
@@ -354,6 +348,7 @@ fn a_task_execution_takes_the_priority_of_its_task_else_of_its_definition() {
             refining("overrides", "urgent_check", Some("asap")),
             refining("plain", "plain_check", None),
             task("bare"),
+            reads,
         ],
     ))
     .unwrap();
@@ -387,6 +382,7 @@ fn a_task_execution_takes_the_priority_of_its_task_else_of_its_definition() {
         ("overrides", Some("asap")),
         ("plain", None),
         ("bare", None),
+        ("reads", None),
     ];
     let tasks: Vec<(&str, Option<&str>)> = reached
         .tasks

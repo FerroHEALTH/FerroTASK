@@ -22,7 +22,8 @@ use ferrotask_engine::allocation::{Caller, Match, Operation, Refusal, Rights};
 use ferrotask_engine::arm::events::{self, Poster};
 use ferrotask_engine::execution::Act;
 use ferrotask_store::allocation::{self, AllocationError, Request};
-use ferrotask_store::codes::{self, CodeError, Field, Setting};
+use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
+use ferrotask_store::codes::{self, CodeError, Coded, Setting};
 use ferrotask_store::executor::{self, ExecutorError};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::transition::Recording;
@@ -323,10 +324,21 @@ async fn changed(
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TaskPatch {
-    /// The new priority.
-    priority: Option<DvCodedText>,
+    /// The new priority, which pins it; `Some(None)` for a `null`, which
+    /// clears the pin.
+    #[serde(default, deserialize_with = "present")]
+    priority: Option<Option<TerminologyCode>>,
     /// The new business status.
     business_status: Option<DvCodedText>,
+}
+
+/// Reads a merge patch member that is present, `null` included (RFC 7396).
+fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 /// `PATCH /task_execution/{uid}`: `set_priority` or `set_business_status`,
@@ -347,15 +359,15 @@ pub async fn patch(
 ) -> Result<Response, ApiError> {
     let (task_id, _, expected, key) = api.task_at(&principal, &text, &headers).await?;
     let change: TaskPatch = binding::json(&body)?;
-    let (field, code) = match change {
+    let coded = match &change {
         TaskPatch {
             priority: Some(code),
             business_status: None,
-        } => (Field::Priority, code),
+        } => Coded::Priority(code.as_ref()),
         TaskPatch {
             priority: None,
             business_status: Some(code),
-        } => (Field::BusinessStatus, code),
+        } => Coded::BusinessStatus(Some(code)),
         _ => {
             return Err(ApiError::new(
                 proc::REQUEST,
@@ -375,7 +387,7 @@ pub async fn patch(
         &principal,
         tx,
         (task_id, expected, key.as_ref()),
-        (field, &code),
+        coded,
         &now,
         &headers,
     )
@@ -390,7 +402,7 @@ async fn set_code(
     principal: &Principal,
     mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
     (task_id, expected, key): (Uuid, i64, Option<&SubjectKey>),
-    (field, code): (Field, &DvCodedText),
+    change: Coded<'_>,
     now: &jiff::ZonedDateTime,
     headers: &HeaderMap,
 ) -> Result<Response, ApiError> {
@@ -399,8 +411,7 @@ async fn set_code(
         Setting {
             task: task_id,
             expected,
-            field,
-            code: Some(code),
+            change,
             source: EventSource::Performer,
             actor: &principal.actor,
             reason: None,

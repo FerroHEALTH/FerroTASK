@@ -135,6 +135,7 @@ async fn an_approval_a_grant_withdrawal_and_a_user_mapping_retirement_hold_again
             &Enabling {
                 artefact: &artefact(),
                 actions: &actions,
+                tasks: &[],
                 approver: "approver-2",
                 reason: "safe",
                 risk_reference: "risk-2",

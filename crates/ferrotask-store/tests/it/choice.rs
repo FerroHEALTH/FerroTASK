@@ -374,9 +374,13 @@ async fn a_rejected_data_absent_proposal_ends_its_task_with_its_times_and_the_gr
         work_plan_execution: id(EXECUTION.to_string()),
         target: id(target.to_string()),
         kind: ProposalKind::DataAbsent,
+        source: "absence/start".to_owned(),
         transition: None,
         branch_id: None,
+        priority: None,
+        arguments: None,
         basis: None,
+        results: None,
         state: ProposalState::Pending,
         created_time: Iso8601DateTime {
             value: "2027-01-04T11:00:00Z".to_owned(),
@@ -385,11 +389,11 @@ async fn a_rejected_data_absent_proposal_ends_its_task_with_its_times_and_the_gr
         decided_by: None,
     };
     let made = Pending::new(crate::events::event(
-        "STRUCTURE_EVENT",
+        "RECORD_EVENT",
         0,
         &json!({
-            "kind": "proposal_made",
-            "record": {"_type": "HIER_OBJECT_ID", "value": uid}
+            "target": {"_type": "HIER_OBJECT_ID", "value": uid},
+            "change": serde_json::to_value(&absent).unwrap()
         }),
     ))
     .unwrap();

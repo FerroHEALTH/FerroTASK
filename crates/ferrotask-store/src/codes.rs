@@ -6,8 +6,10 @@
 //!
 //! [`set_in`] writes the code on an open task execution under the row
 //! version its caller read, with the `RECORD_EVENT` that sets it, inside
-//! the caller's transaction. A terminal task is refused. No specification
-//! governs the store: our own design.
+//! the caller's transaction. A terminal task is refused. A priority a
+//! person sets is pinned, and clearing it ends the pin and evaluates the
+//! task's priority expression again (PROC 2.0.0 draft, "Task priority").
+//! No specification governs the store: our own design.
 
 use ferrotask_engine::history::{self, Attribution, Header};
 use ferrotask_engine::lifecycle;
@@ -24,14 +26,16 @@ use uuid::Uuid;
 use crate::execution::{self, Change, ExecutionError, Write};
 use crate::history::Head;
 use crate::transition::Recording;
+use crate::unit::Unit;
 
-/// The field of a task execution an operation sets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Field {
-    /// `business_status`, by `set_business_status`.
-    BusinessStatus,
-    /// `priority`, by `set_priority`.
-    Priority,
+/// The change an operation makes to a task execution.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Coded<'a> {
+    /// `set_business_status`: the code, or none to clear it.
+    BusinessStatus(Option<&'a DvCodedText>),
+    /// `set_priority`: the code, which pins the priority, or none, which
+    /// clears the pin.
+    Priority(Option<&'a TerminologyCode>),
 }
 
 /// A code write that was not made; the caller's transaction then commits
@@ -60,6 +64,10 @@ pub enum CodeError {
     /// The record could not be read or written.
     #[error(transparent)]
     Execution(#[from] ExecutionError),
+    /// The task's priority expression could not be evaluated again once
+    /// its pin was cleared.
+    #[error("the task's priority was not evaluated again")]
+    Priority(#[source] Box<crate::executor::ExecutorError>),
 }
 
 /// One `set_business_status` or `set_priority`.
@@ -69,10 +77,8 @@ pub struct Setting<'a> {
     pub task: Uuid,
     /// The row version the caller read.
     pub expected: i64,
-    /// The field set.
-    pub field: Field,
-    /// The code; none clears the field.
-    pub code: Option<&'a DvCodedText>,
+    /// The change.
+    pub change: Coded<'a>,
     /// Who sets it: a person (`performer`) or a system under its own
     /// identity (`service`).
     pub source: EventSource,
@@ -122,21 +128,15 @@ pub async fn set_in(
         None => header,
     };
     let mut set = (*task).clone();
-    match setting.field {
-        Field::BusinessStatus => {
-            set.business_status = setting.code.map(|code| Box::new(code.clone()))
+    match setting.change {
+        Coded::BusinessStatus(code) => {
+            set.business_status = code.map(|code| Box::new(code.clone()))
         }
-        // TODO(#904): a task's priority as the plan's own expression, with its pin.
-        Field::Priority => {
-            set.priority = setting.code.map(|code| {
-                Box::new(TerminologyCode {
-                    terminology_id: code.defining_code.terminology_id.value.clone(),
-                    terminology_version: None,
-                    code_string: code.defining_code.code_string.clone(),
-                    uri: None,
-                })
-            });
+        Coded::Priority(Some(code)) => {
+            set.priority = Some(Box::new(code.clone()));
+            set.priority_pinned = Some(true);
         }
+        Coded::Priority(None) => set.priority_pinned = None,
     }
     let event = history::changed(header, &*task, &set)?;
     let task = set;
@@ -156,6 +156,19 @@ pub async fn set_in(
     )
     .await
     {
+        Ok(head) if setting.change == Coded::Priority(None) => {
+            // NOTE: PROC 2.0.0 draft, "Task priority": once the pin is cleared, the expression's value applies again.
+            crate::timing::priority::evaluate(
+                &mut Unit::new(tx),
+                stored.execution_id,
+                None,
+                setting.now,
+                recording,
+            )
+            .await
+            .map_err(|error| CodeError::Priority(Box::new(error)))?;
+            Ok(head)
+        }
         Ok(head) => Ok(head),
         Err(ExecutionError::Conflict) => Err(CodeError::Conflict {
             expected: setting.expected,

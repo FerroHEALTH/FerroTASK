@@ -133,7 +133,7 @@ async fn each_event_class_is_appended_at_its_sequence_and_sealed_where_it_names_
             row.body.clone()
         };
         let event = history::decode(&row.event_kind, &body).unwrap().unwrap();
-        assert_eq!(row.seq, history::sequence(&event));
+        assert_eq!(row.seq, ferrotask_engine::history::sequence(&event));
         assert_eq!(
             history::names_a_subject(&event),
             sealed,

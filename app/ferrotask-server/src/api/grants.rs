@@ -272,6 +272,7 @@ pub async fn enable(
         &Enabling {
             artefact: &hash,
             actions: &names,
+            tasks: &[],
             approver: grant.approver(),
             reason: &body.reason,
             risk_reference: &body.risk_reference,

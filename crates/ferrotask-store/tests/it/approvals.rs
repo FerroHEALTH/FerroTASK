@@ -85,6 +85,7 @@ async fn enabled_by(store: &Store, approver: &str) -> Result<i64, ArtefactError>
         &Enabling {
             artefact: &ARTEFACT,
             actions: &actions,
+            tasks: &[],
             approver,
             reason: "safe",
             risk_reference: "risk-2",

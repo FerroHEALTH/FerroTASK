@@ -49,9 +49,13 @@ fn proposal(uid: &str) -> Proposal {
         work_plan_execution: id("2a6b9c1d-3e4f-4a5b-8c7d-9e0f1a2b3c4d"),
         target: id("5f7c3a52-0d3f-4f6e-9d1b-2a8f2f4c9e10"),
         kind: ProposalKind::Enable,
+        source: "assess/start".to_owned(),
         transition: Some(TaskTransition::Enable),
         branch_id: None,
+        priority: None,
+        arguments: None,
         basis: Some(vec!["systolic_pressure".to_owned()]),
+        results: None,
         state: ProposalState::Pending,
         created_time: time("2027-01-04T12:00:00Z"),
         decided_time: None,
@@ -80,15 +84,22 @@ const RECORDING: Recording<'static> = Recording {
     keyring: None,
 };
 
-/// The step's `STRUCTURE_EVENT` of `kind`, naming the proposal or hold.
+/// The step's `RECORD_EVENT` for `kind`, the proposal's or hold's state
+/// change, naming the proposal or hold.
 fn event(kind: &'static str) -> Vec<Pending> {
+    let (class, state) = kind.split_once('_').unwrap();
+    let state = match state {
+        "made" => "pending",
+        "opened" => "open",
+        other => other,
+    };
     vec![
         Pending::new(crate::events::event(
-            "STRUCTURE_EVENT",
+            "RECORD_EVENT",
             0,
             &serde_json::json!({
-                "kind": kind,
-                "record": {"_type": "HIER_OBJECT_ID", "value": "7d1e0f3a-8c52-4b8e-9a7d-1f2e3c4b5a60"}
+                "target": {"_type": "HIER_OBJECT_ID", "value": "7d1e0f3a-8c52-4b8e-9a7d-1f2e3c4b5a60"},
+                "change": {"_type": class.to_uppercase(), "state": state}
             }),
         ))
         .unwrap(),
