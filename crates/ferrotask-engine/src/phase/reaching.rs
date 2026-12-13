@@ -21,11 +21,6 @@ use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 /// refine and the act that reaches them.
 #[derive(Clone, Copy)]
 pub(super) struct Reach<'a> {
-    // TODO(#904): read a task's priority from the task definition it refines.
-    #[expect(
-        dead_code,
-        reason = "the priority a reach reads from a task definition returns with #904"
-    )]
     pub(super) task_definitions: &'a [TaskDefinition],
     pub(super) act: &'a Act<'a>,
 }
@@ -89,7 +84,13 @@ pub(super) fn reach_into(
     }));
     let created = match created {
         ItemExecution::GroupExecution(execution) if !group => {
-            ItemExecution::TaskExecution(Box::new(task_of(&execution)))
+            let mut task = task_of(&execution);
+            // NOTE: PROC 2.0.0 draft, "Task priority": a constant is set at creation, and an
+            // expression over variables is evaluated over the context by the store's settle.
+            task.priority = crate::priority::expression(item, reach.task_definitions)
+                .and_then(crate::priority::constant)
+                .map(Box::new);
+            ItemExecution::TaskExecution(Box::new(task))
         }
         created => created,
     };
@@ -129,7 +130,6 @@ pub(super) fn task_of(created: &GroupExecution) -> TaskExecution {
         end_time: None,
         owner: None,
         business_status: None,
-        // TODO(#904): the task's priority as the plan's own expression.
         priority: None,
         priority_pinned: None,
         correlation_id: None,

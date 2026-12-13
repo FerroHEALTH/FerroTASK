@@ -7,7 +7,7 @@
 use ferrotask_engine::execution::{Act, Ending};
 use ferrotask_engine::moves::hold::HoldRefusal;
 use ferrotask_store::acknowledge::{self, AcknowledgeError, Acknowledging};
-use ferrotask_store::codes::{self, CodeError, Field, Setting};
+use ferrotask_store::codes::{self, CodeError, Coded, Setting};
 use ferrotask_store::execution;
 use ferrotask_store::executor;
 use ferrotask_store::seal::SubjectKey;
@@ -64,8 +64,7 @@ async fn set(
         Setting {
             task,
             expected,
-            field: Field::BusinessStatus,
-            code: Some(code),
+            change: Coded::BusinessStatus(Some(code)),
             source: EventSource::Performer,
             actor: &actor,
             reason: None,

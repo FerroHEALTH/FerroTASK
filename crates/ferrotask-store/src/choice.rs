@@ -378,6 +378,7 @@ async fn propose(
             source: format!("{}/branches", group.item_id),
             transition: None,
             branch_id: Some(branch.to_owned()),
+            priority: None,
             basis,
         },
         &Target::Scope,
@@ -839,6 +840,10 @@ async fn act<C: CdrPort + Sync>(
         Some(ProposalAct::Scope) => {
             timing::conditions::confirmed(tx, proposal, attribution, deciding.now, recording)
                 .await?
+        }
+        Some(ProposalAct::Priority(_)) => {
+            timing::priority::confirmed(tx, proposal, attribution, deciding.now, recording).await?;
+            Vec::new()
         }
     };
     crate::executor::after_moves(tx, cdr, execution_id, moved, deciding.now, recording).await?;
