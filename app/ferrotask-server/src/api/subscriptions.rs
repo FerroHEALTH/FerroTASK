@@ -271,3 +271,28 @@ pub async fn end(
         .map_err(refusal)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
+
+impl crate::api::Routes {
+    /// The subscription routes: `subscribe`, its read and its end.
+    pub(super) fn subscriptions(self) -> Self {
+        use axum::http::Method;
+        self.route(&Method::POST, "/subscription", "subscribe", subscribe)
+            .route(&Method::GET, "/subscription/{uid}", "get_subscription", get)
+            .route(
+                &Method::DELETE,
+                "/subscription/{uid}",
+                "end_subscription",
+                end,
+            )
+    }
+}
+
+impl crate::api::Api {
+    /// The API, taking event subscriptions: the replica runs the delivery
+    /// lane ([`crate::subscription`]) that posts their events.
+    #[must_use]
+    pub fn with_subscriptions(mut self) -> Self {
+        self.subscriptions = true;
+        self
+    }
+}

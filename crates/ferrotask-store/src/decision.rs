@@ -280,3 +280,47 @@ pub async fn append(
     history::append(tx, uid, &row).await?;
     Ok(true)
 }
+
+/// One `UNATTENDED_ACT_RECORD` in a decision record's chain, opened.
+pub struct Act {
+    /// The decision record's `uid`.
+    pub decision: Uuid,
+    /// The act record, as canonical JSON.
+    pub body: Zeroizing<Vec<u8>>,
+}
+
+impl std::fmt::Debug for Act {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Act")
+            .field("decision", &self.decision)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Returns every unattended act sealed under `subject`, in the order they
+/// were recorded (CDS 3.0.0 draft master14, rule C11).
+///
+/// # Errors
+///
+/// Returns [`DecisionError::History`] when the read fails and
+/// [`DecisionError::Seal`] when an act does not open.
+pub async fn acts(pool: &PgPool, subject: &SubjectKey) -> Result<Vec<Act>, DecisionError> {
+    let rows: Vec<(Uuid, String, Vec<u8>)> = sqlx::query_as(
+        "SELECT instance_id, seal_algorithm, body FROM history \
+         WHERE key_id = $1 AND event_kind = $2 AND seal_algorithm IS NOT NULL \
+         ORDER BY recorded_at, instance_id, seq",
+    )
+    .bind(subject.key_id())
+    .bind(UNATTENDED_ACT)
+    .fetch_all(pool)
+    .await
+    .map_err(HistoryError::from)?;
+    rows.into_iter()
+        .map(|(decision, algorithm, body)| {
+            Ok(Act {
+                decision,
+                body: subject.open(BODY_COLUMN, &algorithm, &body)?,
+            })
+        })
+        .collect()
+}

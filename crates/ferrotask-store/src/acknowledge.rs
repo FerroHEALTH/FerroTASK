@@ -34,8 +34,8 @@ use crate::execution::{self, Change, ExecutionError, Stored, Write};
 use crate::executor::{ExecutorError, Moved, after_move};
 use crate::history::Head;
 use crate::moves::{self as store_moves, MoveError};
-use crate::timing::State;
 use crate::transition::Recording;
+use crate::unit::Unit;
 
 /// An `acknowledge_hold` that was not applied; nothing is stored.
 #[derive(Debug, thiserror::Error)]
@@ -115,7 +115,7 @@ pub async fn acknowledge<C: CdrPort + Sync>(
     let attribution = Attribution::new(EventSource::Performer, Some(acknowledging.actor.clone()))
         .map_err(ExecutorError::from)?;
     let head = end(
-        &mut tx,
+        &mut Unit::new(&mut tx),
         cdr,
         &stored,
         Ending {
@@ -173,7 +173,7 @@ pub async fn expire_in<C: CdrPort + Sync>(
     recording: Recording<'_>,
 ) -> Result<Head, AcknowledgeError> {
     end(
-        tx,
+        &mut Unit::new(tx),
         cdr,
         stored,
         Ending {
@@ -205,7 +205,7 @@ struct Ending<'a> {
 /// and applies the outcome to the task with the engine's step after the
 /// move, in `tx`.
 async fn end<C, F>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     stored: &Stored<Hold>,
     ending: Ending<'_>,
@@ -216,15 +216,17 @@ where
     F: FnOnce(&TaskExecution, Task) -> Result<hold::Ended, HoldRefusal>,
 {
     let task_id = execution::uuid(&stored.record.task_execution)?;
-    let item = execution::item(&mut *tx, task_id, ending.recording.subject).await?;
+    let item = execution::item(tx, task_id, ending.recording.subject).await?;
     let ItemExecution::TaskExecution(task) = item.record else {
         return Err(ExecutorError::NotATask.into());
     };
-    let state = State::read(&mut *tx, item.execution_id, ending.recording.subject).await?;
+    let state = tx
+        .state(item.execution_id, ending.recording.subject)
+        .await?;
     let facts = state.facts(&task)?;
     let ended = decide(&task, facts).map_err(AcknowledgeError::Refused)?;
     match store_moves::end_hold(
-        &mut *tx,
+        tx,
         &ended.hold,
         stored.row_version,
         ending.recording,
@@ -241,27 +243,29 @@ where
         .ok_or(ExecutorError::from(ExecutionError::Inconsistent))?;
     let (moved, event) = outcome(*task, facts, &applied, &ending)?;
     let record = ItemExecution::from(moved.clone());
-    match execution::write(
-        &mut *tx,
-        item.execution_id,
-        &Change {
-            items: vec![Write::Changed {
-                record: &record,
-                row_version: item.row_version,
-            }],
-            ..Change::default()
-        },
-        vec![event],
-        ending.recording,
-    )
-    .await
+    match tx
+        .write(
+            item.execution_id,
+            &Change {
+                items: vec![Write::Changed {
+                    record: &record,
+                    row_version: item.row_version,
+                }],
+                ..Change::default()
+            },
+            vec![event],
+            ending.recording,
+        )
+        .await
     {
         Ok(_) => {}
-        Err(ExecutionError::Conflict) => return Err(AcknowledgeError::Conflict),
+        Err(ExecutorError::Execution(ExecutionError::Conflict)) => {
+            return Err(AcknowledgeError::Conflict);
+        }
         Err(error) => return Err(error.into()),
     }
     after_move(
-        &mut *tx,
+        tx,
         cdr,
         &Moved {
             execution_id: item.execution_id,
@@ -271,7 +275,7 @@ where
         ending.recording,
     )
     .await?;
-    Ok(crate::history::last(&mut *tx, item.execution_id)
+    Ok(crate::history::last(tx, item.execution_id)
         .await
         .map_err(ExecutionError::from)?
         .ok_or(ExecutionError::Inconsistent)?)

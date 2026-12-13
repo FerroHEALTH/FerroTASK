@@ -51,6 +51,7 @@ use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEvent
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use sqlx::{PgConnection, PgPool};
+use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::execution::{self, ExecutionError, Stored};
@@ -58,8 +59,9 @@ use crate::executor::{ExecutorError, minter};
 use crate::history::Head;
 use crate::moves::{self as store_moves, MoveError};
 use crate::scope::{self, Read, ScopeError};
-use crate::timing::{self, State};
+use crate::timing;
 use crate::transition::Recording;
+use crate::unit::{State, Unit};
 
 /// The choice group definition of the group execution `group` in `state`.
 fn definition<'a>(state: &'a State, group: &GroupExecution) -> Option<&'a ChoiceGroup> {
@@ -86,7 +88,7 @@ fn ended(state: &TaskState) -> Result<bool, ExecutorError> {
 /// and another [`ExecutorError`] for a step the engine refuses or a read or
 /// write that fails; the caller rolls `tx` back.
 pub(crate) async fn settle_open<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     execution_id: Uuid,
     now: &ZonedDateTime,
@@ -97,12 +99,12 @@ pub(crate) async fn settle_open<C: CdrPort + Sync>(
          AND state IN ('planned', 'available', 'underway', 'suspended')",
     )
     .bind(execution_id)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     if groups == 0 {
         return Ok(Vec::new());
     }
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     if state.work_plan.record.status != ExecutionStatus::Active {
         return Ok(Vec::new());
     }
@@ -131,7 +133,7 @@ pub(crate) async fn settle_open<C: CdrPort + Sync>(
 ///
 /// As [`settle_open`].
 pub(crate) async fn occurred<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     execution_id: Uuid,
     uid: &HierObjectId,
@@ -139,12 +141,8 @@ pub(crate) async fn occurred<C: CdrPort + Sync>(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let state = State::read(tx, execution_id, recording.subject).await?;
-    let Some(group) = state
-        .groups()
-        .find(|(group, _)| &group.uid == uid)
-        .map(|(group, _)| group.clone())
-    else {
+    let state = tx.state(execution_id, recording.subject).await?;
+    let Some((group, _)) = state.group(uid) else {
         return Ok(Vec::new());
     };
     let choice = definition(&state, &group).ok_or(ExecutorError::NotInDefinition)?;
@@ -185,19 +183,15 @@ pub(crate) async fn occurred<C: CdrPort + Sync>(
 
 /// Lets the choice group `uid` choose, as [`settle_open`] does for each.
 async fn settle<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     execution_id: Uuid,
     uid: &HierObjectId,
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let state = State::read(tx, execution_id, recording.subject).await?;
-    let Some((group, row_version)) = state
-        .groups()
-        .find(|(group, _)| &group.uid == uid)
-        .map(|(group, row_version)| (group.clone(), row_version))
-    else {
+    let state = tx.state(execution_id, recording.subject).await?;
+    let Some((group, row_version)) = state.group(uid) else {
         return Ok(Vec::new());
     };
     let choice = definition(&state, &group).ok_or(ExecutorError::NotInDefinition)?;
@@ -281,7 +275,7 @@ async fn settle<C: CdrPort + Sync>(
     reason = "one choice reads the records, the definition and the history's recording"
 )]
 async fn take<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     state: &State,
     group: &GroupExecution,
@@ -329,7 +323,7 @@ async fn take<C: CdrPort + Sync>(
 
 /// Moves the group execution `group` to `to` with its aggregate event.
 async fn moved_group(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     execution_id: Uuid,
     group: &GroupExecution,
     row_version: i64,
@@ -457,17 +451,15 @@ pub(crate) struct Applying<'a> {
 /// Returns [`ExecutorError::Scope`] for a group whose scope has decided or
 /// changed, and another [`ExecutorError`] when a read or write fails.
 pub(crate) async fn apply<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     execution_id: Uuid,
     applying: Applying<'_>,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let state = State::read(tx, execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
     let (group, row_version) = state
-        .groups()
-        .find(|(group, _)| &group.uid == applying.group)
-        .map(|(group, row_version)| (group.clone(), row_version))
+        .group(applying.group)
         .ok_or(ExecutionError::Inconsistent)?;
     let choice = definition(&state, &group).ok_or(ExecutorError::NotInDefinition)?;
     let body = choice
@@ -585,14 +577,15 @@ pub async fn choose_branch<C: CdrPort + Sync>(
     recording: Recording<'_>,
 ) -> Result<Head, ExecutorError> {
     let mut tx = pool.begin().await?;
-    let stored = execution::item(&mut tx, choosing.group, recording.subject).await?;
+    let mut unit = Unit::new(&mut tx);
+    let stored = execution::item(&mut unit, choosing.group, recording.subject).await?;
     let execution_id = stored.execution_id;
     let ItemExecution::GroupExecution(group) = stored.record else {
         return Err(ExecutorError::NotAGroup);
     };
-    let state = State::read(&mut tx, execution_id, recording.subject).await?;
+    let state = unit.state(execution_id, recording.subject).await?;
     let choice = definition(&state, &group).ok_or(ExecutorError::NotAGroup)?;
-    let live = scope::live_of(&mut tx, execution_id, choosing.group)
+    let live = scope::live_of(&mut unit, execution_id, choosing.group)
         .await?
         .ok_or(ScopeError::Left)?;
     if live.row_version != choosing.scope_version {
@@ -611,7 +604,7 @@ pub async fn choose_branch<C: CdrPort + Sync>(
             .map_err(ExecutorError::Choice)?;
         StructureEventKind::BranchChosen
     } else {
-        let stored_values = execution::values(&mut tx, execution_id, recording.subject).await?;
+        let stored_values = execution::values(&mut unit, execution_id, recording.subject).await?;
         let visible = timing::read_by(&state, Some(&group.uid), &stored_values);
         let rule = if let Some(chosen) = &group.chosen_branch {
             chosen.clone()
@@ -633,7 +626,7 @@ pub async fn choose_branch<C: CdrPort + Sync>(
         }
         if group.chosen_branch.is_some() {
             cancel_body(
-                &mut tx,
+                &mut unit,
                 execution_id,
                 &state,
                 &group,
@@ -645,7 +638,7 @@ pub async fn choose_branch<C: CdrPort + Sync>(
         StructureEventKind::BranchOverridden
     };
     let moved = apply(
-        &mut tx,
+        &mut unit,
         cdr,
         execution_id,
         Applying {
@@ -659,9 +652,9 @@ pub async fn choose_branch<C: CdrPort + Sync>(
         recording,
     )
     .await?;
-    crate::executor::after_moves(&mut tx, cdr, execution_id, moved, choosing.now, recording)
+    crate::executor::after_moves(&mut unit, cdr, execution_id, moved, choosing.now, recording)
         .await?;
-    let head = crate::history::last(&mut tx, execution_id)
+    let head = crate::history::last(&mut unit, execution_id)
         .await
         .map_err(ExecutionError::from)?
         .ok_or(ExecutionError::Inconsistent)?;
@@ -694,7 +687,7 @@ fn body_progress(state: &State, group: &GroupExecution) -> Progress {
 /// Cancels the open records of the body reached for the overridden branch
 /// of `group`, none of which has started, as the end of their scope.
 async fn cancel_body(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     execution_id: Uuid,
     state: &State,
     group: &GroupExecution,
@@ -732,7 +725,9 @@ async fn cancel_body(
         events.push(event);
     }
     for (inner, row_version) in state.groups() {
-        if inner.uid == group.uid || ended(&inner.state)? || !group_within(state, inner, &group.uid)
+        if inner.uid == group.uid
+            || ended(&inner.state)?
+            || !state.enclosing(inner.parent.as_ref()).contains(&&group.uid)
         {
             continue;
         }
@@ -746,26 +741,6 @@ async fn cancel_body(
         timing::write(tx, execution_id, &[], &items, events, recording).await?;
     }
     Ok(())
-}
-
-/// Whether the group execution `inner` sits inside the group `outer`.
-fn group_within(state: &State, inner: &GroupExecution, outer: &HierObjectId) -> bool {
-    let mut parent = inner.parent.as_ref();
-    let mut steps = 0_usize;
-    while let Some(uid) = parent {
-        if uid == outer {
-            return true;
-        }
-        steps = steps.saturating_add(1);
-        if steps > state.items.len() {
-            return false;
-        }
-        parent = state
-            .groups()
-            .find(|(other, _)| &other.uid == uid)
-            .and_then(|(other, _)| other.parent.as_ref());
-    }
-    false
 }
 
 /// A person's `confirm_move` or `reject_move` of a pending proposal.
@@ -785,15 +760,15 @@ pub struct Deciding<'a> {
 
 /// The proposal of `deciding` with the target the engine decides it on.
 async fn read_proposal(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     deciding: &Deciding<'_>,
     recording: Recording<'_>,
-) -> Result<(Stored<Proposal>, Target, State), ExecutorError> {
+) -> Result<(Stored<Proposal>, Target, Arc<State>), ExecutorError> {
     let stored = store_moves::proposal(tx, deciding.proposal)
         .await
         .map_err(|error| ExecutorError::Hold(Box::new(error)))?
         .ok_or_else(|| ExecutorError::Hold(Box::new(MoveError::NotFound)))?;
-    let state = State::read(tx, stored.execution_id, recording.subject).await?;
+    let state = tx.state(stored.execution_id, recording.subject).await?;
     // NOTE: PROC 2.0.0 draft, EXIT_SPEC and STATE_TRIGGER: an exit and a trigger move the item's scope, which the executor applies.
     let scope_move = matches!(
         stored.record.kind,
@@ -818,7 +793,7 @@ async fn read_proposal(
 
 /// Applies what a decision of `proposal` asks for, as the person's act.
 async fn act<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     cdr: &C,
     state: &State,
     proposal: &Proposal,
@@ -928,7 +903,8 @@ pub async fn confirm<C: CdrPort + Sync>(
     recording: Recording<'_>,
 ) -> Result<Head, ExecutorError> {
     let mut tx = pool.begin().await?;
-    let (stored, target, state) = read_proposal(&mut tx, &deciding, recording).await?;
+    let mut unit = Unit::new(&mut tx);
+    let (stored, target, state) = read_proposal(&mut unit, &deciding, recording).await?;
     let decided = proposal::confirm(
         &stored.record,
         deciding.decider,
@@ -940,8 +916,11 @@ pub async fn confirm<C: CdrPort + Sync>(
         },
     )
     .map_err(ExecutorError::Proposal)?;
-    decide(&mut tx, &stored, decided, &deciding, cdr, &state, recording).await?;
-    let head = crate::history::last(&mut tx, stored.execution_id)
+    decide(
+        &mut unit, &stored, decided, &deciding, cdr, &state, recording,
+    )
+    .await?;
+    let head = crate::history::last(&mut unit, stored.execution_id)
         .await
         .map_err(ExecutionError::from)?
         .ok_or(ExecutionError::Inconsistent)?;
@@ -963,7 +942,8 @@ pub async fn reject<C: CdrPort + Sync>(
     recording: Recording<'_>,
 ) -> Result<Head, ExecutorError> {
     let mut tx = pool.begin().await?;
-    let (stored, target, state) = read_proposal(&mut tx, &deciding, recording).await?;
+    let mut unit = Unit::new(&mut tx);
+    let (stored, target, state) = read_proposal(&mut unit, &deciding, recording).await?;
     let decided = proposal::reject(
         &stored.record,
         deciding.decider,
@@ -976,8 +956,11 @@ pub async fn reject<C: CdrPort + Sync>(
         },
     )
     .map_err(ExecutorError::Proposal)?;
-    decide(&mut tx, &stored, decided, &deciding, cdr, &state, recording).await?;
-    let head = crate::history::last(&mut tx, stored.execution_id)
+    decide(
+        &mut unit, &stored, decided, &deciding, cdr, &state, recording,
+    )
+    .await?;
+    let head = crate::history::last(&mut unit, stored.execution_id)
         .await
         .map_err(ExecutionError::from)?
         .ok_or(ExecutionError::Inconsistent)?;
@@ -988,7 +971,7 @@ pub async fn reject<C: CdrPort + Sync>(
 /// Stores the decision `decided` of `stored` under its row version and
 /// applies what it asks for.
 async fn decide<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
+    tx: &mut Unit<'_>,
     stored: &Stored<Proposal>,
     decided: Decided,
     deciding: &Deciding<'_>,

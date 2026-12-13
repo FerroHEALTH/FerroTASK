@@ -134,7 +134,7 @@ impl Deliveries {
     pub async fn round(&self) -> Result<usize, DeliveryError> {
         event_subscription::track(self.store.pool()).await?;
         let mut tx = self.store.pool().begin().await?;
-        let due = event_subscription::claim(&mut tx, PER_ROUND).await?;
+        let due = event_subscription::claim((&mut tx, self.store.pool()), PER_ROUND).await?;
         let mut moved = 0;
         for delivery in due {
             let key = (delivery.subscription_id, delivery.execution_id);

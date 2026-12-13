@@ -1340,6 +1340,79 @@
         }
       }
     },
+    "/definition/cds/{module_id}/data_requirement": {
+      "get": {
+        "operationId": "data_requirements",
+        "summary": "Read a module's data requirements",
+        "description": "data_requirements (CDS master10) of a deployed module's import closure: each requirement's compiled query and its window at instant in time_zone (master14 C2).",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/module-*.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "module_id",
+            "in": "path",
+            "required": true,
+            "description": "The module's complete identifier.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "instant",
+            "in": "query",
+            "required": true,
+            "description": "An RFC 3339 instant.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "time_zone",
+            "in": "query",
+            "required": true,
+            "description": "An IANA time zone.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The list of DATA_REQUIREMENT_READOUT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CdsNotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          }
+        }
+      }
+    },
     "/definition/cds/{module_id}/load_report": {
       "get": {
         "operationId": "get_module_load_report",
@@ -2524,6 +2597,153 @@
         }
       }
     },
+    "/ehr/{ehr_id}/evaluation": {
+      "post": {
+        "operationId": "evaluate",
+        "summary": "Evaluate a deployed module",
+        "description": "evaluate (CDS master10) of an EVALUATION_REQUEST for the EHR of the path, under the caller's CDR access; 201 with the result's Location whatever its status (master14 C3). A refused request answers 422 with its R- code and keeps nothing.",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.c"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ehr_id",
+            "in": "path",
+            "required": true,
+            "description": "The EHR's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              },
+              "description": "The EVALUATION_REQUEST; its subject is the EHR of the path."
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The EVALUATION_RESULT kept.",
+            "headers": {
+              "Location": {
+                "description": "The record created, below {base}.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CdsNotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdsCdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          },
+          "422": {
+            "$ref": "#/components/responses/CdsUnprocessable"
+          }
+        }
+      }
+    },
+    "/ehr/{ehr_id}/evaluation/{uid}": {
+      "get": {
+        "operationId": "get_result",
+        "summary": "Read an evaluation result",
+        "description": "get_result (CDS master10); an unknown uid and one the caller may not read both answer 404 with R-RESULT-UNKNOWN (master14 C4).",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ehr_id",
+            "in": "path",
+            "required": true,
+            "description": "The EHR's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The result's uid.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The EVALUATION_RESULT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ResultUnknown"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdsCdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          }
+        }
+      }
+    },
     "/ehr/{ehr_id}/task_execution/{uid}": {
       "get": {
         "operationId": "get_ehr_task",
@@ -2596,6 +2816,331 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/ehr/{ehr_id}/unattended_act": {
+      "get": {
+        "operationId": "list_unattended_acts",
+        "summary": "List an EHR's unattended acts",
+        "description": "Every UNATTENDED_ACT_RECORD of the EHR the caller reads, each with its uid, in the order recorded (master14 C11).",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ehr_id",
+            "in": "path",
+            "required": true,
+            "description": "The EHR's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The acts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CdsNotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdsCdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          }
+        }
+      }
+    },
+    "/ehr/{ehr_id}/unattended_act/{uid}": {
+      "get": {
+        "operationId": "get_unattended_act",
+        "summary": "Read an unattended act",
+        "description": "One UNATTENDED_ACT_RECORD (master14 C11).",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ehr_id",
+            "in": "path",
+            "required": true,
+            "description": "The EHR's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The act's uid, <decision record uid>::<output>.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The act.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CdsNotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdsCdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          }
+        }
+      }
+    },
+    "/ehr/{ehr_id}/unattended_act/{uid}/contest": {
+      "post": {
+        "operationId": "contest",
+        "summary": "Contest an unattended act",
+        "description": "A privacy officer records the data subject's point of view on the act (GDPR Art 22(3), section 10.2); answered 201 with the contest's Location and its tag, which the review names.",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.u"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ehr_id",
+            "in": "path",
+            "required": true,
+            "description": "The EHR's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The act's uid, <decision record uid>::<output>.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              },
+              "description": "The CONTEST: its point_of_view."
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The contest recorded.",
+            "headers": {
+              "Location": {
+                "description": "The record created, below {base}.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CdsNotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdsCdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          },
+          "409": {
+            "$ref": "#/components/responses/CdsConflict"
+          }
+        }
+      }
+    },
+    "/ehr/{ehr_id}/unattended_act/{uid}/contest/{cid}/review": {
+      "post": {
+        "operationId": "review_contest",
+        "summary": "Review a contest",
+        "description": "The reviewer's outcome on the contest (upheld, rejected or superseded) with the comment as its reason, under If-Match with the contest's tag.",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.u"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ehr_id",
+            "in": "path",
+            "required": true,
+            "description": "The EHR's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The act's uid, <decision record uid>::<output>.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "description": "The contest's uid.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The strong entity tag the record's read answered; a missing one answers 400, a stale or weak one 412.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              },
+              "description": "The CONTEST_REVIEW."
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The outcome recorded.",
+            "headers": {
+              "Location": {
+                "description": "The record created, below {base}.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CdsNotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdsCdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          },
+          "409": {
+            "$ref": "#/components/responses/CdsConflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/CdsStale"
           }
         }
       }
@@ -5548,6 +6093,113 @@
         }
       }
     },
+    "/user_mapping": {
+      "get": {
+        "operationId": "list_user_mappings",
+        "summary": "List the user mappings",
+        "description": "The newest row of every user mapping (section 11.3), for an administrator.",
+        "tags": [
+          "governance"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-user_mapping.s"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The mappings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/user_mapping/change_request": {
+      "post": {
+        "operationId": "propose_user_mapping",
+        "summary": "Propose a user mapping",
+        "description": "Proposes a user mapping, new or, with uid, a change of one; a change request of the kind user_mapping read and approved under /change_request/{uid} by a second administrator.",
+        "tags": [
+          "governance"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-user_mapping.c"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              },
+              "description": "client_iss, user_id, cdr_subject and, for a change, uid."
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The change request.",
+            "headers": {
+              "Location": {
+                "description": "The record created, below {base}.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
     "/work_plan_execution": {
       "post": {
         "operationId": "create_group_execution",
@@ -6645,7 +7297,11 @@
               "user/admin-subscription.c": "Make an event subscription.",
               "user/admin-subscription.d": "End an event subscription.",
               "user/admin-subscription.r": "Read an event subscription.",
+              "user/admin-user_mapping.c": "Propose a user mapping.",
+              "user/admin-user_mapping.s": "List the user mappings.",
+              "user/evaluation-*.c": "Evaluate a module.",
               "user/evaluation-*.r": "Read evaluations and decision records of every definition or module.",
+              "user/evaluation-*.u": "Contest an unattended act or review a contest.",
               "user/execution-*.c": "Create work plan executions of every definition or module.",
               "user/execution-*.r": "Read work plan executions of every definition or module.",
               "user/execution-*.s": "Search work plan executions of every definition or module.",
@@ -6832,6 +7488,46 @@
       },
       "Unprocessable": {
         "description": "The request is read and the operation refuses what it carries; a definition is refused with each definition rule it breaks. Codes: P-PARAMETER, P-POLICY, P-PERFORMER, P-COORDINATION, P-OFFERED, L- codes on a module, P-ZONE, P-SUBJECT, P-COMMIT, P-ENTRIES, D1, D2, D3, D4, D5, D6, D7, D8.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "CdsUnprocessable": {
+        "description": "A route of the CDS binding: the evaluation request is refused by the module's request checks and no result is kept. Codes: R-MODULE, R- codes of master13.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "CdsStale": {
+        "description": "A route of the CDS binding: the entity tag If-Match names is not the current one. Codes: B-STALE.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "CdsConflict": {
+        "description": "A route of the CDS binding: the record's state refuses the change, such as an act contested already or a contest reviewed already. Codes: P-STATE.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "ResultUnknown": {
+        "description": "No result the caller may read has this uid, unknown and unreadable alike. Codes: R-RESULT-UNKNOWN.",
         "content": {
           "application/problem+json": {
             "schema": {

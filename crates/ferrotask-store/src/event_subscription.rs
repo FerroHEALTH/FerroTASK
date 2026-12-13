@@ -20,7 +20,7 @@ use sqlx::types::Json;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::history::{self, HistoryError, Row};
+use crate::history::{self, HistoryError, Row, Slice};
 use crate::seal::{Kek, SEAL_ALGORITHM, SealError, SubjectKey};
 use crate::subject::{SubjectError, key_by_id};
 
@@ -302,13 +302,16 @@ pub struct Due {
 
 /// Claims up to `limit` due delivery rows of live subscriptions whose
 /// execution has history past their delivered sequence, each with that
-/// history, in `tx`, which holds them until it ends.
+/// history read through `pool`, in `tx`, which holds them until it ends.
 ///
 /// # Errors
 ///
 /// Returns [`SubscriptionError::History`] for a malformed history row and
 /// [`SubscriptionError::Store`] when a statement fails.
-pub async fn claim(tx: &mut PgConnection, limit: i64) -> Result<Vec<Due>, SubscriptionError> {
+pub async fn claim(
+    (tx, pool): (&mut PgConnection, &PgPool),
+    limit: i64,
+) -> Result<Vec<Due>, SubscriptionError> {
     let claimed: Vec<(Uuid, Uuid, i64, String, Json<SubscriptionFilter>)> = sqlx::query_as(
         "SELECT d.subscription_id, d.execution_id, d.delivered_seq, s.endpoint, s.filter \
          FROM event_delivery d \
@@ -324,8 +327,15 @@ pub async fn claim(tx: &mut PgConnection, limit: i64) -> Result<Vec<Due>, Subscr
     .await?;
     let mut due = Vec::with_capacity(claimed.len());
     for (subscription_id, execution_id, delivered, endpoint, Json(filter)) in claimed {
-        let rows =
-            history::rows_after(&mut *tx, execution_id, delivered, ROWS_PER_DELIVERY).await?;
+        let rows = history::slice(
+            pool,
+            &Slice {
+                first: delivered.saturating_add(1),
+                fetch: Some(ROWS_PER_DELIVERY),
+                ..Slice::all(execution_id)
+            },
+        )
+        .await?;
         let items: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT item_execution_id, item_id FROM item_execution WHERE execution_id = $1",
         )

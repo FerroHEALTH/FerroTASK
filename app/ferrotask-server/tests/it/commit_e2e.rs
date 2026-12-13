@@ -62,7 +62,7 @@ pub(crate) fn adapter(cdr: &Cdr) -> ItsRestCdr {
     .unwrap()
 }
 
-fn kek() -> Kek {
+pub(crate) fn kek() -> Kek {
     Kek::new("kek-a", &[0x4b; 32]).unwrap()
 }
 
@@ -124,17 +124,17 @@ pub(crate) async fn execution(stores: &Stores) {
     .await;
 }
 
-struct Case {
-    stores: Stores,
-    adapter: ItsRestCdr,
-    ehr: EhrId,
+pub(crate) struct Case {
+    pub(crate) stores: Stores,
+    pub(crate) adapter: ItsRestCdr,
+    pub(crate) ehr: EhrId,
     subject: SubjectKey,
     template: CommitTemplate,
     flat: FlatDocument,
     _cdr: Cdr,
 }
 
-async fn case() -> Case {
+pub(crate) async fn case() -> Case {
     let cdr = cdr().await.unwrap();
     let seed = seeded(&cdr).await;
     let adapter = adapter(&cdr);
@@ -157,7 +157,7 @@ async fn case() -> Case {
 }
 
 impl Case {
-    async fn intend(&self, key: &CommitKey) -> Uuid {
+    pub(crate) async fn intend(&self, key: &CommitKey) -> Uuid {
         intend(
             &self.stores.application,
             &self.subject,
@@ -180,7 +180,7 @@ impl Case {
         .unwrap()
     }
 
-    fn committer(&self) -> Committer<ItsRestCdr> {
+    pub(crate) fn committer(&self) -> Committer<ItsRestCdr> {
         Committer::new(
             self.stores.application.clone(),
             self.adapter.clone(),
@@ -191,7 +191,7 @@ impl Case {
     }
 }
 
-fn key(point: &str) -> CommitKey {
+pub(crate) fn key(point: &str) -> CommitKey {
     CommitKey::new(EXECUTION, "/definition/tasks/1", point, 0).unwrap()
 }
 
@@ -252,10 +252,16 @@ async fn a_killed_commit_is_reconciled_to_exactly_one_composition() {
             // The killed attempt: its write reached the CDR, and its transaction,
             // which held the claim, rolled back with nothing recorded.
             let mut tx = case.stores.application.pool().begin().await.unwrap();
-            let claimed = store::claim(&mut tx, &[], &ferrotask_store::halt::Halts::default())
-                .await
-                .unwrap()
-                .unwrap();
+            let (mut claimed, _until) = store::lease::claim(
+                &mut tx,
+                ("killed", Duration::from_secs(60)),
+                1,
+                &[],
+                &ferrotask_store::halt::Halts::default(),
+            )
+            .await
+            .unwrap();
+            let claimed = claimed.pop().unwrap();
             let opened = claimed.open(&mut tx, &kek()).await.unwrap();
             let composition: Composition = serde_json::from_slice(&opened.composition).unwrap();
             case.adapter
@@ -472,7 +478,7 @@ impl Case {
         )
     }
 
-    async fn state(&self, id: Uuid) -> State {
+    pub(crate) async fn state(&self, id: Uuid) -> State {
         store::point(self.stores.application.pool(), id)
             .await
             .unwrap()
