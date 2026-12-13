@@ -11,7 +11,7 @@
 //! `412` with the current tag. `Prefer: return=minimal|identifier|
 //! representation` chooses the body of a created record or event, minimal
 //! by default, and `Location` is sent only on `201`. A JSON body that does
-//! not read answers `400` with the binding's error body.
+//! not read answers `400` with the binding's problem details.
 
 use axum::Json;
 use axum::body::Bytes;

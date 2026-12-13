@@ -69,7 +69,7 @@ pub enum ClaimInstant {
 }
 
 impl ClaimInstant {
-    fn micros(self) -> Option<i64> {
+    pub(crate) fn micros(self) -> Option<i64> {
         match self {
             Self::Database => None,
             Self::At(instant) => Some(instant.as_microsecond()),
