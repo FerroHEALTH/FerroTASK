@@ -281,7 +281,6 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         rule(Method::POST, "/definition/validation", Plan, Create, Record),
         artefact(Method::GET, "/definition", Search),
         artefact(Method::GET, "/definition/{definition_id}", Read),
-        artefact(Method::GET, "/definition/{definition_id}/load_report", Read),
         artefact(Method::GET, "/definition/{definition_id}/approval", Read),
         artefact(Method::POST, "/definition/{definition_id}/approval", Update),
         artefact(
@@ -298,13 +297,6 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             Method::PUT,
             "/definition/{definition_id}/lifecycle_state",
             Update,
-        ),
-        rule(
-            Method::GET,
-            "/definition/{definition_id}/data_requirement",
-            Module,
-            Read,
-            Path("definition_id"),
         ),
         rule(
             Method::GET,
@@ -591,13 +583,6 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             Method::DELETE,
             "/halt/{id}",
             Delete,
-            "halt",
-            Roles::ClinicalApproverOrAdministrator,
-        ),
-        admin(
-            Method::GET,
-            "/held_commit",
-            Search,
             "halt",
             Roles::ClinicalApproverOrAdministrator,
         ),

@@ -9,13 +9,16 @@
 //! only once its re-check under the caller's token holds. Each case says it
 //! skipped and returns at once without `FERROTASK_E2E=1`.
 
+use std::collections::BTreeSet;
 use std::convert::Infallible;
+use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::history::Pending;
 use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_engine::worklist::Viewer;
+use ferrotask_server::worklist::reads::Readable;
 use ferrotask_server::worklist::{self, Compartment, Page, Query, Recheck};
 use ferrotask_store::executor;
 use ferrotask_store::moves;
@@ -49,13 +52,13 @@ fn definition() -> [u8; 32] {
 }
 
 /// The EHRs of the three executions.
-const EHRS: [&str; 3] = [
+pub(crate) const EHRS: [&str; 3] = [
     "3b1f6a52-2c4d-4e8f-9a1b-0c2d3e4f5a61",
     "3b1f6a52-2c4d-4e8f-9a1b-0c2d3e4f5a62",
     "3b1f6a52-2c4d-4e8f-9a1b-0c2d3e4f5a63",
 ];
 
-fn execution_of(index: usize) -> Uuid {
+pub(crate) fn execution_of(index: usize) -> Uuid {
     Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_d700 + u128::try_from(index).unwrap())
 }
 
@@ -67,7 +70,7 @@ fn lookup() -> LookupKeys {
     LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
 }
 
-fn nurse_role() -> DvCodedText {
+pub(crate) fn nurse_role() -> DvCodedText {
     serde_json::from_value(json!({
         "_type": "DV_CODED_TEXT", "value": "nurse",
         "defining_code": {"_type": "CODE_PHRASE",
@@ -116,7 +119,7 @@ fn recording(key: &SubjectKey) -> Recording<'_> {
 
 /// The store with the definition approved and one active execution per
 /// EHR of [`EHRS`], and each EHR's key id.
-async fn case() -> (Stores, Vec<Uuid>) {
+pub(crate) async fn case() -> (Stores, Vec<Uuid>) {
     let stores = stores().await;
     approve(&stores).await;
     let mut key_ids = Vec::new();
@@ -127,7 +130,7 @@ async fn case() -> (Stores, Vec<Uuid>) {
 }
 
 /// Uploads and approves the definition.
-async fn approve(stores: &Stores) {
+pub(crate) async fn approve(stores: &Stores) {
     let definition = hex::encode(definition());
     let canonical = hex::encode(serde_json::to_vec(&work_plan()).unwrap());
     run(
@@ -144,7 +147,7 @@ async fn approve(stores: &Stores) {
 
 /// Creates and activates the execution [`execution_of`] `index` for `ehr`,
 /// returning the EHR's key id.
-async fn execute(application: &Store, index: usize, ehr: &str) -> Uuid {
+pub(crate) async fn execute(application: &Store, index: usize, ehr: &str) -> Uuid {
     let definition = hex::encode(definition());
     let plan = work_plan();
     let caller = Caller {
@@ -226,10 +229,43 @@ impl Recheck for Answers {
     }
 }
 
-fn answers(holds: bool) -> Answers {
+pub(crate) fn answers(holds: bool) -> Answers {
     Answers {
         holds,
         asked: AtomicUsize::new(0),
+    }
+}
+
+/// The probe of a caller whose token reads every EHR.
+pub(crate) struct ReadsAll;
+
+impl Readable for ReadsAll {
+    type Error = Infallible;
+
+    fn reads(
+        &self,
+        ehrs: BTreeSet<String>,
+    ) -> impl Future<Output = Result<BTreeSet<String>, Self::Error>> + Send {
+        std::future::ready(Ok(ehrs))
+    }
+}
+
+/// The probe of a caller whose token reads every EHR but those of
+/// `refused`, counting the EHRs it was asked about.
+pub(crate) struct Reads {
+    pub(crate) refused: BTreeSet<String>,
+    pub(crate) asked: AtomicUsize,
+}
+
+impl Readable for Reads {
+    type Error = Infallible;
+
+    fn reads(
+        &self,
+        ehrs: BTreeSet<String>,
+    ) -> impl Future<Output = Result<BTreeSet<String>, Self::Error>> + Send {
+        self.asked.fetch_add(ehrs.len(), Ordering::SeqCst);
+        std::future::ready(Ok(ehrs.difference(&self.refused).cloned().collect()))
     }
 }
 
@@ -238,9 +274,11 @@ pub(crate) fn no_filter() -> WorklistFilter {
 }
 
 /// The page `(offset, limit)` of the worklist of a caller holding `roles`
-/// in `compartment`, counted when `count`.
-async fn query<R: Recheck>(
+/// in `compartment` whose token reads what `readable` says, counted when
+/// `count`.
+pub(crate) async fn read_by<K: Readable, R: Recheck>(
     stores: &Stores,
+    readable: &K,
     (compartment, count): (Compartment<'_>, bool),
     recheck: &R,
     roles: &[DvCodedText],
@@ -249,6 +287,7 @@ async fn query<R: Recheck>(
     let me = PartyProxy::PartySelf(PartySelf { external_ref: None });
     worklist::query(
         stores.application.pool(),
+        readable,
         recheck,
         Query {
             filter: &no_filter(),
@@ -263,6 +302,18 @@ async fn query<R: Recheck>(
     )
     .await
     .unwrap()
+}
+
+/// The page `(offset, limit)` of a caller holding `roles` in
+/// `compartment` whose token reads every EHR, counted when `count`.
+async fn query<R: Recheck>(
+    stores: &Stores,
+    asked: (Compartment<'_>, bool),
+    recheck: &R,
+    roles: &[DvCodedText],
+    window: (usize, usize),
+) -> Page {
+    read_by(stores, &ReadsAll, asked, recheck, roles, window).await
 }
 
 /// The counted page `(offset, limit)` of a caller holding `roles` who is
@@ -283,11 +334,11 @@ async fn listed<R: Recheck>(stores: &Stores, recheck: &R, roles: &[DvCodedText])
 }
 
 /// The total of a counted page.
-fn total(page: &Page) -> usize {
+pub(crate) fn total(page: &Page) -> usize {
     page.total.expect("a counted page carries its total")
 }
 
-fn executions(page: &Page) -> Vec<String> {
+pub(crate) fn executions(page: &Page) -> Vec<String> {
     page.entries
         .iter()
         .map(|entry| entry.work_plan_execution.value().to_owned())
@@ -529,7 +580,7 @@ async fn a_worklist_call_runs_as_many_statements_at_any_number_of_executions() {
 }
 
 /// Seeds the executions `from..to`, 16 at a time, each for an EHR of its own.
-async fn executed(application: &Store, from: usize, to: usize) {
+pub(crate) async fn executed(application: &Store, from: usize, to: usize) {
     let mut running = tokio::task::JoinSet::new();
     for index in from..to {
         if running.len() >= 16 {

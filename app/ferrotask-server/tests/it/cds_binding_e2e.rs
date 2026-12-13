@@ -221,7 +221,7 @@ async fn evaluated() {
         (
             Method::GET,
             &format!(
-                "/definition/{MODULE_ID}/data_requirement?instant=2026-12-11T09:00:00Z&time_zone=Europe%2FAmsterdam"
+                "/definition/{MODULE_ID}?view=data_requirement&instant=2026-12-11T09:00:00Z&time_zone=Europe%2FAmsterdam"
             ),
         ),
         none,

@@ -57,7 +57,7 @@ use crate::subject::SubjectError;
 mod statement;
 
 use statement::{
-    Filtering, PageRow, open_into, page_statement, row_offering, row_task, subject_keys,
+    Filtering, Opened, PageRow, open_into, page_statement, row_offering, row_task, subject_keys,
 };
 
 /// A worklist read that failed.
@@ -556,6 +556,8 @@ pub struct Page {
     /// The subject keys of the page's tasks and executions, by key id: the
     /// only keys the page opened.
     pub keys: BTreeMap<Uuid, SubjectKey>,
+    /// The EHR id each opened key is the key of, by key id.
+    pub ehrs: BTreeMap<Uuid, String>,
 }
 
 /// What one page selects.
@@ -671,23 +673,25 @@ pub async fn page(
         None if selection.count => Some(0),
         None => None,
     };
-    let mut keys = BTreeMap::new();
+    let mut opened = Opened::default();
     for row in &rows {
         let task_key = row.task.as_ref().and_then(|task| task.5);
         let execution_key = row.execution.as_ref().and_then(|execution| execution.3);
-        open_into(&mut keys, selection.kek, task_key, row.task_key.as_ref())?;
+        open_into(&mut opened, selection.kek, task_key, row.task_key.as_ref())?;
         open_into(
-            &mut keys,
+            &mut opened,
             selection.kek,
             execution_key,
             row.execution_key.as_ref(),
         )?;
     }
+    let Opened { keys, ehrs } = opened;
     let mut paged = Page {
         offerings: Vec::new(),
         order: Vec::new(),
         total,
         keys: BTreeMap::new(),
+        ehrs,
     };
     let mut at: BTreeMap<Uuid, usize> = BTreeMap::new();
     for mut row in rows {
