@@ -26,6 +26,7 @@ mod card_text;
 pub mod cell;
 mod check;
 pub mod evaluate;
+pub mod lifecycle;
 pub mod load;
 pub mod priority;
 mod read;

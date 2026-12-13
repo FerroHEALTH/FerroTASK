@@ -10,7 +10,6 @@ use ferrotask_engine::expression::types::parse_type;
 use openehr_cds::draft::cds_3_0::data::cardinality_kind::CardinalityKind;
 use openehr_cds::draft::cds_3_0::logic::aggregation_kind::AggregationKind;
 use openehr_cds::draft::cds_3_0::logic::hit_policy::HitPolicy;
-use openehr_cds::draft::cds_3_0::logic::visibility::Visibility;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_lang::v1_1::el::types::ElType;
 
@@ -58,7 +57,7 @@ pub(crate) fn module_scope(
             scope.variable(&definition.name, t);
         }
     }
-    functions(&mut scope, module, |_| true);
+    functions(&mut scope, module, false);
     for table in items(&module.decision_tables) {
         let fields = table
             .outputs
@@ -90,10 +89,10 @@ pub(crate) fn module_scope(
 }
 
 /// Adds the functions of `module` that `keep` admits.
-fn functions(scope: &mut Scope, module: &DecisionModule, keep: impl Fn(&Visibility) -> bool) {
+fn functions(scope: &mut Scope, module: &DecisionModule, public_only: bool) {
     for function in items(&module.functions)
         .iter()
-        .filter(|f| keep(&f.visibility))
+        .filter(|f| !public_only || f.public == Some(true))
     {
         let parameters: Option<Vec<ElType>> = items(&function.parameters)
             .iter()
@@ -111,14 +110,12 @@ pub(crate) fn public_scope(module: &DecisionModule) -> Scope {
     let mut scope = Scope::default();
     for definition in items(&module.definitions)
         .iter()
-        .filter(|d| d.visibility == Visibility::Public)
+        .filter(|d| d.public == Some(true))
     {
         if let Some(t) = declared(&definition.r#type) {
             scope.variable(&definition.name, t);
         }
     }
-    functions(&mut scope, module, |visibility| {
-        *visibility == Visibility::Public
-    });
+    functions(&mut scope, module, true);
     scope
 }
