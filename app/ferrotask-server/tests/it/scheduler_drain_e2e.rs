@@ -414,7 +414,7 @@ async fn token() -> Json<Value> {
     Json(json!({"access_token": "unchecked", "token_type": "Bearer", "expires_in": 600}))
 }
 
-async fn ehr(State(seen): State<Seen>) -> axum::http::StatusCode {
+async fn ehr(State(seen): State<Seen>) -> http::StatusCode {
     let open: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM pg_stat_activity \
          WHERE usename = 'task_app' AND xact_start IS NOT NULL AND pid <> pg_backend_pid()",
@@ -426,7 +426,7 @@ async fn ehr(State(seen): State<Seen>) -> axum::http::StatusCode {
     // NOTE: no specification governs this: our own design; the answer is held long enough that an open transaction would be seen.
     tokio::time::sleep(Duration::from_millis(300)).await;
     // NOTE: docs/architecture.md section 9.1: a 404 is no EHR for the subject, so the focused task fails with its reason.
-    axum::http::StatusCode::NOT_FOUND
+    http::StatusCode::NOT_FOUND
 }
 
 #[tokio::test]
