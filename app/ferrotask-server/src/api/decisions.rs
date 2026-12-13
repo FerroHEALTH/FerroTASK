@@ -4,13 +4,7 @@
 //! The decision service routes of the CDS binding (CDS 3.0.0 draft
 //! master14, rules C5 to C7 and C10; `docs/architecture.md` section 11.1).
 //!
-//! `POST /decision_trigger` evaluates, for the EHR `openehr-ehr-id` names
-//! and under the caller's own
-//! CDR access, every deployment whose `TRIGGER_BINDING` matches the
-//! `DECISION_TRIGGER` and the caller's grant covers, in deployment order,
-//! and answers a `DECISION_TRIGGER_RESULT`: one result per deployment
-//! evaluated, one message with its `R-` code per deployment whose request
-//! was refused. `GET /decision_service` lists one
+//! `GET /decision_service` lists one
 //! `DECISION_SERVICE_DESCRIPTOR` per deployment that binds a trigger, to a
 //! caller whose grant covers every module, in
 //! the language `Accept-Language` names when the module carries it, then
@@ -28,11 +22,7 @@ use ferrotask_engine::cdr::{CdrPort, TemplateId};
 use ferrotask_engine::governance::DecisionServiceDescriptor;
 use http::{HeaderMap, StatusCode};
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
-use openehr_cds::draft::cds_3_0::binding::card_feedback::CardFeedback;
-use openehr_cds::draft::cds_3_0::binding::decision_trigger::DecisionTrigger;
-use openehr_cds::draft::cds_3_0::binding::decision_trigger_result::DecisionTriggerResult;
-use openehr_cds::draft::cds_3_0::result::evaluation_message::EvaluationMessage;
-use openehr_cds::draft::cds_3_0::result::message_severity::MessageSeverity;
+use openehr_cds::draft::cds_3_0::result::card_feedback::CardFeedback;
 #[expect(
     clippy::disallowed_types,
     reason = "a FLAT composition is replaced by its canonical form on the request's JSON"
@@ -40,11 +30,10 @@ use openehr_cds::draft::cds_3_0::result::message_severity::MessageSeverity;
 use serde_json::Value;
 
 use crate::api::error::{ApiError, Code, Terminology, cds};
-use crate::api::evaluations::{refused, service};
+
 use crate::api::{Principal, Routes, Shared};
-use crate::evaluation::{Unfit, fits, kind_data, matches, record_feedback, request};
+use crate::evaluation::{Unfit, fits, record_feedback};
 use crate::hooks::catalog::describe;
-use crate::hooks::terminology::Watched;
 
 /// The time a request is made, with its offset.
 fn now() -> Iso8601DateTime {
@@ -123,100 +112,6 @@ pub(crate) async fn flat(
         *document = serde_json::to_value(&composition).map_err(|error| ApiError::store(&error))?;
     }
     Ok(())
-}
-
-/// `POST /decision_trigger`: evaluates for the EHR `openehr-ehr-id` names
-/// every deployment whose binding matches the `DECISION_TRIGGER` body
-/// (master14, rule C5).
-///
-/// # Errors
-///
-/// `B-REQUEST` for a body that does not read or breaks `Kind_data` and for
-/// a missing `openehr-ehr-id`, `B-NOT-FOUND` for an EHR the caller does
-/// not read,
-/// `R-DRAFT` for a FLAT composition that builds none, `B-CDR` and
-/// `B-UNAVAILABLE`.
-#[expect(
-    clippy::disallowed_types,
-    reason = "a FLAT composition is replaced by its canonical form on the request's JSON"
-)]
-pub async fn trigger(
-    api: Shared,
-    principal: Principal,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response, ApiError> {
-    let subject = crate::api::executions::named_ehr(&headers)
-        .map_err(ApiError::in_cds)?
-        .ok_or_else(|| ApiError::new(cds::REQUEST, "a trigger names its EHR in openehr-ehr-id"))?;
-    let ehr_id = subject.value().to_owned();
-    crate::api::evaluations::readable_ehr(&principal, &ehr_id).await?;
-    let mut value: Value = crate::api::binding::json(&body).map_err(ApiError::in_cds)?;
-    flat(&principal, &headers, &mut value, "/composition").await?;
-    let trigger: DecisionTrigger = serde_json::from_value(value)
-        .map_err(|_unread| ApiError::new(cds::REQUEST, "the body is no DECISION_TRIGGER"))?;
-    if !kind_data(&trigger) {
-        return Err(ApiError::new(
-            cds::REQUEST,
-            "the trigger lacks the data its kind needs",
-        ));
-    }
-    let deployed = api
-        .catalog
-        .deployed()
-        .await
-        .map_err(|error| ApiError::store(&error).in_cds())?;
-    let service = service(&api, None).await?;
-    let snapshot = api.settings().map_err(ApiError::in_cds)?;
-    let terminology = api.terminologies.current(&snapshot);
-    let watched = Watched::new(terminology.as_ref());
-    let requested = now();
-    let mut answered = DecisionTriggerResult {
-        results: None,
-        messages: None,
-    };
-    for deployment in deployed.iter().filter(|deployment| {
-        deployment
-            .settings
-            .triggers
-            .iter()
-            .any(|binding| matches(binding, &trigger))
-    }) {
-        let module = &deployment.module.module().id;
-        if principal.authorise(&module.value, Some(&ehr_id)).is_err() {
-            continue;
-        }
-        let asked = request(
-            &trigger,
-            module,
-            subject.clone(),
-            principal.person.subject(),
-            requested.clone(),
-        );
-        match service.evaluate(asked, &principal.cdr, &watched).await {
-            Ok(uid) => {
-                let kept = uuid::Uuid::parse_str(uid.value())
-                    .map_err(|error| ApiError::store(&error).in_cds())?;
-                let result = crate::api::evaluations::kept(&service, kept).await?;
-                answered.results.get_or_insert_with(Vec::new).push(result);
-            }
-            Err(error) => match error.refusal() {
-                Some(refusal) => {
-                    answered
-                        .messages
-                        .get_or_insert_with(Vec::new)
-                        .push(EvaluationMessage {
-                            severity: MessageSeverity::Failure,
-                            code: refusal.code().to_owned(),
-                            subject: Some(module.value.clone()),
-                            detail: None,
-                        });
-                }
-                None => return Err(refused(&error)),
-            },
-        }
-    }
-    Ok(crate::api::binding::read(&answered, None))
 }
 
 /// The first language tag of `Accept-Language`, its subtags dropped.
@@ -333,12 +228,6 @@ impl Routes {
     /// The decision service routes (CDS 3.0.0 draft master14).
     pub(super) fn decisions(self) -> Self {
         self.route(
-            &http::Method::POST,
-            "/decision_trigger",
-            "decision_trigger",
-            trigger,
-        )
-        .route(
             &http::Method::GET,
             "/decision_service",
             "list_decision_services",
