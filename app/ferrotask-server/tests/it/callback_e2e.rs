@@ -98,7 +98,8 @@ pub(crate) async fn configure_at(case: &Case, endpoint: &str) {
 }
 
 /// Declares `operations` as the laboratory's, beside the radiology
-/// organisation, through a second administrator's approval.
+/// organisation, through a second administrator's approval where the
+/// change needs one.
 #[expect(
     clippy::disallowed_types,
     reason = "the systems setting is written as its JSON, the wire seam of the settings"
@@ -119,14 +120,18 @@ pub(crate) async fn operations(case: &Case, operations: &serde_json::Value) {
             "client_id": RADIOLOGY
         }]
     });
-    let Committed::Proposed { proposal } = settings
+    // NOTE: docs/architecture.md section 25.11: removing a declaration is the safe direction and applies at once.
+    match settings
         .propose(&admin("a1"), Group::Systems, current, &value.to_string())
         .await
         .unwrap()
-    else {
-        panic!("a systems change waits for a second administrator");
-    };
-    settings.approve(&admin("a2"), proposal).await.unwrap();
+    {
+        Committed::Proposed { proposal } => {
+            settings.approve(&admin("a2"), proposal).await.unwrap();
+        }
+        Committed::Approved { .. } => {}
+        other => panic!("a systems change is proposed or applied, not {other:?}"),
+    }
 }
 
 /// Dispatches the `order` task through the laboratory and returns its
