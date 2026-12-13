@@ -86,10 +86,9 @@ fn literals(chapter: &str, from: &str) -> Vec<String> {
 /// master10, the hit policies of master08, and the allowed unattended act
 /// of master13, The conformance suite.
 fn draft_rules() -> BTreeSet<String> {
-    let profile = std::fs::read_to_string(
-        root().join("docs/governance/ferrohealth_governance_profile.adoc"),
-    )
-    .expect("the governance profile reads");
+    let profile =
+        std::fs::read_to_string(root().join("docs/governance/ferrohealth_governance_profile.adoc"))
+            .expect("the governance profile reads");
     let mut rules: BTreeSet<String> = draft("master13-conformance.adoc")
         .lines()
         .chain(profile.lines())
