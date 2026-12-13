@@ -14,29 +14,29 @@ Requests and responses SHALL be the JSON form of <<_serialisation>>. A compositi
 
 == Resources
 
-`{ehr}` is `/ehr/{ehr_id}`. "IM" means `If-Match` is required.
+Each resource has one address, and no path carries an EHR: a record names its patient in its own `subject` or `ehr_id`, a list of one patient's records takes the query parameter `ehr_id`, and a module is a resource of the one definition tree `/definition/{module_id}` it shares with the Task Planning definitions where an engine offers both, its kind read from its content's `_type`. "IM" means `If-Match` is required.
 
 [cols="3,2,3,2",options="header"]
 |===
 |Method and path |Operation |Body |Success
 
-|`POST /definition/cds` |load a module |the module |`201`, `Location: /definition/cds/{module_id}`; `200` when the same content is loaded
-|`GET /definition/cds` |list modules |none |`200`
-|`GET /definition/cds/{module_id}` |read |none |`200`
-|`PUT /definition/cds/{module_id}/lifecycle_state` |move the lifecycle |the state; IM |`200` or `204`
-|`GET /definition/cds/{module_id}/data_requirement` |`data_requirements` |none; `instant`, `time_zone` |`200`, `List<DATA_REQUIREMENT_READOUT>`
-|`POST {ehr}/evaluation` |`evaluate` |`EVALUATION_REQUEST` |`201` with `Location: {ehr}/evaluation/{uid}` and the result for a request that names its module; `200` with `List<EVALUATION_ANSWER>` for a trigger
-|`GET {ehr}/evaluation/{uid}` |`get_result` |none |`200`, `EVALUATION_RESULT`
-|`GET {ehr}/decision_record/{uid}` |the decision record of a result |none |`200`, `DECISION_RECORD`
-|`POST {ehr}/decision_record/{uid}/feedback` |card feedback |`CARD_FEEDBACK` |`201`
-|`GET {ehr}/unattended_act`, `GET {ehr}/unattended_act/{uid}` |unattended acts |none |`200`
+|`POST /definition` |load a module |the module |`201`, `Location: /definition/{module_id}`; `200` when the same content is loaded
+|`GET /definition` |list modules |none |`200`
+|`GET /definition/{module_id}` |read |none |`200`
+|`PUT /definition/{module_id}/lifecycle_state` |move the lifecycle |the state; IM |`200` or `204`
+|`GET /definition/{module_id}/data_requirement` |`data_requirements` |none; `instant`, `time_zone` |`200`, `List<DATA_REQUIREMENT_READOUT>`
+|`POST /evaluation` |`evaluate` |`EVALUATION_REQUEST` |`201` with `Location: /evaluation/{uid}` and the result for a request that names its module; `200` with `List<EVALUATION_ANSWER>` for a trigger
+|`GET /evaluation/{uid}` |`get_result` |none |`200`, `EVALUATION_RESULT`
+|`GET /decision_record/{uid}` |the decision record of a result |none |`200`, `DECISION_RECORD`
+|`POST /decision_record/{uid}/feedback` |card feedback |`CARD_FEEDBACK` |`201`
+|`GET /unattended_act`, `GET /unattended_act/{uid}` |unattended acts |none; `ehr_id` on the list |`200`
 |===
 
 == The evaluation request
 
-An `EVALUATION_REQUEST` posted to `{ehr}/evaluation` takes its `subject` from the path; a `subject` in the body that differs is refused with `R-INPUT`. `requested_by` is the authenticated caller, whatever the body says. A request that names its module and is refused answers `422` with its `R-` code and creates no result. A trigger request answers `200` with one `EVALUATION_ANSWER` per module the implementation binds to the trigger, refused ones included. Background triggers, such as a task plan's decision task or a change feed of the CDR, call the same service inside the engine and need no route.
+An `EVALUATION_REQUEST` posted to `/evaluation` names the EHR it evaluates for in its `subject`; an EHR the caller may not read is refused with `B-NOT-FOUND` (C4). `requested_by` is the authenticated caller, whatever the body says. A request that names its module and is refused answers `422` with its `R-` code and creates no result. A trigger request answers `200` with one `EVALUATION_ANSWER` per module the implementation binds to the trigger, refused ones included. Background triggers, such as a task plan's decision task or a change feed of the CDR, call the same service inside the engine and need no route.
 
-`GET {ehr}/evaluation/{uid}` with the query parameter `view=explanation` answers the result without `supplied_inputs`, `parameters` and the `value` of each output: what was evaluated, with which data by reference, and what each rule and table decided.
+`GET /evaluation/{uid}` with the query parameter `view=explanation` answers the result without `supplied_inputs`, `parameters` and the `value` of each output: what was evaluated, with which data by reference, and what each rule and table decided.
 
 == Headers, Prefer and errors
 

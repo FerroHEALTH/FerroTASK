@@ -118,15 +118,15 @@ fn load(module: &Value) -> Arc<LoadedModule> {
         .unwrap()
 }
 
-/// The first case of the module's first suite.
+/// The module's first test case.
 fn case(module: &LoadedModule) -> TestCase {
-    module.module().test_suites.as_ref().unwrap()[0].cases[0].clone()
+    module.module().test_cases.as_ref().unwrap()[0].clone()
 }
 
 /// A request for the case's instant, zone and inputs.
 fn request(module: &LoadedModule, case: &TestCase) -> EvaluationRequest {
     EvaluationRequest {
-        module: module.module().id.clone(),
+        module: Some(module.module().id.clone()),
         subject: HierObjectId::new(EHR).unwrap(),
         instant: case.instant.clone(),
         time_zone: case.time_zone.clone(),
@@ -136,6 +136,7 @@ fn request(module: &LoadedModule, case: &TestCase) -> EvaluationRequest {
         requested_by: "clinician-1".to_owned(),
         requested_time: case.instant.clone(),
         request_id: Some("hook-instance-1".to_owned()),
+        record: None,
         context: None,
     }
 }
@@ -147,12 +148,10 @@ fn cdr(module: &LoadedModule, case: &TestCase) -> FixtureCdr {
     let mut cdr = FixtureCdr::default();
     let mut rows = Vec::new();
     for composition in case.compositions.iter().flatten() {
-        let uid = composition.version_uid.value().to_owned();
-        cdr = cdr.with_composition(
-            ehr.clone(),
-            VersionUid::new(uid.clone()),
-            (*composition.content).clone(),
-        );
+        let uid = composition.uid.as_ref().unwrap().value().to_owned();
+        let mut content = composition.clone();
+        content.uid = None;
+        cdr = cdr.with_composition(ehr.clone(), VersionUid::new(uid.clone()), content);
         rows.push(vec![
             RawValue::from_string(serde_json::to_string(&uid).unwrap()).unwrap(),
         ]);
@@ -253,7 +252,7 @@ async fn each_request_refusal_of_master13_creates_no_result() {
     let case = case(&module);
 
     let mut unknown = request(&module, &case);
-    unknown.module.value = "org.example::cha2ds2_vasc.v1.0.0".to_owned();
+    unknown.module.as_mut().unwrap().value = "org.example::cha2ds2_vasc.v1.0.0".to_owned();
     assert_refused(&module, unknown, "R-MODULE").await;
 
     let mut no_offset = request(&module, &case);
@@ -271,21 +270,21 @@ async fn each_request_refusal_of_master13_creates_no_result() {
     let mut input = request(&module, &case);
     input.inputs = Some(vec![NamedValue {
         name: "weight".to_owned(),
-        value: "80".to_owned(),
+        value: serde_json::json!(80),
     }]);
     assert_refused(&module, input, "R-INPUT").await;
 
     let mut mistyped = request(&module, &case);
     mistyped.inputs = Some(vec![NamedValue {
         name: "birth_date".to_owned(),
-        value: "80".to_owned(),
+        value: serde_json::json!(80),
     }]);
     assert_refused(&module, mistyped, "R-INPUT").await;
 
     let mut parameter = request(&module, &case);
     parameter.parameters = Some(vec![NamedValue {
         name: "threshold".to_owned(),
-        value: "2".to_owned(),
+        value: serde_json::json!(2),
     }]);
     assert_refused(&module, parameter, "R-PARAMETER").await;
 
@@ -454,7 +453,8 @@ async fn decide_through_service(
 ) {
     use ferrotask_cds::service::Decisions;
     use ferrotask_engine::dispatch::decision::{Call, DecisionTask, decide};
-    use ferrotask_engine::history::{Attribution, Header, ItemExecution};
+    use ferrotask_engine::history::{Attribution, Header};
+    use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
     let module = load(&example());
     let case = case(&module);
     let cdr = cdr(&module, &case);
@@ -471,11 +471,16 @@ async fn decide_through_service(
         requested_by: "ferrotask".to_owned(),
         request_id: "6b1f0a52-4c8e-4a39-9a42-2f6f1d6c1a10".to_owned(),
     };
-    let execution = ItemExecution {
-        uid: HierObjectId::new("6b1f0a52-4c8e-4a39-9a42-2f6f1d6c1a10").unwrap(),
-        item_id: "score".to_owned(),
-        execution_number: 1,
-    };
+    let execution: TaskExecution = serde_json::from_value(serde_json::json!({
+        "_type": "TASK_EXECUTION",
+        "uid": {"_type": "HIER_OBJECT_ID", "value": "6b1f0a52-4c8e-4a39-9a42-2f6f1d6c1a10"},
+        "plan_execution": {"_type": "HIER_OBJECT_ID", "value": "6b1f0a52-4c8e-4a39-9a42-2f6f1d6c1a10"},
+        "item_id": "score",
+        "execution_number": 1,
+        "discretionary": false,
+        "state": "underway"
+    }))
+    .unwrap();
     let now: jiff::ZonedDateTime = "2026-03-31T10:00:00+02:00[Europe/Amsterdam]"
         .parse()
         .unwrap();
@@ -510,13 +515,16 @@ async fn a_decision_call_evaluates_once_through_the_service_and_keeps_the_uid() 
         .iter()
         .find(|binding| binding.variable == "score")
         .expect("the score is mapped");
-    assert_eq!(Some("4"), score.value.as_deref());
+    assert_eq!(Some(&serde_json::json!(4)), score.value.as_deref());
     let kept = decided
         .bindings
         .iter()
         .find(|binding| binding.variable == "result")
         .expect("the uid is kept");
-    assert_eq!(Some(uid.value()), kept.value.as_deref());
+    assert_eq!(
+        Some(&serde_json::json!({"_type": "HIER_OBJECT_ID", "value": uid.value()})),
+        kept.value.as_deref()
+    );
     assert_eq!(uid, service.get_result(&uid, &cdr).await.unwrap().uid);
 }
 
