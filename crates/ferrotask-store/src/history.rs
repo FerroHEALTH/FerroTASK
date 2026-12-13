@@ -375,16 +375,10 @@ async fn next(
         .bind(instance_id)
         .execute(&mut *tx)
         .await?;
-    let last: Option<(i64, Vec<u8>)> = sqlx::query_as(
-        "SELECT seq, chain_hash FROM history WHERE instance_id = $1 ORDER BY seq DESC LIMIT 1",
-    )
-    .bind(instance_id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    Ok(match last {
-        Some((seq, hash)) => (
-            seq.checked_add(1).ok_or(HistoryError::Exhausted)?,
-            Some(hash_of(&hash, seq)?),
+    Ok(match last(tx, instance_id).await? {
+        Some(head) => (
+            head.seq.checked_add(1).ok_or(HistoryError::Exhausted)?,
+            Some(head.chain_hash),
         ),
         None => (ORIGIN, None),
     })
