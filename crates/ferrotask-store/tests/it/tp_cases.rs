@@ -17,6 +17,10 @@
 //! as a performer or an `unentitled` party; `perform` is a nurse's verb on
 //! the newest execution of an item; `acknowledge_hold` answers its hold;
 //! `allocate` and `bulk_transition` are the worklist operations;
+//! `change` is a commit of the subject's EHR as the change lane's sink
+//! takes it (the watches it `matched`, each noted for a re-read), and
+//! `reread` reads every due variable again through its populating call,
+//! answered by the step's `rows`, reporting the queries it ran (`reads`);
 //! `append` appends a run of context events and `change_segment` asks the
 //! schema owner to change a history segment; `read_history` reads the
 //! execution's events as `read_history` returns them, and `observe` reads
@@ -51,7 +55,19 @@ use ferrotask_store::choice::{self, Deciding};
 use ferrotask_store::execution::{self, Change};
 use ferrotask_store::executor::{self, Transitioning};
 use ferrotask_store::history::{self, EventTarget};
-use ferrotask_store::seal::SubjectKey;
+use ferrotask_engine::cdr::{Column, EhrId, Query, Rows};
+use ferrotask_engine::change::watch::specs;
+use ferrotask_engine::retrieve::templates::Templates;
+use ferrotask_store::reread::{self, Rereading};
+use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
+use ferrotask_store::subject;
+use ferrotask_store::watch;
+use ferrotask_testkit::cdr::Call;
+use ferrotask_testkit::seed::TEMPLATE;
+use ferrotask_testkit::systems::FixtureSystems;
+use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
+use openehr_rm::Generation;
+use serde_json::value::RawValue;
 use ferrotask_store::store::Store;
 use ferrotask_store::timing;
 use ferrotask_testkit::cdr::FixtureCdr;
@@ -66,6 +82,7 @@ use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use serde_json::{Value, json};
 
 use crate::executor::{EXECUTION, activate, create_with, nurse};
+use crate::records::EHR;
 use crate::support::{admitted, login_as, migrated};
 use crate::timing::recording;
 
@@ -622,6 +639,112 @@ async fn change_segment(case: &Case, step: &Value) -> Value {
     })
 }
 
+/// The lookup keys the subject's EHR is indexed under.
+fn lookup() -> LookupKeys {
+    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
+}
+
+/// `change`: a commit of the subject's EHR that changed `archetypes` of
+/// `template`, as the change lane's sink takes it: the live watches it
+/// matches, each noted for a re-read once per `contribution`.
+async fn change(case: &Case, step: &Value, got: &mut serde_json::Map<String, Value>) -> Value {
+    let archetypes: Vec<String> = step["archetypes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|archetype| archetype.as_str().unwrap().to_owned())
+        .collect();
+    let indexes = lookup().indexes(EHR);
+    let mut tx = case.store.pool().begin().await.unwrap();
+    let watched = watch::matching(&mut tx, &indexes, &archetypes, step["template"].as_str())
+        .await
+        .unwrap();
+    for one in &watched {
+        watch::note(&mut tx, one, step["contribution"].as_str().unwrap(), None)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    got.insert("matched".to_owned(), Value::from(watched.len()));
+    Value::from("accepted")
+}
+
+/// `reread`: every watched variable due at the step's instant read again
+/// through its populating call ([`reread::reread`]), the step's `rows`
+/// answering each query by name; reports the queries the reads ran.
+async fn reread_due(case: &Case, step: &Value, got: &mut serde_json::Map<String, Value>) -> Value {
+    let now = instant(step);
+    let ehr = EhrId::new(EHR);
+    let mut cdr = FixtureCdr::default();
+    for (name, value) in step["rows"].as_object().into_iter().flatten() {
+        cdr = cdr.with_rows(
+            &Query::new(name, "1.0.0"),
+            Some(&ehr),
+            Rows {
+                columns: vec![Column {
+                    name: "value".to_owned(),
+                    path: None,
+                }],
+                rows: vec![vec![RawValue::from_string(value.to_string()).unwrap()]],
+            },
+        );
+    }
+    let templates = Templates::new([openehr_its::opt14::from_xml(TEMPLATE).unwrap()]).unwrap();
+    let context = case.plan.context.as_deref().unwrap_or_default();
+    let due = {
+        let mut conn = case.store.pool().acquire().await.unwrap();
+        watch::due(&mut conn, EXECUTION, now.timestamp()).await.unwrap()
+    };
+    for entry in &due {
+        let at = context
+            .iter()
+            .position(|variable| match variable {
+                ContextVariable::ExternalVariable(variable) => variable.name == entry.variable,
+                _ => false,
+            })
+            .unwrap();
+        let ContextVariable::ExternalVariable(variable) = &context[at] else {
+            unreachable!("found as an external variable")
+        };
+        let spec = specs(
+            &context[at..=at],
+            Generation::V1_2,
+            &templates,
+            &format!("/context/{at}"),
+        )
+        .unwrap()
+        .remove(0);
+        reread::reread(
+            case.store.pool(),
+            &cdr,
+            &FixtureSystems::default(),
+            &Rereading {
+                execution_id: EXECUTION,
+                due: entry,
+                variable,
+                spec: &spec,
+                artefact_hash: &crate::records::DEFINITION,
+                inputs: &BTreeMap::new(),
+                now: &now,
+            },
+            recording(&case.key),
+        )
+        .await
+        .unwrap();
+    }
+    let mut reads: Vec<Value> = cdr
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            Call::Query(request) => Some(Value::from(request.query.name().to_owned())),
+            _ => None,
+        })
+        .collect();
+    reads.sort_by_key(ToString::to_string);
+    got.insert("reads".to_owned(), Value::Array(reads));
+    Value::from("accepted")
+}
+
 /// `value` with every string that is a uid of `names` written as the
 /// record it names.
 fn named(value: Value, names: &BTreeMap<String, String>) -> Value {
@@ -754,7 +877,10 @@ async fn run(case: &Value) -> Result<(), String> {
     crate::records::artefact(&owner, &plan).await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     crate::records::definition(&store).await;
-    let key = SubjectKey::generate().unwrap();
+    let kek = Kek::new("kek-1", &[0x4b; 32]).unwrap();
+    let key = subject::key_for(store.pool(), EHR, &lookup(), &kek)
+        .await
+        .unwrap();
     create_with(&store, &plan, &key, &parameters)
         .await
         .map_err(|error| format!("create: {error}"))?;
@@ -779,10 +905,16 @@ async fn run(case: &Value) -> Result<(), String> {
             "allocate" => allocate(&case_state, step).await,
             "bulk_transition" => bulk_transition(&case_state, step).await,
             "append" => append(&case_state, step).await,
+            "change" | "reread" => Value::Null,
             "change_segment" => change_segment(&case_state, step).await,
             other => return Err(format!("step {index}: no action {other}")),
         };
         let mut got = serde_json::Map::new();
+        let outcome = match step["action"].as_str() {
+            Some("change") => change(&case_state, step, &mut got).await,
+            Some("reread") => reread_due(&case_state, step, &mut got).await,
+            _ => outcome,
+        };
         if expect.get("outcome").is_some() {
             got.insert("outcome".to_owned(), outcome);
         }
