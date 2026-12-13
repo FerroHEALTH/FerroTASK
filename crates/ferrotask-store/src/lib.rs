@@ -19,7 +19,7 @@
 //! [`commit`] keeps the engine's commit points from intent to outcome.
 //! [`dispatch`] records each dispatch with the sender its callbacks must
 //! come from, and applies a callback to the open dispatch its correlation
-//! id names.
+//! id names, and [`dispatch_due`] marks each task due to be dispatched.
 //! [`scope`] keeps the execution scopes and disarms what a left scope
 //! holds, and [`timer`] arms and fires durable timers exactly once.
 //! [`artefact`] admits a new use of an artefact by its approval state,
@@ -64,6 +64,7 @@ pub mod control;
 pub mod decision;
 pub mod deployment;
 pub mod dispatch;
+pub mod dispatch_due;
 pub mod done;
 pub mod erasure;
 pub mod erasure_replay;

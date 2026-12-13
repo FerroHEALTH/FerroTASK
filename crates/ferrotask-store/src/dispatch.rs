@@ -20,10 +20,13 @@
 
 use ferrotask_engine::automation::load::Organisation;
 use ferrotask_engine::cdr::CdrPort;
+use ferrotask_engine::condition::armed::start_origin;
+use ferrotask_engine::condition::context::Origin;
+use ferrotask_engine::dispatch::arguments::{self, ArgumentError};
 use ferrotask_engine::dispatch::exchange::{self, CallbackError, Dispatched, Dispatches};
 use ferrotask_engine::dispatch::record::{self, Recorded};
 use ferrotask_engine::dispatch::resolve::{self, ResolveError};
-use ferrotask_engine::dispatch::{CorrelationId, Dispatchable, Target};
+use ferrotask_engine::dispatch::{Arguments, CorrelationId, Dispatchable, Target};
 use ferrotask_engine::history::EventRefusal;
 use ferrotask_engine::patient::{self, Placement};
 use ferrotask_engine::{perform, phase};
@@ -100,6 +103,9 @@ pub enum DispatchError {
     /// The task breaks an invariant of the dispatch task it executes.
     #[error(transparent)]
     Resolve(#[from] ResolveError),
+    /// The system call's `input_map` does not evaluate.
+    #[error(transparent)]
+    Arguments(#[from] ArgumentError),
     /// The engine refused the callback.
     #[error(transparent)]
     Callback(#[from] CallbackError),
@@ -184,6 +190,46 @@ pub async fn prepare(
             .try_into()
             .map_err(|_length| ExecutionError::Inconsistent)?,
     })
+}
+
+/// What a system call the engine makes by itself sends and what fires it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CallInputs {
+    /// The evaluated `input_map`; none for an external request.
+    pub arguments: Arguments,
+    /// What can start the task, read from its `start` unevaluated
+    /// (`docs/architecture.md` section 10.1).
+    pub origin: Origin,
+}
+
+/// Evaluates the `input_map` of `prepared`'s system call over the context
+/// values its task reads, and classifies what starts it.
+///
+/// # Errors
+///
+/// Returns [`DispatchError::Arguments`] for an `input_map` that does not
+/// evaluate, and another [`DispatchError`] when a read fails.
+pub async fn call_inputs(
+    pool: &PgPool,
+    prepared: &Prepared,
+    key: Option<&SubjectKey>,
+) -> Result<CallInputs, DispatchError> {
+    let mut tx = pool.begin().await?;
+    let mut unit = Unit::new(&mut tx);
+    let state = unit.state(prepared.execution_id, key).await?;
+    let item = phase::plan_item(&state.definition, &prepared.task.item_id)
+        .ok_or(ExecutorError::NotInDefinition)?;
+    let origin = start_origin(&state.definition, phase::start_of(item));
+    let arguments = match prepared.dispatchable.target() {
+        Target::SystemRequest { call } => {
+            let stored = execution::values(&mut unit, prepared.execution_id, key).await?;
+            let values = crate::timing::read_by(&state, prepared.task.parent.as_ref(), &stored);
+            arguments::evaluate(&state.definition, call, &values)?
+        }
+        Target::ExternalRequest { .. } | Target::HandOff { .. } => Arguments::default(),
+    };
+    tx.commit().await?;
+    Ok(CallInputs { arguments, origin })
 }
 
 /// Who `dispatchable`'s dispatch goes to.

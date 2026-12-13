@@ -18,11 +18,13 @@
 //! a dispatch's or a callback's outcome on the task execution with every
 //! event to append.
 
+pub mod arguments;
 pub mod decision;
 pub mod exchange;
 pub mod record;
 pub mod resolve;
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -37,6 +39,7 @@ use openehr_proc::draft::proc_2_0::history::dispatch_event::DispatchEvent;
 use openehr_proc::draft::proc_2_0::history::dispatch_kind::DispatchKind;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
+use serde_json::value::RawValue;
 
 use crate::lifecycle::Commits;
 
@@ -151,6 +154,55 @@ pub struct Request {
     pub task_execution: HierObjectId,
     /// What it sends, a hand-off's `part_of` filled in.
     pub target: Target,
+    /// A system call's evaluated `input_map`.
+    pub arguments: Arguments,
+}
+
+/// The evaluated `input_map` of a `SYSTEM_CALL`: one canonical JSON value
+/// per input, by the signature's input name. Its `Debug` rendering names no
+/// value.
+#[derive(Clone, Default)]
+pub struct Arguments(BTreeMap<String, Box<RawValue>>);
+
+impl Arguments {
+    /// Takes `values`.
+    #[must_use]
+    pub fn new(values: BTreeMap<String, Box<RawValue>>) -> Self {
+        Self(values)
+    }
+
+    /// Returns the values by input name.
+    #[must_use]
+    pub fn values(&self) -> &BTreeMap<String, Box<RawValue>> {
+        &self.0
+    }
+}
+
+impl PartialEq for Arguments {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.len() == other.0.len()
+            && self
+                .0
+                .iter()
+                .zip(&other.0)
+                .all(|((name, value), (other_name, other_value))| {
+                    name == other_name && value.get() == other_value.get()
+                })
+    }
+}
+
+impl fmt::Debug for Arguments {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Arguments")
+            .field(&self.0.keys().collect::<Vec<_>>())
+            .finish()
+    }
+}
+
+impl serde::Serialize for Arguments {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
 }
 
 /// What the channel answers for a dispatch it accepted.

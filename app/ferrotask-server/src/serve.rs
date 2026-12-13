@@ -160,23 +160,24 @@ struct Acting<'a> {
 }
 
 /// Starts the lanes that open subject keys under the service identity, the
-/// recovery lane first and then the commit lane, and the lane that delivers
-/// owed dispatch cancellations, naming callbacks under `public_url`, each
-/// with its name, in the order `serve` finishes them.
+/// recovery lane first and then the commit lane, and the lane that makes
+/// due dispatches and delivers owed cancellations, naming callbacks under
+/// `public_url`, each with its name, in the order `serve` finishes them.
 fn cdr_lanes(
     store: &Store,
     cache: &Arc<SettingsCache>,
-    Acting {
+    acting: Acting<'_>,
+    kek: Option<Arc<Kek>>,
+    journal: (Arc<Lane>, Arc<Keyring>),
+    stop: &tokio::sync::watch::Sender<bool>,
+) -> Vec<(tokio::task::JoinHandle<()>, &'static str)> {
+    let Acting {
         credentials,
         access,
         declaration,
         public_url,
         ..
-    }: Acting<'_>,
-    kek: Option<Arc<Kek>>,
-    journal: (Arc<Lane>, Arc<Keyring>),
-    stop: &tokio::sync::watch::Sender<bool>,
-) -> Vec<(tokio::task::JoinHandle<()>, &'static str)> {
+    } = acting;
     let recovering = crate::recovery::start(
         store,
         cache,
@@ -187,6 +188,7 @@ fn cdr_lanes(
         stop.subscribe(),
     );
     let kek_for_deliveries = kek.clone();
+    let kek_for_dispatches = kek.clone();
     let commits = crate::commit::start(
         store,
         cache,
@@ -201,16 +203,22 @@ fn cdr_lanes(
         kek_for_deliveries,
         stop.subscribe(),
     );
+    let dispatcher = identity(
+        cache,
+        acting,
+        "the dispatch lane's identity does not build; no task is dispatched",
+    );
     let cancellations = crate::dispatch::start(
         (store, cache),
         &credentials.systems,
+        (dispatcher, kek_for_dispatches),
         public_url,
         stop.subscribe(),
     );
     [
         recovering.map(|task| (task, "the recovery lane")),
         commits.map(|task| (task, "the commit lane")),
-        cancellations.map(|task| (task, "the cancellation lane")),
+        cancellations.map(|task| (task, "the dispatch and cancellation lane")),
         deliveries.map(|task| (task, "the subscription delivery lane")),
     ]
     .into_iter()
@@ -371,28 +379,38 @@ fn callbacks(
     kek: Option<Arc<Kek>>,
     acting: Acting<'_>,
 ) -> Arc<Callbacks<Recorded<ItsRestCdr>>> {
-    let service = acting
-        .credentials
-        .service_cdr
-        .as_ref()
-        .zip(acting.access)
-        .and_then(|(identity, access)| {
-            service_cdr(
-                identity,
-                cache,
-                "the callback service's identity does not build; every callback is refused",
-            )
-            .map(|cdr| Identity {
-                client_id: identity.grant.client_id.clone(),
-                cdr: recorder(identity, cache, access).wrap(cdr.into_cdr()),
-            })
-        });
+    let service = identity(
+        cache,
+        acting,
+        "the callback service's identity does not build; every callback is refused",
+    );
     Arc::new(Callbacks::new(
         store.clone(),
         Arc::clone(cache),
         kek,
         service,
     ))
+}
+
+/// The service identity `acting` names, with its CDR calls recorded;
+/// `None`, logged as `refusal`, when none is configured or it does not
+/// build.
+fn identity(
+    cache: &Arc<SettingsCache>,
+    acting: Acting<'_>,
+    refusal: &'static str,
+) -> Option<Identity<Recorded<ItsRestCdr>>> {
+    acting
+        .credentials
+        .service_cdr
+        .as_ref()
+        .zip(acting.access)
+        .and_then(|(identity, access)| {
+            service_cdr(identity, cache, refusal).map(|cdr| Identity {
+                client_id: identity.grant.client_id.clone(),
+                cdr: recorder(identity, cache, access).wrap(cdr.into_cdr()),
+            })
+        })
 }
 
 /// The opened access record lane, its forwarder and its log, when `audit`
