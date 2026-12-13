@@ -28,6 +28,23 @@ pub const TEMPLATE: &str = include_str!("../fixtures/seed/ferrotask.e2e_note.v1.
 /// `{{index}}` to fill.
 const NOTE: &str = include_str!("../fixtures/seed/note.json");
 
+/// The operational template of the retrieve benchmark's readings: one
+/// reading `EVALUATION` whose one element is a `DV_DATE_TIME` the template
+/// constrains to a complete date.
+pub const READING_TEMPLATE: &str = include_str!("../fixtures/seed/ferrotask.e2e_reading.v1.opt");
+
+/// The id [`READING_TEMPLATE`] states.
+pub const READING_TEMPLATE_ID: &str = "ferrotask.e2e_reading.v1";
+
+/// The archetype of the reading entry.
+pub const READING_ARCHETYPE: &str = "openEHR-EHR-EVALUATION.ferrotask_reading.v1";
+
+/// The path of the reading's time from the entry root.
+pub const READING_TIME_PATH: &str = "/data[at0001]/items[at0002]/value";
+
+/// The canonical JSON of a seeded reading, with `{{start}}` to fill.
+const READING: &str = include_str!("../fixtures/seed/reading.json");
+
 /// The canonical JSON of a seeded EHR's `EHR_STATUS`, with `{{subject}}` and
 /// `{{namespace}}` to fill.
 const EHR_STATUS: &str = include_str!("../fixtures/seed/ehr_status.json");
@@ -159,20 +176,20 @@ impl Seeder {
         })
     }
 
-    /// Uploads [`TEMPLATE`] as an ADL 1.4 operational template.
+    /// Uploads `template` as an ADL 1.4 operational template.
     ///
     /// # Errors
     ///
     /// Returns [`SeedError::Send`] when the call fails and
     /// [`SeedError::Refused`] for any answer but `201` or `204`.
-    pub async fn upload_template(&self) -> Result<(), SeedError> {
+    pub async fn upload(&self, template: &'static str) -> Result<(), SeedError> {
         let url = format!("{}/definition/template/adl1.4", self.base_url);
         let response = self
             .http
             .post(&url)
             .header("Content-Type", "application/xml")
             .header("Prefer", "return=minimal")
-            .body(TEMPLATE)
+            .body(template)
             .send()
             .await
             .map_err(|source| SeedError::Send {
@@ -241,7 +258,7 @@ impl Seeder {
     /// it stays committed.
     pub async fn seed(&self, plan: &Plan) -> Result<Seeded, SeedError> {
         let started = Instant::now();
-        self.upload_template().await?;
+        self.upload(TEMPLATE).await?;
         let concurrency = plan.concurrency.max(1);
         let mut subjects: Vec<Subject> = (0..plan.ehrs).map(subject).collect();
         // NOTE: FerroTASK #653: a fresh EHRbase answers concurrent first writes 409, so the first EHR is created alone.
@@ -344,6 +361,13 @@ pub fn note(index: usize) -> String {
         .map_or_else(|| FIRST_START.to_owned(), |at| at.to_string());
     NOTE.replace("{{start}}", &start)
         .replace("{{index}}", &index.to_string())
+}
+
+/// Returns the canonical JSON of a reading taken, and its composition
+/// started, at `at`.
+#[must_use]
+pub fn reading(at: jiff::Timestamp) -> String {
+    READING.replace("{{start}}", &at.to_string())
 }
 
 /// Returns the `EHR_STATUS` that creates the EHR of `subject`, whose id and

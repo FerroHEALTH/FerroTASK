@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The retrieve benchmark (#898, #935): one subject in the testkit's reference
+# CDR seeded with a year of readings every 15 minutes, each reading's time
+# constrained to a complete date by its template. The run times the read and
+# counts the rows of a data requirement's stored query before the CDS draft's
+# time predicate and for each window after it, and fails when a window's
+# query returns fewer rows than the window keeps. The results it uploads are
+# what a maintainer commits as conformance/bench/retrieve.json. No
+# specification governs the benchmark: FerroTASK's own design.
+name: Retrieve benchmark
+
+on:
+  schedule:
+    - cron: "17 4 * * 0" # Sunday 04:17 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: bench-retrieve
+  cancel-in-progress: false
+
+jobs:
+  retrieve:
+    name: retrieve
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Run the retrieve benchmark
+        run: cargo run --release --locked -p ferrotask-bench -- retrieve --out bench-results/retrieve.json
+      - name: Upload the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: retrieve-benchmark
+          path: bench-results/retrieve.json
+          if-no-files-found: error

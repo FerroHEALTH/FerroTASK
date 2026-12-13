@@ -245,7 +245,7 @@ fn percentile(samples: &mut [Duration], percent: usize) -> u128 {
 }
 
 /// The adapter over the started CDR, its authentication off.
-fn adapter(cdr: &Cdr) -> Result<ItsRestCdr, ChangeBenchError> {
+pub(crate) fn adapter(cdr: &Cdr) -> Result<ItsRestCdr, ChangeBenchError> {
     let config = Config::new(client_tls(rustls::RootCertStore::empty())?)
         .with_timeout(Duration::from_secs(60))
         .with_retry(RetryPolicy {
