@@ -371,6 +371,7 @@ async fn loaded(stores: &Stores, plan: &WorkPlan, opt: &str) -> [u8; 32] {
             declared_id: "admission_note",
             version_label: "1.0.0",
             canonical: &serde_json::to_vec(&plan).unwrap(),
+            authentication: None,
             authors: &["author".to_owned()],
             uploader: "uploader",
             templates: &[UploadedTemplate {

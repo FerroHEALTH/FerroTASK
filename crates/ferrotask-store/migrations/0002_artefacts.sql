@@ -26,11 +26,17 @@ CREATE TABLE artefact (
   version_label text NOT NULL,
   canonical bytea NOT NULL,
   CONSTRAINT artefact_canonical_size CHECK (octet_length(canonical) <= 1048576),
-  -- A Task Planning definition's content hash names its canonical bytes, so
-  -- a parse cached under it never goes stale. A decision module's names its
-  -- canonical form without `authentication` (CDS 3.0.0 draft, Canonical
-  -- form), which the stored bytes keep.
-  CONSTRAINT artefact_content_hash CHECK (kind <> 'tp' OR content_hash = sha256(canonical)),
+  -- The content hash names the canonical bytes, so a parse cached under it
+  -- never goes stale. A decision module's canonical form leaves its
+  -- `authentication` out (CDS 3.0.0 draft, Canonical form).
+  CONSTRAINT artefact_content_hash CHECK (content_hash = sha256(canonical)),
+  -- A decision module's root `authentication` member as RFC 8785 JSON, which
+  -- its signature is verified with against the canonical bytes; NULL when it
+  -- carries none.
+  authentication bytea,
+  CONSTRAINT artefact_authentication CHECK (
+    (kind = 'cds' OR authentication IS NULL) AND octet_length(authentication) <= 1048576
+  ),
   -- The identities the artefact names as its authors (section 10.2).
   authors text[] NOT NULL,
   uploader text NOT NULL CHECK (uploader <> ''),
