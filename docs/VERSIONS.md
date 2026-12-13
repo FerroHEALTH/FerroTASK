@@ -165,7 +165,7 @@ value of a Pin cell against each file the row's "Repeated in" cell names.
 
 | Item | Pin | Ground | Repeated in |
 |---|---|---|---|
-| EL grammar | `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` at `767ce2137eef5fbf4e74251280244a831c2c874c`, the commit `openehr-lang` `0.14.1` parses | the grammar EL Appendix A includes; `openehr-lang` vendors and parses it, and FerroTASK keeps no second copy (`scripts/checks/versions.sh` refuses any tracked `*.g4`) | `docs/architecture.md` |
+| EL grammar | `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` at `767ce2137eef5fbf4e74251280244a831c2c874c`, the commit `openehr-lang` `0.14.2` parses | the grammar EL Appendix A includes; `openehr-lang` vendors and parses it, and FerroTASK keeps no second copy (`scripts/checks/versions.sh` refuses any tracked `*.g4`) | `docs/architecture.md` |
 | openEHR BASE | `Release-1.2.0`, `openEHR/specifications-BASE` at `fba868df1fad9fe15ae0483f3e3ac1c3fa94d735`; STABLE | the foundation types the engine uses, read through `openehr-base` | `docs/architecture.md` |
 | openEHR RM | `1.1.0`, the `v1_1` module of `openehr-rm` | the RM the engine's values and bindings name | `docs/architecture.md` |
 | openEHR AQL | `Release-1.1.0`, `openEHR/specifications-QUERY` at `b03c48000d17eeae1e4f8868bfba3dfb59df8b3f`; STABLE | the query language of input bindings and stored queries, read through `openehr-query` | `docs/architecture.md` |
@@ -184,20 +184,20 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 
 | Crate | Pin | Home |
 |---|---|---|
-| `openehr-base` | `0.14.1` | FerroEHR |
-| `openehr-rm` | `0.14.1` | FerroEHR |
-| `openehr-its` | `0.14.1` | FerroEHR |
-| `openehr-query` | `0.14.1` | FerroEHR |
-| `openehr-sdt` | `0.14.1` | FerroEHR |
-| `openehr-adl` | `0.14.1` | FerroEHR |
-| `openehr-am` | `0.14.1` | FerroEHR |
-| `openehr-term` | `0.14.1` | FerroEHR |
-| `openehr-lang` | `0.14.1` | FerroEHR |
-| `openehr-proc` | `0.14.1` | FerroEHR |
-| `openehr-cds` | `0.14.1` | FerroEHR |
+| `openehr-base` | `0.14.2` | FerroEHR |
+| `openehr-rm` | `0.14.2` | FerroEHR |
+| `openehr-its` | `0.14.2` | FerroEHR |
+| `openehr-query` | `0.14.2` | FerroEHR |
+| `openehr-sdt` | `0.14.2` | FerroEHR |
+| `openehr-adl` | `0.14.2` | FerroEHR |
+| `openehr-am` | `0.14.2` | FerroEHR |
+| `openehr-term` | `0.14.2` | FerroEHR |
+| `openehr-lang` | `0.14.2` | FerroEHR |
+| `openehr-proc` | `0.14.2` | FerroEHR |
+| `openehr-cds` | `0.14.2` | FerroEHR |
 | `ferrohealth-config` | `0.5.3` | FerroSYS |
 | `ferrohealth-secret` | `0.2.2` | FerroSYS |
-| `ferrohealth-telemetry` | `0.6.4` | FerroSYS |
+| `ferrohealth-telemetry` | `0.6.5` | FerroSYS |
 | `ferrohealth-health` | `0.1.1` | FerroSYS |
 | `ferrohealth-server` | `0.16.5` | FerroSYS |
 | `ferrohealth-usage-report` | `0.9.1` | FerroSYS |
@@ -206,11 +206,11 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `ferrohealth-smart` | `0.43.0` | FerroSMART |
 | `ferrohealth-session` | `0.39.0` | FerroSMART |
 | `ferrohealth-ui` | `=0.6.11` | FerroUI |
-| `ehds-logging` | `0.48.0` | FerroAUDIT |
-| `ihe-atna` | `0.48.0` | FerroAUDIT |
-| `fhir-types` | `0.9.0` | FerroBRIDGE |
-| `ferrobridge-term` | `0.34.1` | FerroBRIDGE |
-| `ferrobridge-fhirpath` | `0.11.0` | FerroBRIDGE |
+| `ehds-logging` | `0.48.1` | FerroAUDIT |
+| `ihe-atna` | `0.48.1` | FerroAUDIT |
+| `fhir-types` | `0.9.1` | FerroBRIDGE |
+| `ferrobridge-term` | `0.35.1` | FerroBRIDGE |
+| `ferrobridge-fhirpath` | `0.12.1` | FerroBRIDGE |
 
 ## Contracts
 
