@@ -63,9 +63,51 @@ pub(crate) fn body<'a>(lines: &'a [&'a str], at: usize) -> &'a [&'a str] {
     lines.get(start..end).unwrap_or_default()
 }
 
+/// Why an enumeration table could not be read.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum EnumerationError {
+    /// A row holds no item, or an item that is neither a feature name nor
+    /// a class name.
+    #[error("the row `{0}` holds no item the reader can read")]
+    Row(String),
+    /// The table lists no item.
+    #[error("the table lists no item")]
+    Empty,
+}
+
+/// True for an enumeration item: a feature name such as `draft_entry`, or
+/// a class name such as `ADMIN_ENTRY`.
+fn is_item(token: &str) -> bool {
+    !token.is_empty() && (token.chars().all(is_name) || is_class_name(token))
+}
+
+/// The item of a cell that holds one backticked item and nothing else.
+fn item(cell: &str) -> Option<String> {
+    let token = cell.trim().strip_prefix('`')?.strip_suffix('`')?;
+    is_item(token).then(|| token.to_owned())
+}
+
+/// The items of one table row: `` |`item` |Meaning `` or `` 2+|`a`, `b` ``.
+fn row_items(line: &str) -> Result<Vec<String>, EnumerationError> {
+    let unread = || EnumerationError::Row(line.to_owned());
+    if let Some(list) = line.strip_prefix("2+|") {
+        return list
+            .split(',')
+            .map(|cell| item(cell).ok_or_else(unread))
+            .collect();
+    }
+    let rest = line.strip_prefix('|').ok_or_else(unread)?;
+    let first = rest.split(" |").next().unwrap_or_default();
+    item(first).map(|i| vec![i]).ok_or_else(unread)
+}
+
 /// One enumeration from its table body, which ends at the next
 /// enumeration header when one table holds several.
-pub(crate) fn enumeration(name: &str, block: &[&str]) -> Json {
+///
+/// # Errors
+/// Returns an error when a row after the description holds no item the
+/// reader can read, or when the table lists no item.
+pub(crate) fn enumeration(name: &str, block: &[&str]) -> Result<Json, EnumerationError> {
     let end = block
         .iter()
         .position(|l| enumeration_header(l).is_some())
@@ -77,14 +119,13 @@ pub(crate) fn enumeration(name: &str, block: &[&str]) -> Json {
         .map(first_sentence)
         .unwrap_or_default();
     let mut items = Vec::new();
-    for line in block.iter().skip(1) {
-        let Some(rest) = line.strip_prefix("2+|").or_else(|| line.strip_prefix('|')) else {
-            continue;
-        };
-        let first = rest.split(" |").next().unwrap_or_default();
-        items.extend(backticked(first, is_name));
+    for line in block.iter().skip(1).filter(|l| !l.trim().is_empty()) {
+        items.extend(row_items(line)?);
     }
-    bmm::enumeration(name, doc, &items)
+    if items.is_empty() {
+        return Err(EnumerationError::Empty);
+    }
+    Ok(bmm::enumeration(name, doc, &items))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -269,4 +310,72 @@ fn invariant(line: &str) -> Option<(String, String)> {
     let suffix = name.strip_prefix("Inv_")?;
     (!suffix.is_empty() && suffix.chars().all(is_name))
         .then(|| (name.to_owned(), without_backticks(text).trim().to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EnumerationError, enumeration};
+    use crate::json::render;
+
+    fn items(block: &[&str]) -> Result<String, EnumerationError> {
+        enumeration("E", block).map(|j| render(&j, 0))
+    }
+
+    #[test]
+    fn keeps_upper_case_items() {
+        let json = items(&[
+            "2+|The RM entry classes.",
+            "|`OBSERVATION` |`OBSERVATION`.",
+            "|`ADMIN_ENTRY` |`ADMIN_ENTRY`.",
+        ])
+        .expect("upper-case items should read");
+        assert!(
+            json.contains("\"OBSERVATION\"") && json.contains("\"ADMIN_ENTRY\""),
+            "both class-name items are kept: {json}"
+        );
+    }
+
+    #[test]
+    fn reads_rows_and_lists() {
+        let rows = items(&[
+            "2+|Kinds.",
+            "|`draft_entry` |A draft.",
+            "",
+            "|`plan_activation` |A plan.",
+        ])
+        .expect("feature-name rows should read");
+        assert!(rows.contains("\"draft_entry\"") && rows.contains("\"plan_activation\""));
+        let list =
+            items(&["2+|Kinds.", "2+|`individual`, `group`"]).expect("a list row should read");
+        assert!(list.contains("\"individual\"") && list.contains("\"group\""));
+    }
+
+    #[test]
+    fn refuses_an_unread_row_and_an_empty_table() {
+        assert!(
+            matches!(
+                items(&["2+|Kinds.", "|`Mixed_Case` |No."]),
+                Err(EnumerationError::Row(_))
+            ),
+            "a mixed-case item is refused"
+        );
+        assert!(
+            matches!(
+                items(&["2+|Kinds.", "|plain |No."]),
+                Err(EnumerationError::Row(_))
+            ),
+            "a cell without backticks is refused"
+        );
+        assert!(
+            matches!(
+                items(&["2+|Kinds.", "2+|`a`, b"]),
+                Err(EnumerationError::Row(_))
+            ),
+            "a list with an unread item is refused"
+        );
+        assert!(
+            matches!(items(&["2+|Kinds."]), Err(EnumerationError::Empty)),
+            "a table with no item is refused"
+        );
+    }
 }

@@ -54,6 +54,17 @@ pub(crate) enum Error {
         /// The class.
         class: String,
     },
+    /// An enumeration table could not be read.
+    #[error("{file}: the {enumeration} enumeration: {source}")]
+    Enumeration {
+        /// The text.
+        file: String,
+        /// The enumeration.
+        enumeration: String,
+        /// The cause.
+        #[source]
+        source: table::EnumerationError,
+    },
     /// The command line is not understood.
     #[error("usage: ferrotask-draft-bmm [--check] [--root DIR]")]
     Usage,
