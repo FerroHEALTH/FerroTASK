@@ -188,8 +188,7 @@ pub(crate) async fn create(
     create_with(store, plan, key, &[volume()]).await
 }
 
-/// Creates [`EXECUTION`] of `plan` for the subject of `key` with
-/// `parameters`.
+/// Creates [`EXECUTION`] of `plan` for `key`'s subject with `parameters`.
 pub(crate) async fn create_with(
     store: &Store,
     plan: &WorkPlan,
