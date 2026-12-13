@@ -9,7 +9,7 @@
 //! attribute row `` |`name` |`Type` |1..1 |Meaning `` per attribute, and the
 //! `4+h|Functions` and `4+h|Invariants` sections. An enumeration table opens
 //! with `2+h|*NAME* enumeration`, then a `2+|` description and one row per
-//! item, or per group of items, `` |`item` |Meaning ``.
+//! item, `` |`item` |Meaning ``, or one `` 2+|`a`, `b` `` row of items.
 
 use crate::bmm::{self, ClassParts, Generics, upsert};
 use crate::json::{Json, Obj};
@@ -63,8 +63,14 @@ pub(crate) fn body<'a>(lines: &'a [&'a str], at: usize) -> &'a [&'a str] {
     lines.get(start..end).unwrap_or_default()
 }
 
-/// One enumeration from its table body.
+/// One enumeration from its table body, which ends at the next
+/// enumeration header when one table holds several.
 pub(crate) fn enumeration(name: &str, block: &[&str]) -> Json {
+    let end = block
+        .iter()
+        .position(|l| enumeration_header(l).is_some())
+        .unwrap_or(block.len());
+    let block = block.get(..end).unwrap_or_default();
     let doc = block
         .first()
         .and_then(|l| l.strip_prefix("2+|"))
@@ -72,7 +78,7 @@ pub(crate) fn enumeration(name: &str, block: &[&str]) -> Json {
         .unwrap_or_default();
     let mut items = Vec::new();
     for line in block.iter().skip(1) {
-        let Some(rest) = line.strip_prefix('|') else {
+        let Some(rest) = line.strip_prefix("2+|").or_else(|| line.strip_prefix('|')) else {
             continue;
         };
         let first = rest.split(" |").next().unwrap_or_default();

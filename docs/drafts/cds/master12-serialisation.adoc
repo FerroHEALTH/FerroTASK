@@ -46,4 +46,4 @@ A digest of an operational template in an `ARTEFACT_PIN` is SHA-256 or SHA3-512 
 
 == Examples
 
-The authoring guide of the Task Planning draft (`docs/drafts/proc/openehr_proc.adoc`, appendix "Authoring guide") shows a worked sepsis screen module beside the plan that calls it, in the JSON form of this chapter. Every example in this specification is synthetic and not for clinical use.
+The authoring guide of the Task Planning draft (`docs/drafts/proc/openehr_proc.adoc`, appendix "Authoring guide") describes a worked sepsis screen module beside the plan that calls it, and shows the plan in the JSON form of this chapter. Every example in this specification is synthetic and not for clinical use.

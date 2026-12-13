@@ -68,6 +68,10 @@ h|Attribute h|Type h|Card. h|Meaning
 |`substantial_public_interest` |Art 9(2)(g).
 |===
 
+=== Grants on plans
+
+The PROC hook "the implementation authorises a priority from patient data" (PROC, "Task priority") is filled the same way: a grant on a work plan definition names the definition's complete identifier and content digest and the tasks whose priority it covers, with the same approver, legal grounds and lapse rules as a grant on a module, and the A2b switch on. FerroTASK records the grant's `uid` as the event's `authorisation`.
+
 === Automation refusal codes
 
 These codes refine the CDS core code `A-NOT-AUTHORISED` (CDS, "Automation refusals"): FerroTASK records the most specific one that applies.
@@ -97,6 +101,29 @@ These load refusals apply when a deployment is written:
 |===
 
 `GET /decision_service` lists one `DECISION_SERVICE_DESCRIPTOR` per deployment that binds a trigger, the openEHR counterpart of CDS Hooks discovery, keyed by trigger and template where a hook is keyed by its FHIR context; FerroTASK's CDS Hooks discovery is a view of it.
+
+== Approvals, halts and settings
+
+FerroTASK fills the drafts' approval hook (CDS, "Approval and publication"; PROC, "Approval and publication") with a clinical approver who is not an author of the artefact, recorded with the classes of action the approver confirmed, so the approval lapses with the digest (`docs/architecture.md` section 10.2). An operator may halt one artefact or every artefact: a halted artefact keeps its executions' records and starts nothing new (`docs/architecture.md` section 25.10). The store's safe mode after a restore is section 25.1. Operational settings are runtime settings with rights by class (section 25.11).
+
+FerroTASK adds these codes to the terminology `openehr_proc`:
+
+[cols="2,1,5",options="header"]
+|===
+|Code |Status |Meaning
+
+|`P-NOT-DEPLOYABLE` |409 |The definition may not be deployed: it has no approval in force, or a halt holds it.
+|`P-POLICY` |422 |FerroTASK's automation policy refuses an approval's confirmed action classes or a grant.
+|===
+
+It extends the SMART on openEHR resource types of the PROC binding by `admin-<area>`, for the governance records that hold no clinical data:
+
+[cols="2,2,2,2,2,2,2",options="header"]
+|===
+|Type |Pattern over |`c` |`r` |`u` |`d` |`s`
+
+|`admin-` |the area, such as `setting`, `halt` or `subscription` |propose or set |read |decide |withdraw, release or end |list
+|===
 
 == Contests
 

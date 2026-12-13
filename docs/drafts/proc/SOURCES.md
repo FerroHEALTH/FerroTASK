@@ -26,6 +26,22 @@ which allows implementing them and forbids publishing an adapted copy. The
 schema carries structure and one-line documentation of its own, and no PROC
 text.
 
+## What PROC 1.7.0 had that the draft leaves out
+
+| PROC 1.7.0 concept | Reason |
+|---|---|
+| The materialised `M_*` classes (PROC TP §9) and the copy of the definition into each plan (PROC TP §8.1.1) | Replaced by the execution records of "Execution model", which name definition items by id. PROC TP §9.1 itself calls the materialised model non-normative. |
+| `LINKED_PLAN._target_` holding a whole `TASK_PLAN` | Replaced by references (principle 2). The nesting is what made definitions grow with link depth and forced copies of shared sub-plans. |
+| Two unordered history lists per plan (PROC TP §10) | Replaced by one ordered, segmented history per work plan execution ("History model"). |
+| Generic classes on the wire (`DISPATCHABLE_TASK<T>`, `EVENT_WAIT<P>`, `CONTEXT_VALUE<T>`) | Replaced by concrete classes, so the type name in a serialised instance is always one class name. |
+| Stored reference lists (`WORK_PLAN._event_wait_states_`, `PLAN_TIMELINE._timers_`) | Replaced by functions of `WORK_PLAN`, computed from the items, so nothing is stored twice. |
+| `CALENDAR_ENTRY` and `RESOURCE_PARTICIPATION` (PROC TP §6.2, §8.2.3) | Scheduling and resource allocation belong to the scheduling system. A plan references an external appointment through `APPOINTMENT_EVENT` and states the kind of performer through `PERFORMER_SPEC`. |
+| Cost tracking (PROC TP §6.10) | Cost accounting belongs to the financial systems, which read the history and the entries. |
+| `WORK_PLAN` and `TASK_PLAN` as `CONTENT_ITEM` (PROC TP §4.7) | Definitions are artefacts, never EHR content; the RM has no place for them. |
+| The Decision Language (PROC DL, PAUSED) | Decision logic lives in the companion Decision Modules, called through `DECISION_CALL`; conditions are EL expressions. |
+| The order tracking classes (PROC TP §6.8) | An execution names its orders in `_based_on_`, and a task that records a careflow step names its `ism_transition`; the instruction state machine of the RM tracks the order itself. |
+| Resume to an arbitrary location (PROC TP §7.2.4) | Replaced by `retry` of a terminal task execution as a new execution and by the execution operations of "Service model". PROC TP §7.2.4 lets a resume jump across branches and leaves open what happens to the tasks it passes and to work already underway, which an engine cannot decide safely. |
+
 ## Licence
 
 The drafts take the licences openEHR publishes its own specifications
