@@ -745,12 +745,10 @@
           "_type": "NAMED_VALUE",
           "name": "sex",
           "value": {
-            "_type": "CODE_PHRASE",
-            "terminology_id": {
-              "_type": "TERMINOLOGY_ID",
-              "value": "http://hl7.org/fhir/administrative-gender"
-            },
-            "code_string": "female"
+            "_type": "Terminology_code",
+            "terminology_id": "http://hl7.org/fhir/administrative-gender",
+            "code_string": "female",
+            "uri": "http://hl7.org/fhir/administrative-gender|female"
           }
         }
       ],
@@ -1065,12 +1063,10 @@
           "_type": "NAMED_VALUE",
           "name": "sex",
           "value": {
-            "_type": "CODE_PHRASE",
-            "terminology_id": {
-              "_type": "TERMINOLOGY_ID",
-              "value": "http://hl7.org/fhir/administrative-gender"
-            },
-            "code_string": "male"
+            "_type": "Terminology_code",
+            "terminology_id": "http://hl7.org/fhir/administrative-gender",
+            "code_string": "male",
+            "uri": "http://hl7.org/fhir/administrative-gender|male"
           }
         }
       ],
@@ -1278,12 +1274,10 @@
           "_type": "NAMED_VALUE",
           "name": "sex",
           "value": {
-            "_type": "CODE_PHRASE",
-            "terminology_id": {
-              "_type": "TERMINOLOGY_ID",
-              "value": "http://hl7.org/fhir/administrative-gender"
-            },
-            "code_string": "male"
+            "_type": "Terminology_code",
+            "terminology_id": "http://hl7.org/fhir/administrative-gender",
+            "code_string": "male",
+            "uri": "http://hl7.org/fhir/administrative-gender|male"
           }
         }
       ],
