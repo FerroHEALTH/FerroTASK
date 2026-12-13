@@ -8,7 +8,8 @@
 //! `EXTERNAL_REQUEST_TASK` dispatch through. It reads the target's `https`
 //! endpoint from the current `systems` setting and posts through the
 //! outbound client `[[credentials.systems]]` builds for that system or
-//! organisation, with its TLS, its credential and its retry: a
+//! organisation, with its TLS, which its token endpoint shares, its
+//! credential and its retry: a
 //! `DISPATCH_REQUEST` naming the correlation id and the callback address,
 //! or a `DISPATCH_CANCELLATION` naming the correlation id. An endpoint
 //! outside the origin of that table's `url` is refused, so a change of the
@@ -364,7 +365,7 @@ pub fn start(
     };
     let mut clients = BTreeMap::new();
     for (addressee, endpoint) in systems {
-        match OutboundClient::build(
+        match OutboundClient::build_sharing_tls(
             endpoint,
             "credentials.systems.endpoint",
             &ferrohealth_smart::config::ServerTls,
