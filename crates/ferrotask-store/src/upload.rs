@@ -4,11 +4,12 @@
 //! An artefact upload with its signed journal entry, and its replay after a
 //! restore (`docs/architecture.md` sections 8.1, 8.5 and 25.1).
 //!
-//! An upload stores the artefact's canonical bytes under their SHA-256 and
-//! each operational template it compiled against under its own, in one
+//! An upload stores the artefact's canonical bytes under their SHA-256,
+//! with a decision module's `authentication` beside them, and each
+//! operational template it compiled against under its own, in one
 //! transaction with the `artefact_upload` entry. The entry carries the
-//! canonical bytes and each template's id, format and hash, and never the
-//! template itself, which the CDR serves. A replay applies the upload again
+//! canonical bytes, the `authentication` and each template's id, format and
+//! hash, and never the template itself, which the CDR serves. A replay applies the upload again
 //! only when the CDR serves every template with the hash the entry names;
 //! otherwise the upload is refused with the reason `changed_opt` and applied
 //! nowhere, as a compile against another template would be (section 6.8),
@@ -69,6 +70,9 @@ pub struct Upload<'a> {
     pub version_label: &'a str,
     /// Its canonical bytes.
     pub canonical: &'a [u8],
+    /// A decision module's `authentication` member as RFC 8785 JSON, which
+    /// its canonical bytes leave out (CDS 3.0.0 draft, Canonical form).
+    pub authentication: Option<&'a [u8]>,
     /// The identities it names as its authors.
     pub authors: &'a [String],
     /// Who uploads it.
@@ -122,6 +126,8 @@ struct UploadEntry<'a> {
     version_label: &'a str,
     content_hash: String,
     canonical: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    authentication: Option<String>,
     authors: Vec<String>,
     uploader: &'a str,
     #[serde(borrow)]
@@ -160,6 +166,7 @@ pub async fn upload(
         version_label: upload.version_label,
         content_hash: hex::encode(content_hash),
         canonical: STANDARD.encode(upload.canonical),
+        authentication: upload.authentication.map(|bytes| STANDARD.encode(bytes)),
         authors: upload.authors.to_vec(),
         uploader: upload.uploader,
         templates,
@@ -183,6 +190,7 @@ pub async fn upload(
             version_label: upload.version_label,
             content_hash,
             canonical: upload.canonical,
+            authentication: upload.authentication,
             authors: upload.authors,
             uploader: upload.uploader,
         },
@@ -200,6 +208,7 @@ struct Stored<'a> {
     version_label: &'a str,
     content_hash: [u8; 32],
     canonical: &'a [u8],
+    authentication: Option<&'a [u8]>,
     authors: &'a [String],
     uploader: &'a str,
 }
@@ -228,13 +237,15 @@ async fn insert_artefact(
 ) -> Result<(), UploadError> {
     sqlx::query(
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, \
-         authors, uploader, journal_entry) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+         authentication, authors, uploader, journal_entry) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(stored.content_hash.as_slice())
     .bind(stored.kind.name())
     .bind(stored.declared_id)
     .bind(stored.version_label)
     .bind(stored.canonical)
+    .bind(stored.authentication)
     .bind(stored.authors)
     .bind(stored.uploader)
     .bind(appended.entry_hash.as_slice())
@@ -304,6 +315,12 @@ pub async fn replay<S: ServedTemplates + Sync>(
     let canonical = STANDARD
         .decode(&read.canonical)
         .map_err(|_unread| UploadError::Malformed("the canonical bytes are no base64"))?;
+    let authentication = read
+        .authentication
+        .as_deref()
+        .map(|encoded| STANDARD.decode(encoded))
+        .transpose()
+        .map_err(|_unread| UploadError::Malformed("the authentication bytes are no base64"))?;
     let content_hash: [u8; 32] = Sha256::digest(&canonical).into();
     if hex::encode(content_hash) != read.content_hash {
         return Err(UploadError::Malformed(
@@ -337,6 +354,7 @@ pub async fn replay<S: ServedTemplates + Sync>(
             version_label: read.version_label,
             content_hash,
             canonical: &canonical,
+            authentication: authentication.as_deref(),
             authors: &read.authors,
             uploader: read.uploader,
         },

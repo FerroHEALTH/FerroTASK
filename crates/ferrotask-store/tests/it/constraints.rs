@@ -353,3 +353,35 @@ async fn the_sixth_review_tables_hold_their_rules() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn an_artefact_is_keyed_by_its_canonical_bytes_and_only_a_module_keeps_an_authentication() {
+    if !admitted(
+        "an_artefact_is_keyed_by_its_canonical_bytes_and_only_a_module_keeps_an_authentication",
+    ) {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let row = |hash: &str, kind: &str, authentication: &str| {
+        format!(
+            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authentication, authors, uploader, journal_entry) \
+             VALUES ({hash}, '{kind}', 'demo', '1', '\\x7b7d', {authentication}, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))"
+        )
+    };
+    refused_by(
+        &application,
+        &row("decode(repeat('aa', 32), 'hex')", "cds", "NULL"),
+        "artefact_content_hash",
+    )
+    .await;
+    refused_by(
+        &application,
+        &row(ARTEFACT, "tp", "'\\x7b7d'"),
+        "artefact_authentication",
+    )
+    .await;
+    run(&application, row(ARTEFACT, "cds", "'\\x7b7d'"))
+        .await
+        .unwrap();
+}

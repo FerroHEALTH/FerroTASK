@@ -30,7 +30,8 @@ use uuid::Uuid;
 
 use crate::api_e2e::{Case, case, code, send, serve_as};
 use crate::commit_e2e::adapter;
-use crate::hooks_e2e::{Bed, uploaded};
+use crate::hooks_e2e::Bed;
+use crate::hooks_module::uploaded;
 use crate::hooks_module::{MODULE_ID, signed};
 use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase};
 

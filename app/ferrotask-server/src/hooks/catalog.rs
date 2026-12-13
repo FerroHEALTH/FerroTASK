@@ -23,6 +23,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ferrotask_cds::artefact::Artefacts;
+use ferrotask_cds::canonical::{NoModuleObject, signed_form};
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::set::{LoadedModule, ModuleSet};
 use ferrotask_cds::trust::Keyring;
@@ -244,10 +245,14 @@ impl StoreCatalog {
         {
             return Ok((Arc::clone(services), Arc::clone(deployed)));
         }
-        let modules: BTreeMap<String, Vec<u8>> = hook::modules(&mut conn)
+        let modules: Forms = hook::modules(&mut conn)
             .await
             .map_err(CatalogError)?
             .into_iter()
+            .map(|(id, canonical, authentication)| {
+                let form = signed_form(&canonical, authentication.as_deref());
+                (id, form)
+            })
             .collect();
         let definitions =
             Definitions::read(&hook::definitions(&mut conn).await.map_err(CatalogError)?);
@@ -312,6 +317,10 @@ impl DefinitionSource for Definitions {
     }
 }
 
+/// Each stored decision module's JSON form with its `authentication`, by
+/// its complete identifier.
+type Forms = BTreeMap<String, Result<Vec<u8>, NoModuleObject>>;
+
 /// The module names a decision module imports, read before it loads.
 #[derive(Deserialize)]
 struct Imports {
@@ -333,7 +342,7 @@ struct ImportedId {
 /// imports first.
 fn load(
     deployment: &Serving,
-    modules: &BTreeMap<String, Vec<u8>>,
+    modules: &Forms,
     definitions: &Definitions,
     keyring: &Keyring,
 ) -> Result<Deployed, String> {
@@ -390,7 +399,7 @@ const IMPORT_DEPTH: usize = 32;
 fn load_with_imports(
     set: &mut ModuleSet,
     id: &str,
-    modules: &BTreeMap<String, Vec<u8>>,
+    modules: &Forms,
     context: &LoadContext<'_>,
     depth: usize,
 ) -> Result<Arc<LoadedModule>, String> {
@@ -404,7 +413,9 @@ fn load_with_imports(
     }
     let bytes = modules
         .get(id)
-        .ok_or_else(|| format!("no stored module is `{id}`"))?;
+        .ok_or_else(|| format!("no stored module is `{id}`"))?
+        .as_ref()
+        .map_err(ToString::to_string)?;
     let text = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
     let imports: Imports = serde_json::from_str(text).map_err(|error| error.to_string())?;
     for import in imports.imports {

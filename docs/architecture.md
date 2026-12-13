@@ -1073,7 +1073,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 
 | Table | Holds | Mutability |
 |---|---|---|
-| `artefact` | kind (`cds` for a CDS 3.0.0 decision module, `tp` for a Task Planning definition), declared id and version label, SHA-256 content hash, canonical bytes (at most 1 MiB; a larger upload is refused), uploader, upload time | insert only; the hash is the key |
+| `artefact` | kind (`cds` for a CDS 3.0.0 decision module, `tp` for a Task Planning definition), declared id and version label, SHA-256 content hash of the canonical bytes, canonical bytes (at most 1 MiB; a larger upload is refused), a decision module's `authentication` as RFC 8785 JSON, which its canonical form leaves out and its signature is verified with, uploader, upload time | insert only; the hash is the key |
 | `template` | each OPT an artefact compiled against: template id, SHA-256 content hash, bytes | insert only; the hash is the key |
 | `artefact_template` | which OPTs each artefact compiled against at its upload, by the two hashes; an approval covers these | insert only |
 | `artefact_lifecycle` | a Task Planning definition's `set_lifecycle_state` move (PROC 2.0.0 draft, "Versioning"): artefact hash, the state moved to (`deprecated`, `rejected`), who, when | append only; the state is the latest row, the description's while there is none |
@@ -1517,7 +1517,7 @@ journal key of the role allowed to make it:
 
 | Role and key | Entry types |
 |---|---|
-| application | each artefact upload, with its canonical bytes and the hashes of the OPTs it compiled against; each approval and retirement; each grant enabled or withdrawn; each definition's lifecycle move; each halt and its release, the global halt included; each operator's release or discard of a commit point a halt held (25.10); safe mode entered and its lift; each `deployment` change, with the version's settings whole; each `user_mapping` proposal, approval and retirement; each runtime setting's proposal, approval, refusal and withdrawal, and each settings migration (25.11); each erasure request from a CDR `erase` event; each `worklist_priority` reset, pin clear, contest and reviewer's outcome, and each reviewer's outcome on a contested score |
+| application | each artefact upload, with its canonical bytes, a decision module's `authentication` and the hashes of the OPTs it compiled against; each approval and retirement; each grant enabled or withdrawn; each definition's lifecycle move; each halt and its release, the global halt included; each operator's release or discard of a commit point a halt held (25.10); safe mode entered and its lift; each `deployment` change, with the version's settings whole; each `user_mapping` proposal, approval and retirement; each runtime setting's proposal, approval, refusal and withdrawal, and each settings migration (25.11); each erasure request from a CDR `erase` event; each `worklist_priority` reset, pin clear, contest and reviewer's outcome, and each reviewer's outcome on a contested score |
 | privacy | each privacy-role erasure request; each confirmation and dismissal of a candidate; the completion of `erasure replay` |
 | signer | each restore epoch, which enters safe mode when it is not yet set, and its lost-instance record (below); each fork record of `journal resolve-fork` (below); each segment anchor and the state checkpoint after it (below) |
 

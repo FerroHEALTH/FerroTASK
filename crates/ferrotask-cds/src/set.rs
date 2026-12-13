@@ -20,7 +20,7 @@ use openehr_cds::draft::cds_3_0::module::module_lifecycle_state::ModuleLifecycle
 use openehr_cds::draft::cds_3_0::module::module_signature::ModuleSignature;
 use openehr_cds::draft::cds_3_0::module::signature_item::SignatureItem;
 
-use crate::canonical::{DigestAlgorithm, module_bytes};
+use crate::canonical::{DigestAlgorithm, authentication_bytes, module_bytes};
 use crate::check::expr::Expressions;
 use crate::check::{Ctx, items, run};
 use crate::load::{Deployment, LoadContext};
@@ -34,6 +34,7 @@ pub struct LoadedModule {
     module: DecisionModule,
     id: ModuleIdParts,
     canonical: Vec<u8>,
+    authentication: Option<Vec<u8>>,
     expressions: Expressions,
     requirements: Vec<CompiledRequirement>,
     imports: BTreeMap<String, Arc<LoadedModule>>,
@@ -56,6 +57,13 @@ impl LoadedModule {
     #[must_use]
     pub fn canonical(&self) -> &[u8] {
         &self.canonical
+    }
+
+    /// Returns the RFC 8785 bytes of the module's `authentication` member,
+    /// which its canonical form leaves out, `None` when it carries none.
+    #[must_use]
+    pub fn authentication(&self) -> Option<&[u8]> {
+        self.authentication.as_deref()
     }
 
     /// Returns the SHA-256 of the canonical bytes, the content hash the
@@ -197,7 +205,9 @@ impl ModuleSet {
         let Some(read) = read(text, &mut findings) else {
             return Err(findings.refused().into());
         };
-        let canonical = match module_bytes(&read.form) {
+        let (canonical, authentication) = match module_bytes(&read.form)
+            .and_then(|canonical| Ok((canonical, authentication_bytes(&read.form)?)))
+        {
             Ok(bytes) => bytes,
             Err(error) => {
                 findings.refuse(LoadCode::JsonShape, "", error.to_string());
@@ -233,6 +243,7 @@ impl ModuleSet {
             module: read.module,
             id: parts,
             canonical,
+            authentication,
             expressions,
             requirements,
             imports,
