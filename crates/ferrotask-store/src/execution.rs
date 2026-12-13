@@ -278,18 +278,18 @@ fn names_a_patient(item: &ItemExecution) -> bool {
 }
 
 /// The uid, plan execution, state and parent of an item execution.
-struct ItemHead<'a> {
-    uid: &'a HierObjectId,
-    plan_execution: &'a HierObjectId,
+pub(crate) struct ItemHead<'a> {
+    pub(crate) uid: &'a HierObjectId,
+    pub(crate) plan_execution: &'a HierObjectId,
     is_group: bool,
-    item_id: &'a str,
-    execution_number: i32,
+    pub(crate) item_id: &'a str,
+    pub(crate) execution_number: i32,
     parent: Option<&'a HierObjectId>,
     retry_of: Option<&'a HierObjectId>,
     state: &'a TaskState,
 }
 
-fn item_head(item: &ItemExecution) -> ItemHead<'_> {
+pub(crate) fn item_head(item: &ItemExecution) -> ItemHead<'_> {
     match item {
         ItemExecution::GroupExecution(group) => ItemHead {
             uid: &group.uid,

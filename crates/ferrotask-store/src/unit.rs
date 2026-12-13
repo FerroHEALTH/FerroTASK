@@ -15,11 +15,11 @@ use std::sync::Arc;
 
 use ferrotask_engine::arm::Timeline;
 use ferrotask_engine::history::Pending;
-use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::execution::{self, Change, ExecutionError, Stored, Write};
+use crate::execution::{self, Change, ExecutionError, Stored, Write, item_head};
 use crate::executor::ExecutorError;
 use crate::history::Head;
 use crate::seal::SubjectKey;
@@ -137,20 +137,29 @@ impl State {
         }
         let execution_id = self.work_plan.execution_id;
         for plan in &change.plans {
-            put(&mut self.plans, execution_id, *plan, |stored| {
-                stored.record.uid.clone()
-            });
+            put(&mut self.plans, execution_id, *plan, |plan| &plan.uid);
         }
-        self.plans
-            .sort_by(|a, b| plan_order(&a.record).cmp(&plan_order(&b.record)));
+        self.plans.sort_by(|a, b| {
+            (&a.record.plan_id, a.record.execution_number)
+                .cmp(&(&b.record.plan_id, b.record.execution_number))
+        });
         for item in &change.items {
-            put(&mut self.items, execution_id, *item, |stored| {
-                item_uid(&stored.record).clone()
+            put(&mut self.items, execution_id, *item, |item| {
+                item_head(item).uid
             });
         }
         let mut keyed = std::mem::take(&mut self.items)
             .into_iter()
-            .map(|stored| Ok((item_order(&stored.record)?, stored)))
+            .map(|stored| {
+                let head = item_head(&stored.record);
+                let plan_execution = execution::uuid(head.plan_execution)?;
+                let key = (
+                    plan_execution,
+                    head.item_id.to_owned(),
+                    head.execution_number,
+                );
+                Ok((key, stored))
+            })
             .collect::<Result<Vec<_>, ExecutionError>>()?;
         keyed.sort_by(|a, b| a.0.cmp(&b.0));
         self.items = keyed.into_iter().map(|(_, stored)| stored).collect();
@@ -160,62 +169,29 @@ impl State {
 
 /// Puts `write` into `records`: a new record at row version 0, a changed
 /// one in place of the record with its uid, one row version on.
-fn put<T: Clone, K: PartialEq>(
+fn put<T: Clone>(
     records: &mut Vec<Stored<T>>,
     execution_id: Uuid,
     write: Write<'_, T>,
-    uid: impl Fn(&Stored<T>) -> K,
+    uid: impl Fn(&T) -> &HierObjectId,
 ) {
-    match write {
-        Write::New(record) => records.push(Stored {
-            execution_id,
-            record: record.clone(),
-            row_version: 0,
-        }),
+    let (record, row_version) = match write {
+        Write::New(record) => (record, 0),
         Write::Changed {
             record,
             row_version,
-        } => {
-            let changed = Stored {
-                execution_id,
-                record: record.clone(),
-                row_version: row_version.saturating_add(1),
-            };
-            let key = uid(&changed);
-            if let Some(slot) = records.iter_mut().find(|stored| uid(stored) == key) {
-                *slot = changed;
-            }
-        }
-    }
-}
-
-fn plan_order(
-    plan: &openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution,
-) -> (&str, i32) {
-    (&plan.plan_id, plan.execution_number)
-}
-
-fn item_uid(
-    item: &ItemExecution,
-) -> &openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId {
-    match item {
-        ItemExecution::TaskExecution(task) => &task.uid,
-        ItemExecution::GroupExecution(group) => &group.uid,
-    }
-}
-
-/// The order [`execution::items`] reads in: plan execution, item id by
-/// byte, execution number.
-fn item_order(item: &ItemExecution) -> Result<(Uuid, String, i32), ExecutionError> {
-    let (plan_execution, item_id, number) = match item {
-        ItemExecution::TaskExecution(task) => {
-            (&task.plan_execution, &task.item_id, task.execution_number)
-        }
-        ItemExecution::GroupExecution(group) => (
-            &group.plan_execution,
-            &group.item_id,
-            group.execution_number,
-        ),
+        } => (record, row_version.saturating_add(1)),
     };
-    Ok((execution::uuid(plan_execution)?, item_id.clone(), number))
+    let stored = Stored {
+        execution_id,
+        record: record.clone(),
+        row_version,
+    };
+    match records
+        .iter_mut()
+        .find(|other| uid(&other.record) == uid(record))
+    {
+        Some(slot) => *slot = stored,
+        None => records.push(stored),
+    }
 }
