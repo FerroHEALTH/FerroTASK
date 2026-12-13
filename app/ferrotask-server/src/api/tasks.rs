@@ -39,7 +39,6 @@ use uuid::Uuid;
 
 use crate::api::binding::{self, Created, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
-use crate::api::executions::Running;
 use crate::api::external;
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
@@ -80,6 +79,20 @@ impl Api {
         principal: &Principal,
         task: Uuid,
     ) -> Result<(TaskRead, Option<SubjectKey>), ApiError> {
+        let key = self.task_key(principal, task).await?;
+        let read = executor::read_task(self.store.pool(), task, key.as_ref())
+            .await
+            .map_err(executor_error)?;
+        Ok((read, key))
+    }
+
+    /// The key the task execution `task` opens under, when `principal`
+    /// reads the EHR it is sealed under.
+    async fn task_key(
+        &self,
+        principal: &Principal,
+        task: Uuid,
+    ) -> Result<Option<SubjectKey>, ApiError> {
         let mut conn = self
             .store
             .pool()
@@ -93,14 +106,10 @@ impl Api {
                 error => ApiError::store(&error),
             })?;
         drop(conn);
-        let key = match item_key {
-            Some(key_id) => Some(self.readable_key(principal, key_id).await?),
-            None => None,
-        };
-        let read = executor::read_task(self.store.pool(), task, key.as_ref())
-            .await
-            .map_err(executor_error)?;
-        Ok((read, key))
+        match item_key {
+            Some(key_id) => Ok(Some(self.readable_key(principal, key_id).await?)),
+            None => Ok(None),
+        }
     }
 }
 
@@ -231,16 +240,26 @@ pub async fn transition(
             "a performer's commit makes a new composition, which takes no openehr-version",
         ));
     }
-    let (read, key) = api.task(&principal, task_id).await?;
-    authorised(&principal, &read)?;
+    let key = api.task_key(&principal, task_id).await?;
+    let recording = Recording {
+        data_category: DATA_CATEGORY,
+        subject: key.as_ref(),
+        service: Some(api.service.client_id()),
+        keyring: Some(&api.keyring),
+    };
+    let once = executor::read_for_transition(api.store.pool(), task_id, recording)
+        .await
+        .map_err(executor_error)?;
+    let read = &once.task;
+    authorised(&principal, read)?;
     Tag::new(task_id, read.row_version).check(&headers)?;
     let expected = read.row_version;
     let body: UpdateTaskTransition = binding::json(&body)?;
-    let Running { key, plan, refined } = api.running(read.execution_id, key).await?;
+    let (plan, refined) = (once.definition(), once.task_definitions());
     let template = match &body.composition {
         Some(_) => {
             let named = template_named(&headers)?;
-            Some(commit_template(&principal, &plan, &refined, &read.task.item_id, &named).await?)
+            Some(commit_template(&principal, plan, refined, &read.task.item_id, &named).await?)
         }
         None => None,
     };
@@ -249,7 +268,7 @@ pub async fn transition(
         source: Source::Performer,
         actor: principal.actor.clone(),
     };
-    if external::starts(&plan, &read.task.item_id, &body.transition) {
+    if external::starts(plan, &read.task.item_id, &body.transition) {
         if body.composition.is_some() || !body.entries.is_empty() {
             return Err(ApiError::new(
                 proc::REQUEST,
@@ -274,11 +293,11 @@ pub async fn transition(
         api.service.cdr(),
         Request {
             task: task_id,
-            read: &read,
+            read: &once,
             expected,
             verb: &body.transition,
-            definition: &plan,
-            task_definitions: &refined,
+            definition: plan,
+            task_definitions: refined,
             commit,
             entries: body.entries,
             rights: Rights {
@@ -292,12 +311,7 @@ pub async fn transition(
                 reason: body.reason.as_ref(),
             },
         },
-        Recording {
-            data_category: DATA_CATEGORY,
-            subject: key.as_ref(),
-            service: Some(api.service.client_id()),
-            keyring: Some(&api.keyring),
-        },
+        recording,
     )
     .await
     .map_err(refused)?;

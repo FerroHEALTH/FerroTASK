@@ -15,6 +15,8 @@
 //! [`crate::execution`], so a change and its history commit together. No
 //! specification governs the transaction boundaries: our own design.
 
+use std::sync::Arc;
+
 use ferrotask_engine::arm::{self, ArmError, Timeline};
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::condition::outcome;
@@ -62,7 +64,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::appointment::Booked;
-use crate::execution::{self, Change, ExecutionError, Replacement, Write};
+use crate::execution::{self, Change, ExecutionError, Replacement, Write, item_head};
 use crate::halt::{self, HaltError};
 use crate::history::{self, Head};
 use crate::moves::{self as store_moves, MoveError};
@@ -1170,6 +1172,110 @@ pub async fn read_task(
     })
 }
 
+/// What a caller's `transition` reads once, before its transaction: the
+/// task as [`read_task`] answers it, with the state of its execution that
+/// the transaction's unit starts from ([`transition_from`]).
+#[derive(Clone)]
+pub struct TransitionRead {
+    /// The task, its execution and its patient's EHR.
+    pub task: TaskRead,
+    pub(crate) state: Arc<State>,
+    pub(crate) key_id: Option<Uuid>,
+}
+
+impl std::fmt::Debug for TransitionRead {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TransitionRead")
+            .field("execution_id", &self.task.execution_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl TransitionRead {
+    /// The definition the execution runs.
+    #[must_use]
+    pub fn definition(&self) -> &Arc<WorkPlan> {
+        &self.state.definition
+    }
+
+    /// The task definitions its tasks refine.
+    #[must_use]
+    pub fn task_definitions(&self) -> &[TaskDefinition] {
+        &self.state.task_definitions
+    }
+}
+
+/// Reads the task execution `task` and the whole state of its execution
+/// once, opening sealed records under `recording`'s keys, for a
+/// `transition` whose unit starts from it.
+///
+/// # Errors
+///
+/// As [`read_task`].
+pub async fn read_for_transition(
+    pool: &PgPool,
+    task: Uuid,
+    recording: Recording<'_>,
+) -> Result<TransitionRead, ExecutorError> {
+    let mut conn = pool.acquire().await?;
+    let execution_id: Option<Uuid> =
+        sqlx::query_scalar("SELECT execution_id FROM item_execution WHERE item_execution_id = $1")
+            .bind(task)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let execution_id = execution_id.ok_or(ExecutionError::Unknown)?;
+    let state = State::read(&mut conn, execution_id, recording.keys()).await?;
+    let wanted = task.to_string();
+    let stored = state
+        .items
+        .iter()
+        .find(|stored| item_head(&stored.record).uid.value() == wanted)
+        .ok_or(ExecutionError::Unknown)?;
+    let ItemExecution::TaskExecution(record) = &stored.record else {
+        return Err(ExecutorError::NotATask);
+    };
+    let groups: Vec<GroupExecution> = state.groups().map(|(group, _)| group.clone()).collect();
+    let home = patient::home(&state.work_plan.record, record, &groups).cloned();
+    let read = TaskRead {
+        execution_id,
+        work_plan: state.work_plan.record.clone(),
+        task: (**record).clone(),
+        row_version: stored.row_version,
+        home,
+    };
+    Ok(TransitionRead {
+        task: read,
+        key_id: recording.subject.map(SubjectKey::key_id),
+        state: Arc::new(state),
+    })
+}
+
+/// Applies a caller's `transition` in one transaction whose unit starts
+/// from `read`, the state the caller read once ([`read_for_transition`]),
+/// so the task and its execution are not read again.
+///
+/// # Errors
+///
+/// As [`transition`].
+pub async fn transition_from<C: CdrPort + Sync>(
+    pool: &PgPool,
+    cdr: &C,
+    read: &TransitionRead,
+    transitioning: Transitioning<'_>,
+    recording: Recording<'_>,
+) -> Result<Applied, ExecutorError> {
+    let mut tx = pool.begin().await?;
+    let applied = transition_in(
+        &mut Unit::from_read(&mut tx, read),
+        cdr,
+        transitioning,
+        recording,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(applied)
+}
+
 /// The group executions of `execution_id`.
 async fn groups_of(
     tx: &mut PgConnection,
@@ -1258,7 +1364,10 @@ pub async fn transition_in<C: CdrPort + Sync>(
     recording: Recording<'_>,
 ) -> Result<Applied, ExecutorError> {
     let expected = transitioning.expected;
-    let stored = execution::item(tx, transitioning.task, recording.keys()).await?;
+    let stored = match tx.kept_item(transitioning.task) {
+        Some(kept) => kept,
+        None => Arc::new(execution::item(tx, transitioning.task, recording.keys()).await?),
+    };
     if stored.row_version != expected {
         return Err(ExecutorError::Conflict { expected });
     }
