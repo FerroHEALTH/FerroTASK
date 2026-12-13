@@ -23,6 +23,7 @@ use ferrotask_engine::perform::Rights;
 use ferrotask_server::scheduler::{Scheduler, Service};
 use ferrotask_server::settings::migrate::run as seed_settings;
 use ferrotask_server::settings::snapshot::SettingsCache;
+use ferrotask_store::subject::Keyring;
 use ferrotask_store::execution;
 use ferrotask_store::executor::{self, Transitioning};
 use ferrotask_store::history;
@@ -241,7 +242,7 @@ async fn replica(stores: &Stores, cdr: &MockServer) -> (Scheduler, MockServer) {
         stores.application.clone(),
         SettingsCache::new(stores.application.clone()),
         stores.lane(&stores.application),
-        Some(Arc::new(kek())),
+        Some(Keyring::opening(stores.application.pool().clone(), Arc::new(kek()))),
         Some(Service::new(
             SERVICE.to_owned(),
             service_cdr,

@@ -337,7 +337,7 @@ pub async fn transition(
             data_category: DATA_CATEGORY,
             subject: key.as_ref(),
             service: Some(api.service.client_id()),
-            keyring: None,
+            keyring: Some(&api.keyring),
         },
     )
     .await

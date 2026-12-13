@@ -65,7 +65,7 @@ use ferrotask_store::execution::ExecutionError;
 use ferrotask_store::executor::ExecutorError;
 use ferrotask_store::seal::{Kek, LookupKeys, SubjectKey};
 use ferrotask_store::store::Store;
-use ferrotask_store::subject;
+use ferrotask_store::subject::{self, Keyring};
 use http::Method;
 use http::request::Parts;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -171,6 +171,7 @@ pub struct Api {
     service: Service,
     kek: Arc<Kek>,
     lookup: Arc<LookupKeys>,
+    keyring: Keyring,
     operations: Option<Arc<Operations>>,
     priorities: Option<Priorities>,
     module_trust: Arc<ferrotask_cds::trust::Keyring>,
@@ -220,6 +221,11 @@ impl Api {
         keys: Keys,
     ) -> Self {
         Self {
+            keyring: Keyring::new(
+                store.pool().clone(),
+                Arc::clone(&keys.kek),
+                Arc::clone(&keys.lookup),
+            ),
             admit,
             store,
             cache,

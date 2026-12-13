@@ -30,6 +30,7 @@ use ferrotask_server::smart::Smart;
 use ferrotask_server::smart::guard::{Roster, guard};
 use ferrotask_server::smart::honours::Honours;
 use ferrotask_server::task;
+use ferrotask_store::subject::Keyring;
 use ferrotask_store::dispatch::{self, Sender, Sending};
 use ferrotask_store::executor;
 use http::StatusCode;
@@ -164,7 +165,10 @@ async fn callbacks(case: &Case) -> (Arc<Callbacks<ItsRestCdr>>, Arc<SettingsCach
     let callbacks = Arc::new(Callbacks::new(
         case.stores.application.clone(),
         Arc::clone(&cache),
-        Some(Arc::new(kek())),
+        Some(Keyring::opening(
+            case.stores.application.pool().clone(),
+            Arc::new(kek()),
+        )),
         Some(Identity {
             client_id: "ferrotask".to_owned(),
             cdr: case.adapter.clone(),

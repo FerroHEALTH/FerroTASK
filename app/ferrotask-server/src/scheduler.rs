@@ -28,9 +28,9 @@ use ferrotask_store::acknowledge::{self, AcknowledgeError};
 use ferrotask_store::execution::Stored;
 use ferrotask_store::executor::ExecutorError;
 use ferrotask_store::moves::{self, MoveError};
-use ferrotask_store::seal::{Kek, SubjectKey};
+use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
-use ferrotask_store::subject::{self, SubjectError};
+use ferrotask_store::subject::{self, Keyring, SubjectError};
 use ferrotask_store::timer::{self, ClaimInstant, DueTimer, FireError};
 use ferrotask_store::timing::{self, Fired};
 use ferrotask_store::transition::Recording;
@@ -137,7 +137,7 @@ impl TimerEffect for Recorded {
 /// identity.
 pub struct Applied {
     claimant: String,
-    kek: Option<Arc<Kek>>,
+    keyring: Option<Keyring>,
     service: Option<Service>,
 }
 
@@ -145,7 +145,7 @@ impl std::fmt::Debug for Applied {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Applied")
             .field("claimant", &self.claimant)
-            .field("kek", &self.kek.is_some())
+            .field("keyring", &self.keyring.is_some())
             .field("service", &self.service)
             .finish()
     }
@@ -190,14 +190,14 @@ impl Service {
 }
 
 impl Applied {
-    /// The effect that applies each timer as `claimant`, opening sealed
-    /// records with subject keys wrapped under `kek` and acting as
+    /// The effect that applies each timer as `claimant`, opening and
+    /// making sealed records' subject keys through `keyring` and acting as
     /// `service`; without one every timer is refused.
     #[must_use]
-    pub fn new(claimant: &str, kek: Option<Arc<Kek>>, service: Option<Service>) -> Self {
+    pub fn new(claimant: &str, keyring: Option<Keyring>, service: Option<Service>) -> Self {
         Self {
             claimant: claimant.to_owned(),
-            kek,
+            keyring,
             service,
         }
     }
@@ -261,7 +261,11 @@ impl Applied {
         let Some(key_id) = key_id else {
             return Ok(None);
         };
-        let kek = self.kek.as_deref().ok_or(AppliedError::NoKek)?;
+        let kek = self
+            .keyring
+            .as_ref()
+            .map(Keyring::kek)
+            .ok_or(AppliedError::NoKek)?;
         Ok(Some(
             subject::key_by_id(&mut *tx, key_id, kek)
                 .await?
@@ -286,7 +290,7 @@ impl Applied {
                 data_category: DATA_CATEGORY,
                 subject: key.as_ref(),
                 service: Some(&service.client_id),
-                keyring: None,
+                keyring: self.keyring.as_ref(),
             },
             &now,
         )
@@ -318,7 +322,7 @@ impl Applied {
                 data_category: DATA_CATEGORY,
                 subject: key.as_ref(),
                 service: Some(&service.client_id),
-                keyring: None,
+                keyring: self.keyring.as_ref(),
             },
         )
         .await?;
@@ -505,18 +509,18 @@ impl Scheduler {
     }
 
     /// A scheduler whose timers apply their effect through the store, as
-    /// `serve` runs it, opening sealed records under `kek` and acting as the
+    /// `serve` runs it, opening sealed records through `keyring` and acting as the
     /// service identity `service`.
     #[must_use]
     pub fn applying(
         store: Store,
         settings: Arc<SettingsCache>,
         lane: Arc<Lane>,
-        kek: Option<Arc<Kek>>,
+        keyring: Option<Keyring>,
         service: Option<Service>,
     ) -> Self {
         let claimant = claimant();
-        let effect = Arc::new(Applied::new(&claimant, kek, service));
+        let effect = Arc::new(Applied::new(&claimant, keyring, service));
         Self::new(store, settings, lane, claimant, effect)
     }
 

@@ -345,6 +345,18 @@ impl Keyring {
         }
     }
 
+    /// The keyring over `pool` when the server holds the key-encryption
+    /// key `kek`, finding keys by `lookup`; `None` without one.
+    #[must_use]
+    pub fn of(
+        pool: &PgPool,
+        kek: Option<&std::sync::Arc<Kek>>,
+        lookup: &std::sync::Arc<LookupKeys>,
+    ) -> Option<Self> {
+        let kek = std::sync::Arc::clone(kek?);
+        Some(Self::new(pool.clone(), kek, std::sync::Arc::clone(lookup)))
+    }
+
     /// The keyring over `pool` that only opens keys under `kek`, as a
     /// recomputation of timers reads them; it makes none.
     #[must_use]
@@ -354,6 +366,12 @@ impl Keyring {
             kek,
             lookup: None,
         }
+    }
+
+    /// The key-encryption key every subject key is wrapped under.
+    #[must_use]
+    pub fn kek(&self) -> &std::sync::Arc<Kek> {
+        &self.kek
     }
 
     /// The lookup keys a key is found or made by.
