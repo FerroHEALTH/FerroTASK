@@ -310,7 +310,9 @@ impl Case {
                     _ => event.pointer("/change/item_id").and_then(Value::as_str),
                 };
                 if let Some(name) = name {
-                    names.entry(target.to_owned()).or_insert_with(|| name.to_owned());
+                    names
+                        .entry(target.to_owned())
+                        .or_insert_with(|| name.to_owned());
                 }
             }
         }

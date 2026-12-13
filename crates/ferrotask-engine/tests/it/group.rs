@@ -729,7 +729,8 @@ mod additions {
     fn offer(applicability: bool, roles: Option<&[&str]>, max: Option<i64>) -> DiscretionaryItem {
         let mut item = json!({"_type": "DISCRETIONARY_ITEM", "item": performable("extra")});
         if applicability {
-            item["applicability"] = json!({"_type": "CONTEXT_EXPRESSION", "expression": "x", "type": "Boolean"});
+            item["applicability"] =
+                json!({"_type": "CONTEXT_EXPRESSION", "expression": "x", "type": "Boolean"});
         }
         if let Some(roles) = roles {
             let roles: Vec<serde_json::Value> = roles

@@ -136,15 +136,9 @@ async fn held(until: &str) -> (Stores, SubjectKey) {
         &hold,
     );
     let mut tx = stores.application.pool().begin().await.unwrap();
-    moves::open_hold(
-        &mut tx,
-        EXECUTION,
-        &hold,
-        recording(&key),
-        vec![opened],
-    )
-    .await
-    .unwrap();
+    moves::open_hold(&mut tx, EXECUTION, &hold, recording(&key), vec![opened])
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     (stores, key)
 }

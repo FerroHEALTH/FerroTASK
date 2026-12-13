@@ -54,7 +54,12 @@ pub(crate) fn moved(sequence: i64, item: Uuid, verb: &str, to: &str) -> Executio
 
 /// A status change of the execution `target` into `to`, naming the
 /// execution that replaces it when given.
-pub(crate) fn status(sequence: i64, target: Uuid, to: &str, related: Option<Uuid>) -> ExecutionEvent {
+pub(crate) fn status(
+    sequence: i64,
+    target: Uuid,
+    to: &str,
+    related: Option<Uuid>,
+) -> ExecutionEvent {
     let mut change = json!({"_type": "WORK_PLAN_EXECUTION", "status": to});
     if let Some(related) = related {
         change["replaced_by"] = id(related);

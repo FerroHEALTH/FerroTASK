@@ -11,7 +11,7 @@
 
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_server::settings::rights::{Person, Role};
-use ferrotask_store::decision::{self, UNATTENDED_ACT};
+use ferrotask_store::decision;
 use std::sync::Arc;
 
 use ferrotask_server::api::Operations;
@@ -340,23 +340,28 @@ async fn triggered(case: &Case, officer: &str) {
 /// Appends a committed act to the result `uid`, then reads it and contests
 /// it through the binding.
 async fn contested(case: &Case, (officer, reviewer): (&str, &str), uid: &str) {
+    let act_uid = Uuid::now_v7().to_string();
     let act = json!({
         "_type": "UNATTENDED_ACT_RECORD",
+        "uid": {"_type": "HIER_OBJECT_ID", "value": act_uid},
+        "subject": {"_type": "HIER_OBJECT_ID", "value": case.ehr_id},
         "result": {"_type": "HIER_OBJECT_ID", "value": uid},
         "output": "note_count",
-        "kind": "commit",
-        "grant": {"_type": "HIER_OBJECT_ID", "value": "ferrotask.eu::automation_grant.1"},
-        "approver": "clinician-b",
+        "authorisation": "ferrotask.eu::automation_grant.1",
+        "authorised_by": "clinician-b",
         "module_digest": {"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": "00"},
-        "value": "2",
+        "value": 2,
+        "committed_version": {"_type": "OBJECT_VERSION_ID", "value": "8849182c-82ad-4088-a07f-48ead4180515::ehr.example::1"},
         "time": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00Z"},
         "actor": "ferrotask-service"
     });
     let mut tx = case.stores.application.pool().begin().await.unwrap();
-    decision::append(
+    decision::append_act(
         &mut tx,
-        Uuid::parse_str(uid).unwrap(),
-        UNATTENDED_ACT,
+        (
+            Uuid::parse_str(uid).unwrap(),
+            Uuid::parse_str(&act_uid).unwrap(),
+        ),
         act.to_string().as_bytes(),
         &Kek::new("kek-a", &[0x4b; 32]).unwrap(),
     )
@@ -374,12 +379,11 @@ async fn contested(case: &Case, (officer, reviewer): (&str, &str), uid: &str) {
     )
     .await;
     assert_eq!(StatusCode::OK, status, "{acts}");
-    let act_uid = format!("{uid}::note_count");
-    assert_eq!(act_uid, acts[0]["uid"], "{acts}");
+    assert_eq!(act_uid, acts[0]["uid"]["value"], "{acts}");
     let at = format!("/unattended_act/{act_uid}");
     let (status, _, one) = send(case, officer, (Method::GET, &at), none, None).await;
     assert_eq!(StatusCode::OK, status, "{one}");
-    assert_eq!("commit", one["kind"]);
+    assert_eq!("note_count", one["output"], "{one}");
     let point_of_view =
         json!({"_type": "CONTEST", "point_of_view": "The score misreads my record."});
     let (status, tag, contest) = send(
