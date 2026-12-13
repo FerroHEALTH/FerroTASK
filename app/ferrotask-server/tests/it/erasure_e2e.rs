@@ -42,7 +42,7 @@ async fn erasure_run_journals_its_request_and_publishes_it_before_it_exits() {
     }
     let postgres = postgres().await.unwrap();
     let JobUrls {
-        ca: _,
+        ca: _ca,
         owner: owner_url,
         application,
         privacy,
