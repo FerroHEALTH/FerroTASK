@@ -31,8 +31,16 @@
 //! on a group to the open tasks within it, and `acknowledge_hold` and
 //! `expire_hold` end the hold an interrupting exit opened on a person's
 //! started task; a person's own end of a held task releases its hold, and
-//! an exit settles once its scope has no open task. A rule whose engine part has not landed is a `pending` line of
-//! the pass list naming the issue that builds it.
+//! an exit settles once its scope has no open task. `perform` applies a
+//! performer's verb through the task operation `transition`, with the
+//! performer's checks; `aggregate` reads a group's state from its members;
+//! `override_choice` checks a performer's choice of another branch; and
+//! `add_discretionary` checks an addition against the offer. A case whose
+//! `runner` is `store` runs against PostgreSQL in `ferrotask-store`'s
+//! `tp_cases` test, which holds its line of the pass list; here its rule
+//! counts as covered and its line is kept as listed. A rule whose engine
+//! part has not landed is a `pending` line of the pass list naming the
+//! issue that builds it.
 //!
 //! The run is held to the committed list: a case that passes and is not
 //! listed, or a listed pass that fails, fails this test, and so does a rule
@@ -45,7 +53,6 @@
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use ferrotask_engine::expression::proc::ProcExpressions;
@@ -98,6 +105,8 @@ use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 
 use crate::support::Modules;
 
+mod group;
+mod pass_list;
 mod timing;
 
 fn root() -> PathBuf {
@@ -271,6 +280,7 @@ struct Run {
     timing: timing::Timing,
     bound: Vec<ContextValue>,
     next_uid: u32,
+    additions: BTreeMap<(String, String), u32>,
 }
 
 /// An exit of a group whose scope still has an open task.
@@ -491,6 +501,10 @@ fn execute(run: &mut Run, step: &Value, action: &str) -> Result<Value, String> {
         "acknowledge_hold" => hold_step(run, step, true),
         "expire_hold" => hold_step(run, step, false),
         "commit" => commit_step(run, step),
+        "perform" => group::perform_step(run, step, &act),
+        "aggregate" => group::aggregate_step(run, step),
+        "override_choice" => group::override_step(run, step),
+        "add_discretionary" => group::discretionary_step(run, step),
         "tick" => timing::tick(run, step),
         "notify" => timing::notify(run, step),
         "appointment" => timing::appointment(run, step),
@@ -1377,8 +1391,9 @@ fn run(case: &Value) -> Result<(), String> {
                 step["state"].as_str().ok_or("no state")?,
             )),
             action @ ("create" | "activate" | "transition" | "retry" | "replace" | "update"
-            | "transition_table" | "commit" | "exit" | "join" | "acknowledge_hold"
-            | "expire_hold" | "tick" | "notify" | "appointment") => {
+            | "transition_table" | "commit" | "perform" | "aggregate"
+            | "override_choice" | "add_discretionary" | "exit" | "join"
+            | "acknowledge_hold" | "expire_hold" | "tick" | "notify" | "appointment") => {
                 execute(&mut execution, step, action)
                     .map_err(|error| format!("step {index}: {error}"))?
             }
@@ -1394,80 +1409,42 @@ fn run(case: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// The pass list as written: each case path with its listed result, the
-/// pending lines by rule, and the total.
-#[derive(Debug, Default)]
-struct PassList {
-    passes: BTreeSet<String>,
-    fails: BTreeMap<String, String>,
-    pending: BTreeMap<String, String>,
-    total: Option<usize>,
-}
-
-fn read_pass_list(text: &str) -> PassList {
-    let mut list = PassList::default();
-    for line in text
-        .lines()
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-    {
-        if let Some(total) = line.strip_prefix("total ") {
-            list.total = total.parse().ok();
-        } else if let Some(rest) = line.strip_prefix("fail ") {
-            let (path, reason) = rest.split_once(": ").unwrap_or((rest, ""));
-            list.fails.insert(path.to_owned(), reason.to_owned());
-        } else if let Some(rest) = line.strip_prefix("pending ") {
-            let (rule, reason) = rest.split_once(": ").unwrap_or((rest, ""));
-            list.pending.insert(rule.to_owned(), reason.to_owned());
-        } else {
-            list.passes.insert(line.to_owned());
-        }
-    }
-    list
-}
-
-fn write_pass_list(
-    results: &BTreeMap<String, Result<(), String>>,
-    pending: &BTreeMap<String, String>,
-) -> String {
-    let mut out = String::from(
-        "# SPDX-FileCopyrightText: Cadasto B.V.\n# SPDX-License-Identifier: BUSL-1.1\n",
-    );
-    for (path, result) in results {
-        match result {
-            Ok(()) => writeln!(out, "{path}"),
-            Err(reason) => writeln!(out, "fail {path}: {}", reason.replace('\n', " ")),
-        }
-        .expect("writes to a string");
-    }
-    for (rule, reason) in pending {
-        writeln!(out, "pending {rule}: {reason}").expect("writes to a string");
-    }
-    writeln!(out, "total {}", results.len() + pending.len()).expect("writes to a string");
-    out
-}
-
 #[test]
 fn the_cases_hold_to_the_pass_list() {
     let mut files = BTreeMap::new();
     case_files(&corpus().join("cases"), &mut files);
     let mut results = BTreeMap::new();
+    let mut stored = BTreeSet::new();
     let mut covered = BTreeSet::new();
     for (path, file) in &files {
         let case: Value = serde_json::from_slice(&std::fs::read(file).expect("the case reads"))
             .unwrap_or_else(|error| panic!("{path} is no JSON: {error}"));
         covered.insert(case["rule"].as_str().unwrap_or_default().to_owned());
-        results.insert(path.clone(), run(&case));
+        if case["runner"] == "store" {
+            stored.insert(path.clone());
+        } else {
+            results.insert(path.clone(), run(&case));
+        }
     }
     let list_path = corpus().join("pass-list.txt");
     let committed = std::fs::read_to_string(&list_path).unwrap_or_default();
-    let list = read_pass_list(&committed);
-    let expected = write_pass_list(&results, &list.pending);
+    let list = pass_list::read_pass_list(&committed);
+    // NOTE: the case format's own: a store case runs in ferrotask-store's `tp_cases`, which holds its line.
+    for path in &stored {
+        let listed = match list.fails.get(path) {
+            Some(reason) => Err(reason.clone()),
+            None if list.passes.contains(path) => Ok(()),
+            None => Err(pass_list::STORE_RUN.to_owned()),
+        };
+        results.insert(path.clone(), listed);
+    }
+    let expected = pass_list::write_pass_list(&results, &list.pending);
     if std::env::var("FERROTASK_PASS_LIST").as_deref() == Ok("write") {
         std::fs::write(&list_path, &expected).expect("the pass list writes");
         return;
     }
     let mut problems = Vec::new();
-    for (path, result) in &results {
+    for (path, result) in results.iter().filter(|(path, _)| !stored.contains(*path)) {
         match (result, list.passes.contains(path)) {
             (Ok(()), false) => problems.push(format!("{path} passes and is not listed as a pass")),
             (Err(reason), true) => {
