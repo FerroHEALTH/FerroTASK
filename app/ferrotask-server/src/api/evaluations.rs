@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::{Path, RawQuery};
+use axum::extract::Path;
 use axum::response::Response;
 use ferrotask_cds::set::LoadedModule;
 use ferrotask_engine::cdr::CdrPort;
@@ -192,20 +192,20 @@ pub async fn get_result(
     Ok(binding::read(&result, None))
 }
 
-/// `GET /definition/{module_id}/data_requirement?instant=…&time_zone=…`:
-/// `data_requirements` (master10) of the deployed module `module_id`.
+/// `GET /definition/{module_id}?view=data_requirement&instant=…&time_zone=…`:
+/// `data_requirements` (master10) of the deployed module `module_id`, the
+/// rest of whose `query` names the instant and the time zone.
 ///
 /// # Errors
 ///
 /// `B-REQUEST` for an `instant` or `time_zone` that does not read,
 /// `B-NOT-FOUND` for a module no deployment serves, and `B-UNAVAILABLE`.
-pub async fn data_requirements(
-    api: Shared,
-    _principal: Principal,
-    Path(module_id): Path<String>,
-    RawQuery(query): RawQuery,
+pub(crate) async fn data_requirements(
+    api: &Shared,
+    module_id: &str,
+    query: &str,
 ) -> Result<Response, ApiError> {
-    let (instant, zone) = at(query.as_deref())?;
+    let (instant, zone) = at(Some(query))?;
     let deployed = api
         .catalog
         .deployed()

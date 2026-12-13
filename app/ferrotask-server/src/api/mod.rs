@@ -499,12 +499,6 @@ impl Routes {
         )
         .route(
             &Method::GET,
-            "/definition/{definition_id}/load_report",
-            "get_load_report",
-            definitions::report,
-        )
-        .route(
-            &Method::GET,
             "/definition/{definition_id}/approval",
             "list_approvals",
             approvals::list,
@@ -532,12 +526,6 @@ impl Routes {
             "/definition/{definition_id}/lifecycle_state",
             "set_lifecycle_state",
             definitions::set_lifecycle,
-        )
-        .route(
-            &Method::GET,
-            "/definition/{definition_id}/data_requirement",
-            "data_requirements",
-            evaluations::data_requirements,
         )
         .route(
             &Method::GET,
@@ -614,12 +602,6 @@ impl Routes {
                 "/halt/{id}",
                 "release_halt",
                 halts::release,
-            )
-            .route(
-                &Method::GET,
-                "/held_commit",
-                "list_held_commits",
-                halts::held,
             )
             .route(
                 &Method::POST,

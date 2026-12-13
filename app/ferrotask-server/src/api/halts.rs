@@ -10,9 +10,9 @@
 //! the `description.value` of `openehr-audit-details`, or the body's
 //! `reason` on the `POST`. A held commit point is decided by `POST
 //! /held_commit/{commit_id}/decision`, only once the halt that held it is
-//! released. Safe mode is the halt `/halt/safe_mode`, which a restore sets
-//! and `DELETE` lifts. Every step
-//! goes through [`HaltService`] or [`crate::commit::HeldPoints`], which
+//! released, and `GET /halt` lists the points with the halts. Safe mode is
+//! the halt `/halt/safe_mode`, which a restore sets and `DELETE` lifts.
+//! Every step goes through [`HaltService`] or [`crate::commit::HeldPoints`], which
 //! audit it and take it with its signed journal entry; the guard admits
 //! only a clinical approver or an administrator and each service checks
 //! the role again. No specification governs the binding of a halt: our own
@@ -156,14 +156,46 @@ struct Halt<'a> {
     uid: &'a str,
 }
 
+/// The halts in force with the commit points they hold.
+#[derive(Debug, Serialize)]
+struct Halts {
+    #[serde(flatten)]
+    in_force: InForce,
+    held_commits: Vec<Held>,
+}
+
 /// `GET /halt`: the global switch, safe mode and every halted artefact by
-/// its identifier.
+/// its identifier, with every commit point a halt holds, the points paged
+/// by `offset` and `fetch`.
 ///
 /// # Errors
 ///
-/// [`proc::UNAVAILABLE`] when the halts cannot be read.
-pub async fn list(api: Shared, _principal: Principal) -> Result<Response, ApiError> {
-    Ok(binding::read(&in_force(&api).await?, None))
+/// [`proc::REQUEST`] for paging that does not read and
+/// [`proc::UNAVAILABLE`] when the halts or the points cannot be read.
+pub async fn list(
+    api: Shared,
+    _principal: Principal,
+    RawQuery(query): RawQuery,
+) -> Result<Response, ApiError> {
+    let page = Page::of(query.as_deref())?;
+    let held_commits = commit::held::points(api.store.pool(), page.window())
+        .await
+        .map_err(|error| ApiError::store(&error))?
+        .into_iter()
+        .map(|point| Held {
+            commit_id: point.commit_id,
+            artefact: hex::encode(point.artefact_hash),
+            template_id: point.template_id,
+            cdr_status: point.cdr_status,
+            refusal_class: point.refusal_class,
+            request_id: point.request_id,
+        })
+        .collect();
+    let halts = Halts {
+        in_force: in_force(&api).await?,
+        held_commits,
+    };
+    Ok(binding::read(&halts, None))
 }
 
 /// `GET /halt/{id}`: the halt `id` while it is in force.
@@ -275,35 +307,6 @@ struct Held {
     refusal_class: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     request_id: Option<String>,
-}
-
-/// `GET /held_commit`: every commit point a halt holds, paged by `offset`
-/// and `fetch`.
-///
-/// # Errors
-///
-/// [`proc::REQUEST`] for paging that does not read and
-/// [`proc::UNAVAILABLE`] when the points cannot be read.
-pub async fn held(
-    api: Shared,
-    _principal: Principal,
-    RawQuery(query): RawQuery,
-) -> Result<Response, ApiError> {
-    let page = Page::of(query.as_deref())?;
-    let points: Vec<Held> = commit::held::points(api.store.pool(), page.window())
-        .await
-        .map_err(|error| ApiError::store(&error))?
-        .into_iter()
-        .map(|point| Held {
-            commit_id: point.commit_id,
-            artefact: hex::encode(point.artefact_hash),
-            template_id: point.template_id,
-            cdr_status: point.cdr_status,
-            refusal_class: point.refusal_class,
-            request_id: point.request_id,
-        })
-        .collect();
-    Ok(binding::read(&points, None))
 }
 
 /// A decision on a held commit point.
