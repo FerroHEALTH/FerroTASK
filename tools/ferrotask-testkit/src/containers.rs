@@ -615,7 +615,8 @@ impl Cdr {
     }
 
     /// Replaces the server with one that runs with authentication on,
-    /// against the same database, and returns once it is ready.
+    /// against the same database, its listener serving mutual TLS under
+    /// `listener` when given, and returns once it is ready.
     ///
     /// It trusts `issuer` alone, with the rest of its `ferroehr.toml`
     /// (`FERROEHR_CONFIG`) in `extra`, such as `[authz.rbac]
@@ -631,38 +632,6 @@ impl Cdr {
     /// the new one started, and [`HarnessError::CdrNotReady`],
     /// with the tail of its log, when it does not become ready.
     pub async fn restart_authenticated(
-        &mut self,
-        issuer: &crate::issuer::TestIssuer,
-        extra: &str,
-    ) -> Result<(), HarnessError> {
-        self.restart(issuer, extra, None).await
-    }
-
-    /// Replaces the server as [`Cdr::restart_authenticated`] does, with its
-    /// listener serving TLS 1.3 and requiring a client certificate
-    /// (FerroEHR's `[server.tls] client_auth = "required"`), and returns the
-    /// material a client trusts it by and presents: the authority that
-    /// signed both certificates, and the client certificate and key. The
-    /// base URL moves to `https`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`HarnessError::Tls`] when the material cannot be made, and
-    /// otherwise as [`Cdr::restart_authenticated`].
-    pub async fn restart_authenticated_mutual_tls(
-        &mut self,
-        issuer: &crate::issuer::TestIssuer,
-        extra: &str,
-    ) -> Result<TlsMaterial, HarnessError> {
-        let listener =
-            TlsMaterial::generate(&["localhost", "127.0.0.1"]).map_err(HarnessError::Tls)?;
-        self.restart(issuer, extra, Some(&listener)).await?;
-        Ok(listener)
-    }
-
-    /// Replaces the server with one that runs with authentication on, its
-    /// listener serving mutual TLS under `listener` when given.
-    async fn restart(
         &mut self,
         issuer: &crate::issuer::TestIssuer,
         extra: &str,
@@ -731,6 +700,29 @@ impl Cdr {
         self.base_url = format!("{origin}{CDR_API_PATH}");
         self.extensions_url = format!("{origin}{CDR_EXTENSIONS_PATH}");
         Ok(())
+    }
+
+    /// Replaces the server as [`Cdr::restart_authenticated`] does, with its
+    /// listener serving TLS 1.3 and requiring a client certificate
+    /// (FerroEHR's `[server.tls] client_auth = "required"`), and returns the
+    /// material a client trusts it by and presents: the authority that
+    /// signed both certificates, and the client certificate and key. The
+    /// base URL moves to `https`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HarnessError::Tls`] when the material cannot be made, and
+    /// otherwise as [`Cdr::restart_authenticated`].
+    pub async fn restart_authenticated_mutual_tls(
+        &mut self,
+        issuer: &crate::issuer::TestIssuer,
+        extra: &str,
+    ) -> Result<TlsMaterial, HarnessError> {
+        let listener =
+            TlsMaterial::generate(&["localhost", "127.0.0.1"]).map_err(HarnessError::Tls)?;
+        self.restart_authenticated(issuer, extra, Some(&listener))
+            .await?;
+        Ok(listener)
     }
 
     /// Returns the openEHR REST API root of the started CDR.
@@ -1323,11 +1315,6 @@ const TLS_SERVER: &str = "exec docker-entrypoint.sh postgres -c ssl=on \
 const HYBRID_GROUPS: &str = " -c ssl_groups=X25519MLKEM768:X25519:prime256v1 \
                              -c shared_preload_libraries=pg_stat_statements";
 
-/// Returns the shell line `image` starts with as a TLS-only PostgreSQL.
-fn tls_entrypoint(image: PinnedImage) -> String {
-    tls_entrypoint_with(image, TLS_HBA, "", "")
-}
-
 /// Loads `pg_stat_statements`, whose counts the statement gates read.
 const STATEMENTS: &str = " -c shared_preload_libraries=pg_stat_statements";
 
@@ -1370,7 +1357,7 @@ pub(crate) fn tls_postgres_request(
             "/tls/server.crt",
             material.server_certificate().as_bytes().to_vec(),
         )
-        .with_cmd(["-c".to_owned(), tls_entrypoint(image)])
+        .with_cmd(["-c".to_owned(), tls_entrypoint_with(image, TLS_HBA, "", "")])
 }
 
 /// Starts `request` and returns the container once it meets `ready`.
@@ -1517,8 +1504,9 @@ pub(crate) fn container_error(
 mod tests {
     use super::{
         CDR, CDR_POSTGRES, CdrKind, CdrOptions, EHRBASE, EHRBASE_POSTGRES, HarnessError, IMAGES,
-        POSTGRES, POSTGRES_18, POSTGRES_DB, POSTGRES_ROLE, PinnedImage, cdr_kind, cdr_request,
-        ehrbase_request, postgres_release, take_start_lock, tls_entrypoint, tls_postgres_request,
+        POSTGRES, POSTGRES_18, POSTGRES_DB, POSTGRES_ROLE, PinnedImage, TLS_HBA, cdr_kind,
+        cdr_request, ehrbase_request, postgres_release, take_start_lock, tls_entrypoint_with,
+        tls_postgres_request,
     };
     use crate::tls::TlsMaterial;
     use std::time::Duration;
@@ -1685,12 +1673,12 @@ mod tests {
     fn only_a_postgresql_without_ssl_groups_keeps_its_default_key_exchange() {
         for image in [POSTGRES, POSTGRES_18, CDR_POSTGRES] {
             assert!(
-                tls_entrypoint(image).contains("ssl_groups=X25519MLKEM768:"),
+                tls_entrypoint_with(image, TLS_HBA, "", "").contains("ssl_groups=X25519MLKEM768:"),
                 "{} offers the hybrid key exchange first",
                 image.reference()
             );
         }
-        let ehrbase = tls_entrypoint(EHRBASE_POSTGRES);
+        let ehrbase = tls_entrypoint_with(EHRBASE_POSTGRES, TLS_HBA, "", "");
         assert!(
             !ehrbase.contains("ssl_groups"),
             "PostgreSQL 16 has no ssl_groups"

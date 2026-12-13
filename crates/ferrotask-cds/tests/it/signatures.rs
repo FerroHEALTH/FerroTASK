@@ -62,7 +62,7 @@ fn signature(format: &str, key_id: &str, value: &str) -> Value {
 }
 
 fn load(module: &Value, keyring: &Keyring) -> Result<(), LoadFailure> {
-    load_into(&mut ModuleSet::new(), module, keyring)
+    load_into(&mut ModuleSet::default(), module, keyring)
 }
 
 fn refused_with_signature(result: Result<(), LoadFailure>) -> bool {
@@ -87,13 +87,13 @@ fn an_openpgp_signature_verifies_only_under_a_trusted_key() {
         &signature("openpgp", &fingerprint, &STANDARD.encode(bytes)),
     );
 
-    let trusted = Keyring::new().with_key(
+    let trusted = Keyring::default().with_key(
         "org.example",
         TrustedKey::OpenPgp(Box::new(key.certificate().clone())),
     );
     load(&module, &trusted).expect("a trusted signature loads");
-    assert!(refused_with_signature(load(&module, &Keyring::new())));
-    let elsewhere = Keyring::new().with_key(
+    assert!(refused_with_signature(load(&module, &Keyring::default())));
+    let elsewhere = Keyring::default().with_key(
         "org.other",
         TrustedKey::OpenPgp(Box::new(key.certificate().clone())),
     );
@@ -118,7 +118,7 @@ fn a_detached_unencoded_jws_verifies_under_its_kid() {
 
     let public = pair.public_key().as_ref().to_vec();
     let trusted = |kid: &str| {
-        Keyring::new().with_key(
+        Keyring::default().with_key(
             "org.example",
             TrustedKey::Jws {
                 kid: kid.to_owned(),
@@ -153,7 +153,7 @@ fn a_signature_over_other_bytes_does_not_verify() {
             &STANDARD.encode(bytes),
         ),
     );
-    let trusted = Keyring::new().with_key(
+    let trusted = Keyring::default().with_key(
         "org.example",
         TrustedKey::OpenPgp(Box::new(key.certificate().clone())),
     );

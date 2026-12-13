@@ -17,8 +17,8 @@ fn the_unmodified_draft_example_loads() {
 
 #[test]
 fn a_loaded_module_keeps_its_signature_requirements_and_expressions() {
-    let mut set = ModuleSet::new();
-    load_into(&mut set, &example(), &Keyring::new()).expect("loads");
+    let mut set = ModuleSet::default();
+    load_into(&mut set, &example(), &Keyring::default()).expect("loads");
     let id = "org.example::cha2ds2_vasc.v1.0.0-rc.1";
     let loaded = set.get(id).expect("loaded");
     assert!(set.module(id).is_some());
@@ -73,13 +73,13 @@ fn a_loaded_module_keeps_its_signature_requirements_and_expressions() {
 
 #[test]
 fn loading_the_same_content_again_returns_the_loaded_module() {
-    let mut set = ModuleSet::new();
-    load_into(&mut set, &example(), &Keyring::new()).expect("loads");
-    load_into(&mut set, &example(), &Keyring::new()).expect("the same content loads again");
+    let mut set = ModuleSet::default();
+    load_into(&mut set, &example(), &Keyring::default()).expect("loads");
+    load_into(&mut set, &example(), &Keyring::default()).expect("the same content loads again");
     let mut changed = example();
     changed["description"]["details"][0]["purpose"] = "Another purpose.".into();
     assert!(matches!(
-        load_into(&mut set, &changed, &Keyring::new()),
+        load_into(&mut set, &changed, &Keyring::default()),
         Err(ferrotask_cds::set::LoadFailure::Conflict { .. })
     ));
 }

@@ -128,11 +128,6 @@ struct UploadEntry<'a> {
     templates: Vec<TemplateRef<'a>>,
 }
 
-/// Returns the SHA-256 of `bytes`.
-fn sha256(bytes: &[u8]) -> [u8; 32] {
-    Sha256::digest(bytes).into()
-}
-
 /// Stores `upload` with its signed journal entry inside `tx`, checked
 /// against `view`, and returns the artefact's content hash.
 ///
@@ -148,14 +143,14 @@ pub async fn upload(
     view: SinkView,
     upload: &Upload<'_>,
 ) -> Result<[u8; 32], UploadError> {
-    let content_hash = sha256(upload.canonical);
+    let content_hash: [u8; 32] = Sha256::digest(upload.canonical).into();
     let templates: Vec<TemplateRef<'_>> = upload
         .templates
         .iter()
         .map(|template| TemplateRef {
             template_id: template.template_id,
             format: template.format,
-            content_hash: hex::encode(sha256(template.content)),
+            content_hash: hex::encode(Sha256::digest(template.content)),
         })
         .collect();
     let entry = serde_json::to_string(&UploadEntry {
@@ -178,7 +173,7 @@ pub async fn upload(
     let hashes: Vec<[u8; 32]> = upload
         .templates
         .iter()
-        .map(|template| sha256(template.content))
+        .map(|template| <[u8; 32]>::from(Sha256::digest(template.content)))
         .collect();
     insert_artefact(
         tx,
@@ -218,7 +213,7 @@ async fn insert_template(
         "INSERT INTO template (content_hash, template_id, content) VALUES ($1, $2, $3) \
          ON CONFLICT (content_hash) DO NOTHING",
     )
-    .bind(sha256(content).as_slice())
+    .bind(Sha256::digest(content).as_slice())
     .bind(template_id)
     .bind(content)
     .execute(&mut *tx)
@@ -309,7 +304,7 @@ pub async fn replay<S: ServedTemplates + Sync>(
     let canonical = STANDARD
         .decode(&read.canonical)
         .map_err(|_unread| UploadError::Malformed("the canonical bytes are no base64"))?;
-    let content_hash = sha256(&canonical);
+    let content_hash: [u8; 32] = Sha256::digest(&canonical).into();
     if hex::encode(content_hash) != read.content_hash {
         return Err(UploadError::Malformed(
             "the canonical bytes do not hash to the entry's hash",
@@ -325,7 +320,7 @@ pub async fn replay<S: ServedTemplates + Sync>(
                 source,
             })?;
         match bytes {
-            Some(bytes) if hex::encode(sha256(&bytes)) == template.content_hash => {
+            Some(bytes) if hex::encode(Sha256::digest(&bytes)) == template.content_hash => {
                 fetched.push((template.template_id, bytes));
             }
             _ => return Ok(Replayed::ChangedOpt(content_hash)),
@@ -348,7 +343,10 @@ pub async fn replay<S: ServedTemplates + Sync>(
         appended,
     )
     .await?;
-    let hashes: Vec<[u8; 32]> = fetched.iter().map(|(_, bytes)| sha256(bytes)).collect();
+    let hashes: Vec<[u8; 32]> = fetched
+        .iter()
+        .map(|(_, bytes)| <[u8; 32]>::from(Sha256::digest(bytes)))
+        .collect();
     link_templates(tx, &content_hash, &hashes).await?;
     Ok(Replayed::Applied(content_hash))
 }

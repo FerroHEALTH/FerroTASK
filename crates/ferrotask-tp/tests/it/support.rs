@@ -102,7 +102,7 @@ pub(crate) fn validate_in(
 
 /// Validates `document` with the example's modules and no other definition.
 pub(crate) fn validate(document: &Value) -> Result<(), LoadError> {
-    validate_in(&Library::new(), &Modules::example(), document)
+    validate_in(&Library::default(), &Modules::example(), document)
 }
 
 /// The refusals of `document`, which must be refused.
