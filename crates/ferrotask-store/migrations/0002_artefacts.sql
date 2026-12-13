@@ -26,6 +26,10 @@ CREATE TABLE artefact (
   version_label text NOT NULL,
   canonical bytea NOT NULL,
   CONSTRAINT artefact_canonical_size CHECK (octet_length(canonical) <= 1048576),
+  -- The SHA-256 of the canonical bytes, by which a reader finds a definition
+  -- it parsed already and reads the bytes only the first time. The content
+  -- hash cannot serve: a test seeds several definitions under one hash.
+  canonical_digest bytea NOT NULL GENERATED ALWAYS AS (sha256(canonical)) STORED,
   -- The identities the artefact names as its authors (section 10.2).
   authors text[] NOT NULL,
   uploader text NOT NULL CHECK (uploader <> ''),
