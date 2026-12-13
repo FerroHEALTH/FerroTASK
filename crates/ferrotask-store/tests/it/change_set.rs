@@ -30,7 +30,8 @@ use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use uuid::Uuid;
 
-use crate::executor::{EXECUTION, activate, at, committing, create, group, nurse, task, work_plan};
+use crate::executor::performing::committing;
+use crate::executor::{EXECUTION, activate, at, create, group, nurse, task, work_plan};
 use crate::support::{SERVICE, admitted, login_as, migrated};
 
 /// The record each member keeps; its content is the route's to build.

@@ -274,7 +274,7 @@ async fn propose(
     recording: Recording<'_>,
 ) -> Result<(), ExecutorError> {
     let execution_id = state.work_plan.execution_id;
-    let prior = super::conditions::prior(
+    let prior = super::conditions::proposals::prior(
         tx,
         execution_id,
         (&task.uid, &ProposalKind::Priority, None),
@@ -328,7 +328,7 @@ async fn withdraw(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<(), ExecutorError> {
-    super::conditions::withdraw(
+    super::conditions::proposals::withdraw(
         tx,
         state,
         &task.uid,

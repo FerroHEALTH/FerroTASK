@@ -26,9 +26,11 @@ use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde_json::{Value, json};
 
+use crate::executor::performing::{available, perform};
+use crate::executor::timers::{armed, armed_scope};
 use crate::executor::{
-    EXECUTION, activate, armed, armed_scope, at, available, create, group, nurse, people, perform,
-    read_plan, recording, sequential, task, tasks, work_plan,
+    EXECUTION, activate, at, create, group, nurse, people, read_plan, recording, sequential, task,
+    tasks, work_plan,
 };
 use crate::support::{admitted, login_as, migrated};
 

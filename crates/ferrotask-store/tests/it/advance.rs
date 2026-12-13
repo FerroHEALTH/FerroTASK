@@ -21,7 +21,8 @@ use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use serde_json::json;
 
-use crate::executor::{EXECUTION, activate, create, group, perform, read_plan, task, work_plan};
+use crate::executor::performing::perform;
+use crate::executor::{EXECUTION, activate, create, group, read_plan, task, work_plan};
 use crate::support::{admitted, login_as, migrated};
 
 /// Each item execution's state, by item id and execution number.
@@ -86,7 +87,7 @@ async fn activated(plan: &WorkPlan) -> (Store, SubjectKey, impl Sized) {
 /// Moves task `item` by `verb` at its current row version, a nurse's
 /// `transition`, and returns the history head it reported.
 async fn moved(store: &Store, key: &SubjectKey, plan: &WorkPlan, item: &str, verb: &str) -> i64 {
-    let uid = crate::executor::task_uuid(store, key, item, 1).await;
+    let uid = crate::executor::timers::task_uuid(store, key, item, 1).await;
     let read = ferrotask_store::executor::read_task(store.pool(), uid, Some(key))
         .await
         .unwrap();
@@ -250,7 +251,7 @@ async fn the_next_member_reached_after_a_move_arms_its_timeout() {
     let (store, key, _containers) = activated(&plan).await;
     moved(&store, &key, &plan, "a", "commence").await;
     moved(&store, &key, &plan, "a", "finish").await;
-    let uid = crate::executor::task_uuid(&store, &key, "b", 1).await;
+    let uid = crate::executor::timers::task_uuid(&store, &key, "b", 1).await;
     let reached = ferrotask_store::executor::read_task(store.pool(), uid, Some(&key))
         .await
         .unwrap()

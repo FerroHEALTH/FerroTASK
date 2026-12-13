@@ -357,7 +357,7 @@ async fn propose(
             .collect(),
         Origin::Workflow => Vec::new(),
     };
-    let prior = timing::conditions::prior(
+    let prior = timing::conditions::proposals::prior(
         tx,
         execution_id,
         (&group.uid, &ProposalKind::Choice, Some(branch)),
