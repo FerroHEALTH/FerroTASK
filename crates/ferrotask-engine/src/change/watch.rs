@@ -26,7 +26,6 @@ use openehr_proc::draft::proc_2_0::definition::call::Call;
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::external_variable::ExternalVariable;
 use openehr_proc::draft::proc_2_0::definition::refresh_policy::RefreshPolicy;
-use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 use openehr_rm::Generation;
 
 use crate::cdr::Rows;
@@ -102,7 +101,7 @@ impl Refresh {
     /// and [`WatchError::MaxReadAge`] or [`WatchError::MaxReadAgeNegative`]
     /// for a read age the engine cannot measure by.
     pub fn of(variable: &ExternalVariable, path: &str) -> Result<Self, WatchError> {
-        match &variable.refresh {
+        match variable.refresh.as_ref().unwrap_or(&RefreshPolicy::OnUse) {
             RefreshPolicy::OnActivation => Ok(Self::Activation),
             RefreshPolicy::OnChange => Ok(Self::Change),
             RefreshPolicy::OnUse => {
@@ -225,8 +224,8 @@ pub fn specs(
             continue;
         };
         let read_by_call = match &variable.populating_call {
-            Call::QueryCall(_) | Call::SystemCall(SystemCall::SystemCall(_)) => true,
-            Call::SystemCall(SystemCall::DecisionCall(_)) => false,
+            Call::QueryCall(_) | Call::SystemCall(_) => true,
+            Call::DecisionCall(_) => false,
         };
         let Some(requirements) = variable.data_requirements.as_deref() else {
             continue;

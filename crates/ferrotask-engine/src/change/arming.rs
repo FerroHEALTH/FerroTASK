@@ -13,14 +13,13 @@
 //! variable needs, keyed by archetype id and, when given, template id. The
 //! store arms them in the item's scope and disarms them when it is left.
 
-use openehr_proc::draft::proc_2_0::definition::boolean_context_expression::BooleanContextExpression;
 use openehr_proc::draft::proc_2_0::definition::call::Call;
+use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::exit_spec::ExitSpec;
 use openehr_proc::draft::proc_2_0::definition::plan_event::PlanEvent;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::start_spec::StartSpec;
-use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 
 use crate::arm::Specs;
@@ -53,7 +52,7 @@ pub enum ArmingError {
     Condition(#[source] OutcomeError),
 }
 
-fn triggers(events: Option<&Vec<PlanEvent>>) -> impl Iterator<Item = &BooleanContextExpression> {
+fn triggers(events: Option<&Vec<PlanEvent>>) -> impl Iterator<Item = &ContextExpression> {
     events
         .into_iter()
         .flatten()
@@ -63,7 +62,7 @@ fn triggers(events: Option<&Vec<PlanEvent>>) -> impl Iterator<Item = &BooleanCon
         })
 }
 
-fn of_start(start: Option<&StartSpec>) -> impl Iterator<Item = &BooleanContextExpression> {
+fn of_start(start: Option<&StartSpec>) -> impl Iterator<Item = &ContextExpression> {
     start.into_iter().flat_map(|start| {
         start
             .preconditions
@@ -73,7 +72,7 @@ fn of_start(start: Option<&StartSpec>) -> impl Iterator<Item = &BooleanContextEx
     })
 }
 
-fn of_exit(exit: Option<&ExitSpec>) -> impl Iterator<Item = &BooleanContextExpression> {
+fn of_exit(exit: Option<&ExitSpec>) -> impl Iterator<Item = &ContextExpression> {
     exit.into_iter().flat_map(|exit| {
         exit.condition
             .as_deref()
@@ -88,9 +87,9 @@ fn of_exit(exit: Option<&ExitSpec>) -> impl Iterator<Item = &BooleanContextExpre
 /// condition and state triggers, the guards of a choice group's branches,
 /// and its repeat's `until_condition`.
 #[must_use]
-pub fn conditions(item: &PlanItem) -> Vec<&BooleanContextExpression> {
+pub fn conditions(item: &PlanItem) -> Vec<&ContextExpression> {
     let specs = Specs::of(item);
-    let mut found: Vec<&BooleanContextExpression> =
+    let mut found: Vec<&ContextExpression> =
         of_start(specs.start).chain(of_exit(specs.exit)).collect();
     if let PlanItem::ChoiceGroup(group) = item {
         for branch in &group.branches {
@@ -116,7 +115,7 @@ pub fn conditions(item: &PlanItem) -> Vec<&BooleanContextExpression> {
 /// and [`ArmingError::Condition`] for a condition that does not compile.
 pub fn arming(
     plan: &WorkPlan,
-    conditions: &[&BooleanContextExpression],
+    conditions: &[&ContextExpression],
 ) -> Result<Vec<Arming>, ArmingError> {
     let mut found = Vec::new();
     if conditions.is_empty() {
@@ -126,10 +125,7 @@ pub fn arming(
         let ContextVariable::ExternalVariable(variable) = variable else {
             continue;
         };
-        if matches!(
-            variable.populating_call,
-            Call::SystemCall(SystemCall::DecisionCall(_))
-        ) {
+        if matches!(variable.populating_call, Call::DecisionCall(_)) {
             continue;
         }
         let Some(requirements) = variable.data_requirements.as_deref() else {

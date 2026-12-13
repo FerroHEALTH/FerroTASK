@@ -21,7 +21,7 @@ use std::future::Future;
 
 use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
 use openehr_proc::draft::proc_2_0::definition::parameter_mapping::ParameterMapping;
-use openehr_proc::draft::proc_2_0::definition::system_call::SystemCallData;
+use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 use openehr_rm::v1_2::data_types::uri::dv_uri::DvUri;
 use serde_json::value::RawValue;
 
@@ -194,7 +194,7 @@ pub enum SignatureFault {
 /// Returns every [`SignatureFault`] the call shows. A call to an unknown
 /// system or operation shows that fault alone.
 pub fn check<'a, 'v>(
-    call: &SystemCallData,
+    call: &SystemCall,
     catalogue: &'a SystemCatalogue,
     variable_type: impl Fn(&str) -> Option<&'v str>,
 ) -> Result<Target<'a>, Vec<SignatureFault>> {
@@ -340,7 +340,7 @@ fn outputs<'v>(
 
 /// Returns the name of the system a call's `service` names.
 #[must_use]
-pub fn service(call: &SystemCallData) -> &str {
+pub fn service(call: &SystemCall) -> &str {
     match &call.service {
         DvUri::DvUri(uri) => uri.value.as_str(),
         DvUri::DvEhrUri(uri) => uri.value.as_str(),

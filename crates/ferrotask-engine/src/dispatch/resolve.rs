@@ -9,7 +9,6 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use openehr_proc::draft::proc_2_0::definition::call::Call;
 use openehr_proc::draft::proc_2_0::definition::dispatch_task::DispatchTask;
 use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
-use openehr_proc::draft::proc_2_0::definition::task_action::TaskAction;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 
 use super::{Dispatchable, Start, Target};
@@ -71,12 +70,7 @@ pub fn resolve(
     if callback_timeout.is_some() && !blocking {
         return Err(ResolveError::TimeoutNotBlocking);
     }
-    let entry_action = definition.is_some_and(|definition| {
-        matches!(
-            definition.action.as_deref(),
-            Some(TaskAction::EntryAction(_))
-        )
-    });
+    let entry_action = definition.is_some_and(|definition| definition.action.is_some());
     let defined_capture = definition.is_some_and(|definition| definition.capture.is_some());
     let commits = if capture.is_some() || defined_capture || entry_action {
         Commits::ToEhr
@@ -127,10 +121,9 @@ fn target(
         }
         DispatchTask::SystemRequestTask(request) => {
             let call = match request.call.as_deref() {
-                Some(SystemCall::SystemCall(call)) => call,
-                Some(SystemCall::DecisionCall(_)) => return Err(ResolveError::NotASystemCall),
+                Some(call) => call,
                 None => match definition.and_then(|definition| definition.call.as_deref()) {
-                    Some(Call::SystemCall(SystemCall::SystemCall(call))) => call,
+                    Some(Call::SystemCall(call)) => call,
                     Some(_) => return Err(ResolveError::NotASystemCall),
                     None => return Err(ResolveError::CallUnresolved),
                 },

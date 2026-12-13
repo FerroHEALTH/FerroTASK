@@ -180,7 +180,8 @@ pub fn necessity(item: &PlanItem) -> Necessity {
         PlanItem::SystemRequestTask(item) => item.required,
         PlanItem::TaskGroup(item) => item.required,
     };
-    if required {
+    // NOTE: PROC 2.0.0 draft, PLAN_ITEM.required: absent is True.
+    if required != Some(false) {
         Necessity::Required
     } else {
         Necessity::Optional
@@ -229,7 +230,7 @@ fn member_of(
     if executions.is_empty() {
         return Ok((unreached(required), Vec::new()));
     }
-    if let Some(repeat) = phase::repeat_of(item).filter(|repeat| repeat.parallel) {
+    if let Some(repeat) = phase::repeat_of(item).filter(|repeat| repeat.parallel == Some(true)) {
         let mut instances: Vec<&View<'_>> = executions.iter().collect();
         instances.sort_by_key(|view| view.number);
         let members = instances
@@ -410,7 +411,10 @@ pub fn next<'a>(
     records: &[&Record],
     deferred: &[HierObjectId],
 ) -> Result<Option<&'a PlanItem>, AdvanceError> {
-    if group.ordering != GroupOrdering::Sequential
+    if group
+        .ordering
+        .as_ref()
+        .is_some_and(|o| *o != GroupOrdering::Sequential)
         || lifecycle::outcome(&execution.state)?.is_terminal()
     {
         return Ok(None);

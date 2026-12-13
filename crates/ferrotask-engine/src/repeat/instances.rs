@@ -168,7 +168,7 @@ async fn instances<C: CdrPort>(
     let id = &parallel.item_id;
     let item = plan_item(plan, id).ok_or_else(|| fault(InstancesError::NotParallel(id.clone())))?;
     let repeat = repeat_of(item)
-        .filter(|repeat| repeat.parallel)
+        .filter(|repeat| repeat.parallel == Some(true))
         .ok_or_else(|| fault(InstancesError::NotParallel(id.clone())))?;
     let elements = elements(plan, values, item, id).map_err(fault)?;
     let place = Place {
@@ -221,7 +221,7 @@ async fn instances<C: CdrPort>(
         }
         // NOTE: PROC 2.0.0 draft, REPEAT_SPEC.instance_is_focus: each element is a PARTY_REF to a
         // patient that becomes the instance's focus, with its EHR in the instance's ehr_id.
-        if repeat.instance_is_focus {
+        if repeat.instance_is_focus == Some(true) {
             let focus = element
                 .as_ref()
                 .map(focus::reference)

@@ -158,7 +158,11 @@ pub fn exit(
     exit: &Exit<'_>,
     hold_uid: &mut dyn FnMut() -> HierObjectId,
 ) -> Result<Exiting, ExitError> {
-    let outcome = &exit.spec.outcome;
+    let outcome = exit
+        .spec
+        .outcome
+        .as_ref()
+        .unwrap_or(&ExitOutcome::Cancelled);
     let verb = unstarted_verb(outcome)?;
     if matches!(exit.item, Exited::Task(_)) && *outcome == ExitOutcome::Completed {
         return Err(ExitError::CompletedTask);
@@ -207,7 +211,7 @@ pub fn exit(
         }
         // NOTE: PROC 2.0.0 draft, EXIT_SPEC: without `interrupting` the exit leaves started work
         // to finish, and completes when it has ended.
-        if !exit.spec.interrupting {
+        if exit.spec.interrupting != Some(true) {
             exiting.open.push(task.uid.clone());
             continue;
         }
@@ -228,7 +232,11 @@ fn interrupt(
     hold_uid: &mut dyn FnMut() -> HierObjectId,
 ) -> Result<(), ExitError> {
     let task = open.execution;
-    let outcome = &exit.spec.outcome;
+    let outcome = exit
+        .spec
+        .outcome
+        .as_ref()
+        .unwrap_or(&ExitOutcome::Cancelled);
     match open.work {
         Work::Person => {
             let opened = hold::open(

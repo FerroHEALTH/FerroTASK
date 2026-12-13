@@ -22,9 +22,7 @@ use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
 use openehr_lang::v1_1::el::value::ElValue;
-use openehr_proc::draft::proc_2_0::definition::context_expression::{
-    ContextExpression, ContextExpressionData,
-};
+use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
@@ -149,11 +147,11 @@ pub fn value(
     expression: &ContextExpression,
     values: &[Supplied],
 ) -> Result<Option<ElValue>, FocusError> {
-    let ContextExpression::ContextExpression(ContextExpressionData {
+    let ContextExpression {
         expression: Some(source),
         library_ref: None,
         ..
-    }) = expression
+    } = expression
     else {
         return Err(FocusError::Library);
     };

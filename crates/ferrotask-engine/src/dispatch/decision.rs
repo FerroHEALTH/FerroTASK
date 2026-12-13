@@ -105,7 +105,7 @@ pub fn clinical_use(lifecycle_state: &str) -> bool {
 #[must_use]
 pub fn request(call: &Call<'_>) -> EvaluationRequest {
     EvaluationRequest {
-        module: call.definition.module.clone(),
+        module: Some(call.definition.module.clone()),
         subject: call.subject.clone(),
         instant: call.instant.clone(),
         time_zone: call.time_zone.clone(),
@@ -116,6 +116,8 @@ pub fn request(call: &Call<'_>) -> EvaluationRequest {
         requested_time: call.instant.clone(),
         request_id: Some(call.request_id.clone()),
         context: None,
+        // NOTE: CDS 3.0.0 draft master10, "Kept results and decision records": a call that keeps the result's uid sets `record`.
+        record: call.definition.result_variable.is_some().then_some(true),
     }
 }
 
@@ -131,14 +133,18 @@ pub struct DecisionTask<'a> {
 }
 
 /// One context variable a call sets.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "an OUTPUT_VALUE holds its value as canonical JSON, the wire seam of the generated model"
+)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Binding {
     /// The variable's name.
     pub variable: String,
     /// The value's state.
     pub state: ValueState,
-    /// The output's written value, when `state` is `present`.
-    pub value: Option<String>,
+    /// The output's value in canonical JSON, when `state` is `present`.
+    pub value: Option<Box<serde_json::Value>>,
 }
 
 /// What a decision call did.
@@ -240,8 +246,15 @@ fn mapped(call: &DecisionCall, result: &EvaluationResult) -> Vec<Binding> {
 /// Returns the value an `EXTERNAL_VARIABLE` populated by a decision call
 /// takes from `result`: the output named `output` of a `completed` result,
 /// `absent` for `not_applicable` and `unknown` otherwise.
+#[expect(
+    clippy::disallowed_types,
+    reason = "an OUTPUT_VALUE holds its value as canonical JSON, the wire seam of the generated model"
+)]
 #[must_use]
-pub fn external_value(result: &EvaluationResult, output: &str) -> (ValueState, Option<String>) {
+pub fn external_value(
+    result: &EvaluationResult,
+    output: &str,
+) -> (ValueState, Option<Box<serde_json::Value>>) {
     match result.status {
         EvaluationStatus::Completed => result
             .outputs
@@ -340,7 +353,10 @@ pub async fn decide<S: DecisionService>(
         decided.bindings.push(Binding {
             variable: name.clone(),
             state: ValueState::Present,
-            value: Some(uid.value().to_owned()),
+            value: Some(Box::new(serde_json::json!({
+                "_type": "HIER_OBJECT_ID",
+                "value": uid.value(),
+            }))),
         });
     }
     if let Some(task) = task {

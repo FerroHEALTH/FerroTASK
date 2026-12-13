@@ -33,7 +33,7 @@ use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTi
 use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::performer_spec::PerformerSpec;
-use openehr_proc::draft::proc_2_0::definition::system_call::SystemCallData;
+use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 use openehr_proc::draft::proc_2_0::definition::timeout_spec::TimeoutSpec;
 use openehr_proc::draft::proc_2_0::execution::callback_outcome::CallbackOutcome;
 use openehr_proc::draft::proc_2_0::history::dispatch_event::DispatchEvent;
@@ -127,7 +127,7 @@ pub enum Target {
     /// A `SYSTEM_REQUEST_TASK`: a request to an application or service.
     SystemRequest {
         /// The call, never a `DECISION_CALL`.
-        call: Box<SystemCallData>,
+        call: Box<SystemCall>,
     },
 }
 

@@ -17,7 +17,7 @@
 //! state trigger occurs by its `edge`, given what it was when last
 //! evaluated.
 
-use openehr_proc::draft::proc_2_0::definition::boolean_context_expression::BooleanContextExpression;
+use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
 use openehr_proc::draft::proc_2_0::definition::exit_spec::ExitSpec;
 use openehr_proc::draft::proc_2_0::definition::start_spec::StartSpec;
 use openehr_proc::draft::proc_2_0::definition::state_trigger::StateTrigger;
@@ -196,7 +196,8 @@ pub fn trigger(
     let (classification, basis) = classified(plan, &trigger.condition, values)?;
     let is_true = classification == Classification::True;
     // NOTE: PROC 2.0.0 draft, STATE_TRIGGER: False, absent and unknown never make it occur.
-    let occurs = match (&trigger.edge, when) {
+    let edge = trigger.edge.as_ref().unwrap_or(&TriggerEdge::BecomesTrue);
+    let occurs = match (edge, when) {
         (TriggerEdge::Other(edge), _) => return Err(TriggerError::NotAnEdge(edge.clone())),
         (TriggerEdge::BecomesTrue, Evaluation::Arming) => false,
         (TriggerEdge::IsTrue, Evaluation::Arming) => is_true,
@@ -216,7 +217,7 @@ pub fn trigger(
 /// Returns the [`OutcomeError`] of an expression that does not compile.
 pub fn reads(
     plan: &WorkPlan,
-    expression: &BooleanContextExpression,
+    expression: &ContextExpression,
     variable: &str,
 ) -> Result<bool, OutcomeError> {
     let (context, condition) = outcome::compile(plan, expression)?;
@@ -228,7 +229,7 @@ pub fn reads(
 /// `expression` evaluated and classified, with its basis.
 fn classified(
     plan: &WorkPlan,
-    expression: &BooleanContextExpression,
+    expression: &ContextExpression,
     values: &[&ContextValue],
 ) -> Result<(Classification, Basis), OutcomeError> {
     let (context, condition) = outcome::compile(plan, expression)?;

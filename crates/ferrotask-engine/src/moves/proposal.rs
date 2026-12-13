@@ -60,6 +60,9 @@ pub struct Candidate {
     pub target: HierObjectId,
     /// The kind of move.
     pub kind: ProposalKind,
+    /// What raised the move: the holder's `id`, `/` and the attribute path
+    /// within it, such as `assess/exit/events/0`.
+    pub source: String,
     /// For a move of a task, the verb it would apply.
     pub transition: Option<TaskTransition>,
     /// For a choice, the branch it would choose.
@@ -244,9 +247,13 @@ pub fn propose(
         work_plan_execution: candidate.work_plan_execution,
         target: candidate.target,
         kind: candidate.kind,
+        source: candidate.source,
         transition: candidate.transition,
         branch_id: candidate.branch_id,
+        priority: None,
+        arguments: None,
         basis: (!candidate.basis.is_empty()).then_some(candidate.basis),
+        results: None,
         state: ProposalState::Pending,
         created_time: stamp.time(),
         decided_time: None,

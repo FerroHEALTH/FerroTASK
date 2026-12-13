@@ -379,6 +379,7 @@ async fn propose(
             work_plan_execution: state.work_plan.record.uid.clone(),
             target: group.uid.clone(),
             kind: ProposalKind::Choice,
+            source: format!("{}/branches", group.item_id),
             transition: None,
             branch_id: Some(branch.to_owned()),
             basis,
