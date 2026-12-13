@@ -46,10 +46,32 @@ const ENTRY_CLASSES: [&str; 5] = [
     "ADMIN_ENTRY",
 ];
 
+/// Where a candidate's composition comes from.
+#[derive(Clone)]
+enum Source {
+    /// A committed version.
+    Committed(ObjectVersionId),
+    /// The composition at this position in the request's
+    /// `context.draft_compositions`, from 1 (master06, "The composition
+    /// being edited").
+    Draft(i32),
+}
+
+impl Source {
+    /// The version identifier the retrieve orders by: a draft's position
+    /// orders after every committed version (FerroTASK's own design).
+    fn order(&self) -> String {
+        match self {
+            Self::Committed(version) => version.value().to_owned(),
+            Self::Draft(index) => format!("~draft:{index:010}"),
+        }
+    }
+}
+
 /// One entry of a composition in the subject's EHR.
 #[derive(Clone)]
 struct Candidate {
-    version_uid: ObjectVersionId,
+    source: Source,
     template_id: Option<String>,
     context_start: Option<String>,
     position: u32,
@@ -82,12 +104,6 @@ impl std::fmt::Debug for Ehr {
 pub struct UnreadComposition(#[source] serde_json::Error);
 
 impl Ehr {
-    /// Returns an EHR with no composition.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Adds the latest version `version_uid` of a composition, with every
     /// entry it holds in depth-first order.
     ///
@@ -95,13 +111,41 @@ impl Ehr {
     ///
     /// Returns [`UnreadComposition`] when the composition does not
     /// serialise to its canonical JSON.
+    pub fn add(
+        &mut self,
+        version_uid: &ObjectVersionId,
+        composition: &Composition,
+    ) -> Result<(), UnreadComposition> {
+        self.push(&Source::Committed(version_uid.clone()), composition)
+    }
+
+    /// Adds the composition being edited at position `index` of the
+    /// request's `context.draft_compositions`, from 1, in place of the
+    /// committed latest version of the versioned composition its `uid`
+    /// names (master06, "The composition being edited").
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnreadComposition`] when the composition does not
+    /// serialise to its canonical JSON.
+    pub fn edit(&mut self, index: i32, composition: &Composition) -> Result<(), UnreadComposition> {
+        if let Some(uid) = &composition.uid {
+            let object = versioned_object(uid.value());
+            self.candidates.retain(|candidate| match &candidate.source {
+                Source::Committed(version) => versioned_object(version.value()) != object,
+                Source::Draft(_) => true,
+            });
+        }
+        self.push(&Source::Draft(index), composition)
+    }
+
     #[expect(
         clippy::disallowed_types,
         reason = "an entry is read by archetype path from its canonical ITS-JSON, the seam to openehr-rm"
     )]
-    pub fn add(
+    fn push(
         &mut self,
-        version_uid: &ObjectVersionId,
+        source: &Source,
         composition: &Composition,
     ) -> Result<(), UnreadComposition> {
         let json = serde_json::to_value(composition).map_err(UnreadComposition)?;
@@ -118,7 +162,7 @@ impl Ehr {
         collect_entries(&json, &mut entries);
         for (index, entry) in entries.into_iter().enumerate() {
             self.candidates.push(Candidate {
-                version_uid: version_uid.clone(),
+                source: source.clone(),
                 template_id: template_id.clone(),
                 context_start: context_start.clone(),
                 position: u32::try_from(index + 1).unwrap_or(u32::MAX),
@@ -127,6 +171,13 @@ impl Ehr {
         }
         Ok(())
     }
+}
+
+/// The versioned object a composition `uid` names: the part before its
+/// first `::` (BASE, `OBJECT_VERSION_ID`).
+#[must_use]
+pub fn versioned_object(uid: &str) -> &str {
+    uid.split_once("::").map_or(uid, |(object, _)| object)
 }
 
 /// Why the subject's EHR could not be read for an evaluation.
@@ -216,7 +267,7 @@ impl Ehr {
                 versions.entry(uid).or_insert(requirement.name());
             }
         }
-        let mut read = Self::new();
+        let mut read = Self::default();
         for (uid, requirement) in versions {
             let version_uid =
                 ObjectVersionId::new(uid.clone()).map_err(|_unread| ReadError::Row {
@@ -443,7 +494,7 @@ fn anchor_of(value: &ElValue, run: &Run<'_>) -> Option<Anchor> {
 /// One row before the retrieve steps, with what the result records of it.
 struct Built {
     row: rows::Row<Key>,
-    version_uid: ObjectVersionId,
+    source: Source,
     record: Record,
     digest: ContentDigest,
     anchor_text: Option<String>,
@@ -494,7 +545,14 @@ pub(crate) fn retrieve(
         let b = find(row)?;
         inputs.push(InputRecord {
             requirement: requirement.name().to_owned(),
-            version_uid: b.version_uid.clone(),
+            version_uid: match &b.source {
+                Source::Committed(version) => Some(version.clone()),
+                Source::Draft(_) => None,
+            },
+            draft_index: match b.source {
+                Source::Committed(_) => None,
+                Source::Draft(index) => Some(index),
+            },
             entry_position: i32::try_from(b.row.entry_position).ok()?,
             event_position: (b.row.event_position > 0)
                 .then(|| i32::try_from(b.row.event_position).ok())
@@ -614,11 +672,11 @@ fn rows_of(
                 anchor,
                 selection,
                 keys,
-                version: candidate.version_uid.value().to_owned(),
+                version: candidate.source.order(),
                 entry_position: candidate.position,
                 event_position,
             },
-            version_uid: candidate.version_uid.clone(),
+            source: candidate.source.clone(),
             record: Record::with_flavours(fields, flavours),
             digest: digest.clone(),
             anchor_text: anchor_value,

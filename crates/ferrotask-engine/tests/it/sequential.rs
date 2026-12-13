@@ -11,6 +11,7 @@
     reason = "the repeated item is built as canonical JSON, the wire seam of the generated model"
 )]
 
+use crate::fixture::uid;
 use ferrotask_engine::arm::{NoAppointments, Slot, Timeline};
 use ferrotask_engine::execution::{Act, Caller, Source};
 use ferrotask_engine::phase::Place;
@@ -19,17 +20,12 @@ use ferrotask_engine::repeat::sequential::{
 };
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 use serde_json::{Value, json};
-
-fn uid(n: u32) -> HierObjectId {
-    HierObjectId::new(format!("6f1d2a3b-0000-4000-8000-{n:012}")).unwrap()
-}
 
 fn at(text: &str) -> Timestamp {
     text.parse().unwrap()

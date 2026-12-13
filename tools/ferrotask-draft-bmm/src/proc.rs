@@ -60,10 +60,10 @@ fn header() -> Obj {
         "openehr_cds_3.0.0-draft",
     ]
     .iter()
-    .fold(Obj::new(), |o, id| {
-        o.put(id, Obj::new().put("id", Json::str(*id)).done())
+    .fold(Obj::default(), |o, id| {
+        o.put(id, Obj::default().put("id", Json::str(*id)).done())
     });
-    Obj::new()
+    Obj::default()
         .put("bmm_version", Json::str("2.4"))
         .put("rm_publisher", Json::str("openehr"))
         .put("schema_name", Json::str("proc"))
@@ -165,15 +165,18 @@ pub(crate) fn generate(text: &str) -> Result<String, Error> {
             .map_or(DEFINITION, |(_, p)| *p);
         packages.add(package, &name);
     }
-    let packages_json = packages.order.into_iter().fold(Obj::new(), |o, (p, cs)| {
-        o.put(
-            p,
-            Obj::new()
-                .put("name", Json::str(p))
-                .put("classes", Json::strs(&cs))
-                .done(),
-        )
-    });
+    let packages_json = packages
+        .order
+        .into_iter()
+        .fold(Obj::default(), |o, (p, cs)| {
+            o.put(
+                p,
+                Obj::default()
+                    .put("name", Json::str(p))
+                    .put("classes", Json::strs(&cs))
+                    .done(),
+            )
+        });
     let schema = header()
         .put("packages", packages_json.done())
         .put("class_definitions", Json::Obj(classes))
@@ -355,7 +358,7 @@ fn function(name: &str, params: &str, ty: &str, card: &str, doc: String) -> Json
                 .collect(),
         )
     });
-    Obj::new()
+    Obj::default()
         .put("name", Json::str(name))
         .put("documentation", Json::str(doc))
         .put_some("parameters", params_json)

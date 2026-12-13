@@ -29,7 +29,7 @@ pub(crate) fn module_scope(
     module: &DecisionModule,
     imports: &dyn Fn(&str) -> Option<Scope>,
 ) -> Scope {
-    let mut scope = Scope::new();
+    let mut scope = Scope::default();
     for input in items(&module.inputs) {
         if let Some(t) = declared(&input.r#type) {
             scope.variable(&input.name, t);
@@ -108,7 +108,7 @@ fn functions(scope: &mut Scope, module: &DecisionModule, keep: impl Fn(&Visibili
 /// The scope an importer sees of `module`: its public definitions and
 /// functions only (master03, Imports and visibility).
 pub(crate) fn public_scope(module: &DecisionModule) -> Scope {
-    let mut scope = Scope::new();
+    let mut scope = Scope::default();
     for definition in items(&module.definitions)
         .iter()
         .filter(|d| d.visibility == Visibility::Public)

@@ -30,6 +30,8 @@ mod render;
 #[cfg(test)]
 mod semantics;
 #[cfg(test)]
+mod service;
+#[cfg(test)]
 mod signatures;
 #[cfg(test)]
 mod unattended;

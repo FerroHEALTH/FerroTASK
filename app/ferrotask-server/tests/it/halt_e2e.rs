@@ -8,13 +8,12 @@
 
 use ehds_logging::record::Outcome;
 use ferrotask_server::halt::{HaltService, Refusal};
-use ferrotask_server::settings::migrate::run;
 use ferrotask_server::settings::rights::{Person, Role};
 use ferrotask_store::halt::Scope;
 use ferrotask_store::journal::SinkHead;
 use ferrotask_store::journal::enter_safe_mode;
 
-use crate::settings_e2e::{admin, admitted, stores};
+use crate::settings_e2e::{admin, admitted, seeded};
 
 /// A signer key that signs both the anchor records and the signer's
 /// journal entries.
@@ -71,10 +70,7 @@ async fn only_a_clinical_approver_or_an_administrator_halts_and_the_halt_holds_a
     if !admitted("only_a_clinical_approver_or_an_administrator_halts_and_the_halt_holds_at_once") {
         return;
     }
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     let (log, records) = crate::access::memory();
     let halts = HaltService::new(
         stores.application.clone(),
@@ -175,10 +171,7 @@ async fn safe_mode_lifts_through_the_halt_service_once_its_replay_is_complete() 
     if !admitted("safe_mode_lifts_through_the_halt_service_once_its_replay_is_complete") {
         return;
     }
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     let halts = service(&stores);
     let refused = halts.lift_safe_mode(&admin("admin-1")).await.unwrap_err();
     assert!(
@@ -217,10 +210,7 @@ async fn safe_mode_after_a_restore_lifts_only_once_the_restore_epoch_is_written(
     if !admitted("safe_mode_after_a_restore_lifts_only_once_the_restore_epoch_is_written") {
         return;
     }
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     let halts = service(&stores);
     let lane = stores.lane(&stores.application);
     enter_safe_mode(

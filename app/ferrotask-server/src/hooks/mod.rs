@@ -275,15 +275,35 @@ async fn listing(hooks: &Hooks, headers: &HeaderMap) -> Result<Listing, Failure>
         .services()
         .await
         .map_err(|error| Failure::Store(Box::new(error)))?;
+    let languages: Vec<String> = hooks
+        .settings
+        .current()
+        .map_err(|error| Failure::Store(Box::new(error)))?
+        .groups()
+        .locale
+        .default_language
+        .clone()
+        .into_iter()
+        .collect();
     Ok(Listing {
         services: services
             .iter()
-            .map(|service| Listed {
-                hook: service.binding.hook.clone(),
-                title: service.binding.title.clone(),
-                description: service.binding.description.clone(),
-                id: service.binding.id.clone(),
-                usage_requirements: None,
+            .map(|service| {
+                let described = catalog::describe(
+                    &service.module,
+                    service
+                        .language
+                        .iter()
+                        .chain(&languages)
+                        .map(String::as_str),
+                );
+                Listed {
+                    hook: service.binding.hook.clone(),
+                    description: described.purpose.unwrap_or_else(|| described.title.clone()),
+                    title: Some(described.title),
+                    id: service.binding.id.clone(),
+                    usage_requirements: None,
+                }
             })
             .collect(),
     })
@@ -345,7 +365,7 @@ async fn answer(
     // NOTE: docs/architecture.md section 25.6: the client's permit is held until its cards are answered.
     let _permit = hooks
         .limiter
-        .admit(crate::limits::Client::Cds(client.issuer().to_owned()))
+        .admit(&crate::limits::Client::Cds(client.issuer().to_owned()))
         .map_err(|_busy| Failure::Busy)?;
     let snapshot = hooks
         .settings
@@ -476,8 +496,9 @@ impl Call<'_> {
         .wrap(self.hooks.cdr.acting_for(self.user.identity.clone()))
     }
 
-    /// The rendering languages in order: the client's, then the
-    /// deployment's default (section 25.5).
+    /// The rendering languages in order: the client's, the deployment's
+    /// `language`, then the default (section 25.5; CDS 3.0.0 draft master14,
+    /// rule C10).
     fn languages(&self) -> Vec<String> {
         let groups = self.snapshot.groups();
         groups
@@ -486,6 +507,7 @@ impl Call<'_> {
             .find(|trusted| trusted.iss == self.client.issuer())
             .and_then(|trusted| trusted.language.clone())
             .into_iter()
+            .chain(self.service.language.clone())
             .chain(groups.locale.default_language.clone())
             .collect()
     }
@@ -503,7 +525,7 @@ impl Call<'_> {
                 snapshot: self.snapshot,
                 ehr,
                 requested_by: self.user.subject.clone(),
-                request_id: Some(self.request.hook_instance.clone()),
+                hook: Some((&self.service.binding.hook, &self.request.hook_instance)),
                 terminologies: &self.hooks.terminologies,
                 engine: (&self.hooks.engine.0, &self.hooks.engine.1),
             },

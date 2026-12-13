@@ -72,6 +72,8 @@ mod hooks_e2e;
 #[cfg(test)]
 mod hooks_module;
 #[cfg(test)]
+mod https_stub;
+#[cfg(test)]
 mod limits;
 #[cfg(test)]
 mod module_trust;
@@ -85,6 +87,8 @@ mod poll_scope;
 mod post_quantum;
 #[cfg(test)]
 mod priority_e2e;
+#[cfg(test)]
+mod problems;
 #[cfg(test)]
 mod reconcile;
 #[cfg(test)]
@@ -119,6 +123,8 @@ mod smart;
 mod standby_e2e;
 #[cfg(test)]
 mod subject_keys;
+#[cfg(test)]
+mod subscription_e2e;
 #[cfg(test)]
 mod support;
 #[cfg(test)]

@@ -7,16 +7,13 @@
 //! A deployment first checks that the artefact may be deployed: approved
 //! for the OPT hashes it names, not retired, and not halted. It then
 //! registers the artefact's stored queries on the CDR, the AQL each of its
-//! data requirements compiles to (FerroTASK #314), and runs its deployment
-//! steps against the CDR through the CDR port, in order. It writes the
+//! data requirements compiles to (FerroTASK #314). It writes the
 //! deployment version with its journal entry only when every registration
-//! and step succeeded, so a failure leaves no current deployment. The
-//! readiness is read again under the deployment lock in the writing
-//! transaction, so an approval retired or a halt set while the steps ran
+//! succeeded, so a failure leaves no current deployment. The readiness is
+//! read again under the deployment lock in the writing transaction, so an
+//! approval retired or a halt set while the queries were registered
 //! refuses the write. No specification governs deployment: our own design.
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use ferrotask_engine::cdr::{CdrPort, Query, StoredQuery};
@@ -29,19 +26,6 @@ use ferrotask_store::store::Store;
 use crate::journal::Lane;
 use crate::priority::Priorities;
 use serde_json::value::RawValue;
-
-/// One thing a deployment does against the CDR before the artefact serves,
-/// after its stored queries are registered.
-pub trait Step<C: CdrPort>: Send + Sync {
-    /// Returns the step's name, as a failure names it.
-    fn name(&self) -> &'static str;
-
-    /// Runs the step against `cdr`.
-    fn run<'a>(
-        &'a self,
-        cdr: &'a C,
-    ) -> Pin<Box<dyn Future<Output = Result<(), C::Error>> + Send + 'a>>;
-}
 
 /// One deployment to make: a new deployment, or a new version of one.
 #[derive(Debug)]
@@ -87,15 +71,6 @@ pub enum DeployError<E: std::error::Error + 'static> {
     /// so a re-read could never learn when its newest entry turns stale.
     #[error(transparent)]
     Unregistered(#[from] Unregistered),
-    /// A deployment step failed, so nothing was written.
-    #[error("the deployment step {step} failed")]
-    Step {
-        /// The step's name.
-        step: &'static str,
-        /// The CDR's failure.
-        #[source]
-        source: E,
-    },
     /// The store refused the read or the write.
     #[error(transparent)]
     Store(#[from] DeploymentError),
@@ -142,39 +117,22 @@ pub fn check_watched(
     Ok(())
 }
 
-/// Deploys approved artefacts: the store, the journal lane the application
-/// role signs and publishes through, and the steps every deployment runs.
-pub struct Deployer<C: CdrPort> {
+/// Deploys approved artefacts: the store and the journal lane the
+/// application role signs and publishes through.
+#[derive(Debug)]
+pub struct Deployer {
     store: Store,
     lane: Arc<Lane>,
-    steps: Vec<Box<dyn Step<C>>>,
     priorities: Option<Priorities>,
 }
 
-impl<C: CdrPort> std::fmt::Debug for Deployer<C> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Deployer")
-            .field(
-                "steps",
-                &self
-                    .steps
-                    .iter()
-                    .map(|step| step.name())
-                    .collect::<Vec<_>>(),
-            )
-            .finish_non_exhaustive()
-    }
-}
-
-impl<C: CdrPort + Sync> Deployer<C> {
-    /// Returns the deployer over `store`, journalling through `lane`, running
-    /// `steps` in order.
+impl Deployer {
+    /// Returns the deployer over `store`, journalling through `lane`.
     #[must_use]
-    pub fn new(store: Store, lane: Arc<Lane>, steps: Vec<Box<dyn Step<C>>>) -> Self {
+    pub fn new(store: Store, lane: Arc<Lane>) -> Self {
         Self {
             store,
             lane,
-            steps,
             priorities: None,
         }
     }
@@ -189,9 +147,8 @@ impl<C: CdrPort + Sync> Deployer<C> {
         self
     }
 
-    /// Makes `request`: checks readiness, registers its stored queries and
-    /// runs every step against `cdr`, then writes the version with its
-    /// journal entry.
+    /// Makes `request`: checks readiness and registers its stored queries
+    /// with `cdr`, then writes the version with its journal entry.
     ///
     /// # Errors
     ///
@@ -199,10 +156,9 @@ impl<C: CdrPort + Sync> Deployer<C> {
     /// watched requirement's stored query is not registered,
     /// [`DeployError::Unready`] when the artefact may not be
     /// deployed, before or after the CDR calls, [`DeployError::Register`]
-    /// when a stored query is not registered and [`DeployError::Step`] when
-    /// a step fails, each with nothing written, and [`DeployError::Store`]
+    /// when a stored query is not registered, with nothing written, and [`DeployError::Store`]
     /// when the store refuses a read or the write.
-    pub async fn deploy(
+    pub async fn deploy<C: CdrPort + Sync>(
         &self,
         cdr: &C,
         request: &Request<'_>,
@@ -229,12 +185,6 @@ impl<C: CdrPort + Sync> Deployer<C> {
                     query: stored.query().clone(),
                     source,
                 })?;
-        }
-        for step in &self.steps {
-            step.run(cdr).await.map_err(|source| DeployError::Step {
-                step: step.name(),
-                source,
-            })?;
         }
         let mut tx = self
             .store

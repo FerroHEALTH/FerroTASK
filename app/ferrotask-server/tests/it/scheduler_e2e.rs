@@ -14,7 +14,6 @@ use std::time::Duration;
 
 use ferrotask_server::scheduler::{Applied, AppliedError, Recorded, Scheduler, TimerEffect};
 use ferrotask_server::settings::Group;
-use ferrotask_server::settings::migrate::run;
 use ferrotask_server::settings::service::Committed;
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::journal::check::Finding;
@@ -26,7 +25,7 @@ use sqlx::AssertSqlSafe;
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use crate::settings_e2e::{Stores, admin, admitted, service, stores, version};
+use crate::settings_e2e::{Stores, admin, admitted, seeded, service, version};
 
 pub(crate) fn noon() -> Timestamp {
     "2027-01-04T12:00:00Z".parse().unwrap()
@@ -99,14 +98,6 @@ pub(crate) fn scheduler(stores: &Stores, claimant: &str) -> (Scheduler, Arc<Sett
         effect,
     );
     (scheduler, cache)
-}
-
-async fn seeded() -> Stores {
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
-    stores
 }
 
 #[tokio::test]

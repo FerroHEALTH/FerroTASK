@@ -20,6 +20,7 @@
 //! own design under owner decision 9.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::sync::Arc;
 
 use ferrotask_engine::automation::class::A2bAction;
@@ -389,31 +390,26 @@ impl Priorities {
     /// Returns [`ServiceError`] for the first act that could not be judged
     /// or reverted; the acts reverted before it stay reverted.
     pub async fn sweep(&self, now: &ZonedDateTime) -> Result<Swept, ServiceError> {
-        let values = {
-            let mut conn = self.store.pool().acquire().await?;
-            priority::live_values(&mut conn).await?
-        };
+        let mut tx = self.store.pool().begin().await?;
+        let values = priority::live_values(&mut tx).await?;
+        let switch = Self::switch(&mut tx).await?;
+        let mut ended: BTreeMap<Program<'_>, bool> = BTreeMap::new();
+        for value in &values {
+            if let Entry::Vacant(slot) = ended.entry(Program::of(value)) {
+                let cause = self.cause(&mut tx, *slot.key(), switch).await?;
+                slot.insert(cause.is_some());
+            }
+        }
+        tx.commit().await?;
         let mut swept = Swept::default();
         for value in &values {
+            if ended.get(&Program::of(value)) != Some(&true) {
+                continue;
+            }
+            // NOTE: no specification governs this: our own design; the revert's own transaction judges the program again, so a standing restored since the read reverts nothing.
             let mut tx = self.store.pool().begin().await?;
-            let facts = Self::facts(
-                &mut tx,
-                (&value.artefact_hash, &value.template_hashes),
-                A2bAction::WorklistPriority,
-                Some(value.grant_id),
-            )
-            .await?;
-            let standing = Standing {
-                grant: facts.grant,
-                halted: facts.halted,
-                ceilings: facts.ceilings,
-                deployment: Deployment {
-                    unattended_clinical: Self::switch(&mut tx).await?,
-                    // NOTE: docs/architecture.md section 10.1: a lost declaration reverts at the check that finds it missing.
-                    cdr_binds_system_caller: self.declaration.state() != Declaration::Undeclared,
-                },
-            };
-            let Some(cause) = revert_cause(standing) else {
+            let switch = Self::switch(&mut tx).await?;
+            let Some(cause) = self.cause(&mut tx, Program::of(value), switch).await? else {
                 continue;
             };
             if self.revert(&mut tx, value, cause, now).await? == Reverted::SetBack {
@@ -468,6 +464,34 @@ impl Priorities {
         }
     }
 
+    /// Why the authorisation of a value applied under `program` has ended,
+    /// read inside `conn` with the `automation` switch at `switch`; `None`
+    /// while every condition of section 10.1 still holds.
+    async fn cause(
+        &self,
+        conn: &mut PgConnection,
+        program: Program<'_>,
+        switch: bool,
+    ) -> Result<Option<RevertCause>, ServiceError> {
+        let facts = Self::facts(
+            &mut *conn,
+            (program.artefact_hash, program.template_hashes),
+            A2bAction::WorklistPriority,
+            Some(program.grant_id),
+        )
+        .await?;
+        Ok(revert_cause(Standing {
+            grant: facts.grant,
+            halted: facts.halted,
+            ceilings: facts.ceilings,
+            deployment: Deployment {
+                unattended_clinical: switch,
+                // NOTE: docs/architecture.md section 10.1: a lost declaration reverts at the check that finds it missing.
+                cdr_binds_system_caller: self.declaration.state() != Declaration::Undeclared,
+            },
+        }))
+    }
+
     async fn revert(
         &self,
         tx: &mut PgConnection,
@@ -487,5 +511,24 @@ impl Priorities {
             },
         )
         .await?)
+    }
+}
+
+/// The program and grant a live value was applied under: every value of one
+/// program stands or falls together, so a sweep judges each program once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Program<'a> {
+    artefact_hash: &'a [u8; 32],
+    template_hashes: &'a [[u8; 32]],
+    grant_id: i64,
+}
+
+impl<'a> Program<'a> {
+    fn of(value: &'a LiveValue) -> Self {
+        Self {
+            artefact_hash: &value.artefact_hash,
+            template_hashes: &value.template_hashes,
+            grant_id: value.grant_id,
+        }
     }
 }

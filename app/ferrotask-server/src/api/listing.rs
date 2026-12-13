@@ -38,9 +38,6 @@ use crate::api::binding::{self, Page, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::{Api, Principal, Shared, not_found, uid};
 
-/// The page a list answers when `fetch` is absent.
-const PAGE: usize = 50;
-
 /// Reads a query string into a `POPULATION_FILTER`'s simple members and the
 /// page: `definition` (repeated), `concept`, `status` (comma-separated
 /// `EXECUTION_STATUS` names), `created_after`, `group_by_location`,
@@ -89,7 +86,7 @@ fn query_filter(query: Option<&str>) -> Result<(PopulationFilter, Page), ApiErro
                 });
             }
             "offset" => page.offset = value.parse().map_err(|_not_a_count| refused(name))?,
-            "fetch" => page.fetch = Some(value.parse().map_err(|_not_a_count| refused(name))?),
+            "fetch" => page.fetch = value.parse().map_err(|_not_a_count| refused(name))?,
             _ => {
                 return Err(ApiError::new(
                     proc::REQUEST,
@@ -264,10 +261,6 @@ async fn list(
     ehr: Option<&str>,
     page: Page,
 ) -> Result<Response, ApiError> {
-    let page = Page {
-        fetch: page.fetch.or(Some(PAGE)),
-        ..page
-    };
     let selected = api.selected(principal, filter, ehr).await?;
     Ok(binding::read(&page.apply(selected), None))
 }

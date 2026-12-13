@@ -413,7 +413,7 @@ pub(crate) async fn serve_as(
             cdr: recorder.wrap(cdr),
             grant: Grant::from_claim(
                 "user/plan-*.cruds user/module-*.cruds user/execution-*.cruds user/task-*.cruds \
-                 user/evaluation-*.cruds",
+                 user/evaluation-*.cruds user/admin-subscription.cruds",
                 Honoured::default(),
                 None,
             ),
@@ -428,11 +428,11 @@ pub(crate) async fn serve_as(
                 LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap(),
             ),
         },
-    );
-    let app = Router::new().nest(
-        BASE,
-        routes().router(api.with_operations(operations).with_module_trust(trust)),
-    );
+    )
+    .with_operations(operations)
+    .with_module_trust(trust)
+    .with_subscriptions();
+    let app = Router::new().nest(BASE, routes().router(api));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {
@@ -442,7 +442,7 @@ pub(crate) async fn serve_as(
 }
 
 pub(crate) async fn case() -> Case {
-    Box::pin(trusting(|_served| Keyring::new())).await
+    Box::pin(trusting(|_served| Keyring::default())).await
 }
 
 /// A case whose caller's server loads a `published` decision module under
@@ -488,14 +488,14 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
     let (outsider, other) = serve(
         &stores,
         service.clone(),
-        (adapter_at(&nowhere.uri()), Keyring::new()),
+        (adapter_at(&nowhere.uri()), Keyring::default()),
         &log,
     )
     .await;
     let (admin, first) = serve_as(
         &stores,
         service.clone(),
-        (adapter(&cdr), Keyring::new()),
+        (adapter(&cdr), Keyring::default()),
         &log,
         Person::new("admin-1", [Role::Administrator, Role::ClinicalApprover]),
         Vec::new(),
@@ -504,7 +504,7 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
     let (second, other_admin) = serve_as(
         &stores,
         service.clone(),
-        (adapter(&cdr), Keyring::new()),
+        (adapter(&cdr), Keyring::default()),
         &log,
         Person::new("admin-2", [Role::Administrator]),
         Vec::new(),
@@ -513,7 +513,7 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
     let (corrector, third) = serve_as(
         &stores,
         service,
-        (adapter(&cdr), Keyring::new()),
+        (adapter(&cdr), Keyring::default()),
         &log,
         Person::new(CORRECTOR, [Role::RecordCorrector, Role::Assigner]),
         vec![ward_nurse()],
@@ -660,6 +660,20 @@ async fn through_the_api() {
     let (status, deployed) = case.post("/deployment", &deploy("1.0.0")).await;
     assert_eq!(StatusCode::CREATED, status, "{deployed}");
     assert_eq!(1, deployed["version"]);
+    let history = format!(
+        "/versioned_deployment/{}/revision_history",
+        deployed["deployment"].as_str().unwrap()
+    );
+    let (status, history) = answer(case.client.get(case.url(&history)).send().await.unwrap()).await;
+    assert_eq!(StatusCode::OK, status, "{history}");
+    assert_eq!("REVISION_HISTORY", history["_type"], "{history}");
+    assert!(
+        history["items"][0]["version_id"]["value"]
+            .as_str()
+            .unwrap()
+            .ends_with("::ferrotask::1"),
+        "{history}"
+    );
 
     let (status, created) = case.create(&definition_id("1.0.0"), json!({})).await;
     assert_eq!(StatusCode::CREATED, status, "{created}");
@@ -847,7 +861,8 @@ async fn a_decision_is_explained_by_reference_to_a_caller_who_reads_its_ehr() {
 }
 
 async fn explained() {
-    use ferrotask_server::evaluation::{Results as _, StoreResults};
+    use ferrotask_cds::service::Results as _;
+    use ferrotask_server::evaluation::StoreResults;
     let case = Box::pin(case()).await;
     let uid = uuid::Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_0081);
     StoreResults::new(

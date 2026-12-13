@@ -18,7 +18,7 @@ use ferrotask_testkit::containers::{E2E_GATE, E2E_GATE_VALUE, e2e_enabled, postg
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
-use crate::support::{Journal, file, job};
+use crate::support::{JobUrls, Journal, file, job, job_stores, job_urls, published};
 
 const EHR: &str = "4c3b2a19-0807-4f6e-9d5c-4b3a2f1e0d9c";
 const OTHER_EHR: &str = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
@@ -29,20 +29,6 @@ fn lookup() -> LookupKeys {
 
 fn kek() -> Kek {
     Kek::new("kek-1", &[0x4b; 32]).unwrap()
-}
-
-/// The journal records in the sink directory.
-fn published(journal: &Journal) -> Vec<String> {
-    let mut lines = Vec::new();
-    for segment in std::fs::read_dir(journal.sink()).unwrap() {
-        let text = std::fs::read_to_string(segment.unwrap().path()).unwrap();
-        lines.extend(
-            text.lines()
-                .filter(|line| line.contains("\"kind\":\"journal\""))
-                .map(str::to_owned),
-        );
-    }
-    lines
 }
 
 async fn count(owner: &Store, statement: &str) -> i64 {
@@ -68,12 +54,12 @@ struct Fixture {
 
 async fn fixture() -> Fixture {
     let postgres = postgres().await.unwrap();
-    let ca = file(postgres.ca());
-    let root = ca.path().display();
-    let owner_url = format!("{}&sslrootcert={root}", postgres.url());
-    let rest = postgres.url().split_once('@').unwrap().1.to_owned();
-    let application = format!("postgres://task_app:task_app@{rest}&sslrootcert={root}");
-    let privacy = format!("postgres://task_privacy:task_privacy@{rest}&sslrootcert={root}");
+    let JobUrls {
+        ca,
+        owner: owner_url,
+        application,
+        privacy,
+    } = job_urls(&postgres);
     let journal = Journal::new();
     let spool = crate::access::Spool::new();
     let generated = rcgen::generate_simple_self_signed(vec!["cdr.example".to_owned()]).unwrap();
@@ -85,8 +71,9 @@ async fn fixture() -> Fixture {
          [store]\nurl = \"{application}\"\nowner_url = \"{owner_url}\"\nprivacy_url = \"{privacy}\"\n\
          [keys]\n{}[[keys.lookup]]\nid = \"lookup-a\"\nsecret = \"{}\"\n\
          [keys.kek]\nid = \"kek-1\"\nsecret = \"{}\"\n\
-         [credentials.privacy_cdr]\ntoken_endpoint = \"https://auth.example/token\"\n\
-         client_id = \"ferrotask-privacy\"\nassertion_key_file = \"{}\"\ncdr_trust_roots_file = \"{}\"\n{}{}",
+         [credentials.privacy_cdr.oauth]\ntoken_endpoint = \"https://auth.example/token\"\n\
+         client_id = \"ferrotask-privacy\"\nclient_auth = \"private_key_jwt\"\nprivate_key_file = \"{}\"\n\
+         [credentials.privacy_cdr.tls]\ntrust_roots_file = \"{}\"\n{}{}",
         journal.key_line(),
         "6c".repeat(32),
         "4b".repeat(32),
@@ -97,26 +84,7 @@ async fn fixture() -> Fixture {
     ));
     let output = job(config.path(), &["migrate"]);
     assert!(output.status.success(), "{output:?}");
-    let owner = Store::connect(
-        &StoreOptions::from_url("store.owner_url", &SecretUrl::new(owner_url)).unwrap(),
-        1,
-    )
-    .await
-    .unwrap();
-    sqlx::raw_sql(AssertSqlSafe(
-        "CREATE ROLE task_app LOGIN PASSWORD 'task_app' IN ROLE ferrotask_application; \
-         CREATE ROLE task_privacy LOGIN PASSWORD 'task_privacy' IN ROLE ferrotask_privacy"
-            .to_owned(),
-    ))
-    .execute(owner.pool())
-    .await
-    .unwrap();
-    let app = Store::connect(
-        &StoreOptions::from_url("store.url", &SecretUrl::new(application)).unwrap(),
-        1,
-    )
-    .await
-    .unwrap();
+    let (owner, app) = job_stores(owner_url, application).await;
     let privacy_store = Store::connect(
         &StoreOptions::from_url("store.privacy_url", &SecretUrl::new(privacy)).unwrap(),
         1,

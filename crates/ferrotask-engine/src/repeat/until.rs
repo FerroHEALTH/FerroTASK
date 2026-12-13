@@ -19,7 +19,6 @@ use crate::change::reread::{self, Armed};
 use crate::condition::compile::{Condition, ConditionError, EvaluationError};
 use crate::condition::context::{ContextError, PlanContext, PlanContextError};
 use crate::condition::outcome::{self, BindError, OutcomeError, States};
-use crate::condition::values::ContextValues;
 use crate::group::Classification;
 use crate::repeat::sequential::UntilCondition;
 
@@ -69,7 +68,7 @@ pub fn evaluate(
     let Some((context, condition)) = compile(plan, repeat)? else {
         return Ok(UntilCondition::NotSet);
     };
-    let (bound, states) = bind(&context, values)?;
+    let (bound, states) = outcome::bind(&context, values).map_err(UntilError::Bind)?;
     let holds = condition.holds(&bound).map_err(UntilError::Evaluation)?;
     Ok(verdict(holds, &condition, &context, &states))
 }
@@ -94,7 +93,7 @@ pub fn reevaluate(
     let Some((context, condition)) = compile(plan, repeat)? else {
         return Ok(None);
     };
-    let (bound, states) = bind(&context, values)?;
+    let (bound, states) = outcome::bind(&context, values).map_err(UntilError::Bind)?;
     let armed = [Armed {
         key: (),
         condition: &condition,
@@ -127,14 +126,6 @@ fn compile(
             OutcomeError::Bind(error) => UntilError::Bind(error),
             OutcomeError::Evaluation(error) => UntilError::Evaluation(error),
         })
-}
-
-/// `values` bound in `context`, with the state of each.
-fn bind<'c>(
-    context: &'c PlanContext,
-    values: &[&ContextValue],
-) -> Result<(ContextValues<'c>, States), UntilError> {
-    outcome::bind(context, values).map_err(UntilError::Bind)
 }
 
 /// The result `holds` gave, classified: an absent-driven result counts as

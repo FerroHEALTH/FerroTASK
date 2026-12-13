@@ -90,6 +90,7 @@ async fn run_case(
         requested_by: "test-suite".to_owned(),
         requested_time: case.instant.clone(),
         request_id: Some(case.name.clone()),
+        context: None,
     };
     let admitted = match admit(module, request, &BTreeMap::new()) {
         Ok(admitted) => admitted,
@@ -108,7 +109,7 @@ async fn run_case(
             BTreeMap::new(),
         );
     }
-    let mut ehr = Ehr::new();
+    let mut ehr = Ehr::default();
     for composition in items(&case.compositions) {
         if let Err(error) = ehr.add(&composition.version_uid, &composition.content) {
             return (vec![error.to_string()], BTreeMap::new());

@@ -8,16 +8,14 @@
 //! lost.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
+use crate::cdr::one_try_config;
 use ferrohealth_health::document::State;
 use ferrohealth_health::registry::Outcome;
 use ferrohealth_smart::client::{ClientCredentials, Endpoint};
-use ferrotask_cdr::adapter::{Config, client_tls};
 use ferrotask_cdr::capability::RESTRICTION_BINDS_SYSTEM;
 use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_server::declaration::{CdrDeclaration, Declaration, outcome};
-use openehr_its::rest::client::RetryPolicy;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -51,13 +49,7 @@ async fn cdr_declaring(capabilities: &[&str]) -> MockServer {
 
 /// The service identity's adapter at whatever `at` points to.
 fn service_cdr(at: &Arc<Mutex<String>>) -> ServiceCdr {
-    let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
-        .with_timeout(Duration::from_secs(5))
-        .with_retry(RetryPolicy {
-            max_attempts: 1,
-            initial_backoff: Duration::from_millis(1),
-            max_backoff: Duration::from_millis(1),
-        });
+    let config = one_try_config();
     let token_at = Arc::clone(at);
     let token = ServiceToken::new(ClientCredentials::new(
         Endpoint::Token(url::Url::parse(&format!("{}/token", token_at.lock().unwrap())).unwrap()),

@@ -6,11 +6,11 @@
 
 use ferrotask_engine::expression::scope::{Scope, is_context_feature};
 use ferrotask_engine::expression::types::parse_type;
-use ferrotask_engine::expression::{ExpressionErrorKind, check, check_boolean};
+use ferrotask_engine::expression::{ExpressionErrorKind, check};
 use openehr_lang::v1_1::el::types::ElType;
 
 fn scope() -> Scope {
-    let mut scope = Scope::new();
+    let mut scope = Scope::default();
     scope
         .variable("sepsis_likely", ElType::Boolean)
         .variable("lactate", ElType::Model("DV_QUANTITY".into()))
@@ -20,21 +20,21 @@ fn scope() -> Scope {
         .variable("score", ElType::Integer)
         .variable("scores", ElType::List(Box::new(ElType::Integer)))
         .function("bmi", vec![ElType::Real, ElType::Real], ElType::Real);
-    let mut imported = Scope::new();
+    let mut imported = Scope::default();
     imported.variable("risk", ElType::Integer);
     scope.qualifier("lib", imported);
     scope
 }
 
 fn kind(source: &str) -> ExpressionErrorKind {
-    check_boolean(source, &scope())
+    check(source, &scope(), &ElType::Boolean)
         .expect_err(&format!("{source:?} should be refused"))
         .kind
 }
 
 #[test]
 fn a_boolean_variable_checks_and_reports_what_it_reads() {
-    let checked = check_boolean("sepsis_likely", &scope()).expect("checks");
+    let checked = check("sepsis_likely", &scope(), &ElType::Boolean).expect("checks");
     assert_eq!(checked.ty(), &ElType::Boolean, "the type");
     assert!(
         checked.features().contains("sepsis_likely"),
@@ -44,7 +44,7 @@ fn a_boolean_variable_checks_and_reports_what_it_reads() {
 
 #[test]
 fn a_qualified_read_through_an_alias_is_reported_as_a_pair() {
-    let checked = check_boolean("lib.risk > 2", &scope()).expect("checks");
+    let checked = check("lib.risk > 2", &scope(), &ElType::Boolean).expect("checks");
     assert!(
         checked.qualified().contains(&("lib".into(), "risk".into())),
         "the qualified read"
@@ -123,7 +123,7 @@ fn a_bound_variable_that_shadows_a_name_is_refused() {
 
 #[test]
 fn a_quantifier_over_a_fresh_name_checks() {
-    check_boolean("for_all s : scores ¦ s > 1", &scope()).expect("checks");
+    check("for_all s : scores ¦ s > 1", &scope(), &ElType::Boolean).expect("checks");
 }
 
 #[test]
@@ -368,9 +368,10 @@ fn the_cds_example_quantifier_over_a_data_requirement_types() {
         vec![("diagnosis".into(), ElType::Model("DV_CODED_TEXT".into()))],
     );
     scope.variable("diagnoses", ElType::List(Box::new(row)));
-    check_boolean(
+    check(
         "there_exists d : diagnoses \u{a6} in_value_set(d.diagnosis, \"af\")",
         &scope,
+        &ElType::Boolean,
     )
     .expect("the CDS example's has_af definition checks");
 }

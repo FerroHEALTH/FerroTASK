@@ -69,6 +69,11 @@ cases/request/instant.case.json
 cases/request/not-clinical.case.json
 cases/request/parameter.case.json
 cases/request/zone.case.json
+cases/service/draft-ehr.case.json
+cases/service/draft-inputs.case.json
+cases/service/draft-template.case.json
+cases/service/module.case.json
+cases/service/result-unknown.case.json
 cases/valid/hit-any.case.json
 cases/valid/hit-collect.case.json
 cases/valid/hit-first.case.json
@@ -78,7 +83,4 @@ cases/valid/status-completed.case.json
 cases/valid/status-data-required.case.json
 cases/valid/status-failed.case.json
 cases/valid/status-not-applicable.case.json
-pending R-DRAFT: the composition being edited joins an evaluation's retrieve (#765)
-pending R-MODULE: the module lookup belongs to the evaluation service, which the corpus reaches through the REST evaluate route (#764)
-pending R-RESULT-UNKNOWN: get_result belongs to the evaluation service, which the corpus reaches through the REST get_result route (#764)
-total 81
+total 83

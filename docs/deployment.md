@@ -26,11 +26,14 @@ role. The CDR's `[record.change_feed] retention` must be at least
 FerroTASK's backup horizon plus a week; the default `42d` covers the
 default 35 days.
 
-The service identity authenticates by `private_key_jwt` with an ML-DSA-65
-key (`assertion_key_file`; a classical key stops `config check` and the
-start, and no client secret is taken), and over mutual TLS with a
-certificate-bound token (RFC 8705) when `client_certificate_file` and
-`client_key_file` are set. On a CDR with an assurance minimum, list it in the
+Each CDR identity is two family tables: `oauth`, `ferrohealth-smart`'s
+client credentials table, and `tls`, the family's outbound TLS table. The
+service identity authenticates by `private_key_jwt` with an ML-DSA-65 key
+(`oauth.private_key_file`; a classical key stops `config check` and the
+start, and no client secret or scope is taken), verifies the CDR against
+`tls.trust_roots_file` over TLS 1.3, and over mutual TLS takes a
+certificate-bound token (RFC 8705) when `tls.client_identity_file` names
+its certificate chain and key. On a CDR with an assurance minimum, list it in the
 CDR's `[[authz.strong_clients]]` with its issuer, client id,
 `authentication = "private_key_jwt"` and, under mutual TLS,
 `certificate_bound = true`. Without that entry every background read answers
@@ -92,6 +95,52 @@ over `commit_audit/time_committed` through one stored query it registers,
 watch, never `composition-*`, so register those templates on the client
 at the authorization server.
 
+A subscriber's events go to the `https` endpoint its subscription names.
+Set `[credentials.outbound] trust_roots_file` to the PEM bundle of the roots
+those endpoints' certificates chain to; without it `POST /subscription`
+answers `503` and no event is delivered. A delivery that is not answered
+`2xx` is tried again, waiting twice as long each time up to ten minutes.
+
+## External systems
+
+FerroTASK dispatches a system task, and its cancellation, to the endpoint
+the `systems` runtime setting gives its operation or organisation. A
+dispatch is a `POST` of a `DISPATCH_REQUEST` with `correlation_id`,
+`callback` (the callback route under `[auth] public_url`),
+`task_execution`, and `service` and `operation` for a system call or
+`request_kind` for an external request; its cancellation is a `POST` of a
+`DISPATCH_CANCELLATION` naming the `correlation_id` to the same endpoint.
+A `2xx` answer delivers either. A cancellation a timeout, an exit or the
+end of an execution records is owed on its dispatch in the same
+transaction. Give each
+one a `[[credentials.systems]]` entry: `service` (the name a
+`SYSTEM_CALL.service` gives) or `organisation = { namespace, id }`, and an
+`endpoint` table with the system's origin `url`, its `tls`, its
+`credentials` (an OAuth 2.0 client credentials grant under `oauth`) and its
+`retry`; the token endpoint is verified against the same `tls`. An
+operation endpoint outside that origin is refused. Each dispatch
+names its callback route under `[auth] public_url`, so set it. A
+cancellation that does not reach its system is tried again, waiting twice as
+long each time up to ten minutes, and the last failure stays on the
+dispatch.
+
+```toml
+[[credentials.systems]]
+service = "https://lab.example/orders"
+
+[credentials.systems.endpoint]
+url = "https://lab.example"
+
+[credentials.systems.endpoint.tls]
+trust_roots_file = "/etc/ferrotask/lab-roots.pem"
+
+[credentials.systems.endpoint.credentials.oauth]
+token_endpoint = "https://auth.lab.example/token"
+client_id = "ferrotask"
+client_auth = "private_key_jwt"
+private_key_file = "/run/secrets/lab-client.pem"
+```
+
 ## Who may call the API
 
 The REST API under `{base}/ferrotask/rest/openehr/v1` is a SMART App Launch 2.2.0 resource
@@ -152,6 +201,7 @@ each route for every resource:
 | `POST` | `/deployment` | `user/plan-*.u` | the record or body | any caller the scope admits |
 | `GET` | `/deployment/{deployment_id}` | `user/plan-*.r` | the record or body | any caller the scope admits |
 | `PUT` | `/deployment/{deployment_id}` | `user/plan-*.u` | the record or body | any caller the scope admits |
+| `GET` | `/versioned_deployment/{deployment_id}/revision_history` | `user/plan-*.r` | the record or body | any caller the scope admits |
 | `POST` | `/ehr/{ehr_id}/work_plan_execution` | `user/execution-*.c` | the record or body | any caller the scope admits |
 | `POST` | `/work_plan_execution` | `user/execution-*.c` | the record or body | any caller the scope admits |
 | `GET` | `/work_plan_execution/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
@@ -191,6 +241,9 @@ each route for every resource:
 | `GET` | `/decision_record/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
 | `POST` | `/ehr/{ehr_id}/evaluation` | `user/evaluation-*.c` | the record or body | any caller the scope admits |
 | `GET` | `/ehr/{ehr_id}/evaluation/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/ehr/{ehr_id}/evaluation/{uid}/feedback` | `user/evaluation-*.c` | the record or body | any caller the scope admits |
+| `POST` | `/ehr/{ehr_id}/decision_trigger` | `user/evaluation-*.c` | the record or body | any caller the scope admits |
+| `GET` | `/decision_service` | `user/evaluation-*.s` | every resource | any caller the scope admits |
 | `GET` | `/ehr/{ehr_id}/unattended_act` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
 | `GET` | `/ehr/{ehr_id}/unattended_act/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
 | `POST` | `/ehr/{ehr_id}/unattended_act/{uid}/contest` | `user/evaluation-*.u` | the record or body | the privacy officer |
@@ -210,6 +263,9 @@ each route for every resource:
 | `DELETE` | `/halt/{id}` | `user/admin-halt.d` | the area `halt` | an administrator or a clinical approver |
 | `GET` | `/held_commit` | `user/admin-halt.s` | the area `halt` | an administrator or a clinical approver |
 | `POST` | `/held_commit/{commit_id}/decision` | `user/admin-halt.u` | the area `halt` | an administrator or a clinical approver |
+| `POST` | `/subscription` | `user/admin-subscription.c` | the area `subscription` | any caller the scope admits |
+| `GET` | `/subscription/{uid}` | `user/admin-subscription.r` | the area `subscription` | any caller the scope admits |
+| `DELETE` | `/subscription/{uid}` | `user/admin-subscription.d` | the area `subscription` | any caller the scope admits |
 | `GET` | `/safe_mode` | `user/admin-safe_mode.r` | the area `safe_mode` | an administrator or a clinical approver |
 | `DELETE` | `/safe_mode` | `user/admin-safe_mode.d` | the area `safe_mode` | an administrator or a clinical approver |
 
@@ -225,6 +281,32 @@ runtime setting by its `iss`, with its `jku` allow-list or the `jwks_uri` of
 the key set it handed over, and set `[auth] public_url`, which every JWT's
 `aud` names. A JWT is signed ES384, RS384 or ML-DSA, and each `jti` is
 accepted once across every replica.
+
+## What each piece of the server runs on
+
+By the owner's direction of 2026-12-12, the server takes every piece of
+infrastructure a family crate covers from that crate. Where a crate lacks
+what FerroTASK needs, the gap is an issue on the crate's repository and the
+FerroTASK piece waits for its release.
+
+| Piece | Where it comes from |
+|---|---|
+| HTTP stack: request id, panic catch, request timeout, body limit, overload bound, compression, API security headers, request log | `ferrohealth-server` `stack::app` |
+| Listener, TLS 1.3 with X25519MLKEM768 first, bounded drain, `serve`, `config check`, `healthcheck`, run path | `ferrohealth-server` `serve`, `tls`, `cli`, `run` |
+| Configuration tree and `_file` secrets | `ferrohealth-config`, `ferrohealth-secret` |
+| Health registry, lifecycle and health routes | `ferrohealth-health`, `ferrohealth-server` `health` |
+| Console, request log by route template, OTLP export | `ferrohealth-telemetry`, `ferrohealth-server` `telemetry` |
+| RFC 9457 problem details of the REST API and the CDS Service | `ferrohealth-server` `problem` (`docs/architecture.md` section 11.1), with the request id as each problem's `instance` |
+| SMART resource server, CDS Hooks client JWT, client assertion, onward exchange | `ferrohealth-smart` |
+| CDR client identities: OAuth client credentials and outbound TLS | `ferrohealth-smart` `config::credentials::OauthSection`, `ferrohealth-config` `tls::TlsClientSection` read by `ferrohealth-server` `tls_client::TlsClient` |
+| Audit record repository endpoint | `ferrohealth-smart` `config::endpoint::EndpointSection`, `ehds-logging`, `ihe-atna` |
+| FerroPULSE usage report | `ferrohealth-usage-report` |
+| OpenPGP signatures of the journal and the anchors | `ferrohealth-openpgp-pq` |
+| Per-client evaluation concurrency (`docs/architecture.md` section 25.6) | `ferrohealth-server` `caller_concurrency`, with the bounds FerroTASK's `limits` reads from the `limits` setting |
+| Journal sink object store TLS | `[journal.sink.tls]`, `ferrohealth-config` `tls::TlsClientSection` built by `ferrohealth-smart` `config::ServerTls` over the family provider, with revocation clearance |
+| Perf gate against the previous release (`docs/architecture.md` section 16) | `ferrohealth-perf`, not yet run (#97) |
+
+No CORS layer is mounted: no browser calls the API across origins.
 
 ## CDR compatibility
 

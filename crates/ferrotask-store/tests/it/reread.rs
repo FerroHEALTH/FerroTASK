@@ -37,7 +37,7 @@ use serde_json::value::RawValue;
 use uuid::Uuid;
 
 use crate::records::{self, EHR, plan_of, recording};
-use crate::support::{admitted, login_as, migrated};
+use crate::support::{admitted, application_store};
 
 const EXECUTION: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0e11);
 const ARTEFACT: [u8; 32] = [0xaa; 32];
@@ -258,8 +258,7 @@ async fn a_pending_re_read_reads_the_variable_and_settles() {
     if !admitted("a_pending_re_read_reads_the_variable_and_settles") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, _owner, store) = application_store().await;
     let (key, watched) = watched(&store).await;
     let now = at("2027-01-04T12:00:00Z");
     assert!(due(&store, &now).await.is_empty(), "nothing to read yet");
@@ -308,8 +307,7 @@ async fn a_variable_whose_newest_entry_turns_stale_is_read_again_once() {
     if !admitted("a_variable_whose_newest_entry_turns_stale_is_read_again_once") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, _owner, store) = application_store().await;
     let (key, watched) = watched(&store).await;
     let now = at("2027-01-04T12:00:00Z");
     let fresh = cdr(&["first"], "2027-01-04T10:00:00Z");
@@ -340,8 +338,7 @@ async fn a_failed_re_read_keeps_its_pending_row_and_stores_nothing() {
     if !admitted("a_failed_re_read_keeps_its_pending_row_and_stores_nothing") {
         return;
     }
-    let (postgres, owner) = migrated().await;
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_postgres, _owner, store) = application_store().await;
     let (key, watched) = watched(&store).await;
     let now = at("2027-01-04T12:00:00Z");
     note(&store, &watched, "contribution-1").await;

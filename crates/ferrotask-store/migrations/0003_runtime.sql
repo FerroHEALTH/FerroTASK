@@ -693,7 +693,10 @@ CREATE INDEX hold_due ON hold (hold_until, hold_id) WHERE hold_state = 'open' AN
 -- went to, so a CALLBACK_NOTIFICATION is matched by that id alone and
 -- accepted only from that sender (section 7.6). A blocking dispatch that
 -- was made stays open until its task ends; every other one is closed when
--- it is recorded. It names no patient.
+-- it is recorded. It names no patient. A cancellation a timeout, an exit
+-- or the end of the execution records for an open dispatch is owed to its
+-- target until it is delivered: cancel_state 'owed', then 'delivered', each
+-- attempt that fails counted with the answer it got.
 CREATE TABLE dispatch (
   correlation_id uuid PRIMARY KEY,
   execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
@@ -705,6 +708,11 @@ CREATE TABLE dispatch (
   dispatch_state text NOT NULL CHECK (dispatch_state IN ('open', 'closed')),
   sent_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   closed_at timestamptz,
+  cancel_state text CHECK (cancel_state IN ('owed', 'delivered')),
+  cancel_attempts integer NOT NULL DEFAULT 0 CHECK (cancel_attempts >= 0),
+  cancel_next_at timestamptz,
+  cancel_failure text,
+  CONSTRAINT dispatch_cancel_owed_when CHECK ((cancel_state = 'owed') = (cancel_next_at IS NOT NULL)),
   CONSTRAINT dispatch_one_target CHECK (
     (service IS NOT NULL AND operation IS NOT NULL
       AND organisation_namespace IS NULL AND organisation_id IS NULL)
@@ -715,8 +723,10 @@ CREATE TABLE dispatch (
 );
 CREATE INDEX dispatch_by_execution ON dispatch (execution_id);
 CREATE UNIQUE INDEX dispatch_one_open ON dispatch (task_execution_id) WHERE dispatch_state = 'open';
+CREATE INDEX dispatch_cancel_owed ON dispatch (cancel_next_at) WHERE cancel_state = 'owed';
 
--- A dispatch keeps its execution, task and sender, and never reopens.
+-- A dispatch keeps its execution, task and sender, and never reopens; once
+-- closed only its owed cancellation moves on, and a delivered one stays.
 CREATE FUNCTION refuse_dispatch_change() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -724,7 +734,10 @@ BEGIN
       NEW.organisation_namespace, NEW.organisation_id, NEW.sent_at)
     IS DISTINCT FROM (OLD.correlation_id, OLD.execution_id, OLD.task_execution_id, OLD.service,
       OLD.operation, OLD.organisation_namespace, OLD.organisation_id, OLD.sent_at)
-    OR OLD.dispatch_state = 'closed'
+    OR (OLD.dispatch_state = 'closed'
+      AND (NEW.dispatch_state, NEW.closed_at) IS DISTINCT FROM (OLD.dispatch_state, OLD.closed_at))
+    OR OLD.cancel_state = 'delivered'
+    OR (OLD.cancel_state = 'owed' AND NEW.cancel_state IS NULL)
   THEN
     RAISE EXCEPTION 'dispatch % keeps its sender and closes once', OLD.correlation_id
       USING ERRCODE = 'check_violation', CONSTRAINT = 'dispatch_keeps_sender';
@@ -887,3 +900,61 @@ $mark$;
 CREATE TRIGGER item_execution_marks_reevaluation AFTER INSERT ON item_execution
   FOR EACH ROW WHEN (NOT NEW.is_group)
   EXECUTE FUNCTION mark_reevaluation();
+
+-- The event subscriptions of the PROC 2.0.0 draft's `subscribe` (binding
+-- class SUBSCRIPTION): who made each, the https endpoint its events go to,
+-- its SUBSCRIPTION_FILTER without its subjects, and the definitions the
+-- subscriber's execution- scopes cover (NULL: every definition). A
+-- subscription is ended once and kept.
+CREATE TABLE event_subscription (
+  subscription_id uuid PRIMARY KEY,
+  subscriber text NOT NULL CHECK (subscriber <> ''),
+  endpoint text NOT NULL CHECK (endpoint LIKE 'https://%'),
+  filter jsonb NOT NULL CHECK (jsonb_typeof(filter) = 'object'),
+  covered text[],
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  ended_at timestamptz,
+  row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0)
+);
+CREATE INDEX event_subscription_live ON event_subscription (subscription_id)
+  WHERE ended_at IS NULL;
+
+CREATE FUNCTION refuse_subscription_change() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF (NEW.subscription_id, NEW.subscriber, NEW.endpoint, NEW.filter, NEW.covered, NEW.created_at)
+    IS DISTINCT FROM (OLD.subscription_id, OLD.subscriber, OLD.endpoint, OLD.filter, OLD.covered,
+      OLD.created_at)
+    OR OLD.ended_at IS NOT NULL
+  THEN
+    RAISE EXCEPTION 'subscription % keeps its filter and ends once', OLD.subscription_id
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'event_subscription_ends_once';
+  END IF;
+  RETURN NEW;
+END
+$$;
+CREATE TRIGGER event_subscription_ends_once BEFORE UPDATE ON event_subscription
+  FOR EACH ROW EXECUTE FUNCTION refuse_subscription_change();
+
+-- The subjects of a subscription's filter: each by its key, its PARTY_REF
+-- sealed under that key, so an erasure takes the subject out of the filter.
+CREATE TABLE event_subscription_subject (
+  subscription_id uuid NOT NULL REFERENCES event_subscription (subscription_id),
+  key_id uuid NOT NULL REFERENCES subject_key (key_id) ON DELETE CASCADE,
+  party_ref_sealed bytea NOT NULL CHECK (octet_length(party_ref_sealed) > 28),
+  seal_algorithm text NOT NULL CHECK (seal_algorithm IN ('aes-256-gcm')),
+  PRIMARY KEY (subscription_id, key_id)
+);
+
+-- How far each execution's history has reached a subscription's endpoint:
+-- every event up to delivered_seq was answered 2xx (PROC 2.0.0 draft, rule
+-- R17), and the next delivery waits for next_attempt_at.
+CREATE TABLE event_delivery (
+  subscription_id uuid NOT NULL REFERENCES event_subscription (subscription_id),
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
+  delivered_seq bigint NOT NULL CHECK (delivered_seq >= 0),
+  attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  next_attempt_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (subscription_id, execution_id)
+);
+CREATE INDEX event_delivery_due ON event_delivery (next_attempt_at);

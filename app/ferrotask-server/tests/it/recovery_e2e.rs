@@ -9,9 +9,7 @@
 //! restore report names the lost executions. Each case
 //! says it skipped and returns at once without `FERROTASK_E2E=1`.
 
-use std::time::Duration;
-
-use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
+use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::commit::lost;
 use ferrotask_server::recovery::{find_done, find_lost, lines};
 use ferrotask_store::journal::enter_safe_mode;
@@ -19,11 +17,12 @@ use ferrotask_store::journal::publish::SegmentPolicy;
 use ferrotask_store::seal::Kek;
 use ferrotask_store::sink::Sink;
 use ferrotask_store::sink::file::FileSink;
-use openehr_its::rest::client::{Credentials, RetryPolicy};
+use openehr_its::rest::client::Credentials;
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use crate::cdr::one_try_config;
 use crate::halt_e2e::SignerKey;
 use crate::settings_e2e::{admitted, stores};
 
@@ -31,13 +30,7 @@ const LOST: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_1a2b);
 const VERSION: &str = "8849182c-82ad-4088-a07f-48ead4180515::ferroehr.test::1";
 
 pub(crate) fn adapter(server: &MockServer) -> ItsRestCdr {
-    let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
-        .with_timeout(Duration::from_secs(5))
-        .with_retry(RetryPolicy {
-            max_attempts: 1,
-            initial_backoff: Duration::from_millis(1),
-            max_backoff: Duration::from_millis(1),
-        });
+    let config = one_try_config();
     let url = url::Url::parse(&format!("{}/openehr/v1", server.uri())).unwrap();
     ItsRestCdr::new(
         &config,
