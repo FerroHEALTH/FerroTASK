@@ -95,6 +95,7 @@
         "CONTEXT_VALUE",
         "CALLBACK_NOTIFICATION",
         "PROPOSAL",
+        "DISPATCH_CALL",
         "HOLD",
         "WORKLIST_FILTER",
         "WORKLIST_ENTRY",
@@ -2141,6 +2142,12 @@
             "upper_unbounded": true
           }
         },
+        "call": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "call",
+          "documentation": "For `dispatch`, the dispatch a confirmation sends.",
+          "type": "DISPATCH_CALL"
+        },
         "state": {
           "_type": "P_BMM_SINGLE_PROPERTY",
           "name": "state",
@@ -2170,7 +2177,61 @@
       },
       "invariants": {
         "Inv_choice_branch": "kind = choice if and only if branch_id present.",
+        "Inv_dispatch_call": "kind = dispatch if and only if call present.",
         "Inv_decided": "state /= pending if and only if decided_time present; decided_by present if and only if state is confirmed or rejected."
+      }
+    },
+    "DISPATCH_CALL": {
+      "name": "DISPATCH_CALL",
+      "documentation": "A dispatch of a dispatch task as a `dispatch` proposal holds it: where it goes and the arguments it sends.",
+      "properties": {
+        "service": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "service",
+          "documentation": "For a `SYSTEM_REQUEST_TASK`, the service of its `SYSTEM_CALL`.",
+          "type": "DV_URI"
+        },
+        "operation": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "operation",
+          "documentation": "For a `SYSTEM_REQUEST_TASK`, the operation of its `SYSTEM_CALL`.",
+          "type": "String"
+        },
+        "organisation": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "organisation",
+          "documentation": "For an `EXTERNAL_REQUEST_TASK`, the receiving organisation; target class `ORGANISATION`.",
+          "type": "PARTY_REF"
+        },
+        "request_kind": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "request_kind",
+          "documentation": "For an `EXTERNAL_REQUEST_TASK`, its `request_kind`.",
+          "type": "DV_CODED_TEXT"
+        },
+        "arguments": {
+          "_type": "P_BMM_CONTAINER_PROPERTY",
+          "name": "arguments",
+          "documentation": "The call's inputs, one per `input_map` member, as evaluated when the proposal was made; the CDS draft's `NAMED_VALUE`.",
+          "type_def": {
+            "container_type": "List",
+            "type": "NAMED_VALUE"
+          },
+          "cardinality": {
+            "lower": 1,
+            "upper_unbounded": true
+          }
+        },
+        "decision_record": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "decision_record",
+          "documentation": "The `uid` of the CDS `DECISION_RECORD` whose result led to the dispatch, if one did.",
+          "type": "HIER_OBJECT_ID"
+        }
+      },
+      "invariants": {
+        "Inv_operation_with_service": "service present if and only if operation present.",
+        "Inv_one_target": "service present if and only if organisation and request_kind are both absent."
       }
     },
     "HOLD": {
@@ -2994,10 +3055,18 @@
             "lower": 1,
             "upper_unbounded": true
           }
+        },
+        "call": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "call",
+          "documentation": "As on the record, without its `arguments`.",
+          "type": "DISPATCH_CALL"
         }
       },
       "invariants": {
-        "Inv_choice_branch": "kind = choice if and only if branch_id present."
+        "Inv_choice_branch": "kind = choice if and only if branch_id present.",
+        "Inv_dispatch_call": "kind = dispatch if and only if call present.",
+        "Inv_no_arguments": "call.arguments = Void."
       }
     },
     "HOLD_CREATED_EVENT": {
@@ -4663,7 +4732,7 @@
     "PROPOSAL_KIND": {
       "_type": "P_BMM_ENUMERATION_STRING",
       "name": "PROPOSAL_KIND",
-      "documentation": "The kind of a proposed engine move: an enable, a branch choice, an exit, a move a state trigger causes, a move that follows from a decision output, and the settlement of an absent-driven precondition.",
+      "documentation": "The kind of a proposed engine move: an enable, a branch choice, an exit, a move a state trigger causes, a move that follows from a decision output, the settlement of an absent-driven precondition, and the dispatch of a dispatch task.",
       "ancestors": [
         "String"
       ],
@@ -4673,7 +4742,8 @@
         "exit",
         "trigger",
         "decision_move",
-        "data_absent"
+        "data_absent",
+        "dispatch"
       ]
     },
     "PROPOSAL_STATE": {

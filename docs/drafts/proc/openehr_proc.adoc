@@ -1462,12 +1462,14 @@ h|Attribute h|Type h|Card. h|Meaning
 |`transition` |`TASK_TRANSITION` |0..1 |For a move of a task, the verb it would apply.
 |`branch_id` |`String` |0..1 |For `choice`, the branch it would choose.
 |`basis` |`List<String>` |0..1 |The names of the patient-derived variables the move rests on.
+|`call` |`DISPATCH_CALL` |0..1 |For `dispatch`, the dispatch a confirmation sends.
 |`state` |`PROPOSAL_STATE` |1..1 |`pending`, `confirmed`, `rejected` or `withdrawn`.
 |`created_time` |`Iso8601_date_time` |1..1 |When the engine made it.
 |`decided_time` |`Iso8601_date_time` |0..1 |When it left `pending`.
 |`decided_by` |`PARTY_PROXY` |0..1 |Who confirmed or rejected it.
 4+h|Invariants
 4+|`Inv_choice_branch`: `kind = choice` if and only if `branch_id` present.
+4+|`Inv_dispatch_call`: `kind = dispatch` if and only if `call` present.
 4+|`Inv_decided`: `state /= pending` if and only if `decided_time` present; `decided_by` present if and only if `state` is `confirmed` or `rejected`.
 |===
 
@@ -1479,6 +1481,33 @@ move (the condition no longer holds) or when its target ends, and records
 the withdrawal. While a proposal for a target is pending, the engine makes
 no second proposal for the same move. A rejected proposal is not made again
 until a variable of its basis changes.
+
+A dispatch the engine does not make by itself, because its automation
+policy asks a person to approve it, is a proposal of kind `dispatch` on the
+dispatch task. Its `call` holds the dispatch as the engine would send it,
+the arguments evaluated when the proposal is made. Confirming it sends
+exactly that `call`: the engine evaluates no argument again, so the person
+approves what is sent. Ground: GDPR Art 22 and the human oversight of
+<<_engine_moves_and_the_never_list>>; FerroHEALTH's own design.
+
+[#_dispatch_call_class]
+==== DISPATCH_CALL class
+
+[cols="2,3,1,5"]
+|===
+4+h|*DISPATCH_CALL*
+4+|A dispatch of a dispatch task as a `dispatch` proposal holds it: where it goes and the arguments it sends.
+h|Attribute h|Type h|Card. h|Meaning
+|`service` |`DV_URI` |0..1 |For a `SYSTEM_REQUEST_TASK`, the service of its `SYSTEM_CALL`.
+|`operation` |`String` |0..1 |For a `SYSTEM_REQUEST_TASK`, the operation of its `SYSTEM_CALL`.
+|`organisation` |`PARTY_REF` |0..1 |For an `EXTERNAL_REQUEST_TASK`, the receiving organisation; target class `ORGANISATION`.
+|`request_kind` |`DV_CODED_TEXT` |0..1 |For an `EXTERNAL_REQUEST_TASK`, its `request_kind`.
+|`arguments` |`List<NAMED_VALUE>` |0..1 |The call's inputs, one per `input_map` member, as evaluated when the proposal was made; the CDS draft's `NAMED_VALUE`.
+|`decision_record` |`HIER_OBJECT_ID` |0..1 |The `uid` of the CDS `DECISION_RECORD` whose result led to the dispatch, if one did.
+4+h|Invariants
+4+|`Inv_operation_with_service`: `service` present if and only if `operation` present.
+4+|`Inv_one_target`: `service` present if and only if `organisation` and `request_kind` are both absent.
+|===
 
 [#_hold_class]
 ==== HOLD class
@@ -1951,7 +1980,8 @@ order of events across its plans is kept).
   exception, by rule 4: a `CONTEXT_EVENT` records that a value changed, its
   state, its scope and where it was read from, never the value, so
   `CONTEXT_VALUE.value` is not rebuilt; a value's `as_of` is the time of
-  its newest event.
+  its newest event. For the same reason a `PROPOSAL_CREATED_EVENT` holds no
+  `DISPATCH_CALL.arguments`, which are not rebuilt either.
   `WORK_PLAN_EXECUTION._history_head_` is no event's subject: it is always
   the segment that holds the newest event.
 
@@ -2196,8 +2226,11 @@ h|Attribute h|Type h|Card. h|Meaning
 |`transition` |`TASK_TRANSITION` |0..1 |As on the record.
 |`branch_id` |`String` |0..1 |As on the record.
 |`basis` |`List<String>` |0..1 |As on the record.
+|`call` |`DISPATCH_CALL` |0..1 |As on the record, without its `arguments`.
 4+h|Invariants
 4+|`Inv_choice_branch`: `kind = choice` if and only if `branch_id` present.
+4+|`Inv_dispatch_call`: `kind = dispatch` if and only if `call` present.
+4+|`Inv_no_arguments`: `call.arguments = Void`.
 |===
 
 [#_hold_created_event_class]
@@ -2846,7 +2879,7 @@ in one atomic step with the change.
 |the state is not `cancelled`, `abandoned` or `failed`; the enclosing group execution is terminal.
 
 |`confirm_move`
-|A `PROPOSAL` uid. Applies the proposed move as the caller's act (<<_engine_moves_and_the_never_list>>), sets the proposal `confirmed` with the caller in `decided_by`, and records a `STRUCTURE_EVENT` of kind `proposal_confirmed` and the move's own event naming the proposal.
+|A `PROPOSAL` uid. Applies the proposed move as the caller's act (<<_engine_moves_and_the_never_list>>), sets the proposal `confirmed` with the caller in `decided_by`, and records a `STRUCTURE_EVENT` of kind `proposal_confirmed` and the move's own event naming the proposal. A `dispatch` proposal sends its `call` with its `arguments` unchanged.
 |no such proposal; it is not `pending`; the caller may not decide it (<<_proposal_class>>); the move is no longer allowed in the target's state.
 
 |`reject_move`
@@ -3724,7 +3757,7 @@ its values.
 |`ALLOCATION_KIND` |`claimed`, `assigned`, `reassigned`, `released` |An allocation change.
 |`DISPATCH_KIND` |`sent`, `callback`, `cancel_sent`, `timed_out`, `failed` |A dispatch event.
 |`CALLBACK_OUTCOME` |`accepted`, `in_progress`, `suspended`, `completed`, `failed`, `rejected` |What a callback reports; `accepted`, and `in_progress` on an `underway` task, change no state.
-|`PROPOSAL_KIND` |`enable`, `choice`, `exit`, `trigger`, `decision_move`, `data_absent` |The kind of a proposed engine move: an enable, a branch choice, an exit, a move a state trigger causes, a move that follows from a decision output, and the settlement of an absent-driven precondition.
+|`PROPOSAL_KIND` |`enable`, `choice`, `exit`, `trigger`, `decision_move`, `data_absent`, `dispatch` |The kind of a proposed engine move: an enable, a branch choice, an exit, a move a state trigger causes, a move that follows from a decision output, the settlement of an absent-driven precondition, and the dispatch of a dispatch task.
 |`PROPOSAL_STATE` |`pending`, `confirmed`, `rejected`, `withdrawn` |The state of a `PROPOSAL`.
 |`HOLD_CAUSE` |`exit`, `join`, `timeout`, `execution_end` |What ended the scope a `HOLD` holds a task in.
 |`HOLD_STATE` |`open`, `acknowledged`, `expired`, `released` |The state of a `HOLD`.
