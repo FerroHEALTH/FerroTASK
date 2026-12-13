@@ -372,6 +372,12 @@ pub fn change(event: &ExecutionEvent) -> Option<&Map<String, Value>> {
     each!(event, event => event.change.as_deref().and_then(Value::as_object))
 }
 
+/// Returns the names of the attributes `event` made absent on its target.
+#[must_use]
+pub fn cleared(event: &ExecutionEvent) -> &[String] {
+    each!(event, event => event.cleared.as_deref().unwrap_or_default())
+}
+
 /// Returns the `sequence` of `event`.
 #[must_use]
 pub fn sequence(event: &ExecutionEvent) -> i64 {
@@ -771,7 +777,7 @@ fn check(event: &ExecutionEvent) -> Result<(), EventRefusal> {
     Attribution::new(source.clone(), actor.cloned())?;
     let target = target(event);
     let change = change(event);
-    let cleared = each!(event, event => event.cleared.as_deref().unwrap_or_default());
+    let cleared = cleared(event);
     // NOTE: PROC 2.0.0 draft, EXECUTION_EVENT invariants Inv_change_has_target and Inv_change_is_record.
     let changes = change.is_some() || !cleared.is_empty();
     if changes && target.is_none() {
