@@ -3719,7 +3719,8 @@ target class or says it has none. FerroEHR's `openehr-codegen` emits it as
 the `draft::proc_2_0` module of `openehr-proc`, behind the crate's `draft`
 feature, beside the CDS draft in `openehr-cds`.
 
-`examples/sepsis_screening.work_plan.json` is a worked example of a
+`sepsis_screening.work_plan.json`, in the conformance corpus of the
+repository that holds this draft, is a worked example of a
 `WORK_PLAN` definition in canonical JSON: a decision task, a choice on its
 output, and two tasks related by `after_end` timing. It is an example for
 development and tests only, not for clinical use.

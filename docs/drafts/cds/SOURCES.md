@@ -12,10 +12,6 @@ openEHR publication. Issue #450 tracks it, and the research behind it is
 |---|---|
 | `openehr_cds.adoc`, which includes `master01` to `masterB` | The specification text, in the chapter structure of an openEHR specification |
 | `openehr_cds_3.0.0-draft.bmm.json` | A P_BMM 2.4 schema of every class the text defines, for FerroEHR's `openehr-codegen` |
-| `examples/cha2ds2_vasc.module.json` | A worked module with three test cases, synthetic and not for clinical use |
-| `examples/sepsis_screen.module.json` | The worked module `org.example::sepsis_screen.v1.2.0` that the PROC 2.0.0 draft's worked plan calls, `published` and signed, with five test cases, synthetic and not for clinical use |
-| `examples/sepsis_screen.opt` | The operational template `Sepsis screen` its data requirement and output target resolve in, with the two observation archetypes it holds; its manifest pins it by SHA-256 |
-| `examples/sepsis_screen.public.jwk.json` | The public key of the example signing key, an ML-DSA-65 JSON Web Key of key type `AKP` (RFC 9964) |
 
 ## Licence
 
@@ -25,8 +21,7 @@ under, as the RM and AM releases do (the owner's decision of 2026-12-13):
 - the specification text, every `.adoc` and `.md` file here, is under the
   Creative Commons Attribution-NoDerivs 3.0 licence, CC BY-ND 3.0
   (<https://creativecommons.org/licenses/by-nd/3.0/>);
-- the computable artefacts, the P_BMM schema and every file under
-  `examples/`, are under the Creative Commons Attribution-ShareAlike 3.0
+- the computable artefact, the P_BMM schema, is under the Creative Commons Attribution-ShareAlike 3.0
   licence, CC BY-SA 3.0 (<https://creativecommons.org/licenses/by-sa/3.0/>).
 
 The copyright holder is Cadasto B.V. A text file carries
@@ -38,6 +33,10 @@ exactly these and every other first-party file of the repository to the
 Business Source License 1.1.
 
 ## The worked sepsis screen module
+
+The worked modules, their template and the example public key are FerroTASK's
+own example content under `conformance/cds-cases/bases/`, the bases the
+corpus cases edit, under the repository's licence.
 
 The module counts three bedside criteria of a suspected sepsis, after the
 quick Sequential Organ Failure Assessment of Seymour et al. (JAMA
@@ -60,10 +59,10 @@ pair offline with:
 
 ```sh
 ferrotask artefact check --settings <settings.json> \
-  --template docs/drafts/cds/examples/sepsis_screen.opt \
-  --trust org.example=docs/drafts/cds/examples/sepsis_screen.public.jwk.json \
-  docs/drafts/cds/examples/sepsis_screen.module.json \
-  docs/drafts/proc/examples/sepsis_screening.work_plan.json
+  --template conformance/cds-cases/bases/sepsis_screen.opt \
+  --trust org.example=conformance/cds-cases/bases/sepsis_screen.public.jwk.json \
+  conformance/cds-cases/bases/sepsis_screen.module.json \
+  conformance/tp-cases/bases/sepsis_screening.work_plan.json
 ```
 
 The example key is draft example material and no test key: the testing

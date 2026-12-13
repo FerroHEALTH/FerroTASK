@@ -3686,7 +3686,7 @@ server binary carries no example; only the testkit loads them.
 | `openEHR/specifications-LANG` | `46406fe57c606aba7c0c7a9fd60a31bc7749c175` | CC BY-ND 3.0 (documents), CC BY-SA 3.0 (repository) | the EL text |
 | `openEHR/openEHR-antlr4`, `reader_common/src/main/antlr/` | `767ce2137eef5fbf4e74251280244a831c2c874c`, the commit `openehr-lang` parses (section 3) | Apache-2.0 | not vendored by FerroTASK: the grammar lives in `openehr-lang`, which vendors it, and FerroTASK records only the pin, which moves with `openehr-lang` |
 | `openEHR/specifications-ITS-REST` | `24058992d5fa96e8dfbd855d9c133f328387fc09` | CC BY-ND 3.0 (documents' `info.license`), Apache-2.0 (repository `LICENSE`) | the CDR wire, as FerroBRIDGE vendors it |
-| `docs/drafts/proc/examples/`, `docs/drafts/cds/examples/` | the drafts' own commit | FerroHEALTH's own, as the drafts | worked examples of a definition and a module, for development and tests only |
+| `conformance/tp-cases/bases/`, `conformance/cds-cases/bases/` | FerroTASK's own commit | FerroTASK's own | the base definitions and modules the corpus cases edit, for development and tests only |
 
 **Conformance cases.** `conformance/tp-cases/` holds FerroTASK's own
 cases, one per rule of the PROC 2.0.0 draft's Conformance chapter,

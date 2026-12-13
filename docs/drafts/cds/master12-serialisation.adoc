@@ -48,7 +48,7 @@ The module below reads and writes back unchanged through the canonical JSON code
 
 [source,json]
 ----
-include::examples/cha2ds2_vasc.module.json[]
+include::../../../conformance/cds-cases/bases/cha2ds2_vasc.module.json[]
 ----
 
-A second worked module, `examples/sepsis_screen.module.json`, is the module the Task Planning 2.0.0 draft's worked work plan calls through its `DECISION_CALL`. It is `published`: it pins its operational template with a SHA-256 digest, carries an approval date and a test suite, and is signed with a detached, unencoded JWS under an ML-DSA-65 example key whose public key is `examples/sepsis_screen.public.jwk.json`. Its inputs are filled by a data requirement, its output `sepsis_likely` is the `Boolean` the plan maps, and its test compositions hold `DV_QUANTITY` values, whose magnitudes are reals. It is example material, synthetic and not for clinical use.
+A second worked module, `sepsis_screen.module.json` beside it in the conformance corpus of the repository that holds this draft, is the module the Task Planning 2.0.0 draft's worked work plan calls through its `DECISION_CALL`. It is `published`: it pins its operational template with a SHA-256 digest, carries an approval date and a test suite, and is signed with a detached, unencoded JWS under an ML-DSA-65 example key whose public key lies beside it. Its inputs are filled by a data requirement, its output `sepsis_likely` is the `Boolean` the plan maps, and its test compositions hold `DV_QUANTITY` values, whose magnitudes are reals. It is example material, synthetic and not for clinical use.
