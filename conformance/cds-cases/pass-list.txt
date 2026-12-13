@@ -69,16 +69,16 @@ cases/valid/status-completed.case.json
 cases/valid/status-data-required.case.json
 cases/valid/status-failed.case.json
 cases/valid/status-not-applicable.case.json
-pending A-CEILING: the unattended acts judged by the automation policy (#578)
-pending A-GRANT-BASIS: the unattended acts judged by the automation policy (#578)
-pending A-GRANT-BINDING: the unattended acts judged by the automation policy (#578)
-pending A-GRANT-WITHDRAWN: the unattended acts judged by the automation policy (#578)
-pending A-INPUTS: the unattended acts judged by the automation policy (#578)
-pending A-KIND: the unattended acts judged by the automation policy (#578)
-pending A-NO-GRANT: the unattended acts judged by the automation policy (#578)
-pending A-VALUE: the unattended acts judged by the automation policy (#578)
+pending A-CEILING: the corpus automation cases (#833)
+pending A-GRANT-BASIS: the corpus automation cases (#833)
+pending A-GRANT-BINDING: the corpus automation cases (#833)
+pending A-GRANT-WITHDRAWN: the corpus automation cases (#833)
+pending A-INPUTS: the corpus automation cases (#833)
+pending A-KIND: the corpus automation cases (#833)
+pending A-NO-GRANT: the corpus automation cases (#833)
+pending A-VALUE: the corpus automation cases (#833)
 pending R-DRAFT: the composition being edited joins an evaluation's retrieve (#765)
-pending R-MODULE: the evaluation service looks a request's module up (#499)
-pending R-RESULT-UNKNOWN: the evaluation service's get_result (#499)
-pending automation:allowed: the unattended acts judged by the automation policy (#578)
+pending R-MODULE: the evaluation service's request cases in the corpus (#833)
+pending R-RESULT-UNKNOWN: the evaluation service's request cases in the corpus (#833)
+pending automation:allowed: the corpus automation cases (#833)
 total 81
