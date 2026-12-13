@@ -185,7 +185,8 @@ to `implementer`, each handed the governing spec sections.
 - **The README says what is built and what is planned.** A change that
   builds a planned item updates it in the same PR; nothing unbuilt is
   described as existing. Deep detail belongs in `docs/` or the OpenAPI
-  document.
+  document; `scripts/checks/doc-length.sh` holds the README, this file and
+  `docs/architecture.md` to line caps that only fall.
 - **Never weaken, skip or delete a test** to make a build pass
   (`.claude/rules/testing.md`).
 - **Every agent follows `.claude/rules/worker-discipline.md`**: signed local

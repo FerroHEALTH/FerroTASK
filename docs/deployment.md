@@ -95,7 +95,15 @@ at the authorization server.
 ## External systems
 
 FerroTASK dispatches a system task, and its cancellation, to the endpoint
-the `systems` runtime setting gives its operation or organisation. Give each
+the `systems` runtime setting gives its operation or organisation. A
+dispatch is a `POST` of a `DISPATCH_REQUEST` with `correlation_id`,
+`callback` (the callback route under `[auth] public_url`),
+`task_execution`, and `service` and `operation` for a system call or
+`request_kind` for an external request; its cancellation is a `POST` of a
+`DISPATCH_CANCELLATION` naming the `correlation_id` to the same endpoint.
+A `2xx` answer delivers either. A cancellation a timeout, an exit or the
+end of an execution records is owed on its dispatch in the same
+transaction. Give each
 one a `[[credentials.systems]]` entry: `service` (the name a
 `SYSTEM_CALL.service` gives) or `organisation = { namespace, id }`, and an
 `endpoint` table with the system's origin `url`, its `tls`, its
