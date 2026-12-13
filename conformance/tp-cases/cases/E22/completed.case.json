@@ -21,12 +21,12 @@
           {
             "name": "sepsis_likely",
             "state": "present",
-            "value": "True"
+            "value": true
           },
           {
             "name": "qsofa_score",
             "state": "present",
-            "value": "2"
+            "value": 2
           }
         ]
       },

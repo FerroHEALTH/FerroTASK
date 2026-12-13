@@ -98,7 +98,7 @@ fn stated(call: &DecisionCall, spec: &Value) -> Result<EvaluationResult, String>
                             .ok_or("an output has no name")?
                             .to_owned(),
                         state: state(output["state"].as_str().unwrap_or("present"))?,
-                        value: output["value"].as_str().map(str::to_owned),
+                        value: output.get("value").cloned().map(Box::new),
                         reasons: None,
                     })
                 })
