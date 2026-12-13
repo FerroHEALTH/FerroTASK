@@ -31,7 +31,7 @@ use ferrotask_server::settings::service::Committed;
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::watch::Watches;
 use ferrotask_store::seal::{LookupKey, LookupKeys};
-use ferrotask_testkit::containers::{CDR_READER_ISSUER, Cdr, cdr};
+use ferrotask_testkit::containers::{Cdr, cdr};
 use ferrotask_testkit::seed::{
     NOTE_ARCHETYPE, NOTE_TEXT_PATH, Plan, RM_VERSION, Seeded, Seeder, TEMPLATE_ID, subject,
 };
@@ -371,13 +371,7 @@ async fn the_change_feed_and_the_poller_each_see_every_seeded_commit() {
         return;
     }
     let cdr = cdr().await.unwrap();
-    if offered(
-        CASE,
-        cdr.grant_change_feed_to(CDR_READER_ISSUER, READER, READER)
-            .await,
-    )
-    .is_none()
-    {
+    if offered(CASE, cdr.grant_change_feed(READER).await).is_none() {
         return;
     }
     let stores = stores().await;

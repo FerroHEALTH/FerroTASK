@@ -6,7 +6,7 @@
 //! against the template node or the work plan's parameter variable.
 
 use ferrotask_engine::expression::check as check_expression;
-use ferrotask_engine::expression::check_boolean;
+use ferrotask_engine::expression::check;
 use ferrotask_engine::expression::scope::Scope;
 use ferrotask_engine::expression::types::parse_type;
 use openehr_cds::draft::cds_3_0::module::parameter_definition::ParameterDefinition;
@@ -117,7 +117,7 @@ pub(super) fn parameters(ctx: &mut Ctx<'_>) {
         if let (Some(constraint), Some(t)) = (&parameter.constraint, declared(&parameter.r#type)) {
             let mut scope = Scope::default();
             scope.variable("value", t);
-            if let Err(error) = check_boolean(constraint, &scope) {
+            if let Err(error) = check(constraint, &scope, &ElType::Boolean) {
                 refuse(
                     ctx,
                     &format!("/parameters/{index}/constraint"),

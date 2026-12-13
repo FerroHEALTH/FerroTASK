@@ -14,7 +14,7 @@ use ferrotask_engine::change::FeedDomain;
 use ferrotask_server::reconcile;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::subject;
-use ferrotask_testkit::containers::{CDR_READER_ISSUER, CdrOptions, cdr_with};
+use ferrotask_testkit::containers::{CdrOptions, cdr_with};
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -61,13 +61,7 @@ async fn a_deletion_reaches_the_feed_and_the_existence_check_tells_each_status()
     let Some(cdr) = offered(CASE, cdr_with(CdrOptions { admin: true }).await) else {
         return;
     };
-    if offered(
-        CASE,
-        cdr.grant_change_feed_to(CDR_READER_ISSUER, READER, READER)
-            .await,
-    )
-    .is_none()
-    {
+    if offered(CASE, cdr.grant_change_feed(READER).await).is_none() {
         return;
     }
     let stores = stores().await;
