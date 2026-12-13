@@ -44,16 +44,18 @@ use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
-use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
-use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
-use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use uuid::Uuid;
+
+use openehr_proc::draft::proc_2_0::binding::create_work_plan_execution::CreateWorkPlanExecution;
+use openehr_proc::draft::proc_2_0::binding::execution_tree::ExecutionTree;
+use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
+use openehr_proc::draft::proc_2_0::binding::update_execution_status::UpdateExecutionStatus;
 
 use crate::api::binding::{self, Created, Page, Prefer, Tag};
 use crate::api::entry::Entry;
@@ -62,57 +64,6 @@ use crate::api::tasks::event_created;
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
 use crate::smart::table::Family;
-
-/// One parameter value of a `create_execution`, the binding's
-/// `PARAMETER_VALUE`.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Parameter {
-    /// The parameter's `name`.
-    pub name: String,
-    /// Its type, as `CONTEXT_VARIABLE.type` spells it.
-    #[serde(rename = "type")]
-    pub r#type: String,
-    /// The value, as JSON.
-    pub value: Box<serde_json::value::RawValue>,
-}
-
-/// A `create_execution` for one subject, the binding's
-/// `CREATE_WORK_PLAN_EXECUTION`.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Create {
-    /// The loaded work plan definition.
-    pub definition: DefinitionId,
-    /// The subject, an identifier only; under `/ehr/{ehr_id}` absent means
-    /// the EHR's subject.
-    pub subject: Option<PartyProxy>,
-    /// The IANA time zone; absent, the deployment's default.
-    pub time_zone: Option<String>,
-    /// The parameter values.
-    #[serde(default)]
-    pub parameters: Vec<Parameter>,
-    /// The encounter.
-    pub encounter: Option<ObjectRef>,
-    /// The authorising entries.
-    pub based_on: Option<Vec<LocatableRef>>,
-    /// The running execution this one replaces (`replace_execution`), at the
-    /// entity tag `If-Match` names.
-    pub replaces: Option<HierObjectId>,
-    /// The coded reason of a replacement.
-    pub reason: Option<DvCodedText>,
-}
-
-/// A status change of a work plan execution, the binding's
-/// `UPDATE_EXECUTION_STATUS`.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateStatus {
-    /// The status asked for.
-    pub to_status: ExecutionStatus,
-    /// The coded reason.
-    pub reason: Option<DvCodedText>,
-}
 
 /// The body of a created record under `Prefer: return=identifier`.
 #[derive(Debug, Serialize)]
@@ -158,21 +109,13 @@ fn time_zone(api: &Api, given: Option<String>) -> Result<String, ApiError> {
 }
 
 /// The parameter values as `create_execution` takes them.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the parameter's value, the JSON value the generated CONTEXT_VALUE.value holds"
-)]
-fn supplied(parameters: Vec<Parameter>) -> Result<Vec<Supplied>, ApiError> {
+fn supplied(parameters: Vec<ParameterValue>) -> Vec<Supplied> {
     parameters
         .into_iter()
-        .map(|parameter| {
-            let value: serde_json::Value = serde_json::from_str(parameter.value.get())
-                .map_err(|_unread| ApiError::new(proc::REQUEST, "a parameter value is no JSON"))?;
-            Ok(Supplied {
-                name: parameter.name,
-                r#type: parameter.r#type,
-                value,
-            })
+        .map(|parameter| Supplied {
+            name: parameter.name,
+            r#type: parameter.r#type,
+            value: parameter.value,
         })
         .collect()
 }
@@ -308,12 +251,12 @@ async fn make(
     api: &Api,
     principal: &Principal,
     headers: &HeaderMap,
-    body: Create,
+    body: CreateWorkPlanExecution,
     target: Target,
 ) -> Result<Response, ApiError> {
     let (hash, plan) = definition(api, &body.definition).await?;
     if let Some(old) = body.replaces.clone() {
-        return replace(api, principal, headers, &body, &old, (hash, plan), target).await;
+        return replace(api, principal, headers, &old, (hash, plan), target).await;
     }
     let prepared = prepare(api, principal, body, (hash, plan), target).await?;
     let at = api.now().await?;
@@ -398,7 +341,7 @@ impl Prepared {
 async fn prepare(
     api: &Api,
     principal: &Principal,
-    body: Create,
+    body: CreateWorkPlanExecution,
     (hash, plan): ([u8; 32], WorkPlan),
     target: Target,
 ) -> Result<Prepared, ApiError> {
@@ -419,7 +362,7 @@ async fn prepare(
                             "the subject is not the subject of the EHR the path names",
                         ));
                     }
-                    subject
+                    *subject
                 }
                 // NOTE: openEHR RM 1.2, PARTY_SELF: with no external_ref it names the subject of the EHR.
                 None => PartyProxy::PartySelf(PartySelf { external_ref: None }),
@@ -436,19 +379,19 @@ async fn prepare(
             let subject = body.subject.ok_or_else(|| {
                 ApiError::new(proc::SUBJECT, "a group execution names its subject")
             })?;
-            (None, None, subject)
+            (None, None, *subject)
         }
     };
     Ok(Prepared {
         loaded: usable(&plan),
         time_zone: time_zone(api, body.time_zone)?,
-        parameters: supplied(body.parameters)?,
+        parameters: supplied(body.parameters.unwrap_or_default()),
         content_hash: hex::encode(hash),
         plan,
         subject,
         ehr,
         key,
-        encounter: body.encounter,
+        encounter: body.encounter.map(|encounter| *encounter),
         based_on: body.based_on,
         execution_id: Uuid::new_v4(),
     })
@@ -464,7 +407,7 @@ async fn prepare(
 pub(crate) async fn prepare_member(
     api: &Api,
     principal: &Principal,
-    body: Create,
+    body: CreateWorkPlanExecution,
 ) -> Result<Prepared, ApiError> {
     if body.replaces.is_some() {
         return Err(ApiError::new(
@@ -502,13 +445,12 @@ pub(crate) async fn prepare_member(
 
 /// `replace_execution`: the running execution `old`, read at the entity tag
 /// `If-Match` names, is abandoned for a new one of the newer definition
-/// `body` names (PROC 2.0.0 draft, "Running executions and new definition
+/// `plan` (PROC 2.0.0 draft, "Running executions and new definition
 /// versions"), made at `target`.
 async fn replace(
     api: &Api,
     principal: &Principal,
     headers: &HeaderMap,
-    body: &Create,
     old: &HierObjectId,
     (hash, plan): ([u8; 32], WorkPlan),
     target: Target,
@@ -563,7 +505,7 @@ async fn replace(
             act: Act {
                 caller: &who,
                 at: &at,
-                reason: body.reason.as_ref(),
+                reason: None,
             },
         },
         &|task: &TaskExecution| running.classify(task),
@@ -605,7 +547,7 @@ pub async fn create(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
-    let body: Create = binding::json(&body)?;
+    let body: CreateWorkPlanExecution = binding::json(&body)?;
     let ehr = HierObjectId::new(ehr_id)
         .map_err(|_not_an_id| ApiError::new(proc::REQUEST, "the EHR id is no HIER_OBJECT_ID"))?;
     principal.authorise(&body.definition.value, Some(ehr.value()))?;
@@ -636,7 +578,7 @@ pub async fn create_group(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
-    let body: Create = binding::json(&body)?;
+    let body: CreateWorkPlanExecution = binding::json(&body)?;
     principal.authorise(&body.definition.value, None)?;
     make(&api, &principal, &headers, body, Target::Group).await
 }
@@ -858,14 +800,14 @@ pub async fn status(
     let before = api.work_plan_of(execution_id, key.as_ref()).await?;
     authorised(&principal, &before.record)?;
     Tag::new(execution_id, before.row_version).check(&headers)?;
-    let body: UpdateStatus = binding::json(&body)?;
+    let body: UpdateExecutionStatus = binding::json(&body)?;
     let running = api.running(execution_id, key).await?;
     let at = api.now().await?;
     let who = caller(&principal);
     let act = Act {
         caller: &who,
         at: &at,
-        reason: body.reason.as_ref(),
+        reason: body.reason.as_deref(),
     };
     let sequence = move_status(
         &api,
@@ -884,15 +826,6 @@ pub async fn status(
         after.record,
         &headers,
     ))
-}
-
-/// A work plan execution with its records resolved, the binding's
-/// `EXECUTION_TREE`.
-#[derive(Debug, Serialize)]
-struct ExecutionTree {
-    work_plan_execution: WorkPlanExecution,
-    task_plan_executions: Vec<TaskPlanExecution>,
-    item_executions: Vec<ItemExecution>,
 }
 
 /// The answer of `get_execution` for `execution_id`, held to `ehr` when the
@@ -940,9 +873,9 @@ async fn read_execution(
         .await
         .map_err(|error| ApiError::store(&error))?;
     let tree = ExecutionTree {
-        work_plan_execution: stored.record,
-        task_plan_executions: plans.into_iter().map(|plan| plan.record).collect(),
-        item_executions: items.into_iter().map(|item| item.record).collect(),
+        work_plan_execution: Box::new(stored.record),
+        task_plan_executions: Some(plans.into_iter().map(|plan| plan.record).collect()),
+        item_executions: Some(items.into_iter().map(|item| item.record).collect()),
     };
     Ok(binding::read(&tree, Some(&tag)))
 }

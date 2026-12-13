@@ -24,6 +24,8 @@ mod anchor_keys;
 #[cfg(test)]
 mod api_e2e;
 #[cfg(test)]
+mod api_journeys_e2e;
+#[cfg(test)]
 mod approvals_e2e;
 #[cfg(test)]
 mod artefact;

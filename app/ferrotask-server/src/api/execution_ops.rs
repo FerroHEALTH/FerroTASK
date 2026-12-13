@@ -28,6 +28,7 @@ use ferrotask_store::executor::{self, Updating};
 use ferrotask_store::timing::{self, Notification};
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
+use openehr_proc::draft::proc_2_0::binding::update_notification::UpdateNotification;
 use openehr_proc::draft::proc_2_0::definition::plan_event::PlanEvent;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
@@ -123,18 +124,54 @@ struct Identifier {
     uid: String,
 }
 
-/// A `notify`, the binding's `UPDATE_NOTIFICATION`, with the appointment a
-/// scheduling system reports beside it.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateNotification {
-    /// The notification kind.
-    pub kind: String,
-    /// The coded reason.
-    pub reason: Option<DvCodedText>,
+/// A `notify` body: the binding's `UPDATE_NOTIFICATION`, with the
+/// appointment a scheduling system reports beside it. Every other member
+/// is read by the notification, which refuses one it does not define.
+#[derive(Debug)]
+pub struct Notified {
     /// The appointment an `appointment_set`, `appointment_moved` or
     /// `appointment_cancelled` notification reports.
     pub appointment: Option<AppointmentNotice>,
+    /// The notification.
+    pub notification: UpdateNotification,
+}
+
+impl<'de> Deserialize<'de> for Notified {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(NotifiedVisitor)
+    }
+}
+
+/// Reads a [`Notified`]: `appointment` on its own, the other members
+/// together as the notification.
+struct NotifiedVisitor;
+
+impl<'de> serde::de::Visitor<'de> for NotifiedVisitor {
+    type Value = Notified;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("an UPDATE_NOTIFICATION object")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Notified, A::Error> {
+        let mut appointment = None;
+        let mut rest = Vec::new();
+        while let Some(name) = map.next_key::<String>()? {
+            if name == "appointment" {
+                appointment = map.next_value()?;
+            } else {
+                let value: Box<serde_json::value::RawValue> = map.next_value()?;
+                let name = serde_json::to_string(&name).map_err(serde::de::Error::custom)?;
+                rest.push(format!("{name}:{}", value.get()));
+            }
+        }
+        let notification = serde_json::from_str(&format!("{{{}}}", rest.join(",")))
+            .map_err(serde::de::Error::custom)?;
+        Ok(Notified {
+            appointment,
+            notification,
+        })
+    }
 }
 
 /// An appointment as a scheduling system reports it: its reference, and its
@@ -158,14 +195,14 @@ pub struct AppointmentNotice {
 /// [`proc::REQUEST`] for an appointment kind without its appointment or a
 /// set or moved one without its start, an appointment beside another kind,
 /// and an instant that does not read.
-fn report(body: &UpdateNotification) -> Result<Option<Report>, ApiError> {
+fn report(body: &Notified) -> Result<Option<Report>, ApiError> {
     let refuse = |detail: &str| ApiError::new(proc::REQUEST, detail.to_owned());
     let instant = |value: &str| {
         value
             .parse::<jiff::Timestamp>()
             .map_err(|_unread| refuse("an appointment instant is no RFC 3339 instant"))
     };
-    let kind = body.kind.as_str();
+    let kind = body.notification.kind.as_str();
     let Some(notice) = &body.appointment else {
         if [appointment::SET, appointment::MOVED, appointment::CANCELLED].contains(&kind) {
             return Err(refuse("an appointment notification names its appointment"));
@@ -288,10 +325,10 @@ pub async fn notify(
     let key = api.execution_key(&principal, execution_id).await?;
     api.authorise_execution(&principal, execution_id, key.as_ref())
         .await?;
-    let body: UpdateNotification = binding::json(&body)?;
+    let body: Notified = binding::json(&body)?;
     let report = report(&body)?;
     let running = api.running(execution_id, key).await?;
-    let kind = kind_of(&running.plan, &body.kind);
+    let kind = kind_of(&running.plan, &body.notification.kind);
     let attribution = Attribution::new(EventSource::Notification, Some(principal.actor.clone()))
         .map_err(|error| ApiError::store(&error))?;
     let at = api.now().await?;
@@ -314,7 +351,7 @@ pub async fn notify(
                 party: None,
             },
             attribution: &attribution,
-            reason: body.reason.as_ref(),
+            reason: body.notification.reason.as_deref(),
             appointment: report.as_ref(),
         },
         &now,
@@ -334,14 +371,19 @@ pub async fn notify(
 
 #[cfg(test)]
 mod tests {
-    use super::{UpdateNotification, report};
+    use super::{Notified, report};
 
-    fn body(json: &str) -> UpdateNotification {
+    fn body(json: &str) -> Notified {
         serde_json::from_str(json).unwrap()
     }
 
     const VISIT: &str = r#"{"_type": "OBJECT_REF", "namespace": "scheduling", "type": "APPOINTMENT",
         "id": {"_type": "GENERIC_ID", "value": "visit-1", "scheme": "local"}}"#;
+
+    #[test]
+    fn a_member_neither_the_notification_nor_the_appointment_defines_is_refused() {
+        assert!(serde_json::from_str::<Notified>(r#"{"kind": "arrived", "priority": 1}"#).is_err());
+    }
 
     #[test]
     fn an_appointment_notification_reports_its_appointment_and_points() {
