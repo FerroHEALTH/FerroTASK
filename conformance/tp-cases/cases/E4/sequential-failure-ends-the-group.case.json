@@ -1,0 +1,127 @@
+{
+  "rule": "E4",
+  "title": "PROC 2.0.0 draft, Conformance E4 and \"Aggregate state\": a sequential group ends in the state of its first required member that failed, and its remaining members are never reached",
+  "runner": "store",
+  "definition": {
+    "document": {
+      "_type": "WORK_PLAN",
+      "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+      },
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Fluids"
+      },
+      "archetype_node_id": "id1",
+      "original_language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "en"
+      },
+      "subject_kind": "individual",
+      "context": [],
+      "plans": [
+        {
+          "_type": "TASK_PLAN",
+          "id": "p1",
+          "archetype_node_id": "id2",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "plan"
+          },
+          "body": {
+            "_type": "TASK_GROUP",
+            "id": "body",
+            "archetype_node_id": "id8",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "body"
+            },
+            "required": true,
+            "ordering": "sequential",
+            "join": "all",
+            "members": [
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "a",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "a"
+                },
+                "required": true
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "b",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "b"
+                },
+                "required": true
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "c",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "c"
+                },
+                "required": true
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "perform",
+      "item": "a",
+      "verb": "commence",
+      "at": "2027-01-04T12:05:00Z",
+      "expect": {
+        "outcome": "accepted",
+        "tasks": [
+          [
+            "a",
+            1,
+            "underway"
+          ]
+        ],
+        "groups": [
+          [
+            "body",
+            "underway"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "perform",
+      "item": "a",
+      "verb": "fail",
+      "at": "2027-01-04T12:10:00Z",
+      "expect": {
+        "outcome": "accepted",
+        "tasks": [
+          [
+            "a",
+            1,
+            "failed"
+          ]
+        ],
+        "groups": [
+          [
+            "body",
+            "failed"
+          ]
+        ]
+      }
+    }
+  ]
+}
