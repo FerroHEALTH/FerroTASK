@@ -4,8 +4,8 @@
   (`app/ferrotask-server/openapi.json`), which a test holds equal to the
   routes the router serves. `POST /definition` loads a PROC 2.0.0
   definition checked against the draft's definition rules, with each ADL
-  1.4 template it names fetched from the CDR, `POST /definition/validation`
-  answers its `VALIDATION_REPORT` and `GET /definition/{definition_id}`
+  1.4 template it names fetched from the CDR, its dry run `POST
+  /definition?dry_run=true` answers its `VALIDATION_REPORT` and `GET /definition/{definition_id}`
   reads one by its complete identifier. `POST /deployment` deploys an
   approved work plan with its stored queries, `PUT
   /deployment/{deployment_id}` writes its next version under `If-Match`, and

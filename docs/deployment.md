@@ -185,7 +185,6 @@ each route for every resource:
 | Method | Route | Scope | Resource | Who, beside the scope |
 |---|---|---|---|---|
 | `POST` | `/definition` | `user/plan-*.c` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
-| `POST` | `/definition/validation` | `user/plan-*.c` | the record or body | any caller the scope admits |
 | `GET` | `/definition` | `user/plan-*.s` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
 | `GET` | `/definition/{definition_id}` | `user/plan-*.r` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
 | `GET` | `/definition/{definition_id}/approval` | `user/plan-*.r` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |

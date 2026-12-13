@@ -486,12 +486,6 @@ impl Routes {
             definitions::list,
         )
         .route(
-            &Method::POST,
-            "/definition/validation",
-            "validate_definition",
-            definitions::validate,
-        )
-        .route(
             &Method::GET,
             "/definition/{definition_id}",
             "get_definition",
