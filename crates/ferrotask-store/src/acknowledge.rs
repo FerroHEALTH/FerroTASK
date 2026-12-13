@@ -220,9 +220,7 @@ where
     let ItemExecution::TaskExecution(task) = item.record else {
         return Err(ExecutorError::NotATask.into());
     };
-    let state = tx
-        .state(item.execution_id, ending.recording.keys())
-        .await?;
+    let state = tx.state(item.execution_id, ending.recording.keys()).await?;
     let facts = state.facts(&task)?;
     let ended = decide(&task, facts).map_err(AcknowledgeError::Refused)?;
     match store_moves::end_hold(

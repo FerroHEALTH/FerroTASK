@@ -128,8 +128,11 @@ pub(crate) async fn sealing<'a>(
     record: &ItemExecution,
     recording: Recording<'a>,
 ) -> Result<Sealing<'a>, ExecutionError> {
-    let (Some(ring), None, true) = (recording.keyring, recording.subject, names_a_patient(record))
-    else {
+    let (Some(ring), None, true) = (
+        recording.keyring,
+        recording.subject,
+        names_a_patient(record),
+    ) else {
         return Ok(Sealing::Own(recording.subject));
     };
     let (ehr, focus) = match record {

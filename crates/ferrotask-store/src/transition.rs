@@ -20,11 +20,11 @@ use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::keys::Keys;
-use crate::subject::Keyring;
 use crate::execution::{self, Change, ExecutionError, Stored, Write};
 use crate::history::Head;
+use crate::keys::Keys;
 use crate::seal::SubjectKey;
+use crate::subject::Keyring;
 
 /// What the caller's decision writes: the item execution as it becomes and
 /// the events that record the change, appended in order.
