@@ -299,7 +299,7 @@ fn client(section: &CdrClientSection, table: &str, scope: &str) -> Result<Privac
     let mut grant =
         ClientCredentials::with_private_key_jwt(endpoint, section.client_id.clone(), key);
     grant.scope = Some(fixed_scope(scope));
-    let roots = roots(table, &section.cdr_trust_roots_file)?;
+    let roots = roots_at(table, "cdr_trust_roots_file", &section.cdr_trust_roots_file)?;
     let tls_refused = |source| Error::Tls {
         key: format!("credentials.{table}.client_key_file"),
         source,
@@ -368,11 +368,6 @@ fn client_identity(
 )]
 fn fixed_scope(token: &str) -> ScopeSet {
     ScopeSet::parse(token).expect("a fixed scope should be one RFC 6749 §3.3 token")
-}
-
-/// Reads the PEM roots at `path`.
-fn roots(table: &str, path: &std::path::Path) -> Result<rustls::RootCertStore, Error> {
-    roots_at(table, "cdr_trust_roots_file", path)
 }
 
 /// Reads the PEM roots at `path`, the value of `key` in `table`.

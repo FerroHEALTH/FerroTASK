@@ -445,15 +445,11 @@ async fn serve_as(
                 LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap(),
             ),
         },
-    );
-    let app = Router::new().nest(
-        BASE,
-        routes().router(
-            api.with_operations(operations)
-                .with_module_trust(trust)
-                .with_subscriptions(),
-        ),
-    );
+    )
+    .with_operations(operations)
+    .with_module_trust(trust)
+    .with_subscriptions();
+    let app = Router::new().nest(BASE, routes().router(api));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {

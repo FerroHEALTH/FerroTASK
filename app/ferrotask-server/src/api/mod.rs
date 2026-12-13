@@ -38,6 +38,7 @@ pub mod listing;
 pub mod onward;
 pub mod proposal_ops;
 pub mod settings;
+mod subjects;
 pub mod subscriptions;
 pub mod task_ops;
 pub mod tasks;

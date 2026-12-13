@@ -21,13 +21,11 @@ use axum::extract::Path;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use ferrohealth_smart::openehr::smart_scopes::Permission;
-use ferrotask_engine::focus::{self, Resolution};
 use ferrotask_store::event_subscription::{
     self, NewSubscription, Stored, Subject, SubscriptionError,
 };
 use ferrotask_store::subject;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
-use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::execution::subscription_filter::SubscriptionFilter;
 use serde::{Deserialize, Serialize};
@@ -187,18 +185,7 @@ pub async fn subscribe(
     }
     let mut keys = Vec::new();
     for party in subscribe.filter.subjects.iter().flatten() {
-        let resolved = focus::resolve(&principal.cdr, Some(ObjectRef::PartyRef(party.clone())))
-            .await
-            .map_err(|error| match error {
-                focus::ReachedError::Cdr(error) => ApiError::cdr(&error),
-                error => ApiError::new(proc::SUBJECT, error.to_string()),
-            })?;
-        let Resolution::Patient { ehr, .. } = resolved else {
-            return Err(ApiError::new(
-                proc::SUBJECT,
-                "a subject's EHR cannot be resolved",
-            ));
-        };
+        let ehr = crate::api::subjects::ehr_of_party(&principal, party.clone()).await?;
         let key = subject::key_for(api.store.pool(), ehr.value(), &api.lookup, &api.kek)
             .await
             .map_err(|error| ApiError::store(&error))?;

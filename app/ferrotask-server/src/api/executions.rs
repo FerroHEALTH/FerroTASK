@@ -24,7 +24,6 @@ use axum::response::Response;
 use ferrohealth_smart::openehr::smart_scopes::Permission;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
 use ferrotask_engine::execution::{Act, Caller, Concept, Ending, Loaded, Source, Work};
-use ferrotask_engine::focus::{self, Resolution};
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::perform;
 use ferrotask_engine::phase::{Create as Creating, Supplied};
@@ -203,19 +202,7 @@ async fn ehr_of(principal: &Principal, subject: &PartyProxy) -> Result<HierObjec
             "an individual subject names the person by external_ref",
         )
     })?;
-    let resolution = focus::resolve(&principal.cdr, Some(ObjectRef::PartyRef(reference)))
-        .await
-        .map_err(|error| match error {
-            focus::ReachedError::Cdr(error) => ApiError::cdr(&error),
-            error => ApiError::new(proc::SUBJECT, error.to_string()),
-        })?;
-    let Resolution::Patient { ehr, .. } = resolution else {
-        return Err(ApiError::new(
-            proc::SUBJECT,
-            "the individual subject's EHR cannot be resolved",
-        ));
-    };
-    Ok(ehr)
+    crate::api::subjects::ehr_of_party(principal, reference).await
 }
 
 impl Api {

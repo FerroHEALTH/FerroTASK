@@ -745,8 +745,20 @@ fn hash_of(bytes: &[u8], seq: i64) -> Result<[u8; HASH_LEN], HistoryError> {
 ///
 /// Returns [`HistoryError`] when the read fails or a column is malformed.
 pub async fn rows(pool: &PgPool, instance_id: Uuid) -> Result<Vec<Row>, HistoryError> {
-    rows_after(pool, instance_id, 0, i64::MAX).await
+    let raw: Vec<RawRow> = sqlx::query_as(ROWS_AFTER)
+        .bind(instance_id)
+        .bind(0_i64)
+        .bind(i64::MAX)
+        .fetch_all(pool)
+        .await?;
+    mapped(raw)
 }
+
+/// The rows of one chain after a sequence number, at most a limit of them.
+const ROWS_AFTER: &str = "SELECT instance_id, seq, event_kind, \
+    (extract(epoch FROM recorded_at) * 1000000)::bigint, artefact_kind, data_category, \
+    key_id, seal_algorithm, body, prev_hash, chain_hash, hash_algorithm \
+    FROM history WHERE instance_id = $1 AND seq > $2 ORDER BY seq LIMIT $3";
 
 /// Returns at most `limit` rows of the chain of `instance_id` after the
 /// sequence number `after`, in sequence order.
@@ -760,17 +772,17 @@ pub async fn rows_after<'e>(
     after: i64,
     limit: i64,
 ) -> Result<Vec<Row>, HistoryError> {
-    let raw: Vec<RawRow> = sqlx::query_as(
-        "SELECT instance_id, seq, event_kind, \
-         (extract(epoch FROM recorded_at) * 1000000)::bigint, artefact_kind, data_category, \
-         key_id, seal_algorithm, body, prev_hash, chain_hash, hash_algorithm \
-         FROM history WHERE instance_id = $1 AND seq > $2 ORDER BY seq LIMIT $3",
-    )
-    .bind(instance_id)
-    .bind(after)
-    .bind(limit)
-    .fetch_all(executor)
-    .await?;
+    let raw = sqlx::query_as(ROWS_AFTER)
+        .bind(instance_id)
+        .bind(after)
+        .bind(limit)
+        .fetch_all(executor)
+        .await?;
+    mapped(raw)
+}
+
+/// The rows `raw` reads as.
+fn mapped(raw: Vec<RawRow>) -> Result<Vec<Row>, HistoryError> {
     raw.into_iter()
         .map(
             |(
