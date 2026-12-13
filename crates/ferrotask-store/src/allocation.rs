@@ -40,9 +40,9 @@ use crate::executor::ExecutorError;
 use crate::history::Head;
 use crate::scope::{self, ScopeKind};
 use crate::timer::{self, DueTimer, NewTimer};
-use crate::timing::{Fired, State};
+use crate::timing::Fired;
 use crate::transition::Recording;
-use crate::unit::Unit;
+use crate::unit::{State, Unit};
 
 /// The `kind` of the timer that lapses a claim.
 pub const LAPSE_KIND: &str = "claim_lapse";

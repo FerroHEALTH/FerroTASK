@@ -976,36 +976,18 @@ pub async fn work_plan(
     execution_id: Uuid,
     key: Option<&SubjectKey>,
 ) -> Result<Stored<WorkPlanExecution>, ExecutionError> {
-    let mut stored = stored_work_plan(conn, execution_id, key).await?;
-    let head: Option<Uuid> = sqlx::query_scalar(
-        "SELECT segment_id FROM history_segment WHERE instance_id = $1 \
-         ORDER BY first_seq DESC LIMIT 1",
-    )
-    .bind(execution_id)
-    .fetch_optional(&mut *conn)
-    .await?;
-    stored.record.history_head = head.ok_or(ExecutionError::Inconsistent)?.into();
-    Ok(stored)
-}
-
-/// Reads the work plan execution `execution_id` as [`work_plan`] does,
-/// with the `history_head` it was last written with, for a step that
-/// reads no history.
-pub(crate) async fn stored_work_plan(
-    conn: &mut PgConnection,
-    execution_id: Uuid,
-    key: Option<&SubjectKey>,
-) -> Result<Stored<WorkPlanExecution>, ExecutionError> {
     let row: Option<WorkPlanRow> = sqlx::query_as(
-        "SELECT status, record::text, record_sealed, key_id, seal_algorithm, row_version \
-             FROM work_plan_execution WHERE execution_id = $1",
+        "SELECT status, record::text, record_sealed, key_id, seal_algorithm, row_version, \
+         (SELECT segment_id FROM history_segment WHERE instance_id = $1 \
+          ORDER BY first_seq DESC LIMIT 1) \
+         FROM work_plan_execution WHERE execution_id = $1",
     )
     .bind(execution_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let (status, clear, sealed, key_id, seal_algorithm, row_version) =
+    let (status, clear, sealed, key_id, seal_algorithm, row_version, head) =
         row.ok_or(ExecutionError::Unknown)?;
-    let record: WorkPlanExecution = decode(
+    let mut record: WorkPlanExecution = decode(
         Raw {
             clear,
             sealed,
@@ -1019,6 +1001,7 @@ pub(crate) async fn stored_work_plan(
     if record.status.as_str() != status || uuid(&record.uid)? != execution_id {
         return Err(ExecutionError::Inconsistent);
     }
+    record.history_head = head.ok_or(ExecutionError::Inconsistent)?.into();
     Ok(Stored {
         execution_id,
         record,
@@ -1136,6 +1119,7 @@ type WorkPlanRow = (
     Option<Uuid>,
     Option<String>,
     i64,
+    Option<Uuid>,
 );
 
 /// The columns of an item execution row.
@@ -1216,16 +1200,25 @@ pub async fn items(
     execution_id: Uuid,
     key: Option<&SubjectKey>,
 ) -> Result<Vec<Stored<ItemExecution>>, ExecutionError> {
-    let rows: Vec<ItemRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    let rows = item_rows(conn, execution_id).await?;
+    rows.into_iter()
+        .map(|row| item_from_row(row, key))
+        .collect()
+}
+
+/// The item execution rows of `execution_id`, in plan execution, item
+/// and execution number order.
+async fn item_rows(
+    conn: &mut PgConnection,
+    execution_id: Uuid,
+) -> Result<Vec<ItemRow>, ExecutionError> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ITEM_COLUMNS} FROM item_execution WHERE execution_id = $1 \
          ORDER BY plan_execution_id, item_id COLLATE \"C\", execution_number"
     )))
     .bind(execution_id)
     .fetch_all(&mut *conn)
-    .await?;
-    rows.into_iter()
-        .map(|row| item_from_row(row, key))
-        .collect()
+    .await?)
 }
 
 /// Returns the keys the records of `execution_id` are sealed under.
@@ -1293,13 +1286,7 @@ pub async fn items_opened(
     execution_id: Uuid,
     keys: &BTreeMap<Uuid, SubjectKey>,
 ) -> Result<Vec<Stored<ItemExecution>>, ExecutionError> {
-    let rows: Vec<ItemRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {ITEM_COLUMNS} FROM item_execution WHERE execution_id = $1 \
-         ORDER BY plan_execution_id, item_id COLLATE \"C\", execution_number"
-    )))
-    .bind(execution_id)
-    .fetch_all(&mut *conn)
-    .await?;
+    let rows = item_rows(conn, execution_id).await?;
     let mut opened = Vec::with_capacity(rows.len());
     for row in rows {
         // NOTE: docs/architecture.md section 11.1: a record whose patient the caller does not read is absent from its answer.

@@ -16,7 +16,13 @@ use std::sync::Arc;
 use ferrotask_engine::arm::Timeline;
 use ferrotask_engine::history::Pending;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
+use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
+use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -24,33 +30,19 @@ use crate::execution::{self, Change, ExecutionError, Stored, Write, item_head};
 use crate::executor::ExecutorError;
 use crate::history::Head;
 use crate::seal::SubjectKey;
-use crate::timing::State;
+use crate::timing::task_definitions;
 use crate::transition::Recording;
 
 /// The caller's connection with the state of the one execution the
-/// transaction works on.
+/// transaction works on, and the key it was opened with.
 pub struct Unit<'c> {
     conn: &'c mut PgConnection,
-    kept: Option<Kept>,
-}
-
-/// The state kept, with the key it was opened with.
-struct Kept {
-    key: Option<Uuid>,
-    state: Arc<State>,
+    kept: Option<(Option<Uuid>, Arc<State>)>,
 }
 
 impl std::fmt::Debug for Unit<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Unit")
-            .field(
-                "execution",
-                &self
-                    .kept
-                    .as_ref()
-                    .map(|kept| kept.state.work_plan.execution_id),
-            )
-            .finish_non_exhaustive()
+        f.debug_struct("Unit").finish_non_exhaustive()
     }
 }
 
@@ -74,6 +66,13 @@ impl<'c> Unit<'c> {
         Self { conn, kept: None }
     }
 
+    /// The kept state of `execution_id` and the key it was opened with.
+    fn kept(&mut self, execution_id: Uuid) -> Option<&mut (Option<Uuid>, Arc<State>)> {
+        self.kept
+            .as_mut()
+            .filter(|(_, state)| state.work_plan.execution_id == execution_id)
+    }
+
     /// The state of `execution_id`, read on the first call and kept.
     pub(crate) async fn state(
         &mut self,
@@ -81,17 +80,11 @@ impl<'c> Unit<'c> {
         key: Option<&SubjectKey>,
     ) -> Result<Arc<State>, ExecutorError> {
         let key_id = key.map(SubjectKey::key_id);
-        if let Some(kept) = &self.kept
-            && kept.state.work_plan.execution_id == execution_id
-            && kept.key == key_id
-        {
-            return Ok(Arc::clone(&kept.state));
+        if let Some((_, state)) = self.kept(execution_id).filter(|(kept, _)| *kept == key_id) {
+            return Ok(Arc::clone(state));
         }
         let state = Arc::new(State::read(self.conn, execution_id, key).await?);
-        self.kept = Some(Kept {
-            key: key_id,
-            state: Arc::clone(&state),
-        });
+        self.kept = Some((key_id, Arc::clone(&state)));
         Ok(state)
     }
 
@@ -101,12 +94,8 @@ impl<'c> Unit<'c> {
         &mut self,
         execution_id: Uuid,
     ) -> Result<Arc<WorkPlan>, ExecutorError> {
-        if let Some(kept) = self
-            .kept
-            .as_ref()
-            .filter(|kept| kept.state.work_plan.execution_id == execution_id)
-        {
-            return Ok(Arc::clone(&kept.state.definition));
+        if let Some((_, state)) = self.kept(execution_id) {
+            return Ok(Arc::clone(&state.definition));
         }
         let definition = crate::rearm::definition(self.conn, execution_id)
             .await
@@ -128,22 +117,115 @@ impl<'c> Unit<'c> {
         recording: Recording<'_>,
     ) -> Result<Head, ExecutorError> {
         let head = execution::write(self.conn, execution_id, change, events, recording).await?;
-        if let Some(kept) = self
-            .kept
-            .as_mut()
-            .filter(|kept| kept.state.work_plan.execution_id == execution_id)
+        if let Some((_, state)) = self.kept(execution_id)
+            && let Err(error) = Arc::make_mut(state).apply(change)
         {
-            let applied = Arc::make_mut(&mut kept.state).apply(change);
-            if applied.is_err() {
-                self.kept = None;
-            }
-            applied?;
+            self.kept = None;
+            return Err(error);
         }
         Ok(head)
     }
 }
 
+/// The records of one work plan execution, read in the caller's
+/// transaction, with its definition.
+#[derive(Clone)]
+pub(crate) struct State {
+    /// The work plan execution.
+    pub(crate) work_plan: Stored<WorkPlanExecution>,
+    /// Its task plan executions.
+    pub(crate) plans: Vec<Stored<TaskPlanExecution>>,
+    /// Its group and task executions.
+    pub(crate) items: Vec<Stored<ItemExecution>>,
+    /// The definition it runs.
+    pub(crate) definition: Arc<WorkPlan>,
+    /// The task definitions the definition's tasks refine.
+    pub(crate) task_definitions: Arc<[TaskDefinition]>,
+    /// Its timeline.
+    pub(crate) timeline: Timeline,
+}
+
 impl State {
+    /// The execution's task plan executions, as the engine reads them.
+    pub(crate) fn plan_records(&self) -> Vec<TaskPlanExecution> {
+        self.plans.iter().map(|plan| plan.record.clone()).collect()
+    }
+
+    pub(crate) async fn read(
+        tx: &mut PgConnection,
+        execution_id: Uuid,
+        key: Option<&SubjectKey>,
+    ) -> Result<Self, ExecutorError> {
+        let work_plan = execution::work_plan(tx, execution_id, key).await?;
+        let plans = execution::plans(tx, execution_id).await?;
+        let items = execution::items(tx, execution_id, key).await?;
+        let definition = crate::rearm::definition(tx, execution_id)
+            .await
+            .map_err(|error| ExecutorError::Read(Box::new(error)))?;
+        let task_definitions = task_definitions(tx, &definition).await?;
+        let timeline = Timeline::of(&work_plan.record)?;
+        Ok(Self {
+            work_plan,
+            plans,
+            items,
+            definition: Arc::new(definition),
+            task_definitions: task_definitions.into(),
+            timeline,
+        })
+    }
+
+    pub(crate) fn plan_id(&self, plan_execution: &HierObjectId) -> Option<&str> {
+        self.plans
+            .iter()
+            .find(|plan| &plan.record.uid == plan_execution)
+            .map(|plan| plan.record.plan_id.as_str())
+    }
+
+    pub(crate) fn tasks(&self) -> impl Iterator<Item = (&TaskExecution, i64)> {
+        self.items.iter().filter_map(|stored| match &stored.record {
+            ItemExecution::TaskExecution(task) => Some((task.as_ref(), stored.row_version)),
+            ItemExecution::GroupExecution(_) => None,
+        })
+    }
+
+    pub(crate) fn groups(&self) -> impl Iterator<Item = (&GroupExecution, i64)> {
+        self.items.iter().filter_map(|stored| match &stored.record {
+            ItemExecution::GroupExecution(group) => Some((group.as_ref(), stored.row_version)),
+            ItemExecution::TaskExecution(_) => None,
+        })
+    }
+
+    /// The group execution `uid`, with its row version.
+    pub(crate) fn group(&self, uid: &HierObjectId) -> Option<(GroupExecution, i64)> {
+        self.groups()
+            .find(|(group, _)| &group.uid == uid)
+            .map(|(group, row_version)| (group.clone(), row_version))
+    }
+
+    /// The group executions that enclose `parent`, `parent` first.
+    pub(crate) fn enclosing<'a>(
+        &'a self,
+        parent: Option<&'a HierObjectId>,
+    ) -> Vec<&'a HierObjectId> {
+        let mut chain = Vec::new();
+        let mut current = parent;
+        while let Some(uid) = current
+            && chain.len() < self.items.len()
+        {
+            chain.push(uid);
+            current = self
+                .groups()
+                .find(|(group, _)| &group.uid == uid)
+                .and_then(|(group, _)| group.parent.as_ref());
+        }
+        chain
+    }
+
+    /// Whether the task `task` sits inside the group execution `group`.
+    pub(crate) fn within(&self, task: &TaskExecution, group: &HierObjectId) -> bool {
+        self.enclosing(task.parent.as_ref()).contains(&group)
+    }
+
     /// Applies `change`, just stored, as a read of the records would now
     /// return them: each changed record one row version on, each new one
     /// at the first, in the order the reads sort them.

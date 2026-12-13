@@ -59,9 +59,9 @@ use crate::executor::{ExecutorError, minter};
 use crate::history::Head;
 use crate::moves::{self as store_moves, MoveError};
 use crate::scope::{self, Read, ScopeError};
-use crate::timing::{self, State};
+use crate::timing;
 use crate::transition::Recording;
-use crate::unit::Unit;
+use crate::unit::{State, Unit};
 
 /// The choice group definition of the group execution `group` in `state`.
 fn definition<'a>(state: &'a State, group: &GroupExecution) -> Option<&'a ChoiceGroup> {
@@ -142,11 +142,7 @@ pub(crate) async fn occurred<C: CdrPort + Sync>(
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let state = tx.state(execution_id, recording.subject).await?;
-    let Some(group) = state
-        .groups()
-        .find(|(group, _)| &group.uid == uid)
-        .map(|(group, _)| group.clone())
-    else {
+    let Some((group, _)) = state.group(uid) else {
         return Ok(Vec::new());
     };
     let choice = definition(&state, &group).ok_or(ExecutorError::NotInDefinition)?;
@@ -195,11 +191,7 @@ async fn settle<C: CdrPort + Sync>(
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let state = tx.state(execution_id, recording.subject).await?;
-    let Some((group, row_version)) = state
-        .groups()
-        .find(|(group, _)| &group.uid == uid)
-        .map(|(group, row_version)| (group.clone(), row_version))
-    else {
+    let Some((group, row_version)) = state.group(uid) else {
         return Ok(Vec::new());
     };
     let choice = definition(&state, &group).ok_or(ExecutorError::NotInDefinition)?;
@@ -467,9 +459,7 @@ pub(crate) async fn apply<C: CdrPort + Sync>(
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let state = tx.state(execution_id, recording.subject).await?;
     let (group, row_version) = state
-        .groups()
-        .find(|(group, _)| &group.uid == applying.group)
-        .map(|(group, row_version)| (group.clone(), row_version))
+        .group(applying.group)
         .ok_or(ExecutionError::Inconsistent)?;
     let choice = definition(&state, &group).ok_or(ExecutorError::NotInDefinition)?;
     let body = choice
@@ -735,7 +725,9 @@ async fn cancel_body(
         events.push(event);
     }
     for (inner, row_version) in state.groups() {
-        if inner.uid == group.uid || ended(&inner.state)? || !group_within(state, inner, &group.uid)
+        if inner.uid == group.uid
+            || ended(&inner.state)?
+            || !state.enclosing(inner.parent.as_ref()).contains(&&group.uid)
         {
             continue;
         }
@@ -749,26 +741,6 @@ async fn cancel_body(
         timing::write(tx, execution_id, &[], &items, events, recording).await?;
     }
     Ok(())
-}
-
-/// Whether the group execution `inner` sits inside the group `outer`.
-fn group_within(state: &State, inner: &GroupExecution, outer: &HierObjectId) -> bool {
-    let mut parent = inner.parent.as_ref();
-    let mut steps = 0_usize;
-    while let Some(uid) = parent {
-        if uid == outer {
-            return true;
-        }
-        steps = steps.saturating_add(1);
-        if steps > state.items.len() {
-            return false;
-        }
-        parent = state
-            .groups()
-            .find(|(other, _)| &other.uid == uid)
-            .and_then(|(other, _)| other.parent.as_ref());
-    }
-    false
 }
 
 /// A person's `confirm_move` or `reject_move` of a pending proposal.

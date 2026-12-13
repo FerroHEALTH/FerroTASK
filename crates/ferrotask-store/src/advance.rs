@@ -34,9 +34,9 @@ use uuid::Uuid;
 
 use crate::execution::{Change, ExecutionError};
 use crate::executor::{ExecutorError, arm_timers, minter, pending};
-use crate::timing::{self, Resolving, State};
+use crate::timing::{self, Resolving};
 use crate::transition::Recording;
-use crate::unit::Unit;
+use crate::unit::{State, Unit};
 
 impl From<AdvanceError> for ExecutorError {
     fn from(error: AdvanceError) -> Self {
@@ -73,7 +73,7 @@ pub(crate) async fn after<C: CdrPort + Sync>(
             return Ok(more);
         }
         let deferred = timing::deferred(tx, &state).await?;
-        let (group, row_version) = group_of(&state, &uid)?;
+        let (group, row_version) = state.group(&uid).ok_or(ExecutionError::Inconsistent)?;
         let item = item_of(&state, &group)?;
         let records = records_of(&state, &group.plan_execution);
         let mut changed = false;
@@ -148,14 +148,6 @@ pub(crate) async fn after<C: CdrPort + Sync>(
 /// is active or suspended ("Aggregate state", Suspending an execution).
 fn running(status: &ExecutionStatus) -> bool {
     matches!(status, ExecutionStatus::Active | ExecutionStatus::Suspended)
-}
-
-fn group_of(state: &State, uid: &HierObjectId) -> Result<(GroupExecution, i64), ExecutorError> {
-    state
-        .groups()
-        .find(|(group, _)| &group.uid == uid)
-        .map(|(group, row_version)| (group.clone(), row_version))
-        .ok_or_else(|| ExecutionError::Inconsistent.into())
 }
 
 /// The plan item a group execution runs: a member of the definition, or

@@ -25,7 +25,6 @@
 pub(crate) mod conditions;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 use ferrotask_engine::arm::related::Window;
 use ferrotask_engine::arm::retime::{self, Target, Waiting};
@@ -59,20 +58,19 @@ use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
-use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::execution::{self, Change, ExecutionError, Stored, Write};
+use crate::execution::{self, Change, ExecutionError, Write};
 use crate::executor::{ExecutorError, arm_timers, minter, pending};
 use crate::history::Head;
 use crate::scope::{self, ScopeId, ScopeKind};
 use crate::seal::SubjectKey;
 use crate::timer::{self, DueTimer, NewTimer};
 use crate::transition::Recording;
-use crate::unit::Unit;
+use crate::unit::{State, Unit};
 
 /// What a fired timer did, which its firing record keeps.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -87,24 +85,6 @@ pub struct Fired {
     /// Who a timeout with outcome `notify` notifies: `performers` or
     /// `owners`.
     pub notify: Option<&'static str>,
-}
-
-/// The records of one work plan execution, read in the caller's
-/// transaction, with its definition.
-#[derive(Clone)]
-pub(crate) struct State {
-    /// The work plan execution.
-    pub(crate) work_plan: Stored<WorkPlanExecution>,
-    /// Its task plan executions.
-    pub(crate) plans: Vec<Stored<TaskPlanExecution>>,
-    /// Its group and task executions.
-    pub(crate) items: Vec<Stored<ItemExecution>>,
-    /// The definition it runs.
-    pub(crate) definition: Arc<WorkPlan>,
-    /// The task definitions the definition's tasks refine.
-    pub(crate) task_definitions: Arc<[TaskDefinition]>,
-    /// Its timeline.
-    pub(crate) timeline: Timeline,
 }
 
 /// The record a timer or an exit belongs to.
@@ -126,55 +106,6 @@ impl Record {
 }
 
 impl State {
-    /// The execution's task plan executions, as the engine reads them.
-    pub(crate) fn plan_records(&self) -> Vec<TaskPlanExecution> {
-        self.plans.iter().map(|plan| plan.record.clone()).collect()
-    }
-
-    pub(crate) async fn read(
-        tx: &mut PgConnection,
-        execution_id: Uuid,
-        key: Option<&SubjectKey>,
-    ) -> Result<Self, ExecutorError> {
-        let work_plan = execution::stored_work_plan(tx, execution_id, key).await?;
-        let plans = execution::plans(tx, execution_id).await?;
-        let items = execution::items(tx, execution_id, key).await?;
-        let definition = crate::rearm::definition(tx, execution_id)
-            .await
-            .map_err(|error| ExecutorError::Read(Box::new(error)))?;
-        let task_definitions = task_definitions(tx, &definition).await?;
-        let timeline = Timeline::of(&work_plan.record)?;
-        Ok(Self {
-            work_plan,
-            plans,
-            items,
-            definition: Arc::new(definition),
-            task_definitions: task_definitions.into(),
-            timeline,
-        })
-    }
-
-    pub(crate) fn plan_id(&self, plan_execution: &HierObjectId) -> Option<&str> {
-        self.plans
-            .iter()
-            .find(|plan| &plan.record.uid == plan_execution)
-            .map(|plan| plan.record.plan_id.as_str())
-    }
-
-    pub(crate) fn tasks(&self) -> impl Iterator<Item = (&TaskExecution, i64)> {
-        self.items.iter().filter_map(|stored| match &stored.record {
-            ItemExecution::TaskExecution(task) => Some((task.as_ref(), stored.row_version)),
-            ItemExecution::GroupExecution(_) => None,
-        })
-    }
-
-    pub(crate) fn groups(&self) -> impl Iterator<Item = (&GroupExecution, i64)> {
-        self.items.iter().filter_map(|stored| match &stored.record {
-            ItemExecution::GroupExecution(group) => Some((group.as_ref(), stored.row_version)),
-            ItemExecution::TaskExecution(_) => None,
-        })
-    }
-
     pub(crate) fn task(&self, uid: &HierObjectId) -> Option<(&TaskExecution, i64)> {
         self.tasks().find(|(task, _)| &task.uid == uid)
     }
@@ -216,26 +147,6 @@ impl State {
     pub(crate) fn specs(&self, plan_execution: &HierObjectId, item_id: &str) -> Option<Specs<'_>> {
         let plan_id = self.plan_id(plan_execution)?;
         Specs::find(&self.definition, plan_id, item_id)
-    }
-
-    /// Whether the task `task` sits inside the group execution `group`.
-    pub(crate) fn within(&self, task: &TaskExecution, group: &HierObjectId) -> bool {
-        let mut parent = task.parent.as_ref();
-        let mut steps = 0_usize;
-        while let Some(uid) = parent {
-            if uid == group {
-                return true;
-            }
-            steps = steps.saturating_add(1);
-            if steps > self.items.len() {
-                return false;
-            }
-            parent = self
-                .groups()
-                .find(|(other, _)| &other.uid == uid)
-                .and_then(|(other, _)| other.parent.as_ref());
-        }
-        false
     }
 
     /// The open task executions in the scope of `record`: the task itself,
@@ -1052,7 +963,8 @@ pub(crate) async fn after<C: CdrPort + Sync>(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let mut more = item_moved(tx, cdr, execution_id, moved, now, recording).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
+    let mut more = item_moved(tx, cdr, &state, moved, now, recording).await?;
     if ended(&moved.state)? {
         more.extend(iterate(tx, cdr, execution_id, Iterated::from(moved), now, recording).await?);
     }
@@ -1105,16 +1017,16 @@ async fn regate(
 async fn item_moved<C: CdrPort + Sync>(
     tx: &mut Unit<'_>,
     cdr: &C,
-    execution_id: Uuid,
+    state: &State,
     moved: &TaskExecution,
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let state = tx.state(execution_id, recording.subject).await?;
+    let execution_id = state.work_plan.execution_id;
     if !state.latest(moved) {
         return Ok(Vec::new());
     }
-    let mut more = Box::pin(until_moved(tx, cdr, &state, moved, now, recording)).await?;
+    let mut more = Box::pin(until_moved(tx, cdr, state, moved, now, recording)).await?;
     let state = tx.state(execution_id, recording.subject).await?;
     let mut waiting = Vec::new();
     for (group, row_version) in state.groups() {
@@ -1755,26 +1667,6 @@ async fn deferral_fired<C: CdrPort + Sync>(
 /// evaluated, and another [`ExecutorError`] for a step the engine refuses
 /// or a read or write that fails; the caller rolls `tx` back.
 pub async fn reevaluate<C: CdrPort + Sync>(
-    tx: &mut PgConnection,
-    cdr: &C,
-    execution_id: Uuid,
-    variable: Option<&str>,
-    now: &ZonedDateTime,
-    recording: Recording<'_>,
-) -> Result<usize, ExecutorError> {
-    reevaluate_in(
-        &mut Unit::new(tx),
-        cdr,
-        execution_id,
-        variable,
-        now,
-        recording,
-    )
-    .await
-}
-
-/// Runs [`reevaluate`] in the unit `tx`.
-async fn reevaluate_in<C: CdrPort + Sync>(
     tx: &mut Unit<'_>,
     cdr: &C,
     execution_id: Uuid,
@@ -2138,7 +2030,7 @@ pub(crate) async fn wake<C: CdrPort + Sync>(
         .await?,
     );
     let count = crate::executor::after_moves(tx, cdr, execution_id, moved, now, recording).await?;
-    let more = Box::pin(reevaluate_in(tx, cdr, execution_id, None, now, recording)).await?;
+    let more = Box::pin(reevaluate(tx, cdr, execution_id, None, now, recording)).await?;
     Ok(count.saturating_add(more))
 }
 
@@ -2235,7 +2127,7 @@ pub(crate) fn read_by<'v>(
     parent: Option<&HierObjectId>,
     stored: &'v [ContextValue],
 ) -> Vec<&'v ContextValue> {
-    let enclosing = enclosing(state, parent);
+    let enclosing = state.enclosing(parent);
     // NOTE: PROC 2.0.0 draft, CONTEXT_VALUE.scope: a value bound per instance or read against a
     // focused item belongs to that item execution, so the nearest enclosing one is read.
     let mut chosen: BTreeMap<&str, (usize, &ContextValue)> = BTreeMap::new();
@@ -2255,22 +2147,6 @@ pub(crate) fn read_by<'v>(
         }
     }
     chosen.into_values().map(|(_, value)| value).collect()
-}
-
-/// The group executions that enclose `parent`, `parent` first.
-fn enclosing<'a>(state: &'a State, parent: Option<&'a HierObjectId>) -> Vec<&'a HierObjectId> {
-    let mut chain = Vec::new();
-    let mut current = parent;
-    while let Some(uid) = current
-        && chain.len() < state.items.len()
-    {
-        chain.push(uid);
-        current = state
-            .groups()
-            .find(|(group, _)| &group.uid == uid)
-            .and_then(|(group, _)| group.parent.as_ref());
-    }
-    chain
 }
 
 /// The iteration `moved` as it ended, and the instant its repeated item

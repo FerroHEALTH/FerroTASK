@@ -37,9 +37,8 @@ use crate::execution;
 use crate::executor::{self, ExecutorError, Transitioning};
 use crate::history::Head;
 use crate::seal::SubjectKey;
-use crate::timing::State;
 use crate::transition::Recording;
-use crate::unit::Unit;
+use crate::unit::{State, Unit};
 
 /// One member of a bulk operation: the task, the row version its caller
 /// read, and the key of the task's subject.

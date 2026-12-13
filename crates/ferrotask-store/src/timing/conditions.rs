@@ -49,15 +49,13 @@ use uuid::Uuid;
 
 use ferrotask_engine::arm::Specs;
 
-use super::{
-    Record, State, ended, exit_item, live_scope, mark, occurred, open_records, read_by, regate,
-};
+use super::{Record, ended, exit_item, live_scope, mark, occurred, open_records, read_by, regate};
 use crate::execution::{self, ExecutionError};
 use crate::executor::{ExecutorError, minter};
 use crate::moves as store_moves;
 use crate::scope::ScopeId;
 use crate::transition::Recording;
-use crate::unit::Unit;
+use crate::unit::{State, Unit};
 
 /// Where a state trigger sits among an item's events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
