@@ -25,7 +25,7 @@ use ferrotask_cdr::adapter::{Config, client_tls};
 use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::phase::{Create, Supplied};
-use ferrotask_server::scheduler::{FIRINGS_PER_TICK, PARALLEL_BATCHES, Scheduler, Service};
+use ferrotask_server::scheduler::{FIRINGS_PER_TICK, Scheduler, Service};
 use ferrotask_server::settings::migrate::run as seed_settings;
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::executor;
@@ -290,7 +290,7 @@ async fn counted(
     scheduler: &Scheduler,
     due: Timestamp,
     fleet: usize,
-) -> (f64, i64) {
+) -> (f64, i64, usize) {
     let (_stop, running) = watch::channel(false);
     reset(stores).await;
     let tick = scheduler.tick(ClaimInstant::At(due), &running).await;
@@ -310,7 +310,7 @@ async fn counted(
         "no firing reads its execution's key on its own"
     );
     let per = f64::from(u32::try_from(total).unwrap()) / f64::from(u32::try_from(fleet).unwrap());
-    (per, keys)
+    (per, keys, tick.batches)
 }
 
 #[tokio::test]
@@ -328,14 +328,14 @@ async fn a_firing_s_statements_stay_flat_and_a_batch_opens_its_keys_once() {
     fleet(&stores, &plan, 8, ACTIVATED, &[]).await;
     fleet(&stores, &plan, 64, "2026-12-11T10:00:00Z", &[]).await;
     let scheduler = replica(&stores, "http://127.0.0.1:9", "http://127.0.0.1:9");
-    let (few, few_keys) = counted(
+    let (few, few_keys, few_batches) = counted(
         &stores,
         &scheduler,
         "2026-12-11T09:01:00Z".parse().unwrap(),
         8,
     )
     .await;
-    let (many, many_keys) = counted(
+    let (many, many_keys, many_batches) = counted(
         &stores,
         &scheduler,
         "2026-12-11T10:01:00Z".parse().unwrap(),
@@ -343,14 +343,16 @@ async fn a_firing_s_statements_stay_flat_and_a_batch_opens_its_keys_once() {
     )
     .await;
     println!("statements per firing: {few:.1} at 8 timers, {many:.1} at 64 timers");
-    // NOTE: no specification governs this: our own design; batches side by side split a fleet, each opening its keys once.
-    assert!(
-        (1..=PARALLEL_BATCHES).contains(&usize::try_from(few_keys).unwrap()),
-        "one key read per batch for 8 timers: {few_keys}"
+    // NOTE: no specification governs this: our own design; up to four batches run side by side and each opens the keys of its own timers once.
+    assert_eq!(
+        i64::try_from(few_batches).unwrap(),
+        few_keys,
+        "one key read per batch for 8 timers"
     );
-    assert!(
-        (1..=PARALLEL_BATCHES).contains(&usize::try_from(many_keys).unwrap()),
-        "one key read per batch for 64 timers: {many_keys}"
+    assert_eq!(
+        i64::try_from(many_batches).unwrap(),
+        many_keys,
+        "one key read per batch for 64 timers"
     );
     assert!(
         many <= few * 1.1,

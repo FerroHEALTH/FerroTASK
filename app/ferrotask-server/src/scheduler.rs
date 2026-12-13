@@ -528,6 +528,9 @@ pub struct Tick {
     /// Whether the tick ran out of due timers and holds; `false` when it
     /// stopped at its limit, at a failure or at the stop.
     pub drained: bool,
+    /// The timer batches that claimed at least one timer, each opening
+    /// the subject keys of its timers once.
+    pub batches: usize,
 }
 
 /// What one transaction of hold expiries committed.
@@ -673,7 +676,9 @@ impl Scheduler {
             tracing::warn!(error = %error, "the scheduler tick's journal check failed");
         }
         let mut fetches = 0;
-        let (fired, stopped, timers_drained) = self.fire(at, stop, &mut fetches).await;
+        let mut batches = 0;
+        let (fired, stopped, timers_drained) =
+            self.fire(at, stop, (&mut fetches, &mut batches)).await;
         let (expired, expiry_stopped, holds_drained) = self.expire(at, stop, &mut fetches).await;
         self.effect.forget();
         if self.priorities.is_some() || self.reevaluator.is_some() {
@@ -691,6 +696,7 @@ impl Scheduler {
             expired,
             expiry_stopped,
             drained: timers_drained && holds_drained,
+            batches,
         }
     }
 
@@ -714,7 +720,7 @@ impl Scheduler {
         &self,
         at: ClaimInstant,
         stop: &watch::Receiver<bool>,
-        fetches: &mut usize,
+        (fetches, batches): (&mut usize, &mut usize),
     ) -> (Vec<DueTimer>, Option<FireError<EffectError>>, bool) {
         let mut fired = Vec::new();
         while fired.len() < FIRINGS_PER_TICK && !*stop.borrow() {
@@ -740,6 +746,9 @@ impl Scheduler {
             while let Some(joined) = round.join_next().await {
                 match joined {
                     Ok((limit, Ok(batch))) => {
+                        if !batch.fired.is_empty() || !batch.deferred.is_empty() {
+                            *batches += 1;
+                        }
                         drained &= batch.fired.len() + batch.deferred.len() < limit;
                         deferred |= !batch.deferred.is_empty();
                         fired.extend(batch.fired);
