@@ -13,6 +13,8 @@
 //! answered by the task's owner or a caller with the `assigner` role
 //! claim.
 
+use std::sync::Arc;
+
 use axum::body::Bytes;
 use axum::extract::Path;
 use axum::http::HeaderMap;
@@ -41,7 +43,7 @@ use uuid::Uuid;
 
 use crate::api::binding::{self, Created, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
-use crate::api::executions::{appended, caller, head, work_plan};
+use crate::api::executions::{appended, caller, head};
 use crate::api::tasks::EventIdentifier;
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
@@ -193,18 +195,17 @@ fn addition_refused(error: ExecutorError) -> ApiError {
 }
 
 /// The work plan the execution `execution_id` runs.
-async fn offered(api: &Api, execution_id: Uuid) -> Result<WorkPlan, ApiError> {
+async fn offered(api: &Api, execution_id: Uuid) -> Result<Arc<WorkPlan>, ApiError> {
     let mut conn = api
         .store
         .pool()
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let (_, canonical) = library::definition_of(&mut conn, execution_id)
+    library::work_plan_of(&mut conn, execution_id)
         .await
         .map_err(|error| ApiError::store(&error))?
-        .ok_or_else(not_found)?;
-    work_plan(&canonical)
+        .ok_or_else(not_found)
 }
 
 /// `POST /group_execution/{uid}/discretionary_item`:

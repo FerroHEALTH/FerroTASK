@@ -9,9 +9,16 @@
 //! stored decision module with its OPTs, [`definitions`] reads every stored
 //! Task Planning definition a new one may depend on, [`approved_templates`]
 //! the OPT hashes the latest approval names, and [`templates`] the OPTs
-//! stored under those hashes. No specification governs this: our own
+//! stored under those hashes. [`work_plan_of`] reads the work plan an
+//! execution runs through [`parsed`], which parses each definition once per
+//! content hash per process: an artefact is immutable by its hash, so a
+//! parsed one never goes stale. No specification governs this: our own
 //! design.
 
+use std::collections::BTreeMap;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use sqlx::PgConnection;
 
 use crate::artefact::{ApprovalState, ArtefactError, state};
@@ -285,31 +292,62 @@ pub async fn templates(
     Ok(Some(found))
 }
 
-/// Returns the content hash and canonical bytes of the definition the work
-/// plan execution `execution_id` runs, `None` for no such execution.
+/// The work plans parsed so far, by content hash.
+static PARSED: LazyLock<Mutex<BTreeMap<[u8; 32], Arc<WorkPlan>>>> = LazyLock::new(Mutex::default);
+
+/// The work plan `canonical` holds, parsed the first time the process
+/// meets `hash`.
 ///
 /// # Errors
 ///
-/// Returns [`ArtefactError::Store`] when the read fails and
-/// [`ArtefactError::State`] for a hash of another length.
-pub async fn definition_of(
+/// Returns the parse error for bytes that hold no work plan.
+pub fn parsed(hash: [u8; 32], canonical: &[u8]) -> Result<Arc<WorkPlan>, serde_json::Error> {
+    let mut parsed = PARSED.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(plan) = parsed.get(&hash) {
+        return Ok(Arc::clone(plan));
+    }
+    let plan = Arc::new(serde_json::from_slice(canonical)?);
+    parsed.insert(hash, Arc::clone(&plan));
+    Ok(plan)
+}
+
+/// Returns the work plan the execution `execution_id` runs, `None` for no
+/// such execution; its canonical bytes are read only the first time the
+/// process meets its content hash.
+///
+/// # Errors
+///
+/// Returns [`ArtefactError::Store`] when a read fails,
+/// [`ArtefactError::State`] for a hash of another length and
+/// [`ArtefactError::Definition`] for a definition that is no work plan.
+pub async fn work_plan_of(
     conn: &mut PgConnection,
     execution_id: uuid::Uuid,
-) -> Result<Option<([u8; 32], Vec<u8>)>, ArtefactError> {
-    let row: Option<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
-        "SELECT a.content_hash, a.canonical FROM artefact a \
-         JOIN work_plan_execution w ON w.artefact_hash = a.content_hash \
-         WHERE w.execution_id = $1",
-    )
-    .bind(execution_id)
-    .fetch_optional(conn)
-    .await?;
-    row.map(|(hash, canonical)| {
-        <[u8; 32]>::try_from(hash.as_slice())
-            .map(|hash| (hash, canonical))
-            .map_err(|_length| {
-                ArtefactError::State("an artefact hash of another length".to_owned())
-            })
-    })
-    .transpose()
+) -> Result<Option<Arc<WorkPlan>>, ArtefactError> {
+    let hash: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT artefact_hash FROM work_plan_execution WHERE execution_id = $1")
+            .bind(execution_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some(hash) = hash else {
+        return Ok(None);
+    };
+    let hash = <[u8; 32]>::try_from(hash.as_slice())
+        .map_err(|_length| ArtefactError::State("an artefact hash of another length".to_owned()))?;
+    let known = PARSED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&hash)
+        .cloned();
+    if let Some(plan) = known {
+        return Ok(Some(plan));
+    }
+    let canonical: Vec<u8> =
+        sqlx::query_scalar("SELECT canonical FROM artefact WHERE content_hash = $1")
+            .bind(hash.as_slice())
+            .fetch_one(&mut *conn)
+            .await?;
+    Ok(Some(
+        parsed(hash, &canonical).map_err(ArtefactError::Definition)?,
+    ))
 }

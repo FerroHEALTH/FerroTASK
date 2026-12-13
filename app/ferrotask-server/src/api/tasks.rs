@@ -278,12 +278,10 @@ pub async fn transition(
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let (_, canonical) = library::definition_of(&mut conn, read.execution_id)
+    let plan = library::work_plan_of(&mut conn, read.execution_id)
         .await
         .map_err(|error| ApiError::store(&error))?
         .ok_or_else(not_found)?;
-    let plan: WorkPlan =
-        serde_json::from_slice(&canonical).map_err(|error| ApiError::store(&error))?;
     let refined = task_definitions(&mut conn, &plan)
         .await
         .map_err(executor_error)?;
