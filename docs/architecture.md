@@ -2256,7 +2256,8 @@ commits are stored as commit points (below). The mechanism is
   never an artefact. FerroTASK's own design.
 - **An unattended score.** A present value of a `score` output that
   passes the run-time checks of section 10.3 is written into the node its
-  `OUTPUT_TARGET` names (CDS 3.0.0 draft master09) through the approved OPT
+  `target_template_id` and `target_path` name (CDS 3.0.0 draft master09,
+  `OUTPUT_DEFINITION`) through the approved OPT
   of that template, with the deployment's language and territory (the
   `locale` setting) and the service identity as composer, and the
   composition's category when the template admits one code. The commit
@@ -2882,7 +2883,8 @@ cards; discovery is a view of the deployments' `TRIGGER_BINDING`s.
   in the namespace of the result's `uid` named by the card, `summary` the
   summary term's text (under 140 characters, checked at load), `detail` the
   detail text with its placeholders rendered and Markdown escaped,
-  `indicator`, `source` from the card's `CARD_SOURCE`, `suggestions` with
+  `indicator`, `source` from the card's `source_label` and `source_url`,
+  `suggestions` with
   their own version 5 UUIDs, `selectionBehavior`, `overrideReasons` from
   their code references and `links`. A suggestion carries no `actions`
   unless the deployment renders its openEHR draft as a FHIR resource
@@ -2894,7 +2896,8 @@ cards; discovery is a view of the deployments' `TRIGGER_BINDING`s.
   `systemActions` array at all, and every suggestion stays one a user
   accepts.
 - **`source.label`.** It is the source's term text in the rendering
-  language (master09, `CARD_SOURCE`), which every card carries, so the
+  language (master09, `CARD_DEFINITION.source_label`), which every card
+  carries, so the
   module's author names the source of the content and FerroTASK never
   names itself as the source.
 - **Language.** CDS Hooks 2.0.1 carries no locale in a request. The card
