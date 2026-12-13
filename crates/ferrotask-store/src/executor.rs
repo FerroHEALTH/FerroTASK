@@ -19,7 +19,7 @@ use ferrotask_engine::arm::{self, ArmError, NoAppointments, RecordTimers, Timeli
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::condition::outcome;
 use ferrotask_engine::execution::{
-    self as execution_ops, Act, Attempt, Concept, EndError, Ended, Ending, Loaded, OpenTask,
+    self as execution_ops, Act, Attempt, Concept, EndError, Ending, Loaded, OpenTask,
     Replace as ExecutionReplace, ReplaceError, Retry as ExecutionRetry, RetryError, Work,
 };
 use ferrotask_engine::focus;
@@ -52,7 +52,6 @@ use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
-use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
@@ -70,7 +69,7 @@ use crate::scope::{self, ScopeError};
 use crate::seal::{IdSource, SealError, SubjectKey, random_id};
 use crate::timer::{self, NewTimer, TimerError};
 use crate::transition::{Applied, Recording};
-use crate::unit::Unit;
+use crate::unit::{State, Unit};
 
 /// An executor step that was not taken; its transaction commits nothing.
 #[derive(Debug, thiserror::Error)]
@@ -868,10 +867,6 @@ fn mark_discretionary(reached: &mut Reached) {
     }
 }
 
-/// The task executions of a work plan execution, each with its row
-/// version.
-pub(crate) type Tasks = Vec<(TaskExecution, i64)>;
-
 /// Retries the terminal task execution `task` as a new execution of its
 /// item, and returns the new execution's uid (PROC 2.0.0 draft, "Retry";
 /// rule E5).
@@ -1017,81 +1012,13 @@ fn open_or_ended(state: &TaskState) -> Result<Enclosing, ExecutorError> {
 /// whether it commits to an EHR, from the task's definition.
 pub type Classify<'a> = &'a (dyn Fn(&TaskExecution) -> (Work, Commits) + Sync);
 
-/// The records an end changes, read for [`end`] and [`replace`].
-pub(crate) struct EndRead {
-    pub(crate) work_plan: execution::Stored<WorkPlanExecution>,
-    pub(crate) plans: Vec<execution::Stored<TaskPlanExecution>>,
-    pub(crate) tasks: Tasks,
-    pub(crate) groups: Vec<(GroupExecution, i64)>,
-}
-
-pub(crate) async fn read_for_end(
-    tx: &mut PgConnection,
-    execution_id: Uuid,
-    key: Option<&SubjectKey>,
-) -> Result<EndRead, ExecutorError> {
-    let work_plan = execution::work_plan(tx, execution_id, key).await?;
-    let plans = execution::plans(tx, execution_id).await?;
-    let mut tasks = Vec::new();
-    let mut groups = Vec::new();
-    for stored in execution::items(tx, execution_id, key).await? {
-        match stored.record {
-            ItemExecution::TaskExecution(task) => tasks.push((*task, stored.row_version)),
-            ItemExecution::GroupExecution(group) => groups.push((*group, stored.row_version)),
-        }
-    }
-    Ok(EndRead {
-        work_plan,
-        plans,
-        tasks,
-        groups,
-    })
-}
-
-/// The change an engine end makes, with each record under the row version
-/// it was read at.
-fn end_change<'a>(read: &'a EndRead, ended: &'a Ended, tasks: &'a [ItemExecution]) -> Change<'a> {
-    let plans = ended
-        .plans
-        .iter()
-        .filter_map(|plan| {
-            read.plans
-                .iter()
-                .find(|stored| stored.record.uid == plan.uid)
-                .map(|stored| Write::Changed {
-                    record: plan,
-                    row_version: stored.row_version,
-                })
-        })
-        .collect();
-    let items = tasks
-        .iter()
-        .filter_map(|task| {
-            let (uid, ..) = item_parts(task);
-            read.tasks
-                .iter()
-                .find(|(stored, _)| &stored.uid == uid)
-                .map(|(_, row_version)| Write::Changed {
-                    record: task,
-                    row_version: *row_version,
-                })
-        })
-        .collect();
-    Change {
-        work_plan: Some((&ended.execution, read.work_plan.row_version)),
-        plans,
-        items,
-        values: Vec::new(),
-    }
-}
-
 /// The open tasks of `read`, classified for an end.
 pub(crate) fn open_tasks<'a>(
-    read: &'a EndRead,
+    state: &'a State,
     classify: Classify<'_>,
 ) -> Result<Vec<OpenTask<'a>>, ExecutorError> {
     let mut open = Vec::new();
-    for (task, _) in &read.tasks {
+    for (task, _) in state.tasks() {
         if matches!(open_or_ended(&task.state)?, Enclosing::Open) {
             let (work, commits) = classify(task);
             open.push(OpenTask {
@@ -1145,16 +1072,12 @@ pub async fn end(
     }
     let key = recording.subject;
     let mut tx = pool.begin().await?;
-    let read = read_for_end(&mut tx, execution_id, key).await?;
-    let open = open_tasks(&read, classify)?;
+    let state = Unit::new(&mut tx).state(execution_id, key).await?;
+    let open = open_tasks(&state, classify)?;
     let mut mint = minter()?;
     let ended = execution_ops::end(
-        &read.work_plan.record,
-        &read
-            .plans
-            .iter()
-            .map(|plan| plan.record.clone())
-            .collect::<Vec<_>>(),
+        &state.work_plan.record,
+        &state.plan_records(),
         &open,
         ending,
         &act,
@@ -1175,7 +1098,7 @@ pub async fn end(
     let back = history::from_end(&events, |event| {
         history::moves_status_of(event, execution_id)
     })?;
-    let change = end_change(&read, &ended, &tasks);
+    let change = state.change(&ended.execution, &ended.plans, &tasks);
     let head = execution::write(&mut tx, execution_id, &change, events, recording).await?;
     leave_scopes(&mut tx, execution_id, head.seq).await?;
     tx.commit().await?;
@@ -1228,14 +1151,14 @@ pub async fn replace(
 ) -> Result<Uuid, ExecutorError> {
     let key = recording.subject;
     let mut tx = pool.begin().await?;
-    let read = read_for_end(&mut tx, replacing.execution, key).await?;
-    let open = open_tasks(&read, classify)?;
+    let state = Unit::new(&mut tx).state(replacing.execution, key).await?;
+    let open = open_tasks(&state, classify)?;
     let new_id = random_id().map_err(ExecutorError::Mint)?;
-    let plans: Vec<TaskPlanExecution> = read.plans.iter().map(|plan| plan.record.clone()).collect();
+    let plans = state.plan_records();
     let mut mint = minter()?;
     let replaced = execution_ops::replace(
         &ExecutionReplace {
-            old: &read.work_plan.record,
+            old: &state.work_plan.record,
             plans: &plans,
             tasks: &open,
             definition: replacing.definition,
@@ -1260,7 +1183,7 @@ pub async fn replace(
         &mut tx,
         Replacement {
             artefact: replacing.artefact,
-            old: end_change(&read, &replaced.old, &tasks),
+            old: state.change(&replaced.old.execution, &replaced.old.plans, &tasks),
             holds: &replaced.old.holds,
             old_events: pending(replaced.old.events.clone())?,
             new: &replaced.new,

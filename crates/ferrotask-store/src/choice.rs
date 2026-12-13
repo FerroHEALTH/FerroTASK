@@ -94,16 +94,6 @@ pub(crate) async fn settle_open<C: CdrPort + Sync>(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    let groups: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM item_execution WHERE execution_id = $1 AND is_group \
-         AND state IN ('planned', 'available', 'underway', 'suspended')",
-    )
-    .bind(execution_id)
-    .fetch_one(&mut **tx)
-    .await?;
-    if groups == 0 {
-        return Ok(Vec::new());
-    }
     let state = tx.state(execution_id, recording.subject).await?;
     if state.work_plan.record.status != ExecutionStatus::Active {
         return Ok(Vec::new());

@@ -13,7 +13,7 @@
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
-use ferrotask_engine::arm::Timeline;
+use ferrotask_engine::arm::{ArmError, Timeline};
 use ferrotask_engine::history::Pending;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
@@ -88,20 +88,6 @@ impl<'c> Unit<'c> {
         Ok(state)
     }
 
-    /// The definition `execution_id` runs: the kept state's, or read alone
-    /// when no state of it is kept.
-    pub(crate) async fn definition(
-        &mut self,
-        execution_id: Uuid,
-    ) -> Result<Arc<WorkPlan>, ExecutorError> {
-        if let Some((_, state)) = self.kept(execution_id) {
-            return Ok(Arc::clone(&state.definition));
-        }
-        crate::rearm::definition(self.conn, execution_id)
-            .await
-            .map_err(|error| ExecutorError::Read(Box::new(error)))
-    }
-
     /// Stores `change` with its `events` as [`execution::write`] does, and
     /// applies it to the kept state.
     ///
@@ -140,8 +126,8 @@ pub(crate) struct State {
     pub(crate) definition: Arc<WorkPlan>,
     /// The task definitions the definition's tasks refine.
     pub(crate) task_definitions: Arc<[TaskDefinition]>,
-    /// Its timeline.
-    pub(crate) timeline: Timeline,
+    /// Its timeline, `None` before activation sets its origin.
+    timeline: Option<Timeline>,
 }
 
 impl State {
@@ -162,7 +148,7 @@ impl State {
             .await
             .map_err(|error| ExecutorError::Read(Box::new(error)))?;
         let task_definitions = task_definitions(tx, &definition).await?;
-        let timeline = Timeline::of(&work_plan.record)?;
+        let timeline = timeline_of(&work_plan.record)?;
         Ok(Self {
             work_plan,
             plans,
@@ -171,6 +157,52 @@ impl State {
             task_definitions: task_definitions.into(),
             timeline,
         })
+    }
+
+    /// The change that stores `execution` and the changed `plans` and
+    /// `items`, each under the row version this state holds for it.
+    pub(crate) fn change<'a>(
+        &self,
+        execution: &'a WorkPlanExecution,
+        plans: &'a [TaskPlanExecution],
+        items: &'a [ItemExecution],
+    ) -> Change<'a> {
+        let plans = plans.iter().filter_map(|plan| {
+            let stored = self
+                .plans
+                .iter()
+                .find(|stored| stored.record.uid == plan.uid)?;
+            Some(Write::Changed {
+                record: plan,
+                row_version: stored.row_version,
+            })
+        });
+        let items = items.iter().filter_map(|item| {
+            let uid = item_head(item).uid;
+            let stored = self
+                .items
+                .iter()
+                .find(|stored| item_head(&stored.record).uid == uid)?;
+            Some(Write::Changed {
+                record: item,
+                row_version: stored.row_version,
+            })
+        });
+        Change {
+            work_plan: Some((execution, self.work_plan.row_version)),
+            plans: plans.collect(),
+            items: items.collect(),
+            values: Vec::new(),
+        }
+    }
+
+    /// The execution's timeline.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ArmError::NoOrigin`] for an execution not yet activated.
+    pub(crate) fn timeline(&self) -> Result<&Timeline, ArmError> {
+        self.timeline.as_ref().ok_or(ArmError::NoOrigin)
     }
 
     pub(crate) fn plan_id(&self, plan_execution: &HierObjectId) -> Option<&str> {
@@ -234,7 +266,7 @@ impl State {
             self.work_plan.record = record.clone();
             self.work_plan.record.history_head = history_head;
             self.work_plan.row_version = row_version.saturating_add(1);
-            self.timeline = Timeline::of(&self.work_plan.record)?;
+            self.timeline = timeline_of(&self.work_plan.record)?;
         }
         let execution_id = self.work_plan.execution_id;
         for plan in &change.plans {
@@ -294,5 +326,15 @@ fn put<T: Clone>(
     {
         Some(slot) => *slot = stored,
         None => records.push(stored),
+    }
+}
+
+/// The timeline of `record`, `None` before activation sets its origin, which
+/// no step reads until then.
+fn timeline_of(record: &WorkPlanExecution) -> Result<Option<Timeline>, ArmError> {
+    match Timeline::of(record) {
+        Ok(timeline) => Ok(Some(timeline)),
+        Err(ArmError::NoOrigin) => Ok(None),
+        Err(error) => Err(error),
     }
 }

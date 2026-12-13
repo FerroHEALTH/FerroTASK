@@ -77,10 +77,10 @@ pub enum RearmError {
     /// A timer could not be armed.
     #[error(transparent)]
     Timer(#[from] TimerError),
-    /// The timer that ends a deferred sequential repeat could not be
-    /// derived.
-    #[error("a deferral timer of execution {0} could not be derived")]
-    Deferral(Uuid, #[source] Box<crate::executor::ExecutorError>),
+    /// The execution's state, or a timer that ends a deferred sequential
+    /// repeat, could not be read.
+    #[error("the state of execution {0} could not be read")]
+    State(Uuid, #[source] Box<crate::executor::ExecutorError>),
     /// The lapse timers of the execution's claims could not be read.
     #[error("the claim lapse timers of execution {0} could not be read")]
     Lapse(Uuid, #[source] Box<crate::executor::ExecutorError>),
@@ -103,25 +103,28 @@ pub async fn execution(
     execution_id: Uuid,
     key: Option<&SubjectKey>,
 ) -> Result<usize, RearmError> {
+    let tx = &mut Unit::new(tx);
+    let read = |error| RearmError::State(execution_id, Box::new(error));
     let live = live_scopes(tx, execution_id).await?;
-    let deferrals = crate::timing::deferral_timers(&mut Unit::new(tx), execution_id, key)
+    let deferrals = crate::timing::deferral_timers(tx, execution_id, key)
         .await
-        .map_err(|error| RearmError::Deferral(execution_id, Box::new(error)))?;
+        .map_err(read)?;
     let mut rows: Vec<(ScopeId, String, jiff::Timestamp, String)> = deferrals
         .iter()
         .map(|(scope, record, timer)| {
             (*scope, timer.slot.to_string(), timer.due, timer.key(record))
         })
         .collect();
+    let state = tx.state(execution_id, key).await.map_err(read)?;
     let mut plans = Vec::new();
-    for stored in execution::plans(tx, execution_id).await? {
+    for stored in &state.plans {
         if live.contains_key(&execution::uuid(&stored.record.uid)?) {
-            plans.push(stored.record);
+            plans.push(stored.record.clone());
         }
     }
     let mut items = Vec::new();
     let mut claimed = Vec::new();
-    for stored in execution::items(tx, execution_id, key).await? {
+    for stored in &state.items {
         let uid = execution::uuid(item_uid(&stored.record))?;
         if live.contains_key(&uid) {
             if let ItemExecution::TaskExecution(task) = &stored.record
@@ -130,7 +133,7 @@ pub async fn execution(
             {
                 claimed.push(uid);
             }
-            items.push(stored.record);
+            items.push(&stored.record);
         }
     }
     rows.extend(
@@ -145,21 +148,25 @@ pub async fn execution(
                 .len(),
         );
     }
-    let stored = execution::work_plan(tx, execution_id, key).await?;
-    let definition = definition(tx, execution_id).await?;
     let reached = reached(tx, execution_id, key).await?;
     let live_items = items
         .iter()
-        .map(|record| {
+        .map(|&record| {
             let uid = execution::uuid(item_uid(record))?;
             let reached = *reached.get(&uid).ok_or(RearmError::Unreached(uid))?;
             Ok(LiveItem { record, reached })
         })
         .collect::<Result<Vec<_>, RearmError>>()?;
-    let timeline =
-        Timeline::of(&stored.record).map_err(|error| RearmError::Arm(execution_id, error))?;
-    let armed = arm::rederive(&definition, &plans, &live_items, &timeline, &NoAppointments)
+    let timeline = Timeline::of(&state.work_plan.record)
         .map_err(|error| RearmError::Arm(execution_id, error))?;
+    let armed = arm::rederive(
+        &state.definition,
+        &plans,
+        &live_items,
+        &timeline,
+        &NoAppointments,
+    )
+    .map_err(|error| RearmError::Arm(execution_id, error))?;
     for record in &armed {
         let uid = execution::uuid(&record.record)?;
         let own = *live.get(&uid).ok_or(ExecutionError::Inconsistent)?;

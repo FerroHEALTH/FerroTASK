@@ -110,11 +110,8 @@ pub(crate) async fn evaluate(
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     withdraw_ended(tx, execution_id, now, recording).await?;
     let mut moved = Vec::new();
-    if !any_armed(&*tx.definition(execution_id).await?) {
-        return Ok(moved);
-    }
     let state = tx.state(execution_id, recording.subject).await?;
-    if state.work_plan.record.status != ExecutionStatus::Active {
+    if !any_armed(&state.definition) || state.work_plan.record.status != ExecutionStatus::Active {
         return Ok(moved);
     }
     let records: Vec<HierObjectId> = open_records(&state)?

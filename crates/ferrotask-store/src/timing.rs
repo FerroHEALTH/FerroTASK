@@ -858,7 +858,7 @@ async fn retimed(
         timeout_due,
     };
     let window = if task.state == TaskState::Planned {
-        let retimed = retime::retime(waiting, &target, &mut checked, &state.timeline, now)?;
+        let retimed = retime::retime(waiting, &target, &mut checked, state.timeline()?, now)?;
         events.extend(retimed.events);
         *record = retimed.task;
         if let Some(wake) = retimed.wake {
@@ -870,7 +870,7 @@ async fn retimed(
             waiting,
             &target,
             &mut checked,
-            &state.timeline,
+            state.timeline()?,
             now,
         )?);
         None
@@ -1124,7 +1124,7 @@ async fn until_moved<C: CdrPort + Sync>(
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let execution_id = state.work_plan.execution_id;
-    let deferrals = deferred_in(tx, state).await?;
+    let deferrals = deferred(tx, state).await?;
     let records: Vec<(Iterated<'_>, &TaskState)> = state
         .items
         .iter()
@@ -1335,7 +1335,7 @@ async fn iterate<C: CdrPort + Sync>(
             last: last.0,
             reached: last.1,
             bounds,
-            timeline: &state.timeline,
+            timeline: state.timeline()?,
             appointments: &NoAppointments,
             act: &act,
             now,
@@ -1376,7 +1376,7 @@ async fn iterate<C: CdrPort + Sync>(
         },
         &state.definition,
         now.timestamp(),
-        &state.timeline,
+        state.timeline()?,
         &NoAppointments,
     )?;
     let (record, wake) = next.wake;
@@ -1442,16 +1442,8 @@ async fn deferrals(
 }
 
 /// The deferrals of the execution of `state`, none when no record of it
-/// iterates.
-async fn deferred_in(tx: &mut PgConnection, state: &State) -> Result<Vec<Deferral>, ExecutorError> {
-    if !state.iterates() {
-        return Ok(Vec::new());
-    }
-    deferrals(tx, state.work_plan.execution_id).await
-}
-
-/// The ended iterations of the execution of `state` whose repeat is
-/// deferred, which keep their repeated item open in its group's aggregate.
+/// iterates; an ended iteration whose repeat is deferred keeps its
+/// repeated item open in its group's aggregate.
 ///
 /// # Errors
 ///
@@ -1459,12 +1451,11 @@ async fn deferred_in(tx: &mut PgConnection, state: &State) -> Result<Vec<Deferra
 pub(crate) async fn deferred(
     tx: &mut PgConnection,
     state: &State,
-) -> Result<Vec<HierObjectId>, ExecutorError> {
-    Ok(deferred_in(tx, state)
-        .await?
-        .into_iter()
-        .map(|deferral| HierObjectId::from(deferral.iteration))
-        .collect())
+) -> Result<Vec<Deferral>, ExecutorError> {
+    if !state.iterates() {
+        return Ok(Vec::new());
+    }
+    deferrals(tx, state.work_plan.execution_id).await
 }
 
 /// The key of the timer that ends the deferral of the iteration `uid`.
@@ -1508,7 +1499,7 @@ async fn defer(
         state.plan_id(moved.plan_execution),
         moved.item_id,
         reached,
-        &state.timeline,
+        state.timeline()?,
     )?
     else {
         return Ok(());
@@ -1753,8 +1744,8 @@ pub async fn reevaluate<C: CdrPort + Sync>(
         ))
         .await?,
     );
-    if conditions::any_armed(&*tx.definition(execution_id).await?) {
-        let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.subject).await?;
+    if conditions::any_armed(&state.definition) {
         for plan in &conditions::gated_by(&state, variable)? {
             moved.extend(regate(tx, execution_id, plan, now, recording).await?);
         }
@@ -2065,7 +2056,7 @@ pub(crate) async fn deferral_timers(
             state.plan_id(ended.plan_execution),
             ended.item_id,
             at,
-            &state.timeline,
+            state.timeline()?,
         )? {
             timers.push((
                 deferral.enclosing,
@@ -2311,9 +2302,10 @@ async fn settle(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<(), ExecutorError> {
-    if !conditions::any_item(&*tx.definition(execution_id).await?, |specs| {
-        specs.exit.is_some()
-    }) {
+    if !conditions::any_item(
+        &tx.state(execution_id, recording.subject).await?.definition,
+        |specs| specs.exit.is_some(),
+    ) {
         return Ok(());
     }
     let waiting: Vec<(Uuid, String, Uuid)> = sqlx::query_as(
