@@ -467,29 +467,11 @@ pub fn routes() -> Routes {
         "get_definition",
         definitions::get,
     )
-    .route(&Method::POST, "/deployment", "deploy", deployments::deploy)
+    .deployments()
     .artefacts_proc()
     .artefacts_cds()
     .modules()
     .governance()
-    .route(
-        &Method::GET,
-        "/deployment/{deployment_id}",
-        "get_deployment",
-        deployments::get,
-    )
-    .route(
-        &Method::PUT,
-        "/deployment/{deployment_id}",
-        "redeploy",
-        deployments::redeploy,
-    )
-    .route(
-        &Method::GET,
-        "/versioned_deployment/{deployment_id}/revision_history",
-        "get_deployment_revision_history",
-        deployments::revision_history,
-    )
     .records()
     .evaluations()
     .decisions()

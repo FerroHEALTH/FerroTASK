@@ -362,3 +362,29 @@ pub async fn revision_history(
             .map_err(|error| ApiError::store(&error))?;
     Ok(binding::read(&history, None))
 }
+
+impl crate::api::Routes {
+    /// The deployment routes: deploy, read, redeploy and the revision
+    /// history.
+    pub(super) fn deployments(self) -> Self {
+        self.route(&http::Method::POST, "/deployment", "deploy", deploy)
+            .route(
+                &http::Method::GET,
+                "/deployment/{deployment_id}",
+                "get_deployment",
+                get,
+            )
+            .route(
+                &http::Method::PUT,
+                "/deployment/{deployment_id}",
+                "redeploy",
+                redeploy,
+            )
+            .route(
+                &http::Method::GET,
+                "/versioned_deployment/{deployment_id}/revision_history",
+                "get_deployment_revision_history",
+                revision_history,
+            )
+    }
+}
