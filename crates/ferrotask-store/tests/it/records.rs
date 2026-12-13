@@ -17,13 +17,11 @@ use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecu
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use serde_json::json;
+use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use crate::events::{self, TIME, event, id};
 use crate::support::run;
-
-/// The content hash of the definition version every seeded execution runs.
-pub(crate) const DEFINITION: [u8; 32] = [0xaa; 32];
 
 /// The EHR of every individual execution of the suite.
 pub(crate) const EHR: &str = "8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b";
@@ -51,62 +49,75 @@ pub(crate) fn recording(key: Option<&SubjectKey>) -> Recording<'_> {
     }
 }
 
-/// Stores `plan` as the artefact [`definition`] approves, its canonical
-/// bytes the plan's JSON, as the schema owner `owner`.
-pub(crate) async fn artefact(owner: &Store, plan: &WorkPlan) {
+/// Stores `plan` as the Task Planning artefact `plan`, under the SHA-256 of
+/// its canonical bytes as an upload does, and returns that content hash.
+pub(crate) async fn artefact(store: &Store, plan: &WorkPlan) -> [u8; 32] {
+    let bytes = serde_json::to_vec(plan).unwrap();
+    let canonical = crate::support::bytea(&bytes);
     run(
-        owner,
+        store,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-             VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', {}, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
-            crate::support::bytea(&serde_json::to_vec(plan).unwrap())
+             VALUES (sha256({canonical}), 'tp', 'plan', '1.0.0', {canonical}, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')) \
+             ON CONFLICT DO NOTHING"
+        ),
+    )
+    .await
+    .unwrap();
+    Sha256::digest(&bytes).into()
+}
+
+/// Approves the artefact `hash` once.
+async fn approved(store: &Store, hash: &[u8; 32]) {
+    run(
+        store,
+        format!(
+            "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
+             SELECT {hash}, 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{}}', decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[] \
+             WHERE NOT EXISTS (SELECT FROM approval WHERE artefact_hash = {hash})",
+            hash = crate::support::bytea(hash)
         ),
     )
     .await
     .unwrap();
 }
 
-/// Uploads and approves `plan` as [`DEFINITION`], its canonical bytes the
-/// plan's JSON, once per database, so the engine reads the definition its
-/// executions run.
-pub(crate) async fn definition_of(store: &Store, plan: &WorkPlan) {
-    run(
-        store,
-        format!(
-            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-             VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', {}, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')) \
-             ON CONFLICT DO NOTHING",
-            crate::support::bytea(&serde_json::to_vec(plan).unwrap())
-        ),
-    )
-    .await
-    .unwrap();
-    definition(store).await;
+/// Uploads and approves `plan`, and returns its content hash.
+pub(crate) async fn definition_of(store: &Store, plan: &WorkPlan) -> [u8; 32] {
+    let hash = artefact(store, plan).await;
+    approved(store, &hash).await;
+    hash
 }
 
-/// Uploads and approves [`DEFINITION`], once per database: a work plan
-/// whose plan `p1` holds the task `t1` the seeded records name, so a step
-/// that reads the definition reads one.
-pub(crate) async fn definition(store: &Store) {
-    let plan = crate::executor::work_plan(&crate::executor::group(
-        "body",
-        "parallel",
-        &[crate::executor::task("t1")],
-    ));
-    run(
-        store,
-        format!(
-            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-         VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', {}, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')) \
-         ON CONFLICT DO NOTHING; \
-         INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
-         SELECT decode(repeat('aa', 32), 'hex'), 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{}}', decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[] \
-         WHERE NOT EXISTS (SELECT FROM approval WHERE artefact_hash = decode(repeat('aa', 32), 'hex'))",
-            crate::support::bytea(&serde_json::to_vec(&plan).unwrap())
-        ),
-    )
-    .await
-    .unwrap();
+/// The definition the seeded executions of a database run, approved: the
+/// first Task Planning artefact `plan` it holds, or else a work plan whose
+/// plan `p1` holds the task `t1` the seeded records name, uploaded now.
+pub(crate) async fn definition(store: &Store) -> [u8; 32] {
+    let first = || async {
+        sqlx::query_scalar::<_, Vec<u8>>(
+            "SELECT content_hash FROM artefact WHERE kind = 'tp' AND declared_id = 'plan' \
+             ORDER BY uploaded_at, content_hash LIMIT 1",
+        )
+        .fetch_optional(store.pool())
+        .await
+        .unwrap()
+    };
+    let hash: [u8; 32] = match first().await {
+        Some(hash) => hash.try_into().unwrap(),
+        None => {
+            artefact(
+                store,
+                &crate::executor::work_plan(&crate::executor::group(
+                    "body",
+                    "parallel",
+                    &[crate::executor::task("t1")],
+                )),
+            )
+            .await
+        }
+    };
+    approved(store, &hash).await;
+    hash
 }
 
 /// A work plan execution `execution` in `status`, of an individual with
@@ -234,13 +245,13 @@ pub(crate) async fn seed_with(
     individual: bool,
     focused: bool,
 ) {
-    definition(store).await;
+    let definition = definition(store).await;
     let plan = plan_of(execution);
     let task = task_of(execution);
     let mut tx = store.pool().begin().await.unwrap();
     execution::create(
         &mut tx,
-        &DEFINITION,
+        &definition,
         &work_plan(execution, "planned", individual),
         pending([created(execution, individual)]),
         recording(key),

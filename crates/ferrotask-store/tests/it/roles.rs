@@ -179,7 +179,7 @@ async fn two_subjects(application: &Store) {
     run(
         application,
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-         VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
+         VALUES (decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
     )
     .await
     .unwrap();
@@ -192,7 +192,7 @@ async fn two_subjects(application: &Store) {
                  VALUES ('{key}', decode(repeat('{index}', 32), 'hex'), '\\x01', 'kek-1', 'lookup-1', decode(repeat('dd', 40), 'hex'), \
                  'hmac-sha-256', 'aes-256-gcm', 'aes-256-gcm'); \
                  INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm) \
-                 VALUES ('{instance}', decode(repeat('aa', 32), 'hex'), 'individual', 'active', '{key}', decode(repeat('cc', 40), 'hex'), 'aes-256-gcm'); \
+                 VALUES ('{instance}', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'individual', 'active', '{key}', decode(repeat('cc', 40), 'hex'), 'aes-256-gcm'); \
                  INSERT INTO task_plan_execution (plan_execution_id, execution_id, plan_id, execution_number, status, record) \
                  VALUES ('{instance}', '{instance}', 'p1', 1, 'active', '{{}}'); \
                  INSERT INTO item_execution (item_execution_id, execution_id, plan_execution_id, is_group, item_id, execution_number, state, record) \
@@ -203,7 +203,7 @@ async fn two_subjects(application: &Store) {
                  SELECT gen_random_uuid(), '{instance}', scope_id, 'wait', now(), '{instance}-t1' \
                  FROM scope WHERE execution_id = '{instance}'; \
                  INSERT INTO worklist_priority (execution_id, task_execution_id, priority, artefact_hash, decision_record, grant_id, template_hashes) \
-                 VALUES ('{instance}', '{instance}', 'urgent', decode(repeat('aa', 32), 'hex'), 'd1', 1, ARRAY[]::bytea[])"
+                 VALUES ('{instance}', '{instance}', 'urgent', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'd1', 1, ARRAY[]::bytea[])"
             ),
         )
         .await
@@ -334,7 +334,8 @@ fn entry(seq: i64, role: &str) -> String {
     let prev = if seq == 1 {
         "NULL".to_owned()
     } else {
-        "decode(repeat('aa', 32), 'hex')".to_owned()
+        "decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex')"
+            .to_owned()
     };
     let key_id = signed().key_id();
     let signature = signed().signature();
@@ -443,7 +444,7 @@ async fn the_application_role_holds_no_candidate_and_no_priority_change() {
     let error = run(
         &application,
         "INSERT INTO worklist_priority (execution_id, task_execution_id, artefact_hash, decision_record, kind) \
-         VALUES ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a1', decode(repeat('aa', 32), 'hex'), 'd2', 'reset')",
+         VALUES ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a1', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'd2', 'reset')",
     )
     .await
     .unwrap_err();
@@ -451,7 +452,7 @@ async fn the_application_role_holds_no_candidate_and_no_priority_change() {
     run(
         &application,
         "INSERT INTO worklist_priority (execution_id, task_execution_id, artefact_hash, decision_record, kind, journal_entry) \
-         VALUES ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a1', decode(repeat('aa', 32), 'hex'), 'd2', 'reset', \
+         VALUES ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a1', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'd2', 'reset', \
          decode(repeat('ee', 32), 'hex'))",
     )
     .await

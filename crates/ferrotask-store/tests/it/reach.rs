@@ -35,7 +35,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::executor::{EXECUTION, at, group, nurse, recording, task, task_uuid, work_plan};
-use crate::records::{self, DEFINITION};
+use crate::records;
 use crate::support::{admitted, login_as, migrated};
 
 /// The EHR the fixture CDR holds for `synthetic-subject-1`.
@@ -101,14 +101,14 @@ async fn activated(
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     let key = SubjectKey::generate().unwrap();
-    records::definition_of(&store, plan).await;
+    let definition = records::definition_of(&store, plan).await;
     let (caller, at) = (nurse(), at());
     let subject = PartyProxy::PartySelf(PartySelf { external_ref: None });
     executor::create(
         store.pool(),
         &Create {
             definition: plan,
-            content_hash: &hex::encode(DEFINITION),
+            content_hash: &hex::encode(definition),
             loaded: Loaded::Usable,
             manifest: None,
             modules: None,

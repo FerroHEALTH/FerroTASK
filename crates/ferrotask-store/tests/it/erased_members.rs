@@ -38,7 +38,7 @@ use uuid::Uuid;
 
 use crate::executor::{EXECUTION, at, group, nurse, task, work_plan};
 use crate::journal_sink::{UNREAD, privacy};
-use crate::records::{self, DEFINITION};
+use crate::records;
 use crate::support::{SERVICE, admitted, login_as, migrated, run};
 
 /// The EHR the fixture CDR holds for `synthetic-subject-1`, the patient
@@ -155,7 +155,7 @@ async fn running(erased_required: bool) -> Case {
     let privacy = login_as(&postgres, &owner, "ferrotask_privacy").await;
     let ring = Keyring::new(application.pool().clone(), kek(), lookup());
     let plan = round(erased_required);
-    records::definition_of(&application, &plan).await;
+    let definition = records::definition_of(&application, &plan).await;
     let (caller, at) = (nurse(), at());
     let subject = PartyProxy::PartySelf(PartySelf { external_ref: None });
     let parameters = parameters();
@@ -163,7 +163,7 @@ async fn running(erased_required: bool) -> Case {
         application.pool(),
         &Create {
             definition: &plan,
-            content_hash: &hex::encode(DEFINITION),
+            content_hash: &hex::encode(definition),
             loaded: Loaded::Usable,
             manifest: None,
             modules: None,

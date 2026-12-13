@@ -11,17 +11,18 @@ use crate::support::{admitted, constraint, login_as, migrated, run, sqlstate};
 /// The SQLSTATE of a refused check.
 const CHECK_VIOLATION: &str = "23514";
 
-const ARTEFACT: &str = "decode(repeat('aa', 32), 'hex')";
-const ANONYMOUS: &str = "decode(repeat('bb', 32), 'hex')";
+const ARTEFACT: &str =
+    "decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex')";
+const ANONYMOUS: &str = "sha256('\\x7b7e'::bytea)";
 
 async fn upload(store: &Store) {
-    for (hash, authors) in [
-        (ARTEFACT, "ARRAY['author']"),
-        (ANONYMOUS, "ARRAY[]::text[]"),
+    for (hash, canonical, authors) in [
+        (ARTEFACT, "\\x7b7d", "ARRAY['author']"),
+        (ANONYMOUS, "\\x7b7e", "ARRAY[]::text[]"),
     ] {
         let statement = format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-             VALUES ({hash}, 'cds', 'demo', '1.0.0', '\\x7b7d', {authors}, 'uploader', decode(repeat('ee', 32), 'hex'))"
+             VALUES ({hash}, 'cds', 'demo', '1.0.0', '{canonical}', {authors}, 'uploader', decode(repeat('ee', 32), 'hex'))"
         );
         run(store, statement).await.unwrap();
     }
@@ -267,7 +268,7 @@ async fn every_control_plane_change_names_its_journal_entry() {
     refused_by(
         &application,
         "INSERT INTO worklist_priority (execution_id, task_execution_id, priority, artefact_hash, decision_record) \
-         VALUES (gen_random_uuid(), gen_random_uuid(), '5', decode(repeat('aa', 32), 'hex'), 'd1')",
+         VALUES (gen_random_uuid(), gen_random_uuid(), '5', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'd1')",
         "worklist_priority_code",
     )
     .await;
@@ -283,7 +284,7 @@ async fn the_sixth_review_tables_hold_their_rules() {
     let error = run(
         &application,
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-         VALUES (decode(repeat('ab', 32), 'hex'), 'cds', 'big', '1', decode(repeat('00', 1048577), 'hex'), \
+         VALUES (sha256(decode(repeat('00', 1048577), 'hex')), 'cds', 'big', '1', decode(repeat('00', 1048577), 'hex'), \
          ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
     )
     .await

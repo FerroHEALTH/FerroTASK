@@ -49,7 +49,7 @@ use crate::settings_e2e::{
     Stores, admin, admitted, deviates_on_ehrbase, offered, service, stores, version,
 };
 
-const ARTEFACT: [u8; 32] = [0xa7; 32];
+const ARTEFACT: [u8; 32] = crate::deploy_e2e::EMPTY_OBJECT;
 const TEMPLATE_HASH: [u8; 32] = [0xb7; 32];
 
 /// The reader the change feed is granted to.
@@ -159,7 +159,7 @@ async fn a_deployed_requirement_compiles_against_the_seeded_cdr_and_reads_its_no
                 "a path the served template does not hold is refused: {refused:?}"
             );
             let stores = stores().await;
-            approve(&stores, &ARTEFACT, &TEMPLATE_HASH, "approved").await;
+            approve(&stores, b"{}", &TEMPLATE_HASH, "approved").await;
             let deployer =
                 Deployer::new(stores.application.clone(), stores.lane(&stores.application));
             let queries = [compiled.stored_query(&ARTEFACT)];

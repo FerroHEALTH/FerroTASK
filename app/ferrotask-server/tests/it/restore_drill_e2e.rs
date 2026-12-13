@@ -105,7 +105,9 @@ use crate::settings_e2e::{
     Stores, admin, admitted, journal, key as journal_key, offered, runs_against, stores,
 };
 
-pub(crate) const ARTEFACT: [u8; 32] = [0xe7; 32];
+pub(crate) fn artefact() -> [u8; 32] {
+    crate::deploy_e2e::content_hash(&serde_json::to_vec(&plan()).unwrap())
+}
 const TEMPLATE_HASH: [u8; 32] = [0xf7; 32];
 pub(crate) const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_d001);
 const LOST: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_d002);
@@ -242,7 +244,7 @@ fn recording(key: &SubjectKey) -> Recording<'_> {
 /// Stores the plan as its artefact's canonical bytes and approves it.
 pub(crate) async fn approved(stores: &Stores) {
     let canonical = hex::encode(serde_json::to_vec(&plan()).unwrap());
-    let (artefact, template) = (hex::encode(ARTEFACT), hex::encode(TEMPLATE_HASH));
+    let (artefact, template) = (hex::encode(artefact()), hex::encode(TEMPLATE_HASH));
     sql(
         &stores.owner,
         format!(
@@ -272,7 +274,7 @@ pub(crate) async fn activated(stores: &Stores, ehr: &EhrId, key: &SubjectKey, cd
         stores.application.pool(),
         &Create {
             definition: &plan,
-            content_hash: &hex::encode(ARTEFACT),
+            content_hash: &hex::encode(artefact()),
             loaded: Loaded::Usable,
             manifest: None,
             modules: None,
@@ -330,16 +332,16 @@ impl Commits {
             &self.subject,
             &Intent {
                 execution,
-                artefact_hash: &ARTEFACT,
+                artefact_hash: &artefact(),
                 key,
                 origin: &Origin::Module {
                     id: "restore_drill".to_owned(),
-                    hash: ARTEFACT,
+                    hash: artefact(),
                 },
                 ehr: &self.ehr,
                 template: &self.template,
                 flat: &self.flat,
-                audit: &EngineAudit::new("dr-1", hex::encode(ARTEFACT)),
+                audit: &EngineAudit::new("dr-1", hex::encode(artefact())),
             },
             "2027-01-04T12:10:00Z".parse().unwrap(),
         )
@@ -495,7 +497,7 @@ async fn an_older_store_restored_recovers_in_safe_mode_and_lifts() {
         format!(
             "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
              VALUES ('{LOST}', decode('{}', 'hex'), 'group', 'planned', '{{}}'::jsonb)",
-            hex::encode(ARTEFACT)
+            hex::encode(artefact())
         ),
     )
     .await;
@@ -801,7 +803,7 @@ async fn a_halt_a_retirement_and_an_upload_of_the_lost_window_are_replayed_befor
         lane.signer(),
         lane.view(),
         &Retirement {
-            artefact: &ARTEFACT,
+            artefact: &artefact(),
             retirer: "approver-2",
             role: "clinical-approver",
             reason: "superseded",
@@ -880,7 +882,7 @@ async fn a_halt_a_retirement_and_an_upload_of_the_lost_window_are_replayed_befor
     let mut connection = stores.application.pool().acquire().await.unwrap();
     assert_eq!(
         ApprovalState::Retired,
-        state(&mut connection, &ARTEFACT).await.unwrap(),
+        state(&mut connection, &artefact()).await.unwrap(),
         "the retirement holds again"
     );
     assert_eq!(

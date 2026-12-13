@@ -31,7 +31,7 @@ use uuid::Uuid;
 use crate::executor::{activate, create, group, task, work_plan};
 use crate::journal_sink::{POLICY, UNREAD, application, highest, keyring, privacy, sink};
 use crate::priority::{activated, at, codes, kek, kinds, lookup, party, priorities};
-use crate::records::{DEFINITION, EHR};
+use crate::records::EHR;
 use crate::support::{Served, admitted, application_store, login_as, migrated, run};
 
 /// The decision record whose `worklist_priority` the cases contest.
@@ -65,13 +65,14 @@ async fn act(store: &Store, key: &SubjectKey, uid: Uuid, code: Priority) -> Vec<
     let now = at("2027-01-04T13:00:00+00:00[UTC]");
     let service = party("ferrotask-service");
     let decision = uid.to_string();
+    let definition = crate::records::definition(store).await;
     let mut tx = store.pool().begin().await.unwrap();
     let set = priority::apply(
         &mut tx,
         &Applying {
             subject: key,
             code,
-            artefact_hash: &DEFINITION,
+            artefact_hash: &definition,
             grant_id: 7,
             template_hashes: &[[0x0c; 32]],
             decision_record: &decision,

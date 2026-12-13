@@ -39,15 +39,31 @@ use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::deploy_e2e::run;
+use crate::deploy_e2e::{content_hash, run};
 use crate::settings_e2e::{Stores, admitted, stores};
 
+/// The canonical bytes of the decision module whose output sets the
+/// priority.
+const MODULE_BYTES: &[u8] = br#"{"intended_use":{"automation_ceiling":"unattended_derived"}}"#;
+/// The canonical bytes of a later version of the module, the same JSON
+/// spaced otherwise.
+const NEWER_MODULE: &[u8] = br#"{"intended_use": {"automation_ceiling":"unattended_derived"}}"#;
+
 /// The work plan definition.
-const PLAN: [u8; 32] = [0xe8; 32];
+fn plan_hash() -> [u8; 32] {
+    content_hash(&serde_json::to_vec(&work_plan()).unwrap())
+}
+
 /// The decision module whose output sets the priority.
-const MODULE: [u8; 32] = [0xc1; 32];
+fn module_hash() -> [u8; 32] {
+    content_hash(MODULE_BYTES)
+}
+
 /// A later version of the module.
-const NEWER: [u8; 32] = [0xc2; 32];
+fn newer_hash() -> [u8; 32] {
+    content_hash(NEWER_MODULE)
+}
+
 /// The OPT the module compiled against.
 const OPT: [u8; 32] = [0x0c; 32];
 /// The deployment serving the module.
@@ -176,15 +192,9 @@ pub(crate) async fn switch(stores: &Stores, on: bool) {
 /// tasks available and the subject's key.
 async fn case() -> (Stores, SubjectKey) {
     let stores = stores().await;
-    approved(
-        &stores,
-        MODULE,
-        "cds",
-        br#"{"intended_use":{"automation_ceiling":"unattended_derived"}}"#,
-    )
-    .await;
-    granted(&stores, MODULE).await;
-    deployed(&stores, MODULE, "unattended_derived", 1).await;
+    approved(&stores, module_hash(), "cds", MODULE_BYTES).await;
+    granted(&stores, module_hash()).await;
+    deployed(&stores, module_hash(), "unattended_derived", 1).await;
     switch(&stores, true).await;
     let key = subject::key_for(stores.application.pool(), EHR, &lookup(), &kek())
         .await
@@ -198,7 +208,7 @@ async fn case() -> (Stores, SubjectKey) {
 pub(crate) async fn executing(stores: &Stores, ehr: &str, key: &SubjectKey) {
     approved(
         stores,
-        PLAN,
+        plan_hash(),
         "tp",
         &serde_json::to_vec(&work_plan()).unwrap(),
     )
@@ -206,7 +216,7 @@ pub(crate) async fn executing(stores: &Stores, ehr: &str, key: &SubjectKey) {
     executing_as(stores, (EXECUTION, ehr), key).await;
 }
 
-/// Starts the execution `id` of the approved [`PLAN`] for the EHR `ehr`
+/// Starts the execution `id` of the approved [`plan_hash`] for the EHR `ehr`
 /// under `key`, its two tasks available.
 async fn executing_as(stores: &Stores, (id, ehr): (Uuid, &str), key: &SubjectKey) {
     let caller = Caller {
@@ -229,7 +239,7 @@ async fn executing_as(stores: &Stores, (id, ehr): (Uuid, &str), key: &SubjectKey
         stores.application.pool(),
         &Create {
             definition: &plan,
-            content_hash: &hex::encode(PLAN),
+            content_hash: &hex::encode(plan_hash()),
             loaded: Loaded::Usable,
             manifest: None,
             modules: None,
@@ -284,7 +294,7 @@ async fn apply(priorities: &Priorities, key: &SubjectKey, inputs_present: bool) 
         .apply(&Act {
             subject: key,
             code: Priority::Urgent,
-            artefact_hash: &MODULE,
+            artefact_hash: &module_hash(),
             template_hashes: &[OPT],
             decision_record: "0196f1f4-8c3a-7d2e-9b1a-3c5d7e9fd801",
             inputs_present,
@@ -357,7 +367,7 @@ async fn an_unattended_act_applies_only_when_every_condition_holds() {
         .apply(&Act {
             subject: &key,
             code: Priority::Stat,
-            artefact_hash: &MODULE,
+            artefact_hash: &module_hash(),
             template_hashes: &[[0x0d; 32]],
             decision_record: "0196f1f4-8c3a-7d2e-9b1a-3c5d7e9fd802",
             inputs_present: true,
@@ -400,7 +410,7 @@ async fn end(stores: &Stores, ending: Ending) -> Option<Priorities> {
                 lane.signer(),
                 lane.view(),
                 &Retirement {
-                    artefact: &MODULE,
+                    artefact: &module_hash(),
                     retirer: "clinician-b",
                     role: "clinical-approver",
                     reason: "recall",
@@ -418,7 +428,7 @@ async fn end(stores: &Stores, ending: Ending) -> Option<Priorities> {
                 lane.signer(),
                 lane.view(),
                 Change {
-                    scope: Scope::Artefact(MODULE),
+                    scope: Scope::Artefact(module_hash()),
                     halted: true,
                     set_by: "clinician-b",
                     reason: "recall",
@@ -428,17 +438,11 @@ async fn end(stores: &Stores, ending: Ending) -> Option<Priorities> {
             .unwrap();
             tx.commit().await.unwrap();
         }
-        Ending::Lower => deployed(stores, MODULE, "proposal", 2).await,
+        Ending::Lower => deployed(stores, module_hash(), "proposal", 2).await,
         Ending::Redeploy => {
-            approved(
-                stores,
-                NEWER,
-                "cds",
-                br#"{"intended_use":{"automation_ceiling":"unattended_derived"}}"#,
-            )
-            .await;
-            granted(stores, NEWER).await;
-            deployed(stores, NEWER, "unattended_derived", 2).await;
+            approved(stores, newer_hash(), "cds", NEWER_MODULE).await;
+            granted(stores, newer_hash()).await;
+            deployed(stores, newer_hash(), "unattended_derived", 2).await;
         }
         Ending::SwitchOff => switch(stores, false).await,
         Ending::Undeclare => return Some(priorities(stores, Declaration::Undeclared)),

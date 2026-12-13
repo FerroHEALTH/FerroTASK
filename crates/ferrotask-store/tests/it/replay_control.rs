@@ -22,7 +22,7 @@ use serde_json::value::RawValue;
 use crate::journal_sink::{POLICY, UNREAD, application, highest, keyring, sink};
 use crate::support::{Served, admitted, application_store, run};
 
-const ARTEFACT: [u8; 32] = [0xaa; 32];
+const ARTEFACT: [u8; 32] = crate::support::EMPTY_OBJECT;
 const TEMPLATE: [u8; 32] = [0xbb; 32];
 const SETTINGS: &str = r#"{"hooks": ["patient-view"], "triggers": []}"#;
 

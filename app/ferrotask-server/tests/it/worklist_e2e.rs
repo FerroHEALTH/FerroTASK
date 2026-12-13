@@ -42,7 +42,9 @@ use crate::deploy_e2e::run;
 use crate::settings_e2e::{Stores, admitted, stores};
 
 /// The content hash of the work plan definition.
-const DEFINITION: [u8; 32] = [0xe7; 32];
+fn definition() -> [u8; 32] {
+    crate::deploy_e2e::content_hash(&serde_json::to_vec(&work_plan()).unwrap())
+}
 
 /// The EHRs of the three executions; the caller's token reads only the
 /// first and the third.
@@ -115,7 +117,7 @@ fn recording(key: &SubjectKey) -> Recording<'_> {
 /// EHR of [`EHRS`], and each EHR's key id.
 async fn case() -> (Stores, Vec<Uuid>) {
     let stores = stores().await;
-    let definition = hex::encode(DEFINITION);
+    let definition = hex::encode(definition());
     let canonical = hex::encode(serde_json::to_vec(&work_plan()).unwrap());
     run(
         &stores.owner,

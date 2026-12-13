@@ -37,7 +37,8 @@ async fn key_of(pool: &PgPool, ehr: &str) -> Uuid {
         .key_id()
 }
 
-/// A work plan execution of a fresh artefact, as `store`.
+/// A work plan execution of a fresh artefact, whose canonical bytes are its
+/// execution id, as `store`.
 async fn instance(store: &Store) -> Uuid {
     let id: Uuid = sqlx::query_scalar("SELECT gen_random_uuid()")
         .fetch_one(store.pool())
@@ -47,7 +48,7 @@ async fn instance(store: &Store) -> Uuid {
         store,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-             VALUES (sha256('{id}'::bytea), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')) \
+             VALUES (sha256('{id}'::bytea), 'tp', 'plan', '1.0.0', '{id}'::bytea, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')) \
              ON CONFLICT DO NOTHING; \
              INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
              VALUES ('{id}', sha256('{id}'::bytea), 'group', 'active', '{{}}')"

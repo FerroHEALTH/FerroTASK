@@ -402,17 +402,17 @@ async fn the_watched_templates_are_those_the_current_deployments_compiled_agains
     );
     sqlx::raw_sql(sqlx::AssertSqlSafe(
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-         VALUES (decode(repeat('a1', 32), 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')), \
-                (decode(repeat('a2', 32), 'hex'), 'tp', 'other', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
+         VALUES (decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')), \
+                (sha256('\\x7b7e'::bytea), 'tp', 'other', '1.0.0', '\\x7b7e', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
          INSERT INTO template (content_hash, template_id, content) VALUES \
            (decode(repeat('b1', 32), 'hex'), 'vital_signs.v1', '\\x00'), \
            (decode(repeat('b2', 32), 'hex'), 'lab.v2', '\\x00'); \
          INSERT INTO compiled_program (artefact_hash, template_hashes, engine_version, program) VALUES \
-           (decode(repeat('a1', 32), 'hex'), ARRAY[decode(repeat('b1', 32), 'hex')], 'e', '\\x00'), \
-           (decode(repeat('a2', 32), 'hex'), ARRAY[decode(repeat('b2', 32), 'hex')], 'e', '\\x00'); \
+           (decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), ARRAY[decode(repeat('b1', 32), 'hex')], 'e', '\\x00'), \
+           (sha256('\\x7b7e'::bytea), ARRAY[decode(repeat('b2', 32), 'hex')], 'e', '\\x00'); \
          INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) VALUES \
-           ('00000000-0000-4000-8000-000000000001', 1, decode(repeat('a2', 32), 'hex'), '{}', 'admin', decode(repeat('ee', 32), 'hex')), \
-           ('00000000-0000-4000-8000-000000000001', 2, decode(repeat('a1', 32), 'hex'), '{}', 'admin', decode(repeat('ee', 32), 'hex'))"
+           ('00000000-0000-4000-8000-000000000001', 1, sha256('\\x7b7e'::bytea), '{}', 'admin', decode(repeat('ee', 32), 'hex')), \
+           ('00000000-0000-4000-8000-000000000001', 2, decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), '{}', 'admin', decode(repeat('ee', 32), 'hex'))"
             .to_owned(),
     ))
     .execute(owner.pool())

@@ -304,7 +304,7 @@ async fn the_view_before_deciding_names_the_executions_and_no_ehr_id() {
     run(
         &application,
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-         VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
+         VALUES (decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
     )
     .await
     .unwrap();
@@ -314,7 +314,7 @@ async fn the_view_before_deciding_names_the_executions_and_no_ehr_id() {
             serde_json::to_vec(&crate::records::work_plan(execution, state, true)).unwrap();
         sqlx::query(
             "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm) \
-             VALUES ($1, decode(repeat('aa', 32), 'hex'), 'individual', $4, $2, $3, 'aes-256-gcm')",
+             VALUES ($1, decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'individual', $4, $2, $3, 'aes-256-gcm')",
         )
         .bind(execution)
         .bind(key.key_id())
@@ -355,7 +355,7 @@ async fn the_view_before_deciding_names_the_executions_and_no_ehr_id() {
     assert!(
         view.executions
             .iter()
-            .all(|execution| execution.artefact == "aa".repeat(32))
+            .all(|execution| execution.artefact == hex::encode(crate::support::EMPTY_OBJECT))
     );
     assert!(
         !format!("{views:?}").contains(EHR),

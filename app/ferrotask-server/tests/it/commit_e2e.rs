@@ -41,7 +41,7 @@ use uuid::Uuid;
 use crate::deploy_e2e::{approve, run};
 use crate::settings_e2e::{Stores, admin, admitted, deviates_on_ehrbase, stores};
 
-pub(crate) const ARTEFACT: [u8; 32] = [0xc7; 32];
+pub(crate) const ARTEFACT: [u8; 32] = crate::deploy_e2e::EMPTY_OBJECT;
 const TEMPLATE_HASH: [u8; 32] = [0xd7; 32];
 pub(crate) const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_c071);
 
@@ -112,7 +112,7 @@ pub(crate) async fn template_shaped(
 
 /// An execution the points belong to.
 pub(crate) async fn execution(stores: &Stores) {
-    approve(stores, &ARTEFACT, &TEMPLATE_HASH, "approved").await;
+    approve(stores, b"{}", &TEMPLATE_HASH, "approved").await;
     let artefact = hex::encode(ARTEFACT);
     run(
         &stores.owner,

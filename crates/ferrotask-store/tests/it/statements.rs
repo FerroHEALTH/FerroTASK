@@ -225,7 +225,7 @@ async fn a_warm_read_finds_its_definitions_parsed_and_reads_no_canonical_bytes()
         .await
         .unwrap();
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    task_definition(&store, "cached_check", "urgent", "c3").await;
+    task_definition(&store, "cached_check", "urgent").await;
     let key = SubjectKey::generate().unwrap();
     let plan = work_plan(&group(
         "body",

@@ -262,12 +262,12 @@ async fn the_application_stores_opts_and_programs_and_reads_the_lookup_key() {
     run(
         &application,
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-         VALUES (decode(repeat('aa', 32), 'hex'), 'cds', 'demo', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', \
+         VALUES (decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'cds', 'demo', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', \
          decode(repeat('ee', 32), 'hex')); \
          INSERT INTO template (content_hash, template_id, content) \
          VALUES (decode(repeat('cc', 32), 'hex'), 'demo.opt', '\\x3c3e'); \
          INSERT INTO compiled_program (artefact_hash, template_hashes, engine_version, program) \
-         VALUES (decode(repeat('aa', 32), 'hex'), ARRAY[decode(repeat('cc', 32), 'hex')], '0.0.1', '\\x00'); \
+         VALUES (decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), ARRAY[decode(repeat('cc', 32), 'hex')], '0.0.1', '\\x00'); \
          SELECT content FROM template; SELECT program FROM compiled_program; SELECT lookup_key_id FROM lookup_key",
     )
     .await

@@ -16,7 +16,7 @@ use ferrotask_store::store::Store;
 use crate::journal_sink::{POLICY, UNREAD, application, highest, keyring, sink};
 use crate::support::{admitted, application_store, login_as, migrated, reconnect, run};
 
-const ARTEFACT: [u8; 32] = [0xaa; 32];
+const ARTEFACT: [u8; 32] = crate::support::EMPTY_OBJECT;
 
 async fn change(
     store: &Store,
@@ -52,7 +52,7 @@ async fn artefact(owner: &Store) {
     run(
         owner,
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, \
-         uploader, journal_entry) VALUES (decode(repeat('aa', 32), 'hex'), 'cds', 'g', '1', \
+         uploader, journal_entry) VALUES (decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'cds', 'g', '1', \
          '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
     )
     .await

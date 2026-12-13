@@ -52,7 +52,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::journal_sink::{UNREAD, application};
-use crate::records::{self, DEFINITION, EHR};
+use crate::records::{self, EHR};
 use crate::support::{admitted, approve_retention, login_as, migrated, run, signed};
 
 pub(crate) const EXECUTION: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0f01);
@@ -195,9 +195,8 @@ pub(crate) async fn create_with(
     key: &SubjectKey,
     parameters: &[Supplied],
 ) -> Result<history::Head, ExecutorError> {
-    records::definition_of(store, plan).await;
+    let hash = hex::encode(records::definition_of(store, plan).await);
     let (caller, at, subject) = (nurse(), at(), subject());
-    let hash = hex::encode(DEFINITION);
     executor::create(
         store.pool(),
         &Create {
@@ -569,13 +568,14 @@ async fn a_halted_definition_is_neither_created_nor_activated() {
     let key = SubjectKey::generate().unwrap();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
+    let definition = records::definition(&store).await;
     let mut tx = store.pool().begin().await.unwrap();
     halt::set(
         &mut tx,
         application(),
         UNREAD,
         halt::Change {
-            scope: Scope::Artefact(DEFINITION),
+            scope: Scope::Artefact(definition),
             halted: true,
             set_by: "approver-1",
             reason: "recall",
@@ -789,8 +789,8 @@ fn task_definition_id(name: &str) -> Value {
 }
 
 /// Stores the task definition `name` with the priority code `priority`
-/// as the Task Planning artefact with content hash `hash`.
-pub(crate) async fn task_definition(store: &Store, name: &str, priority: &str, hash: &str) {
+/// as a Task Planning artefact, under the SHA-256 of its canonical bytes.
+pub(crate) async fn task_definition(store: &Store, name: &str, priority: &str) {
     let definition = json!({
         "_type": "TASK_DEFINITION",
         "definition_id": task_definition_id(name),
@@ -817,7 +817,7 @@ pub(crate) async fn task_definition(store: &Store, name: &str, priority: &str, h
         store,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-             VALUES (decode(repeat('{hash}', 32), 'hex'), 'tp', '{declared}', '1.0.0', decode('{canonical}', 'hex'), ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))"
+             VALUES (sha256(decode('{canonical}', 'hex')), 'tp', '{declared}', '1.0.0', decode('{canonical}', 'hex'), ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))"
         ),
     )
     .await
@@ -880,8 +880,8 @@ async fn a_reached_task_takes_the_priority_of_the_task_definition_it_refines() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    task_definition(&store, "urgent_check", "urgent", "c1").await;
-    task_definition(&store, "stat_check", "stat", "c2").await;
+    task_definition(&store, "urgent_check", "urgent").await;
+    task_definition(&store, "stat_check", "stat").await;
     let key = SubjectKey::generate().unwrap();
     let plan = work_plan(&group(
         "body",
@@ -1319,7 +1319,6 @@ async fn abandon_execution_holds_a_persons_started_task() {
 }
 
 /// The content hash of the definition's newer version.
-const NEWER: [u8; 32] = [0xab; 32];
 
 #[tokio::test]
 async fn replace_execution_abandons_the_old_execution_for_one_on_the_newer_version() {
@@ -1331,9 +1330,9 @@ async fn replace_execution_abandons_the_old_execution_for_one_on_the_newer_versi
     run(
         &store,
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-         VALUES (decode(repeat('ab', 32), 'hex'), 'tp', 'plan', '1.1.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
+         VALUES (sha256('\\x7b7d'), 'tp', 'plan', '1.1.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
          INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
-         VALUES (decode(repeat('ab', 32), 'hex'), 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{}', decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[])"
+         VALUES (sha256('\\x7b7d'), 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{}', decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[])"
             .to_owned(),
     )
     .await
@@ -1355,7 +1354,7 @@ async fn replace_execution_abandons_the_old_execution_for_one_on_the_newer_versi
         Replacing {
             execution: EXECUTION,
             definition: &newer,
-            artefact: &NEWER,
+            artefact: &crate::support::EMPTY_OBJECT,
             loaded: Loaded::Usable,
             concept: Concept::Same,
             manifest: None,
@@ -1705,6 +1704,7 @@ async fn an_erasure_shreds_a_held_result_and_ends_the_execution_that_holds_it() 
     hold_result(&store, &key).await;
     // A group-subject execution, sealed under no subject's key, holds the
     // same result.
+    let definition = records::definition(&store).await;
     run(
         &owner,
         format!(
@@ -1712,7 +1712,7 @@ async fn an_erasure_shreds_a_held_result_and_ends_the_execution_that_holds_it() 
              record) VALUES ('{GROUP}', {}, 'group', 'active', '{{}}'); \
              INSERT INTO context_value (execution_id, variable, value_state, record, names_uid) \
              VALUES ('{GROUP}', 'screen_result', 'present', '{{}}', '{RESULT}')",
-            crate::support::bytea(&DEFINITION)
+            crate::support::bytea(&definition)
         ),
     )
     .await
@@ -2050,16 +2050,16 @@ async fn a_performer_ending_a_held_task_releases_its_hold() {
     history::verify(store.pool(), EXECUTION).await.unwrap();
 }
 
-/// Stores an approved artefact `hash`, two hexadecimal digits repeated,
-/// declaring the complete identifier `declared_id`, with `canonical` bytes.
-async fn declared(store: &Store, hash: &str, declared_id: &str, version: &str, canonical: &str) {
+/// Stores an approved artefact declaring the complete identifier
+/// `declared_id`, with `canonical` bytes, under their SHA-256.
+async fn declared(store: &Store, declared_id: &str, version: &str, canonical: &str) {
     run(
         store,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-             VALUES (decode(repeat('{hash}', 32), 'hex'), 'tp', '{declared_id}', '{version}', {canonical}, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
+             VALUES (sha256({canonical}), 'tp', '{declared_id}', '{version}', {canonical}, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
              INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
-             VALUES (decode(repeat('{hash}', 32), 'hex'), 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{}}', decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[])"
+             VALUES (sha256({canonical}), 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{}}', decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[])"
         ),
     )
     .await
@@ -2079,7 +2079,6 @@ async fn a_replacement_takes_a_newer_version_of_the_complete_identifier_and_no_o
     let namespace = "org.example.hospital::openEHR-PROC-WORK_PLAN";
     declared(
         &store,
-        "aa",
         &format!("{namespace}.sepsis_screening.v1.0.0"),
         "1.0.0",
         &crate::support::bytea(&serde_json::to_vec(&plan).unwrap()),
@@ -2087,7 +2086,6 @@ async fn a_replacement_takes_a_newer_version_of_the_complete_identifier_and_no_o
     .await;
     declared(
         &store,
-        "ab",
         &format!("{namespace}.sepsis_screening.v1.1.0"),
         "1.1.0",
         "'\\x7b7d'",
@@ -2095,7 +2093,6 @@ async fn a_replacement_takes_a_newer_version_of_the_complete_identifier_and_no_o
     .await;
     declared(
         &store,
-        "ac",
         &format!("{namespace}.fluid_balance.v1.1.0"),
         "1.1.0",
         "'\\x7b7e'",
@@ -2115,13 +2112,17 @@ async fn a_replacement_takes_a_newer_version_of_the_complete_identifier_and_no_o
     };
     for (artefact, definition, replaced) in [
         {
-            let (artefact, definition) =
-                replace(&[0xac; 32], &format!("{namespace}.fluid_balance.v1.1.0"));
+            let (artefact, definition) = replace(
+                &crate::support::FLUID_BALANCE,
+                &format!("{namespace}.fluid_balance.v1.1.0"),
+            );
             (artefact, definition, false)
         },
         {
-            let (artefact, definition) =
-                replace(&NEWER, &format!("{namespace}.sepsis_screening.v1.1.0"));
+            let (artefact, definition) = replace(
+                &crate::support::EMPTY_OBJECT,
+                &format!("{namespace}.sepsis_screening.v1.1.0"),
+            );
             (artefact, definition, true)
         },
     ] {
