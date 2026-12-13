@@ -35,7 +35,7 @@ use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 
 use crate::execution::Act;
-use crate::history::{self, Attribution, EventRefusal, Header, ItemExecution, Move, Pending};
+use crate::history::{self, Attribution, EventRefusal, Header, Move, Pending};
 use crate::lifecycle::{self, Cause, Commits, Item, Task, WorkedBy};
 use crate::phase;
 
@@ -267,22 +267,17 @@ pub fn transition(request: &Transition<'_>) -> Result<Transitioned, TransitionRe
         header = header.with_caller_comment(comment.clone());
     }
     let time = header.time().clone();
-    let (to, event) = history::transition(
-        &ItemExecution {
-            uid: task.uid.clone(),
-            item_id: task.item_id.clone(),
-            execution_number: task.execution_number,
-        },
+    let step = history::transition(
         &Move {
             item: Item::Task(request.work.task),
             from: &task.state,
             verb,
             cause: &Cause::Performer,
         },
-        header,
-        request.entries.clone(),
+        &header,
         None,
     )?;
+    let to = step.to().clone();
     let mut moved = task.clone();
     if *verb == TaskTransition::StartEarly {
         moved.available_time = Some(Box::new(time.clone()));
@@ -303,6 +298,7 @@ pub fn transition(request: &Transition<'_>) -> Result<Transitioned, TransitionRe
             .extend(request.entries.iter().cloned());
     }
     moved.state = to;
+    let event = step.event(header, task, &moved)?;
     Ok(Transitioned { task: moved, event })
 }
 
