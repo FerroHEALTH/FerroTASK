@@ -20,6 +20,12 @@ use crate::support::{Journal, file, free_address, job, job_stores, job_urls, ser
 /// The family's idle limit, and `ferrohealth-perf`'s default.
 const IDLE_TRANSACTIONS_PER_SECOND: i64 = 5;
 
+/// How long the count settles once the server is ready: an idle backend
+/// reports its transactions within ten seconds (PostgreSQL 18, "The
+/// Cumulative Statistics System"), so the start's own are counted before
+/// the window opens.
+const SETTLE: Duration = Duration::from_secs(11);
+
 /// How long the server is watched at rest.
 const WINDOW: Duration = Duration::from_secs(30);
 
@@ -82,7 +88,7 @@ async fn serve_at_rest_runs_at_most_5_transactions_a_second() {
         assert!(std::time::Instant::now() < deadline, "ready within 20 s");
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
-    tokio::time::sleep(Duration::from_secs(5)).await;
+    tokio::time::sleep(SETTLE).await;
     sqlx::raw_sql(AssertSqlSafe(
         "CREATE EXTENSION IF NOT EXISTS pg_stat_statements; SELECT pg_stat_statements_reset()"
             .to_owned(),
