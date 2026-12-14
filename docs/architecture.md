@@ -678,8 +678,14 @@ to an EHR (a non-blocking dispatch's `complete` applies only to a task that
 commits nothing), no engine move to `entered_in_error`, and no engine move
 of a person's started task except when a `HOLD` ends ("Interruption of
 underway work"). The other rules are kept where those acts happen
-(sections 7.7, 9.4 and 8). A move derived from patient data whose spec sets
-`confirmation = none` applies at once; no load check refuses it yet (#989).
+(sections 7.7, 9.4 and 8). A move derived from patient data always waits
+for a person: the loader refuses `confirmation = none` on a `START_SPEC`,
+`EXIT_SPEC`, `CHOICE_GROUP`, `STATE_TRIGGER` (its own or the one it takes
+from its spec) or `DISPATCH_TASK` whose condition, guards or arguments read
+a patient-derived variable (PROC 2.0.0 draft, rule D10), so no deployment
+and no definition can let such a move run without a person. The only
+unattended acts on patient data are the two of section 10.1, each under a
+grant.
 
 **Proposals and holds.** `ferrotask_engine::moves` holds both records over
 the generated `PROPOSAL` and `HOLD`, by the draft's class rules.
@@ -2496,8 +2502,8 @@ clinical meaning:
   proposal (a worklist item, a notification or a card) and changes nothing
   until that person acts. The PROC draft's confirmation rule applies this
   to the engine's own moves: a move derived from patient data is a
-  `PROPOSAL` unless its `START_SPEC`, `EXIT_SPEC` or `CHOICE_GROUP` sets
-  `confirmation = none` (section 7.3). A2b stays exactly the two acts of the table: an
+  `PROPOSAL`; a definition that sets `confirmation = none` on one is
+  refused at load (rule D10, section 7.3). A2b stays exactly the two acts of the table: an
   output of any other class is a value the caller reads (CDS master03,
   "What may run without a person").
 
@@ -3889,7 +3895,9 @@ its own form (master11, master13).
 - **The engine's own moves** (section 7.3): every row of the transition
   table whose last column names the engine has a test of each cause it
   admits, every move derived from patient data posts a `PROPOSAL` and moves
-  nothing until a performer confirms it, and a test over
+  nothing until a performer confirms it, `confirmation = none` on such a
+  move is refused at load (D10, in the TP corpus and at `POST /definition`),
+  and a test over
   every engine path asserts that each transition records a cause the table
   admits.
 - **Scope exits** (section 7.5): one test per cause and task state, each driving a plan with a task in each of planned, available,

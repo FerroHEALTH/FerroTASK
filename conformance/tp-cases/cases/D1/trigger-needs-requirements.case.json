@@ -40,7 +40,8 @@
                   "_type": "CONTEXT_EXPRESSION",
                   "expression": "lactate"
                 },
-                "edge": "becomes_true"
+                "edge": "becomes_true",
+                "confirmation": "required"
               }
             ]
           }

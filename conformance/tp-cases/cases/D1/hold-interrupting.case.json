@@ -28,7 +28,7 @@
                 "_type": "Iso8601_duration",
                 "value": "PT5M"
               },
-              "confirmation": "none"
+              "confirmation": "required"
             }
           }
         ]

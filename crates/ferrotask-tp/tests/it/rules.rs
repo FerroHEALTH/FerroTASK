@@ -388,7 +388,7 @@ fn d1_a_task_exit_that_completes_is_refused() {
         at(d, CULTURES)["exit"] = json!({
             "_type": "EXIT_SPEC",
             "condition": {"_type": "CONTEXT_EXPRESSION", "expression": "sepsis_likely", "type": "Boolean"},
-            "interrupting": false, "outcome": "completed", "confirmation": "none"
+            "interrupting": false, "outcome": "completed", "confirmation": "required"
         });
     });
     assert_refused(
@@ -397,6 +397,58 @@ fn d1_a_task_exit_that_completes_is_refused() {
         &format!("{CULTURES}/exit"),
         Some("Inv_no_completed_exit"),
     );
+}
+
+// NOTE: PROC 2.0.0 draft, Engine moves, confirmation and the never-list, rule D10: a move derived from patient data always waits for a person.
+#[test]
+fn d10_an_unconfirmed_exit_on_patient_data_is_refused() {
+    let document = edited(|d| {
+        at(d, CULTURES)["exit"] = json!({
+            "_type": "EXIT_SPEC",
+            "condition": {"_type": "CONTEXT_EXPRESSION", "expression": "sepsis_likely", "type": "Boolean"},
+            "interrupting": false, "outcome": "cancelled", "confirmation": "none"
+        });
+    });
+    assert_refused(
+        &document,
+        Rule::D10,
+        &format!("{CULTURES}/exit/confirmation"),
+        None,
+    );
+}
+
+// NOTE: PROC 2.0.0 draft, STATE_TRIGGER.confirmation: absent, the trigger takes the confirmation of the spec that holds it.
+#[test]
+fn d10_a_state_trigger_on_patient_data_under_an_unconfirmed_exit_is_refused() {
+    let document = edited(|d| {
+        at(d, CULTURES)["exit"] = json!({
+            "_type": "EXIT_SPEC",
+            "events": [{
+                "_type": "STATE_TRIGGER",
+                "condition": {"_type": "CONTEXT_EXPRESSION", "expression": "sepsis_likely", "type": "Boolean"},
+                "edge": "becomes_true"
+            }],
+            "interrupting": false, "outcome": "cancelled", "confirmation": "none"
+        });
+    });
+    assert_refused(
+        &document,
+        Rule::D10,
+        &format!("{CULTURES}/exit/events/0/confirmation"),
+        None,
+    );
+}
+
+#[test]
+fn d10_an_unconfirmed_exit_on_workflow_facts_loads() {
+    let document = edited(|d| {
+        at(d, CULTURES)["exit"] = json!({
+            "_type": "EXIT_SPEC",
+            "events": [{"_type": "DURATION_EVENT", "duration": {"_type": "Iso8601_duration", "value": "PT2H"}}],
+            "interrupting": false, "outcome": "cancelled", "confirmation": "none"
+        });
+    });
+    validate(&document).unwrap();
 }
 
 #[test]
