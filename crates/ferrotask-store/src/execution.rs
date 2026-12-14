@@ -353,7 +353,7 @@ pub async fn create(
         "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, \
          replaces, key_id, record, record_sealed, seal_algorithm, definition_id, subject_index, \
          subject_index_algorithm) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7::json, $8, $9, $10, $11, $12)",
     )
     .bind(id)
     .bind(artefact.as_slice())
@@ -541,7 +541,7 @@ async fn update_work_plan(
     let encoded = encode(record, individual, WORK_PLAN_COLUMN, id, recording.subject)?;
     let replaced_by = record.replaced_by.as_ref().map(uuid).transpose()?;
     let updated = sqlx::query(
-        "UPDATE work_plan_execution SET status = $2, replaced_by = $3, record = $4::jsonb, \
+        "UPDATE work_plan_execution SET status = $2, replaced_by = $3, record = $4::json, \
          record_sealed = $5, row_version = row_version + 1 \
          WHERE execution_id = $1 AND row_version = $6",
     )
@@ -583,7 +583,7 @@ async fn write_plan(
         sqlx::query(
             "INSERT INTO task_plan_execution (plan_execution_id, execution_id, plan_id, \
              execution_number, started_by, status, record) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7::json)",
         )
         .bind(id)
         .bind(execution_id)
@@ -615,7 +615,7 @@ async fn write_plan(
     .await?;
     let status = status.ok_or(ExecutionError::Unknown)?;
     let updated = sqlx::query(
-        "UPDATE task_plan_execution SET status = $2, record = $3::jsonb, \
+        "UPDATE task_plan_execution SET status = $2, record = $3::json, \
          row_version = row_version + 1 WHERE plan_execution_id = $1 AND row_version = $4",
     )
     .bind(id)
@@ -678,7 +678,7 @@ async fn write_value(
     )?;
     sqlx::query(
         "INSERT INTO context_value (execution_id, variable, scope, value_state, key_id, record, \
-         record_sealed, seal_algorithm, names_uid) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9) \
+         record_sealed, seal_algorithm, names_uid) VALUES ($1, $2, $3, $4, $5, $6::json, $7, $8, $9) \
          ON CONFLICT (execution_id, variable, scope) DO UPDATE SET value_state = EXCLUDED.value_state, \
          key_id = EXCLUDED.key_id, record = EXCLUDED.record, record_sealed = EXCLUDED.record_sealed, \
          seal_algorithm = EXCLUDED.seal_algorithm, names_uid = EXCLUDED.names_uid, \

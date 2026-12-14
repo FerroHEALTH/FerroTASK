@@ -10,7 +10,7 @@
 
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::phase::{Create, Supplied};
-use ferrotask_store::executor::{self, Transitioning};
+use ferrotask_store::executor::{self, task::Transitioning};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use ferrotask_store::transition::Recording;
@@ -31,16 +31,16 @@ use crate::support::{self, admitted, bytea, login_as, migrated, run};
 /// The most statements the activation of 64 tasks may run (1,132 measured).
 const STATEMENTS: i64 = 1_250;
 
-/// The most allocations the activation of 64 tasks may make (50,447
+/// The most allocations the activation of 64 tasks may make (33,993
 /// measured; 148,018 while the plan and the record set were cloned).
-const ALLOCATIONS: u64 = 55_000;
+const ALLOCATIONS: u64 = 36_000;
 
 /// The most allocations a commence and a finish of one task of the 64 may
-/// make together (4,333 measured).
-const TRANSITIONS: u64 = 4_500;
+/// make together (3,041 measured).
+const TRANSITIONS: u64 = 3_200;
 
-/// The most bytes those two transitions may allocate (925 KB measured).
-const TRANSITION_BYTES: u64 = 1_000_000;
+/// The most bytes those two transitions may allocate (740 KB measured).
+const TRANSITION_BYTES: u64 = 800_000;
 
 /// How much more the activation of 64 tasks may cost than that of 16, in
 /// tenths: 4x the tasks, so 50 allows a quarter over linear growth.
@@ -258,7 +258,7 @@ async fn transitions(
         .fetch_one(owner.pool())
         .await
         .unwrap();
-        executor::transition(
+        executor::task::transition(
             store.pool(),
             &FixtureCdr::default(),
             Transitioning {
@@ -344,70 +344,4 @@ async fn an_activation_of_64_tasks_stays_under_its_bounds() {
             <= u64::try_from(small.statements).unwrap() * GROWTH,
         "statements grew from {small:?} to {large:?}"
     );
-}
-
-#[tokio::test]
-#[ignore = "scratch profile"]
-async fn scratch_profile_transitions() {
-    let (postgres, owner) = migrated().await;
-    run(&owner, "CREATE EXTENSION pg_stat_statements")
-        .await
-        .unwrap();
-    let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = support::subject_key();
-    let id = Uuid::from_u128(0x0b64);
-    let profiler = dhat::Profiler::builder()
-        .file_name(std::env::var("DHAT_OUT").unwrap())
-        .trim_backtraces(None)
-        .build();
-    let _cost: Cost = activation((&owner, &store), 64, (id, &key)).await;
-    let plan = fan_out(64);
-    let tasks: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT item_execution_id FROM item_execution \
-         WHERE execution_id = $1 AND NOT is_group ORDER BY item_execution_id LIMIT 32",
-    )
-    .bind(id)
-    .fetch_all(owner.pool())
-    .await
-    .unwrap();
-    let (caller, at) = (caller(), at());
-    for task in tasks {
-        for verb in [TaskTransition::Commence, TaskTransition::Finish] {
-            let expected: i64 = sqlx::query_scalar(
-                "SELECT row_version FROM item_execution WHERE item_execution_id = $1",
-            )
-            .bind(task)
-            .fetch_one(owner.pool())
-            .await
-            .unwrap();
-            executor::transition(
-                store.pool(),
-                &FixtureCdr::default(),
-                Transitioning {
-                    task,
-                    expected,
-                    verb: &verb,
-                    definition: &plan,
-                    task_definitions: &[],
-                    entries: Vec::new(),
-                    rights: ferrotask_engine::perform::Rights::default(),
-                    comment: None,
-                    act: Act {
-                        caller: &caller,
-                        at: &at,
-                        reason: None,
-                    },
-                },
-                Recording {
-                    data_category: "default",
-                    subject: Some(&key),
-                    service: Some(support::SERVICE),
-                    keyring: None,
-                },
-            )
-            .await
-            .unwrap();
-        }
-    }
-    drop(profiler);
 }

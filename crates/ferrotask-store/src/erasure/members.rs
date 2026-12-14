@@ -153,7 +153,7 @@ pub(super) async fn end(connection: &mut PgConnection) -> Result<usize, ErasureE
         )
         .await?;
         let left_at = open.then_some(head.seq);
-        sqlx::query("SELECT tombstone_member($1, $2::jsonb, $3, $4)")
+        sqlx::query("SELECT tombstone_member($1, $2::json, $3, $4)")
             .bind(id)
             .bind(tombstone)
             .bind(to.as_str())
