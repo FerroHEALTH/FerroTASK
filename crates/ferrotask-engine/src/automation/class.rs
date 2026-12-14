@@ -38,7 +38,8 @@ pub fn a2b(class: &ActionClass) -> Option<A2bAction> {
     }
 }
 
-/// The action A2b covers (owner decision 9).
+/// The action A2b covers (owner decision 9; the governance profile,
+/// "Grants on plans").
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
@@ -47,14 +48,19 @@ pub enum A2bAction {
     /// An unattended commit of an output classified `score`, as an
     /// `OBSERVATION` or `EVALUATION`.
     Score,
+    /// A task's patient-derived priority applied without a person, on the
+    /// plan items a grant on a work plan definition names.
+    Priority,
 }
 
 impl A2bAction {
-    /// Returns the action class the action is.
+    /// Returns the action's name, as a grant stores it: `score` is the name
+    /// of its action class, `priority` names a plan's task priority.
     #[must_use]
-    pub fn class(self) -> ActionClass {
+    pub const fn name(self) -> &'static str {
         match self {
-            Self::Score => ActionClass::Score,
+            Self::Score => "score",
+            Self::Priority => "priority",
         }
     }
 }
@@ -207,7 +213,7 @@ mod tests {
                 class.as_str()
             );
             if let Some(action) = a2b(&class) {
-                assert_eq!(class, action.class());
+                assert_eq!(class.as_str(), action.name());
             }
         }
     }

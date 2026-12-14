@@ -70,7 +70,7 @@ h|Attribute h|Type h|Card. h|Meaning
 
 === Grants on plans
 
-The PROC hook "the implementation authorises a priority from patient data" (PROC, "Task priority") is filled the same way: a grant on a work plan definition names the definition's complete identifier and content digest and the tasks whose priority it covers, with the same approver, legal grounds and lapse rules as a grant on a module, and the A2b switch on. FerroTASK records the grant's `uid` as the event's `authorisation`.
+The PROC hook "the implementation authorises a priority from patient data" (PROC, "Task priority") is filled the same way: a grant on a work plan definition names the definition's complete identifier and content digest and the tasks whose priority it covers, with the same approver, legal grounds and lapse rules as a grant on a module, and the A2b switch on. FerroTASK records the grant's `uid` as the event's `authorisation`. A grant on a plan is posted to the definition's approval rows as a grant on a module is, naming `tasks` in place of `outputs` and covering the action `priority`; each task it names is an item of the plan whose priority, its own or its task definition's, reads a patient-derived variable, since a grant authorises nothing on a constant or a workflow priority.
 
 === Automation refusal codes
 
@@ -232,7 +232,7 @@ FerroTASK serves these routes beside the CDS REST binding, under the same base U
 |===
 |Method and path |Operation |Body |Success
 
-|`POST /definition/{module_id}/approval` with `_type` `AUTOMATION_GRANT` |grant |`AUTOMATION_GRANT` without what the service assigns, its `outputs` each a `score` output of the module |`201`, `Location: /definition/{module_id}/approval/grant-{n}`
+|`POST /definition/{module_id}/approval` with `_type` `AUTOMATION_GRANT` |grant |`AUTOMATION_GRANT` without what the service assigns, its `outputs` each a `score` output of the module; on a work plan definition, `tasks` in place of `outputs`, each a plan item whose priority is patient-derived |`201`, `Location: /definition/{module_id}/approval/grant-{n}`
 |`POST /definition/{module_id}/approval` with `_type` `GRANT_WITHDRAWAL` |withdraw |`{"grant": "grant-{n}", "reason": …}`; IM on the grant's row |`201`, `Location: /definition/{module_id}/approval/grant-{m}`
 |`GET /definition/{module_id}/approval`, `GET .../approval/grant-{n}` |list and read the approval records, the grants and withdrawals among them |none |`200`
 |`POST /deployment` |deploy |`DEPLOYMENT` |`201`, `Location: /deployment/{version_uid}`
