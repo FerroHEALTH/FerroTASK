@@ -1,0 +1,364 @@
+{
+  "rule": "W4",
+  "title": "PROC 2.0.0 draft, Conformance W4 and \"Population operations\": query_population counts, per definition and status, the executions the caller may see and, per item and task state, their open tasks; an execution of an EHR the caller's token does not read in the CDR is in no count, and a cancelled execution leaves the open task counts",
+  "runner": "server",
+  "definition": {
+    "document": {
+      "_type": "WORK_PLAN",
+      "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.ward_tasks.v1.0.0"
+      },
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Ward tasks"
+      },
+      "archetype_node_id": "id1",
+      "original_language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "en"
+      },
+      "subject_kind": "individual",
+      "plans": [
+        {
+          "_type": "TASK_PLAN",
+          "id": "p1",
+          "archetype_node_id": "id2",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "plan"
+          },
+          "body": {
+            "_type": "TASK_GROUP",
+            "id": "body",
+            "archetype_node_id": "id8",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "body"
+            },
+            "required": true,
+            "ordering": "parallel",
+            "join": "all",
+            "members": [
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "plain",
+                "archetype_node_id": "id11",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "plain"
+                },
+                "required": true,
+                "performer": {
+                  "_type": "PERFORMER_SPEC",
+                  "roles": [
+                    {
+                      "_type": "DV_CODED_TEXT",
+                      "value": "nurse",
+                      "defining_code": {
+                        "_type": "CODE_PHRASE",
+                        "terminology_id": {
+                          "_type": "TERMINOLOGY_ID",
+                          "value": "local"
+                        },
+                        "code_string": "nurse"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "routine",
+                "archetype_node_id": "id12",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "routine"
+                },
+                "required": true,
+                "performer": {
+                  "_type": "PERFORMER_SPEC",
+                  "roles": [
+                    {
+                      "_type": "DV_CODED_TEXT",
+                      "value": "nurse",
+                      "defining_code": {
+                        "_type": "CODE_PHRASE",
+                        "terminology_id": {
+                          "_type": "TERMINOLOGY_ID",
+                          "value": "local"
+                        },
+                        "code_string": "nurse"
+                      }
+                    }
+                  ]
+                },
+                "priority": {
+                  "_type": "CONTEXT_EXPRESSION",
+                  "expression": "[openehr::routine]"
+                }
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "stat",
+                "archetype_node_id": "id13",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "stat"
+                },
+                "required": true,
+                "performer": {
+                  "_type": "PERFORMER_SPEC",
+                  "roles": [
+                    {
+                      "_type": "DV_CODED_TEXT",
+                      "value": "nurse",
+                      "defining_code": {
+                        "_type": "CODE_PHRASE",
+                        "terminology_id": {
+                          "_type": "TERMINOLOGY_ID",
+                          "value": "local"
+                        },
+                        "code_string": "nurse"
+                      }
+                    }
+                  ]
+                },
+                "priority": {
+                  "_type": "CONTEXT_EXPRESSION",
+                  "expression": "[openehr::stat]"
+                }
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "urgent",
+                "archetype_node_id": "id14",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "urgent"
+                },
+                "required": true,
+                "performer": {
+                  "_type": "PERFORMER_SPEC",
+                  "roles": [
+                    {
+                      "_type": "DV_CODED_TEXT",
+                      "value": "nurse",
+                      "defining_code": {
+                        "_type": "CODE_PHRASE",
+                        "terminology_id": {
+                          "_type": "TERMINOLOGY_ID",
+                          "value": "local"
+                        },
+                        "code_string": "nurse"
+                      }
+                    }
+                  ]
+                },
+                "priority": {
+                  "_type": "CONTEXT_EXPRESSION",
+                  "expression": "[openehr::urgent]"
+                }
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "surgery",
+                "archetype_node_id": "id15",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "surgery"
+                },
+                "required": true,
+                "performer": {
+                  "_type": "PERFORMER_SPEC",
+                  "roles": [
+                    {
+                      "_type": "DV_CODED_TEXT",
+                      "value": "surgeon",
+                      "defining_code": {
+                        "_type": "CODE_PHRASE",
+                        "terminology_id": {
+                          "_type": "TERMINOLOGY_ID",
+                          "value": "local"
+                        },
+                        "code_string": "surgeon"
+                      }
+                    }
+                  ]
+                },
+                "priority": {
+                  "_type": "CONTEXT_EXPRESSION",
+                  "expression": "[openehr::urgent]"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "executions": [
+    {
+      "ehr": "a",
+      "at": "2027-01-04T09:00:00Z"
+    },
+    {
+      "ehr": "b",
+      "at": "2027-01-04T09:10:00Z"
+    },
+    {
+      "ehr": "c",
+      "at": "2027-01-04T09:20:00Z"
+    },
+    {
+      "ehr": "d",
+      "at": "2027-01-04T09:30:00Z"
+    }
+  ],
+  "cdr_refuses": [
+    "b"
+  ],
+  "roles": [
+    {
+      "_type": "DV_CODED_TEXT",
+      "value": "nurse",
+      "defining_code": {
+        "_type": "CODE_PHRASE",
+        "terminology_id": {
+          "_type": "TERMINOLOGY_ID",
+          "value": "local"
+        },
+        "code_string": "nurse"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "action": "query_population",
+      "query": "view=population",
+      "expect": {
+        "status": 200,
+        "counts": [
+          {
+            "status": "active",
+            "count": 3
+          },
+          {
+            "item_id": "plain",
+            "task_state": "available",
+            "count": 3
+          },
+          {
+            "item_id": "routine",
+            "task_state": "available",
+            "count": 3
+          },
+          {
+            "item_id": "stat",
+            "task_state": "available",
+            "count": 3
+          },
+          {
+            "item_id": "surgery",
+            "task_state": "available",
+            "count": 3
+          },
+          {
+            "item_id": "urgent",
+            "task_state": "available",
+            "count": 3
+          }
+        ]
+      }
+    },
+    {
+      "action": "set_status",
+      "execution": "d",
+      "to": "cancelled",
+      "expect": {
+        "status": 201
+      }
+    },
+    {
+      "action": "query_population",
+      "query": "view=population",
+      "expect": {
+        "status": 200,
+        "counts": [
+          {
+            "status": "active",
+            "count": 2
+          },
+          {
+            "status": "cancelled",
+            "count": 1
+          },
+          {
+            "item_id": "plain",
+            "task_state": "available",
+            "count": 2
+          },
+          {
+            "item_id": "routine",
+            "task_state": "available",
+            "count": 2
+          },
+          {
+            "item_id": "stat",
+            "task_state": "available",
+            "count": 2
+          },
+          {
+            "item_id": "surgery",
+            "task_state": "available",
+            "count": 2
+          },
+          {
+            "item_id": "urgent",
+            "task_state": "available",
+            "count": 2
+          }
+        ]
+      }
+    },
+    {
+      "action": "query_population",
+      "query": "status=active&view=population",
+      "expect": {
+        "status": 200,
+        "counts": [
+          {
+            "status": "active",
+            "count": 2
+          },
+          {
+            "item_id": "plain",
+            "task_state": "available",
+            "count": 2
+          },
+          {
+            "item_id": "routine",
+            "task_state": "available",
+            "count": 2
+          },
+          {
+            "item_id": "stat",
+            "task_state": "available",
+            "count": 2
+          },
+          {
+            "item_id": "surgery",
+            "task_state": "available",
+            "count": 2
+          },
+          {
+            "item_id": "urgent",
+            "task_state": "available",
+            "count": 2
+          }
+        ]
+      }
+    }
+  ]
+}

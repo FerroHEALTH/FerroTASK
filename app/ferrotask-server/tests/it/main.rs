@@ -94,6 +94,8 @@ mod outage_e2e;
 #[cfg(test)]
 mod plan_e2e;
 #[cfg(test)]
+mod plan_grant_e2e;
+#[cfg(test)]
 mod poll_scope;
 #[cfg(test)]
 mod post_quantum;
@@ -143,6 +145,8 @@ mod support;
 mod task_e2e;
 #[cfg(test)]
 mod terminology;
+#[cfg(test)]
+mod tp_cases;
 #[cfg(test)]
 mod transition_route_e2e;
 #[cfg(test)]

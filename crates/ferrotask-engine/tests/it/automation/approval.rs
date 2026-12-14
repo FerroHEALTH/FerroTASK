@@ -224,6 +224,53 @@ fn a_changed_opt_hash_lapses_the_grant() {
     assert!(!grant.covers(&key("artefact-1", "opt-2"), A2bAction::Score));
 }
 
+/// A `priority` grant on a plan whose items `patient` have a
+/// patient-derived priority, naming `tasks`.
+fn priority_request(tasks: &[&str], patient: &[&str]) -> GrantRequest {
+    let mut request = grant_request(key("plan-1", "opt-1"), &[A2bAction::Priority]);
+    request.tasks = tasks.iter().map(|task| (*task).to_owned()).collect();
+    request.patient_priorities = patient.iter().map(|task| (*task).to_owned()).collect();
+    request
+}
+
+#[test]
+fn a_priority_grant_names_tasks_whose_priority_is_patient_derived() {
+    let grant = Grant::enable(priority_request(&["triage"], &["triage"]), &approved())
+        .expect("the grant is enabled");
+    assert!(grant.covers(&key("plan-1", "opt-1"), A2bAction::Priority));
+    assert_eq!(
+        vec!["triage"],
+        grant.tasks().iter().map(String::as_str).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        problems(priority_request(&["triage", "review"], &["triage"])),
+        vec![GrantProblem::NotPatientPriority("review".to_owned())]
+    );
+    assert_eq!(
+        problems(priority_request(&[], &["triage"])),
+        vec![GrantProblem::TasksAndPriority]
+    );
+    let mut score = request();
+    score.tasks = std::iter::once("triage".to_owned()).collect();
+    score.patient_priorities = score.tasks.clone();
+    assert_eq!(
+        problems(score),
+        vec![GrantProblem::TasksAndPriority],
+        "a score grant names no tasks"
+    );
+}
+
+#[test]
+fn a_priority_grant_on_a_plan_with_no_patient_derived_priority_is_refused() {
+    assert_eq!(
+        problems(priority_request(&["triage"], &[])),
+        vec![
+            GrantProblem::NotProduced(A2bAction::Priority),
+            GrantProblem::NotPatientPriority("triage".to_owned())
+        ]
+    );
+}
+
 /// A change that blanks one basis field.
 type Blank = fn(&mut BasisRequest);
 

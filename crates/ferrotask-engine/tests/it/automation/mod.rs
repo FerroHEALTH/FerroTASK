@@ -121,6 +121,8 @@ pub(crate) fn grant_request(key: ProgramKey, actions: &[A2bAction]) -> GrantRequ
     GrantRequest {
         key,
         actions: actions.iter().copied().collect(),
+        tasks: BTreeSet::new(),
+        patient_priorities: BTreeSet::new(),
         approver: "approver-test-1".to_owned(),
         clinical_approver: true,
         authors: vec![Author {

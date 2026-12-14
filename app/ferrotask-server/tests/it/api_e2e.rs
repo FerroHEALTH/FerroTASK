@@ -45,7 +45,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use crate::commit_e2e::adapter;
 
 /// A CDR port at `url` as [`adapter`] makes one.
-fn adapter_at(url: &str) -> ItsRestCdr {
+pub(crate) fn adapter_at(url: &str) -> ItsRestCdr {
     use ferrotask_cdr::adapter::{Config, client_tls};
     use openehr_its::rest::client::{Credentials, RetryPolicy};
     let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
@@ -473,6 +473,15 @@ pub(crate) async fn case() -> Case {
 /// the keys `trust` gives for the bytes the CDR serves as the seed's
 /// template.
 pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
+    Box::pin(prepared(trust, async |_stores| {})).await
+}
+
+/// A case as [`trusting`] gives, with `prepare` run on its seeded stores
+/// before its servers read their settings.
+pub(crate) async fn prepared(
+    trust: impl FnOnce(&[u8]) -> Keyring,
+    prepare: impl AsyncFnOnce(&Stores),
+) -> Case {
     let cdr = cdr().await.unwrap();
     let seed = Seeder::new(cdr.base_url())
         .unwrap()
@@ -489,6 +498,7 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
     seed_settings(&stores.owner, &stores.lane(&stores.owner))
         .await
         .unwrap();
+    prepare(&stores).await;
     let (log, records) = crate::access::memory();
     let service = Service::new(
         "ferrotask".to_owned(),
@@ -679,6 +689,10 @@ async fn through_the_api() {
     let (status, unready) = case.post("/deployment", &deploy("1.0.0")).await;
     assert_eq!(StatusCode::CONFLICT, status, "{unready}");
     approve(&case.stores, &hash).await;
+    let mut undeclared = deploy("1.0.0");
+    undeclared["confirming_role"] = json!("nurse");
+    let (status, refused) = case.post("/deployment", &undeclared).await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "{refused}");
     let mut misplaced = deploy("1.0.0");
     misplaced["language"] = json!("nl");
     let (status, refused) = case.post("/deployment", &misplaced).await;

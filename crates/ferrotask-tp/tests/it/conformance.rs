@@ -37,8 +37,9 @@
 //! `override_choice` checks a performer's choice of another branch; and
 //! `add_discretionary` checks an addition against the offer. A case whose
 //! `runner` is `store` runs against PostgreSQL in `ferrotask-store`'s
-//! `tp_cases` test, which holds its line of the pass list; here its rule
-//! counts as covered and its line is kept as listed. A rule whose engine
+//! `tp_cases` test, and one whose `runner` is `server` over the REST
+//! binding in `ferrotask-server`'s; that test holds its line of the pass
+//! list, and here its rule counts as covered and its line is kept as listed. A rule whose engine
 //! part has not landed is a `pending` line of the pass list naming the
 //! issue that builds it.
 //!
@@ -1398,8 +1399,9 @@ fn run(case: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// The line a store case not yet listed is written with.
-const STORE_RUN: &str = "runs in ferrotask-store's tp_cases under FERROTASK_E2E=1";
+/// The line a store or server case not yet listed is written with.
+const STORE_RUN: &str =
+    "runs in a tp_cases test of ferrotask-store or ferrotask-server under FERROTASK_E2E=1";
 
 #[test]
 fn the_cases_hold_to_the_pass_list() {
@@ -1413,7 +1415,7 @@ fn the_cases_hold_to_the_pass_list() {
         outcome
             .covered
             .insert(case["rule"].as_str().unwrap_or_default().to_owned());
-        if case["runner"] == "store" {
+        if case["runner"] == "store" || case["runner"] == "server" {
             stored.insert(path.clone());
         } else {
             outcome.results.insert(path.clone(), run(&case));
@@ -1422,7 +1424,7 @@ fn the_cases_hold_to_the_pass_list() {
     let list_path = corpus().join("pass-list.txt");
     let listed =
         pass_list::PassList::read(&std::fs::read_to_string(&list_path).unwrap_or_default());
-    // NOTE: the case format's own: a store case runs in ferrotask-store's `tp_cases`, which holds its line.
+    // NOTE: the case format's own: a store or server case runs in its crate's `tp_cases`, which holds its line.
     for path in stored {
         let result = match listed.fails.get(&path) {
             Some(reason) => Err(reason.clone()),
