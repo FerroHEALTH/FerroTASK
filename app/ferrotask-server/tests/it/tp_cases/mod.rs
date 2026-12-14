@@ -150,15 +150,12 @@ async fn start(case: &Value) -> Run {
         approve_order(&stores, &plan).await;
     }
     let cdr = MockServer::start().await;
-    let refused: Vec<&str> = case["cdr_refuses"]
-        .as_array()
-        .map(|refused| {
-            refused
-                .iter()
-                .map(|label| label.as_str().unwrap())
-                .collect()
-        })
-        .unwrap_or_default();
+    let refused: Vec<&str> = case["cdr_refuses"].as_array().map_or_default(|refused| {
+        refused
+            .iter()
+            .map(|label| label.as_str().unwrap())
+            .collect()
+    });
     let mut labels = BTreeMap::new();
     for (index, execution) in case["executions"].as_array().unwrap().iter().enumerate() {
         let label = execution["ehr"].as_str().unwrap();

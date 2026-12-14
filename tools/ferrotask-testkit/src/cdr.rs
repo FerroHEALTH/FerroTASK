@@ -197,7 +197,7 @@ fn key(query: &Query, ehr: Option<&EhrId>) -> String {
         "{}\u{0}{}\u{0}{}",
         query.name(),
         query.version(),
-        ehr.map(EhrId::as_str).unwrap_or_default()
+        ehr.map_or_default(EhrId::as_str)
     )
 }
 

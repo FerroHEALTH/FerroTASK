@@ -171,7 +171,7 @@ impl ServerTerminology {
 /// result's `terminology_failure` message records (CDS 3.0.0 draft
 /// master07, "Failure").
 #[derive(Debug, thiserror::Error)]
-#[error("{source}{}", .source.status().map(|status| format!(", status {}", status.as_u16())).unwrap_or_default())]
+#[error("{source}{}", .source.status().map_or_default(|status| format!(", status {}", status.as_u16())))]
 pub struct AskError {
     /// The failed call.
     #[source]

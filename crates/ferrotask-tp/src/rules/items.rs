@@ -461,8 +461,7 @@ pub(super) fn expression_type(
 fn reaches(links: &BTreeMap<String, Vec<String>>, from: &str, to: &str) -> bool {
     let mut stack: Vec<&str> = links
         .get(from)
-        .map(|t| t.iter().map(String::as_str).collect())
-        .unwrap_or_default();
+        .map_or_default(|t| t.iter().map(String::as_str).collect());
     let mut visited = BTreeSet::new();
     while let Some(next) = stack.pop() {
         if next == to {

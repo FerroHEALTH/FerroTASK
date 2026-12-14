@@ -326,7 +326,7 @@ pub fn telemetry(section: &TelemetrySection) -> Result<Installed, TelemetryBuild
     reason = "the job's report goes to standard output"
 )]
 fn config_check(loaded: &Loaded<Config>, settings: &Settings) -> Result<ExitCode, Failure> {
-    ferrohealth_server::run::config_check(loaded)?;
+    let code = ferrohealth_server::run::config_check(loaded)?;
     println!(
         "ferrotask: the configuration is accepted ({} profile)",
         match settings.profile {
@@ -337,7 +337,7 @@ fn config_check(loaded: &Loaded<Config>, settings: &Settings) -> Result<ExitCode
     if settings.credentials.service_cdr.is_some() {
         println!("{}", change::REQUIREMENTS);
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(code)
 }
 
 /// Runs `healthcheck` and reports the outcome as one line.

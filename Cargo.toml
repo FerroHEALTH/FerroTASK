@@ -15,7 +15,7 @@ exclude = ["fuzz"]
 [workspace.package]
 version = "0.0.4"
 edition = "2024"
-rust-version = "1.98"
+rust-version = "1.99"
 license = "BUSL-1.1"
 repository = "https://github.com/FerroHEALTH/FerroTASK"
 homepage = "https://ferrotask.eu/"
@@ -109,7 +109,6 @@ zeroize = "1.9.2"
 # print as lower-case hexadecimal. Verified against crates.io on 2026-12-09.
 hex = "0.4.3"
 dhat = "0.3.3"
-subtle = "2.6.1"
 # The RFC 9980 ML-DSA-65+Ed25519 OpenPGP signatures of the anchors,
 # checkpoints, restore epochs and journal entries (docs/architecture.md
 # section 26), pinned exactly, with the rPGP line its public API names.

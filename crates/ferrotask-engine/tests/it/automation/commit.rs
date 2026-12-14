@@ -49,8 +49,7 @@ fn refusals(
         approved,
     })
     .err()
-    .map(|refused| refused.refusals)
-    .unwrap_or_default()
+    .map_or_default(|refused| refused.refusals)
 }
 
 /// An authorisation for `action`, from a run-time check that passed.

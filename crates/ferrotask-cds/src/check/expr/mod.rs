@@ -464,8 +464,7 @@ fn cycles(ctx: &mut Ctx<'_>, pass: &Pass<'_>) {
         let reads = pass
             .checked
             .get(&at)
-            .map(|c| c.features().clone())
-            .unwrap_or_default();
+            .map_or_default(|c| c.features().clone());
         nodes.insert(&definition.name, (at, reads));
     }
     for (i, function) in items(&module.functions).iter().enumerate() {
@@ -473,16 +472,14 @@ fn cycles(ctx: &mut Ctx<'_>, pass: &Pass<'_>) {
         let reads = pass
             .checked
             .get(&at)
-            .map(|c| c.features().clone())
-            .unwrap_or_default();
+            .map_or_default(|c| c.features().clone());
         nodes.insert(&function.name, (at, reads));
     }
     let mut reported = BTreeSet::new();
     for start in nodes.keys() {
         let mut stack: Vec<&str> = nodes
             .get(start)
-            .map(|(_, reads)| reads.iter().map(String::as_str).collect())
-            .unwrap_or_default();
+            .map_or_default(|(_, reads)| reads.iter().map(String::as_str).collect());
         let mut seen = BTreeSet::new();
         while let Some(name) = stack.pop() {
             if name == *start {
