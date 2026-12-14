@@ -550,7 +550,13 @@ async fn read_execution(
         .await
         .map_err(|error| ApiError::store(&error))?;
     drop(conn);
-    let keys = api.readable_keys(principal, item_keys).await?;
+    let keys = api
+        .readable_keys(
+            principal,
+            item_keys,
+            &crate::worklist::reads::ReadAnswers::default(),
+        )
+        .await?;
     let mut conn = api
         .store
         .pool()

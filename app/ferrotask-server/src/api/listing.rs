@@ -20,7 +20,7 @@ use ferrotask_engine::lifecycle;
 use ferrotask_engine::perform;
 use ferrotask_engine::phase;
 use ferrotask_engine::worklist;
-use ferrotask_store::execution::{self, Listed};
+use ferrotask_store::execution;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -38,6 +38,7 @@ use crate::api::binding::{self, Page, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::{Api, Principal, Shared, not_found, uid};
 use crate::smart::table::Family;
+use crate::worklist::reads::ReadAnswers;
 use ferrohealth_smart::openehr::smart_scopes::Permission;
 
 /// One execution search: its filter, the EHR it is held to, whether it
@@ -154,23 +155,29 @@ fn of_concept(definition: &DefinitionId, concept: &str) -> bool {
         .is_ok_and(|id| format!("{}::{}", id.namespace, id.concept) == concept)
 }
 
-/// One execution the caller may see that the filter's own members select.
-struct Seen {
-    record: WorkPlanExecution,
-}
+/// The most executions one listing statement reads.
+const SLICE: usize = 200;
 
 impl Api {
-    /// The executions the caller may see that `filter` selects by
-    /// definition, concept, status and creation, oldest first, under the EHR
-    /// `ehr` when given.
+    /// The executions the caller may see that `filter` selects, with
+    /// `location` checked against their open tasks, oldest first, under the
+    /// EHR `ehr` when given: the rows of `page`, or every one when `page` is
+    /// `None`, with the subject keys that opened them.
+    ///
+    /// The store is read from the start a slice at a time, each slice as
+    /// large as the rows the page still needs and at most [`SLICE`], and
+    /// each slice's distinct EHRs are asked of the CDR once, answers kept
+    /// for the request; the read stops once the page is full, so a page
+    /// costs its own rows and those the caller may not see before it.
     async fn seen(
         &self,
         principal: &Principal,
         filter: &PopulationFilter,
         ehr: Option<&str>,
+        page: Option<Page>,
     ) -> Result<
         (
-            Vec<Seen>,
+            Vec<WorkPlanExecution>,
             BTreeMap<uuid::Uuid, ferrotask_store::seal::SubjectKey>,
         ),
         ApiError,
@@ -181,61 +188,102 @@ impl Api {
                 .map(|status| status.as_str().to_owned())
                 .collect()
         });
-        let mut conn = self
-            .store
-            .pool()
-            .acquire()
-            .await
-            .map_err(|error| ApiError::store(&error))?;
-        let listed = execution::listed(&mut conn, statuses.as_deref())
-            .await
-            .map_err(|error| ApiError::store(&error))?;
-        drop(conn);
-        let key_ids: Vec<uuid::Uuid> = listed.iter().filter_map(|row| row.key_id).collect();
-        let keys = self.readable_keys(principal, key_ids).await?;
         let after = filter.created_after.as_deref().map(instant).transpose()?;
-        let mut seen = Vec::new();
-        for Listed {
-            execution_id,
-            key_id,
-        } in listed
-        {
-            let key = match key_id {
-                Some(key_id) => match keys.get(&key_id) {
-                    Some(key) => Some(key),
-                    None => continue,
-                },
-                None => None,
-            };
-            let record = self.work_plan_of(execution_id, key).await?.record;
-            let own = record.ehr_id.as_ref().map(HierObjectId::value);
-            let selected = ehr.is_none_or(|ehr| own == Some(ehr))
-                // NOTE: PROC 2.0.0 draft, "REST binding (ITS)", Authorisation: a `patient/` grant lists only its launch EHR's records.
-                && principal
-                    .covers(
-                        Family::Execution,
-                        Permission::Search,
-                        &record.definition.value,
-                        own,
-                    )
-                    .is_ok()
-                && filter
-                    .definitions
-                    .as_ref()
-                    .is_none_or(|definitions| definitions.contains(&record.definition))
-                && filter
-                    .concept
-                    .as_deref()
-                    .is_none_or(|concept| of_concept(&record.definition, concept))
-                && match after {
-                    Some(after) => instant(&record.created_time)? > after,
-                    None => true,
+        let (skip, wanted) = page.map_or((0, usize::MAX), |page| (page.offset, page.fetch));
+        let answers = ReadAnswers::default();
+        let (mut keys, mut kept, mut skipped) = (BTreeMap::new(), Vec::new(), 0_usize);
+        let mut from = None;
+        while kept.len() < wanted {
+            let needed = skip
+                .saturating_sub(skipped)
+                .saturating_add(wanted - kept.len())
+                .clamp(1, SLICE);
+            let mut conn = self
+                .store
+                .pool()
+                .acquire()
+                .await
+                .map_err(|error| ApiError::store(&error))?;
+            let slice = execution::listed(&mut conn, statuses.as_deref(), from, needed)
+                .await
+                .map_err(|error| ApiError::store(&error))?;
+            drop(conn);
+            let full = slice.len() == needed;
+            from = slice.last().map(|row| row.place);
+            let key_ids: Vec<uuid::Uuid> = slice.iter().filter_map(|row| row.key_id).collect();
+            keys.extend(self.readable_keys(principal, key_ids, &answers).await?);
+            for row in slice {
+                let key = match row.key_id {
+                    Some(key_id) => match keys.get(&key_id) {
+                        Some(key) => Some(key),
+                        None => continue,
+                    },
+                    None => None,
                 };
-            if selected {
-                seen.push(Seen { record });
+                let record = row
+                    .open(key)
+                    .map_err(|error| ApiError::store(&error))?
+                    .record;
+                if !self
+                    .selects(principal, filter, (ehr, after), &record, &keys)
+                    .await?
+                {
+                    continue;
+                }
+                if skipped < skip {
+                    skipped += 1;
+                } else if kept.len() < wanted {
+                    kept.push(record);
+                }
+            }
+            if !full {
+                break;
             }
         }
-        Ok((seen, keys))
+        Ok((kept, keys))
+    }
+
+    /// Whether `filter` and the caller's grant select `record`, under the
+    /// EHR `ehr` and created after `after` when given, and with an open
+    /// task at the filter's `location` when it names one.
+    async fn selects(
+        &self,
+        principal: &Principal,
+        filter: &PopulationFilter,
+        (ehr, after): (Option<&str>, Option<jiff::Timestamp>),
+        record: &WorkPlanExecution,
+        keys: &BTreeMap<uuid::Uuid, ferrotask_store::seal::SubjectKey>,
+    ) -> Result<bool, ApiError> {
+        let own = record.ehr_id.as_ref().map(HierObjectId::value);
+        let selected = ehr.is_none_or(|ehr| own == Some(ehr))
+            // NOTE: PROC 2.0.0 draft, "REST binding (ITS)", Authorisation: a `patient/` grant lists only its launch EHR's records.
+            && principal
+                .covers(
+                    Family::Execution,
+                    Permission::Search,
+                    &record.definition.value,
+                    own,
+                )
+                .is_ok()
+            && filter
+                .definitions
+                .as_ref()
+                .is_none_or(|definitions| definitions.contains(&record.definition))
+            && filter
+                .concept
+                .as_deref()
+                .is_none_or(|concept| of_concept(&record.definition, concept))
+            && match after {
+                Some(after) => instant(&record.created_time)? > after,
+                None => true,
+            };
+        let Some(wanted) = filter.location.as_deref().filter(|_| selected) else {
+            return Ok(selected);
+        };
+        let tasks = self.open_tasks(uid(record.uid.value())?, keys).await?;
+        Ok(tasks
+            .iter()
+            .any(|(_, _, location)| location.as_ref().is_some_and(|at| same_code(at, wanted))))
     }
 
     /// The open tasks of `execution_id` the caller may see, each with the
@@ -271,32 +319,6 @@ impl Api {
         }
         Ok(open)
     }
-
-    /// The executions `filter` selects, with `location` checked against
-    /// their open tasks.
-    async fn selected(
-        &self,
-        principal: &Principal,
-        filter: &PopulationFilter,
-        ehr: Option<&str>,
-    ) -> Result<Vec<WorkPlanExecution>, ApiError> {
-        let (seen, keys) = self.seen(principal, filter, ehr).await?;
-        let Some(wanted) = filter.location.as_deref() else {
-            return Ok(seen.into_iter().map(|seen| seen.record).collect());
-        };
-        let mut kept = Vec::new();
-        for seen in seen {
-            let execution_id = uid(seen.record.uid.value())?;
-            let tasks = self.open_tasks(execution_id, &keys).await?;
-            if tasks
-                .iter()
-                .any(|(_, _, location)| location.as_ref().is_some_and(|at| same_code(at, wanted)))
-            {
-                kept.push(seen.record);
-            }
-        }
-        Ok(kept)
-    }
 }
 
 fn same_code(a: &DvCodedText, b: &DvCodedText) -> bool {
@@ -323,8 +345,10 @@ pub async fn executions(
         let rows = population(&api, &principal, &search.filter, ehr).await?;
         return Ok(binding::read(&search.page.apply(rows), None));
     }
-    let selected = api.selected(&principal, &search.filter, ehr).await?;
-    Ok(binding::read(&search.page.apply(selected), None))
+    let (page, _) = api
+        .seen(&principal, &search.filter, ehr, Some(search.page))
+        .await?;
+    Ok(binding::read(&page, None))
 }
 
 /// The definition, item, task state and location code of a task row.
@@ -340,28 +364,18 @@ async fn population(
     ehr: Option<&str>,
 ) -> Result<Vec<PopulationCount>, ApiError> {
     let by_location = filter.group_by_location == Some(true);
-    let (seen, keys) = api.seen(principal, filter, ehr).await?;
+    let (seen, keys) = api.seen(principal, filter, ehr, None).await?;
     let mut executions: BTreeMap<(String, String), PopulationCount> = BTreeMap::new();
     let mut tasks: BTreeMap<TaskRow, PopulationCount> = BTreeMap::new();
-    for seen in seen {
-        let execution_id = uid(seen.record.uid.value())?;
+    for record in seen {
+        let execution_id = uid(record.uid.value())?;
         let open = api.open_tasks(execution_id, &keys).await?;
-        if let Some(wanted) = filter.location.as_deref()
-            && !open
-                .iter()
-                .any(|(_, _, location)| location.as_ref().is_some_and(|at| same_code(at, wanted)))
-        {
-            continue;
-        }
-        let definition = &seen.record.definition;
+        let definition = &record.definition;
         let row = executions
-            .entry((
-                definition.value.clone(),
-                seen.record.status.as_str().to_owned(),
-            ))
+            .entry((definition.value.clone(), record.status.as_str().to_owned()))
             .or_insert_with(|| PopulationCount {
                 definition: definition.clone(),
-                status: Some(seen.record.status.clone()),
+                status: Some(record.status.clone()),
                 item_id: None,
                 task_state: None,
                 location: None,

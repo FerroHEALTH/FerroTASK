@@ -415,7 +415,13 @@ async fn read_set(api: &Api, principal: &Principal, set_id: Uuid) -> Result<Chan
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
         .collect();
-    let keys = api.readable_keys(principal, key_ids).await?;
+    let keys = api
+        .readable_keys(
+            principal,
+            key_ids,
+            &crate::worklist::reads::ReadAnswers::default(),
+        )
+        .await?;
     let stored = change_set::read(api.store.pool(), set_id, &keys)
         .await
         .map_err(|error| ApiError::store(&error))?

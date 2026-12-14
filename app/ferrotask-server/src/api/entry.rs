@@ -112,23 +112,24 @@ impl Api {
     ///
     /// The keys are opened in one statement and each distinct EHR is asked
     /// of the CDR once, under the caller's token, at most
-    /// [`reads::PROBES_IN_FLIGHT`] at a time, with nothing kept past the
-    /// request; a key of an EHR the caller does not read, or one an erasure
-    /// deleted, is left out, as a `404` of that record would be.
+    /// [`reads::PROBES_IN_FLIGHT`] at a time, its answers kept in `answers`,
+    /// which the caller keeps for one request; a key of an EHR the caller
+    /// does not read, or one an erasure deleted, is left out, as a `404` of
+    /// that record would be.
     pub(crate) async fn readable_keys(
         &self,
         principal: &Principal,
         key_ids: impl IntoIterator<Item = Uuid>,
+        answers: &reads::ReadAnswers,
     ) -> Result<BTreeMap<Uuid, SubjectKey>, ApiError> {
         let key_ids: Vec<Uuid> = key_ids.into_iter().collect();
         let opened = subject::with_ehrs(self.store.pool(), &key_ids, &self.kek)
             .await
             .map_err(|error| ApiError::store(&error))?;
         let ehrs = opened.iter().map(|(_, ehr)| ehr.clone()).collect();
-        let answers = reads::ReadAnswers::default();
         let read = reads::CdrReadable {
             cdr: &principal.cdr,
-            answers: &answers,
+            answers,
             subject: principal.person.subject(),
         }
         .reads(ehrs)
@@ -158,6 +159,10 @@ impl Api {
         let held = key_ids
             .into_iter()
             .filter(|key_id| !erased.contains(key_id));
-        Ok((self.readable_keys(principal, held).await?, erased))
+        Ok((
+            self.readable_keys(principal, held, &reads::ReadAnswers::default())
+                .await?,
+            erased,
+        ))
     }
 }

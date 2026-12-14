@@ -106,6 +106,9 @@ CREATE TABLE work_plan_execution (
 );
 CREATE INDEX work_plan_execution_by_key ON work_plan_execution (key_id);
 CREATE INDEX work_plan_execution_by_artefact ON work_plan_execution (artefact_hash);
+-- The execution listing's order, which a page walks from the place it
+-- continues after (ferrotask_store::execution::listed).
+CREATE INDEX work_plan_execution_listing ON work_plan_execution (created_at, execution_id);
 
 -- An execution keeps the definition version it was created for, its
 -- subject and its key for its whole life (PROC 2.0.0 draft, "Running
