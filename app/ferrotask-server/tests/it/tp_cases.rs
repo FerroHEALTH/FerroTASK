@@ -178,7 +178,7 @@ impl Run {
             self.uid(step["execution"].as_str().unwrap())
         );
         let read = self.client.get(self.url(&path)).send().await.unwrap();
-        assert_eq!(StatusCode::OK, read.status(), "{path}");
+        assert_eq!(StatusCode::OK, read.status(), "the execution reads");
         let tag = read.headers()["etag"].to_str().unwrap().to_owned();
         let response = self
             .client
