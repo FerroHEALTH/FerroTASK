@@ -137,11 +137,12 @@ pub(crate) async fn case() -> (Stores, Vec<Uuid>) {
 pub(crate) async fn approve(stores: &Stores, plan: &WorkPlan) {
     let definition = hex::encode(definition(plan));
     let canonical = hex::encode(serde_json::to_vec(plan).unwrap());
+    let declared = plan.definition_id.value.replace('\'', "''");
     run(
         &stores.owner,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-             VALUES (decode('{definition}', 'hex'), 'tp', 'plan', '1.0.0', decode('{canonical}', 'hex'), ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
+             VALUES (decode('{definition}', 'hex'), 'tp', '{declared}', '1.0.0', decode('{canonical}', 'hex'), ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
              INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
              VALUES (decode('{definition}', 'hex'), 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{}}', decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[])"
         ),
