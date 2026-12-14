@@ -29,7 +29,9 @@ use crate::evaluate::request::admit;
 use crate::evaluate::retrieve::Ehr;
 use crate::evaluate::terminology::{Answer, Function, Question, TerminologyServer};
 use crate::evaluate::{Engine, evaluate_reading};
+use crate::service::{Results, Service};
 use crate::set::LoadedModule;
+use ferrotask_engine::cdr::CdrPort;
 use ferrotask_tp::canonical::DigestAlgorithm;
 
 /// The outcome of one test case.
@@ -216,6 +218,64 @@ fn unattended(
 )]
 fn synthetic_subject() -> HierObjectId {
     HierObjectId::new(Uuid::nil().to_string()).expect("a UUID should be a valid HIER_OBJECT_ID")
+}
+
+/// A case its service could not evaluate: refused, its EHR unread, or a
+/// composition with no version id.
+#[derive(Debug, thiserror::Error)]
+#[error("the case could not be evaluated through the service")]
+pub struct CaseUnevaluated(#[source] Box<dyn std::error::Error + Send + Sync>);
+
+/// Evaluates `case` of `module` through `service` as a request for it runs.
+///
+/// The request is admitted with drafts checked through `cdr`, the EHR is
+/// read from the case's compositions, and the module is evaluated asking
+/// the case's terminology answers.
+///
+/// # Errors
+///
+/// Returns [`CaseUnevaluated`] for a refused request, a composition with no
+/// version id or one that does not read.
+pub async fn evaluate_case<R, C>(
+    service: &Service<R>,
+    module: &LoadedModule,
+    case: &TestCase,
+    cdr: &C,
+) -> Result<EvaluationResult, CaseUnevaluated>
+where
+    R: Results + Sync,
+    C: CdrPort + Sync,
+{
+    let unevaluated = |error: Box<dyn std::error::Error + Send + Sync>| CaseUnevaluated(error);
+    let request = EvaluationRequest {
+        module: Some(module.module().id.clone()),
+        subject: synthetic_subject(),
+        instant: case.instant.clone(),
+        time_zone: case.time_zone.clone(),
+        inputs: case.inputs.clone(),
+        parameters: case.parameters.clone(),
+        clinical_use: case.clinical_use,
+        requested_by: "test-suite".to_owned(),
+        requested_time: case.instant.clone(),
+        request_id: None,
+        record: None,
+        context: None,
+    };
+    let prepared = service
+        .prepare::<C, R::Error>(request, cdr)
+        .await
+        .map_err(|error| unevaluated(Box::new(error)))?;
+    let mut ehr = Ehr::default();
+    for composition in items(&case.compositions) {
+        let version = composition
+            .uid
+            .as_ref()
+            .and_then(|uid| ObjectVersionId::new(uid.value().to_owned()).ok())
+            .ok_or_else(|| unevaluated("a case composition has no version id".into()))?;
+        ehr.add(&version, composition)
+            .map_err(|error| unevaluated(Box::new(error)))?;
+    }
+    Ok(prepared.evaluate(&ehr, &Fixtures::of(case)).await.result)
 }
 
 /// A case's terminology answers, the server of the case (master11).
