@@ -144,6 +144,8 @@ mod task_e2e;
 #[cfg(test)]
 mod terminology;
 #[cfg(test)]
+mod tp_cases;
+#[cfg(test)]
 mod transition_route_e2e;
 #[cfg(test)]
 mod transition_timed;

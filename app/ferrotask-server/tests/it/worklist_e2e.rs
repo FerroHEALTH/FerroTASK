@@ -46,10 +46,13 @@ use uuid::Uuid;
 use crate::deploy_e2e::run;
 use crate::settings_e2e::{Stores, admitted, stores};
 
-/// The content hash of the work plan definition.
-fn definition() -> [u8; 32] {
-    crate::deploy_e2e::content_hash(&serde_json::to_vec(&work_plan()).unwrap())
+/// The content hash of the work plan definition `plan`.
+fn definition(plan: &WorkPlan) -> [u8; 32] {
+    crate::deploy_e2e::content_hash(&serde_json::to_vec(plan).unwrap())
 }
+
+/// The instant the executions of a case are created and activated at.
+pub(crate) const AT: &str = "2026-12-11T09:30:00Z";
 
 /// The EHRs of the three executions.
 pub(crate) const EHRS: [&str; 3] = [
@@ -81,7 +84,7 @@ pub(crate) fn nurse_role() -> DvCodedText {
 }
 
 /// A plan of one task `t1` a nurse performs.
-fn work_plan() -> WorkPlan {
+pub(crate) fn work_plan() -> WorkPlan {
     serde_json::from_value(json!({
         "_type": "WORK_PLAN",
         "definition_id": {"_type": "DEFINITION_ID",
@@ -121,18 +124,19 @@ fn recording(key: &SubjectKey) -> Recording<'_> {
 /// EHR of [`EHRS`], and each EHR's key id.
 pub(crate) async fn case() -> (Stores, Vec<Uuid>) {
     let stores = stores().await;
-    approve(&stores).await;
+    let plan = work_plan();
+    approve(&stores, &plan).await;
     let mut key_ids = Vec::new();
     for (index, ehr) in EHRS.iter().enumerate() {
-        key_ids.push(execute(&stores.application, index, ehr).await);
+        key_ids.push(execute(&stores.application, (&plan, AT), index, ehr).await);
     }
     (stores, key_ids)
 }
 
-/// Uploads and approves the definition.
-pub(crate) async fn approve(stores: &Stores) {
-    let definition = hex::encode(definition());
-    let canonical = hex::encode(serde_json::to_vec(&work_plan()).unwrap());
+/// Uploads and approves the definition `plan`.
+pub(crate) async fn approve(stores: &Stores, plan: &WorkPlan) {
+    let definition = hex::encode(definition(plan));
+    let canonical = hex::encode(serde_json::to_vec(plan).unwrap());
     run(
         &stores.owner,
         format!(
@@ -145,17 +149,21 @@ pub(crate) async fn approve(stores: &Stores) {
     .await;
 }
 
-/// Creates and activates the execution [`execution_of`] `index` for `ehr`,
-/// returning the EHR's key id.
-pub(crate) async fn execute(application: &Store, index: usize, ehr: &str) -> Uuid {
-    let definition = hex::encode(definition());
-    let plan = work_plan();
+/// Creates and activates the execution [`execution_of`] `index` of `plan`
+/// for `ehr` at `at`, returning the EHR's key id.
+pub(crate) async fn execute(
+    application: &Store,
+    (plan, at): (&WorkPlan, &str),
+    index: usize,
+    ehr: &str,
+) -> Uuid {
+    let definition = hex::encode(definition(plan));
     let caller = Caller {
         source: Source::Performer,
         actor: PartyProxy::PartySelf(PartySelf { external_ref: None }),
     };
     let at = Iso8601DateTime {
-        value: "2026-12-11T09:30:00Z".to_owned(),
+        value: at.to_owned(),
     };
     let person = PartyProxy::PartySelf(PartySelf { external_ref: None });
     let no_parameters: [Supplied; 0] = [];
@@ -165,7 +173,7 @@ pub(crate) async fn execute(application: &Store, index: usize, ehr: &str) -> Uui
     executor::create(
         application.pool(),
         &Create {
-            definition: &plan,
+            definition: plan,
             content_hash: &definition,
             loaded: Loaded::Usable,
             manifest: None,
@@ -195,7 +203,7 @@ pub(crate) async fn execute(application: &Store, index: usize, ehr: &str) -> Uui
         &FixtureCdr::default(),
         execution_of(index),
         None,
-        &plan,
+        plan,
         Act {
             caller: &caller,
             at: &at,
@@ -568,7 +576,8 @@ async fn a_worklist_call_runs_as_many_statements_at_any_number_of_executions() {
         return;
     }
     let stores = stores().await;
-    approve(&stores).await;
+    let plan = work_plan();
+    approve(&stores, &plan).await;
     let recheck = answers(true);
     let roles = [nurse_role()];
     let mut counts = Vec::new();
@@ -577,6 +586,7 @@ async fn a_worklist_call_runs_as_many_statements_at_any_number_of_executions() {
         for index in seeded..size {
             execute(
                 &stores.application,
+                (&plan, AT),
                 index,
                 &format!("5c2e7b63-3d5e-4f90-8b2c-{index:012x}"),
             )
@@ -612,6 +622,7 @@ pub(crate) async fn executed(application: &Store, from: usize, to: usize) {
         running.spawn(async move {
             execute(
                 &application,
+                (&work_plan(), AT),
                 index,
                 &format!("6d3f8c74-4e6f-4a01-9c3d-{index:012x}"),
             )
@@ -631,7 +642,8 @@ async fn a_page_of_20_stays_within_200_ms_at_p99_at_50_000_executions() {
         return;
     }
     let stores = stores().await;
-    approve(&stores).await;
+    let plan = work_plan();
+    approve(&stores, &plan).await;
     let recheck = answers(true);
     let roles = [nurse_role()];
     let mut counts = Vec::new();

@@ -22,8 +22,8 @@ use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 
 use crate::settings_e2e::{admitted, stores};
 use crate::worklist_e2e::{
-    EHRS, Reads, answers, approve, case, execute, executed, execution_of, executions, kek,
-    no_filter, nurse_role, read_by, total,
+    AT, EHRS, Reads, answers, approve, case, execute, executed, execution_of, executions, kek,
+    no_filter, nurse_role, read_by, total, work_plan,
 };
 
 /// A probe that refuses the EHRs of `refused`.
@@ -107,7 +107,7 @@ async fn a_short_page_is_refilled_for_at_most_five_slices_then_answers_with_its_
     let mut ehrs: Vec<String> = EHRS.iter().map(|ehr| (*ehr).to_owned()).collect();
     for index in EHRS.len()..8 {
         let ehr = format!("3b1f6a52-2c4d-4e8f-9a1b-0c2d3e4f5b{index:02}");
-        execute(&stores.application, index, &ehr).await;
+        execute(&stores.application, (&work_plan(), AT), index, &ehr).await;
         ehrs.push(ehr);
     }
     let refused: Vec<&str> = ehrs.iter().map(String::as_str).collect();
@@ -249,7 +249,7 @@ async fn a_page_of_20_with_half_the_ehrs_unreadable_is_timed_at_50_000_execution
         return;
     }
     let stores = stores().await;
-    approve(&stores).await;
+    approve(&stores, &work_plan()).await;
     executed(&stores.application, 0, 50_000).await;
     let refused: Vec<String> = (0..50_000)
         .step_by(2)
