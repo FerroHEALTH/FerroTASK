@@ -55,6 +55,7 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 use openehr_rm::v1_2::common::generic::party_identified::{PartyIdentified, PartyIdentifiedData};
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::composition::composition::Composition;
+use serde_json::value::RawValue;
 use uuid::Uuid;
 
 mod pass;
@@ -405,7 +406,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
         &self,
         ehr: &EhrId,
         key: &CommitKey,
-        composition: &Composition,
+        composition: Box<RawValue>,
         description: Option<&str>,
     ) -> Result<Outcome, AttemptError> {
         self.register().await?;

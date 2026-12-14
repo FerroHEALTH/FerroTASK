@@ -17,7 +17,7 @@ use ferrotask_engine::cdr::{CdrPort, EhrId};
 use ferrotask_store::commit::lease::{self, Lease};
 use ferrotask_store::commit::{self as store, Claimed, Next, Opened, State};
 use ferrotask_store::halt::in_force;
-use openehr_rm::v1_2::composition::composition::Composition;
+use serde_json::value::RawValue;
 use uuid::Uuid;
 
 use super::{
@@ -177,9 +177,10 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             }
             (result, kept)
         } else {
-            let composition: Composition = serde_json::from_slice(&opened.composition)?;
+            // NOTE: no specification governs this: our own design (#891); the stored canonical JSON is the body.
+            let composition: Box<RawValue> = serde_json::from_slice(&opened.composition)?;
             let result = self
-                .write(&ehr, &key, &composition, claimed.description.as_deref())
+                .write(&ehr, &key, composition, claimed.description.as_deref())
                 .await;
             let kept = result.as_ref().err().map_or_default(Kept::of);
             (result.map(Ended::Commit), kept)

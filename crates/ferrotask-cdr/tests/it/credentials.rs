@@ -127,11 +127,11 @@ async fn an_engine_commit_goes_under_the_service_identity_with_its_decision_audi
         "../../../../tools/ferrotask-testkit/fixtures/cdr/compositions/7d44b88c-4199-4bad-97dc-d78268e01398/8849182c-82ad-4088-a07f-48ead4180515::ferroehr.test::1.json"
     ))
     .unwrap();
-    let commit = ferrotask_engine::cdr::Commit::engine(
-        vec![composition],
+    let commit = ferrotask_engine::cdr::Commit {
+        compositions: vec![composition],
         committer,
-        &EngineAudit::new("dr-9", "00ff"),
-    );
+        description: Some(EngineAudit::new("dr-9", "00ff").description()),
+    };
     cdr.commit(&EhrId::new(crate::support::EHR), &commit)
         .await
         .unwrap();

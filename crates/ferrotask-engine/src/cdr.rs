@@ -387,11 +387,11 @@ impl CompositionVersion {
 /// version of a composition or to delete one, so FerroTASK can never change
 /// a composition another party committed (`docs/architecture.md` section
 /// 9.4, the never-list of section 10.4).
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 pub struct Commit {
     /// The compositions, in order, each the first version of a new one
-    /// (change type `creation`).
-    pub compositions: Vec<Composition>,
+    /// (change type `creation`), as the canonical JSON the CDR receives.
+    pub compositions: Vec<Box<RawValue>>,
     /// The committer the contribution's `AUDIT_DETAILS` names (section 9.5).
     pub committer: PartyProxy,
     /// The audit description: for an engine commit, the decision record and
@@ -399,29 +399,23 @@ pub struct Commit {
     pub description: Option<String>,
 }
 
+impl PartialEq for Commit {
+    fn eq(&self, other: &Self) -> bool {
+        self.committer == other.committer
+            && self.description == other.description
+            && self
+                .compositions
+                .iter()
+                .map(|json| json.get())
+                .eq(other.compositions.iter().map(|json| json.get()))
+    }
+}
+
 impl fmt::Debug for Commit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Commit")
             .field("compositions", &self.compositions.len())
             .finish_non_exhaustive()
-    }
-}
-
-impl Commit {
-    /// Returns an engine commit of `compositions`: made under the service
-    /// identity, whose `AGENT` the CDR names as the committer, with the
-    /// description `audit` writes (section 9.5).
-    #[must_use]
-    pub fn engine(
-        compositions: Vec<Composition>,
-        committer: PartyProxy,
-        audit: &EngineAudit,
-    ) -> Self {
-        Self {
-            compositions,
-            committer,
-            description: Some(audit.description()),
-        }
     }
 }
 

@@ -17,7 +17,6 @@ use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, Commit, EhrId, Template, TemplateId};
 use ferrotask_server::commit::{Committer, Ended};
 use ferrotask_store::commit::State;
-use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::commit_e2e::{Case, case, kek, key};
 use crate::deploy_e2e::run;
@@ -383,7 +382,8 @@ async fn a_replica_that_dies_mid_call_leaves_the_point_to_the_next_claim_after_i
             let claimed = claimed.pop().unwrap();
             let opened = claimed.open(&mut tx, &kek()).await.unwrap();
             tx.commit().await.unwrap();
-            let composition: Composition = serde_json::from_slice(&opened.composition).unwrap();
+            let composition: Box<serde_json::value::RawValue> =
+                serde_json::from_slice(&opened.composition).unwrap();
             case.adapter
                 .commit(
                     &case.ehr,

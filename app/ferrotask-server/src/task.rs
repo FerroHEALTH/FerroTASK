@@ -266,7 +266,8 @@ where
             Attempt {
                 ehr: &ehr,
                 key: &key,
-                composition: &composition,
+                composition: serde_json::value::to_raw_value(&composition)
+                    .map_err(CommitError::Json)?,
                 committer: commit.committer,
                 description: commit.description,
             },

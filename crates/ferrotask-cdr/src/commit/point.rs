@@ -19,7 +19,7 @@ use openehr_query::ast::{
 };
 use openehr_query::lexer::CompOp;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
-use openehr_rm::v1_2::composition::composition::Composition;
+use serde_json::value::RawValue;
 use sha2::{Digest as _, Sha256};
 
 use ferrotask_engine::cdr::{
@@ -84,14 +84,14 @@ pub enum AttemptError {
 }
 
 /// One commit: its key, the EHR, the composition and its audit.
-#[derive(Clone, Copy)]
 pub struct Attempt<'a> {
     /// The EHR the composition goes to.
     pub ehr: &'a EhrId,
     /// The key every entry of the composition carries.
     pub key: &'a CommitKey,
-    /// The composition, stamped with the key.
-    pub composition: &'a Composition,
+    /// The composition, stamped with the key, as the canonical JSON the CDR
+    /// receives.
+    pub composition: Box<RawValue>,
     /// The committer the contribution's audit names (section 9.5).
     pub committer: &'a PartyProxy,
     /// The audit description.
@@ -126,7 +126,7 @@ where
         return Ok(Outcome::Adopted(version));
     }
     let commit = Commit {
-        compositions: vec![attempt.composition.clone()],
+        compositions: vec![attempt.composition],
         committer: attempt.committer.clone(),
         description: attempt.description.map(str::to_owned),
     };

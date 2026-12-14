@@ -28,7 +28,7 @@ use openehr_its::rest::client::{
     CallOptions, Client, ClientError, CredentialsProvider, ErrorBody, ReqwestTransport,
     RetryPolicy, TransportError,
 };
-use openehr_its::rest::generated::common::{UpdateAudit, UpdateAuditData};
+use openehr_its::rest::generated::common::{UpdateAudit, UpdateAuditData, UpdateVersion};
 use openehr_its::rest::generated::definition::client::{
     DefinitionClient, DefinitionQueryVersionGetOutcome, DefinitionQueryVersionStoreYamlOutcome,
     DefinitionTemplateAdl2GetOutcome, DefinitionTemplateAdl14GetOutcome,
@@ -43,7 +43,7 @@ use openehr_its::rest::generated::ehr::client::{
 };
 use openehr_its::rest::generated::ehr::{
     CompositionGetParams, ContributionCreateParams, EhrGetByIdParams, EhrGetBySubjectParams,
-    NewContribution, UpdateVersion, Versionable,
+    NewContribution,
 };
 use openehr_its::rest::generated::query::client::{
     QueryClient, QueryExecuteStoredQueryVersionBodyOutcome,
@@ -56,6 +56,7 @@ use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use openehr_rm::v1_2::data_types::text::dv_text::{DvText, DvTextData};
 use openehr_term::codes::{AuditChangeType, VersionLifecycleState};
+use serde_json::value::RawValue;
 use url::Url;
 
 use crate::error::{CdrError, Operation, Refusal, RequestId};
@@ -520,7 +521,7 @@ fn audit(commit: &Commit, change: AuditChangeType) -> UpdateAudit {
 /// RM Release 1.2.0 common, change control: each version is the first of a
 /// new composition, of change type `creation` and lifecycle state
 /// `complete`.
-fn contribution(commit: &Commit) -> NewContribution {
+fn contribution(commit: &Commit) -> NewContribution<&RawValue> {
     let complete = openehr_coded(
         VersionLifecycleState::Complete.code(),
         VersionLifecycleState::Complete.rubric(),
@@ -533,7 +534,7 @@ fn contribution(commit: &Commit) -> NewContribution {
             signature: None,
             lifecycle_state: complete.clone(),
             attestations: None,
-            data: Some(Versionable::Composition(composition.clone())),
+            data: Some(&**composition),
             commit_audit: audit(commit, AuditChangeType::Creation),
             additional_properties: BTreeMap::default(),
         })

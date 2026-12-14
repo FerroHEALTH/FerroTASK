@@ -179,7 +179,7 @@ fn request() -> QueryRequest {
 )]
 fn commit() -> Commit {
     Commit {
-        compositions: vec![composition()],
+        compositions: vec![serde_json::value::to_raw_value(&composition()).unwrap()],
         committer: serde_json::from_value::<PartyProxy>(
             serde_json::json!({ "_type": "PARTY_SELF" }),
         )
