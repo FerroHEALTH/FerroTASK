@@ -53,7 +53,9 @@ pub const DEPTH_ALLOWANCE: Duration = Duration::from_millis(1);
 pub fn median(samples: &[Duration]) -> Option<Duration> {
     let mut sorted = samples.to_vec();
     sorted.sort_unstable();
-    sorted.get(sorted.len().checked_sub(1)?.div_euclid(2)).copied()
+    sorted
+        .get(sorted.len().checked_sub(1)?.div_euclid(2))
+        .copied()
 }
 
 /// Whether a deep call costs what a shallow one does.
