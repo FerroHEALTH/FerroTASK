@@ -570,7 +570,7 @@ pub enum PagedError<E: std::error::Error + 'static> {
 /// Returns [`PagedError::Cdr`] when a page fails, and
 /// [`PagedError::TooMany`] when the offset would overflow; no partial
 /// result is returned.
-pub async fn query_all<C: CdrPort>(
+pub async fn query_all<C: CdrPort + Sync>(
     port: &C,
     request: &QueryRequest,
 ) -> Result<Rows, PagedError<C::Error>> {

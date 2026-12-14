@@ -120,7 +120,7 @@ impl std::fmt::Debug for Attempt<'_> {
 /// first, so a write the CDR took is adopted then.
 pub async fn attempt<P>(port: &P, attempt: Attempt<'_>) -> Result<Outcome, AttemptError>
 where
-    P: CdrPort<Error = CdrError>,
+    P: CdrPort<Error = CdrError> + Sync,
 {
     if let Some(version) = lookup(port, attempt.ehr, attempt.key).await? {
         return Ok(Outcome::Adopted(version));
@@ -152,7 +152,7 @@ pub async fn lookup<P>(
     key: &CommitKey,
 ) -> Result<Option<VersionUid>, AttemptError>
 where
-    P: CdrPort<Error = CdrError>,
+    P: CdrPort<Error = CdrError> + Sync,
 {
     let rows = ferrotask_engine::cdr::query_all(port, &key_request(ehr, key))
         .await

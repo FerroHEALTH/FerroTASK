@@ -52,7 +52,7 @@ pub enum LostError {
 /// Runs the lost-execution query from `since` through `port`, page by page.
 async fn rows<P>(port: &P, since: jiff::Timestamp) -> Result<Rows, LostError>
 where
-    P: CdrPort<Error = CdrError>,
+    P: CdrPort<Error = CdrError> + Sync,
 {
     ferrotask_engine::cdr::query_all(port, &request(since))
         .await
@@ -89,7 +89,7 @@ pub fn request(since: jiff::Timestamp) -> QueryRequest {
 /// for a row that is no commit key.
 pub async fn executions<P>(port: &P, since: jiff::Timestamp) -> Result<Vec<Uuid>, LostError>
 where
-    P: CdrPort<Error = CdrError>,
+    P: CdrPort<Error = CdrError> + Sync,
 {
     read(&rows(port, since).await?)
 }
@@ -116,7 +116,7 @@ pub struct Committed {
 /// for a row that is no commit key and version uid.
 pub async fn commits<P>(port: &P, since: jiff::Timestamp) -> Result<Vec<Committed>, LostError>
 where
-    P: CdrPort<Error = CdrError>,
+    P: CdrPort<Error = CdrError> + Sync,
 {
     let rows = rows(port, since).await?;
     let mut commits = std::collections::BTreeMap::new();
