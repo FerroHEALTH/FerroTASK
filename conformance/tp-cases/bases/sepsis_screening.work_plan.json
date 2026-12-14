@@ -2,7 +2,7 @@
   "_type": "WORK_PLAN",
   "definition_id": {
     "_type": "DEFINITION_ID",
-    "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+    "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0-rc.1"
   },
   "name": {
     "_type": "DV_TEXT",
@@ -19,7 +19,7 @@
     "original_author": {
       "name": "FerroHEALTH example author"
     },
-    "lifecycle_state": "published",
+    "lifecycle_state": "release_candidate",
     "details": [
       {
         "_type": "RESOURCE_DESCRIPTION_ITEM",

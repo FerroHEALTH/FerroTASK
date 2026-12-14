@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-use ferrotask_cds::canonical::DigestAlgorithm;
 use ferrotask_cds::set::ModuleSet;
 use ferrotask_cds::trust::Keyring;
+use ferrotask_tp::canonical::DigestAlgorithm;
 use ferrotask_tp::source::ModuleSource;
 
 use crate::fixture::{example, load_into, refusals};

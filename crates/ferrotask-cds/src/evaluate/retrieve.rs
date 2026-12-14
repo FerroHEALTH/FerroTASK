@@ -31,11 +31,11 @@ use openehr_rm::v1_2::composition::composition::Composition;
 )]
 use serde_json::Value as Json;
 
-use crate::canonical::{DigestAlgorithm, jcs_data};
 use crate::evaluate::expr::{Fault, Locals, Reasons, Run, truth};
 use crate::evaluate::time::Point;
 use crate::evaluate::value::{Record, State, rm_object};
 use crate::set::LoadedModule;
+use ferrotask_tp::canonical::{DigestAlgorithm, jcs_data};
 
 /// The RM entry classes a requirement reads (master06, `Entry_class`).
 const ENTRY_CLASSES: [&str; 5] = [

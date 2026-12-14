@@ -12,10 +12,10 @@
     reason = "the cases build module variants on their JSON form"
 )]
 
-use ferrotask_cds::canonical::DigestAlgorithm;
 use ferrotask_cds::refusal::{LoadCode, Refusal};
 use ferrotask_cds::set::{LoadFailure, ModuleSet};
 use ferrotask_cds::trust::Keyring;
+use ferrotask_tp::canonical::DigestAlgorithm;
 use serde_json::{Value, json};
 
 use crate::fixture::{example, load_into, push};

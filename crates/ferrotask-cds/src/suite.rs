@@ -24,7 +24,6 @@ use openehr_cds::draft::cds_3_0::test::terminology_function::TerminologyFunction
 use openehr_cds::draft::cds_3_0::test::test_case::TestCase;
 use uuid::Uuid;
 
-use crate::canonical::DigestAlgorithm;
 use crate::check::items;
 use crate::evaluate::request::admit;
 use crate::evaluate::retrieve::Ehr;
@@ -33,6 +32,7 @@ use crate::evaluate::{Engine, evaluate_reading};
 use crate::service::{Results, Service};
 use crate::set::LoadedModule;
 use ferrotask_engine::cdr::CdrPort;
+use ferrotask_tp::canonical::DigestAlgorithm;
 
 /// The outcome of one test case.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -472,8 +472,8 @@ fn same_value(expected: &serde_json::Value, actual: Option<&serde_json::Value>) 
         return false;
     };
     match (
-        crate::canonical::jcs_data(expected),
-        crate::canonical::jcs_data(actual),
+        ferrotask_tp::canonical::jcs_data(expected),
+        ferrotask_tp::canonical::jcs_data(actual),
     ) {
         (Ok(a), Ok(b)) => a == b,
         _ => false,

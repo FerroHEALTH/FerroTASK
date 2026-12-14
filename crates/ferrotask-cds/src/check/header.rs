@@ -9,10 +9,10 @@
 
 use openehr_cds::draft::cds_3_0::module::artefact_kind::ArtefactKind;
 
-use crate::canonical::digest_matches;
 use crate::check::{Ctx, items};
 use crate::lifecycle::LifecycleState;
 use crate::refusal::{LoadCode, pointer};
+use ferrotask_tp::canonical::digest_matches;
 use ferrotask_tp::id::{ModuleIdParts, module_id};
 
 /// The `language_version` this engine implements (master03, `DECISION_MODULE`).

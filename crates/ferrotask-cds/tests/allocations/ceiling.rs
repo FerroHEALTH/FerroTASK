@@ -8,13 +8,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ferrotask_cds::artefact::Artefacts;
-use ferrotask_cds::canonical::jcs_data;
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::service::{Deployed, Results, Service};
 use ferrotask_cds::set::{LoadedModule, ModuleSet};
 use ferrotask_cds::suite::evaluate_case;
 use ferrotask_cds::trust::{Keyring, TrustedKey};
 use ferrotask_testkit::cdr::FixtureCdr;
+use ferrotask_tp::canonical::jcs_data;
 use ferrotask_tp::library::Library;
 use openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult;
 use uuid::Uuid;

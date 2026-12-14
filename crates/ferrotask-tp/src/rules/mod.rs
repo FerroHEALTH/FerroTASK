@@ -19,6 +19,7 @@
 //! [`check`] through the [`TemplateCheck`](crate::source::TemplateCheck)
 //! port.
 
+pub mod authentication;
 mod expressions;
 mod items;
 mod tasks;
@@ -28,7 +29,6 @@ mod timing;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 
-use openehr_proc::draft::proc_2_0::definition::call::Call;
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use openehr_proc::draft::proc_2_0::definition::refresh_policy::RefreshPolicy;
@@ -61,10 +61,20 @@ impl std::fmt::Debug for Ports<'_> {
 #[must_use]
 pub fn check(definition: &ProcDefinition, ports: Ports<'_>) -> Vec<Refusal> {
     let mut checker = Checker::new(ports);
-    match definition {
-        ProcDefinition::WorkPlan(plan) => checker.work_plan(plan),
-        ProcDefinition::TaskDefinition(task) => checker.task_definition(task),
-    }
+    let description = match definition {
+        ProcDefinition::WorkPlan(plan) => {
+            checker.work_plan(plan);
+            plan.description.as_deref()
+        }
+        ProcDefinition::TaskDefinition(task) => {
+            checker.task_definition(task);
+            task.description.as_deref()
+        }
+    };
+    checker.authentication(
+        definition,
+        description.map(|description| description.lifecycle_state.as_str()),
+    );
     checker.refusals
 }
 
@@ -91,22 +101,7 @@ pub(super) struct Checker<'a> {
     trigger_reads: BTreeSet<String>,
     plan_ids: BTreeSet<String>,
     item_plan: BTreeMap<String, String>,
-}
-
-/// Whether a variable is patient-derived by its own declaration: `True`
-/// written, or an external variable read through data requirements or a
-/// decision call (PROC 2.0.0 draft, "Patient-derived variables").
-#[must_use]
-pub fn patient_derived(variable: &ContextVariable) -> bool {
-    match variable {
-        ContextVariable::ParameterVariable(v) => v.patient_derived == Some(true),
-        ContextVariable::LocalVariable(v) => v.patient_derived == Some(true),
-        ContextVariable::ExternalVariable(v) => {
-            v.patient_derived == Some(true)
-                || v.data_requirements.is_some()
-                || matches!(v.populating_call, Call::DecisionCall(_))
-        }
-    }
+    derived: BTreeSet<String>,
 }
 
 macro_rules! closed {
@@ -142,6 +137,7 @@ impl<'a> Checker<'a> {
             trigger_reads: BTreeSet::new(),
             plan_ids: BTreeSet::new(),
             item_plan: BTreeMap::new(),
+            derived: BTreeSet::new(),
         }
     }
 
@@ -268,7 +264,7 @@ impl<'a> Checker<'a> {
                 ContextVariable::LocalVariable(v) => (&v.name, &v.r#type, true),
                 ContextVariable::ExternalVariable(v) => (&v.name, &v.r#type, true),
             };
-            let patient_derived = patient_derived(variable);
+            let patient_derived = self.derived.contains(name) || crate::derived::declared(variable);
             let external_not_on_change = match variable {
                 ContextVariable::ExternalVariable(v)
                     if v.refresh != Some(RefreshPolicy::OnChange) =>
@@ -313,6 +309,8 @@ impl<'a> Checker<'a> {
     }
 
     fn work_plan(&mut self, plan: &WorkPlan) {
+        let expressions = self.ports.expressions;
+        self.derived = crate::derived::patient_derived(plan, &|text| expressions.reads(text));
         self.group_subject = matches!(
             plan.subject_kind,
             Some(openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind::Group)

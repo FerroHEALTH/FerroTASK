@@ -210,6 +210,9 @@ fn definition(spec: &Value) -> Result<Vec<u8>, String> {
     if let Some(edits) = spec.get("edits") {
         patch(&mut document, edits.as_array().ok_or("edits is no list")?)?;
     }
+    if spec["publish"] == true {
+        crate::support::publish(&mut document)?;
+    }
     serde_json::to_vec(&document).map_err(|e| e.to_string())
 }
 
