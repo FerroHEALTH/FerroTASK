@@ -18,6 +18,7 @@ use ferrotask_engine::history::{Attribution, Header};
 use ferrotask_engine::system_call::Parameter;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
+use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
 use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
@@ -93,23 +94,35 @@ fn each_input_is_its_expression_over_the_stored_values_and_an_absent_one_is_left
         &[&ward, &beds],
     )
     .unwrap();
-    let written: Vec<(&str, &str)> = arguments
-        .values()
+    let written: Vec<(&str, &str, String)> = arguments
+        .parameters
         .iter()
-        .map(|(name, value)| (name.as_str(), value.get()))
+        .map(|input| {
+            (
+                input.name.as_str(),
+                input.r#type.as_str(),
+                input.value.to_string(),
+            )
+        })
         .collect();
-    assert_eq!(vec![("free", "10"), ("ward", "\"4B\"")], written);
     assert_eq!(
-        "Values([\"free\", \"ward\"])",
-        format!("{arguments:?}"),
-        "the Debug rendering names no value"
+        vec![
+            ("ward", "String", "\"4B\"".to_owned()),
+            ("free", "Integer", "10".to_owned())
+        ],
+        written
+    );
+    let rendered = format!("{arguments:?}");
+    assert!(
+        rendered.contains("[\"ward\", \"free\"]") && !rendered.contains("4B"),
+        "the Debug rendering names no value: {rendered}"
     );
 }
 
 #[test]
 fn a_call_without_an_input_map_sends_no_arguments() {
     let arguments = evaluate(&plan(), &call(&Value::Null), &[]).unwrap();
-    assert!(arguments.values().is_empty());
+    assert_eq!(Vec::<ParameterValue>::new(), arguments.parameters);
 }
 
 #[test]

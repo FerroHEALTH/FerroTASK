@@ -30,9 +30,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON cds_jti TO ferrotask_application;
 GRANT SELECT, INSERT, DELETE ON reevaluation TO ferrotask_application;
 -- NOTE: PostgreSQL SELECT, the locking clause: FOR UPDATE takes UPDATE on one column, here the mark time.
 GRANT UPDATE (marked_at) ON reevaluation TO ferrotask_application;
--- A refused dispatch holds its mark with the refusal (section 7.6).
+-- A proposed or refused dispatch holds its mark (section 7.6).
 GRANT SELECT, INSERT, DELETE ON dispatch_due TO ferrotask_application;
-GRANT UPDATE (held_version, refusal) ON dispatch_due TO ferrotask_application;
+GRANT UPDATE (held_version) ON dispatch_due TO ferrotask_application;
 GRANT SELECT, INSERT ON hook_card, hook_suggestion, hook_feedback TO ferrotask_application;
 -- An event subscription is ended by an update, and its deliveries move on.
 GRANT SELECT, INSERT, UPDATE (ended_at, row_version) ON event_subscription

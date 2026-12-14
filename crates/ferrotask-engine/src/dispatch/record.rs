@@ -36,8 +36,8 @@ pub struct Recorded {
 /// Records the dispatch `dispatched` of `task`, resolved as `dispatchable`,
 /// under `correlation_id` at `now`.
 ///
-/// The move is the person's whose request made the dispatch, else the
-/// engine's. The task enters the state the dispatch moved it to and keeps
+/// The move is the person's whose request made the dispatch, naming the
+/// proposal it confirms, else the engine's. The task enters the state the dispatch moved it to and keeps
 /// the correlation id; a commenced task takes its `start_time`, an ended one
 /// its `end_time`, and a hand-off the execution it started.
 ///
@@ -57,17 +57,21 @@ pub fn sent<E>(
         TaskTransition::Complete => EngineMove::NonBlockingDispatch,
         _ => EngineMove::NotMade,
     };
-    let (cause, attribution) = match &dispatched.by {
-        Some(caller) => (
-            Cause::Performer,
+    let (cause, attribution) = match (&dispatched.by, &dispatched.proposal) {
+        (Some(caller), proposal) => (
+            proposal
+                .as_ref()
+                .map_or(Cause::Performer, |_| Cause::Confirmed(engine)),
             Attribution::new(caller.source.event_source(), Some(caller.actor.clone()))?,
         ),
-        None => (Cause::Engine(engine), Attribution::system()),
+        (None, _) => (Cause::Engine(engine), Attribution::system()),
     };
     let header = Header::new(now, attribution);
     let time = header.time().clone();
     let mut numbered = task.clone();
     numbered.correlation_id = Some(correlation_id.as_str().to_owned());
+    // NOTE: PROC 2.0.0 draft, DISPATCH_TASK: the engine clears dispatch_refusal when it sends.
+    numbered.dispatch_refusal = None;
     let mut events = Vec::new();
     let mut before = task;
     for record in &dispatched.records {
@@ -84,7 +88,7 @@ pub fn sent<E>(
             cause: &cause,
         },
         &header,
-        None,
+        dispatched.proposal.clone(),
     )?;
     let mut moved = numbered.clone();
     if dispatched.verb == TaskTransition::Commence {

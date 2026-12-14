@@ -295,6 +295,7 @@ async fn propose(
             transition: None,
             branch_id: None,
             priority: Some(code),
+            arguments: None,
             basis: basis.to_vec(),
         },
         &Target::Task {

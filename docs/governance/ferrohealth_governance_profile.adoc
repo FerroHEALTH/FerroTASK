@@ -86,6 +86,22 @@ These codes refine the CDS core code `A-NOT-AUTHORISED` (CDS, "Automation refusa
 |`A-GRANT-BASIS` |the grant lacks an approver, a GDPR ground or a reference it requires, or its approver is an author or the deployer.
 |===
 
+=== Dispatch refusal codes
+
+These codes are the coded reasons of `TASK_EXECUTION.dispatch_refusal` (PROC, `DISPATCH_TASK`) in the terminology `openehr_proc`: FerroTASK's policy refuses the engine's dispatch of a `SYSTEM_REQUEST_TASK` when
+
+[cols="2,5",options="header"]
+|===
+|Code |The engine sends nothing when
+
+|`operation_undeclared` |the `systems` setting no longer declares the operation.
+|`operation_unapproved` |the definition's approval confirmed no such operation.
+|`operation_class_changed` |the operation's action class differs from the one the approval confirmed.
+|`operation_signature_changed` |the operation's signature differs from the one the approval confirmed.
+|`needs_person` |the operation's class is not `logistics` and the dispatch is no `dispatch` proposal; a person starts the task.
+|`arguments_unevaluable` |the call's `input_map` does not evaluate; the engine tries again when a context value of the execution changes.
+|===
+
 == Deployments
 
 A decision module or a work plan definition is used through a deployment, one class for both. A module's deployment states its parameter values, its automation ceiling, the triggers it serves, its default card language and the EHDS data category its results are retained as; the implementation's ceiling and trigger binding of CDS are the deployment's. A work plan's deployment states its parameter values, the data category, and the PROC hooks a plan's deployment fills: the assignment rules the engine applies (PROC, "Engine moves, confirmation and the never-list") and the role that may confirm automated moves (PROC, `PROPOSAL`). The engine refuses a member that does not apply to the kind of definition deployed. A deployment is versioned as an ITS-REST `COMPOSITION` is: its first version by `POST /deployment`, a new version by `PUT /deployment/{versioned_object_uid}` under `If-Match` with the preceding `version_uid`, and a `DELETE` of the latest `version_uid` withdraws it. A deployment names a definition only while an approval is in force for it and no halt holds it (`docs/architecture.md` sections 6.8 and 25.10). A deprecated module keeps its existing deployments until the deployer withdraws them and takes no new one.
