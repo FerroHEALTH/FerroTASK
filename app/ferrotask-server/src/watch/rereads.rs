@@ -31,7 +31,6 @@ use ferrotask_store::store::Store;
 use ferrotask_store::subject;
 use ferrotask_store::transition::Recording;
 use ferrotask_store::watch;
-use openehr_proc::draft::proc_2_0::definition::call::Call;
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::external_variable::ExternalVariable;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
@@ -79,9 +78,6 @@ pub enum RereadsError {
     /// A variable's requirements do not compile against the OPTs.
     #[error("a watched variable's requirements do not compile")]
     Spec(#[source] ferrotask_engine::change::watch::WatchError),
-    /// A variable maps inputs, which the lane does not evaluate.
-    #[error("the watched variable {0} maps inputs, which a re-read does not evaluate")]
-    Inputs(String),
 }
 
 /// The re-reads of one replica.
@@ -164,19 +160,11 @@ impl Rereader {
         let watched = watched(&mut conn, &plan, &hash).await?;
         let due = watch::due(&mut conn, execution_id, now.timestamp()).await?;
         drop(conn);
-        let empty = BTreeMap::new();
         let mut read = 0_usize;
         for entry in &due {
             let Some((variable, spec)) = watched.get(entry.variable.as_str()) else {
                 return Err(RereadsError::Missing("watched variable"));
             };
-            let maps = match &variable.populating_call {
-                Call::QueryCall(call) => call.input_map.as_ref(),
-                Call::SystemCall(_) | Call::DecisionCall(_) => None,
-            };
-            if maps.is_some_and(|inputs| !inputs.is_empty()) {
-                return Err(RereadsError::Inputs(entry.variable.clone()));
-            }
             reread::reread(
                 self.store.pool(),
                 &self.cdr,
@@ -187,7 +175,6 @@ impl Rereader {
                     variable,
                     spec,
                     artefact_hash: &hash,
-                    inputs: &empty,
                     now,
                 },
                 Recording {

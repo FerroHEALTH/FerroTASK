@@ -49,7 +49,7 @@ use crate::artefact::{ArtefactError, Use, admit};
 use crate::history::{Head, HistoryError};
 use crate::keys::Keys;
 use crate::scope::{self, NewScope, ScopeError, ScopeKind};
-use crate::seal::{SealError, SubjectKey};
+use crate::seal::{Column, SealError, SubjectKey};
 use crate::transition::Recording;
 
 mod append;
@@ -236,7 +236,12 @@ pub async fn create(
     }
     let id = uuid(&record.uid)?;
     let individual = record.subject_kind == SubjectKind::Individual;
-    let encoded = encode(record, individual, WORK_PLAN_COLUMN, id, recording.subject)?;
+    let encoded = encode(
+        record,
+        individual,
+        Column::row(WORK_PLAN_COLUMN, id),
+        recording.subject,
+    )?;
     let replaces = record.replaces.as_ref().map(uuid).transpose()?;
     let subject = crate::worklist::subject_index(record, encoded.key_id.and(recording.subject))?;
     sqlx::query(
@@ -384,8 +389,7 @@ pub async fn values(
                         key_id,
                         seal_algorithm,
                     },
-                    &format!("{VALUE_COLUMN}/{variable}"),
-                    scope.unwrap_or(execution_id),
+                    Column::named(VALUE_COLUMN, &variable, scope.unwrap_or(execution_id)),
                     key,
                 )?;
                 if value.variable != variable || value.state.as_str() != state {
@@ -439,8 +443,7 @@ pub(crate) fn work_plan_from_row(
             key_id,
             seal_algorithm,
         },
-        WORK_PLAN_COLUMN,
-        execution_id,
+        Column::row(WORK_PLAN_COLUMN, execution_id),
         key,
     )?;
     if record.status.as_str() != status || uuid(&record.uid)? != execution_id {
@@ -594,8 +597,7 @@ pub(crate) fn item_from_row(
             key_id,
             seal_algorithm,
         },
-        ITEM_COLUMN,
-        id,
+        Column::row(ITEM_COLUMN, id),
         key,
     )?;
     let head = item_head(&record);

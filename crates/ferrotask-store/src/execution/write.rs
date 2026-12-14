@@ -8,6 +8,7 @@
 use super::codec::encode;
 use super::expected::Expected;
 use super::{ExecutionError, WORK_PLAN_COLUMN, Write, uuid};
+use crate::seal::Column;
 
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
@@ -105,7 +106,12 @@ pub(super) async fn update_work_plan(
     .await?;
     let status = status.ok_or(ExecutionError::Unknown)?;
     let individual = record.subject_kind == SubjectKind::Individual;
-    let encoded = encode(record, individual, WORK_PLAN_COLUMN, id, recording.subject)?;
+    let encoded = encode(
+        record,
+        individual,
+        Column::row(WORK_PLAN_COLUMN, id),
+        recording.subject,
+    )?;
     let replaced_by = record.replaced_by.as_ref().map(uuid).transpose()?;
     let updated = sqlx::query(
         "UPDATE work_plan_execution SET status = $2, replaced_by = $3, record = $4::json, \
@@ -239,8 +245,7 @@ pub(super) async fn write_value(
     let encoded = encode(
         value,
         individual,
-        &format!("{VALUE_COLUMN}/{}", value.variable),
-        id,
+        Column::named(VALUE_COLUMN, &value.variable, id),
         recording.subject,
     )?;
     sqlx::query(

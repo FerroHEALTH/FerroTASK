@@ -19,6 +19,7 @@ use ferrotask_engine::system_call::Parameter;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
+use openehr_proc::draft::proc_2_0::definition::parameter_mapping::ParameterMapping;
 use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
@@ -62,6 +63,11 @@ fn call(input_map: &Value) -> SystemCall {
     serde_json::from_value(call).unwrap()
 }
 
+/// The `input_map` of `call`.
+fn mappings(call: &SystemCall) -> &[ParameterMapping] {
+    call.input_map.as_deref().unwrap_or_default()
+}
+
 fn mapping(parameter: &str, expression: &str, ty: &str) -> Value {
     json!({"_type": "PARAMETER_MAPPING", "parameter": parameter,
         "expression": {"_type": "CONTEXT_EXPRESSION", "expression": expression, "type": ty}})
@@ -86,11 +92,11 @@ fn each_input_is_its_expression_over_the_stored_values_and_an_absent_one_is_left
     let (ward, beds) = (stored("ward", &json!("4B")), stored("beds", &json!(12)));
     let arguments = evaluate(
         &plan(),
-        &call(&json!([
+        mappings(&call(&json!([
             mapping("ward", "ward", "String"),
             mapping("free", "beds - 2", "Integer"),
             mapping("note", "note", "String")
-        ])),
+        ]))),
         &[&ward, &beds],
     )
     .unwrap();
@@ -121,7 +127,7 @@ fn each_input_is_its_expression_over_the_stored_values_and_an_absent_one_is_left
 
 #[test]
 fn a_call_without_an_input_map_sends_no_arguments() {
-    let arguments = evaluate(&plan(), &call(&Value::Null), &[]).unwrap();
+    let arguments = evaluate(&plan(), mappings(&call(&Value::Null)), &[]).unwrap();
     assert_eq!(Vec::<ParameterValue>::new(), arguments.parameters);
 }
 
@@ -131,11 +137,11 @@ fn a_library_expression_or_one_that_does_not_compile_is_refused() {
         "expression": {"_type": "CONTEXT_EXPRESSION", "type": "String",
             "library_ref": {"_type": "MODULE_ID", "value": "org.example::ward.v1"}}}]);
     assert!(matches!(
-        evaluate(&plan(), &call(&library), &[]),
+        evaluate(&plan(), mappings(&call(&library)), &[]),
         Err(ArgumentError::NotInline { parameter }) if parameter == "ward"
     ));
     assert!(matches!(
-        evaluate(&plan(), &call(&json!([mapping("ward", "nowhere", "String")])), &[]),
+        evaluate(&plan(), mappings(&call(&json!([mapping("ward", "nowhere", "String")]))), &[]),
         Err(ArgumentError::Expression { parameter, .. }) if parameter == "ward"
     ));
 }

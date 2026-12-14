@@ -1,0 +1,193 @@
+{
+  "rule": "E15",
+  "title": "PROC 2.0.0 draft, Conformance E15, \"Data requirements and change detection\" and QUERY_CALL.input_map: a matching change reads the variable again through its populating call, whose input_map the engine evaluates over the context into the query's parameters",
+  "runner": "store",
+  "definition": {
+    "document": {
+      "_type": "WORK_PLAN",
+      "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+      },
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Fluids"
+      },
+      "archetype_node_id": "id1",
+      "original_language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "en"
+      },
+      "subject_kind": "individual",
+      "context": [
+        {
+          "_type": "EXTERNAL_VARIABLE",
+          "name": "lactate",
+          "type": "Real",
+          "output": "value",
+          "refresh": "on_change",
+          "populating_call": {
+            "_type": "QUERY_CALL",
+            "query_name": "org.example::lactate",
+            "query_version": "1.0.0",
+            "input_map": [
+              {
+                "_type": "PARAMETER_MAPPING",
+                "parameter": "cut_off",
+                "expression": {
+                  "_type": "CONTEXT_EXPRESSION",
+                  "expression": "1.5 + 0.5",
+                  "type": "Real"
+                }
+              }
+            ]
+          },
+          "data_requirements": [
+            {
+              "_type": "DATA_REQUIREMENT",
+              "name": "lactate",
+              "archetype_id": "openEHR-EHR-EVALUATION.ferrotask_note.v1",
+              "template_id": "ferrotask.e2e_note.v1",
+              "elements": [
+                {
+                  "_type": "ELEMENT_BINDING",
+                  "name": "v",
+                  "path": "/data[at0001]/items[at0002]/value",
+                  "rm_type": "DV_TEXT"
+                }
+              ],
+              "cardinality": "many"
+            }
+          ]
+        }
+      ],
+      "plans": [
+        {
+          "_type": "TASK_PLAN",
+          "id": "p1",
+          "archetype_node_id": "id2",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "plan"
+          },
+          "body": {
+            "_type": "TASK_GROUP",
+            "id": "body",
+            "archetype_node_id": "id8",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "body"
+            },
+            "required": true,
+            "ordering": "parallel",
+            "join": "all",
+            "members": [
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "dose",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "dose"
+                },
+                "required": true,
+                "start": {
+                  "_type": "START_SPEC",
+                  "override": "prohibited",
+                  "confirmation": "required",
+                  "preconditions": [
+                    {
+                      "_type": "CONTEXT_EXPRESSION",
+                      "expression": "$lactate > 2.0"
+                    }
+                  ]
+                }
+              },
+              {
+                "_type": "PERFORMABLE_TASK",
+                "id": "later",
+                "archetype_node_id": "id9",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "later"
+                },
+                "required": true
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "observe",
+      "expect": {
+        "tasks": [
+          [
+            "dose",
+            1,
+            "planned"
+          ],
+          [
+            "later",
+            1,
+            "available"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "change",
+      "archetypes": [
+        "openEHR-EHR-EVALUATION.ferrotask_note.v1"
+      ],
+      "template": "ferrotask.e2e_note.v1",
+      "contribution": "c-1",
+      "expect": {
+        "outcome": "accepted",
+        "matched": 1
+      }
+    },
+    {
+      "action": "reread",
+      "at": "2027-01-04T12:20:00Z",
+      "rows": {
+        "org.example::lactate": 4.2
+      },
+      "expect": {
+        "reads": [
+          [
+            "org.example::lactate",
+            {
+              "cut_off": 2.0
+            }
+          ]
+        ],
+        "tasks": [
+          [
+            "dose",
+            1,
+            "planned"
+          ],
+          [
+            "later",
+            1,
+            "available"
+          ]
+        ],
+        "proposals": [
+          [
+            "data_absent",
+            "withdrawn"
+          ],
+          [
+            "enable",
+            "pending"
+          ]
+        ]
+      }
+    }
+  ]
+}

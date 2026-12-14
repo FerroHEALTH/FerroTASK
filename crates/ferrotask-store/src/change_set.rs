@@ -40,7 +40,7 @@ use crate::execution;
 use crate::executor::task::Transitioning;
 use crate::executor::{self, ExecutorError};
 use crate::history;
-use crate::seal::{SEAL_ALGORITHM, SealError, SubjectKey};
+use crate::seal::{Column, SEAL_ALGORITHM, SealError, SubjectKey};
 use crate::transition::Recording;
 use crate::unit::{State, Unit};
 
@@ -252,11 +252,10 @@ pub async fn apply<C: CdrPort + Sync>(
     .await?;
     for (position, (member, done)) in members.iter().zip(&applied).enumerate() {
         let member_id = crate::seal::random_id()?;
-        let column = format!("{COLUMN}/{member_id}");
         let (clear, sealed, key_id, algorithm) = match member.subject {
             Some(key) => (
                 None,
-                Some(key.seal(&column, member.record.as_bytes())?),
+                Some(key.seal(Column::row(COLUMN, member_id), member.record.as_bytes())?),
                 Some(key.key_id()),
                 Some(SEAL_ALGORITHM),
             ),
@@ -432,7 +431,7 @@ pub async fn read(
                 let Some(key) = keys.get(&key_id) else {
                     continue;
                 };
-                let opened = key.open(&format!("{COLUMN}/{member_id}"), &algorithm, &sealed)?;
+                let opened = key.open(Column::row(COLUMN, member_id), &algorithm, &sealed)?;
                 String::from_utf8(opened.to_vec()).map_err(|_not_text| SealError::Open)?
             }
             _ => return Err(ChangeSetError::Seal(SealError::Open)),

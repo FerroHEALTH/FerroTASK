@@ -9,7 +9,7 @@ use super::ExecutionError;
 
 use uuid::Uuid;
 
-use crate::seal::{SEAL_ALGORITHM, SubjectKey};
+use crate::seal::{Column, SEAL_ALGORITHM, SubjectKey};
 
 /// A record encoded for its row: clear, or sealed under a key.
 pub(super) struct Encoded {
@@ -22,8 +22,7 @@ pub(super) struct Encoded {
 pub(super) fn encode<T: serde::Serialize>(
     record: &T,
     sealed: bool,
-    column: &str,
-    id: Uuid,
+    column: Column<'_>,
     key: Option<&SubjectKey>,
 ) -> Result<Encoded, ExecutionError> {
     let json = serde_json::to_string(record)?;
@@ -38,16 +37,10 @@ pub(super) fn encode<T: serde::Serialize>(
     let key = key.ok_or(ExecutionError::Unsealed)?;
     Ok(Encoded {
         clear: None,
-        sealed: Some(key.seal(&aad(column, id), json.as_bytes())?),
+        sealed: Some(key.seal(column, json.as_bytes())?),
         key_id: Some(key.key_id()),
         seal_algorithm: Some(SEAL_ALGORITHM),
     })
-}
-
-/// The additional data of a sealed record: its column and its row's id, so
-/// a sealed record opens only in the row it was written to.
-pub(super) fn aad(column: &str, id: Uuid) -> String {
-    format!("{column}/{id}")
 }
 
 /// A record's row as read: clear, or sealed under a key.
@@ -60,8 +53,7 @@ pub(super) struct Raw {
 
 pub(super) fn decode<T: serde::de::DeserializeOwned>(
     raw: Raw,
-    column: &str,
-    id: Uuid,
+    column: Column<'_>,
     key: Option<&SubjectKey>,
 ) -> Result<T, ExecutionError> {
     match (raw.clear, raw.sealed, raw.key_id, raw.seal_algorithm) {
@@ -70,7 +62,7 @@ pub(super) fn decode<T: serde::de::DeserializeOwned>(
             let key = key
                 .filter(|key| key.key_id() == key_id)
                 .ok_or(ExecutionError::Unsealed)?;
-            let clear = key.open(&aad(column, id), &algorithm, &sealed)?;
+            let clear = key.open(column, &algorithm, &sealed)?;
             Ok(serde_json::from_slice(&clear)?)
         }
         _ => Err(ExecutionError::Inconsistent),
