@@ -302,7 +302,7 @@ impl Case {
                 task_definitions: &[],
                 commit: commit.then_some(PerformerCommit {
                     template: &self.template,
-                    content: Performed::Flat(&self.flat),
+                    content: Performed::Flat(self.flat.clone()),
                     committer: &caller.actor,
                     description: None,
                 }),

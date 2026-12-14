@@ -60,7 +60,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::appointment::Booked;
-use crate::execution::{self, Change, ExecutionError, Replacement, Write, item_head};
+use crate::execution::{self, Change, ExecutionError, Replacement, Stored, Write, item_head};
 use crate::halt::{self, HaltError};
 use crate::history::{self, Head};
 use crate::moves::{self as store_moves, MoveError};
@@ -562,7 +562,7 @@ pub(crate) fn supplied(values: &[ContextValue]) -> Vec<Supplied> {
 pub(crate) fn instant(at: &Iso8601DateTime) -> Result<jiff::ZonedDateTime, ExecutorError> {
     at.value
         .parse::<jiff::Timestamp>()
-        .and_then(|timestamp| timestamp.in_tz("UTC"))
+        .map(|timestamp| timestamp.to_zoned_datetime(jiff::tz::TimeZone::UTC))
         .map_err(ExecutorError::Instant)
 }
 
@@ -1155,6 +1155,29 @@ pub async fn read_task(
         task: *record,
         row_version: stored.row_version,
         home,
+    })
+}
+
+/// Reads the task execution `task` alone, as a write's answer carries it:
+/// one statement, with no read of its execution or groups.
+///
+/// # Errors
+///
+/// As [`read_task`].
+pub async fn stored_task(
+    pool: &PgPool,
+    task: Uuid,
+    key: Option<&SubjectKey>,
+) -> Result<Stored<TaskExecution>, ExecutorError> {
+    let mut conn = pool.acquire().await?;
+    let stored = execution::item(&mut conn, task, key).await?;
+    let ItemExecution::TaskExecution(record) = stored.record else {
+        return Err(ExecutorError::NotATask);
+    };
+    Ok(Stored {
+        execution_id: stored.execution_id,
+        record: *record,
+        row_version: stored.row_version,
     })
 }
 

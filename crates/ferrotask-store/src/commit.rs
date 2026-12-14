@@ -661,17 +661,14 @@ pub async fn decide(
     if in_force(tx).await?.halts(&artefact_hash) {
         return Err(CommitPointError::Halted);
     }
-    let entry = RawValue::from_string(
-        serde_json::to_string(&DecisionEntry {
-            kind: EntryType::CommitPointDecision.name(),
-            commit_id: decided.commit_id,
-            artefact_hash: hex::encode(artefact_hash),
-            decision: decided.decision.as_str(),
-            decided_by: decided.decided_by,
-            reason: decided.reason,
-        })
-        .map_err(CommitPointError::Entry)?,
-    )
+    let entry = serde_json::value::to_raw_value(&DecisionEntry {
+        kind: EntryType::CommitPointDecision.name(),
+        commit_id: decided.commit_id,
+        artefact_hash: hex::encode(artefact_hash),
+        decision: decided.decision.as_str(),
+        decided_by: decided.decided_by,
+        reason: decided.reason,
+    })
     .map_err(CommitPointError::Entry)?;
     let appended = append(tx, signer, &entry, view).await?;
     apply(tx, &decided, &appended.entry_hash).await?;

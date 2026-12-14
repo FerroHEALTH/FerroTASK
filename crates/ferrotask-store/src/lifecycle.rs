@@ -84,13 +84,12 @@ pub async fn set(
     if moved(tx, change.artefact).await?.is_some() {
         return Err(ArtefactError::LifecycleMoved);
     }
-    let entry = serde_json::to_string(&LifecycleEntry {
+    let entry = serde_json::value::to_raw_value(&LifecycleEntry {
         kind: EntryType::LifecycleState.name(),
         artefact: hex::encode(change.artefact),
         state: change.state,
         set_by: change.set_by,
     })
-    .and_then(RawValue::from_string)
     .map_err(ArtefactError::Entry)?;
     let written = append(tx, signer, &entry, view).await?;
     insert(tx, change, &written.entry_hash).await?;

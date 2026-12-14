@@ -98,9 +98,7 @@ async fn appended(
     view: SinkView,
     entry: &impl serde::Serialize,
 ) -> Result<Appended, ArtefactError> {
-    let entry = serde_json::to_string(entry)
-        .and_then(RawValue::from_string)
-        .map_err(ArtefactError::Entry)?;
+    let entry = serde_json::value::to_raw_value(entry).map_err(ArtefactError::Entry)?;
     Ok(append(tx, signer, &entry, view).await?)
 }
 

@@ -299,6 +299,33 @@ fn under<'a>(records: &[&'a Record], group: &HierObjectId, item_id: &str) -> Vec
         .collect()
 }
 
+/// The executions directly under a group execution, read once and held by
+/// item id, so each member's are found without scanning every record.
+struct Children<'a> {
+    views: Vec<View<'a>>,
+}
+
+impl<'a> Children<'a> {
+    /// The views of the records of `records` whose parent is `group`, in
+    /// record order within each item.
+    fn of(records: &[&'a Record], group: &HierObjectId) -> Self {
+        let mut views: Vec<View<'a>> = records
+            .iter()
+            .map(|record| view(record))
+            .filter(|view| view.parent == Some(group))
+            .collect();
+        views.sort_by(|a, b| a.item_id.cmp(b.item_id));
+        Self { views }
+    }
+
+    /// The executions of the member `item_id`.
+    fn member(&self, item_id: &str) -> &[View<'a>] {
+        let start = self.views.partition_point(|view| view.item_id < item_id);
+        let end = self.views.partition_point(|view| view.item_id <= item_id);
+        self.views.get(start..end).unwrap_or_default()
+    }
+}
+
 /// Returns the aggregate state of the group execution `execution` of `item`.
 ///
 /// `records` are the item executions of its task plan execution, and
@@ -362,20 +389,14 @@ pub fn aggregate_group(
     records: &[&Record],
     deferred: &[HierObjectId],
 ) -> Result<Aggregated, AdvanceError> {
+    let children = Children::of(records, &execution.uid);
     let mut members = Vec::new();
     let mut open = Vec::new();
     for member in self::members(group, execution) {
-        let executions = under(records, &execution.uid, phase::item_id(member));
-        let (read, close) = member_of(member, &executions, deferred)?;
-        let own: Vec<HierObjectId> = executions
-            .iter()
-            .filter(|view| {
-                lifecycle::outcome(view.state).is_ok_and(|outcome| outcome == Outcome::Open)
-            })
-            .map(|view| view.uid.clone())
-            .collect();
+        let executions = children.member(phase::item_id(member));
+        let (read, close) = member_of(member, executions, deferred)?;
         members.push(read);
-        open.push((own, close));
+        open.push((executions, close));
     }
     let Aggregate { state, close } = match Shape::of(group)? {
         Shape::Sequential => aggregate::sequential(&members)?,
@@ -384,10 +405,12 @@ pub fn aggregate_group(
     let mut closed: Vec<HierObjectId> = close
         .iter()
         .filter_map(|index| open.get(*index))
-        .flat_map(|(own, _)| own.iter().cloned())
+        .flat_map(|(executions, _)| executions.iter())
+        .filter(|view| lifecycle::outcome(view.state).is_ok_and(|outcome| outcome == Outcome::Open))
+        .map(|view| view.uid.clone())
         .collect();
-    for (_, close) in &open {
-        closed.extend(close.iter().cloned());
+    for (_, close) in open {
+        closed.extend(close);
     }
     Ok(Aggregated {
         state,
@@ -420,8 +443,9 @@ pub fn next<'a>(
     {
         return Ok(None);
     }
+    let children = Children::of(records, &execution.uid);
     for member in members(group, execution) {
-        let executions = under(records, &execution.uid, phase::item_id(member));
+        let executions = children.member(phase::item_id(member));
         let Some(latest) = executions.iter().max_by_key(|view| view.number) else {
             return Ok(Some(member));
         };

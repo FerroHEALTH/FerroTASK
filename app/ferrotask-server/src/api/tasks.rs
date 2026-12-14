@@ -20,7 +20,7 @@ use axum::body::Bytes;
 use axum::extract::Path;
 use axum::http::HeaderMap;
 use axum::response::Response;
-use ferrotask_cdr::commit::compose::{CommitTemplate, FlatDocument};
+use ferrotask_cdr::commit::compose::CommitTemplate;
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_engine::execution::{Act, Caller, Source};
 use ferrotask_engine::perform::{self, Rights};
@@ -190,14 +190,6 @@ fn template_named(headers: &HeaderMap) -> Result<String, ApiError> {
         .map_err(|_not_text| ApiError::new(proc::REQUEST, "openehr-template-id is no text"))
 }
 
-/// The composition of an `UPDATE_TASK_TRANSITION`, read by its form.
-enum Content {
-    /// A FLAT document of the template `openehr-template-id` names.
-    Flat(FlatDocument),
-    /// A canonical `COMPOSITION`, which carries `_type`.
-    Canonical(Box<Composition>),
-}
-
 /// Reads `composition` as a canonical `COMPOSITION` when it carries
 /// `_type`, and otherwise as a FLAT document (PROC 2.0.0 draft,
 /// `UPDATE_TASK_TRANSITION.composition`).
@@ -205,15 +197,15 @@ enum Content {
     clippy::disallowed_types,
     reason = "UPDATE_TASK_TRANSITION.composition is Any, held as JSON until its form is read"
 )]
-fn performed(composition: &serde_json::Value) -> Result<Content, ApiError> {
-    match composition.as_object() {
-        Some(members) if members.contains_key("_type") => {
-            serde_json::from_value(composition.clone())
-                .map(|read| Content::Canonical(Box::new(read)))
+fn performed(composition: serde_json::Value) -> Result<Performed, ApiError> {
+    match composition {
+        serde_json::Value::Object(members) if members.contains_key("_type") => {
+            serde_json::from_value(serde_json::Value::Object(members))
+                .map(|read| Performed::Canonical(Box::new(read)))
                 .map_err(|error| ApiError::new(proc::COMMIT, error.to_string()))
         }
-        Some(members) => Ok(Content::Flat(members.clone())),
-        None => Err(ApiError::new(
+        serde_json::Value::Object(members) => Ok(Performed::Flat(members)),
+        _ => Err(ApiError::new(
             proc::REQUEST,
             "a composition is a canonical COMPOSITION or a FLAT document",
         )),
@@ -283,14 +275,18 @@ pub async fn transition(
     authorised(&principal, read)?;
     Tag::new(task_id, read.row_version).check(&headers)?;
     let expected = read.row_version;
-    let body: UpdateTaskTransition = binding::json(&body)?;
+    let mut body: UpdateTaskTransition = binding::json(&body)?;
     let (plan, refined) = (once.definition(), once.task_definitions());
-    let content = body.composition.as_deref().map(performed).transpose()?;
+    let content = body
+        .composition
+        .take()
+        .map(|composition| performed(*composition))
+        .transpose()?;
     let template = match &content {
         Some(content) => {
             let named = match content {
-                Content::Flat(_) => template_named(&headers)?,
-                Content::Canonical(composition) => canonical_template(composition, &headers)?,
+                Performed::Flat(_) => template_named(&headers)?,
+                Performed::Canonical(composition) => canonical_template(composition, &headers)?,
             };
             Some(commit_template(&principal, plan, refined, &read.task.item_id, &named).await?)
         }
@@ -302,7 +298,7 @@ pub async fn transition(
         actor: principal.actor.clone(),
     };
     if external::starts(plan, &read.task.item_id, &body.transition) {
-        if body.composition.is_some() || body.entries.as_ref().is_some_and(|e| !e.is_empty()) {
+        if content.is_some() || body.entries.as_ref().is_some_and(|e| !e.is_empty()) {
             return Err(ApiError::new(
                 proc::REQUEST,
                 "an external request's start carries no record",
@@ -311,13 +307,10 @@ pub async fn transition(
         let applied = start_external(&api, (task_id, expected), &who, &at, key.as_ref()).await?;
         return task_event(&api, task_id, applied.event, key.as_ref(), &headers).await;
     }
-    let commit = match (&template, &content) {
+    let commit = match (&template, content) {
         (Some(template), Some(content)) => Some(PerformerCommit {
             template,
-            content: match content {
-                Content::Flat(flat) => Performed::Flat(flat),
-                Content::Canonical(composition) => Performed::Canonical(composition),
-            },
+            content,
             committer: &principal.actor,
             description: None,
         }),
@@ -420,13 +413,13 @@ pub(crate) async fn task_event(
     key: Option<&SubjectKey>,
     headers: &HeaderMap,
 ) -> Result<Response, ApiError> {
-    let after = executor::read_task(api.store.pool(), task_id, key)
+    let after = executor::stored_task(api.store.pool(), task_id, key)
         .await
         .map_err(executor_error)?;
     Ok(event_created(
         (after.execution_id, sequence),
         Tag::new(task_id, after.row_version),
-        after.task,
+        after.record,
         headers,
     ))
 }
