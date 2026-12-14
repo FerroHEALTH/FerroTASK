@@ -36,7 +36,7 @@ async fn radiology(case: &Case, endpoint: Option<&str>) {
                 "client_id": RADIOLOGY}])
         },
     );
-    systems(case, &json!([]), &organisations).await;
+    systems(&case.stores, &json!([]), &organisations).await;
 }
 
 /// The performer's start of the `refer` task through `external`.
@@ -71,13 +71,13 @@ async fn a_performer_s_start_of_an_external_request_posts_it_and_its_callback_fi
 async fn posted() {
     let case = Box::pin(case()).await;
     let peer = crate::https_stub::start(0).await;
-    configure_at(&case, "https://lab.example/orders/order").await;
+    configure_at(&case.stores, "https://lab.example/orders/order").await;
     radiology(&case, Some(&format!("{}/requests", peer.base))).await;
     let addressee = Addressee::Organisation(Organisation {
         namespace: "local".to_owned(),
         id: "radiology".to_owned(),
     });
-    let (channel, cache, _key) = channel_to(&case, &peer, addressee).await;
+    let (channel, cache, _key) = channel_to(&case.stores, &peer, addressee).await;
     cache.refresh().await;
     let external = ExternalRequests::new(channel, cache);
 
@@ -126,13 +126,13 @@ async fn an_external_request_to_an_organisation_no_longer_configured_is_refused(
 async fn held() {
     let case = Box::pin(case()).await;
     let peer = crate::https_stub::start(0).await;
-    configure_at(&case, "https://lab.example/orders/order").await;
+    configure_at(&case.stores, "https://lab.example/orders/order").await;
     radiology(&case, None).await;
     let addressee = Addressee::Organisation(Organisation {
         namespace: "local".to_owned(),
         id: "radiology".to_owned(),
     });
-    let (channel, cache, _key) = channel_to(&case, &peer, addressee).await;
+    let (channel, cache, _key) = channel_to(&case.stores, &peer, addressee).await;
     cache.refresh().await;
     let external = ExternalRequests::new(channel, cache);
 
@@ -160,9 +160,9 @@ async fn a_completing_callback_binds_its_declared_outputs_and_refuses_an_undecla
 /// The body of the outputs case.
 async fn outputs() {
     let case = Box::pin(case()).await;
-    configure_at(&case, "https://lab.example/orders/order").await;
+    configure_at(&case.stores, "https://lab.example/orders/order").await;
     operations(
-        &case,
+        &case.stores,
         &json!([{"name": "order", "endpoint": "https://lab.example/orders/order",
             "class": "logistics", "outputs": [{"name": "code", "type": "String"}]}]),
     )
