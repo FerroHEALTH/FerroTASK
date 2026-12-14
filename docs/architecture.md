@@ -4095,8 +4095,8 @@ its own form (master11, master13).
   the activation of 64 tasks to its allocation bound, and one evaluation of
   each example module to its allocation ceiling (`dhat`). Times run in
   `perf.yml` on a runner alone, weekly and on the release lane: a worklist
-  page under p99 200 ms at 50,000 executions, with page 10 within 10% of
-  page 1, a transition
+  page under p99 200 ms at 50,000 executions, with the median of page 10
+  within 10% and 1 ms of page 1's over interleaved calls, a transition
   under 50 ms at 64 tasks, a cold CDS Hooks call within section 11.2's
   p99 400 ms, and 8 commits in flight at 6 times the rate of 1. The core
   benchmark fails when a burst of 5,000 timers through `Scheduler::run` on
