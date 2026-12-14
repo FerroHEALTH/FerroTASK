@@ -27,7 +27,7 @@
       ],
       "expect": {
         "execution": {
-          "/definition/value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0",
+          "/definition/value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0-rc.1",
           "/manifest": null,
           "/modules/0/value": "org.example::sepsis_screen.v1.2.0",
           "/status": "planned"

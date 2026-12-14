@@ -123,3 +123,46 @@ pub(crate) fn assert_refused(document: &Value, rule: Rule, path: &str, invariant
     assert_eq!(refusal.path, path, "the path: {refusal}");
     assert_eq!(refusal.invariant(), invariant, "the invariant: {refusal}");
 }
+
+/// Publishes `document` as an author's publishing step does: the state
+/// `published`, the identifier without its version modifier, and an
+/// `authentication` with the digest of its canonical form, a signature and
+/// an approval of that digest (PROC 2.0.0 draft, "Approval and
+/// publication"). The signature is a fixture; the loader checks it is
+/// present, and the digest it checks against the canonical form.
+pub(crate) fn publish(document: &mut Value) -> Result<(), String> {
+    document["description"]["lifecycle_state"] = "published".into();
+    let id = document["definition_id"]["value"]
+        .as_str()
+        .ok_or("the definition has no identifier")?;
+    let version = id.rfind(".v").ok_or("the identifier names no version")?;
+    let released = id
+        .get(version..)
+        .and_then(|tail| tail.find('-'))
+        .and_then(|dash| id.get(..version + dash))
+        .unwrap_or(id)
+        .to_owned();
+    document["definition_id"]["value"] = released.into();
+    let bytes = ferrotask_tp::canonical::artefact_bytes(document).map_err(|e| e.to_string())?;
+    let digest = serde_json::json!({"_type": "CONTENT_DIGEST", "algorithm": "sha-256",
+        "value": ferrotask_tp::canonical::DigestAlgorithm::Sha256.hex(&bytes)});
+    document["authentication"] = serde_json::json!({
+        "_type": "ARTEFACT_AUTHENTICATION",
+        "digest": digest,
+        "signatures": [{"_type": "ARTEFACT_SIGNATURE", "format": "openpgp",
+            "signer": "example signer", "key_id": "0000000000000000",
+            "created": {"_type": "Iso8601_date_time", "value": "2027-01-01T00:00:00Z"},
+            "value": "fixture"}],
+        "approvals": [{"_type": "ARTEFACT_APPROVAL", "approver": "example approver",
+            "approved": {"_type": "Iso8601_date_time", "value": "2027-01-01T00:00:00Z"},
+            "digest": digest}]
+    });
+    Ok(())
+}
+
+/// The worked plan, published as [`publish`] does.
+pub(crate) fn published() -> Value {
+    let mut document = example();
+    publish(&mut document).expect("the worked plan publishes");
+    document
+}

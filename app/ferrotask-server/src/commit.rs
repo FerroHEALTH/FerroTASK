@@ -503,7 +503,7 @@ fn canonical_act(
     act: &openehr_cds::draft::cds_3_0::result::unattended_act_record::UnattendedActRecord,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
     let value: serde_json::Value = serde_json::to_value(act)?;
-    Ok(ferrotask_cds::canonical::jcs_data(&value)?)
+    Ok(ferrotask_tp::canonical::jcs_data(&value)?)
 }
 
 /// The refusal class of a decision-keyed point held because its

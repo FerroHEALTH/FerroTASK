@@ -343,10 +343,8 @@ async fn the_sixth_review_tables_hold_their_rules() {
 }
 
 #[tokio::test]
-async fn an_artefact_is_keyed_by_its_canonical_bytes_and_only_a_module_keeps_an_authentication() {
-    if !admitted(
-        "an_artefact_is_keyed_by_its_canonical_bytes_and_only_a_module_keeps_an_authentication",
-    ) {
+async fn an_artefact_is_keyed_by_its_canonical_bytes_and_keeps_a_bounded_authentication() {
+    if !admitted("an_artefact_is_keyed_by_its_canonical_bytes_and_keeps_a_bounded_authentication") {
         return;
     }
     let (postgres, owner) = migrated().await;
@@ -365,11 +363,12 @@ async fn an_artefact_is_keyed_by_its_canonical_bytes_and_only_a_module_keeps_an_
     .await;
     refused_by(
         &application,
-        &row(ARTEFACT, "tp", "'\\x7b7d'"),
+        &row(ARTEFACT, "tp", "decode(repeat('aa', 1048577), 'hex')"),
         "artefact_authentication",
     )
     .await;
-    run(&application, row(ARTEFACT, "cds", "'\\x7b7d'"))
+    // NOTE: PROC 2.0.0 draft, "Approval and publication": a definition keeps its authentication beside its canonical form, as a module does.
+    run(&application, row(ARTEFACT, "tp", "'\\x7b7d'"))
         .await
         .unwrap();
 }

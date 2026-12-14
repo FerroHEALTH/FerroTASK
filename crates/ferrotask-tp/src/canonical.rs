@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The canonical form of a module and its digests.
+//! The canonical form of an artefact, a decision module or a Task Planning
+//! definition, and its digests.
 //!
-//! The canonical form (CDS 3.0.0 draft, master12, Canonical form) is the
-//! JSON Canonicalization Scheme of RFC 8785 over the JSON form with the root
-//! member `authentication` removed; its digest (Digests and signatures) is
-//! SHA-256 or SHA3-512.
+//! The canonical form (CDS 3.0.0 draft, master12, Canonical form; PROC
+//! 2.0.0 draft, "Approval and publication") is the JSON Canonicalization
+//! Scheme of RFC 8785 over the JSON form with the root member
+//! `authentication` removed; its digest (Digests and signatures) is SHA-256
+//! or SHA3-512.
 
 use openehr_rm::v1_2::common::change_control::canonical_form_impl::{
     canonical_json, canonical_object,
@@ -59,7 +61,7 @@ pub fn digest_matches(algorithm: &str, value: &str, bytes: &[u8]) -> bool {
     DigestAlgorithm::from_name(algorithm).is_some_and(|algorithm| algorithm.hex(bytes) == value)
 }
 
-/// Returns the canonical bytes of a module's JSON form: RFC 8785 over the
+/// Returns the canonical bytes of an artefact's JSON form: RFC 8785 over the
 /// form with the root member `authentication` removed, written by the RFC
 /// 8785 writer of `openehr-rm`.
 ///
@@ -69,9 +71,9 @@ pub fn digest_matches(algorithm: &str, value: &str, bytes: &[u8]) -> bool {
 /// IEEE 754 double form, which RFC 8785 section 3.2.2.3 requires.
 #[expect(
     clippy::disallowed_types,
-    reason = "the JSON form of a module is the wire seam its canonical form is taken over (master12)"
+    reason = "the JSON form of an artefact is the wire seam its canonical form is taken over (master12)"
 )]
-pub fn module_bytes(form: &serde_json::Value) -> Result<Vec<u8>, NotCanonicalisable> {
+pub fn artefact_bytes(form: &serde_json::Value) -> Result<Vec<u8>, NotCanonicalisable> {
     let text = match form {
         serde_json::Value::Object(members) => canonical_object(
             members
@@ -85,8 +87,8 @@ pub fn module_bytes(form: &serde_json::Value) -> Result<Vec<u8>, NotCanonicalisa
     Ok(text.into_bytes())
 }
 
-/// Returns the RFC 8785 bytes of the root member `authentication` of a
-/// module's JSON form, `None` when the form carries none.
+/// Returns the RFC 8785 bytes of the root member `authentication` of an
+/// artefact's JSON form, `None` when the form carries none.
 ///
 /// The canonical form leaves the member out (master12, Canonical form), so a
 /// store that keeps the canonical bytes keeps these beside them, and
@@ -98,7 +100,7 @@ pub fn module_bytes(form: &serde_json::Value) -> Result<Vec<u8>, NotCanonicalisa
 /// form.
 #[expect(
     clippy::disallowed_types,
-    reason = "the JSON form of a module is the wire seam its authentication is read from (master12)"
+    reason = "the JSON form of an artefact is the wire seam its authentication is read from (master12)"
 )]
 pub fn authentication_bytes(
     form: &serde_json::Value,
@@ -106,22 +108,22 @@ pub fn authentication_bytes(
     form.get("authentication").map(jcs_data).transpose()
 }
 
-/// Returns a module's JSON form from its canonical bytes and the RFC 8785
+/// Returns an artefact's JSON form from its canonical bytes and the RFC 8785
 /// bytes of its `authentication` member, as [`authentication_bytes`] took
 /// them: the canonical bytes alone when it carries none.
 ///
 /// # Errors
 ///
-/// Returns [`NoModuleObject`] when `canonical` is no JSON object.
+/// Returns [`NoArtefactObject`] when `canonical` is no JSON object.
 pub fn signed_form(
     canonical: &[u8],
     authentication: Option<&[u8]>,
-) -> Result<Vec<u8>, NoModuleObject> {
+) -> Result<Vec<u8>, NoArtefactObject> {
     let Some(authentication) = authentication else {
         return Ok(canonical.to_vec());
     };
     let Some((b'{', members)) = canonical.split_first() else {
-        return Err(NoModuleObject);
+        return Err(NoArtefactObject);
     };
     let mut form = Vec::with_capacity(canonical.len() + authentication.len() + 20);
     form.extend_from_slice(b"{\"authentication\":");
@@ -136,7 +138,7 @@ pub fn signed_form(
 /// Canonical bytes that are no JSON object, which no module's are.
 #[derive(Debug, thiserror::Error)]
 #[error("the canonical bytes are no JSON object")]
-pub struct NoModuleObject;
+pub struct NoArtefactObject;
 
 /// Returns the RFC 8785 bytes of an RM value's canonical JSON, such as an
 /// entry an evaluation records by digest (master10, `INPUT_RECORD.digest`).
@@ -165,13 +167,13 @@ pub struct NotCanonicalisable(#[source] serde_json::Error);
 mod tests {
     use serde_json::json;
 
-    use super::{DigestAlgorithm, authentication_bytes, module_bytes, signed_form};
+    use super::{DigestAlgorithm, artefact_bytes, authentication_bytes, signed_form};
 
     #[test]
     fn members_sort_by_utf16_and_strings_escape_by_rfc_8785() {
         let value =
             json!({"b": [1, true, null], "a": "x\u{1}\n\"é", "\u{20ac}": 1, "\u{1d11e}": 2});
-        let bytes = module_bytes(&value).expect("canonical");
+        let bytes = artefact_bytes(&value).expect("canonical");
         assert_eq!(
             String::from_utf8(bytes).expect("utf-8"),
             "{\"a\":\"x\\u0001\\n\\\"é\",\"b\":[1,true,null],\"\u{20ac}\":1,\"\u{1d11e}\":2}"
@@ -182,7 +184,7 @@ mod tests {
     fn a_real_is_written_as_its_ecmascript_number_form() {
         // NOTE: RFC 8785 section 3.2.2.3 writes every number as ECMAScript's Number-to-String does.
         let value = json!({"a": 1.5, "b": 22.0, "c": 1e21, "d": -0.000_001});
-        let bytes = module_bytes(&value).expect("canonical");
+        let bytes = artefact_bytes(&value).expect("canonical");
         assert_eq!(
             String::from_utf8(bytes).expect("utf-8"),
             "{\"a\":1.5,\"b\":22,\"c\":1e+21,\"d\":-0.000001}"
@@ -200,9 +202,9 @@ mod tests {
     }
 
     #[test]
-    fn the_module_form_drops_its_authentication() {
+    fn the_artefact_form_drops_its_authentication() {
         let form = json!({"id": 1, "authentication": {"x": 1}});
-        assert_eq!(module_bytes(&form).expect("integers"), b"{\"id\":1}");
+        assert_eq!(artefact_bytes(&form).expect("integers"), b"{\"id\":1}");
     }
 
     #[test]
@@ -212,13 +214,13 @@ mod tests {
     )]
     fn the_signed_form_joins_the_authentication_to_the_canonical_form() {
         let form = json!({"id": 1, "authentication": {"x": [1, 2]}});
-        let canonical = module_bytes(&form).expect("integers");
+        let canonical = artefact_bytes(&form).expect("integers");
         let authentication = authentication_bytes(&form).expect("integers");
         assert_eq!(authentication.as_deref(), Some(&b"{\"x\":[1,2]}"[..]));
         let signed = signed_form(&canonical, authentication.as_deref()).expect("an object");
         let read: serde_json::Value = serde_json::from_slice(&signed).expect("JSON");
         assert_eq!(read, form);
-        assert_eq!(module_bytes(&read).expect("integers"), canonical);
+        assert_eq!(artefact_bytes(&read).expect("integers"), canonical);
         assert_eq!(
             signed_form(b"{}", Some(b"{}")).expect("an object"),
             b"{\"authentication\":{}}"

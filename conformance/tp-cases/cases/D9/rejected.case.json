@@ -1,0 +1,33 @@
+{
+  "rule": "D9",
+  "title": "PROC 2.0.0 draft, Conformance D9: a loader refuses a definition in rejected",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/description/lifecycle_state",
+            "value": "rejected"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D9",
+            "path": "/description/lifecycle_state"
+          }
+        ]
+      }
+    }
+  ]
+}

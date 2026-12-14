@@ -11,8 +11,8 @@
     reason = "the tests build module variants on their JSON form"
 )]
 
-use ferrotask_cds::canonical::DigestAlgorithm;
 use ferrotask_cds::suite;
+use ferrotask_tp::canonical::DigestAlgorithm;
 use serde_json::{Value, json};
 
 use crate::evaluation::{engine, loaded};
