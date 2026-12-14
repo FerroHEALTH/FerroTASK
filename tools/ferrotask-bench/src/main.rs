@@ -42,12 +42,17 @@
 //! records (#897): one workload of evaluations of the CHA2DS2-VASc example
 //! module kept whole, as every result was before, and kept only when the
 //! request sets `record` or the result emits a card or an action (CDS 3.0.0
-//! draft master10, "Kept results and decision records").
+//! draft master10, "Kept results and decision records"), and what one
+//! evaluation of each example module costs in allocations, bytes and time
+//! (#889); `--cost-only` measures the cost alone.
 #![expect(
     clippy::print_stdout,
     clippy::print_stderr,
     reason = "a tool crate reports its measures on stdio"
 )]
+
+#[global_allocator]
+static ALLOCATOR: dhat::Alloc = dhat::Alloc;
 
 mod change;
 mod core;

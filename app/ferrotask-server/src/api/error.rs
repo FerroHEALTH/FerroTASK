@@ -156,6 +156,9 @@ pub mod proc {
     pub const DEFINITION: Code = proc("P-DEFINITION", StatusCode::CONFLICT);
     /// The definition may not be deployed.
     pub const NOT_DEPLOYABLE: Code = proc("P-NOT-DEPLOYABLE", StatusCode::CONFLICT);
+    /// A published definition carries no approval of its digest (PROC
+    /// 2.0.0 draft, "Approval and publication").
+    pub const NOT_APPROVED: Code = proc("P-NOT-APPROVED", StatusCode::CONFLICT);
     /// The move is not in the table for the record's current state.
     pub const STATE: Code = proc("P-STATE", StatusCode::CONFLICT);
     /// A parameter is missing, unknown or ill-typed.

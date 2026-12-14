@@ -8,7 +8,7 @@
 //! generated `openehr-cds` draft model and runs every load check of master13,
 //! reporting each failing check with its code and JSON pointer
 //! ([`refusal`]). A loaded module ([`set::LoadedModule`]) keeps its canonical
-//! bytes ([`canonical`]), its resolved imports and every expression as
+//! bytes ([`ferrotask_tp::canonical`]), its resolved imports and every expression as
 //! typed at load, so an evaluation reads it as it is. The loader does no
 //! I/O: the trusted keys ([`trust`]), the templates the CDR served
 //! ([`artefact`]) and the Task Planning definitions come in a
@@ -19,7 +19,6 @@
 //! master10's evaluation service over a caller's CDR port.
 
 pub mod artefact;
-pub mod canonical;
 mod card_text;
 pub mod cell;
 mod check;

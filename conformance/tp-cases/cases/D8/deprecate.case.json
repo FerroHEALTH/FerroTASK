@@ -12,7 +12,8 @@
       "action": "load",
       "definition": {
         "base": "sepsis_screening",
-        "edits": []
+        "edits": [],
+        "publish": true
       },
       "expect": "accepted"
     },

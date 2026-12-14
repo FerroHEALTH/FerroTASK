@@ -33,7 +33,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::execution::head::item_head;
-use crate::execution::{self, Change, ExecutionError, Write};
+use crate::execution::{self, Change, ExecutionError, Stored, Write};
 use crate::history::{self, Head};
 use crate::moves::{self as store_moves};
 use crate::seal::SubjectKey;
@@ -86,6 +86,29 @@ pub async fn read_task(
         task: *record,
         row_version: stored.row_version,
         home,
+    })
+}
+
+/// Reads the task execution `task` alone, as a write's answer carries it:
+/// one statement, with no read of its execution or groups.
+///
+/// # Errors
+///
+/// As [`read_task`].
+pub async fn stored_task(
+    pool: &PgPool,
+    task: Uuid,
+    key: Option<&SubjectKey>,
+) -> Result<Stored<TaskExecution>, ExecutorError> {
+    let mut conn = pool.acquire().await?;
+    let stored = execution::item(&mut conn, task, key).await?;
+    let ItemExecution::TaskExecution(record) = stored.record else {
+        return Err(ExecutorError::NotATask);
+    };
+    Ok(Stored {
+        execution_id: stored.execution_id,
+        record: *record,
+        row_version: stored.row_version,
     })
 }
 

@@ -274,13 +274,13 @@ pub async fn apply(
             continue;
         };
         let raw = RawValue::from_string(planned.value.clone())?;
-        let entry = RawValue::from_string(serde_json::to_string(&MigrationEntry {
+        let entry = serde_json::value::to_raw_value(&MigrationEntry {
             kind: "settings_migration",
             group: group.name(),
             from: planned.from,
             to: planned.to,
             value: &raw,
-        })?)?;
+        })?;
         let inserted = insert(
             &mut tx,
             NewRow {
@@ -346,21 +346,16 @@ async fn seed(store: &Store, lane: &Lane, report: &mut Report) -> Result<(), Mig
     }
     let values = missing
         .iter()
-        .map(|group| {
-            Ok((
-                *group,
-                RawValue::from_string(group.default_value().to_json()?)?,
-            ))
-        })
+        .map(|group| Ok((*group, group.default_value().to_raw()?)))
         .collect::<Result<Vec<_>, serde_json::Error>>()?;
-    let entry = RawValue::from_string(serde_json::to_string(&SeedEntry {
+    let entry = serde_json::value::to_raw_value(&SeedEntry {
         kind: "settings_seed",
         schema_version: SCHEMA_VERSION,
         groups: values
             .iter()
             .map(|(group, raw)| (group.name(), raw.as_ref()))
             .collect(),
-    })?)?;
+    })?;
     let appended = match append(&mut tx, lane.signer(), &entry, lane.view()).await {
         Ok(appended) => appended,
         Err(error) => {

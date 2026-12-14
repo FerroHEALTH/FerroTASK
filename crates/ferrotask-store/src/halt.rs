@@ -134,16 +134,13 @@ pub async fn set(
     } else {
         EntryType::HaltRelease
     };
-    let entry = RawValue::from_string(
-        serde_json::to_string(&Entry {
-            kind: kind.name(),
-            scope: change.scope.name(),
-            artefact_hash: change.scope.hash().map(hex::encode),
-            set_by: change.set_by,
-            reason: change.reason,
-        })
-        .map_err(HaltError::Entry)?,
-    )
+    let entry = serde_json::value::to_raw_value(&Entry {
+        kind: kind.name(),
+        scope: change.scope.name(),
+        artefact_hash: change.scope.hash().map(hex::encode),
+        set_by: change.set_by,
+        reason: change.reason,
+    })
     .map_err(HaltError::Entry)?;
     let appended = append(tx, signer, &entry, view).await?;
     insert(tx, change, &appended).await?;

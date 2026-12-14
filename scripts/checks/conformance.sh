@@ -88,7 +88,7 @@ readonly CORPORA=(
 # One benchmark measure per line: results name under conformance/bench/,
 # badge file, label, logo, measure. The history benchmark is #430 and its
 # job measures #453; the change benchmark is #431, the core benchmark #429,
-# the definition benchmark #428 and the evaluation benchmark #897.
+# the definition benchmark #428 and the evaluation benchmark #897 and #889.
 readonly BENCHES=(
   "history|bench-history|History append p99|database|append"
   "history|bench-checkpoint|Head checkpoint|database|checkpoint"
@@ -100,6 +100,7 @@ readonly BENCHES=(
   "definition|bench-execution-bytes|Bytes per execution|database|execution_bytes"
   "definition|bench-activation|Activation p99|scale|activation"
   "evaluation|bench-record-storage|Decision record storage|database|record_storage"
+  "evaluation|bench-evaluation-allocations|Allocations per evaluation|scale|evaluation_allocations"
 )
 
 # One lane per line: workflow file, label. The perf gate is #97.
@@ -230,7 +231,8 @@ pq_locations() {
 # 500k`, `3518/s at 500k`), or the bytes per execution or activation p99 of
 # the reference executions (`4.2 kB at 50k`, `12.3 ms at 50k`), or the share
 # of decision record bytes the keep rule saves over keeping every result
-# (`67% saved at 3k`).
+# (`67% saved at 3k`), or the most allocations one evaluation of an example
+# module makes (`1438 at most`).
 bench_message() {
   case "$2" in
     append)
@@ -252,6 +254,8 @@ bench_message() {
       jq -er '.reference.executions | select(. != null) | "\(.activate_p99_millis) ms at \(if .count >= 1000 then "\(.count / 1000 | floor)k" else .count end)"' "$1" ;;
     timer_claims)
       jq -er 'select(.burst != null) | "\(.burst.claims_per_second)/s at \(if .armed_timers >= 1000 then "\(.armed_timers / 1000 | floor)k" else .armed_timers end)"' "$1" ;;
+    evaluation_allocations)
+      jq -er '.costs | select(. != null and length > 0) | map(.allocations_per_evaluation) | max | "\(.) at most"' "$1" ;;
     record_storage)
       jq -er 'select(.every_result_kept.body_bytes > 0) | "\(100 - (.kept_by_the_rule.body_bytes * 100 / .every_result_kept.body_bytes | round))% saved at \(if .evaluations >= 1000 then "\(.evaluations / 1000 | floor)k" else .evaluations end)"' "$1" ;;
     *) return 1 ;;

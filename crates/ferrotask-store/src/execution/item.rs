@@ -38,7 +38,7 @@ async fn insert_item(
              record_sealed, seal_algorithm, owner_index, owner_ref_index, focus_index, \
              index_algorithm, priority_code, priority_rank, due_second, due_nanosecond, \
              due_unread, available_second, available_nanosecond, available_unread) \
-             SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15, \
+             SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::json, $12, $13, $14, $15, \
              $16, $17, $18, $19, $20, $21, $22, $23, $24, $25 \
              WHERE EXISTS (SELECT FROM task_plan_execution \
                WHERE plan_execution_id = $3 AND execution_id = $2)",
@@ -133,7 +133,7 @@ pub(super) async fn write_item(
     let state = state.ok_or(ExecutionError::Unknown)?;
     let updated = crate::worklist::bind_task_columns(
         sqlx::query(
-            "UPDATE item_execution SET state = $2, key_id = $3, record = $4::jsonb, \
+            "UPDATE item_execution SET state = $2, key_id = $3, record = $4::json, \
              record_sealed = $5, seal_algorithm = $6, row_version = row_version + 1, \
              owner_index = $8, owner_ref_index = $9, focus_index = $10, index_algorithm = $11, \
              priority_code = $12, priority_rank = $13, due_second = $14, due_nanosecond = $15, \

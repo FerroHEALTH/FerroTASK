@@ -1,0 +1,47 @@
+{
+  "rule": "D9",
+  "title": "PROC 2.0.0 draft, Conformance D9 and PROC_DEFINITION.Inv_published_authenticated: a published definition without authentication is refused, and one carrying its digest, a signature and an approval loads",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/description/lifecycle_state",
+            "value": "published"
+          },
+          {
+            "op": "replace",
+            "path": "/definition_id/value",
+            "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D9",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [],
+        "publish": true
+      },
+      "expect": "accepted"
+    }
+  ]
+}

@@ -129,7 +129,7 @@ pub fn evaluate(
 /// object and [`FocusError::Reference`] for one that is no `OBJECT_REF`.
 pub fn reference(value: &ElValue) -> Result<ObjectRef, FocusError> {
     let json = ContextValues::object_json(value).ok_or(FocusError::NotAReference)?;
-    serde_json::from_value(json.clone()).map_err(FocusError::Reference)
+    <ObjectRef as serde::Deserialize>::deserialize(json).map_err(FocusError::Reference)
 }
 
 /// Evaluates the inline context expression `expression` over the context

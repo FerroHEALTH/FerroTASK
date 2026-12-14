@@ -56,7 +56,7 @@ async fn evaluate(change: impl FnOnce(&mut Value)) -> EvaluationResult {
 
 /// The RFC 8785 text of an output value's canonical JSON (master12).
 fn written(value: &Value) -> String {
-    String::from_utf8(ferrotask_cds::canonical::jcs_data(value).expect("canonical")).expect("UTF-8")
+    String::from_utf8(ferrotask_tp::canonical::jcs_data(value).expect("canonical")).expect("UTF-8")
 }
 
 /// Evaluates `outputs` and returns each output's state and written value.

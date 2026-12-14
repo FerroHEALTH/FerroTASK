@@ -244,7 +244,7 @@ pub async fn create(
         "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, \
          replaces, key_id, record, record_sealed, seal_algorithm, definition_id, subject_index, \
          subject_index_algorithm) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7::json, $8, $9, $10, $11, $12)",
     )
     .bind(id)
     .bind(artefact.as_slice())
