@@ -201,7 +201,7 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `ferrohealth-health` | `0.1.1` | FerroSYS |
 | `ferrohealth-server` | `0.17.0` | FerroSYS |
 | `ferrohealth-usage-report` | `0.10.0` | FerroSYS |
-| `ferrohealth-perf` | `0.32.0` | FerroSYS |
+| `ferrohealth-perf` | `0.33.1` | FerroSYS |
 | `ferrohealth-openpgp-pq` | `=0.1.0` | FerroSYS |
 | `ferrohealth-smart` | `0.44.0` | FerroSMART |
 | `ferrohealth-session` | `0.39.0` | FerroSMART |

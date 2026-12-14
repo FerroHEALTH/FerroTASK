@@ -14,10 +14,11 @@
 //! load of [`Options::executions`] active executions of one approved work
 //! plan, writes the configuration with its service identity, onward
 //! exchange and access record lane, and starts `ferrotask serve` from
-//! `--binary` on `--port`. It then writes `arm.env`
-//! in `--dir`: the server's process id and URL, the database URL the tool
-//! counts transactions on, and the plan's per-arm values. It stops the
-//! server and the database on `SIGTERM` or `SIGINT`.
+//! `--binary` on `--port`. It then writes the values file of
+//! `ferrohealth-perf gate` at `--values`: the server's process id and URL,
+//! the database URL the tool counts transactions on, the plan's per-arm
+//! values, and the command that stops the arm. It stops the server and the
+//! containers on `SIGTERM` or `SIGINT`.
 //!
 //! The executions are named [`execution`]`(n)`, the same in every arm, so
 //! the plan's counter reaches the same execution in both; each holds one
@@ -88,9 +89,13 @@ pub(crate) struct Options {
     /// The `ferrotask` binary the arm serves.
     #[arg(long)]
     binary: PathBuf,
-    /// The arm's work directory, which `arm.env` is written to.
+    /// The arm's work directory: its keys, configuration and logs.
     #[arg(long)]
     dir: PathBuf,
+    /// The values file `ferrohealth-perf gate` reads the arm from
+    /// (`FERROHEALTH_PERF_VALUES`).
+    #[arg(long)]
+    values: PathBuf,
     /// The loopback port the server listens on.
     #[arg(long)]
     port: u16,
@@ -610,14 +615,16 @@ async fn identity(
     Ok((reference, authority, ehrs))
 }
 
-/// Writes `values` into `arm.env` in `dir` at once, one `NAME=VALUE` a
-/// line, so a reader that sees the file sees all of it.
-fn publish(dir: &Path, values: &[(&str, String)]) -> Result<(), ArmError> {
+/// Writes `values` to the values file `path` at once, one `KEY=VALUE` a
+/// line, so the gate never reads half of it (`ferrohealth-perf gate`, the
+/// values file).
+fn publish(path: &Path, values: &[(&str, String)]) -> Result<(), ArmError> {
     let text = values.iter().fold(String::new(), |text, (name, value)| {
         text + name + "=" + value + "\n"
     });
-    std::fs::write(dir.join("arm.env.tmp"), text)?;
-    std::fs::rename(dir.join("arm.env.tmp"), dir.join("arm.env"))?;
+    let written = path.with_extension("tmp");
+    std::fs::write(&written, text)?;
+    std::fs::rename(written, path)?;
     Ok(())
 }
 
@@ -727,7 +734,7 @@ pub(crate) async fn run(options: &Options) -> Result<bool, ArmError> {
         return Err(error);
     }
     publish(
-        &dir,
+        &options.values,
         &[
             ("PID", server.id().to_string()),
             ("URL", format!("http://127.0.0.1:{}", options.port)),
@@ -736,10 +743,14 @@ pub(crate) async fn run(options: &Options) -> Result<bool, ArmError> {
                 format!("{}&sslrootcert={ca}", database.url()),
             ),
             (
-                "TOKEN",
-                token(&issuer, options.port, Duration::from_hours(4))?,
+                "VAR",
+                format!(
+                    "TOKEN={}",
+                    token(&issuer, options.port, Duration::from_hours(4))?
+                ),
             ),
-            ("VERSION", version.to_string()),
+            ("VAR", format!("VERSION={version}")),
+            ("STOP", format!("kill -TERM {}", std::process::id())),
         ],
     )?;
     println!("perf-arm: ready on port {}", options.port);
