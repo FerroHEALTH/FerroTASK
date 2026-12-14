@@ -110,9 +110,6 @@ pub enum Decider {
     /// A party that matches the `PERFORMER_SPEC` of the target task, or of
     /// the task plan of a group, choice or plan.
     Performer,
-    /// A party that holds the deployment's role for confirming automated
-    /// moves.
-    ConfirmingRole,
     /// Any other party.
     Unentitled,
 }

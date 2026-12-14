@@ -337,7 +337,7 @@ impl Reevaluator {
             &NewRecord {
                 uid,
                 artefact_kind: ArtefactKind::Cds,
-                data_category: &module.deployment.data_category.code_string,
+                data_category: &module.deployment.category(),
                 body: &body,
             },
         )

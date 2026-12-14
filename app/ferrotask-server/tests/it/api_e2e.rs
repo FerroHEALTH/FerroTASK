@@ -45,7 +45,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use crate::commit_e2e::adapter;
 
 /// A CDR port at `url` as [`adapter`] makes one.
-fn adapter_at(url: &str) -> ItsRestCdr {
+pub(crate) fn adapter_at(url: &str) -> ItsRestCdr {
     use ferrotask_cdr::adapter::{Config, client_tls};
     use openehr_its::rest::client::{Credentials, RetryPolicy};
     let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
@@ -679,6 +679,10 @@ async fn through_the_api() {
     let (status, unready) = case.post("/deployment", &deploy("1.0.0")).await;
     assert_eq!(StatusCode::CONFLICT, status, "{unready}");
     approve(&case.stores, &hash).await;
+    let mut undeclared = deploy("1.0.0");
+    undeclared["confirming_role"] = json!("nurse");
+    let (status, refused) = case.post("/deployment", &undeclared).await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "{refused}");
     let mut misplaced = deploy("1.0.0");
     misplaced["language"] = json!("nl");
     let (status, refused) = case.post("/deployment", &misplaced).await;

@@ -39,6 +39,8 @@ mod control;
 #[cfg(test)]
 mod decision_call;
 #[cfg(test)]
+mod deployment;
+#[cfg(test)]
 mod dispatch;
 #[cfg(test)]
 mod dispatch_arguments;

@@ -85,8 +85,9 @@ fn literals(chapter: &str, from: &str) -> Vec<String> {
 /// deployment load codes of the FerroHEALTH governance profile, the
 /// statuses of master10, the hit policies of master08, and the allowed
 /// unattended act of master13, The conformance suite. The profile's grant
-/// codes refine `A-NOT-AUTHORISED` over grants a test case cannot hold, so
-/// the server's tests cover them.
+/// codes refine `A-NOT-AUTHORISED` over grants a test case cannot hold, and
+/// `L-DEPLOYMENT-MEMBER` refuses a work plan's deployment, which a module
+/// case cannot make, so the server's tests cover them.
 fn draft_rules() -> BTreeSet<String> {
     let profile =
         std::fs::read_to_string(root().join("docs/governance/ferrohealth_governance_profile.adoc"))
@@ -104,7 +105,7 @@ fn draft_rules() -> BTreeSet<String> {
             profile
                 .lines()
                 .filter_map(code)
-                .filter(|code| code.starts_with("L-")),
+                .filter(|code| code.starts_with("L-") && code != "L-DEPLOYMENT-MEMBER"),
         )
         .collect();
     rules.extend(

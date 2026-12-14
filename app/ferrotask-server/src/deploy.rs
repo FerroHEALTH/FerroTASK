@@ -30,7 +30,7 @@ use ferrotask_store::store::Store;
 use ferrotask_cds::refusal::LoadCode;
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::change::watch::specs;
-use ferrotask_engine::governance::{DefinitionKind, Deployment};
+use ferrotask_engine::governance::Deployment;
 use ferrotask_engine::retrieve::templates::Templates;
 use ferrotask_store::artefact::ArtefactError;
 use ferrotask_store::history::ArtefactKind;
@@ -176,11 +176,11 @@ pub struct Definition<'a> {
     pub set_by: &'a str,
 }
 
-/// The refusals of each member of `deployment` that does not apply to a
-/// definition of `kind` (the governance profile, `L-DEPLOYMENT-MEMBER`).
-fn misplaced(deployment: &Deployment, kind: DefinitionKind) -> Vec<(String, String)> {
+/// The refusals of each member of a work plan's `deployment` that applies
+/// only to a decision module (the governance profile, `L-DEPLOYMENT-MEMBER`).
+fn misplaced(deployment: &Deployment) -> Vec<(String, String)> {
     deployment
-        .misplaced(kind)
+        .module_members()
         .into_iter()
         .map(|pointer| {
             let code = LoadCode::DeploymentMember.to_string();
@@ -301,7 +301,7 @@ impl Deployer {
                 (queries, Vec::new())
             }
             ArtefactKind::Tp => {
-                let refused = misplaced(deployment, DefinitionKind::WorkPlan);
+                let refused = misplaced(deployment);
                 if !refused.is_empty() {
                     return Err(DefinitionError::Refused(refused));
                 }
