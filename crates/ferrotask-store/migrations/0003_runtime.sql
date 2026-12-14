@@ -230,10 +230,15 @@ CREATE INDEX item_execution_tasks_by_state ON item_execution (state, execution_i
   WHERE NOT is_group;
 -- The task executions in the order query_worklist offers them (PROC 2.0.0
 -- draft, "Worklist operations": priority, due time, available time, uid),
--- which a page walks and leaves at its last task.
+-- which a page walks from its continuation's place and leaves at its last
+-- task. Each NULLS LAST column folds NULL into a value past every value it
+-- holds, so one row-value comparison walks the index; a uuid orders as its
+-- text does in the "C" collation.
 CREATE INDEX item_execution_worklist_order ON item_execution (
-  priority_rank, due_second, due_nanosecond, available_second, available_nanosecond,
-  ((item_execution_id::text) COLLATE "C")
+  (coalesce(priority_rank::integer, 2147483647)),
+  (coalesce(due_second, 9223372036854775807)), (coalesce(due_nanosecond, 0)),
+  (coalesce(available_second, 9223372036854775807)), (coalesce(available_nanosecond, 0)),
+  item_execution_id
 ) WHERE NOT is_group;
 -- The task executions with a time that is no instant, which refuse a
 -- worklist query that selects them (rule W1).
