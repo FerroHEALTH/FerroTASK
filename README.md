@@ -95,25 +95,22 @@ and decision support to run over them, and for vendors of openEHR worklists and 
 |---|---|---|---|
 | Work plans | Task Planning 2.0.0 draft | Loads, approves and deploys work plans, runs their executions with tasks, groups, repeats, timers, holds and proposals, and keeps a hash-chained history of every event | built |
 | Rules in plans | Task Planning 2.0.0 draft, openEHR Expression Language | Evaluates a plan's conditions against the patient's data and calls decision modules for its decisions | built |
-| Decision modules | CDS 3.0.0 draft | Loads, approves and evaluates decision modules through the decision service (evaluation, trigger, discovery and feedback, with the composition being edited as a draft input), with a decision record for each evaluation and an explanation by reference | built |
+| Decision modules | CDS 3.0.0 draft | Loads, approves, deploys and evaluates decision modules through the decision service (evaluation, trigger, discovery and feedback, with the composition being edited as a draft input), keeping a result and its decision record when it is asked for, emits a card or an action, or is acted on, with a value-free explanation view | built |
 | Decision-time cards | HL7 CDS Hooks 2.0.1 | A CDS Hooks adapter onto the decision service, one service per hook binding of a deployment, with cards rendered from a module's outputs and feedback recorded | built |
 | The record | openEHR ITS-REST 1.1.0 | Reads by stored AQL, learns of changes from the CDR's change feed or an AQL poll, and commits each result as a contribution | built |
-| The worklist | Task Planning 2.0.0 draft | Who may claim, start and finish which task, filtered for each caller | built |
+| The worklist | Task Planning 2.0.0 draft | Who may claim, start and finish which task: filtered for each caller, held to the EHRs the caller's own token reads in the CDR, paged by a keyset continuation | built |
 | The viewer | none (FerroHEALTH's own design) | A server-drawn web viewer of plans, tasks and decision results, built with FerroUI | planned |
 
-The REST API is an openEHR ITS-REST binding under
-`/ferrotask/rest/openehr/v1`, described by its
-[OpenAPI 3.1 document](app/ferrotask-server/openapi.json) and the "REST
-binding (ITS)" chapters of the [Task Planning](docs/drafts/proc/openehr_proc.adoc)
-and [CDS](docs/drafts/cds/master14-rest_binding.adoc) drafts. CDS Hooks is
-served under `/cds-services`.
+The REST API is an openEHR ITS-REST binding under `/ferrotask/rest/openehr/v1`:
+49 resources, one address each, and 62 operations, described by its
+[OpenAPI 3.1 document](app/ferrotask-server/openapi.json). CDS Hooks is served under `/cds-services`.
 
-openEHR's Task Planning text, PROC Release-1.7.0, is RETIRED and its
-development line PAUSED, so FerroTASK implements FerroHEALTH's drafts
-([`docs/architecture.md`](docs/architecture.md) section 2). Every
-gap or error FerroTASK found in a text it reads is an issue labelled
-[`errata`](https://github.com/FerroHEALTH/FerroTASK/issues?q=label%3Aerrata),
-with what FerroTASK does there.
+The text comes in three layers. The [Task Planning](docs/drafts/proc/openehr_proc.adoc)
+and [CDS](docs/drafts/cds/openehr_cds.adoc) drafts state the model and its semantics, written
+for the openEHR community to adopt (PROC Release-1.7.0 is RETIRED). The
+[governance profile](docs/governance/ferrohealth_governance_profile.adoc) is FerroHEALTH's policy over
+the drafts' hooks, and [`docs/architecture.md`](docs/architecture.md) records how FerroTASK builds each rule.
+A gap FerroTASK found in a text is an [`errata`](https://github.com/FerroHEALTH/FerroTASK/issues?q=label%3Aerrata) issue.
 
 ## Quick start
 
