@@ -246,8 +246,8 @@ fn journal(dir: &Path) -> Result<JournalKey, ArmError> {
 }
 
 /// The configuration of the arm's server, its token endpoint at
-/// `authority`.
-fn config(dir: &Path, port: u16, store_url: &str, authority: &str) -> String {
+/// `authority` and its audit record repository at `repository`.
+fn config(dir: &Path, port: u16, store_url: &str, (authority, repository): (&str, &str)) -> String {
     let hex = |bytes: &[u8; 32]| hex::encode(bytes);
     let path = |name: &str| dir.join(name).display().to_string();
     format!(
@@ -298,13 +298,10 @@ jwks_file = {jwks:?}
 
 [audit]
 spool_dir = {spool:?}
+cleartext = true
 
 [audit.endpoint]
-url = "https://127.0.0.1:9/fhir"
-timeout = "1s"
-
-[audit.endpoint.retry]
-max_backoff = "1h"
+url = "{repository}/fhir"
 
 [journal.sink]
 kind = "file"
@@ -416,6 +413,17 @@ async fn authority(
         Duration::ZERO,
         Duration::from_secs(1),
     ));
+    Ok(origin)
+}
+
+/// An audit record repository that takes every record, over plain HTTP on
+/// loopback, so the server's audit spool drains as it would in production
+/// and never fills; returns its origin.
+async fn repository() -> Result<String, ArmError> {
+    let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let origin = format!("http://127.0.0.1:{}", tcp.local_addr()?.port());
+    let app = axum::Router::new().fallback(|| async { axum::http::StatusCode::OK });
+    tokio::spawn(async move { axum::serve(tcp, app).await });
     Ok(origin)
 }
 
@@ -677,7 +685,12 @@ pub(crate) async fn run(options: &Options) -> Result<bool, ArmError> {
     }
     std::fs::write(
         dir.join("ferrotask.toml"),
-        config(&dir, options.port, &application_url, &authority),
+        config(
+            &dir,
+            options.port,
+            &application_url,
+            (&authority, &repository().await?),
+        ),
     )?;
     let mut server = serve(&options.binary, &dir)?;
     if let Err(error) = ready(options.port, Duration::from_secs(60)) {
@@ -732,7 +745,7 @@ mod tests {
             std::path::Path::new("/arm"),
             18080,
             "postgres://task_app:task_app@localhost:5432/ferrotask?sslmode=verify-full",
-            "https://127.0.0.1:9443",
+            ("https://127.0.0.1:9443", "http://127.0.0.1:9444"),
         );
         ferrotask_server::config::Config::from_sources(Some(&text), &BTreeMap::new()).unwrap();
     }
