@@ -49,7 +49,7 @@ async fn a_practitioner_never_sees_the_tasks_of_an_ehr_the_cdr_refuses_their_tok
         (Compartment::Every, true),
         &recheck,
         &roles,
-        (0, 10),
+        (None, 10),
     )
     .await;
     assert_eq!(
@@ -59,7 +59,7 @@ async fn a_practitioner_never_sees_the_tasks_of_an_ehr_the_cdr_refuses_their_tok
     );
     assert_eq!(
         (3, None),
-        (total(&all), all.next_offset),
+        (total(&all), all.next),
         "the count is an upper bound that no CDR restriction lowers"
     );
     assert_eq!(
@@ -69,22 +69,25 @@ async fn a_practitioner_never_sees_the_tasks_of_an_ehr_the_cdr_refuses_their_tok
     );
 
     let mut paged = Vec::new();
-    let mut offset = Some(0);
+    let mut from = None;
     let mut read = 0;
-    while let Some(at) = offset {
+    loop {
         let one = read_by(
             &stores,
             &reads,
             (Compartment::Every, false),
             &recheck,
             &roles,
-            (at, 1),
+            (from, 1),
         )
         .await;
         paged.extend(executions(&one));
-        offset = one.next_offset;
         read += 1;
         assert!(read <= 3, "the continuation ends");
+        from = one.next;
+        if from.is_none() {
+            break;
+        }
     }
     assert_eq!(
         executions(&all),
@@ -111,19 +114,18 @@ async fn a_short_page_is_refilled_for_at_most_five_slices_then_answers_with_its_
     let reads = refusing(&refused);
     let recheck = answers(true);
     let roles = [nurse_role()];
-    let window = |at| (at, 1);
     let first = read_by(
         &stores,
         &reads,
         (Compartment::Every, false),
         &recheck,
         &roles,
-        window(0),
+        (None, 1),
     )
     .await;
     assert_eq!(
         (Vec::<String>::new(), Some(SLICES)),
-        (executions(&first), first.next_offset),
+        (executions(&first), first.next.map(|next| next.considered)),
         "after {SLICES} slices of unreadable tasks the page answers short with its continuation"
     );
     let rest = read_by(
@@ -132,12 +134,12 @@ async fn a_short_page_is_refilled_for_at_most_five_slices_then_answers_with_its_
         (Compartment::Every, false),
         &recheck,
         &roles,
-        window(SLICES),
+        (first.next, 1),
     )
     .await;
     assert_eq!(
-        (true, None),
-        (rest.entries.is_empty(), rest.next_offset),
+        (true, SLICES, None),
+        (rest.entries.is_empty(), rest.offset, rest.next),
         "the last three tasks are unreadable and the continuation ends"
     );
     let readable = refusing(&refused[1..]);
@@ -147,7 +149,7 @@ async fn a_short_page_is_refilled_for_at_most_five_slices_then_answers_with_its_
         (Compartment::Every, false),
         &recheck,
         &roles,
-        (0, 8),
+        (None, 8),
     )
     .await;
     assert_eq!(
@@ -178,7 +180,7 @@ where
                 party: &me,
                 roles: &roles,
             },
-            offset: 0,
+            from: None,
             limit: 10,
             subject: "worklist-caller",
             kek: &kek(),
@@ -268,7 +270,7 @@ async fn a_page_of_20_with_half_the_ehrs_unreadable_is_timed_at_50_000_execution
             (Compartment::Every, false),
             &recheck,
             &roles,
-            (0, 20),
+            (None, 20),
         )
         .await;
         took.push(started.elapsed());

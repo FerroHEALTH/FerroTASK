@@ -19,7 +19,7 @@ use ferrotask_engine::history::Pending;
 use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_engine::worklist::Viewer;
 use ferrotask_server::worklist::reads::Readable;
-use ferrotask_server::worklist::{self, Compartment, Page, Query, Recheck};
+use ferrotask_server::worklist::{self, Compartment, Continuation, Page, Query, Recheck};
 use ferrotask_store::executor;
 use ferrotask_store::moves;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
@@ -273,7 +273,7 @@ pub(crate) fn no_filter() -> WorklistFilter {
     serde_json::from_value(json!({"_type": "WORKLIST_FILTER"})).unwrap()
 }
 
-/// The page `(offset, limit)` of the worklist of a caller holding `roles`
+/// The page `(from, limit)` of the worklist of a caller holding `roles`
 /// in `compartment` whose token reads what `readable` says, counted when
 /// `count`.
 pub(crate) async fn read_by<K: Readable, R: Recheck>(
@@ -282,7 +282,7 @@ pub(crate) async fn read_by<K: Readable, R: Recheck>(
     (compartment, count): (Compartment<'_>, bool),
     recheck: &R,
     roles: &[DvCodedText],
-    (offset, limit): (usize, usize),
+    (from, limit): (Option<Continuation>, usize),
 ) -> Page {
     let me = PartyProxy::PartySelf(PartySelf { external_ref: None });
     worklist::query(
@@ -292,7 +292,7 @@ pub(crate) async fn read_by<K: Readable, R: Recheck>(
         Query {
             filter: &no_filter(),
             viewer: Viewer { party: &me, roles },
-            offset,
+            from,
             limit,
             subject: "worklist-caller",
             kek: &kek(),
@@ -304,25 +304,25 @@ pub(crate) async fn read_by<K: Readable, R: Recheck>(
     .unwrap()
 }
 
-/// The page `(offset, limit)` of a caller holding `roles` in
+/// The page `(from, limit)` of a caller holding `roles` in
 /// `compartment` whose token reads every EHR, counted when `count`.
 async fn query<R: Recheck>(
     stores: &Stores,
     asked: (Compartment<'_>, bool),
     recheck: &R,
     roles: &[DvCodedText],
-    window: (usize, usize),
+    window: (Option<Continuation>, usize),
 ) -> Page {
     read_by(stores, &ReadsAll, asked, recheck, roles, window).await
 }
 
-/// The counted page `(offset, limit)` of a caller holding `roles` who is
+/// The counted page `(from, limit)` of a caller holding `roles` who is
 /// confined to no EHR.
 async fn page<R: Recheck>(
     stores: &Stores,
     recheck: &R,
     roles: &[DvCodedText],
-    window: (usize, usize),
+    window: (Option<Continuation>, usize),
 ) -> Page {
     query(stores, (Compartment::Every, true), recheck, roles, window).await
 }
@@ -330,7 +330,14 @@ async fn page<R: Recheck>(
 /// The first page of 20 of a caller holding `roles` who is confined to no
 /// EHR, uncounted, as a worklist call answers by default.
 async fn listed<R: Recheck>(stores: &Stores, recheck: &R, roles: &[DvCodedText]) -> Page {
-    query(stores, (Compartment::Every, false), recheck, roles, (0, 20)).await
+    query(
+        stores,
+        (Compartment::Every, false),
+        recheck,
+        roles,
+        (None, 20),
+    )
+    .await
 }
 
 /// The total of a counted page.
@@ -353,13 +360,19 @@ async fn a_compartment_holds_the_worklist_to_its_ehr_and_another_ehr_leaves_no_t
     let (stores, _key_ids) = case().await;
     let recheck = answers(true);
     let roles = [nurse_role()];
-    let all = page(&stores, &recheck, &roles, (0, 10)).await;
+    let all = page(&stores, &recheck, &roles, (None, 10)).await;
     assert_eq!(3, total(&all));
     let mut pages = Vec::new();
-    for offset in 0..4 {
-        let one = page(&stores, &recheck, &roles, (offset, 1)).await;
+    let mut from = None;
+    for read in 1..=4 {
+        let one = page(&stores, &recheck, &roles, (from, 1)).await;
         assert_eq!(3, total(&one), "every page counts the same tasks");
         pages.extend(executions(&one));
+        from = one.next;
+        if from.is_none() {
+            break;
+        }
+        assert!(read < 4, "the continuation ends");
     }
     assert_eq!(
         executions(&all),
@@ -373,17 +386,26 @@ async fn a_compartment_holds_the_worklist_to_its_ehr_and_another_ehr_leaves_no_t
         (Compartment::Ehr(Some(&indexes)), true),
         &recheck,
         &roles,
-        (0, 10),
+        (None, 10),
     )
     .await;
     assert_eq!(1, total(&own), "another EHR's tasks are not counted");
     assert_eq!(vec![execution_of(1).to_string()], executions(&own));
+    let one = query(
+        &stores,
+        (Compartment::Ehr(Some(&indexes)), true),
+        &recheck,
+        &roles,
+        (None, 1),
+    )
+    .await;
+    assert!(one.next.is_some(), "a full page names its continuation");
     let past = query(
         &stores,
         (Compartment::Ehr(Some(&indexes)), true),
         &recheck,
         &roles,
-        (1, 1),
+        (one.next, 1),
     )
     .await;
     assert_eq!(
@@ -397,7 +419,7 @@ async fn a_compartment_holds_the_worklist_to_its_ehr_and_another_ehr_leaves_no_t
         (Compartment::Ehr(Some(&stranger)), true),
         &recheck,
         &roles,
-        (0, 10),
+        (None, 10),
     )
     .await;
     let none = query(
@@ -405,7 +427,7 @@ async fn a_compartment_holds_the_worklist_to_its_ehr_and_another_ehr_leaves_no_t
         (Compartment::Ehr(None), true),
         &recheck,
         &roles,
-        (0, 10),
+        (None, 10),
     )
     .await;
     assert_eq!(
@@ -426,7 +448,7 @@ async fn a_caller_with_no_role_the_performer_names_and_no_claim_sees_nothing() {
         return;
     }
     let (stores, _key_ids) = case().await;
-    let none = page(&stores, &answers(true), &[], (0, 10)).await;
+    let none = page(&stores, &answers(true), &[], (None, 10)).await;
     assert_eq!(0, total(&none));
     assert_eq!(Vec::<String>::new(), executions(&none));
 }
@@ -492,7 +514,7 @@ async fn a_background_proposal_is_offered_only_after_its_re_check_under_the_call
     propose(&stores, execution_of(0), key_ids[0], Some(vec!["lactate"])).await;
     let roles = [nurse_role()];
     let failing = answers(false);
-    let refused = page(&stores, &failing, &roles, (0, 10)).await;
+    let refused = page(&stores, &failing, &roles, (None, 10)).await;
     assert_eq!(1, failing.asked.load(Ordering::SeqCst));
     assert_eq!(3, total(&refused), "a failed re-check changes no count");
     assert!(
@@ -503,7 +525,7 @@ async fn a_background_proposal_is_offered_only_after_its_re_check_under_the_call
         "the proposal is withheld from the caller"
     );
     let passing = answers(true);
-    let offered = page(&stores, &passing, &roles, (0, 10)).await;
+    let offered = page(&stores, &passing, &roles, (None, 10)).await;
     assert_eq!(3, total(&offered));
     assert_eq!(
         executions(&refused),
@@ -528,7 +550,7 @@ async fn a_proposal_on_workflow_data_alone_needs_no_re_check() {
     let (stores, key_ids) = case().await;
     propose(&stores, execution_of(2), key_ids[2], None).await;
     let recheck = answers(false);
-    let offered = page(&stores, &recheck, &[nurse_role()], (0, 10)).await;
+    let offered = page(&stores, &recheck, &[nurse_role()], (None, 10)).await;
     assert_eq!(0, recheck.asked.load(Ordering::SeqCst));
     assert_eq!(
         1,
@@ -569,7 +591,7 @@ async fn a_worklist_call_runs_as_many_statements_at_any_number_of_executions() {
                 .unwrap(),
         );
         assert_eq!((None, size.min(20)), (found.total, found.entries.len()));
-        let counted = page(&stores, &recheck, &roles, (0, 20)).await;
+        let counted = page(&stores, &recheck, &roles, (None, 20)).await;
         assert_eq!(size, total(&counted));
     }
     assert_eq!(
@@ -617,7 +639,10 @@ async fn a_page_of_20_stays_within_200_ms_at_p99_at_50_000_executions() {
     for size in [1_000, 10_000, 50_000] {
         executed(&stores.application, seeded, size).await;
         seeded = size;
-        assert_eq!(size, total(&page(&stores, &recheck, &roles, (0, 20)).await));
+        assert_eq!(
+            size,
+            total(&page(&stores, &recheck, &roles, (None, 20)).await)
+        );
         statements::reset(stores.owner.pool()).await.unwrap();
         listed(&stores, &recheck, &roles).await;
         counts.push(
@@ -642,6 +667,7 @@ async fn a_page_of_20_stays_within_200_ms_at_p99_at_50_000_executions() {
                 p99 < std::time::Duration::from_millis(200),
                 "p99 {p99:?} at 50,000 executions over the 200 ms budget"
             );
+            deep_page_within_a_tenth(&stores, &recheck, &roles, p99).await;
         }
     }
     assert!(
@@ -649,4 +675,47 @@ async fn a_page_of_20_stays_within_200_ms_at_p99_at_50_000_executions() {
         "a page runs the same statements at 1,000, 10,000 and 50,000 executions: {counts:?}"
     );
     statements::within("worklist_query", counts[0]).unwrap();
+}
+
+// NOTE: #946: a page walks the order index from its continuation, so the p99 of page 10 at 50,000 executions stays within 10% of page 1's `first`.
+async fn deep_page_within_a_tenth<R: Recheck>(
+    stores: &Stores,
+    recheck: &R,
+    roles: &[DvCodedText],
+    first: std::time::Duration,
+) {
+    let window = |from| (from, 20);
+    let mut from = None;
+    for _ in 1..10 {
+        from = query(
+            stores,
+            (Compartment::Every, false),
+            recheck,
+            roles,
+            window(from),
+        )
+        .await
+        .next;
+        assert!(from.is_some(), "50,000 executions fill ten pages");
+    }
+    let mut took = Vec::with_capacity(P99_SAMPLES);
+    for _ in 0..P99_SAMPLES {
+        let started = std::time::Instant::now();
+        let found = query(
+            stores,
+            (Compartment::Every, false),
+            recheck,
+            roles,
+            window(from),
+        )
+        .await;
+        took.push(started.elapsed());
+        assert_eq!((180, 20), (found.offset, found.entries.len()));
+    }
+    let tenth = p99(&took).unwrap();
+    eprintln!("worklist page 10 p99={tenth:?} page 1 p99={first:?}");
+    assert!(
+        tenth.as_secs_f64() <= first.as_secs_f64() * 1.10,
+        "page 10's p99 {tenth:?} is over page 1's {first:?} by more than 10%"
+    );
 }

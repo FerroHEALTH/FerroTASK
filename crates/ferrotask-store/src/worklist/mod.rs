@@ -17,8 +17,9 @@
 //! A call reads the definitions of the artefacts with open tasks
 //! ([`definitions`]), then [`page`] selects the tasks the caller sees by
 //! role or by ownership, filters them, walks them in the draft's order by
-//! the `item_execution_worklist_order` index and stops at the page, in one
-//! statement that opens no record. Only the subject keys of the page's
+//! the `item_execution_worklist_order` index from the [`Place`] the page
+//! starts after and stops at the page, in one statement that opens no
+//! record. Only the subject keys of the page's
 //! tasks are opened, and only the page's records with them. A caller
 //! confined to one EHR's compartment is held to the subject keys of that
 //! EHR, found by its blind lookup index, never by opening a key. The total
@@ -550,6 +551,8 @@ pub struct Page {
     /// The page's tasks in the draft's order, each as the index of its
     /// offering and of the task in that offering.
     pub order: Vec<(usize, usize)>,
+    /// The place of each task of [`Page::order`], at the same position.
+    pub places: Vec<Place>,
     /// Every task the caller sees that the filter selects, when the
     /// selection asked for the count.
     pub total: Option<usize>,
@@ -558,6 +561,25 @@ pub struct Page {
     pub keys: BTreeMap<Uuid, SubjectKey>,
     /// The EHR id each opened key is the key of, by key id.
     pub ehrs: BTreeMap<Uuid, String>,
+}
+
+/// A task's place in the draft's order.
+///
+/// Its priority rank, due instant and available instant as seconds and
+/// nanoseconds, each absent one folded past every present one as the
+/// `item_execution_worklist_order` index folds it, and its uid.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+pub struct Place {
+    /// The priority rank.
+    pub rank: i32,
+    /// The due instant.
+    pub due: (i64, i32),
+    /// The available instant.
+    pub available: (i64, i32),
+    /// The task execution's uid.
+    pub id: Uuid,
 }
 
 /// What one page selects.
@@ -574,8 +596,8 @@ pub struct Selection<'a> {
     /// For a caller confined to one EHR's compartment, the subject keys
     /// of that EHR ([`compartment`]); `None` for a caller who is not.
     pub compartment: Option<&'a [Uuid]>,
-    /// The tasks skipped before the page.
-    pub offset: usize,
+    /// The place the page starts after; `None` for the first page.
+    pub after: Option<Place>,
     /// The most tasks the page holds.
     pub limit: usize,
     /// Whether the page counts every task the selection selects, which
@@ -626,8 +648,7 @@ pub async fn page(
     let subject_keys = subject_keys(pool, definitions, selection).await?;
     let filtering = Filtering::of(selection, &subject_keys)?;
     let facts = definitions.columns();
-    // NOTE: a page that starts or ends past i64::MAX tasks reads as one past the last task.
-    let offset = i64::try_from(selection.offset).unwrap_or(i64::MAX);
+    // NOTE: a page of more than i64::MAX tasks reads as one of i64::MAX.
     let limit = i64::try_from(selection.limit).unwrap_or(i64::MAX);
     let rows = sqlx::query(sqlx::AssertSqlSafe(page_statement()))
         .bind(facts.0)
@@ -652,7 +673,12 @@ pub async fn page(
         .bind(filtering.due_before.map(|(second, _)| second))
         .bind(filtering.due_before.map(|(_, nanosecond)| nanosecond))
         .bind(filtering.coordination_only)
-        .bind(offset)
+        .bind(selection.after.map(|place| place.rank))
+        .bind(selection.after.map(|place| place.due.0))
+        .bind(selection.after.map(|place| place.due.1))
+        .bind(selection.after.map(|place| place.available.0))
+        .bind(selection.after.map(|place| place.available.1))
+        .bind(selection.after.map(|place| place.id))
         .bind(limit)
         .bind(selection.count)
         .fetch_all(pool)
@@ -685,16 +711,30 @@ pub async fn page(
             row.execution_key.as_ref(),
         )?;
     }
+    paged(rows, definitions, opened, total)
+}
+
+/// The page of `rows` with the keys `opened` opened them under.
+fn paged(
+    rows: Vec<PageRow>,
+    definitions: &Definitions,
+    opened: Opened,
+    total: Option<usize>,
+) -> Result<Page, WorklistError> {
     let Opened { keys, ehrs } = opened;
     let mut paged = Page {
         offerings: Vec::new(),
         order: Vec::new(),
+        places: Vec::new(),
         total,
         keys: BTreeMap::new(),
         ehrs,
     };
     let mut at: BTreeMap<Uuid, usize> = BTreeMap::new();
     for mut row in rows {
+        let Some(place) = row.place else {
+            continue;
+        };
         let Some((execution_id, task)) = row_task(&mut row, &keys)? else {
             continue;
         };
@@ -714,6 +754,7 @@ pub async fn page(
             .ok_or(ExecutionError::Inconsistent)?;
         offering.tasks.push(task);
         paged.order.push((index, offering.tasks.len() - 1));
+        paged.places.push(place);
     }
     paged.keys = keys;
     Ok(paged)

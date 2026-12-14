@@ -184,7 +184,7 @@ async fn a_page_holds_the_tasks_a_caller_sees_held_to_a_compartment_and_counted_
         viewing: &viewing,
         kek: &kek,
         compartment,
-        offset: 0,
+        after: None,
         limit: 10,
         count,
     };
@@ -279,7 +279,7 @@ async fn a_task_whose_key_an_erasure_removed_leaves_no_trace_in_the_count_or_the
         viewing: &viewing,
         kek: &kek,
         compartment: None,
-        offset: 0,
+        after: None,
         limit: 10,
         count: true,
     };
@@ -324,7 +324,7 @@ async fn a_page_opens_no_more_subject_keys_than_it_holds_tasks() {
                 viewing: &viewing,
                 kek: &kek,
                 compartment: None,
-                offset: 0,
+                after: None,
                 limit,
                 count: true,
             },

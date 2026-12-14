@@ -103,7 +103,7 @@ async fn worklist_offers(bed: &Bed, compartment: Compartment<'_>) -> usize {
                 party: &me,
                 roles: &[],
             },
-            offset: 0,
+            from: None,
             limit: 10,
             subject: CLINICIAN,
             kek: &crate::worklist_e2e::kek(),
