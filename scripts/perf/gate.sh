@@ -59,7 +59,7 @@ done
 pids=()
 # shellcheck disable=SC2329 # the EXIT trap invokes it
 stop() {
-  for pid in "${pids[@]}"; do
+  for pid in ${pids[@]+"${pids[@]}"}; do
     kill -TERM "$pid" 2>/dev/null || true
   done
   wait

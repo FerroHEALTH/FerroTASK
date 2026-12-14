@@ -38,8 +38,6 @@ use ehds_logging::sink::{AccessSink, Reservation, SinkError};
 use ferrohealth_openpgp_pq::encoding::{Encoding, encode};
 use ferrohealth_openpgp_pq::key::Key;
 use ferrohealth_secret::secret_url::SecretUrl;
-use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
-use ferrotask_engine::phase::Create;
 use ferrotask_server::audit::AccessLog;
 use ferrotask_server::config::keys::{JournalKey, journal_user_id};
 use ferrotask_server::declaration::{CdrDeclaration, Declaration};
@@ -54,18 +52,12 @@ use ferrotask_store::sink::Sink;
 use ferrotask_store::sink::file::FileSink;
 use ferrotask_store::store::{Store, migrate};
 use ferrotask_store::subject;
-use ferrotask_store::transition::Recording;
 use ferrotask_store::transport::StoreOptions;
-use ferrotask_testkit::cdr::FixtureCdr;
 use ferrotask_testkit::containers::{cdr, postgres};
 use ferrotask_testkit::issuer::{AUDIENCE, ISSUER, TestIssuer};
 use ferrotask_testkit::tls::TlsMaterial;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
-use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
-use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
-use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
-use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 use uuid::Uuid;
 
 /// The service identity's client id and the change feed reader it is
@@ -89,9 +81,6 @@ const WORKERS: u32 = 16;
 /// The EHRs the executions are spread over, each seeded on the CDR, whose
 /// readability every request of the caller asks.
 const EHRS: usize = 200;
-
-/// The instant every seeding act takes effect at.
-const AT: &str = "2027-01-04T12:00:00Z";
 
 /// One arm of the gate.
 #[derive(Debug, clap::Args)]
@@ -160,37 +149,18 @@ pub(crate) fn execution(n: usize) -> Result<Uuid, uuid::Error> {
     Uuid::parse_str(&format!("0196f1f4-8c3a-4d2e-9b1a-{n:012}"))
 }
 
-/// The work plan every execution runs: one task with no performer.
-fn plan() -> Result<WorkPlan, serde_json::Error> {
-    serde_json::from_value(serde_json::json!({
-        "_type": "WORK_PLAN",
-        "definition_id": {"_type": "DEFINITION_ID",
-            "value": "org.example.perf::openEHR-PROC-WORK_PLAN.ward_round.v1.0.0"},
-        "name": {"_type": "DV_TEXT", "value": "Ward round"},
-        "archetype_node_id": "id1",
-        "original_language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"},
-        "subject_kind": "individual",
-        "plans": [{
-            "_type": "TASK_PLAN", "id": "p1", "archetype_node_id": "id2",
-            "name": {"_type": "DV_TEXT", "value": "plan"},
-            "body": {
-                "_type": "TASK_GROUP", "id": "body", "archetype_node_id": "id8",
-                "name": {"_type": "DV_TEXT", "value": "body"}, "required": true,
-                "ordering": "sequential", "join": "all",
-                "members": [{
-                    "_type": "PERFORMABLE_TASK", "id": "t1", "archetype_node_id": "id9",
-                    "name": {"_type": "DV_TEXT", "value": "check obs"}, "required": true,
-                    "performer": {"_type": "PERFORMER_SPEC", "roles": [{
-                        "_type": "DV_CODED_TEXT", "value": "nurse",
-                        "defining_code": {"_type": "CODE_PHRASE",
-                            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"},
-                            "code_string": "nurse"}
-                    }]}
-                }]
-            }
-        }]
-    }))
-}
+/// The one task of the work plan every execution runs, which a nurse
+/// performs.
+const TASK: &str = r#"{
+            "_type": "PERFORMABLE_TASK", "id": "t1", "archetype_node_id": "id9",
+            "name": {"_type": "DV_TEXT", "value": "check obs"}, "required": true,
+            "performer": {"_type": "PERFORMER_SPEC", "roles": [{
+                "_type": "DV_CODED_TEXT", "value": "nurse",
+                "defining_code": {"_type": "CODE_PHRASE",
+                    "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"},
+                    "code_string": "nurse"}
+            }]}
+        }"#;
 
 /// Creates and activates execution `n` of `plan` for the CDR's EHR `ehr`.
 async fn seed_one(
@@ -200,67 +170,20 @@ async fn seed_one(
     (n, ehr): (usize, &str),
 ) -> Result<(), ArmError> {
     let key = subject::key_for(store.pool(), ehr, keys.0, keys.1).await?;
-    let recording = Recording {
-        data_category: "default",
-        subject: Some(&key),
-        service: None,
-        keyring: None,
-    };
-    let caller = Caller {
-        source: Source::Performer,
-        actor: PartyProxy::PartySelf(PartySelf { external_ref: None }),
-    };
-    let at = Iso8601DateTime {
-        value: AT.to_owned(),
-    };
-    let act = || Act {
-        caller: &caller,
-        at: &at,
-        reason: None,
-    };
     let id = execution(n).map_err(|error| ArmError::Token(Box::new(error)))?;
-    let subject = PartyProxy::PartySelf(PartySelf { external_ref: None });
-    executor::create(
-        store.pool(),
-        &Create {
-            definition: plan,
-            content_hash: hash,
-            loaded: Loaded::Usable,
-            manifest: None,
-            modules: None,
-            subject_kind: &SubjectKind::Individual,
-            subject: &subject,
-            ehr_id: Some(HierObjectId::new(ehr).map_err(|error| ArmError::Token(Box::new(error)))?),
-            time_zone: "Europe/Amsterdam",
-            encounter: None,
-            based_on: None,
-            part_of: None,
-            parameters: &[],
-            uid: id.into(),
-            history_head: Uuid::new_v4().into(),
-            act: act(),
-        },
-        recording,
-    )
-    .await?;
-    // NOTE: no specification governs this: our own design; the plan reads no context, so activation asks no CDR.
-    executor::activate(
-        store.pool(),
-        &FixtureCdr::default(),
-        id,
-        None,
-        plan,
-        act(),
-        recording,
-    )
-    .await?;
+    let ehr = HierObjectId::new(ehr).map_err(|error| ArmError::Token(Box::new(error)))?;
+    crate::definition::create_and_activate(store, (plan, hash), (id, ehr), &key).await?;
     Ok(())
 }
 
 /// Seeds `count` executions of `plan` on [`WORKERS`] tasks, spread over
 /// the CDR's EHRs `ehrs`.
 async fn seed(store: &Store, owner: &Store, count: usize, ehrs: &[String]) -> Result<(), ArmError> {
-    let plan = Arc::new(plan()?);
+    let plan = Arc::new(crate::definition::one_task_plan(
+        "org.example.perf::openEHR-PROC-WORK_PLAN.ward_round.v1.0.0",
+        "Ward round",
+        TASK,
+    )?);
     let hash = Arc::<str>::from(
         crate::definition::artefact(owner, &serde_json::to_string(&*plan)?)
             .await
