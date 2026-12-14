@@ -7,13 +7,15 @@
 //!
 //! `POST /evaluation` evaluates a deployed module for the EHR the request's
 //! `subject` names under the caller's own CDR access and answers `201` with
-//! the result's `Location`, whatever its status; a request the module
+//! the result's `Location` when it keeps the result, whatever its status,
+//! and `200` with the result alone when it does not; a request the module
 //! refuses answers `422` with its `R-` code and keeps nothing. A request
 //! that names no module and carries a `context.trigger` evaluates every
 //! deployment the trigger binds and answers `200` with one
 //! `EVALUATION_ANSWER` per deployment. `GET
-//! /evaluation/{uid}` answers the result to a caller who reads its EHR, and `404` with `R-RESULT-UNKNOWN` for an unknown and an
-//! unreadable `uid` alike. `GET /definition/{module_id}/data_requirement`
+//! /evaluation/{uid}` answers the result to a caller who reads its EHR, or
+//! its explanation view, and `404` with `R-RESULT-UNKNOWN` for an unknown
+//! and an unreadable `uid` alike. `GET /definition/{module_id}/data_requirement`
 //! answers each data requirement of a deployed module's import closure with
 //! its compiled query and its window at `instant` in `time_zone`.
 
@@ -21,7 +23,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::Path;
+use axum::extract::{Path, RawQuery};
 use axum::response::Response;
 use ferrotask_cds::set::LoadedModule;
 use ferrotask_engine::cdr::CdrPort;
@@ -44,7 +46,7 @@ use crate::api::error::{ApiError, Code, Terminology, cds};
 use crate::api::{Principal, Routes, Shared};
 use crate::evaluation::{StoreResults, for_module, matches, trigger_data};
 use crate::hooks::terminology::Watched;
-use ferrotask_cds::service::{Deployed, Refusal, Results, Service, ServiceError};
+use ferrotask_cds::service::{Deployed, Refusal, Service, ServiceError};
 
 /// The identifier body of a created result.
 #[derive(Debug, Serialize)]
@@ -97,22 +99,19 @@ pub async fn evaluate(
     let snapshot = api.settings().map_err(ApiError::in_cds)?;
     let terminology = api.terminologies.current(&snapshot);
     let watched = Watched::new(terminology.as_ref());
-    let uid = service
+    let answered = service
         .evaluate(request, &principal.cdr, &watched)
         .await
         .map_err(|error| refused(&error))?;
-    let result = kept(
-        &service,
-        uuid::Uuid::parse_str(uid.value()).map_err(|error| ApiError::store(&error))?,
-    )
-    .await?;
+    if !answered.kept {
+        return Ok(binding::read(&answered.result, None));
+    }
+    let uid = answered.result.uid.value().to_owned();
     Ok(Created {
-        location: format!("/evaluation/{}", uid.value()),
+        location: format!("/evaluation/{uid}"),
         tag: None,
-        identifier: Identifier {
-            uid: uid.value().to_owned(),
-        },
-        representation: result,
+        identifier: Identifier { uid },
+        representation: answered.result,
     }
     .answer(Prefer::of(&headers)))
 }
@@ -170,15 +169,11 @@ async fn triggered(
         }
         let asked = for_module(&request, module);
         let answer = match service.evaluate(asked, &principal.cdr, &watched).await {
-            Ok(uid) => {
-                let kept_uid = uuid::Uuid::parse_str(uid.value())
-                    .map_err(|error| ApiError::store(&error).in_cds())?;
-                EvaluationAnswer {
-                    module: module.clone(),
-                    result: Some(Box::new(kept(&service, kept_uid).await?)),
-                    refusal: None,
-                }
-            }
+            Ok(answered) => EvaluationAnswer {
+                module: module.clone(),
+                result: Some(Box::new(answered.result)),
+                refusal: None,
+            },
             Err(error) => match error.refusal() {
                 Some(refusal) => EvaluationAnswer {
                     module: module.clone(),
@@ -213,23 +208,6 @@ pub(crate) async fn readable_ehr(principal: &Principal, ehr_id: &str) -> Result<
     }
 }
 
-/// The result `service` kept under `uid`.
-///
-/// # Errors
-///
-/// `B-UNAVAILABLE` when it does not read.
-pub(crate) async fn kept(
-    service: &Service<StoreResults>,
-    uid: uuid::Uuid,
-) -> Result<EvaluationResult, ApiError> {
-    service
-        .results()
-        .get(uid)
-        .await
-        .map_err(|error| ApiError::store(&error).in_cds())?
-        .ok_or_else(|| ApiError::new(cds::UNAVAILABLE, "the kept result does not read"))
-}
-
 /// The result `uid` whose EHR the caller reads and whose module the
 /// caller's grant covers.
 ///
@@ -259,19 +237,37 @@ pub(crate) async fn readable(
     Ok(result)
 }
 
-/// `GET /evaluation/{uid}`: `get_result` (master10).
+/// `GET /evaluation/{uid}`: `get_result` (master10), and with
+/// `view=explanation` the result's explanation view (master14).
 ///
 /// # Errors
 ///
-/// `404` with `R-RESULT-UNKNOWN` for a `uid` no result readable by the
-/// caller is kept under, `B-CDR` when the CDR does not
-/// answer the access check, and `B-UNAVAILABLE`.
+/// `B-REQUEST` for another query, `404` with `R-RESULT-UNKNOWN` for a
+/// `uid` no result readable by the caller is kept under, `B-CDR` when the
+/// CDR does not answer the access check, and `B-UNAVAILABLE`.
 pub async fn get_result(
     api: Shared,
     principal: Principal,
     Path(uid): Path<String>,
+    RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
+    let explained = match query.as_deref() {
+        None | Some("") => false,
+        Some("view=explanation") => true,
+        Some(_) => {
+            return Err(ApiError::new(
+                cds::REQUEST,
+                "the read takes no query or view=explanation",
+            ));
+        }
+    };
     let result = readable(&api, &principal, &uid).await?;
+    if explained {
+        return Ok(binding::read(
+            &crate::api::records::explanation(result),
+            None,
+        ));
+    }
     Ok(binding::read(&result, None))
 }
 

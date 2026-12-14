@@ -279,7 +279,7 @@ fn a_template_that_constrains_workflow_id_is_refused() {
 fn the_key_query_is_one_stored_text_named_by_its_hash() {
     let query = point::key_query();
     assert_eq!(
-        "SELECT DISTINCT c/uid/value FROM EHR h[ehr_id/value=$ehr_id] CONTAINS COMPOSITION c CONTAINS ENTRY n WHERE n/workflow_id/namespace = 'ferrotask' AND n/workflow_id/id/value = $commit_key",
+        "SELECT DISTINCT c/uid/value FROM EHR h[ehr_id/value=$ehr_id] CONTAINS COMPOSITION c CONTAINS ENTRY n WHERE n/workflow_id/namespace = 'ferrotask' AND n/workflow_id/id/value = $commit_key ORDER BY c/uid/value",
         query.aql()
     );
     assert!(query.query().name().starts_with("eu.ferrotask::"));

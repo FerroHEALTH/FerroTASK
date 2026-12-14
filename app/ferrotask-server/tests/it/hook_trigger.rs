@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use ferrotask_cdr::adapter::ItsRestCdr;
-use ferrotask_cds::service::{Deployed, Results as _, Service};
+use ferrotask_cds::service::{Deployed, Service};
 use ferrotask_server::hooks::catalog::StoreCatalog;
 use ferrotask_store::decision;
 use ferrotask_store::seal::Kek;
@@ -100,15 +100,10 @@ pub(crate) async fn assert_same_as_trigger(
             data_category: module.deployment.data_category.code_string.clone(),
         },
     );
-    let made = service
+    let triggered = service
         .evaluate(request, cdr, &NoTerminology)
         .await
-        .unwrap();
-    let triggered = service
-        .results()
-        .get(Uuid::parse_str(made.value()).unwrap())
-        .await
         .unwrap()
-        .unwrap();
+        .result;
     assert_eq!(compared(&hooked), compared(&triggered));
 }

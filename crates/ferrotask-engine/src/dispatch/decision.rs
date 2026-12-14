@@ -5,8 +5,7 @@
 //! "Evaluation", over the CDS draft's `DECISION_SERVICE`.
 //!
 //! [`request`] makes the call's one `EVALUATION_REQUEST`. [`decide`] sends
-//! it once through the [`DecisionService`] port, reads the result with
-//! `get_result`, maps its status onto the decision task's move and its
+//! it once through the [`DecisionService`] port, maps the answered result's status onto the decision task's move and its
 //! outputs onto the call's `output_map` variables, keeps the result's `uid`
 //! for `result_variable`, and returns the `DECISION_EVENT`, the
 //! `RECORD_EVENT`s and the `TASK_TRANSITION_EVENT` to record. A call never
@@ -36,8 +35,8 @@ use crate::lifecycle::{Cause, Commits, EngineMove, Item, Task, WorkedBy};
 /// What `evaluate` answered (CDS draft master10, "The evaluation service").
 #[derive(Debug, Clone, PartialEq)]
 pub enum Evaluated {
-    /// The service created the result with this `uid`.
-    Created(HierObjectId),
+    /// The service answered this result.
+    Answered(Box<EvaluationResult>),
     /// The service refused the request with this code of master13 and
     /// created no result.
     Refused(String),
@@ -57,12 +56,6 @@ pub trait DecisionService {
         &self,
         request: &EvaluationRequest,
     ) -> impl Future<Output = Result<Evaluated, Self::Error>> + Send;
-
-    /// `get_result(uid)`.
-    fn get_result(
-        &self,
-        uid: &HierObjectId,
-    ) -> impl Future<Output = Result<EvaluationResult, Self::Error>> + Send;
 }
 
 /// One decision call as it is made.
@@ -320,14 +313,7 @@ pub async fn decide<S: DecisionService>(
         events: Vec::new(),
     };
     let answer = match service.evaluate(&request(call)).await {
-        Ok(Evaluated::Created(uid)) => match service.get_result(&uid).await {
-            Ok(result) => Some(result),
-            Err(failure) => {
-                decided.result = Some(uid);
-                decided.failure = Some(failure);
-                None
-            }
-        },
+        Ok(Evaluated::Answered(result)) => Some(*result),
         Ok(Evaluated::Refused(code)) => {
             decided.refused = Some(code);
             None

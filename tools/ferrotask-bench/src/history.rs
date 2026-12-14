@@ -5,7 +5,6 @@
 //! `history::append_event` and `history::verify` against a fresh
 //! PostgreSQL, with synthetic PROC 2.0.0 events only.
 
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -445,7 +444,7 @@ pub(crate) async fn run(options_in: &Options) -> Result<bool, BenchError> {
         checkpoint,
         segment_delete,
     };
-    write(&options_in.output.out, &results)?;
+    crate::write::<BenchError>(&options_in.output.out, &results)?;
     let within = growth <= APPEND_GROWTH_LIMIT;
     if within {
         println!(
@@ -457,14 +456,4 @@ pub(crate) async fn run(options_in: &Options) -> Result<bool, BenchError> {
         );
     }
     Ok(within)
-}
-
-fn write(path: &Path, results: &Results) -> Result<(), BenchError> {
-    let mut text = serde_json::to_string_pretty(results)?;
-    text.push('\n');
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, text)?;
-    Ok(())
 }

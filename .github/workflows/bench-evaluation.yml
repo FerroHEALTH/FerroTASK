@@ -1,0 +1,53 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The decision record storage benchmark (#897): one workload of evaluations
+# of the CHA2DS2-VASc example module written through the server's result
+# store against the testkit's PostgreSQL, once keeping every result and once
+# keeping only the results the CDS draft's keep rule keeps. It runs on a
+# pull request that changes the rule or the benchmark, and weekly. The
+# results it uploads are what a maintainer commits as
+# conformance/bench/evaluation.json. No specification governs the benchmark:
+# FerroTASK's own design.
+name: Evaluation benchmark
+
+on:
+  pull_request:
+    paths:
+      - crates/ferrotask-cds/src/service.rs
+      - app/ferrotask-server/src/evaluation.rs
+      - tools/ferrotask-bench/src/evaluation.rs
+      - .github/workflows/bench-evaluation.yml
+  schedule:
+    - cron: "47 4 * * 0" # Sunday 04:47 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: bench-evaluation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evaluation:
+    name: evaluation
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Run the evaluation benchmark
+        run: cargo run --release --locked -p ferrotask-bench -- evaluation --out bench-results/evaluation.json
+      - name: Upload the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evaluation-benchmark
+          path: bench-results/evaluation.json
+          if-no-files-found: error
