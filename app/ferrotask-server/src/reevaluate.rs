@@ -80,7 +80,8 @@ pub struct Drained {
     pub intended: usize,
     /// The marks left for the next tick, their evaluation having failed.
     pub left: usize,
-    /// Whether the drain took a full batch, so more marks may wait.
+    /// Whether the drain took a full batch and evaluated at least one
+    /// mark of it, so more marks may wait.
     pub full: bool,
 }
 
@@ -164,7 +165,6 @@ impl Reevaluator {
         if marks.is_empty() {
             return Ok(drained);
         }
-        drained.full = i64::try_from(marks.len()).is_ok_and(|taken| taken >= MARKS_PER_DRAIN);
         let deployed = self.catalog.deployed().await?;
         for mark in &marks {
             match self.mark(mark, &deployed, now, &mut drained).await {
@@ -175,6 +175,8 @@ impl Reevaluator {
                 }
             }
         }
+        drained.full = drained.left < marks.len()
+            && i64::try_from(marks.len()).is_ok_and(|taken| taken >= MARKS_PER_DRAIN);
         tx.commit().await?;
         Ok(drained)
     }
