@@ -18,7 +18,8 @@
 #     in flight commit at least 6 times the points a second of 1 (#817).
 # Beside them, the A/B gate (#871) judges the build against the previous
 # release, or the `base` a dispatch names, measured side by side on one
-# runner through ferrohealth-perf's `ab` (scripts/perf/gate.sh).
+# runner: the family's perf-gate workflow runs `ferrohealth-perf gate`
+# around FerroTASK's arm command (scripts/perf/arm.sh).
 # No specification governs the gate: our own design.
 name: Perf
 
@@ -28,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       base:
-        description: The commit or ref the A/B gate measures the head against; empty takes the previous release.
+        description: The ref whose merge base with the head is the A/B gate's base; empty takes the previous release.
         required: false
         default: ""
   workflow_call:
@@ -70,33 +71,13 @@ jobs:
 
   ab:
     name: perf gate (A/B)
-    runs-on: ubuntu-latest
-    timeout-minutes: 150
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # The base is built from history, so every commit and tag is fetched.
-          fetch-depth: 0
-      - uses: ./.github/actions/setup-rust
-        with:
-          cache-save-if: false
-      - name: Install ferrohealth-perf
-        run: |
-          version="$(awk -F'|' '$2 ~ /`ferrohealth-perf`/ { gsub(/[ `]/, "", $3); print $3 }' docs/VERSIONS.md)"
-          cargo install ferrohealth-perf --version "=${version}" --locked
-      - name: The head against its base
-        env:
-          BASE: ${{ inputs.base }}
-        run: scripts/perf/gate.sh "${BASE:-}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: perf-ab-report
-          path: |
-            target/perf-run/report/
-            target/perf-run/*/arm.log
-            target/perf-run/*/server.log
-          if-no-files-found: ignore
+    uses: FerroHEALTH/FerroSYS/.github/workflows/perf-gate.yml@504a64782cb03e7b94e055bd7a53d8f19df1a461 # main
+    with:
+      perf-version: 0.33.1
+      arm: scripts/perf/arm.sh
+      build: cd "$FERROHEALTH_PERF_DIR" && cargo build --release --locked -p ferrotask-server -p ferrotask-bench
+      base-ref: ${{ inputs.base }}
+      contract: scripts/perf/arm.sh
+      timeout-minutes: 150
