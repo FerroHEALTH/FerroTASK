@@ -27,7 +27,7 @@ use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_engine::phase::Create;
 use ferrotask_store::executor::{self, ExecutorError};
-use ferrotask_store::seal::{Kek, SealError};
+use ferrotask_store::seal::{Kek, SealError, random_id};
 use ferrotask_store::store::{Store, migrate};
 use ferrotask_store::transition::Recording;
 use ferrotask_testkit::containers::postgres;
@@ -324,8 +324,8 @@ async fn execute(
     };
     let (caller, at) = (caller(), at());
     let subject = PartyProxy::PartySelf(PartySelf { external_ref: None });
-    let id = Uuid::new_v4();
-    let ehr: HierObjectId = Uuid::new_v4().into();
+    let id = random_id()?;
+    let ehr: HierObjectId = random_id()?.into();
     let act = || Act {
         caller: &caller,
         at: &at,
@@ -349,7 +349,7 @@ async fn execute(
             part_of: None,
             parameters: &[],
             uid: id.into(),
-            history_head: Uuid::new_v4().into(),
+            history_head: random_id()?.into(),
             act: act(),
         },
         recording,

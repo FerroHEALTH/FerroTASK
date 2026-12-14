@@ -48,6 +48,10 @@ fn time() -> ZonedDateTime {
         .unwrap()
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn actor() -> PartyProxy {
     serde_json::from_value(serde_json::json!({
         "_type": "PARTY_IDENTIFIED",
@@ -310,6 +314,10 @@ fn an_aggregate_change_is_a_record_event_of_the_groups_state() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_creation_carries_every_attribute_and_a_change_only_what_it_set_and_cleared() {
     let mut before = fixture::task(1, "screen", TaskState::Available);
     before.owner = Some(Box::new(actor()));
@@ -383,6 +391,10 @@ impl Record for Later {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_attribute_added_later_is_carried_and_rebuilt_by_the_generic_path() {
     let later = |added_afterwards| Later {
         class: "TASK_EXECUTION",
@@ -549,6 +561,10 @@ fn each_class_invariant_refuses_its_negative_case() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_replacing_change_clears_every_attribute_the_class_table_declares_and_the_record_lacks() {
     let task = blank_task();
     let (target, change, cleared) = Delta::replacing(&task).unwrap().into_parts();

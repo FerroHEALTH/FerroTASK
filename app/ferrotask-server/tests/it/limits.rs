@@ -112,7 +112,7 @@ async fn an_evaluation_over_its_client_s_bound_answers_503_with_retry_after() {
         per_cds_client: 8,
         per_api_client: 1,
     })));
-    let limiter = Limiter::new(set.clone());
+    let limiter = Limiter::new(Arc::<Set>::clone(&set));
     let release = Arc::new(Semaphore::new(0));
     let (url, _keys) = serve(&key, limiter.clone(), Arc::clone(&release)).await;
     let bearer = token(&key, "person-1", "user/evaluation-*.c", &[]);

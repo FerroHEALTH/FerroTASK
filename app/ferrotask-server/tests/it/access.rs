@@ -71,7 +71,7 @@ impl AccessSink for Full {
 /// Returns a log over a memory sink, and the sink.
 pub(crate) fn memory() -> (AccessLog, Arc<Memory>) {
     let sink = Arc::new(Memory::default());
-    let stored: Arc<dyn AccessSink> = sink.clone();
+    let stored: Arc<dyn AccessSink> = Arc::<Memory>::clone(&sink);
     let log = AccessLog::new(
         stored,
         CategoryMap::declare(&[], &BTreeMap::new(), &BTreeMap::new()).unwrap(),

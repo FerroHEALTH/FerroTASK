@@ -67,7 +67,7 @@ impl Bed {
     /// card.
     async fn card(&self, patient: &str) -> Value {
         let answered = cards(
-            self.call(0, patient, Some(USER), &Uuid::new_v4().to_string())
+            self.call(0, patient, Some(USER), &Uuid::now_v7().to_string())
                 .await,
         )
         .await;
@@ -268,7 +268,7 @@ async fn an_item_for_a_card_of_another_client_or_never_issued_is_refused_and_log
                 "another client"
             );
             let mut never = accepted(&card);
-            never[0]["card"] = Uuid::new_v4().to_string().into();
+            never[0]["card"] = Uuid::now_v7().to_string().into();
             let unknown = bed.feedback(0, SERVICE, &never).await;
             assert_eq!(
                 reqwest::StatusCode::BAD_REQUEST,

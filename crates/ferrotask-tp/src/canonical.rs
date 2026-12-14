@@ -170,6 +170,10 @@ mod tests {
     use super::{DigestAlgorithm, artefact_bytes, authentication_bytes, signed_form};
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn members_sort_by_utf16_and_strings_escape_by_rfc_8785() {
         let value =
             json!({"b": [1, true, null], "a": "x\u{1}\n\"é", "\u{20ac}": 1, "\u{1d11e}": 2});
@@ -181,6 +185,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_real_is_written_as_its_ecmascript_number_form() {
         // NOTE: RFC 8785 section 3.2.2.3 writes every number as ECMAScript's Number-to-String does.
         let value = json!({"a": 1.5, "b": 22.0, "c": 1e21, "d": -0.000_001});
@@ -202,6 +210,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn the_artefact_form_drops_its_authentication() {
         let form = json!({"id": 1, "authentication": {"x": 1}});
         assert_eq!(artefact_bytes(&form).expect("integers"), b"{\"id\":1}");

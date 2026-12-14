@@ -48,6 +48,10 @@ fn an_origin_set_before_activation_is_kept() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn each_top_level_plan_gets_a_plan_execution() {
     let plan = work_plan(vec![
         json!({"body": group("first", "sequential", &[task("a")])}),
@@ -86,6 +90,10 @@ fn each_top_level_plan_gets_a_plan_execution() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_plan_a_sub_plan_or_hand_off_task_names_is_not_started_at_activation() {
     // NOTE: PROC 2.0.0 draft, WORK_PLAN.top_level_plans: the plans no SUB_PLAN_TASK
     // or HAND_OFF_TASK names in target_plan are the plans started at activation.
@@ -167,6 +175,10 @@ fn a_sequential_group_reaches_its_first_member_only() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_parallel_group_reaches_every_member() {
     let plan = work_plan(vec![json!({
         "body": group("body", "parallel", &[task("a"), task("b"), task("c")])
@@ -176,6 +188,10 @@ fn a_parallel_group_reaches_every_member() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_repeat_reaches_its_first_iteration_only() {
     let plan = work_plan(vec![json!({
         "body": group("body", "sequential", &[repeated(task("dose"))])
@@ -195,6 +211,10 @@ fn a_repeat_reaches_its_first_iteration_only() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_group_with_a_start_reaches_no_member() {
     let plan = work_plan(vec![json!({
         "body": group("body", "sequential", &[started(group("later", "parallel", &[task("a")]))])
@@ -254,6 +274,10 @@ fn a_halted_definition_is_not_activated() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn reach_creates_nothing_beyond_a_choice_group() {
     let choice: PlanItem = serde_json::from_value(json!({
         "_type": "CHOICE_GROUP",
@@ -299,6 +323,10 @@ fn priority(code: &str) -> serde_json::Value {
     json!({"_type": "CONTEXT_EXPRESSION", "expression": format!("[openehr::{code}]")})
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn task_definition(name: &str, priority: Option<&str>) -> TaskDefinition {
     let mut definition = json!({
         "_type": "TASK_DEFINITION",
@@ -334,6 +362,10 @@ fn refining(id: &str, definition: &str, priority: Option<&str>) -> serde_json::V
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_task_execution_takes_the_priority_of_its_task_else_of_its_definition() {
     let mut own = task("own");
     own["priority"] = priority("stat");

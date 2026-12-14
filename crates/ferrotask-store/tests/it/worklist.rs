@@ -39,6 +39,10 @@ const OPEN: [TaskState; 3] = [
     TaskState::Suspended,
 ];
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn nurse() -> DvCodedText {
     serde_json::from_value(json!({
         "_type": "DV_CODED_TEXT", "value": "nurse",
@@ -49,6 +53,10 @@ fn nurse() -> DvCodedText {
     .unwrap()
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn no_filter() -> WorklistFilter {
     serde_json::from_value(json!({"_type": "WORKLIST_FILTER"})).unwrap()
 }
@@ -56,6 +64,10 @@ fn no_filter() -> WorklistFilter {
 /// The store with a nurse's task seeded available in an individual's
 /// execution, underway with a focus in a group's, and completed in a third,
 /// with the two subject keys and the definitions of the open tasks.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn seeded() -> (Seeded, SubjectKey, SubjectKey, Definitions) {
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;

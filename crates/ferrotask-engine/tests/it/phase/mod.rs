@@ -158,6 +158,10 @@ fn work_plan(plans: Vec<serde_json::Value>) -> WorkPlan {
     .unwrap()
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn plain() -> WorkPlan {
     work_plan(vec![
         json!({"body": group("body", "sequential", &[task("a"), task("b"), task("c")])}),

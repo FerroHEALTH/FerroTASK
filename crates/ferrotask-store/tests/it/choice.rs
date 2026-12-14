@@ -49,6 +49,10 @@ fn volume(value: i64) -> Supplied {
 /// `override` and `confirmation`, between a `big` branch guarded by
 /// `$target_volume > 100` (none for a performer choice) and a `small`
 /// default, each with one task.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn choosing(kind: &str, overriding: &str, confirmation: &str, patient: bool) -> WorkPlan {
     let guarded = kind == "condition";
     let mut big = json!({
@@ -354,6 +358,10 @@ async fn an_allowed_override_before_the_body_starts_replaces_the_reached_body() 
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_rejected_data_absent_proposal_ends_its_task_with_its_times_and_the_group_aggregates() {
     const CASE: &str =
         "a_rejected_data_absent_proposal_ends_its_task_with_its_times_and_the_group_aggregates";

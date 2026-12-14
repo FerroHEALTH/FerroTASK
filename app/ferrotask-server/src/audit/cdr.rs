@@ -115,7 +115,7 @@ impl Recorder {
             stored_query: None,
         };
         recorded
-            .read(
+            .read_recorded(
                 place,
                 call,
                 ended,
@@ -238,7 +238,7 @@ impl<P> Recorded<P> {
 
     /// Stores the record of a read `call` that ended as `ended`, and
     /// withholds its answer when the record cannot be stored.
-    async fn read<T>(
+    async fn read_recorded<T>(
         &self,
         place: Place,
         call: Call,
@@ -318,7 +318,7 @@ where
             stored_query: None,
         };
         let delivered = Some(found.len());
-        self.read(
+        self.read_recorded(
             place,
             call,
             ended,
@@ -343,7 +343,7 @@ where
             resource: None,
             stored_query: None,
         };
-        self.read(
+        self.read_recorded(
             place,
             call,
             ended,
@@ -376,7 +376,8 @@ where
         // NOTE: ehds-logging Unreadable::Operation; a stored query's rows are no root
         // objects FerroTASK reads for their ids, so the record says so.
         let evidence = Evidence::unreadable(Unreadable::Operation);
-        self.read(place, call, ended, evidence, delivered).await
+        self.read_recorded(place, call, ended, evidence, delivered)
+            .await
     }
 
     async fn composition(
@@ -405,7 +406,8 @@ where
             resource: Some(version.as_str().to_owned()),
             stored_query: None,
         };
-        self.read(place, call, ended, evidence, delivered).await
+        self.read_recorded(place, call, ended, evidence, delivered)
+            .await
     }
 
     async fn template(&self, id: &TemplateId) -> Result<Template, CdrError> {
@@ -491,7 +493,8 @@ where
             stored_query: None,
         };
         let delivered = Some(events.len());
-        self.read(place, call, ended, evidence, delivered).await
+        self.read_recorded(place, call, ended, evidence, delivered)
+            .await
     }
 
     async fn acknowledge(&self, domain: FeedDomain, last_seq: u64) -> Result<(), CdrError> {

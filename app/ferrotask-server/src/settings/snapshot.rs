@@ -207,6 +207,10 @@ impl SettingsCache {
     /// none listened. The read on every scheduler tick is the scheduler's
     /// (section 25.11). The read that first finds value snapshots on logs
     /// that they are.
+    #[expect(
+        clippy::infinite_loop,
+        reason = "the follower runs until its task is dropped, and an async fn cannot return `!`"
+    )]
     pub async fn follow(self: Arc<Self>, retry: Duration) {
         let mut listener = None;
         self.refresh().await;

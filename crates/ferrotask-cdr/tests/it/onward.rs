@@ -178,7 +178,7 @@ impl Case {
             max_onward_lifetime: Some(ferrohealth_config::units::Duration::from_secs(3600)),
             ..ProfileKeys::default()
         });
-        let shared: Arc<dyn WallClock> = clock.clone();
+        let shared: Arc<dyn WallClock> = Arc::<TestClock>::clone(&clock);
         let onward = Onward::with_clock(settings, credentials, shared).unwrap();
         let lane = OnwardLane {
             onward,

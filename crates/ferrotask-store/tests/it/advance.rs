@@ -237,6 +237,10 @@ async fn a_required_member_s_failure_ends_the_plan_and_the_execution_failed() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_next_member_reached_after_a_move_arms_its_timeout() {
     if !admitted("the_next_member_reached_after_a_move_arms_its_timeout") {
         return;

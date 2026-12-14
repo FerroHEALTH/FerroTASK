@@ -64,6 +64,10 @@ fn uid() -> HierObjectId {
 }
 
 /// A blocking system request, or a non-blocking one.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn dispatchable(blocking: bool) -> Dispatchable {
     let task: DispatchTask = serde_json::from_value(json!({
         "_type": "SYSTEM_REQUEST_TASK", "id": "order", "archetype_node_id": "id9",
@@ -76,6 +80,10 @@ fn dispatchable(blocking: bool) -> Dispatchable {
     resolve(&task, None, &uid()).unwrap()
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn task(state: &TaskState) -> TaskExecution {
     serde_json::from_value(json!({
         "_type": "TASK_EXECUTION",
@@ -89,10 +97,18 @@ fn task(state: &TaskState) -> TaskExecution {
     .unwrap()
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn lab() -> PartyProxy {
     serde_json::from_value(json!({"_type": "PARTY_IDENTIFIED", "name": "lab-client"})).unwrap()
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn coded(code: &str) -> DvCodedText {
     serde_json::from_value(json!({
         "_type": "DV_CODED_TEXT", "value": code,
@@ -102,6 +118,10 @@ fn coded(code: &str) -> DvCodedText {
     .unwrap()
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn entry() -> LocatableRef {
     serde_json::from_value(json!({
         "_type": "LOCATABLE_REF", "namespace": "local", "type": "OBSERVATION",
@@ -410,6 +430,10 @@ async fn only_a_person_confirms_a_dispatch_proposal() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_debug_rendering_of_a_confirmed_dispatch_names_no_person() {
     let person = Caller {
         source: Source::Performer,

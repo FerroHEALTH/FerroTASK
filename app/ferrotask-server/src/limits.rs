@@ -197,7 +197,7 @@ mod tests {
     fn limiter(cds: u32, api: u32) -> (Limiter, Arc<Set>) {
         let set = Arc::new(Set::default());
         set.to(cds, api);
-        (Limiter::new(set.clone()), set)
+        (Limiter::new(Arc::<Set>::clone(&set)), set)
     }
 
     #[test]

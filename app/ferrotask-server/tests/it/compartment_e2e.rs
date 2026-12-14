@@ -54,7 +54,7 @@ async fn compartment() {
             .send()
     };
     let own = case.ehr_id.as_str();
-    let other = uuid::Uuid::new_v4().to_string();
+    let other = uuid::Uuid::now_v7().to_string();
     let records = [
         format!("/work_plan_execution/{execution}"),
         format!("/work_plan_execution/{execution}/history"),

@@ -59,6 +59,10 @@ fn rs256(kid: &str) -> AssertionKey {
 
 /// Returns an RFC 9068 access token of `key` for the person `subject`,
 /// holding `scope` and `roles`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn token(key: &AssertionKey, subject: &str, scope: &str, roles: &[&str]) -> String {
     let now = jiff::Timestamp::now().as_second();
     let claims = serde_json::json!({
@@ -189,7 +193,7 @@ async fn serve(keys: &[&AssertionKey], extra: &str, base: &str) -> Api {
         .route("/ferrotask/rest/openehr/v1/setting/{group}", get(whoami))
         .route("/ferrotask/rest/openehr/v1/unlisted", get(whoami))
         .route("/health/live", get(|| async { "live" }));
-    let roles: Arc<dyn Roster> = claims.clone();
+    let roles: Arc<dyn Roster> = Arc::<Claims>::clone(&claims);
     let api = guard(api, &smart, roles, base);
     let app = if base.is_empty() {
         api
@@ -495,6 +499,10 @@ impl Clients for Listed {
 
 /// Returns a CDS client JWT of `key`, from `iss` to `aud` (CDS Hooks 2.0.1,
 /// Trusting CDS Clients).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn client_jwt(key: &AssertionKey, iss: &str, aud: &str) -> String {
     let now = jiff::Timestamp::now().as_second();
     let claims = serde_json::json!({

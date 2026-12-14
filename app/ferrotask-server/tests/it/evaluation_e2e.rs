@@ -196,6 +196,10 @@ fn request(module: &LoadedModule, ehr: &EhrId) -> EvaluationRequest {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
     if !admitted("a_decision_module_evaluates_over_the_compositions_the_cdr_holds") {
         return;

@@ -227,6 +227,10 @@ fn records_values(events: &[ferrotask_engine::history::Pending]) -> bool {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_request_carries_what_the_draft_lists() {
     let call = call();
     let mut made = made(&call);
@@ -257,6 +261,10 @@ fn only_a_published_or_deprecated_plan_makes_a_clinical_call() {
 // NOTE: PROC 2.0.0 draft, Decision calls, Evaluation: `completed` finishes the task,
 // sets each mapped output, and `result_variable` receives the uid.
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_completed_result_finishes_the_task_and_maps_its_outputs() {
     let service = Service::answering(result(
         EvaluationStatus::Completed,

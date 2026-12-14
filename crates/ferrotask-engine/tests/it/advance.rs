@@ -210,6 +210,10 @@ mod sequential {
     use super::*;
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_parallel_repeat_not_yet_reached_leaves_the_group_open_and_is_next() {
         let mut repeated = performable("t1");
         repeated["repeat"] = json!({
@@ -271,6 +275,10 @@ mod sequential {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn a_deferred_sequential_repeat_keeps_its_member_open() {
         let mut repeated = performable("t0");
         repeated["repeat"] = json!({

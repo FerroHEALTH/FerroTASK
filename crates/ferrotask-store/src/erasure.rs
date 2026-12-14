@@ -102,6 +102,18 @@ struct ErasureBody {
     destroyed_key_id: Uuid,
 }
 
+/// The change of the `RECORD_EVENT` that abandons an execution.
+#[expect(
+    clippy::disallowed_types,
+    reason = "EXECUTION_EVENT.change is the draft's `Any`, generated as serde_json::Value"
+)]
+fn abandoned_change() -> serde_json::Value {
+    serde_json::json!({
+        "_type": "WORK_PLAN_EXECUTION",
+        "status": ExecutionStatus::Abandoned.as_str(),
+    })
+}
+
 /// Appends to `instance`'s history the `RECORD_EVENT` that the erasure, an
 /// engine rule, abandoned it, in the clear.
 async fn abandoned(connection: &mut PgConnection, instance: Uuid) -> Result<(), ErasureError> {
@@ -127,10 +139,7 @@ async fn abandoned(connection: &mut PgConnection, instance: Uuid) -> Result<(), 
                 comment: Some(ABANDONED_COMMENT.to_owned()),
                 authorisation: None,
                 target: Some(instance.into()),
-                change: Some(Box::new(serde_json::json!({
-                    "_type": "WORK_PLAN_EXECUTION",
-                    "status": ExecutionStatus::Abandoned.as_str(),
-                }))),
+                change: Some(Box::new(abandoned_change())),
                 cleared: None,
             })
         },

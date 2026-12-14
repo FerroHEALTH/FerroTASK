@@ -358,6 +358,10 @@ fn assign_sets_the_owner_of_every_open_task() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn an_assignment_records_the_roles_its_owner_was_matched_by() {
     let role: openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText =
         serde_json::from_value(serde_json::json!({
