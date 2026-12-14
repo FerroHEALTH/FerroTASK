@@ -9,7 +9,7 @@
 //! commit on the replica, on each journal entry any replica or job writes
 //! (the `journal_outbox` notification), again after `publish_interval` of
 //! the `journal` runtime setting when a pass failed, and at rest once a
-//! [`REST`]. Each pass reads the sink's highest entry, runs the
+//! minute. Each pass reads the sink's highest entry, runs the
 //! check, enters safe mode on a restore or a fork, and publishes. A CLI that
 //! commits a control-plane change runs one [`Lane::pass`] before it exits.
 //! No specification governs this: our own design.
@@ -234,7 +234,7 @@ impl Lane {
 
     /// Runs a pass after each commit and each journal entry written, again
     /// after `publish_interval` of the current settings when it failed, and
-    /// once a [`REST`] at rest, until the task is dropped.
+    /// once a minute at rest, until the task is dropped.
     pub async fn follow(self: Arc<Self>, settings: Arc<SettingsCache>) {
         let written = Wake::follow(&self.store, ferrotask_store::wake::JOURNAL, TICK);
         loop {
