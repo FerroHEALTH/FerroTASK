@@ -679,6 +679,10 @@ async fn through_the_api() {
     let (status, unready) = case.post("/deployment", &deploy("1.0.0")).await;
     assert_eq!(StatusCode::CONFLICT, status, "{unready}");
     approve(&case.stores, &hash).await;
+    let mut undeclared = deploy("1.0.0");
+    undeclared["confirming_role"] = json!("nurse");
+    let (status, refused) = case.post("/deployment", &undeclared).await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "{refused}");
     let mut misplaced = deploy("1.0.0");
     misplaced["language"] = json!("nl");
     let (status, refused) = case.post("/deployment", &misplaced).await;

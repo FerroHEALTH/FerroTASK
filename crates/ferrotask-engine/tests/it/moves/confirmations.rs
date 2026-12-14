@@ -50,19 +50,6 @@ fn a_confirmed_proposal_is_the_confirming_persons_act() {
 }
 
 #[test]
-fn the_deployments_confirming_role_confirms_a_proposal() {
-    let now = at("2027-01-04T12:05:00Z");
-    let decided = proposal::confirm(
-        &enable(),
-        Decider::ConfirmingRole,
-        person(),
-        &planned_enable(),
-        stamp(5, &now),
-    );
-    assert!(decided.is_ok(), "{decided:?}");
-}
-
-#[test]
 fn a_caller_who_may_not_decide_is_refused_a_confirmation() {
     let now = at("2027-01-04T12:05:00Z");
     let refused = proposal::confirm(
