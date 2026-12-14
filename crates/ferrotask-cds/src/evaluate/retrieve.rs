@@ -139,27 +139,25 @@ impl Ehr {
         self.push(&Source::Draft(index), composition)
     }
 
-    #[expect(
-        clippy::disallowed_types,
-        reason = "an entry is read by archetype path from its canonical ITS-JSON, the seam to openehr-rm"
-    )]
     fn push(
         &mut self,
         source: &Source,
         composition: &Composition,
     ) -> Result<(), UnreadComposition> {
-        let json = serde_json::to_value(composition).map_err(UnreadComposition)?;
-        let text = |path: [&str; 2]| {
-            json.get(path[0])
-                .and_then(|member| member.get(path[1]))
-                .and_then(|member| member.get("value"))
-                .and_then(Json::as_str)
-                .map(str::to_owned)
-        };
-        let template_id = text(["archetype_details", "template_id"]);
-        let context_start = text(["context", "start_time"]);
+        let template_id = composition
+            .archetype_details
+            .as_ref()
+            .and_then(|details| details.template_id.as_ref())
+            .map(|id| id.value.clone());
+        let context_start = composition
+            .context
+            .as_ref()
+            .map(|context| context.start_time.value.clone());
         let mut entries = Vec::new();
-        collect_entries(&json, &mut entries);
+        collect_entries(
+            serde_json::to_value(composition).map_err(UnreadComposition)?,
+            &mut entries,
+        );
         for (index, entry) in entries.into_iter().enumerate() {
             self.candidates.push(Candidate {
                 source: source.clone(),
@@ -325,20 +323,18 @@ impl Ehr {
     clippy::disallowed_types,
     reason = "an entry is read by archetype path from its canonical ITS-JSON, the seam to openehr-rm"
 )]
-fn collect_entries(node: &Json, out: &mut Vec<Json>) {
+fn collect_entries(mut node: Json, out: &mut Vec<Json>) {
     for member in ["content", "items"] {
-        for child in node
-            .get(member)
-            .and_then(Json::as_array)
-            .into_iter()
-            .flatten()
-        {
+        let Some(Json::Array(children)) = node.get_mut(member).map(Json::take) else {
+            continue;
+        };
+        for child in children {
             let class = child
                 .get("_type")
                 .and_then(Json::as_str)
                 .unwrap_or_default();
             if ENTRY_CLASSES.contains(&class) {
-                out.push(child.clone());
+                out.push(child);
             } else {
                 collect_entries(child, out);
             }

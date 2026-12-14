@@ -35,11 +35,6 @@ use openehr_cds::draft::cds_3_0::result::evaluation_answer::EvaluationAnswer;
 use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
 use openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult;
 use serde::Serialize;
-#[expect(
-    clippy::disallowed_types,
-    reason = "a FLAT draft is replaced by its canonical form on the request's JSON"
-)]
-use serde_json::Value;
 
 use crate::api::binding::{self, Created, Prefer};
 use crate::api::error::{ApiError, Code, Terminology, cds};
@@ -64,26 +59,14 @@ struct Identifier {
 /// caller does not read, `422` with the `R-` code of a refused request,
 /// `B-FORBIDDEN` for a caller whose grant does not cover the module, and
 /// `B-UNAVAILABLE` when the deployed modules or the store cannot be read.
-#[expect(
-    clippy::disallowed_types,
-    reason = "a FLAT composition is replaced by its canonical form on the request's JSON"
-)]
 pub async fn evaluate(
     api: Shared,
     principal: Principal,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    let mut value: Value = binding::json(&body).map_err(ApiError::in_cds)?;
-    crate::api::decisions::flat(
-        &principal,
-        &headers,
-        &mut value,
-        "/context/draft_compositions",
-    )
-    .await?;
-    let mut request: EvaluationRequest = serde_json::from_value(value)
-        .map_err(|_unread| ApiError::new(cds::REQUEST, "the body is no EVALUATION_REQUEST"))?;
+    let mut request =
+        crate::api::decisions::evaluation_request(&principal, &headers, &body).await?;
     principal
         .person
         .subject()

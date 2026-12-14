@@ -52,11 +52,15 @@ pub enum StoreError {
 
 /// Returns the RFC 8785 bytes of `result`, the canonical JSON a decision
 /// record body is (section 8.4).
+///
+/// # Errors
+///
+/// Returns [`StoreError`] when the result has no canonical form.
 #[expect(
     clippy::disallowed_types,
     reason = "a result's JSON form is the seam its canonical bytes are taken over"
 )]
-pub(crate) fn canonical(result: &EvaluationResult) -> Result<Vec<u8>, StoreError> {
+pub fn canonical(result: &EvaluationResult) -> Result<Vec<u8>, StoreError> {
     let value: serde_json::Value = serde_json::to_value(result)?;
     Ok(jcs_data(&value)?)
 }

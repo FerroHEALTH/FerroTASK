@@ -2034,6 +2034,7 @@ name = "ferrotask-bench"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "dhat",
  "ferrohealth-openpgp-pq",
  "ferrohealth-secret",
  "ferrohealth-smart",
