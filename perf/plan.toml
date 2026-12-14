@@ -44,11 +44,13 @@ path = "/ferrotask/rest/openehr/v1/worklist?fetch=20"
 status = 200
 headers = { authorization = "Bearer @TOKEN@" }
 
-# A page of 20 of the execution listing.
+# A page of 20 of one EHR's executions (@EHR@, the arm's first seeded EHR,
+# which holds 250 of them): the listing a patient's view asks, whose
+# readability check is one CDR call.
 [[requests]]
 group = "executions"
 method = "GET"
-path = "/ferrotask/rest/openehr/v1/work_plan_execution?fetch=20"
+path = "/ferrotask/rest/openehr/v1/work_plan_execution?ehr_id=@EHR@&fetch=20"
 status = 200
 headers = { authorization = "Bearer @TOKEN@" }
 

@@ -208,7 +208,10 @@ async fn seed(store: &Store, owner: &Store, count: usize, ehrs: &[String]) -> Re
             Arc::clone(&hash),
             Arc::clone(&keys),
         );
-        let ehr = ehrs.get(n % ehrs.len().max(1)).cloned().unwrap_or_default();
+        let ehr = ehrs
+            .get(n % ehrs.len().max(1))
+            .cloned()
+            .ok_or_else(|| ArmError::Token("the CDR holds no seeded EHR".into()))?;
         running.spawn(async move {
             seed_one(&store, (&plan, &hash), (&keys.0, &keys.1), (n, &ehr)).await
         });
@@ -740,6 +743,12 @@ pub(crate) async fn run(options: &Options) -> Result<bool, ArmError> {
                 token(&issuer, options.port, Duration::from_hours(4))?,
             ),
             ("VERSION", version.to_string()),
+            (
+                "EHR",
+                ehrs.first()
+                    .cloned()
+                    .ok_or_else(|| ArmError::Token("the CDR holds no seeded EHR".into()))?,
+            ),
         ],
     )?;
     println!("perf-arm: ready on port {}", options.port);

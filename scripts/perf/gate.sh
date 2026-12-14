@@ -98,8 +98,10 @@ ferrohealth-perf ab --plan perf/plan.toml --out-dir "$WORK/report" \
   --base-url "$(value base URL)" --base-pid "$(value base PID)" \
   --base-database-url "$(value base DATABASE_URL)" \
   --base-var "TOKEN=$(value base TOKEN)" --base-var "VERSION=$(value base VERSION)" \
+  --base-var "EHR=$(value base EHR)" \
   --head-url "$(value head URL)" --head-pid "$(value head PID)" \
   --head-database-url "$(value head DATABASE_URL)" \
   --head-var "TOKEN=$(value head TOKEN)" --head-var "VERSION=$(value head VERSION)" \
+  --head-var "EHR=$(value head EHR)" \
   || status=$?
 exit "$status"
