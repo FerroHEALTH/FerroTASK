@@ -21,6 +21,7 @@ use zeroize::Zeroizing;
 
 use crate::api::error::ApiError;
 use crate::api::{Api, Principal};
+use crate::worklist::reads::{self, Readable as _};
 
 /// An event the caller may see, as its row stores its JSON, or the
 /// placeholder of an erased one.
@@ -108,22 +109,39 @@ impl Entry {
 
 impl Api {
     /// Each key of `key_ids` whose EHR `principal` reads, by key id.
+    ///
+    /// The keys are opened in one statement and each distinct EHR is asked
+    /// of the CDR once, under the caller's token, at most
+    /// [`reads::PROBES_IN_FLIGHT`] at a time, with nothing kept past the
+    /// request; a key of an EHR the caller does not read, or one an erasure
+    /// deleted, is left out, as a `404` of that record would be.
     pub(crate) async fn readable_keys(
         &self,
         principal: &Principal,
         key_ids: impl IntoIterator<Item = Uuid>,
     ) -> Result<BTreeMap<Uuid, SubjectKey>, ApiError> {
-        let mut keys = BTreeMap::new();
-        for key_id in key_ids {
-            match self.readable_key(principal, key_id).await {
-                Ok(key) => {
-                    keys.insert(key_id, key);
-                }
-                Err(error) if error.status() == http::StatusCode::NOT_FOUND => {}
-                Err(error) => return Err(error),
-            }
+        let key_ids: Vec<Uuid> = key_ids.into_iter().collect();
+        let opened = subject::with_ehrs(self.store.pool(), &key_ids, &self.kek)
+            .await
+            .map_err(|error| ApiError::store(&error))?;
+        let ehrs = opened.iter().map(|(_, ehr)| ehr.clone()).collect();
+        let answers = reads::ReadAnswers::default();
+        let read = reads::CdrReadable {
+            cdr: &principal.cdr,
+            answers: &answers,
+            subject: principal.person.subject(),
         }
-        Ok(keys)
+        .reads(ehrs)
+        .await
+        .map_err(|error| match error {
+            reads::ProbeError::Cdr(error) => ApiError::cdr(&error),
+            error => ApiError::store(&error),
+        })?;
+        Ok(opened
+            .into_iter()
+            .filter(|(_, ehr)| read.contains(ehr))
+            .map(|(key, _)| (key.key_id(), key))
+            .collect())
     }
 
     /// The keys of `key_ids` whose EHR `principal` reads, by key id, and
