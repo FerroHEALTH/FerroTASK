@@ -216,19 +216,8 @@ pub async fn confirming(
     recording: Recording<'_>,
 ) -> Result<(Stored<Proposal>, Decided), ExecutorError> {
     let mut tx = pool.begin().await?;
-    let (stored, target, _) =
-        crate::choice::read_proposal(&mut Unit::new(&mut tx), &deciding, recording).await?;
-    let decided = proposal::confirm(
-        &stored.record,
-        deciding.decider,
-        deciding.actor.clone(),
-        &target,
-        Stamp {
-            sequence: 0,
-            now: deciding.now,
-        },
-    )
-    .map_err(ExecutorError::Proposal)?;
+    let (stored, decided, _) =
+        crate::choice::confirmed(&mut Unit::new(&mut tx), &deciding, recording).await?;
     Ok((stored, decided))
 }
 

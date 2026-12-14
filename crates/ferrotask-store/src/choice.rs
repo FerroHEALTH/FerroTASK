@@ -734,6 +734,28 @@ impl std::fmt::Debug for Deciding<'_> {
     }
 }
 
+/// The proposal of `deciding` as read with its `confirm_move` checked, and
+/// the state it was read in; nothing is stored.
+pub(crate) async fn confirmed(
+    tx: &mut Unit<'_>,
+    deciding: &Deciding<'_>,
+    recording: Recording<'_>,
+) -> Result<(Stored<Proposal>, Decided, Arc<State>), ExecutorError> {
+    let (stored, target, state) = read_proposal(tx, deciding, recording).await?;
+    let decided = proposal::confirm(
+        &stored.record,
+        deciding.decider,
+        deciding.actor.clone(),
+        &target,
+        Stamp {
+            sequence: 0,
+            now: deciding.now,
+        },
+    )
+    .map_err(ExecutorError::Proposal)?;
+    Ok((stored, decided, state))
+}
+
 /// The proposal of `deciding` with the target the engine decides it on.
 pub(crate) async fn read_proposal(
     tx: &mut Unit<'_>,
@@ -892,18 +914,7 @@ pub async fn confirm<C: CdrPort + Sync>(
 ) -> Result<Head, ExecutorError> {
     let mut tx = pool.begin().await?;
     let mut unit = Unit::new(&mut tx);
-    let (stored, target, state) = read_proposal(&mut unit, &deciding, recording).await?;
-    let decided = proposal::confirm(
-        &stored.record,
-        deciding.decider,
-        deciding.actor.clone(),
-        &target,
-        Stamp {
-            sequence: 0,
-            now: deciding.now,
-        },
-    )
-    .map_err(ExecutorError::Proposal)?;
+    let (stored, decided, state) = confirmed(&mut unit, &deciding, recording).await?;
     let head = decide(
         &mut unit, &stored, decided, &deciding, cdr, &state, recording,
     )
