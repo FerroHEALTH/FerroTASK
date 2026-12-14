@@ -211,11 +211,23 @@ pub async fn check(
     sink: Option<SinkHead>,
     newest: Option<&HeadRecord>,
 ) -> Result<Finding, JournalError> {
-    let mut connection = pool.acquire().await?;
-    if let Some(mode) = safe_mode(&mut connection).await? {
+    let mut tx = pool.begin().await?;
+    let finding = read(&mut tx, sink, newest).await?;
+    tx.commit().await?;
+    Ok(finding)
+}
+
+/// The finding of [`check`], read in one transaction, so a pass at rest
+/// runs one.
+async fn read(
+    connection: &mut PgConnection,
+    sink: Option<SinkHead>,
+    newest: Option<&HeadRecord>,
+) -> Result<Finding, JournalError> {
+    if let Some(mode) = safe_mode(&mut *connection).await? {
         return Ok(Finding::SafeMode(mode));
     }
-    let head = read_head(&mut connection).await?;
+    let head = read_head(&mut *connection).await?;
     if let Some(recorded) = head.recorded
         && recorded != head.current
     {
@@ -241,7 +253,7 @@ pub async fn check(
         }));
     }
     if let Some(newest) = newest
-        && let Some(restore) = published_heads(&mut connection, newest).await?.restore()
+        && let Some(restore) = published_heads(connection, newest).await?.restore()
     {
         return Ok(Finding::Restore(restore));
     }

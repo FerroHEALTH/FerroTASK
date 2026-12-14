@@ -1,0 +1,1 @@
+- `ferrotask serve` at rest runs about 3 transactions a second against the store instead of about 9. The scheduler sleeps until its next due instant, read in one statement, and the store wakes it through the `ferrotask_due` channel when a row change gives it new work. The settings follow by notification alone, and the journal check reads in one transaction.

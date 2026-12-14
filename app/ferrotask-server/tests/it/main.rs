@@ -86,6 +86,8 @@ mod hooks_module;
 #[cfg(test)]
 mod https_stub;
 #[cfg(test)]
+mod idle_e2e;
+#[cfg(test)]
 mod limits;
 #[cfg(test)]
 mod module_trust;

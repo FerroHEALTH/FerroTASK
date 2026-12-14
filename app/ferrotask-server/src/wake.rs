@@ -1,0 +1,82 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A lane's wake-up from the store: a task that listens on one PostgreSQL
+//! channel and wakes the lane on each notification, and on each connect
+//! and reconnect of its listener, since a change may have committed while
+//! none listened. A wake that comes while the lane is busy is kept until
+//! it waits, so none is lost. No specification governs this: our own
+//! design.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use ferrotask_store::store::Store;
+use sqlx::postgres::PgListener;
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
+
+/// The wake-up of one lane; dropping it stops its listener.
+#[derive(Debug)]
+pub(crate) struct Wake {
+    notify: Arc<Notify>,
+    listener: JoinHandle<()>,
+}
+
+impl Wake {
+    /// Listens on `channel` of `store`, connecting again every `retry`
+    /// while the listener cannot connect.
+    pub(crate) fn follow(store: &Store, channel: &'static str, retry: Duration) -> Self {
+        let notify = Arc::new(Notify::new());
+        let listener = tokio::spawn(listen(store.clone(), channel, retry, Arc::clone(&notify)));
+        Self { notify, listener }
+    }
+
+    /// Waits for the next wake-up, or returns at once when one came since
+    /// the last wait.
+    pub(crate) async fn woken(&self) {
+        self.notify.notified().await;
+    }
+}
+
+impl Drop for Wake {
+    fn drop(&mut self) {
+        self.listener.abort();
+    }
+}
+
+/// Listens on `channel` and wakes `notify` until the task is aborted.
+#[expect(
+    clippy::infinite_loop,
+    reason = "the listener runs until the Drop of its Wake aborts it"
+)]
+async fn listen(store: Store, channel: &'static str, retry: Duration, notify: Arc<Notify>) {
+    loop {
+        let mut listener = match connect(&store, channel).await {
+            Ok(listener) => listener,
+            Err(error) => {
+                tracing::warn!(error = %error, channel, "a lane's listener did not connect; it is tried again");
+                tokio::time::sleep(retry).await;
+                continue;
+            }
+        };
+        notify.notify_one();
+        loop {
+            match listener.try_recv().await {
+                Ok(_notification_or_reconnect) => notify.notify_one(),
+                Err(error) => {
+                    tracing::warn!(error = %error, channel, "a lane's listener dropped; it connects again");
+                    notify.notify_one();
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// A listener on `channel` of `store`.
+async fn connect(store: &Store, channel: &str) -> Result<PgListener, sqlx::Error> {
+    let mut listener = PgListener::connect_with(store.pool()).await?;
+    listener.listen(channel).await?;
+    Ok(listener)
+}

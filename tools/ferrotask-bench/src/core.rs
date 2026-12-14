@@ -38,7 +38,6 @@ use ferrotask_server::journal::Lane;
 use ferrotask_server::scheduler::{
     Applied, EffectError, EffectFuture, FetchFuture, Scheduler, Service, TimerEffect,
 };
-use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::executor;
 use ferrotask_store::scope::{self, NewScope, ScopeKind};
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, random_id};
@@ -293,13 +292,7 @@ async fn replica(
             Some(shared.service.clone()),
         ),
     });
-    let scheduler = Scheduler::new(
-        store.clone(),
-        SettingsCache::new(store.clone()),
-        lane,
-        name.to_owned(),
-        effect,
-    );
+    let scheduler = Scheduler::new(store.clone(), lane, name.to_owned(), effect);
     Ok(Replica { store, scheduler })
 }
 

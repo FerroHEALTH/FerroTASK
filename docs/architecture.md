@@ -1766,8 +1766,8 @@ is still wanted, and the privacy role makes a superseded erasure request
 again before the lift, as the restore report lists it. The publisher then
 resumes, and the lift can be published. FerroTASK's own design.
 
-**The check.** At every start, on every scheduler tick, and in the
-transaction of every acting request (an evaluation, a timer claim, a
+**The check.** At every start, on every publisher pass and every scheduler
+tick that fires, and in the transaction of every acting request (an evaluation, a timer claim, a
 commit, an A2b application, a control-plane change, and each privacy or
 signer command), the role compares two things:
 
@@ -2528,7 +2528,7 @@ of that EHR. Each such input leaves a durable mark in `reevaluation`
 (section 8.1) in the transaction that sees it: the change lane marks every
 deployed module whose data requirements name a touched archetype, and a
 trigger on `item_execution` marks every module of the task's subject.
-`ferrotask_server::reevaluate` takes the marks on each scheduler tick and
+`ferrotask_server::reevaluate` takes the marks on the scheduler tick a mark wakes, and
 evaluates each marked module under the service identity alone (section
 11.3); a value goes through the run-time checks of section 10.3, a present
 `score` value that passes them becomes a commit point keyed to the decision
@@ -4192,7 +4192,7 @@ flowchart LR
 | Input digests | the CDS 3.0.0 draft's `sha-256` `CONTENT_DIGEST` of each input entry, inside a decision record sealed whole under the EHR's key | master10 `INPUT_RECORD.digest`; a sealed record leaves no digest to reverse (8.4) |
 | CDR access | one port; ITS-REST adapter; fixture adapter in the testkit | testability without a server (9.1) |
 | Change detection | the reference CDR's change feed as an extension, AQL polling as the baseline; both feed domains read and acknowledged; FerroTASK's own feed position, acknowledgements only after processing, the CDR's feed retention at least the backup horizon plus a week as a deployment requirement (the reference CDR defaults to `42d`); after a restore a replay with `?after=` and no acknowledgement below the floor the first cursor read gives, so no acknowledgement answers `409`; a `410` answered by the AQL reconciliation | ITS-REST has no feed; FerroEHR `outbox-feed.md` (9.3) |
-| Restore | every control-plane change committed with its signed journal entry in a `journal_outbox` row, its gap-free sequence allocated by one advisory lock, and published to the sink in sequence order by the server's publisher, so the sink holds only committed changes and lags the store by at most the publish interval; a new timeline, a new cluster or a store behind the sink is a restore, found at start, on every tick and in every acting request; safe mode at once on a restore, as a stored row every replica honours (global halt, A2b suspended, no timers), an automatic failover included; one journal key per role, each entry type accepted only under its role's key; the signed restore epoch, then every sink entry above the store's head replayed by sequence, then erasures from the journal and the feed, then engine commit points reconciled and missing ones held; safe mode lifted by the clinical approver or administrator role after the restore report | FerroTASK's own design (8.5, 25.1) |
+| Restore | every control-plane change committed with its signed journal entry in a `journal_outbox` row, its gap-free sequence allocated by one advisory lock, and published to the sink in sequence order by the server's publisher, so the sink holds only committed changes and lags the store by at most the publish interval; a new timeline, a new cluster or a store behind the sink is a restore, found at start, on every publisher pass and scheduler tick and in every acting request; safe mode at once on a restore, as a stored row every replica honours (global halt, A2b suspended, no timers), an automatic failover included; one journal key per role, each entry type accepted only under its role's key; the signed restore epoch, then every sink entry above the store's head replayed by sequence, then erasures from the journal and the feed, then engine commit points reconciled and missing ones held; safe mode lifted by the clinical approver or administrator role after the restore report | FerroTASK's own design (8.5, 25.1) |
 | Commit idempotence | intent with a deterministic key in `workflow_id`, reconciled by AQL | ITS-REST has no idempotency key (9.4) |
 | Identity | token exchange (RFC 8693) of the API caller's token from the CDR's authorisation server; for CDS Hooks the verified client's (`iss`, `context.userId`) mapped through an audited table to a CDR subject, a mapping change approved by a second administrator, a single-use FerroTASK user assertion of at most 5 minutes (`typ` `user-assertion+jwt`, `aud` the token endpoint URL, `cds_client` its one extra claim, no `acr`) as the `subject_token` (type `jwt`) with no `actor_token`, an issued token with `act` naming FerroTASK, scopes within the user's grant and FerroTASK's ceiling and `acr` only from the clinician's live FerroSMART grant, so no live grant means no cards and a login below the CDR's minimum means a logged `403`; the exchanged token cached per (client `iss`, subject, scope set); the service identity for background work and every engine commit, by `private_key_jwt` with mTLS where configured, outside the person-assurance minimum (listed in the reference CDR's `[[authz.strong_clients]]`), its `AGENT` the committer of every engine commit | RFC 8693 §2.1, §3, §4.1; RFC 7523 §3; RFC 8725 §3.11; RFC 9068 §2.2.1; EHDS Annex II 3.1; RFC 7519 §4.1.3; CDS Hooks 2.0.1 §Trusting CDS Clients; EHDS Art 8 and Annex II §3.2; never-list: FerroTASK's own design (9.5, 11.3) |
 | Automation | owner decision 9 as the CDS 3.0.0 draft states it (master03, master13): A2b exactly committing a `score` output; both ceilings `unattended_derived`, a grant bound to the module's identifier, digest and template digests, approved by neither an author nor the deployer, with the controller's recorded basis and the reference to its Art 35 assessment; the output and every input present; classified by the action class the module carries and the approver confirms, the RM class and the trigger, failing closed; every external operation classified the same way in `systems` (7.6); every engine move derived from patient data a `PROPOSAL` (PROC draft, confirmation); the internal reads `cdr.aql` and `DECISION_CALL` run on any trigger with no proposal, their bound variables patient-derived, and a commit from their result checked where it is committed (10.1); the Art 22(3) hooks of override, point of view and contest; checked at load, run time and commit | the drafts' automation rules and never-list; GDPR Art 22(2), 22(4), 35(3); MDR Rules 11 and 22 (10) |
@@ -4474,7 +4474,7 @@ safe mode until the signer resolves the fork as below. The deployment
 guide states this requirement. FerroTASK's own design.
 
 **Safe mode.** The server runs the check of section 8.5 at every start,
-on every scheduler tick and in every acting request. When a replica finds
+on every publisher pass and scheduler tick, and in every acting request. When a replica finds
 a restore, it enters safe mode at once: it stops acting, and commits a
 "safe mode entered" entry with the `safe_mode` row, which records the
 replay window. A restore epoch run before the server enters safe mode in
@@ -4670,7 +4670,11 @@ first occurrence.
 PostgreSQL's clock is the one clock for timer claims (section 8.3): a timer
 is due by the database's time in the claiming statement, so skew between
 replicas cannot fire a timer early or twice. Each replica's own clock is
-used only for logs and metrics.
+used only for logs, metrics and how long the scheduler sleeps.
+
+At rest the scheduler sleeps until the next instant a timer, a hold or a
+watch's currency falls due, read in one statement, at most a minute; a row
+change that gives it new work notifies `ferrotask_due` and wakes it.
 
 ### 25.5 Card and worklist language
 
@@ -4893,9 +4897,9 @@ names every change.
 
 **Effect without a restart.** Each replica holds the current settings as
 one immutable snapshot with its settings version. A committed change sends
-a PostgreSQL `NOTIFY` in its own transaction, and each replica also reads
-the newest version on every scheduler tick, so a replica that missed a
-notification is behind by at most one tick. Every request reads the
+a PostgreSQL `NOTIFY` in its own transaction, and each replica reads the
+newest version on each notification and each time its listener connects
+again, since a change may have committed while none listened. Every request reads the
 snapshot once at entry and keeps it to its end. Where a stale snapshot
 could do harm, the acting transaction reads the row itself: an A2b
 application and an engine commit read the `automation` row in their own

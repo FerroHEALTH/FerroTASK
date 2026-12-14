@@ -29,7 +29,6 @@ use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_server::scheduler::{FIRINGS_PER_TICK, Scheduler, Service};
 use ferrotask_server::settings::migrate::run as seed_settings;
-use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::executor;
 use ferrotask_store::store::Store;
 use ferrotask_store::subject::{self, Keyring};
@@ -262,7 +261,6 @@ fn replica(stores: &Stores, cdr: &str, token: &str) -> Scheduler {
     .unwrap();
     Scheduler::applying(
         stores.application.clone(),
-        SettingsCache::new(stores.application.clone()),
         stores.lane(&stores.application),
         Some(keyring(stores)),
         Some(Service::new(

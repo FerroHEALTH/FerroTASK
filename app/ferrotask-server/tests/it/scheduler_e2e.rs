@@ -13,9 +13,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferrotask_server::scheduler::{Applied, AppliedError, Recorded, Scheduler, TimerEffect};
-use ferrotask_server::settings::Group;
-use ferrotask_server::settings::service::Committed;
-use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::journal::check::Finding;
 use ferrotask_store::scope::{self, NewScope, ScopeKind};
 use ferrotask_store::store::Store;
@@ -26,7 +23,7 @@ use sqlx::AssertSqlSafe;
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use crate::settings_e2e::{Stores, admin, admitted, seeded, service, version};
+use crate::settings_e2e::{Stores, admitted, seeded};
 
 pub(crate) fn noon() -> Timestamp {
     "2027-01-04T12:00:00Z".parse().unwrap()
@@ -42,6 +39,13 @@ async fn sql(store: &Store, statement: String) {
 /// A work plan execution with a work plan scope, and `count` timers armed in it,
 /// due a minute apart before noon.
 pub(crate) async fn armed(stores: &Stores, count: i64) -> Uuid {
+    let dues = (0..count).map(|n| noon() - SignedDuration::from_mins(n + 1));
+    arm(stores, dues.collect()).await
+}
+
+/// A work plan execution with a work plan scope, and a timer armed in it
+/// due at each of `dues`.
+async fn arm(stores: &Stores, dues: Vec<Timestamp>) -> Uuid {
     let id: Uuid = sqlx::query_scalar("SELECT gen_random_uuid()")
         .fetch_one(stores.owner.pool())
         .await
@@ -69,14 +73,14 @@ pub(crate) async fn armed(stores: &Stores, count: i64) -> Uuid {
     )
     .await
     .unwrap();
-    for n in 0..count {
+    for (n, due_at) in dues.into_iter().enumerate() {
         timer::arm(
             &mut tx,
             &NewTimer {
                 execution_id: id,
                 scope: work_plan,
                 kind: "timeout",
-                due_at: noon() - SignedDuration::from_mins(n + 1),
+                due_at,
                 rule: None,
                 idempotency_key: &format!("{id}-{n}"),
             },
@@ -88,17 +92,14 @@ pub(crate) async fn armed(stores: &Stores, count: i64) -> Uuid {
     id
 }
 
-pub(crate) fn scheduler(stores: &Stores, claimant: &str) -> (Scheduler, Arc<SettingsCache>) {
-    let cache = SettingsCache::new(stores.application.clone());
+pub(crate) fn scheduler(stores: &Stores, claimant: &str) -> Scheduler {
     let effect: Arc<dyn TimerEffect> = Arc::new(Recorded::new(claimant));
-    let scheduler = Scheduler::new(
+    Scheduler::new(
         stores.application.clone(),
-        Arc::clone(&cache),
         stores.lane(&stores.application),
         claimant.to_owned(),
         effect,
-    );
-    (scheduler, cache)
+    )
 }
 
 #[tokio::test]
@@ -108,8 +109,8 @@ async fn two_replicas_ticking_fire_each_timer_once() {
     }
     let stores = seeded().await;
     armed(&stores, 30).await;
-    let (one, _) = scheduler(&stores, "replica-1");
-    let (other, _) = scheduler(&stores, "replica-2");
+    let one = scheduler(&stores, "replica-1");
+    let other = scheduler(&stores, "replica-2");
     let (_stop, running) = watch::channel(false);
     let mut fired = Vec::new();
     loop {
@@ -139,43 +140,126 @@ async fn two_replicas_ticking_fire_each_timer_once() {
 }
 
 #[tokio::test]
-async fn each_tick_rereads_the_settings_and_runs_the_journal_check() {
-    if !admitted("each_tick_rereads_the_settings_and_runs_the_journal_check") {
+async fn each_tick_runs_the_journal_check() {
+    if !admitted("each_tick_runs_the_journal_check") {
         return;
     }
     let stores = seeded().await;
-    let (scheduler, cache) = scheduler(&stores, "replica");
+    let scheduler = scheduler(&stores, "replica");
     let (_stop, running) = watch::channel(false);
     let first = scheduler.tick(ClaimInstant::At(noon()), &running).await;
-    let checked = first.check.unwrap();
     assert_eq!(
         Finding::Consistent,
-        checked.finding,
+        first.check.unwrap().finding,
         "the tick ran the check"
     );
-    let before = cache.current().unwrap().groups().limits.per_cds_client;
-    let service = service(&stores, false);
-    let seeded = version(&stores.application, Group::Limits).await;
-    let committed = service
-        .propose(
-            &admin("a1"),
-            Group::Limits,
-            seeded,
-            r#"{"per_cds_client":3,"per_api_client":3}"#,
-        )
-        .await
-        .unwrap();
+}
+
+/// The database clock.
+async fn database_now(store: &Store) -> Timestamp {
+    let micros: i64 =
+        sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+    Timestamp::from_microsecond(micros).unwrap()
+}
+
+/// When the timers of `execution` fired, in due order; `None` for one
+/// that has not.
+async fn fired_at(store: &Store, execution: Uuid) -> Vec<Option<Timestamp>> {
+    let rows: Vec<Option<i64>> = sqlx::query_scalar(
+        "SELECT (extract(epoch FROM fired_at) * 1000000)::bigint FROM timer \
+         WHERE execution_id = $1 ORDER BY due_at",
+    )
+    .bind(execution)
+    .fetch_all(store.pool())
+    .await
+    .unwrap();
+    rows.into_iter()
+        .map(|micros| micros.map(|micros| Timestamp::from_microsecond(micros).unwrap()))
+        .collect()
+}
+
+/// Waits until every timer of `execution` fired, at most `bound`.
+async fn all_fired(store: &Store, execution: Uuid, bound: Duration) -> Vec<Timestamp> {
+    let deadline = std::time::Instant::now() + bound;
+    loop {
+        let fired = fired_at(store, execution).await;
+        if fired.iter().all(Option::is_some) {
+            return fired.into_iter().flatten().collect();
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the timers fired within {bound:?}: {fired:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_timer_armed_while_the_scheduler_rests_fires_when_due() {
+    if !admitted("a_timer_armed_while_the_scheduler_rests_fires_when_due") {
+        return;
+    }
+    let stores = seeded().await;
+    let (stop, running) = watch::channel(false);
+    let looping = tokio::spawn(scheduler(&stores, "replica").run(running));
+    // NOTE: no specification governs this: our own design; with nothing armed the loop rests for its longest sleep, a minute, unless the arm wakes it.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let due = database_now(&stores.owner).await + SignedDuration::from_secs(3);
+    let execution = arm(&stores, vec![due]).await;
+    let fired = all_fired(&stores.owner, execution, Duration::from_secs(10)).await;
+    let late = fired[0].duration_since(due);
     assert!(
-        matches!(committed, Committed::Approved { .. }),
-        "{committed:?}"
+        late >= SignedDuration::ZERO && late < SignedDuration::from_secs(2),
+        "the timer fired {late} after it fell due"
     );
+    stop.send(true).unwrap();
+    looping.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_halt_set_on_another_connection_holds_the_next_claim_and_its_release_wakes_the_loop() {
+    if !admitted(
+        "a_halt_set_on_another_connection_holds_the_next_claim_and_its_release_wakes_the_loop",
+    ) {
+        return;
+    }
+    let stores = seeded().await;
+    let (stop, running) = watch::channel(false);
+    let looping = tokio::spawn(scheduler(&stores, "replica").run(running));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    sql(
+        &stores.owner,
+        "INSERT INTO halt (scope, artefact_hash, halted, set_by, reason, journal_entry) \
+         VALUES ('global', NULL, true, 'approver', 'recall', decode(repeat('c1', 32), 'hex'))"
+            .to_owned(),
+    )
+    .await;
+    let due = database_now(&stores.owner).await;
+    let execution = arm(&stores, vec![due]).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
     assert_eq!(
-        before,
-        cache.current().unwrap().groups().limits.per_cds_client,
-        "nothing follows the channel, so only the tick reads the change"
+        vec![None],
+        fired_at(&stores.owner, execution).await,
+        "the halt holds the timer"
     );
-    scheduler.tick(ClaimInstant::At(noon()), &running).await;
-    assert_eq!(3, cache.current().unwrap().groups().limits.per_cds_client);
+    sql(
+        &stores.owner,
+        "INSERT INTO halt (scope, artefact_hash, halted, set_by, reason, journal_entry) \
+         VALUES ('global', NULL, false, 'approver', 'released', decode(repeat('c2', 32), 'hex'))"
+            .to_owned(),
+    )
+    .await;
+    let released = database_now(&stores.owner).await;
+    let fired = all_fired(&stores.owner, execution, Duration::from_secs(10)).await;
+    assert!(
+        fired[0].duration_since(released) < SignedDuration::from_secs(1),
+        "the release wakes the loop, which fires the timer at once"
+    );
+    stop.send(true).unwrap();
+    looping.await.unwrap();
 }
 
 #[tokio::test]
@@ -185,7 +269,7 @@ async fn no_timer_fires_on_a_tick_in_safe_mode_or_under_a_halt() {
     }
     let stores = seeded().await;
     armed(&stores, 2).await;
-    let (scheduler, _) = scheduler(&stores, "replica");
+    let scheduler = scheduler(&stores, "replica");
     let (_stop, running) = watch::channel(false);
     sql(
         &stores.owner,
@@ -216,7 +300,7 @@ async fn a_stopped_scheduler_claims_nothing_more_and_returns() {
     }
     let stores = seeded().await;
     armed(&stores, 3).await;
-    let (scheduler, _) = scheduler(&stores, "replica");
+    let scheduler = scheduler(&stores, "replica");
     let (stop, stopping) = watch::channel(false);
     stop.send(true).unwrap();
     let stopped = scheduler.tick(ClaimInstant::At(noon()), &stopping).await;
@@ -241,10 +325,8 @@ async fn a_scheduler_without_a_service_identity_applies_no_timer() {
     }
     let stores = seeded().await;
     armed(&stores, 1).await;
-    let cache = SettingsCache::new(stores.application.clone());
     let scheduler = Scheduler::new(
         stores.application.clone(),
-        cache,
         stores.lane(&stores.application),
         "replica".to_owned(),
         Arc::new(Applied::new("replica", None, None)),
@@ -280,7 +362,7 @@ async fn a_tick_that_fires_64_timers_stays_within_its_statements() {
     }
     let stores = seeded().await;
     armed(&stores, 64).await;
-    let (scheduler, _) = scheduler(&stores, "replica-1");
+    let scheduler = scheduler(&stores, "replica-1");
     let (_stop, running) = watch::channel(false);
     statements::reset(stores.owner.pool()).await.unwrap();
     let ticked = scheduler.tick(ClaimInstant::At(noon()), &running).await;

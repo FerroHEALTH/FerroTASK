@@ -393,13 +393,7 @@ fn key(execution: Uuid, path: &str, point: &str) -> CommitKey {
 /// A scheduler of the replica on `store` over `lane`.
 fn scheduler(store: &Store, lane: &Arc<Lane>, claimant: &str) -> Scheduler {
     let effect: Arc<dyn TimerEffect> = Arc::new(Recorded::new(claimant));
-    Scheduler::new(
-        store.clone(),
-        SettingsCache::new(store.clone()),
-        Arc::clone(lane),
-        claimant.to_owned(),
-        effect,
-    )
+    Scheduler::new(store.clone(), Arc::clone(lane), claimant.to_owned(), effect)
 }
 
 /// Ticks `scheduler` at 18:00, after every timer of the plan is due, and
