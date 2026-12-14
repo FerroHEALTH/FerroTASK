@@ -246,6 +246,59 @@ async fn a_subscription_delivers_each_matching_event_after_it_in_order_until_it_
 }
 
 #[tokio::test]
+async fn an_event_recorded_while_the_delivery_lane_rests_is_delivered_at_once() {
+    const CASE: &str = "an_event_recorded_while_the_delivery_lane_rests_is_delivered_at_once";
+    if !admitted(CASE) {
+        return;
+    }
+    let stores = stores().await;
+    let peer = crate::https_stub::start(0).await;
+    let execution = execution(&stores).await;
+    let kek = Arc::new(Kek::new("kek-a", &[0x4b; 32]).unwrap());
+    let lane = Deliveries::new(stores.application.clone(), kek, &peer.tls).unwrap();
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    let running = tokio::spawn(lane.run(stopped));
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+
+    let filter: SubscriptionFilter = serde_json::from_value(json!({
+        "_type": "SUBSCRIPTION_FILTER",
+        "definitions": [{"_type": "DEFINITION_ID", "value": DEFINITION}]
+    }))
+    .unwrap();
+    event_subscription::create(
+        stores.application.pool(),
+        &NewSubscription {
+            id: Uuid::now_v7(),
+            subscriber: "subscriber-1",
+            endpoint: &format!("{}/events", peer.base),
+            filter: &filter,
+            covered: Some(&[DEFINITION.to_owned()]),
+            subjects: &[],
+        },
+    )
+    .await
+    .unwrap();
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    append(
+        &stores,
+        execution,
+        &[&|sequence| occurred(sequence, "woken")],
+    )
+    .await;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while peer.posted().is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the resting lane delivers within seconds, well before its minute's rest ends"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(vec![1], sequences(&peer.posted()[0].body));
+    stop.send(true).unwrap();
+    running.await.unwrap();
+}
+
+#[tokio::test]
 async fn a_subscription_is_made_read_and_ended_through_the_rest_api() {
     const CASE: &str = "a_subscription_is_made_read_and_ended_through_the_rest_api";
     if !admitted(CASE) {

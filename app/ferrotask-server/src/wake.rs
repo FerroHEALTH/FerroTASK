@@ -5,16 +5,37 @@
 //! channel and wakes the lane on each notification, and on each connect
 //! and reconnect of its listener, since a change may have committed while
 //! none listened. A wake that comes while the lane is busy is kept until
-//! it waits, so none is lost. No specification governs this: our own
-//! design.
+//! it waits, so none is lost. A lane at rest sleeps until its next work
+//! falls due, at most [`REST`], or until it is woken. No specification
+//! governs this: our own design.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use ferrotask_store::store::Store;
+use jiff::Timestamp;
 use sqlx::postgres::PgListener;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
+
+use crate::scheduler::TICK;
+
+/// The longest a lane at rest sleeps when nothing falls due sooner: its
+/// safety pass, a bound on a wake-up no notification brings.
+pub(crate) const REST: Duration = Duration::from_secs(60);
+
+/// How long a lane sleeps when its next work falls due `at`, read at
+/// `now`: [`TICK`] once it is due, [`REST`] when nothing waits, and the
+/// time left otherwise, at most [`REST`].
+pub(crate) fn until(at: Option<Timestamp>, now: Timestamp) -> Duration {
+    match at.map(|at| at.duration_since(now)) {
+        None => REST,
+        Some(left) => Duration::try_from(left)
+            .ok()
+            .filter(|left| !left.is_zero())
+            .map_or(TICK, |left| left.min(REST)),
+    }
+}
 
 /// The wake-up of one lane; dropping it stops its listener.
 #[derive(Debug)]
@@ -36,6 +57,21 @@ impl Wake {
     /// the last wait.
     pub(crate) async fn woken(&self) {
         self.notify.notified().await;
+    }
+
+    /// Sleeps `rest`, or until woken or `stop` is set, and returns whether
+    /// the lane runs again.
+    pub(crate) async fn rest(&self, rest: Duration, stop: &mut watch::Receiver<bool>) -> bool {
+        tokio::select! {
+            () = tokio::time::sleep(rest) => {}
+            () = self.woken() => {}
+            changed = stop.changed() => {
+                if changed.is_err() {
+                    return false;
+                }
+            }
+        }
+        !*stop.borrow()
     }
 }
 

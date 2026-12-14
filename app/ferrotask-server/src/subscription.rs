@@ -31,6 +31,9 @@ use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::scheduler::TICK;
+use crate::wake::Wake;
+
 /// The most deliveries one round claims.
 const PER_ROUND: i64 = 8;
 
@@ -105,22 +108,28 @@ impl Deliveries {
         Ok(Self { store, kek, client })
     }
 
-    /// Runs a round every [`crate::scheduler::TICK`] until `stop` is set,
-    /// then returns once the round in hand has committed or rolled back.
+    /// Runs a round, then sleeps until the next delivery falls due, at most
+    /// a minute, woken early when an event is recorded, a subscription or
+    /// an execution is added or a delivery retimed, until `stop` is set;
+    /// it returns once the round in hand has committed or rolled back. A
+    /// failed round is tried again after [`TICK`].
     pub async fn run(self, mut stop: tokio::sync::watch::Receiver<bool>) {
-        let mut interval = tokio::time::interval(crate::scheduler::TICK);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            tokio::select! {
-                _ = interval.tick() => {}
-                _ = stop.changed() => {}
-            }
-            if *stop.borrow() {
-                return;
-            }
-            if let Err(error) = self.round().await {
-                tracing::warn!(error = %error, "a subscription delivery round failed; its deliveries stay for the next");
-            }
+        let wake = Wake::follow(&self.store, ferrotask_store::wake::DELIVERY, TICK);
+        let mut rest = Duration::ZERO;
+        while wake.rest(rest, &mut stop).await {
+            rest = match self.round().await {
+                Ok(_moved) => match ferrotask_store::wake::delivery(self.store.pool()).await {
+                    Ok(next) => crate::wake::until(next.at, next.now),
+                    Err(error) => {
+                        tracing::warn!(error = %error, "the delivery lane's next due instant could not be read");
+                        TICK
+                    }
+                },
+                Err(error) => {
+                    tracing::warn!(error = %error, "a subscription delivery round failed; its deliveries stay for the next");
+                    TICK
+                }
+            };
         }
     }
 

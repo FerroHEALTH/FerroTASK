@@ -4672,9 +4672,7 @@ is due by the database's time in the claiming statement, so skew between
 replicas cannot fire a timer early or twice. Each replica's own clock is
 used only for logs, metrics and how long the scheduler sleeps.
 
-At rest the scheduler sleeps until the next instant a timer, a hold or a
-watch's currency falls due, read in one statement, at most a minute; a row
-change that gives it new work notifies `ferrotask_due` and wakes it.
+At rest each lane sleeps until its next work falls due, read in one statement, at most a minute: the scheduler until a timer, a hold or a watch's currency, the commit lane until a point's retry or lease ends, the dispatch lane until an owed cancellation, and the delivery lane until a delivery's retry. A row change that gives a lane work notifies its channel (`ferrotask_due`, `ferrotask_commit`, `ferrotask_recovery`, `ferrotask_dispatch`, `ferrotask_delivery`) and wakes it; a lane's own claim notifies nothing. The change lane polls the CDR every `poll_interval_seconds`.
 
 ### 25.5 Card and worklist language
 
