@@ -29,7 +29,7 @@ use ferrotask_store::transition::Recording;
 use ferrotask_store::worklist::Offering;
 use ferrotask_testkit::cdr::FixtureCdr;
 use ferrotask_testkit::statements;
-use ferrotask_testkit::timed::{P99_SAMPLES, p99, timed_enabled};
+use ferrotask_testkit::timed::{P99_SAMPLES, depth_costs_nothing, median, p99, timed_enabled};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
@@ -696,7 +696,7 @@ async fn a_page_of_20_stays_within_200_ms_at_p99_at_50_000_executions() {
                 p99 < std::time::Duration::from_millis(200),
                 "p99 {p99:?} at 50,000 executions over the 200 ms budget"
             );
-            deep_page_within_a_tenth(&stores, &recheck, &roles, p99).await;
+            deep_page_costs_nothing(&stores, &recheck, &roles).await;
         }
     }
     assert!(
@@ -706,45 +706,36 @@ async fn a_page_of_20_stays_within_200_ms_at_p99_at_50_000_executions() {
     statements::within("worklist_query", counts[0]).unwrap();
 }
 
-// NOTE: #946: a page walks the order index from its continuation, so the p99 of page 10 at 50,000 executions stays within 10% of page 1's `first`.
-async fn deep_page_within_a_tenth<R: Recheck>(
-    stores: &Stores,
-    recheck: &R,
-    roles: &[DvCodedText],
-    first: std::time::Duration,
-) {
-    let window = |from| (from, 20);
+// NOTE: #946, #1006: a page walks the order index from its continuation, so page 10 at 50,000 executions costs what page 1 does, by medians of interleaved calls.
+async fn deep_page_costs_nothing<R: Recheck>(stores: &Stores, recheck: &R, roles: &[DvCodedText]) {
+    let page = |from| {
+        query(
+            stores,
+            (Compartment::Every, false),
+            recheck,
+            roles,
+            (from, 20),
+        )
+    };
     let mut from = None;
     for _ in 1..10 {
-        from = query(
-            stores,
-            (Compartment::Every, false),
-            recheck,
-            roles,
-            window(from),
-        )
-        .await
-        .next;
+        from = page(from).await.next;
         assert!(from.is_some(), "50,000 executions fill ten pages");
     }
-    let mut took = Vec::with_capacity(P99_SAMPLES);
+    let (mut first, mut tenth) = (Vec::new(), Vec::new());
     for _ in 0..P99_SAMPLES {
         let started = std::time::Instant::now();
-        let found = query(
-            stores,
-            (Compartment::Every, false),
-            recheck,
-            roles,
-            window(from),
-        )
-        .await;
-        took.push(started.elapsed());
+        page(None).await;
+        first.push(started.elapsed());
+        let started = std::time::Instant::now();
+        let found = page(from).await;
+        tenth.push(started.elapsed());
         assert_eq!((180, 20), (found.offset, found.entries.len()));
     }
-    let tenth = p99(&took).unwrap();
-    eprintln!("worklist page 10 p99={tenth:?} page 1 p99={first:?}");
-    assert!(
-        tenth.as_secs_f64() <= first.as_secs_f64() * 1.10,
-        "page 10's p99 {tenth:?} is over page 1's {first:?} by more than 10%"
+    eprintln!(
+        "worklist page 10 median={:?} page 1 median={:?}",
+        median(&tenth),
+        median(&first)
     );
+    depth_costs_nothing(&first, &tenth).unwrap();
 }
