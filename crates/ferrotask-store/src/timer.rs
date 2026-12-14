@@ -28,6 +28,7 @@ use uuid::Uuid;
 
 use crate::halt::{self, HaltError};
 use crate::scope::{ScopeId, SubscriptionId, TimerId, is_left_scope_refusal};
+use crate::unit::Kept;
 
 /// The local rule a clock-time timer came from (section 25.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -420,16 +421,23 @@ where
     fire_guarded(tx, claimed, &effect).await
 }
 
-/// A timer's effect in [`fire_batch`]: given the claim's transaction, the
-/// timer and every timer of its batch, it returns the firing record, or
-/// `None` to defer the timer.
+/// A timer's effect in [`fire_batch`].
+///
+/// Given the claim's transaction, the states the batch's earlier timers
+/// kept in it, the timer and every timer of its batch, it returns the
+/// firing record, or `None` to defer the timer.
 pub trait BatchFn<E>:
-    for<'a> Fn(&'a mut PgConnection, &'a DueTimer, &'a [DueTimer]) -> BatchEffect<'a, E>
+    for<'a> Fn(&'a mut PgConnection, &'a mut Kept, &'a DueTimer, &'a [DueTimer]) -> BatchEffect<'a, E>
 {
 }
 
 impl<E, F> BatchFn<E> for F where
-    F: for<'a> Fn(&'a mut PgConnection, &'a DueTimer, &'a [DueTimer]) -> BatchEffect<'a, E>
+    F: for<'a> Fn(
+        &'a mut PgConnection,
+        &'a mut Kept,
+        &'a DueTimer,
+        &'a [DueTimer],
+    ) -> BatchEffect<'a, E>
 {
 }
 
@@ -468,8 +476,9 @@ where
 {
     let store = |error| FireError::Timer(TimerError::Store(error));
     let mut records = Vec::with_capacity(claimed.len());
+    let mut kept = Kept::default();
     for timer in &claimed {
-        let Ok(Some(firing)) = effect(&mut tx, timer, &claimed).await else {
+        let Ok(Some(firing)) = effect(&mut tx, &mut kept, timer, &claimed).await else {
             // NOTE: no specification governs this: our own design; the
             // guarded pass names the failing timer and fires the others.
             tx.rollback().await.map_err(store)?;
@@ -532,9 +541,10 @@ where
         stopped: None,
     };
     let mut left = claimed.iter();
+    let mut kept = Kept::default();
     while let Some(timer) = left.next() {
         let mut savepoint = sqlx::Acquire::begin(&mut *tx).await.map_err(store)?;
-        let marked = match effect(&mut savepoint, timer, &claimed).await {
+        let marked = match effect(&mut savepoint, &mut kept, timer, &claimed).await {
             Ok(Some(firing)) => mark_fired(&mut savepoint, timer, &firing)
                 .await
                 .map(|()| true)
@@ -549,6 +559,7 @@ where
             }
             Ok(false) => {
                 savepoint.rollback().await.map_err(store)?;
+                kept.clear();
                 unclaim(&mut tx, std::slice::from_ref(timer))
                     .await
                     .map_err(FireError::Timer)?;
@@ -556,6 +567,7 @@ where
             }
             Err(error) => {
                 savepoint.rollback().await.map_err(store)?;
+                kept.clear();
                 let rest: Vec<DueTimer> = std::iter::once(timer).chain(left).cloned().collect();
                 unclaim(&mut tx, &rest).await.map_err(FireError::Timer)?;
                 batch.stopped = Some(error);

@@ -15,6 +15,7 @@ use ferrotask_store::store::Store;
 use ferrotask_store::timer::{
     self, BatchEffect, ClaimInstant, DueTimer, FireError, LocalRule, NewTimer, TimerError,
 };
+use ferrotask_store::unit::Kept;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::value::RawValue;
 use sqlx::{PgConnection, PgPool};
@@ -185,6 +186,7 @@ where
 /// The effect that records the timer's firing and writes nothing else.
 fn recorded<'a>(
     _: &'a mut PgConnection,
+    _kept: &'a mut Kept,
     due: &'a DueTimer,
     _batch: &'a [DueTimer],
 ) -> BatchEffect<'a, EffectFailed> {
@@ -217,7 +219,7 @@ async fn two_schedulers_on_one_store_fire_each_timer_exactly_once() {
             &pool,
             claimant,
             ClaimInstant::At(noon()),
-            |tx, due, _batch| {
+            |tx, _kept, due, _batch| {
                 Box::pin(async move {
                     sqlx::query("INSERT INTO fired_effect (timer_id, claimant) VALUES ($1, $2)")
                         .bind(due.id.0)
@@ -294,9 +296,12 @@ async fn a_kill_mid_transaction_leaves_the_timer_for_the_next_loop() {
         .unwrap();
     probe.rollback().await.unwrap();
 
-    let failed = fire_one(&pool, "replica-2", ClaimInstant::At(noon()), |_, _, _| {
-        Box::pin(async { Err::<Option<Box<RawValue>>, _>(EffectFailed) })
-    })
+    let failed = fire_one(
+        &pool,
+        "replica-2",
+        ClaimInstant::At(noon()),
+        |_, _, _, _| Box::pin(async { Err::<Option<Box<RawValue>>, _>(EffectFailed) }),
+    )
     .await;
     assert!(
         matches!(failed, Err(FireError::Effect(EffectFailed))),

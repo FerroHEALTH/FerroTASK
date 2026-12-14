@@ -28,7 +28,7 @@ use crate::executor::{ExecutorError, minter};
 use crate::scope::{self, ScopeId, ScopeKind};
 use crate::timer::DueTimer;
 use crate::transition::Recording;
-use crate::unit::{State, Unit};
+use crate::unit::{Kept, State, Unit};
 
 /// Applies the effect of the timer `due`, claimed in `tx`, at `now`, and
 /// the step after each move it makes, and returns what it did.
@@ -41,15 +41,34 @@ use crate::unit::{State, Unit};
 /// Returns [`ExecutorError::Slot`] for a kind that names no timer of an
 /// item, [`ExecutorError::Execution`] when the timer's scope names no record
 /// of the execution, and another [`ExecutorError`] for a step the engine
-/// refuses or a read or write that fails; the caller rolls `tx` back.
+/// refuses or a read or write that fails; the caller rolls `tx` back and
+/// clears `kept`.
+///
+/// The step starts from the state `kept` holds for the timer's execution,
+/// which an earlier timer of the batch read in `tx`, and leaves its own in
+/// `kept` for the next one.
 pub async fn fire<C: CdrPort + Sync>(
     tx: &mut PgConnection,
+    kept: &mut Kept,
     cdr: &C,
     due: &DueTimer,
     recording: Recording<'_>,
     now: &ZonedDateTime,
 ) -> Result<Fired, ExecutorError> {
-    let tx = &mut Unit::new(tx);
+    let mut unit = Unit::resuming(tx, kept, due.execution_id);
+    let fired = fire_in(&mut unit, cdr, due, recording, now).await?;
+    unit.keep(kept);
+    Ok(fired)
+}
+
+/// Applies the effect of the timer `due` in `tx`, as [`fire`] does.
+async fn fire_in<C: CdrPort + Sync>(
+    tx: &mut Unit<'_>,
+    cdr: &C,
+    due: &DueTimer,
+    recording: Recording<'_>,
+    now: &ZonedDateTime,
+) -> Result<Fired, ExecutorError> {
     if due.kind == crate::allocation::LAPSE_KIND {
         return crate::allocation::lapse_fired(tx, due, recording, now).await;
     }
