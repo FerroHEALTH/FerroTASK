@@ -38,7 +38,7 @@ use uuid::Uuid;
 use crate::access::{ORIGIN, memory};
 use crate::deploy_e2e::run;
 use crate::executing::{executing, kek, lookup, switch};
-use crate::hooks_e2e::{Bed, prepared};
+use crate::hooks_e2e::{Bed, deployment, prepared};
 use crate::hooks_module::uploaded;
 use crate::hooks_module::{SCORE_MODULE_ID, SCORE_OUTPUT, SCORE_TEXT, Signed, a2b, signed};
 use crate::reference_cdr_e2e::{adapter, seeded};
@@ -70,18 +70,11 @@ async fn deployed(port: &ItsRestCdr) -> (Stores, Signed, [u8; 32]) {
         ),
     )
     .await;
-    let settings = serde_json::value::RawValue::from_string(
-        json!({"data_category": "notes", "automation_ceiling": "unattended_derived"}).to_string(),
-    )
-    .unwrap();
-    Bed::deploy(
-        &stores,
-        port,
-        (artefact, template),
-        (true, settings),
-        &module,
-    )
-    .await;
+    let deployment = deployment(
+        SCORE_MODULE_ID,
+        &json!({"automation_ceiling": "unattended_derived"}),
+    );
+    Bed::deploy(&stores, port, &deployment, &module).await;
     switch(&stores, true).await;
     (stores, module, artefact)
 }

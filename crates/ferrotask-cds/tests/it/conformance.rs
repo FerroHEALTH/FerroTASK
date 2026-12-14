@@ -40,12 +40,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use ferrotask_cds::canonical::{DigestAlgorithm, module_bytes};
-use ferrotask_cds::load::{Deployment, LoadContext};
+use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::set::{LoadFailure, ModuleSet};
 use ferrotask_cds::suite;
 use ferrotask_cds::trust::Keyring;
+use ferrotask_engine::governance::Deployment;
 use ferrotask_testkit::pass_list::{self, Run};
-use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
 use serde_json::{Value, json};
 
 use crate::evaluation::engine;
@@ -315,22 +315,18 @@ fn load(set: &mut ModuleSet, document: &Value) -> Result<Vec<Value>, String> {
 /// A deployment's refusals, empty when the deployment passes.
 fn deploy(set: &ModuleSet, id: &str, spec: &Value) -> Result<Vec<Value>, String> {
     let loaded = set.get(id).ok_or("the module is not loaded")?;
-    let mut deployment = Deployment::default();
-    if let Some(ceiling) = spec.get("ceiling").and_then(Value::as_str) {
-        deployment.ceiling = AutomationCeiling::from_wire(ceiling);
-    }
-    for (name, value) in spec
-        .get("parameters")
-        .and_then(Value::as_object)
-        .into_iter()
-        .flatten()
-    {
-        let value = value.as_str().ok_or("a parameter value is no literal")?;
-        deployment.parameters.insert(name.clone(), value.to_owned());
-    }
-    if let Some(new) = spec.get("new").and_then(Value::as_bool) {
-        deployment.new = new;
-    }
+    let new = spec.get("new").and_then(Value::as_bool).unwrap_or(true);
+    let mut document = spec.get("deployment").cloned().unwrap_or_else(|| json!({}));
+    let members = document
+        .as_object_mut()
+        .ok_or("the deployment is no object")?;
+    members.insert("_type".to_owned(), json!("DEPLOYMENT"));
+    members.insert("definition".to_owned(), json!(id));
+    members
+        .entry("data_category")
+        .or_insert_with(|| json!({"terminology_id": "local", "code_string": "notes"}));
+    let deployment: Deployment =
+        serde_json::from_value(document).map_err(|error| error.to_string())?;
     let artefacts = artefacts();
     let plans = plans("individual");
     let keyring = Keyring::default();
@@ -339,14 +335,16 @@ fn deploy(set: &ModuleSet, id: &str, spec: &Value) -> Result<Vec<Value>, String>
         artefacts: &artefacts,
         definitions: &plans,
     };
-    Ok(match set.check_deployment(loaded, &deployment, &context) {
-        Ok(()) => Vec::new(),
-        Err(error) => error
-            .refusals()
-            .iter()
-            .map(|r| json!({"code": r.code.to_string(), "pointer": r.pointer}))
-            .collect(),
-    })
+    Ok(
+        match set.check_deployment(loaded, (&deployment, new), &context) {
+            Ok(()) => Vec::new(),
+            Err(error) => error
+                .refusals()
+                .iter()
+                .map(|r| json!({"code": r.code.to_string(), "pointer": r.pointer}))
+                .collect(),
+        },
+    )
 }
 
 /// Whether the module witnesses a valid case's rule.

@@ -7,7 +7,9 @@
     "edits": []
   },
   "deployment": {
-    "ceiling": "unattended_derived"
+    "deployment": {
+      "automation_ceiling": "unattended_derived"
+    }
   },
   "expect": {
     "refused": [

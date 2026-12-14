@@ -30,7 +30,7 @@ use uuid::Uuid;
 
 use crate::api_e2e::{Case, case, code, send, serve_as};
 use crate::commit_e2e::adapter;
-use crate::hooks_e2e::Bed;
+use crate::hooks_e2e::{Bed, deployment};
 use crate::hooks_module::uploaded;
 use crate::hooks_module::{MODULE_ID, signed};
 use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase};
@@ -88,29 +88,21 @@ async fn deployed(case: &Case) -> (String, String) {
         _ => ferrotask_testkit::seed::TEMPLATE.as_bytes().to_vec(),
     };
     let module = signed(&served, |_| {});
-    let (artefact, template) = uploaded(
+    uploaded(
         &case.stores,
         (&module.text, MODULE_ID),
         &module.keyring,
         &served,
     )
     .await;
-    let settings = serde_json::value::RawValue::from_string(
-        json!({"data_category": "notes", "triggers": [
+    let deployment = deployment(
+        MODULE_ID,
+        &json!({"triggers": [
             {"_type": "TRIGGER_BINDING", "kind": "record_opened"},
             {"_type": "TRIGGER_BINDING", "kind": "composition_edit", "template_ids": [TEMPLATE_ID]}
-        ]})
-        .to_string(),
-    )
-    .unwrap();
-    Bed::deploy(
-        &case.stores,
-        &port,
-        (artefact, template),
-        (true, settings),
-        &module,
-    )
-    .await;
+        ]}),
+    );
+    Bed::deploy(&case.stores, &port, &deployment, &module).await;
     let mut bases = Vec::new();
     for person in [
         Person::new("privacy-1", [Role::PrivacyOfficer]),

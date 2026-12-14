@@ -202,7 +202,7 @@ impl Reevaluator {
             let evaluation = evaluate(
                 Ask {
                     module: &module.module,
-                    parameters: &module.settings.parameters,
+                    parameters: &module.parameters,
                     snapshot: &snapshot,
                     ehr: Some(&ehr),
                     requested_by: self.client_id.clone(),
@@ -329,7 +329,7 @@ impl Reevaluator {
             &NewRecord {
                 uid,
                 artefact_kind: ArtefactKind::Cds,
-                data_category: &module.settings.data_category,
+                data_category: &module.deployment.data_category.code_string,
                 body: &body,
             },
         )

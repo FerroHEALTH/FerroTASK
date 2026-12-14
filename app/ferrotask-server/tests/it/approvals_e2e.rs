@@ -437,17 +437,9 @@ async fn a_published_module_uploaded_through_the_api_is_served_by_the_hooks_cata
         )
         .await;
     assert_eq!(StatusCode::CREATED, status, "{approved}");
-    let artefact = loaded["content_hash"].as_str().unwrap();
-    crate::deploy_e2e::run(
-        &case.stores.owner,
-        format!(
-            "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) \
-             VALUES ('{}', 1, decode('{artefact}', 'hex'), '{}', 'deployer', decode(repeat('ee', 32), 'hex'))",
-            uuid::Uuid::new_v4(),
-            crate::hooks_e2e::binding().get()
-        ),
-    )
-    .await;
+    let binding = serde_json::to_value(crate::hooks_e2e::binding()).unwrap();
+    let (status, deployed) = case.post("/deployment", &binding).await;
+    assert_eq!(StatusCode::CREATED, status, "{deployed}");
     let catalog = StoreCatalog::new(case.stores.application.clone(), module.keyring.clone());
     assert_eq!(
         1,

@@ -114,11 +114,14 @@ pub enum LoadCode {
     Ceiling,
     /// `L-DEPRECATED`: a new deployment of a `deprecated` module.
     Deprecated,
+    /// `L-DEPLOYMENT-MEMBER`: a deployment member that does not apply to
+    /// the kind of definition deployed (FerroHEALTH governance profile).
+    DeploymentMember,
 }
 
 impl LoadCode {
     /// Every code, in the order of master13's table.
-    pub const ALL: [Self; 52] = [
+    pub const ALL: [Self; 53] = [
         Self::JsonMember,
         Self::JsonShape,
         Self::LangVersion,
@@ -171,6 +174,7 @@ impl LoadCode {
         Self::Automation,
         Self::Ceiling,
         Self::Deprecated,
+        Self::DeploymentMember,
     ];
 
     /// Returns the code as master13 writes it, such as `L-JSON-MEMBER`.
@@ -229,6 +233,7 @@ impl LoadCode {
             Self::Automation => "L-AUTOMATION",
             Self::Ceiling => "L-CEILING",
             Self::Deprecated => "L-DEPRECATED",
+            Self::DeploymentMember => "L-DEPLOYMENT-MEMBER",
         }
     }
 }

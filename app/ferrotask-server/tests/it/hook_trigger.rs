@@ -96,8 +96,8 @@ pub(crate) async fn assert_same_as_trigger(
     service.serve(
         Arc::clone(&module.module),
         Deployed {
-            parameters: module.settings.parameters.clone(),
-            data_category: module.settings.data_category.clone(),
+            parameters: module.parameters.clone(),
+            data_category: module.deployment.data_category.code_string.clone(),
         },
     );
     let made = service

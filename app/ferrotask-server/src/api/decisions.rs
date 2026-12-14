@@ -144,15 +144,15 @@ pub async fn decision_service(
     let descriptors: Vec<DecisionServiceDescriptor> = deployed
         .iter()
         .filter_map(|deployment| {
-            if deployment.settings.triggers.is_empty() {
+            if deployment.deployment.triggers.is_empty() {
                 return None;
             }
-            let triggers = deployment.settings.triggers.clone();
+            let triggers = deployment.deployment.triggers.clone();
             let described = describe(
                 &deployment.module,
                 wanted
                     .iter()
-                    .chain(&deployment.settings.language)
+                    .chain(&deployment.deployment.language)
                     .chain(&snapshot.groups().locale.default_language)
                     .map(String::as_str),
             );
