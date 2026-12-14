@@ -4,7 +4,11 @@
 //! Deploying an approved artefact (`docs/architecture.md` sections 8.1,
 //! 11.1 and 25.10).
 //!
-//! A deployment first checks that the artefact may be deployed: approved
+//! [`Deployer::deploy_definition`] is the one path for a decision module and
+//! a work plan alike (the governance profile, `DEPLOYMENT`): it finds the
+//! definition the deployment names, refuses a member that does not apply to
+//! its kind, and compiles the stored queries it runs, a module's data
+//! requirements as a plan's watched requirements. A deployment first checks that the artefact may be deployed: approved
 //! for the OPT hashes it names, not retired, and not halted. It then
 //! registers the artefact's stored queries on the CDR, the AQL each of its
 //! data requirements compiles to (FerroTASK #314). It writes the
@@ -23,8 +27,18 @@ use ferrotask_store::deployment::{
 };
 use ferrotask_store::store::Store;
 
+use ferrotask_cds::refusal::LoadCode;
+use ferrotask_cds::trust::Keyring;
+use ferrotask_engine::change::watch::specs;
+use ferrotask_engine::governance::Deployment;
+use ferrotask_engine::retrieve::templates::Templates;
+use ferrotask_store::artefact::ArtefactError;
+use ferrotask_store::history::ArtefactKind;
+use ferrotask_store::library;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+
+use crate::hooks::catalog::{Unloadable, deployable};
 use crate::journal::Lane;
-use serde_json::value::RawValue;
 
 /// One deployment to make: a new deployment, or a new version of one.
 #[derive(Debug)]
@@ -43,8 +57,9 @@ pub struct Request<'a> {
     /// The watched variables of a Task Planning artefact; the stored query
     /// of each requirement with a `currency` is among `stored_queries`.
     pub watches: &'a [WatchSpec],
-    /// What it serves, as a JSON object.
-    pub settings: &'a RawValue,
+    /// The deployment (the governance profile, `DEPLOYMENT`); the members
+    /// the engine assigns are not stored.
+    pub settings: &'a Deployment,
     /// The subject of the person deploying.
     pub set_by: &'a str,
 }
@@ -116,6 +131,91 @@ pub fn check_watched(
     Ok(())
 }
 
+/// Why a deployment of a definition was not made.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum DefinitionError<E: std::error::Error + 'static> {
+    /// No definition is loaded under the identifier the deployment names.
+    #[error("no definition is loaded under the identifier")]
+    NotLoaded,
+    /// The definition is not approved.
+    #[error("the definition is not approved")]
+    NotApproved,
+    /// An OPT the approval names is not stored.
+    #[error("an OPT the approval names is not stored")]
+    Unstored,
+    /// The definition does not read or its requirements do not compile.
+    #[error("{0}")]
+    Definition(String),
+    /// The deployment fails load checks, each as its code and detail.
+    #[error("the deployment fails one or more load checks")]
+    Refused(Vec<(String, String)>),
+    /// The deployment was not made.
+    #[error(transparent)]
+    Deploy(#[from] DeployError<E>),
+    /// The store could not be read.
+    #[error("the store could not be read")]
+    Store(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+impl<E: std::error::Error + 'static> From<ArtefactError> for DefinitionError<E> {
+    fn from(error: ArtefactError) -> Self {
+        Self::Store(Box::new(error))
+    }
+}
+
+/// One deployment of a definition to make.
+#[derive(Debug)]
+pub struct Definition<'a> {
+    /// The deployment, without the members the engine assigns.
+    pub deployment: &'a Deployment,
+    /// The deployment it versions with the version the new one must
+    /// follow; `None` makes a new one.
+    pub existing: Option<(&'a DeploymentId, i32)>,
+    /// The subject of the person deploying.
+    pub set_by: &'a str,
+}
+
+/// The refusals of each member of a work plan's `deployment` that applies
+/// only to a decision module (the governance profile, `L-DEPLOYMENT-MEMBER`).
+fn misplaced(deployment: &Deployment) -> Vec<(String, String)> {
+    deployment
+        .module_members()
+        .into_iter()
+        .map(|pointer| {
+            let code = LoadCode::DeploymentMember.to_string();
+            let detail = format!("{code} {pointer}: the member does not apply to the definition");
+            (code, detail)
+        })
+        .collect()
+}
+
+/// The watched variables of `plan`'s context, each requirement compiled
+/// against `templates`.
+fn watches<E: std::error::Error + 'static>(
+    plan: &WorkPlan,
+    templates: &[(String, Vec<u8>)],
+) -> Result<Vec<WatchSpec>, DefinitionError<E>> {
+    let mut parsed = Vec::with_capacity(templates.len());
+    for (_, content) in templates {
+        let text = std::str::from_utf8(content)
+            .map_err(|error| DefinitionError::Store(Box::new(error)))?;
+        parsed.push(
+            openehr_its::opt14::from_xml(text)
+                .map_err(|error| DefinitionError::Store(Box::new(error)))?,
+        );
+    }
+    let templates =
+        Templates::new(parsed).map_err(|error| DefinitionError::Definition(error.to_string()))?;
+    specs(
+        plan.context.as_deref().unwrap_or_default(),
+        openehr_rm::Generation::V1_2,
+        &templates,
+        "/context",
+    )
+    .map_err(|error| DefinitionError::Definition(error.to_string()))
+}
+
 /// Deploys approved artefacts: the store and the journal lane the
 /// application role signs and publishes through.
 #[derive(Debug)]
@@ -129,6 +229,114 @@ impl Deployer {
     #[must_use]
     pub fn new(store: Store, lane: Arc<Lane>) -> Self {
         Self { store, lane }
+    }
+
+    /// Deploys the decision module or work plan `definition` names, its
+    /// stored queries registered with `cdr` and a module's signature
+    /// checked under `keyring`; returns the version written with the
+    /// definition's content hash.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DefinitionError`] for no such definition, one not approved
+    /// or whose OPTs are not stored, a module that does not load, a
+    /// deployment failing a load check, and every [`DeployError`].
+    pub async fn deploy_definition<C: CdrPort + Sync>(
+        &self,
+        cdr: &C,
+        keyring: &Keyring,
+        definition: &Definition<'_>,
+    ) -> Result<(Written, [u8; 32]), DefinitionError<C::Error>> {
+        let deployment = definition.deployment;
+        let mut conn = self
+            .store
+            .pool()
+            .acquire()
+            .await
+            .map_err(|error| DefinitionError::Store(Box::new(error)))?;
+        let stored = library::by_declared_id(&mut conn, None, &deployment.definition)
+            .await?
+            .ok_or(DefinitionError::NotLoaded)?;
+        let hash = stored.content_hash;
+        let template_hashes = library::approved_templates(&mut conn, &hash)
+            .await?
+            .ok_or(DefinitionError::NotApproved)?;
+        let templates = library::templates(&mut conn, &template_hashes)
+            .await?
+            .ok_or(DefinitionError::Unstored)?;
+        let (stored_queries, watches): (Vec<StoredQuery>, Vec<WatchSpec>) = match stored.kind {
+            ArtefactKind::Cds => {
+                let module = deployable(
+                    &mut conn,
+                    &stored.declared_id,
+                    templates.into_iter().map(|(_, content)| content).collect(),
+                    keyring,
+                    (deployment, definition.existing.is_none()),
+                )
+                .await
+                .map_err(|unloadable| match unloadable {
+                    Unloadable::Refused(error) => DefinitionError::Refused(
+                        error
+                            .refusals()
+                            .iter()
+                            .map(|refusal| {
+                                (
+                                    refusal.code.to_string(),
+                                    format!(
+                                        "{} {}: {}",
+                                        refusal.code, refusal.pointer, refusal.detail
+                                    ),
+                                )
+                            })
+                            .collect(),
+                    ),
+                    Unloadable::Unread(why) => DefinitionError::Definition(why),
+                    Unloadable::Store(error) => DefinitionError::Store(Box::new(error)),
+                })?;
+                let queries = module
+                    .requirements()
+                    .iter()
+                    .map(|requirement| requirement.stored_query(&hash))
+                    .collect();
+                (queries, Vec::new())
+            }
+            ArtefactKind::Tp => {
+                let refused = misplaced(deployment);
+                if !refused.is_empty() {
+                    return Err(DefinitionError::Refused(refused));
+                }
+                let plan: WorkPlan =
+                    serde_json::from_slice(&stored.canonical).map_err(|_not_a_plan| {
+                        DefinitionError::Definition(
+                            "the definition is no WORK_PLAN; a TASK_DEFINITION is deployed with its plan"
+                                .to_owned(),
+                        )
+                    })?;
+                let watches = watches(&plan, &templates)?;
+                let queries = watches
+                    .iter()
+                    .flat_map(WatchSpec::requirements)
+                    .map(|requirement| requirement.stored_query(&hash))
+                    .collect();
+                (queries, watches)
+            }
+        };
+        drop(conn);
+        let written = self
+            .deploy(
+                cdr,
+                &Request {
+                    deployment: definition.existing,
+                    artefact_hash: hash,
+                    template_hashes,
+                    stored_queries: &stored_queries,
+                    watches: &watches,
+                    settings: deployment,
+                    set_by: definition.set_by,
+                },
+            )
+            .await?;
+        Ok((written, hash))
     }
 
     /// Makes `request`: checks readiness and registers its stored queries
@@ -170,6 +378,12 @@ impl Deployer {
                     source,
                 })?;
         }
+        let settings = serde_json::value::to_raw_value(&Deployment {
+            deployed_by: None,
+            deployed_time: None,
+            ..request.settings.clone()
+        })
+        .map_err(|error| DeploymentError::Store(sqlx::Error::Encode(Box::new(error))))?;
         let mut tx = self
             .store
             .pool()
@@ -186,7 +400,7 @@ impl Deployer {
                 deployment: request.deployment.map(|(id, _)| id),
                 preceding: request.deployment.map(|(_, version)| version),
                 artefact_hash: &request.artefact_hash,
-                settings: request.settings,
+                settings: &settings,
                 set_by: request.set_by,
             },
             self.lane.signer(),

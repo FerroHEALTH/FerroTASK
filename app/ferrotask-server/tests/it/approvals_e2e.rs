@@ -176,6 +176,7 @@ async fn through_the_routes() {
     let approving = (Method::POST, approve.as_str());
     let none = (None, None);
     let confirmed = json!({
+        "_type": "APPROVAL",
         "outputs": {"note_count": "observation_note"},
         "reason": "reviewed",
         "risk_reference": "risk-1"
@@ -193,13 +194,12 @@ async fn through_the_routes() {
         .await;
     assert_eq!(StatusCode::CONFLICT, status, "{refused}");
     assert_eq!("P-STATE", code(&refused), "{refused}");
-    let differs =
-        json!({"outputs": {"note_count": "score"}, "reason": "r", "risk_reference": "risk-1"});
+    let differs = json!({"_type": "APPROVAL", "outputs": {"note_count": "score"}, "reason": "r", "risk_reference": "risk-1"});
     let (status, _, differs) = case
         .act(Some("approver"), approving.clone(), none, Some(&differs))
         .await;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{differs}");
-    let unconfirmed = json!({"reason": "r", "risk_reference": "risk-1"});
+    let unconfirmed = json!({"_type": "APPROVAL", "reason": "r", "risk_reference": "risk-1"});
     let (status, _, unconfirmed) = case
         .act(
             Some("approver"),
@@ -232,14 +232,14 @@ async fn through_the_routes() {
     assert_eq!(StatusCode::OK, status);
     assert_eq!(module_hash, approvals[0]["artefact"]);
 
-    let grants = format!("/definition/{MODULE_ID}/automation_grant");
     let (status, _, grant) = case
         .act(
             Some("approver"),
-            (Method::POST, &grants),
+            (Method::POST, &approve),
             none,
             Some(&json!({
-                "actions": ["score"],
+                "_type": "AUTOMATION_GRANT",
+                "outputs": ["note_count"],
                 "reason": "safe",
                 "risk_reference": "risk-2",
                 "basis": {
@@ -252,20 +252,17 @@ async fn through_the_routes() {
         )
         .await;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{grant}");
+    assert_eq!("P-POLICY", code(&grant), "{grant}");
     assert!(
-        grant["violations"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|refusal| refusal.as_str().unwrap().contains("produces no")),
-        "a grant covers only actions the artefact produces: {grant}"
+        grant["detail"].as_str().unwrap().contains("score outputs"),
+        "a grant covers only score outputs of the module: {grant}"
     );
     let (status, _, _) = case
         .act(
             Some("approver"),
-            (Method::DELETE, &format!("{grants}/999")),
-            (Some("\"999::enabled\""), Some("description.value=\"r\"")),
-            None,
+            (Method::POST, &approve),
+            (Some("\"grant-999::enabled\""), None),
+            Some(&json!({"_type": "GRANT_WITHDRAWAL", "grant": "grant-999", "reason": "r"})),
         )
         .await;
     assert_eq!(StatusCode::NOT_FOUND, status);
@@ -432,6 +429,7 @@ async fn a_published_module_uploaded_through_the_api_is_served_by_the_hooks_cata
             (Method::POST, &format!("/definition/{SIGNED_ID}/approval")),
             (None, None),
             Some(&json!({
+                "_type": "APPROVAL",
                 "outputs": {"note_count": "observation_note"},
                 "reason": "reviewed",
                 "risk_reference": "risk-1"
@@ -439,17 +437,9 @@ async fn a_published_module_uploaded_through_the_api_is_served_by_the_hooks_cata
         )
         .await;
     assert_eq!(StatusCode::CREATED, status, "{approved}");
-    let artefact = loaded["content_hash"].as_str().unwrap();
-    crate::deploy_e2e::run(
-        &case.stores.owner,
-        format!(
-            "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) \
-             VALUES ('{}', 1, decode('{artefact}', 'hex'), '{}', 'deployer', decode(repeat('ee', 32), 'hex'))",
-            uuid::Uuid::new_v4(),
-            crate::hooks_e2e::binding().get()
-        ),
-    )
-    .await;
+    let binding = serde_json::to_value(crate::hooks_e2e::binding()).unwrap();
+    let (status, deployed) = case.post("/deployment", &binding).await;
+    assert_eq!(StatusCode::CREATED, status, "{deployed}");
     let catalog = StoreCatalog::new(case.stores.application.clone(), module.keyring.clone());
     assert_eq!(
         1,

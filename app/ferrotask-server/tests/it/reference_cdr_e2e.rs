@@ -42,7 +42,6 @@ use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_its::rest::client::{Credentials, RetryPolicy};
 use openehr_proc::draft::proc_2_0::definition::external_variable::ExternalVariable;
 use openehr_rm::Generation;
-use serde_json::value::RawValue;
 
 use crate::deploy_e2e::approve;
 use crate::settings_e2e::{
@@ -163,8 +162,10 @@ async fn a_deployed_requirement_compiles_against_the_seeded_cdr_and_reads_its_no
             let deployer =
                 Deployer::new(stores.application.clone(), stores.lane(&stores.application));
             let queries = [compiled.stored_query(&ARTEFACT)];
-            let settings =
-                RawValue::from_string(r#"{"hooks":["patient-view"]}"#.to_owned()).unwrap();
+            let settings = crate::hooks_e2e::deployment(
+                "org.example::deployed.v1.0.0",
+                &serde_json::json!({}),
+            );
             deployer
                 .deploy(
                     &adapter,

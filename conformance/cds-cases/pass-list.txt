@@ -80,5 +80,4 @@ cases/valid/status-completed.case.json
 cases/valid/status-data-required.case.json
 cases/valid/status-failed.case.json
 cases/valid/status-not-applicable.case.json
-pending L-DEPLOYMENT-MEMBER: a member that does not apply to the kind of definition deployed, refused once a deployment is the profile class (#934)
-total 81
+total 80

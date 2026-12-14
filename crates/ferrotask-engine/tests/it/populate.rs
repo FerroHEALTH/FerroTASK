@@ -405,3 +405,29 @@ async fn a_decision_call_is_left_to_the_decision_service() {
         PopulateError::DecisionCall
     ));
 }
+
+// NOTE: no specification governs this: our own design; a stored query with no order to page by is never read in part.
+#[tokio::test]
+async fn a_query_call_that_fills_a_whole_page_is_refused_and_never_read_in_part() {
+    let cells: Vec<String> = (0..ferrotask_engine::cdr::PAGE_ROWS)
+        .map(|n| n.to_string())
+        .collect();
+    let cells: Vec<&str> = cells.iter().map(String::as_str).collect();
+    let cdr = cdr(&cells);
+    let pressures = variable("pressures", "List<Integer>", &query_call(), "systolic");
+    let refused = read(
+        &pressures,
+        &inputs("mm[Hg]"),
+        None,
+        &cdr,
+        &FixtureSystems::default(),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(refused, PopulateError::TooManyRows), "{refused:?}");
+    let asked = cdr.calls();
+    let [Call::Query(request)] = asked.as_slice() else {
+        panic!("one query");
+    };
+    assert_eq!(Some(ferrotask_engine::cdr::PAGE_ROWS), request.fetch);
+}

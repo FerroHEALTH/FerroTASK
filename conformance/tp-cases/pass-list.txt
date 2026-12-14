@@ -171,6 +171,8 @@ cases/E29/a-pin-stays.case.json
 cases/E29/applied-under-a-grant.case.json
 cases/E29/proposed-without-an-authorisation.case.json
 cases/E3/closed-table.case.json
+cases/E30/arguments-frozen-in-the-proposal.case.json
+cases/E30/withdrawn-when-the-operation-changes.case.json
 cases/E4/any-join-cancels-open-members.case.json
 cases/E4/choice-with-no-true-condition-cancelled.case.json
 cases/E4/sequential-failure-ends-the-group.case.json
@@ -189,6 +191,10 @@ cases/E8/withdrawn-when-the-basis-goes.case.json
 cases/E9/exit-hold-acknowledged.case.json
 cases/E9/exit-hold-expired.case.json
 cases/E9/exit-hold-released.case.json
+cases/H1/every-record-rebuilds-through-a-decided-proposal.case.json
+cases/H1/every-record-rebuilds-through-a-hold.case.json
+cases/H1/every-record-rebuilds-through-allocation.case.json
+cases/H1/every-record-rebuilds-through-moves-proposals-and-values.case.json
 cases/H2/sequence-from-one-without-gap.case.json
 cases/H3/three-linked-segments-closed-for-good.case.json
 cases/H4/every-event-keeps-its-invariants.case.json
@@ -200,9 +206,7 @@ cases/W5/hold-acknowledged-once-by-an-entitled-caller.case.json
 cases/W5/proposal-decided-once-by-an-entitled-caller.case.json
 cases/W6/stated-owner-roles.case.json
 pending E11: the dispatch worker that mints each correlation id (#850)
-pending E30: dispatch proposals with frozen arguments (#905)
-pending H1: a reader that rebuilds records from the history (#852)
 pending S1: subscribe (#788)
 pending W1: the worklist (#834)
 pending W4: population counts (#834)
-total 205
+total 209

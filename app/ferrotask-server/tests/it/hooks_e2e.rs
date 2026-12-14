@@ -29,12 +29,10 @@ use ferrohealth_smart::jws::algorithm::Algorithm;
 use ferrohealth_smart::sender::replay::MemoryReplayStore;
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::onward::CdrOnward;
-use ferrotask_cds::artefact::Artefacts;
-use ferrotask_cds::load::LoadContext;
-use ferrotask_cds::set::ModuleSet;
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
-use ferrotask_server::deploy::{Deployer, Request};
+use ferrotask_engine::governance::Deployment;
+use ferrotask_server::deploy::{Definition, Deployer};
 use ferrotask_server::hooks::catalog::StoreCatalog;
 use ferrotask_server::hooks::{Hooks, Parts, router};
 use ferrotask_server::settings::Group;
@@ -59,7 +57,7 @@ use wiremock::{Mock, MockServer, Request as Posted, Respond, ResponseTemplate};
 use crate::access::{Memory, memory};
 use crate::cds_trust::{Claims, ClientKey, EPD, key_set};
 use crate::deploy_e2e::run;
-use crate::hooks_module::{CARD, MODULE_ID, NoPlans, SUGGESTION, signed, uploaded};
+use crate::hooks_module::{CARD, MODULE_ID, SUGGESTION, signed, uploaded};
 use crate::reference_cdr_e2e::{adapter, seeded};
 use crate::settings_e2e::{Stores, admin, admitted, deviates_on_ehrbase, offered, service, stores};
 use crate::user_mapping_e2e::{AUDIENCE, Exchange, exchanges, onward_to};
@@ -160,16 +158,26 @@ pub(crate) async fn prepared(cdr: &ItsRestCdr) -> (Stores, Vec<u8>) {
     (stores, served)
 }
 
-/// The deployment settings that bind the module to `patient-view`.
-pub(crate) fn binding() -> Box<serde_json::value::RawValue> {
-    serde_json::value::RawValue::from_string(
-        json!({
-            "triggers": [{"_type": "TRIGGER_BINDING", "kind": "cds_hook", "hook": "patient-view", "service_id": SERVICE}],
-            "data_category": "notes"
-        })
-        .to_string(),
+/// A deployment of the module `id` retained as `notes`, with `members`
+/// set (the governance profile, `DEPLOYMENT`).
+pub(crate) fn deployment(id: &str, members: &Value) -> Deployment {
+    let mut document = json!({
+        "_type": "DEPLOYMENT",
+        "definition": id,
+        "data_category": {"terminology_id": "local", "code_string": "notes"}
+    });
+    for (name, value) in members.as_object().unwrap() {
+        document[name] = value.clone();
+    }
+    serde_json::from_value(document).unwrap()
+}
+
+/// The deployment that binds the module to `patient-view`.
+pub(crate) fn binding() -> Deployment {
+    deployment(
+        MODULE_ID,
+        &json!({"triggers": [{"_type": "TRIGGER_BINDING", "kind": "cds_hook", "hook": "patient-view", "service_id": SERVICE}]}),
     )
-    .unwrap()
 }
 
 /// A CDS Service served on a local port, with what a case reads back.
@@ -199,35 +207,23 @@ pub(crate) struct Bed {
 
 impl Bed {
     /// Builds the service over `cdr`, which serves the seed's template, the
-    /// module deployed through `deploy` when it registers on a CDR.
-    pub(crate) async fn new(
-        cdr: ItsRestCdr,
-        deploy: bool,
-        exchange: impl Respond + 'static,
-    ) -> Self {
-        Self::to(cdr, deploy, exchange, AUDIENCE).await
+    /// module deployed through the deployment route's path.
+    pub(crate) async fn new(cdr: ItsRestCdr, exchange: impl Respond + 'static) -> Self {
+        Self::to(cdr, exchange, AUDIENCE).await
     }
 
     /// Builds the service as [`Bed::new`] does, its exchanged tokens for
     /// the CDR `audience` names.
     pub(crate) async fn to(
         cdr: ItsRestCdr,
-        deploy: bool,
         exchange: impl Respond + 'static,
         audience: &str,
     ) -> Self {
         let (stores, served) = prepared(&cdr).await;
         let module = signed(&served, |_| {});
-        let (artefact, template) =
+        let (artefact, _template) =
             uploaded(&stores, (&module.text, MODULE_ID), &module.keyring, &served).await;
-        Self::deploy(
-            &stores,
-            &cdr,
-            (artefact, template),
-            (deploy, binding()),
-            &module,
-        )
-        .await;
+        Self::deploy(&stores, &cdr, &binding(), &module).await;
         let authorization = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/token"))
@@ -303,67 +299,26 @@ impl Bed {
         }
     }
 
-    /// Deploys the module: through the deployer, which registers its
-    /// stored query on `cdr`, or as a row when the CDR is a stub.
+    /// Deploys `module` as `deployment` through the deployment route's
+    /// path, which registers its stored queries on `cdr`.
     pub(crate) async fn deploy(
         stores: &Stores,
         cdr: &ItsRestCdr,
-        (artefact, template): ([u8; 32], [u8; 32]),
-        (register, settings): (bool, Box<serde_json::value::RawValue>),
+        deployment: &Deployment,
         module: &crate::hooks_module::Signed,
     ) {
-        if register {
-            let loaded = {
-                let mut conn = stores.application.pool().acquire().await.unwrap();
-                let opt: Vec<u8> = sqlx::query_scalar("SELECT content FROM template LIMIT 1")
-                    .fetch_one(&mut *conn)
-                    .await
-                    .unwrap();
-                let artefacts = Artefacts::new([opt]).unwrap();
-                ModuleSet::default()
-                    .load(
-                        &module.text,
-                        &LoadContext {
-                            keyring: &module.keyring,
-                            artefacts: &artefacts,
-                            definitions: &NoPlans,
-                        },
-                    )
-                    .unwrap()
-            };
-            let queries: Vec<_> = loaded
-                .requirements()
-                .iter()
-                .map(|requirement| requirement.stored_query(&artefact))
-                .collect();
-            Deployer::new(stores.application.clone(), stores.lane(&stores.application))
-                .deploy(
-                    cdr,
-                    &Request {
-                        deployment: None,
-                        artefact_hash: artefact,
-                        template_hashes: vec![template],
-                        stored_queries: &queries,
-                        watches: &[],
-                        settings: &settings,
-                        set_by: "deployer",
-                    },
-                )
-                .await
-                .unwrap();
-        } else {
-            run(
-                &stores.owner,
-                format!(
-                    "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) \
-                     VALUES ('{}', 1, decode('{}', 'hex'), '{}', 'deployer', decode(repeat('ee', 32), 'hex'))",
-                    Uuid::new_v4(),
-                    hex::encode(artefact),
-                    settings.get()
-                ),
+        Deployer::new(stores.application.clone(), stores.lane(&stores.application))
+            .deploy_definition(
+                cdr,
+                &module.keyring,
+                &Definition {
+                    deployment,
+                    existing: None,
+                    set_by: "deployer",
+                },
             )
-            .await;
-        }
+            .await
+            .unwrap();
     }
 
     /// The JWT of client `index` (0 or 1) for the endpoint `aud`.
@@ -477,7 +432,7 @@ async fn a_hook_call_answers_its_card_kept_with_the_client_the_hook_instance_and
     deviates_on_ehrbase(&[655, 657], "a_hook_call_answers_its_card_kept_with_the_client_the_hook_instance_and_the_user", async move {
         let cdr = cdr().await.unwrap();
         let seed = seeded(&cdr, 1, 2).await;
-        let bed = Bed::new(adapter(&cdr), true, Exchange).await;
+        let bed = Bed::new(adapter(&cdr), Exchange).await;
         let listed: Value = reqwest::Client::new()
             .get(format!("{}/cds-services", bed.base))
             .bearer_auth(bed.jwt(0, "/cds-services"))
@@ -556,8 +511,8 @@ async fn a_call_that_cannot_be_answered_gets_its_status_and_no_card_list() {
     if !admitted("a_call_that_cannot_be_answered_gets_its_status_and_no_card_list") {
         return;
     }
-    let cdr = MockServer::start().await;
-    let bed = Bed::new(stub_adapter(&cdr), false, Exchange).await;
+    let cdr = registering().await;
+    let bed = Bed::new(stub_adapter(&cdr), Exchange).await;
     let unauthenticated = reqwest::Client::new()
         .post(format!("{}/cds-services/{SERVICE}", bed.base))
         .json(&json!({"hook": "patient-view", "hookInstance": "x", "context": {}}))
@@ -641,7 +596,17 @@ async fn a_call_that_cannot_be_answered_gets_its_status_and_no_card_list() {
 }
 
 /// The adapter of a CDR stub at `server`, which serves no template.
-fn stub_adapter(server: &MockServer) -> ItsRestCdr {
+/// A stub CDR that registers every stored query.
+pub(crate) async fn registering() -> MockServer {
+    let cdr = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&cdr)
+        .await;
+    cdr
+}
+
+pub(crate) fn stub_adapter(server: &MockServer) -> ItsRestCdr {
     let url = url::Url::parse(&server.uri()).unwrap();
     switchable(Arc::new(std::sync::Mutex::new(url)))
 }
@@ -678,7 +643,7 @@ async fn a_cold_call_runs_the_same_statements_exchange_and_cdr_calls_each_time()
         async move {
             let cdr = cdr().await.unwrap();
             let seed = seeded(&cdr, 1, 3).await;
-            let bed = Bed::new(adapter(&cdr), true, Exchange).await;
+            let bed = Bed::new(adapter(&cdr), Exchange).await;
             let patient = seed.ehrs[0].subject.id().to_owned();
             cards(
                 bed.call(0, &patient, Some(USER), &Uuid::new_v4().to_string())
@@ -733,7 +698,7 @@ async fn a_cold_exchange_and_an_evaluation_stay_within_400_ms_at_p99() {
         async move {
             let cdr = cdr().await.unwrap();
             let seed = seeded(&cdr, 1, 3).await;
-            let bed = Bed::new(adapter(&cdr), true, Exchange).await;
+            let bed = Bed::new(adapter(&cdr), Exchange).await;
             let patient = seed.ehrs[0].subject.id().to_owned();
             cards(
                 bed.call(0, &patient, Some(USER), &Uuid::new_v4().to_string())
@@ -850,7 +815,6 @@ async fn a_login_that_meets_the_assurance_minimum_gets_cards_and_one_below_it_ge
     let issuer = Arc::new(TestIssuer::new().unwrap());
     let bed = Bed::to(
         switchable(Arc::clone(&at)),
-        true,
         Issuing(Arc::clone(&issuer)),
         ISSUED_AUDIENCE,
     )
@@ -891,8 +855,8 @@ async fn a_call_over_its_clients_concurrency_limit_answers_503_with_retry_after(
     if !admitted("a_call_over_its_clients_concurrency_limit_answers_503_with_retry_after") {
         return;
     }
-    let cdr = MockServer::start().await;
-    let bed = Bed::new(stub_adapter(&cdr), false, Exchange).await;
+    let cdr = registering().await;
+    let bed = Bed::new(stub_adapter(&cdr), Exchange).await;
     set(
         &bed.stores,
         Group::Limits,

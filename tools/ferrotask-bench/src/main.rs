@@ -37,6 +37,12 @@
 //! rows of a data requirement's stored query on the testkit's reference CDR
 //! before and after the time predicate (#898, #935), over a seeded year of
 //! 15-minute readings.
+//!
+//! `ferrotask-bench evaluation --out <file>` measures the storage of decision
+//! records (#897): one workload of evaluations of the CHA2DS2-VASc example
+//! module kept whole, as every result was before, and kept only when the
+//! request sets `record` or the result emits a card or an action (CDS 3.0.0
+//! draft master10, "Kept results and decision records").
 #![expect(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -46,11 +52,12 @@
 mod change;
 mod core;
 mod definition;
+mod evaluation;
 mod history;
 mod jobs;
 mod retrieve;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -84,6 +91,9 @@ enum Command {
     Definition(definition::Options),
     /// The rows the time predicate of a data requirement saves.
     Retrieve(retrieve::Options),
+    /// The storage decision records take, every result kept and only the
+    /// results the keep rule keeps.
+    Evaluation(evaluation::Options),
 }
 
 /// The results file a run writes.
@@ -112,11 +122,31 @@ fn main() -> ExitCode {
         Command::Core(options) => runtime.block_on(core::run(&options)).map_err(report),
         Command::Definition(options) => runtime.block_on(definition::run(&options)).map_err(report),
         Command::Retrieve(options) => runtime.block_on(retrieve::run(&options)).map_err(report),
+        Command::Evaluation(options) => runtime.block_on(evaluation::run(&options)).map_err(report),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) | Err(()) => ExitCode::FAILURE,
     }
+}
+
+/// Writes `results` to `path` as pretty JSON with a final newline, making
+/// its directory.
+///
+/// # Errors
+///
+/// Returns the error the encoding or the write fails with, as `E`.
+pub(crate) fn write<E>(path: &Path, results: &impl serde::Serialize) -> Result<(), E>
+where
+    E: From<serde_json::Error> + From<std::io::Error>,
+{
+    let mut text = serde_json::to_string_pretty(results)?;
+    text.push('\n');
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, text)?;
+    Ok(())
 }
 
 /// Prints `e` with its causes.

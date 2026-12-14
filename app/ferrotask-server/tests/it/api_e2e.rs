@@ -217,11 +217,13 @@ pub(crate) fn definition_id(version: &str) -> String {
     format!("org.example.hospital::openEHR-PROC-WORK_PLAN.api_note.v{version}-rc.1")
 }
 
-/// A deployment of [`work_plan`] at `version` that serves nothing.
+/// A deployment of [`work_plan`] at `version` (the governance profile,
+/// `DEPLOYMENT`).
 pub(crate) fn deploy(version: &str) -> Value {
     json!({
-        "definition": {"_type": "DEFINITION_ID", "value": definition_id(version)},
-        "settings": {}
+        "_type": "DEPLOYMENT",
+        "definition": definition_id(version),
+        "data_category": {"terminology_id": "local", "code_string": "default"}
     })
 }
 
@@ -716,13 +718,20 @@ async fn through_the_api() {
     let (status, unready) = case.post("/deployment", &deploy("1.0.0")).await;
     assert_eq!(StatusCode::CONFLICT, status, "{unready}");
     approve(&case.stores, &hash).await;
+    let mut undeclared = deploy("1.0.0");
+    undeclared["confirming_role"] = json!("nurse");
+    let (status, refused) = case.post("/deployment", &undeclared).await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "{refused}");
+    let mut misplaced = deploy("1.0.0");
+    misplaced["language"] = json!("nl");
+    let (status, refused) = case.post("/deployment", &misplaced).await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    assert_eq!("L-DEPLOYMENT-MEMBER", code(&refused), "{refused}");
     let (status, deployed) = case.post("/deployment", &deploy("1.0.0")).await;
     assert_eq!(StatusCode::CREATED, status, "{deployed}");
     assert_eq!(1, deployed["version"]);
-    let history = format!(
-        "/deployment/{}/history",
-        deployed["deployment"].as_str().unwrap()
-    );
+    assert_eq!(NURSE, deployed["deployment"]["deployed_by"], "{deployed}");
+    let history = format!("/deployment/{}/history", deployed["uid"].as_str().unwrap());
     let (status, history) = answer(case.client.get(case.url(&history)).send().await.unwrap()).await;
     assert_eq!(StatusCode::OK, status, "{history}");
     assert_eq!("REVISION_HISTORY", history["_type"], "{history}");
@@ -933,26 +942,51 @@ async fn explained() {
     .await
     .unwrap();
 
-    let (status, explanation) = case.get(&format!("/decision_record/{uid}")).await;
+    let (status, explanation) = case
+        .get(&format!("/evaluation/{uid}?view=explanation"))
+        .await;
     assert_eq!(StatusCode::OK, status, "{explanation}");
     let text = explanation.to_string();
     assert!(!text.contains("VALUE-"), "no value is answered: {text}");
-    assert_eq!(json!(["threshold"]), explanation["parameters"]);
+    assert!(explanation["parameters"].is_null(), "{explanation}");
     assert_eq!(
         format!("{}::ferroehr::1", case.ehr_id),
-        explanation["inputs"][0]["version_uid"]
+        explanation["inputs"][0]["version_uid"]["value"]
     );
     assert_eq!("present", explanation["outputs"][0]["state"]);
 
-    let response = case
-        .client
-        .get(format!("{}{BASE}/decision_record/{uid}", case.outsider))
-        .send()
-        .await
-        .unwrap();
-    let (status, refused) = answer(response).await;
-    assert_eq!(StatusCode::NOT_FOUND, status, "{refused}");
-    assert_eq!("B-NOT-FOUND", code(&refused), "{refused}");
+    let (status, record) = case.get(&format!("/decision_record/{uid}")).await;
+    assert_eq!(StatusCode::OK, status, "{record}");
+    assert_eq!("DECISION_RECORD", record["_type"], "{record}");
+    assert_eq!(uid.to_string(), record["result"]["value"], "{record}");
+    assert_eq!(case.ehr_id, record["subject"]["value"], "{record}");
+    assert_eq!(
+        "org.example::sepsis_screen.v1.2.0", record["module"]["value"],
+        "{record}"
+    );
+    assert!(
+        !record.to_string().contains("VALUE-"),
+        "the record repeats nothing of the result: {record}"
+    );
+
+    for (read, path, refusal) in [
+        ("record", format!("/decision_record/{uid}"), "B-NOT-FOUND"),
+        (
+            "explanation",
+            format!("/evaluation/{uid}?view=explanation"),
+            "R-RESULT-UNKNOWN",
+        ),
+    ] {
+        let response = case
+            .client
+            .get(format!("{}{BASE}{path}", case.outsider))
+            .send()
+            .await
+            .unwrap();
+        let (status, refused) = answer(response).await;
+        assert_eq!(StatusCode::NOT_FOUND, status, "{read}: {refused}");
+        assert_eq!(refusal, code(&refused), "{read}");
+    }
     let (status, _) = case
         .get(&format!(
             "/decision_record/{}",

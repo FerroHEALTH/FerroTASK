@@ -50,19 +50,6 @@ fn a_confirmed_proposal_is_the_confirming_persons_act() {
 }
 
 #[test]
-fn the_deployments_confirming_role_confirms_a_proposal() {
-    let now = at("2027-01-04T12:05:00Z");
-    let decided = proposal::confirm(
-        &enable(),
-        Decider::ConfirmingRole,
-        person(),
-        &planned_enable(),
-        stamp(5, &now),
-    );
-    assert!(decided.is_ok(), "{decided:?}");
-}
-
-#[test]
 fn a_caller_who_may_not_decide_is_refused_a_confirmation() {
     let now = at("2027-01-04T12:05:00Z");
     let refused = proposal::confirm(
@@ -221,4 +208,103 @@ fn a_priority_proposal_names_its_priority_and_no_other_kind_does() {
         proposal::propose(enable, &planned_enable(), Prior::None, stamp(4, &now)),
         Err(ProposalRefusal::PriorityMismatch)
     ));
+}
+
+#[test]
+fn a_confirmed_dispatch_proposal_is_the_dispatch_as_the_persons_act() {
+    let now = at("2027-01-04T12:05:00Z");
+    let target = task(
+        SYSTEM_EHR,
+        TaskState::Available,
+        Some(EngineMove::BlockingDispatch),
+    );
+    let mut made = candidate(ProposalKind::Dispatch, Some(TaskTransition::Commence));
+    made.arguments = Some(vec![ParameterValue {
+        name: "potassium".to_owned(),
+        r#type: "Real".to_owned(),
+        value: json!(5.9),
+    }]);
+    let proposed = proposal::propose(made, &target, Prior::None, stamp(4, &now))
+        .unwrap()
+        .proposal;
+    assert_eq!(
+        Some("potassium"),
+        proposed
+            .arguments
+            .as_deref()
+            .and_then(|inputs| inputs.first())
+            .map(|input| input.name.as_str())
+    );
+    let decided = proposal::confirm(
+        &proposed,
+        Decider::Performer,
+        person(),
+        &target,
+        stamp(5, &now),
+    )
+    .unwrap();
+    assert_eq!(
+        Some(Act::Dispatch(Move {
+            verb: TaskTransition::Commence,
+            to: TaskState::Underway,
+            cause: Cause::Confirmed(EngineMove::BlockingDispatch),
+        })),
+        decided.act
+    );
+}
+
+#[test]
+fn a_dispatch_proposal_carries_its_arguments_and_no_other_kind_does() {
+    let now = at("2027-01-04T12:00:00Z");
+    let target = task(
+        SYSTEM_EHR,
+        TaskState::Available,
+        Some(EngineMove::BlockingDispatch),
+    );
+    let mut bare = candidate(ProposalKind::Dispatch, Some(TaskTransition::Commence));
+    bare.arguments = None;
+    assert!(matches!(
+        proposal::propose(bare, &target, Prior::None, stamp(4, &now)),
+        Err(ProposalRefusal::ArgumentsMismatch)
+    ));
+    let mut enable = candidate(ProposalKind::Enable, Some(TaskTransition::Enable));
+    enable.arguments = Some(Vec::new());
+    assert!(matches!(
+        proposal::propose(enable, &planned_enable(), Prior::None, stamp(4, &now)),
+        Err(ProposalRefusal::ArgumentsMismatch)
+    ));
+}
+
+#[test]
+fn the_debug_rendering_of_a_confirmation_names_no_person_and_no_argument() {
+    let now = at("2027-01-04T12:05:00Z");
+    let target = task(
+        SYSTEM_EHR,
+        TaskState::Available,
+        Some(EngineMove::BlockingDispatch),
+    );
+    let mut made = candidate(ProposalKind::Dispatch, Some(TaskTransition::Commence));
+    made.arguments = Some(vec![ParameterValue {
+        name: "potassium".to_owned(),
+        r#type: "Real".to_owned(),
+        value: json!(5.9),
+    }]);
+    let proposed = proposal::propose(made, &target, Prior::None, stamp(4, &now))
+        .unwrap()
+        .proposal;
+    let named: PartyProxy =
+        serde_json::from_value(json!({"_type": "PARTY_IDENTIFIED", "name": "nurse-a"})).unwrap();
+    let decided = proposal::confirm(
+        &proposed,
+        Decider::Performer,
+        named,
+        &target,
+        stamp(5, &now),
+    )
+    .unwrap();
+    let rendered = format!("{decided:?}");
+    assert!(
+        !rendered.contains("nurse-a") && !rendered.contains("5.9"),
+        "{rendered}"
+    );
 }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The decision service routes of the CDS binding (CDS 3.0.0 draft
-//! master14, rules C5 to C7 and C10; `docs/architecture.md` section 11.1).
+//! master14, rules C5 to C7; `docs/architecture.md` section 11.1).
 //!
 //! `GET /deployment`, the decision service's discovery, lists one
 //! `DECISION_SERVICE_DESCRIPTOR` per deployment that binds a trigger, to a
@@ -123,7 +123,7 @@ fn accepted(headers: &HeaderMap) -> Option<String> {
 }
 
 /// `GET /deployment`: one descriptor per deployment that binds a
-/// trigger (master14, rules C6 and C10), to a caller whose grant covers
+/// trigger (master14, rule C6), to a caller whose grant covers
 /// every module.
 ///
 /// # Errors
@@ -144,15 +144,15 @@ pub async fn decision_service(
     let descriptors: Vec<DecisionServiceDescriptor> = deployed
         .iter()
         .filter_map(|deployment| {
-            if deployment.settings.triggers.is_empty() {
+            if deployment.deployment.triggers.is_empty() {
                 return None;
             }
-            let triggers = deployment.settings.triggers.clone();
+            let triggers = deployment.deployment.triggers.clone();
             let described = describe(
                 &deployment.module,
                 wanted
                     .iter()
-                    .chain(&deployment.settings.language)
+                    .chain(&deployment.deployment.language)
                     .chain(&snapshot.groups().locale.default_language)
                     .map(String::as_str),
             );

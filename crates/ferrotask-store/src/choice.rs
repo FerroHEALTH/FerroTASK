@@ -375,6 +375,7 @@ async fn propose(
             transition: None,
             branch_id: Some(branch.to_owned()),
             priority: None,
+            arguments: None,
             basis,
         },
         &Target::Scope,
@@ -691,8 +692,9 @@ async fn cancel_body(
     Ok(())
 }
 
-/// A person's `confirm_move` or `reject_move` of a pending proposal.
-#[derive(Debug, Clone)]
+/// A person's `confirm_move` or `reject_move` of a pending proposal. Its
+/// `Debug` rendering names no person.
+#[derive(Clone)]
 pub struct Deciding<'a> {
     /// The proposal's uid.
     pub proposal: &'a str,
@@ -706,8 +708,17 @@ pub struct Deciding<'a> {
     pub now: &'a ZonedDateTime,
 }
 
+impl std::fmt::Debug for Deciding<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Deciding")
+            .field("proposal", &self.proposal)
+            .field("decider", &self.decider)
+            .finish_non_exhaustive()
+    }
+}
+
 /// The proposal of `deciding` with the target the engine decides it on.
-async fn read_proposal(
+pub(crate) async fn read_proposal(
     tx: &mut Unit<'_>,
     deciding: &Deciding<'_>,
     recording: Recording<'_>,
@@ -729,8 +740,16 @@ async fn read_proposal(
             Target::Task {
                 item: Item::Task(state.facts(task)?),
                 state: task.state.clone(),
-                engine: (stored.record.kind == ProposalKind::Enable)
-                    .then_some(EngineMove::Availability),
+                engine: match (&stored.record.kind, &stored.record.transition) {
+                    (ProposalKind::Enable, _) => Some(EngineMove::Availability),
+                    (ProposalKind::Dispatch, Some(TaskTransition::Commence)) => {
+                        Some(EngineMove::BlockingDispatch)
+                    }
+                    (ProposalKind::Dispatch, Some(TaskTransition::Complete)) => {
+                        Some(EngineMove::NonBlockingDispatch)
+                    }
+                    _ => None,
+                },
                 necessity: engine_advance::necessity(item),
             }
         }
@@ -828,6 +847,8 @@ async fn act<C: CdrPort + Sync>(
             timing::priority::confirmed(tx, proposal, attribution, deciding.now, recording).await?;
             Vec::new()
         }
+        // NOTE: PROC 2.0.0 draft, PROPOSAL: a confirmed dispatch sends its arguments, which only the dispatch lane can.
+        Some(ProposalAct::Dispatch(_)) => return Err(ExecutionError::Inconsistent.into()),
     };
     crate::executor::after_moves(tx, cdr, execution_id, moved, deciding.now, recording).await?;
     Ok(())

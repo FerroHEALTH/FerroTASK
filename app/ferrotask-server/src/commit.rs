@@ -374,13 +374,15 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
 }
 
 impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
-    /// Re-runs, inside `tx`, the run-time checks of an unattended score on
-    /// the program `artefact` was last approved with; `false` without an
-    /// authority or when a check fails (CDS 3.0.0 draft master03).
+    /// Re-runs, inside `tx`, the run-time checks of an unattended score of
+    /// the output `output` on the program `artefact` was last approved
+    /// with; `false` without an authority or when a check fails (CDS 3.0.0
+    /// draft master03).
     async fn authorised(
         &self,
         tx: &mut sqlx::PgConnection,
         artefact: &[u8; 32],
+        output: &str,
     ) -> Result<bool, CommitError> {
         let Some(authority) = &self.authority else {
             return Ok(false);
@@ -389,7 +391,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             .await
             .map_err(|error| CommitError::Act(Box::new(error)))?;
         let standing = authority
-            .standing(tx, (artefact, &templates), true)
+            .standing(tx, (artefact, &templates), output, true)
             .await
             .map_err(|error| CommitError::Act(Box::new(error)))?;
         Ok(standing.is_ok())

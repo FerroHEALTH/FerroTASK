@@ -19,7 +19,6 @@
 //! section 16. No specification governs the benchmark: FerroTASK's own
 //! design.
 
-use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -581,16 +580,6 @@ pub(crate) async fn run(options_in: &Options) -> Result<bool, DefinitionBenchErr
             issue: 428,
         }],
     };
-    write(&options_in.output.out, &results)?;
+    crate::write::<DefinitionBenchError>(&options_in.output.out, &results)?;
     Ok(true)
-}
-
-fn write(path: &Path, results: &Results) -> Result<(), DefinitionBenchError> {
-    let mut text = serde_json::to_string_pretty(results)?;
-    text.push('\n');
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, text)?;
-    Ok(())
 }

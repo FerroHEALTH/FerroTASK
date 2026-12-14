@@ -125,6 +125,11 @@ CREATE TABLE automation_grant (
   tasks text[] NOT NULL DEFAULT '{}',
   CONSTRAINT automation_grant_priority_names_tasks
     CHECK (('priority' = ANY (actions)) = (cardinality(tasks) > 0)),
+  -- The outputs a score grant covers, each of class score (the governance
+  -- profile, AUTOMATION_GRANT.outputs).
+  outputs text[] NOT NULL DEFAULT '{}',
+  CONSTRAINT automation_grant_score_names_outputs
+    CHECK (('score' = ANY (actions)) = (cardinality(outputs) > 0)),
   approver text NOT NULL CHECK (approver <> ''),
   granted_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   reason text NOT NULL CHECK (reason <> ''),

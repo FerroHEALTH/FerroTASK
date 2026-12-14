@@ -13,9 +13,11 @@
 //! class table with its `_type`; no part is generated.
 
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::module::content_digest::ContentDigest;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
+use openehr_cds::draft::cds_3_0::result::named_value::NamedValue;
 use openehr_cds::draft::cds_3_0::result::trigger_kind::TriggerKind;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde::{Deserialize, Serialize};
@@ -265,6 +267,103 @@ pub fn judge<'g>(
             Ok(_) => Refusal::Grant(GrantRefusal::GrantBinding),
         }),
         Err(core) => Err(Refusal::Core(core)),
+    }
+}
+
+/// The `_type` of a [`Deployment`], the one value its class name allows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DeploymentType {
+    /// `DEPLOYMENT`.
+    #[default]
+    #[serde(rename = "DEPLOYMENT")]
+    Deployment,
+}
+
+/// A decision module or a work plan definition bound for use, versioned by
+/// the engine (profile, `DEPLOYMENT`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Deployment {
+    /// The class name, `DEPLOYMENT`.
+    #[serde(rename = "_type")]
+    pub r#type: DeploymentType,
+    /// The complete identifier of the definition deployed.
+    pub definition: String,
+    /// Parameter values for every evaluation or execution, each in the
+    /// canonical JSON of its type.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parameters: Vec<NamedValue>,
+    /// For a module: the deployment's ceiling; absent, `proposal`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automation_ceiling: Option<AutomationCeiling>,
+    /// For a module: the triggers the deployment serves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub triggers: Vec<TriggerBinding>,
+    /// For a module: the default language of card text, ISO 639-1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// The category of electronic health data its results are retained as.
+    pub data_category: TerminologyCode,
+    /// Who deployed; assigned by the engine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deployed_by: Option<String>,
+    /// When the version was written; assigned by the engine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deployed_time: Option<Iso8601DateTime>,
+}
+
+impl Deployment {
+    /// Returns a deployment of `definition` whose results are retained as
+    /// `data_category`, with no other member set.
+    #[must_use]
+    pub fn new(definition: impl Into<String>, data_category: TerminologyCode) -> Self {
+        Self {
+            r#type: DeploymentType::Deployment,
+            definition: definition.into(),
+            parameters: Vec::new(),
+            automation_ceiling: None,
+            triggers: Vec::new(),
+            language: None,
+            data_category,
+            deployed_by: None,
+            deployed_time: None,
+        }
+    }
+
+    /// Returns the JSON pointer of every member set that applies only to a
+    /// decision module, each refused on a work plan's deployment (profile,
+    /// `L-DEPLOYMENT-MEMBER`).
+    #[must_use]
+    pub fn module_members(&self) -> Vec<&'static str> {
+        [
+            ("/automation_ceiling", self.automation_ceiling.is_some()),
+            ("/triggers", !self.triggers.is_empty()),
+            ("/language", self.language.is_some()),
+        ]
+        .into_iter()
+        .filter(|(_, present)| *present)
+        .map(|(pointer, _)| pointer)
+        .collect()
+    }
+
+    /// Returns the key its results are retained under: the whole data
+    /// category, `terminology_id|code_string` as a FHIR token writes a
+    /// system and code (FHIR R4, search, token), so the same code in two
+    /// terminologies keys two categories (profile, Records and retention).
+    #[must_use]
+    pub fn category(&self) -> String {
+        format!(
+            "{}|{}",
+            self.data_category.terminology_id, self.data_category.code_string
+        )
+    }
+
+    /// Returns the deployment's ceiling: `proposal` when absent.
+    #[must_use]
+    pub fn ceiling(&self) -> AutomationCeiling {
+        self.automation_ceiling
+            .clone()
+            .unwrap_or(AutomationCeiling::Proposal)
     }
 }
 

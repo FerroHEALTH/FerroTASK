@@ -62,15 +62,8 @@ impl DecisionService for Stub {
     ) -> impl Future<Output = Result<Evaluated, Never>> + Send {
         ready(Ok(match &self.refusal {
             Some(code) => Evaluated::Refused(code.clone()),
-            None => Evaluated::Created(self.result.uid.clone()),
+            None => Evaluated::Answered(Box::new(self.result.clone())),
         }))
-    }
-
-    fn get_result(
-        &self,
-        _uid: &HierObjectId,
-    ) -> impl Future<Output = Result<EvaluationResult, Never>> + Send {
-        ready(Ok(self.result.clone()))
     }
 }
 

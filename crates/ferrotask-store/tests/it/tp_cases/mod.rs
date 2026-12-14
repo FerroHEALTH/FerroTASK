@@ -21,6 +21,10 @@
 //! takes it (the watches it `matched`, each noted for a re-read), and
 //! `reread` reads every due variable again through its populating call,
 //! answered by the step's `rows`, reporting the queries it ran (`reads`);
+//! `dispatch` is the dispatch lane's decision for an item's newest task
+//! execution, its operation approved as `logistics` and declared as the
+//! step's `current` class, and a dispatch sent
+//! is recorded with its arguments (`sent`);
 //! `append` appends a run of context events and `change_segment` asks the
 //! schema owner to change a history segment; `read_history` reads the
 //! execution's events as `read_history` returns them, and `observe` reads
@@ -63,7 +67,7 @@ mod steps;
 
 use steps::{
     acknowledge, allocate, append, authorise_priority, bulk_transition, change, change_segment,
-    decide, lookup, perform, reread_due, set, set_priority,
+    decide, dispatch, lookup, perform, reread_due, set, set_priority,
 };
 
 fn corpus() -> PathBuf {
@@ -96,12 +100,14 @@ fn instant(step: &Value) -> ZonedDateTime {
     at.parse::<jiff::Timestamp>().unwrap().in_tz("UTC").unwrap()
 }
 
-/// One case's store, the subject's key and its definition.
+/// One case's store, the subject's key, its definition and the arguments
+/// of each dispatch it sent.
 struct Case {
     owner: Store,
     store: Store,
     key: SubjectKey,
     plan: WorkPlan,
+    sent: std::sync::Mutex<Vec<Value>>,
 }
 
 impl Case {
@@ -175,8 +181,86 @@ impl Case {
             .collect()
     }
 
+    /// Each stored record of the execution, as its canonical JSON with the
+    /// attributes no change holds left out.
+    async fn stored(&self) -> Vec<serde_json::Map<String, Value>> {
+        let mut conn = self.store.pool().acquire().await.unwrap();
+        let key = Some(&self.key);
+        let mut stored = vec![
+            serde_json::to_value(
+                execution::work_plan(&mut conn, EXECUTION, key)
+                    .await
+                    .unwrap()
+                    .record,
+            )
+            .unwrap(),
+        ];
+        for plan in execution::plans(&mut conn, EXECUTION).await.unwrap() {
+            stored.push(serde_json::to_value(plan.record).unwrap());
+        }
+        for item in execution::items(&mut conn, EXECUTION, key).await.unwrap() {
+            stored.push(serde_json::to_value(item.record).unwrap());
+        }
+        for value in execution::values(&mut conn, EXECUTION, key).await.unwrap() {
+            stored.push(serde_json::to_value(value).unwrap());
+        }
+        let kept: Vec<Value> = sqlx::query_scalar(
+            "SELECT record FROM proposal WHERE execution_id = $1 \
+             UNION ALL SELECT record FROM hold WHERE execution_id = $1",
+        )
+        .bind(EXECUTION)
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
+        stored.extend(kept);
+        stored
+            .into_iter()
+            .map(|record| {
+                let Value::Object(mut record) = record else {
+                    panic!("a record is an object");
+                };
+                let class = record["_type"].as_str().unwrap().to_owned();
+                record.retain(|name, _| {
+                    !ferrotask_engine::history::delta::SILENT.contains(&(class.as_str(), name))
+                });
+                record
+            })
+            .collect()
+    }
+
+    /// Each attribute of a stored record that the record rebuilt from the
+    /// history does not hold alike, as `[record, attribute]` (rule H1).
+    async fn unrebuilt(&self) -> Vec<Value> {
+        let mut conn = self.store.pool().acquire().await.unwrap();
+        let rebuilt =
+            ferrotask_store::rebuild::rebuilt(&mut conn, EXECUTION, Some(&self.key), None)
+                .await
+                .unwrap();
+        drop(conn);
+        let names = self.names().await;
+        let mut differs = Vec::new();
+        for record in self.stored().await {
+            let uid = record["uid"]["value"].as_str().unwrap().to_owned();
+            let name = names.get(&uid).cloned().unwrap_or_else(|| uid.clone());
+            let empty = serde_json::Map::new();
+            let again = rebuilt.get(&uid).unwrap_or(&empty);
+            let mut attributes: Vec<&String> = record.keys().chain(again.keys()).collect();
+            attributes.sort();
+            attributes.dedup();
+            for attribute in attributes {
+                if record.get(attribute) != again.get(attribute) {
+                    differs.push(serde_json::json!([name, attribute]));
+                }
+            }
+        }
+        differs
+    }
+
     /// What the step's `expect` asks to see of the records.
     async fn records(&self, expect: &Value, got: &mut serde_json::Map<String, Value>) {
+        if expect.get("rebuilt").is_some() {
+            got.insert("rebuilt".to_owned(), Value::Array(self.unrebuilt().await));
+        }
         let mut conn = self.store.pool().acquire().await.unwrap();
         let items = execution::items(&mut conn, EXECUTION, Some(&self.key))
             .await
@@ -463,6 +547,7 @@ async fn run(case: &Value) -> Result<(), String> {
         store,
         key,
         plan,
+        sent: std::sync::Mutex::default(),
     };
     for (index, step) in case["steps"].as_array().unwrap().iter().enumerate() {
         let expect = &step["expect"];
@@ -480,6 +565,7 @@ async fn run(case: &Value) -> Result<(), String> {
             "change_segment" => change_segment(&case_state, step).await,
             "set_priority" => set_priority(&case_state, step).await,
             "authorise_priority" => authorise_priority(&case_state, step).await,
+            "dispatch" => dispatch(&case_state, step).await,
             other => return Err(format!("step {index}: no action {other}")),
         };
         let mut got = serde_json::Map::new();
@@ -492,6 +578,10 @@ async fn run(case: &Value) -> Result<(), String> {
             got.insert("outcome".to_owned(), outcome);
         }
         case_state.records(expect, &mut got).await;
+        if expect.get("sent").is_some() {
+            let sent = case_state.sent.lock().unwrap().clone();
+            got.insert("sent".to_owned(), Value::Array(sent));
+        }
         if step["action"] == "read_history" {
             read_history(&case_state, step, expect, &mut got).await;
         }
