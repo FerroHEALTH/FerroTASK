@@ -41,7 +41,6 @@ use uuid::Uuid;
 
 use crate::api::binding::{self, Tag};
 use crate::api::error::{ApiError, proc};
-use crate::api::task_ops::matches;
 use crate::api::tasks::event_created;
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 
@@ -120,7 +119,9 @@ impl Api {
                 task.owner
                     .as_deref()
                     .is_some_and(|owner| *owner == principal.actor)
-                    || (task.owner.is_none() && matches(spec, &principal.roles) == Match::Matches)
+                    || (task.owner.is_none()
+                        && ferrotask_engine::allocation::matches(spec, &principal.roles)
+                            == Match::Matches)
             }
             ItemExecution::GroupExecution(group) => plans
                 .iter()
@@ -135,7 +136,7 @@ impl Api {
                         .iter()
                         .find(|plan| plan.id == stored.record.plan_id)
                         .and_then(|plan| plan.performer.as_ref());
-                    matches(spec, &principal.roles) == Match::Matches
+                    ferrotask_engine::allocation::matches(spec, &principal.roles) == Match::Matches
                 }),
         };
         Ok(if performs {

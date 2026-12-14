@@ -754,55 +754,6 @@
         }
       }
     },
-    "/decision_service": {
-      "get": {
-        "operationId": "list_decision_services",
-        "summary": "List the decision services",
-        "description": "One DECISION_SERVICE_DESCRIPTOR per deployment that binds a trigger, to a caller whose grant covers every module, in the language Accept-Language names, then the deployment's, then the module's original (CDS master14 C6, C10).",
-        "tags": [
-          "evaluations"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/evaluation-*.s"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "Accept-Language",
-            "in": "header",
-            "required": false,
-            "description": "The language of the titles and descriptions.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The DECISION_SERVICE_DESCRIPTOR list.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/CdsUnauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/CdsForbidden"
-          },
-          "503": {
-            "$ref": "#/components/responses/CdsUnavailable"
-          }
-        }
-      }
-    },
     "/definition": {
       "get": {
         "operationId": "list_definitions",
@@ -1939,6 +1890,53 @@
                 }
               }
             }
+          }
+        }
+      },
+      "get": {
+        "operationId": "list_deployments",
+        "summary": "List the deployments that bind a trigger",
+        "description": "The decision service's discovery: one DECISION_SERVICE_DESCRIPTOR per deployment that binds a trigger, to a caller whose grant covers every module, in the language Accept-Language names when the module carries it, then the deployment's, then the module's original.",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.s"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "The language of the titles and descriptions.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The DECISION_SERVICE_DESCRIPTOR list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
           }
         }
       }
@@ -4077,7 +4075,7 @@
       "post": {
         "operationId": "transition",
         "summary": "Move a task",
-        "description": "A POST of UPDATE_TASK_TRANSITION: the PROC 2.0.0 draft's transition at the entity tag If-Match names, committing the performer's FLAT document through the task's template first when the body carries one.",
+        "description": "A POST of UPDATE_TASK_TRANSITION: the PROC 2.0.0 draft's transition at the entity tag If-Match names, committing the performer's composition, canonical or FLAT, checked against the task's template first when the body carries one.",
         "tags": [
           "tasks"
         ],
@@ -6522,7 +6520,7 @@
           },
           "composition": {
             "type": "object",
-            "description": "A FLAT document built through the task's template, named in openehr-template-id."
+            "description": "A COMPOSITION in canonical JSON, with _type, or a FLAT document of the template openehr-template-id names (rule R11)."
           }
         },
         "required": [
@@ -6576,7 +6574,7 @@
       },
       "UpdateAllocation": {
         "type": "object",
-        "description": "The binding's UPDATE_ALLOCATION, with the PERFORMER_SPEC roles the assigner states the new owner holds.",
+        "description": "The binding's UPDATE_ALLOCATION; owner_roles are the roles the caller states the new owner holds, matched against the task's PERFORMER_SPEC and recorded in the ALLOCATION_EVENT (rule W6).",
         "properties": {
           "kind": {
             "type": "string",
@@ -6590,7 +6588,7 @@
           "owner": {
             "$ref": "#/components/schemas/Rm"
           },
-          "roles": {
+          "owner_roles": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Rm"

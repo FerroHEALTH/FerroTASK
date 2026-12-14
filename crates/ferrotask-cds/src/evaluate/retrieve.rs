@@ -205,6 +205,12 @@ pub enum ReadError<E: std::error::Error + 'static> {
         #[source]
         source: ferrotask_engine::temporal::OutOfRange,
     },
+    /// The query's rows reached the largest offset a page request carries.
+    #[error("the data requirement `{requirement}` selects more rows than a paged read reaches")]
+    TooMany {
+        /// The requirement.
+        requirement: String,
+    },
     /// A row names no composition version uid in its first column.
     #[error("a row of the data requirement `{requirement}` names no composition version")]
     Row {
@@ -236,6 +242,7 @@ impl Ehr {
     ///
     /// Returns [`ReadError::Cdr`] when the CDR fails a query or a read,
     /// [`ReadError::Bound`] for a window bound out of range,
+    /// [`ReadError::TooMany`] for a query no paged read finishes,
     /// [`ReadError::Row`] for a row with no version uid, and
     /// [`ReadError::Composition`] for a composition that does not
     /// serialise.
@@ -266,11 +273,18 @@ impl Ehr {
             stack.extend(module.imports().values().map(Arc::as_ref));
         }
         for (requirement, request) in &reads {
-            let rows = cdr.query(request).await.map_err(|source| ReadError::Cdr {
-                requirement: requirement.name().to_owned(),
-                what: "query",
-                source,
-            })?;
+            let rows = ferrotask_engine::cdr::query_all(cdr, request)
+                .await
+                .map_err(|failed| match failed {
+                    ferrotask_engine::cdr::PagedError::Cdr(source) => ReadError::Cdr {
+                        requirement: requirement.name().to_owned(),
+                        what: "query",
+                        source,
+                    },
+                    ferrotask_engine::cdr::PagedError::TooMany => ReadError::TooMany {
+                        requirement: requirement.name().to_owned(),
+                    },
+                })?;
             for row in &rows.rows {
                 // NOTE: master06, The compiled query: the first column is `c/uid/value`.
                 let uid = row
