@@ -149,11 +149,7 @@ impl<'a> Checker<'a> {
 
     /// `WORK_PLAN.Inv_group_reads_per_patient`.
     fn patient_reads(&mut self, reads: &BTreeSet<String>) {
-        let patient = reads.iter().any(|name| {
-            !self.bound.iter().any(|(bound, _)| bound == name)
-                && self.variables.get(name).is_some_and(|v| v.patient_derived)
-        });
-        if self.group_subject && self.focused == 0 && patient {
+        if self.group_subject && self.focused == 0 && self.reads_patient(reads) {
             self.invariant("WORK_PLAN", "Inv_group_reads_per_patient");
         }
     }

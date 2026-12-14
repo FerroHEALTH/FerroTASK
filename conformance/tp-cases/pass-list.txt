@@ -72,6 +72,7 @@ cases/D1/unknown-member.case.json
 cases/D1/valid-duration.case.json
 cases/D1/value-kind.case.json
 cases/D1/variable-names-unique.case.json
+cases/D10/unconfirmed-patient-derived-start.case.json
 cases/D2/no-namespace.case.json
 cases/D2/other-class.case.json
 cases/D2/reduced-version.case.json
@@ -210,4 +211,4 @@ cases/W4/counts-of-what-the-caller-may-see.case.json
 cases/W5/hold-acknowledged-once-by-an-entitled-caller.case.json
 cases/W5/proposal-decided-once-by-an-entitled-caller.case.json
 cases/W6/stated-owner-roles.case.json
-total 210
+total 211

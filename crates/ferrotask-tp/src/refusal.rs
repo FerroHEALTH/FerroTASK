@@ -37,6 +37,8 @@ pub enum Rule {
     /// D9: a `published` definition carries its authentication, and none
     /// loads in `rejected`.
     D9,
+    /// D10: no move derived from patient data sets `confirmation = none`.
+    D10,
 }
 
 impl fmt::Display for Rule {
@@ -51,6 +53,7 @@ impl fmt::Display for Rule {
             Self::D7 => "D7",
             Self::D8 => "D8",
             Self::D9 => "D9",
+            Self::D10 => "D10",
         })
     }
 }
@@ -166,6 +169,11 @@ pub enum Fault {
     /// A definition's authentication or lifecycle state rule D9 refuses.
     #[error("{0}")]
     Authentication(AuthenticationFault),
+    /// `confirmation = none` on a move derived from patient data, which
+    /// always waits for a person (D10; PROC 2.0.0 draft, "Engine moves,
+    /// confirmation and the never-list").
+    #[error("confirmation none on a move derived from patient data")]
+    UnconfirmedPatientMove,
 }
 
 impl Fault {
@@ -182,6 +190,7 @@ impl Fault {
             Self::TemplateNotLoaded { .. } | Self::Template(_) => Rule::D7,
             Self::Changed { .. } | Self::LifecycleMove { .. } => Rule::D8,
             Self::Authentication(_) => Rule::D9,
+            Self::UnconfirmedPatientMove => Rule::D10,
         }
     }
 }

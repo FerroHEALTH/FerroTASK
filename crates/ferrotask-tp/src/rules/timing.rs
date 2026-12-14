@@ -4,6 +4,8 @@
 //! Starting, ending, bounding and repeating an item, its relative timing
 //! and its events (PROC 2.0.0 draft, "Timing and events").
 
+use std::collections::BTreeSet;
+
 use openehr_proc::draft::proc_2_0::definition::appointment_event::AppointmentEvent;
 use openehr_proc::draft::proc_2_0::definition::confirmation_policy::ConfirmationPolicy;
 use openehr_proc::draft::proc_2_0::definition::exit_outcome::ExitOutcome;
@@ -54,16 +56,21 @@ impl Checker<'_> {
             self.invariant("START_SPEC", "Inv_not_empty");
         }
         if let Some(events) = &start.events {
-            self.events(events, holder);
+            self.confirming(start.confirmation.as_ref(), |checker| {
+                checker.events(events, holder);
+            });
         }
         if let Some(preconditions) = &start.preconditions {
-            self.at("preconditions", |checker| {
+            let reads = self.at("preconditions", |checker| {
+                let mut reads = BTreeSet::new();
                 for (index, precondition) in preconditions.iter().enumerate() {
-                    checker.at(index, |checker| {
-                        checker.boolean_expression(precondition);
-                    });
+                    reads.extend(
+                        checker.at(index, |checker| checker.boolean_expression(precondition)),
+                    );
                 }
+                reads
             });
+            self.confirmed("confirmation", start.confirmation.as_ref(), &reads);
         }
         if let Some(related) = &start.related {
             self.at("related", |checker| {
@@ -93,12 +100,13 @@ impl Checker<'_> {
             self.duration("hold", hold);
         }
         if let Some(events) = &exit.events {
-            self.events(events, holder);
+            self.confirming(exit.confirmation.as_ref(), |checker| {
+                checker.events(events, holder);
+            });
         }
         if let Some(condition) = &exit.condition {
-            self.at("condition", |checker| {
-                checker.boolean_expression(condition);
-            });
+            let reads = self.at("condition", |checker| checker.boolean_expression(condition));
+            self.confirmed("confirmation", exit.confirmation.as_ref(), &reads);
         }
     }
 
@@ -283,6 +291,8 @@ impl Checker<'_> {
                 let reads = self.at("condition", |checker| {
                     checker.boolean_expression(&e.condition)
                 });
+                let policy = e.confirmation.clone().or_else(|| self.confirmation.clone());
+                self.confirmed("confirmation", policy.as_ref(), &reads);
                 self.trigger_reads.extend(reads);
             }
         }

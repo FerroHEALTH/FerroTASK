@@ -29,6 +29,7 @@ mod timing;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 
+use openehr_proc::draft::proc_2_0::definition::confirmation_policy::ConfirmationPolicy;
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use openehr_proc::draft::proc_2_0::definition::refresh_policy::RefreshPolicy;
@@ -102,6 +103,7 @@ pub(super) struct Checker<'a> {
     plan_ids: BTreeSet<String>,
     item_plan: BTreeMap<String, String>,
     derived: BTreeSet<String>,
+    confirmation: Option<ConfirmationPolicy>,
 }
 
 macro_rules! closed {
@@ -138,7 +140,42 @@ impl<'a> Checker<'a> {
             plan_ids: BTreeSet::new(),
             item_plan: BTreeMap::new(),
             derived: BTreeSet::new(),
+            confirmation: None,
         }
+    }
+
+    /// Whether `reads` names a patient-derived variable of the context.
+    pub(super) fn reads_patient(&self, reads: &BTreeSet<String>) -> bool {
+        reads.iter().any(|name| {
+            !self.bound.iter().any(|(bound, _)| bound == name)
+                && self.variables.get(name).is_some_and(|v| v.patient_derived)
+        })
+    }
+
+    /// D10: refuses `policy` at `segment` when it is `none` on a move whose
+    /// trigger `reads` patient data.
+    pub(super) fn confirmed(
+        &mut self,
+        segment: &str,
+        policy: Option<&ConfirmationPolicy>,
+        reads: &BTreeSet<String>,
+    ) {
+        if policy == Some(&ConfirmationPolicy::None) && self.reads_patient(reads) {
+            self.refuse_at(segment, Fault::UnconfirmedPatientMove);
+        }
+    }
+
+    /// Runs `f` with `policy` as the confirmation a state trigger without
+    /// its own takes.
+    pub(super) fn confirming<R>(
+        &mut self,
+        policy: Option<&ConfirmationPolicy>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let held = std::mem::replace(&mut self.confirmation, policy.cloned());
+        let result = f(self);
+        self.confirmation = held;
+        result
     }
 
     /// Runs `f` with `segment` appended to the path.
