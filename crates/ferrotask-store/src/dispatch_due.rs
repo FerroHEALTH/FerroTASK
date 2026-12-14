@@ -134,7 +134,7 @@ pub async fn hold(tx: &mut PgConnection, task: Uuid, settings: i64) -> Result<()
 }
 
 /// Proposes `prepared`'s dispatch with `arguments` frozen, through the one
-/// proposal path ([`crate::timing::conditions::proposals::propose`]).
+/// proposal path the store makes every proposal by.
 ///
 /// # Errors
 ///
