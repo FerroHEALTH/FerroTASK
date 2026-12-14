@@ -420,7 +420,7 @@ fn bindings(deployed: &Deployed) -> Vec<Service> {
             deployment_id: deployed.deployment_id.clone(),
             module: Arc::clone(&deployed.module),
             parameters: deployed.parameters.clone(),
-            data_category: deployed.deployment.data_category.code_string.clone(),
+            data_category: deployed.deployment.category(),
             language: deployed.deployment.language.clone(),
         })
         .collect()

@@ -5798,7 +5798,7 @@
       },
       "Deploy": {
         "type": "object",
-        "description": "A DEPLOYMENT of the FerroHEALTH governance profile: a decision module or a work plan definition bound for use. A member that does not apply to the kind of definition named is refused with L-DEPLOYMENT-MEMBER.",
+        "description": "A DEPLOYMENT of the FerroHEALTH governance profile: a decision module or a work plan definition bound for use. A member the class does not declare is refused with P-REQUEST, and a module-only member on a work plan's deployment with L-DEPLOYMENT-MEMBER.",
         "properties": {
           "_type": {
             "const": "DEPLOYMENT"
@@ -5829,20 +5829,9 @@
             "type": "string",
             "description": "For a module: the default language of card text, ISO 639-1."
           },
-          "assignment_rules": {
-            "type": "array",
-            "description": "For a work plan: the ASSIGNMENT_RULEs the engine applies.",
-            "items": {
-              "type": "object"
-            }
-          },
-          "confirming_role": {
-            "type": "string",
-            "description": "For a work plan: the role claim whose holder may decide a proposal beside its performers."
-          },
           "data_category": {
             "type": "object",
-            "description": "The Terminology_code of the category of electronic health data its results are retained as."
+            "description": "The Terminology_code of the category of electronic health data its results are retained as; retention keys it as terminology_id|code_string."
           },
           "deployed_by": {
             "type": "string",
@@ -5857,7 +5846,8 @@
           "_type",
           "definition",
           "data_category"
-        ]
+        ],
+        "additionalProperties": false
       },
       "Deployment": {
         "type": "object",

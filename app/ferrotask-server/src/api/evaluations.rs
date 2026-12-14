@@ -397,7 +397,7 @@ pub(crate) async fn service(
             Arc::clone(&module.module),
             Deployed {
                 parameters: module.parameters.clone(),
-                data_category: module.deployment.data_category.code_string.clone(),
+                data_category: module.deployment.category(),
             },
         );
     }

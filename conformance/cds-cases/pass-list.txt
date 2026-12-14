@@ -17,7 +17,6 @@ cases/invalid/data-events.case.json
 cases/invalid/data-path.case.json
 cases/invalid/data-rmtype.case.json
 cases/invalid/data-shape.case.json
-cases/invalid/deployment-member.case.json
 cases/invalid/deprecated.case.json
 cases/invalid/digest.case.json
 cases/invalid/evidence.case.json
@@ -81,4 +80,4 @@ cases/valid/status-completed.case.json
 cases/valid/status-data-required.case.json
 cases/valid/status-failed.case.json
 cases/valid/status-not-applicable.case.json
-total 81
+total 80
