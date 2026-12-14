@@ -159,7 +159,7 @@ pub async fn upload(
             content_hash: hex::encode(Sha256::digest(template.content)),
         })
         .collect();
-    let entry = serde_json::to_string(&UploadEntry {
+    let entry = serde_json::value::to_raw_value(&UploadEntry {
         kind: EntryType::ArtefactUpload.name(),
         artefact_kind: upload.kind,
         declared_id: upload.declared_id,
@@ -171,7 +171,6 @@ pub async fn upload(
         uploader: upload.uploader,
         templates,
     })
-    .and_then(RawValue::from_string)
     .map_err(UploadError::Entry)?;
     let appended = append(tx, signer, &entry, view).await?;
     for template in upload.templates {

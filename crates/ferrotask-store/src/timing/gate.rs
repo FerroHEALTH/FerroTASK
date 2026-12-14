@@ -273,25 +273,18 @@ pub(super) async fn regate(
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let state = tx.state(execution_id, recording.keys()).await?;
-    let waiting: Vec<HierObjectId> = state
+    let waiting: Vec<&HierObjectId> = state
         .tasks()
         .filter(|(task, _)| &task.plan_execution == plan_execution)
         .filter(|(task, _)| {
             lifecycle::outcome(&task.state).is_ok_and(|outcome| !outcome.is_terminal())
         })
-        .map(|(task, _)| task.uid.clone())
+        .map(|(task, _)| &task.uid)
         .collect();
     let mut enabled = Vec::new();
     for uid in waiting {
-        if let Some(task) = gate(
-            tx,
-            execution_id,
-            &uid,
-            Attribution::system(),
-            now,
-            recording,
-        )
-        .await?
+        if let Some(task) =
+            gate(tx, execution_id, uid, Attribution::system(), now, recording).await?
         {
             enabled.push(task);
         }

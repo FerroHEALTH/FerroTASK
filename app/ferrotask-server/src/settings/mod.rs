@@ -223,20 +223,21 @@ impl GroupValue {
     /// # Errors
     ///
     /// Returns the encoder's error, which a typed value never raises.
-    pub fn to_json(&self) -> Result<String, serde_json::Error> {
+    pub fn to_raw(&self) -> Result<Box<serde_json::value::RawValue>, serde_json::Error> {
+        use serde_json::value::to_raw_value;
         match self {
-            Self::Terminology(v) => serde_json::to_string(v),
-            Self::DecisionRecord(v) => serde_json::to_string(v),
-            Self::Automation(v) => serde_json::to_string(v),
-            Self::Retention(v) => serde_json::to_string(v),
-            Self::Journal(v) => serde_json::to_string(v),
-            Self::CdsClients(v) => serde_json::to_string(v),
-            Self::Cdr(v) => serde_json::to_string(v),
-            Self::Systems(v) => serde_json::to_string(v),
-            Self::Limits(v) => serde_json::to_string(v),
-            Self::Locale(v) => serde_json::to_string(v),
-            Self::Roles(v) => serde_json::to_string(v),
-            Self::Worklist(v) => serde_json::to_string(v),
+            Self::Terminology(v) => to_raw_value(v),
+            Self::DecisionRecord(v) => to_raw_value(v),
+            Self::Automation(v) => to_raw_value(v),
+            Self::Retention(v) => to_raw_value(v),
+            Self::Journal(v) => to_raw_value(v),
+            Self::CdsClients(v) => to_raw_value(v),
+            Self::Cdr(v) => to_raw_value(v),
+            Self::Systems(v) => to_raw_value(v),
+            Self::Limits(v) => to_raw_value(v),
+            Self::Locale(v) => to_raw_value(v),
+            Self::Roles(v) => to_raw_value(v),
+            Self::Worklist(v) => to_raw_value(v),
         }
     }
 }

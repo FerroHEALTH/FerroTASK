@@ -550,7 +550,7 @@ pub(crate) fn supplied(values: &[ContextValue]) -> Vec<Supplied> {
 pub(crate) fn instant(at: &Iso8601DateTime) -> Result<jiff::ZonedDateTime, ExecutorError> {
     at.value
         .parse::<jiff::Timestamp>()
-        .and_then(|timestamp| timestamp.in_tz("UTC"))
+        .map(|timestamp| timestamp.to_zoned_datetime(jiff::tz::TimeZone::UTC))
         .map_err(ExecutorError::Instant)
 }
 

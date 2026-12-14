@@ -89,7 +89,7 @@ CREATE TABLE work_plan_execution (
   CONSTRAINT work_plan_execution_subject_index_names_algorithm
     CHECK ((subject_index IS NULL) = (subject_index_algorithm IS NULL)),
   key_id uuid,
-  record jsonb CHECK (jsonb_typeof(record) = 'object'),
+  record json CHECK (json_typeof(record) = 'object'),
   record_sealed bytea CHECK (octet_length(record_sealed) > 28),
   seal_algorithm text,
   row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0),
@@ -144,7 +144,7 @@ CREATE TABLE task_plan_execution (
       'entered_in_error'
     )
   ),
-  record jsonb NOT NULL CHECK (jsonb_typeof(record) = 'object'),
+  record json NOT NULL CHECK (json_typeof(record) = 'object'),
   row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0),
   UNIQUE (plan_execution_id, execution_id),
   UNIQUE (execution_id, plan_id, execution_number)
@@ -171,7 +171,7 @@ CREATE TABLE item_execution (
     )
   ),
   key_id uuid,
-  record jsonb CHECK (jsonb_typeof(record) = 'object'),
+  record json CHECK (json_typeof(record) = 'object'),
   record_sealed bytea CHECK (octet_length(record_sealed) > 28),
   seal_algorithm text,
   -- The columns query_worklist filters, orders and pages a task execution
@@ -281,7 +281,7 @@ CREATE TABLE context_value (
   scope uuid REFERENCES item_execution (item_execution_id),
   value_state text NOT NULL CHECK (value_state IN ('present', 'absent', 'unknown')),
   key_id uuid,
-  record jsonb CHECK (jsonb_typeof(record) = 'object'),
+  record json CHECK (json_typeof(record) = 'object'),
   record_sealed bytea CHECK (octet_length(record_sealed) > 28),
   seal_algorithm text,
   names_uid uuid,

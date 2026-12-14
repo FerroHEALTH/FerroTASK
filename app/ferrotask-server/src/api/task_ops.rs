@@ -244,7 +244,7 @@ pub async fn retry(
         ExecutorError::Conflict { .. } => stale(),
         error => executor_error(error),
     })?;
-    let made = executor::task::read_task(api.store.pool(), new, key.as_ref())
+    let made = executor::task::stored_task(api.store.pool(), new, key.as_ref())
         .await
         .map_err(executor_error)?;
     Ok(Created {
@@ -253,7 +253,7 @@ pub async fn retry(
         identifier: Identifier {
             uid: new.to_string(),
         },
-        representation: made.task,
+        representation: made.record,
     }
     .answer(Prefer::of(&headers)))
 }
@@ -274,7 +274,7 @@ async fn changed(
     key: Option<&SubjectKey>,
     headers: &HeaderMap,
 ) -> Result<Response, ApiError> {
-    let after = executor::task::read_task(api.store.pool(), task_id, key)
+    let after = executor::task::stored_task(api.store.pool(), task_id, key)
         .await
         .map_err(executor_error)?;
     let tag = Tag::new(task_id, after.row_version);
@@ -286,7 +286,7 @@ async fn changed(
         }
         return Ok(response);
     }
-    Ok(binding::read(&after.task, Some(&tag)))
+    Ok(binding::read(&after.record, Some(&tag)))
 }
 
 /// The one attribute a `PATCH` of a task execution changes, as a JSON
