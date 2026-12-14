@@ -49,9 +49,9 @@ async fn a_point_made_or_released_while_the_commit_lane_rests_wakes_it_and_its_c
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
              VALUES (sha256('{id}'::bytea), 'tp', 'org.example::openEHR-PROC-WORK_PLAN.woken.v1.0.0', '1.0.0', '{id}'::bytea, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
-             INSERT INTO commit_point (commit_id, artefact_hash, commit_key, template_id, key_id, \
+             INSERT INTO commit_point (commit_id, decision_uid, act_sealed, artefact_hash, commit_key, template_id, key_id, \
                ehr_id_sealed, composition_sealed, commit_state, seal_algorithm) \
-             VALUES ('{id}', sha256('{id}'::bytea), '{id}::/definition/tasks/1::woken::1', 'woken.v1', \
+             VALUES ('{id}', '{id}', decode(repeat('cc', 40), 'hex'), sha256('{id}'::bytea), '{id}::/definition/tasks/1::woken::1', 'woken.v1', \
                '{id}', decode(repeat('aa', 40), 'hex'), decode(repeat('bb', 40), 'hex'), 'intent', 'aes-256-gcm')"
         ),
     )

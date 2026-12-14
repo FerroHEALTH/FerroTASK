@@ -13,8 +13,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferrotask_store::store::Store;
-use sqlx::postgres::PgListener;
 use jiff::Timestamp;
+use sqlx::postgres::PgListener;
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 

@@ -46,7 +46,10 @@ async fn serve_at_rest_runs_at_most_5_transactions_a_second() {
     let address = free_address();
     let generated = rcgen::generate_simple_self_signed(vec!["cdr.example".to_owned()]).unwrap();
     let assertion = rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_65).unwrap();
-    let (key, roots) = (file(&assertion.serialize_pem()), file(&generated.cert.pem()));
+    let (key, roots) = (
+        file(&assertion.serialize_pem()),
+        file(&generated.cert.pem()),
+    );
     let (key, roots) = (key.path().display(), roots.path().display());
     let config = file(&format!(
         "profile = \"development\"\n\

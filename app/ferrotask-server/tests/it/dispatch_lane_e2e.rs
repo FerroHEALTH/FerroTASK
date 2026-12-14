@@ -267,6 +267,7 @@ async fn released() {
     let endpoint = format!("{}/orders/order", peer.base);
     configure_at(&case.stores, &endpoint).await;
     approve(&case, "logistics", SIGNATURE).await;
+    operations(&case.stores, &json!([])).await;
     let (channel, cache, _key) = lab_channel(&case.stores, &peer).await;
     cache.refresh().await;
     let identity = Identity {

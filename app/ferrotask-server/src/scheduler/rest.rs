@@ -59,6 +59,10 @@ impl Scheduler {
         if self.reevaluator.is_some() {
             marked |= next.reevaluation;
         }
-        if marked { TICK } else { wake::until(due, next.now) }
+        if marked {
+            TICK
+        } else {
+            wake::until(due, next.now)
+        }
     }
 }
