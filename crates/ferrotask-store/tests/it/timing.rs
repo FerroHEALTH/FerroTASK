@@ -28,7 +28,7 @@ use ferrotask_store::store::Store;
 use ferrotask_store::timer::{self, BatchEffect, ClaimInstant, DueTimer};
 use ferrotask_store::timing;
 use ferrotask_store::transition::Recording;
-use ferrotask_store::unit::Unit;
+use ferrotask_store::unit::{Kept, Unit};
 use ferrotask_testkit::cdr::FixtureCdr;
 use ferrotask_testkit::containers::Postgres;
 use jiff::Timestamp;
@@ -81,14 +81,19 @@ pub(crate) async fn activated(plan: &WorkPlan) -> (Store, Store, SubjectKey, Pos
 fn effect(
     key: Arc<SubjectKey>,
     at: Timestamp,
-) -> impl for<'a> Fn(&'a mut PgConnection, &'a DueTimer, &'a [DueTimer]) -> BatchEffect<'a, ExecutorError>
-{
-    move |tx, due, _batch| {
+) -> impl for<'a> Fn(
+    &'a mut PgConnection,
+    &'a mut Kept,
+    &'a DueTimer,
+    &'a [DueTimer],
+) -> BatchEffect<'a, ExecutorError> {
+    move |tx, kept, due, _batch| {
         let key = Arc::clone(&key);
         Box::pin(async move {
             let now = at.to_zoned_datetime(TimeZone::UTC);
             let fired =
-                timing::fire::fire(tx, &FixtureCdr::default(), due, recording(&key), &now).await?;
+                timing::fire::fire(tx, kept, &FixtureCdr::default(), due, recording(&key), &now)
+                    .await?;
             Ok(Some(serde_json::value::to_raw_value(&fired).unwrap()))
         })
     }

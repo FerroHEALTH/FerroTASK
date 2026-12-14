@@ -152,6 +152,8 @@ mod transition_route_e2e;
 #[cfg(test)]
 mod transition_timed;
 #[cfg(test)]
+mod unconfirmed_e2e;
+#[cfg(test)]
 mod usage_report;
 #[cfg(test)]
 mod user_mapping_e2e;

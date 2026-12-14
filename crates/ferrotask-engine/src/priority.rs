@@ -13,6 +13,8 @@
 //! authorisation applies, and any other value is proposed. [`set`] makes
 //! the change with its `RECORD_EVENT`.
 
+use std::collections::BTreeSet;
+
 use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_lang::v1_1::el::types::ElType;
 use openehr_lang::v1_1::el::value::ElValue;
@@ -25,7 +27,7 @@ use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 
 use crate::condition::armed::Basis;
 use crate::condition::compile::{Condition, EvaluationError};
-use crate::condition::context::{Origin, PlanContext, VariableName};
+use crate::condition::context::{Origin, PlanContext};
 use crate::condition::outcome::{self, OutcomeError};
 use crate::condition::values::ContextValues;
 use crate::history::{self, EventRefusal, Header, Pending};
@@ -133,25 +135,25 @@ pub fn evaluate(
 /// or gives no `Terminology_code`.
 pub fn origin(plan: &WorkPlan, expression: &ContextExpression) -> Result<Origin, PriorityError> {
     let (context, condition) = compiled(plan, expression)?;
-    Ok(
-        if patient_variables(&context, &condition).next().is_some() {
-            Origin::Patient
-        } else {
-            condition.origin()
-        },
-    )
+    Ok(Basis::read_by(&context, &condition).origin)
 }
 
-/// Whether a grant on `plan` may name the plan item `item_id`.
+/// The ids of the plan items of `plan` a grant may name.
 ///
-/// It may when the item's priority, its own or its task definition's in
-/// `task_definitions`, is a patient-derived expression (the governance
+/// They are the items whose priority, their own or their task definition's
+/// in `task_definitions`, is a patient-derived expression (the governance
 /// profile, "Grants on plans").
 #[must_use]
-pub fn grantable(plan: &WorkPlan, task_definitions: &[TaskDefinition], item_id: &str) -> bool {
-    crate::phase::plan_item(plan, item_id)
-        .and_then(|item| expression(item, task_definitions))
-        .is_some_and(|expression| origin(plan, expression).is_ok_and(|o| o == Origin::Patient))
+pub fn grantable<'a>(plan: &'a WorkPlan, task_definitions: &[TaskDefinition]) -> BTreeSet<&'a str> {
+    let mut grantable = BTreeSet::new();
+    ferrotask_tp::derived::each_item(plan, &mut |item| {
+        if expression(item, task_definitions)
+            .is_some_and(|expression| origin(plan, expression).is_ok_and(|o| o == Origin::Patient))
+        {
+            grantable.insert(crate::phase::item_id(item));
+        }
+    });
+    grantable
 }
 
 /// `expression` compiled over the context of `plan`, refused when it names
@@ -175,16 +177,6 @@ fn compiled(
         });
     }
     Ok((context, condition))
-}
-
-/// The patient-derived variables of `context` that `condition` reads.
-fn patient_variables<'a>(
-    context: &'a PlanContext,
-    condition: &'a Condition,
-) -> impl Iterator<Item = &'a VariableName> {
-    context.names().filter(move |name| {
-        context.reads(condition, name) && context.origin_of(name) == Some(Origin::Patient)
-    })
 }
 
 /// Whether a value of a priority expression reads `variable`.

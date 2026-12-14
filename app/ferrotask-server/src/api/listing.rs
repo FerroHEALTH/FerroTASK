@@ -252,7 +252,7 @@ impl Api {
             .acquire()
             .await
             .map_err(|error| ApiError::store(&error))?;
-        let items = execution::items_opened(&mut conn, execution_id, keys)
+        let items = execution::sealed::items_opened(&mut conn, execution_id, keys)
             .await
             .map_err(|error| ApiError::store(&error))?;
         let mut open = Vec::new();

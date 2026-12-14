@@ -475,36 +475,13 @@ pub fn reach_repeat(
 /// The plan item `id` of `plan`, in any of its task plans.
 #[must_use]
 pub fn plan_item<'a>(plan: &'a WorkPlan, id: &str) -> Option<&'a PlanItem> {
-    plan.plans
-        .iter()
-        .find_map(|task_plan| in_members(task_plan.body.members.iter(), id))
-}
-
-fn in_members<'a>(
-    mut members: impl Iterator<Item = &'a PlanItem>,
-    id: &str,
-) -> Option<&'a PlanItem> {
-    members.find_map(|item| in_item(item, id))
-}
-
-fn in_item<'a>(item: &'a PlanItem, id: &str) -> Option<&'a PlanItem> {
-    if head(item).0 == id {
-        return Some(item);
-    }
-    match item {
-        PlanItem::TaskGroup(group) => in_members(group.members.iter(), id).or_else(|| {
-            group
-                .discretionary_items
-                .iter()
-                .flatten()
-                .find_map(|discretionary| in_item(&discretionary.item, id))
-        }),
-        PlanItem::ChoiceGroup(group) => group
-            .branches
-            .iter()
-            .find_map(|branch| in_item(&branch.body, id)),
-        _ => None,
-    }
+    let mut found = None;
+    ferrotask_tp::derived::each_item(plan, &mut |item| {
+        if found.is_none() && head(item).0 == id {
+            found = Some(item);
+        }
+    });
+    found
 }
 
 /// The `id` of a plan item.

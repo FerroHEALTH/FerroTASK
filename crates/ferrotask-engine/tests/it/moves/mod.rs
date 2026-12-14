@@ -12,7 +12,7 @@ use ferrotask_engine::execution::{Caller, Source};
 use ferrotask_engine::lifecycle::{
     Cause, Commits, EngineMove, Item, Necessity, NeverRule, Refusal, Task, WorkedBy, transition,
 };
-use ferrotask_engine::moves::confirmation::{Effect, PolicyRefusal, Unconfirmed, admit, effect};
+use ferrotask_engine::moves::confirmation::{Effect, PolicyRefusal, effect};
 use ferrotask_engine::moves::hold::{
     self, Answerer, ExecutionEnd, HoldRefusal, Interruption, Subject,
 };
@@ -107,6 +107,7 @@ fn candidate(kind: ProposalKind, transition: Option<TaskTransition>) -> Candidat
         priority,
         arguments,
         basis: vec!["systolic_pressure".to_owned()],
+        results: Vec::new(),
     }
 }
 

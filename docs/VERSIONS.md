@@ -199,8 +199,8 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `ferrohealth-secret` | `0.2.2` | FerroSYS |
 | `ferrohealth-telemetry` | `0.6.5` | FerroSYS |
 | `ferrohealth-health` | `0.1.1` | FerroSYS |
-| `ferrohealth-server` | `0.16.6` | FerroSYS |
-| `ferrohealth-usage-report` | `0.9.1` | FerroSYS |
+| `ferrohealth-server` | `0.17.0` | FerroSYS |
+| `ferrohealth-usage-report` | `0.10.0` | FerroSYS |
 | `ferrohealth-perf` | `0.32.0` | FerroSYS |
 | `ferrohealth-openpgp-pq` | `=0.1.0` | FerroSYS |
 | `ferrohealth-smart` | `0.43.0` | FerroSMART |

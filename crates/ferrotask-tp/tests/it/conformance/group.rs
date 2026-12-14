@@ -22,7 +22,8 @@ use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde_json::Value;
 
-use super::{Run, ended, latest, now, records_outcome};
+use super::exits::ended;
+use super::{Run, latest, now, records_outcome};
 
 /// Runs a `perform` step: a performer's verb on the newest execution of
 /// `item` through the task operation `transition` of "Service model", with

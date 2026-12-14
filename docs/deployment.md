@@ -108,10 +108,11 @@ the `systems` runtime setting gives its operation or organisation. The
 engine dispatches a `logistics` operation that no patient data starts or
 fills by itself, under the service identity, once the task is
 `available`; a dispatch whose arguments read patient data waits for a
-person's confirmation as a `dispatch` proposal; and a refused one, such as
-an operation the setting no longer declares as the approval confirmed it,
-shows its code in the task's `dispatch_refusal` until the setting
-changes. An external request is posted
+person's confirmation as a `dispatch` proposal; an operation of another
+class waits for a person to start it from the worklist (`needs_person`);
+and a refused one, such as an operation the setting does not declare as
+the approval confirmed it, shows its code in the task's `dispatch_refusal`
+until the setting changes. An external request is posted
 when its performer commences it (or completes a non-blocking one), so its
 organisation needs a `[[credentials.systems]]` entry as a system does. A
 system's completing callback may carry `outputs`, its declared outputs by

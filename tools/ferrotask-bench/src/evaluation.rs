@@ -21,11 +21,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use ferrotask_cds::artefact::Artefacts;
-use ferrotask_cds::evaluate::retrieve::Ehr;
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::service::{Deployed, Results as ResultStore, Service, emits};
 use ferrotask_cds::set::{LoadedModule, ModuleSet};
-use ferrotask_cds::suite::Fixtures;
+use ferrotask_cds::suite::evaluate_case;
 use ferrotask_cds::trust::{Keyring, TrustedKey};
 use ferrotask_server::evaluation::StoreResults;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
@@ -34,8 +33,6 @@ use ferrotask_testkit::cdr::FixtureCdr;
 use ferrotask_testkit::containers::postgres;
 use ferrotask_tp::library::Library;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
-use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
-use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
 use openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult;
 use openehr_cds::draft::cds_3_0::test::test_case::TestCase;
 use serde::Serialize;
@@ -319,30 +316,15 @@ fn serving(module: &Arc<LoadedModule>) -> Service<NoResults> {
     service
 }
 
-/// Evaluates `case` of `module` once through the service's steps: the
-/// request admitted, the EHR read from the case's compositions and the
-/// module evaluated.
+/// Evaluates `case` of `module` once through the service's steps.
 async fn evaluate(
     service: &Service<NoResults>,
     module: &LoadedModule,
     case: &TestCase,
 ) -> Result<EvaluationResult, EvaluationBenchError> {
-    let prepared = service
-        .prepare::<_, std::convert::Infallible>(request(module, case)?, &FixtureCdr::default())
+    evaluate_case(service, module, case, &FixtureCdr::default())
         .await
-        .map_err(module_error)?;
-    let mut ehr = Ehr::default();
-    for composition in case.compositions.iter().flatten() {
-        let version = composition
-            .uid
-            .as_ref()
-            .map(|uid| ObjectVersionId::new(uid.value().to_owned()))
-            .transpose()
-            .map_err(module_error)?
-            .ok_or_else(|| module_error("a case composition has no version id"))?;
-        ehr.add(&version, composition).map_err(module_error)?;
-    }
-    Ok(prepared.evaluate(&ehr, &Fixtures::of(case)).await.result)
+        .map_err(module_error)
 }
 
 /// Evaluates each test case of `module` once.
@@ -406,27 +388,6 @@ async fn cost(module: &Arc<LoadedModule>) -> Result<Cost, EvaluationBenchError> 
         allocations_per_evaluation: per(after.total_blocks - before.total_blocks),
         bytes_per_evaluation: per(after.total_bytes - before.total_bytes),
         micros_per_evaluation: per(u64::try_from(took.as_micros()).map_err(module_error)?),
-    })
-}
-
-/// The request of `case`, as a chart open asks it: no `record`.
-fn request(
-    module: &LoadedModule,
-    case: &TestCase,
-) -> Result<EvaluationRequest, EvaluationBenchError> {
-    Ok(EvaluationRequest {
-        module: Some(module.module().id.clone()),
-        subject: HierObjectId::new(Uuid::new_v4().to_string()).map_err(module_error)?,
-        instant: case.instant.clone(),
-        time_zone: case.time_zone.clone(),
-        inputs: case.inputs.clone(),
-        parameters: case.parameters.clone(),
-        clinical_use: case.clinical_use,
-        requested_by: "ferrotask-bench".to_owned(),
-        requested_time: case.instant.clone(),
-        request_id: None,
-        record: None,
-        context: None,
     })
 }
 

@@ -280,9 +280,10 @@ async fn patient_priorities(
     let definitions = timing::task_definitions(conn, &[&plan])
         .await
         .map_err(|error| ApiError::store(&error))?;
+    let grantable = ferrotask_engine::priority::grantable(&plan, &definitions);
     Ok(tasks
         .iter()
-        .filter(|task| ferrotask_engine::priority::grantable(&plan, &definitions, task))
+        .filter(|task| grantable.contains(task.as_str()))
         .cloned()
         .collect())
 }

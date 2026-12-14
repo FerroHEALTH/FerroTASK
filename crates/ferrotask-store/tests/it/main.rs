@@ -111,6 +111,8 @@ mod support;
 #[cfg(test)]
 mod task_ops;
 #[cfg(test)]
+mod timer_batch;
+#[cfg(test)]
 mod timers;
 #[cfg(test)]
 mod timing;

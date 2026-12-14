@@ -24,7 +24,7 @@
               },
               "interrupting": false,
               "outcome": "completed",
-              "confirmation": "none"
+              "confirmation": "required"
             }
           }
         ]

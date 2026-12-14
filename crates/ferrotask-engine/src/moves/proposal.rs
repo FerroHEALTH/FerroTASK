@@ -17,9 +17,18 @@
 
 use std::fmt;
 
+use serde::Deserialize as _;
+
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
+use openehr_proc::draft::proc_2_0::definition::call::Call;
+use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
+use openehr_proc::draft::proc_2_0::definition::decision_call::DecisionCall;
+use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
+use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
 use openehr_proc::draft::proc_2_0::execution::proposal_kind::ProposalKind;
 use openehr_proc::draft::proc_2_0::execution::proposal_state::ProposalState;
@@ -77,6 +86,9 @@ pub struct Candidate {
     pub arguments: Option<Vec<ParameterValue>>,
     /// The names of the patient-derived variables the move rests on.
     pub basis: Vec<String>,
+    /// The `uid` of each `EVALUATION_RESULT` a variable of the basis was set
+    /// from ([`results`]).
+    pub results: Vec<HierObjectId>,
 }
 
 /// The latest earlier proposal for the same move of the same target.
@@ -302,7 +314,7 @@ pub fn propose(
         priority: candidate.priority.map(Box::new),
         arguments: candidate.arguments,
         basis: (!candidate.basis.is_empty()).then_some(candidate.basis),
-        results: None,
+        results: (!candidate.results.is_empty()).then_some(candidate.results),
         state: ProposalState::Pending,
         created_time: stamp.time(),
         decided_time: None,
@@ -310,6 +322,84 @@ pub fn propose(
     };
     let event = event(None, &proposal, source, None, None, stamp)?;
     Ok(Made { proposal, event })
+}
+
+/// The `uid` of each `EVALUATION_RESULT` a variable of `basis` was set
+/// from, as `values` hold it.
+///
+/// A decision call of `plan` or of one of `definitions` sets a variable from
+/// a result through its `output_map`, or populates an `EXTERNAL_VARIABLE`,
+/// and keeps the result's `uid` in its `result_variable` when it names one.
+#[must_use]
+pub fn results(
+    plan: &WorkPlan,
+    definitions: &[TaskDefinition],
+    basis: &[String],
+    values: &[ContextValue],
+) -> Vec<HierObjectId> {
+    let mut calls = Vec::new();
+    ferrotask_tp::derived::each_item(plan, &mut |item| {
+        if let PlanItem::DecisionTask(task) = item
+            && let Some(call) = task.call.as_deref()
+        {
+            calls.push(call);
+        }
+    });
+    let tasks = calls
+        .into_iter()
+        .chain(
+            definitions
+                .iter()
+                .filter_map(|definition| match definition.call.as_deref() {
+                    Some(Call::DecisionCall(call)) => Some(call),
+                    _ => None,
+                }),
+        )
+        .map(|call| (call, outputs(call)));
+    let populating = plan
+        .context
+        .iter()
+        .flatten()
+        .filter_map(|variable| match variable {
+            ContextVariable::ExternalVariable(external) => match &external.populating_call {
+                Call::DecisionCall(call) => Some((call, vec![external.name.as_str()])),
+                _ => None,
+            },
+            _ => None,
+        });
+    let mut results: Vec<HierObjectId> = Vec::new();
+    for (call, sets) in tasks.chain(populating) {
+        let Some(holder) = &call.result_variable else {
+            continue;
+        };
+        if !sets
+            .iter()
+            .any(|name| basis.iter().any(|read| read == name))
+        {
+            continue;
+        }
+        let held = values
+            .iter()
+            .filter(|value| &value.variable == holder)
+            .filter_map(|value| value.value.as_deref())
+            // NOTE: no specification governs this: our own design; a value the engine did not write as a uid names no result, so it is left out.
+            .filter_map(|json| HierObjectId::deserialize(json).ok());
+        for uid in held {
+            if !results.contains(&uid) {
+                results.push(uid);
+            }
+        }
+    }
+    results
+}
+
+/// The variables a decision call's `output_map` binds.
+fn outputs(call: &DecisionCall) -> Vec<&str> {
+    call.output_map
+        .iter()
+        .flatten()
+        .filter_map(|mapping| mapping.variable.as_deref())
+        .collect()
 }
 
 /// Confirms `proposal` by `actor`, who asks as `decider`, with its target

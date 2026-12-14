@@ -188,7 +188,8 @@ impl Checker<'_> {
                 let blocking = t.blocking.or_else(|| definition.and_then(|d| d.blocking));
                 self.dispatch(resolved, blocking, t.callback_timeout.as_deref());
                 if let Some(call) = &t.call {
-                    self.at("call", |checker| checker.system_call(call));
+                    let reads = self.at("call", |checker| checker.system_call(call));
+                    self.confirmed("confirmation", t.confirmation.as_ref(), &reads);
                 }
                 let definition_call = definition.and_then(|d| d.call.as_deref());
                 if resolved && t.call.is_none() && definition_call.is_none() {
@@ -295,8 +296,10 @@ impl Checker<'_> {
     }
 
     /// `PARAMETER_MAPPING.Inv_one_side` over each mapping, and the `CALL`
-    /// invariants when `outputs` says which side the list binds.
-    fn mappings(&mut self, mappings: &[ParameterMapping], outputs: bool) {
+    /// invariants when `outputs` says which side the list binds; returns
+    /// the variables the mappings' expressions read.
+    fn mappings(&mut self, mappings: &[ParameterMapping], outputs: bool) -> BTreeSet<String> {
+        let mut reads = BTreeSet::new();
         for (index, mapping) in mappings.iter().enumerate() {
             self.at(index, |checker| {
                 if mapping.expression.is_some() == mapping.variable.is_some() {
@@ -306,9 +309,9 @@ impl Checker<'_> {
                     if outputs {
                         checker.invariant_at("expression", "CALL", "Inv_outputs_are_variables");
                     }
-                    checker.at("expression", |checker| {
-                        checker.context_expression(expression, None);
-                    });
+                    reads.extend(checker.at("expression", |checker| {
+                        checker.context_expression(expression, None)
+                    }));
                 }
                 if let Some(variable) = &mapping.variable {
                     if !outputs {
@@ -319,19 +322,22 @@ impl Checker<'_> {
                 }
             });
         }
+        reads
     }
 
+    /// Checks a call's maps and returns the variables its inputs read.
     fn call_maps(
         &mut self,
         input: Option<&Vec<ParameterMapping>>,
         output: Option<&Vec<ParameterMapping>>,
-    ) {
-        if let Some(input) = input {
-            self.at("input_map", |checker| checker.mappings(input, false));
-        }
+    ) -> BTreeSet<String> {
+        let reads = input.map_or_else(BTreeSet::new, |input| {
+            self.at("input_map", |checker| checker.mappings(input, false))
+        });
         if let Some(output) = output {
             self.at("output_map", |checker| checker.mappings(output, true));
         }
+        reads
     }
 
     pub(super) fn call(&mut self, call: &Call) {
@@ -339,13 +345,15 @@ impl Checker<'_> {
             Call::QueryCall(query) => {
                 self.call_maps(query.input_map.as_ref(), query.output_map.as_ref());
             }
-            Call::SystemCall(system) => self.system_call(system),
+            Call::SystemCall(system) => {
+                self.system_call(system);
+            }
             Call::DecisionCall(decision) => self.decision_call(decision),
         }
     }
 
-    fn system_call(&mut self, call: &SystemCall) {
-        self.call_maps(call.input_map.as_ref(), call.output_map.as_ref());
+    fn system_call(&mut self, call: &SystemCall) -> BTreeSet<String> {
+        self.call_maps(call.input_map.as_ref(), call.output_map.as_ref())
     }
 
     fn decision_call(&mut self, call: &DecisionCall) {

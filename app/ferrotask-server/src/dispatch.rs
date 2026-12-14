@@ -565,10 +565,10 @@ impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
             }
             Err(error) => return Err(error.into()),
         };
-        let effect = confirmation::effect(confirmation, inputs.origin)?;
+        let effect = confirmation::effect(confirmation, inputs.basis.origin)?;
         match verdict(&self.store, snapshot, &prepared, effect).await? {
             DispatchVerdict::Send => {
-                let arguments = inputs.arguments.parameters;
+                let arguments = inputs.parameters;
                 self.send(&prepared, arguments, &now, recording).await?;
                 Ok((Step::Done, true))
             }

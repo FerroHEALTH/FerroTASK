@@ -34,17 +34,13 @@
 //! holds the newest event (the draft's rule 5). No specification governs
 //! the store: our own design.
 
-use std::collections::{BTreeMap, BTreeSet};
-
-use ferrotask_engine::history::{self, Pending};
+use ferrotask_engine::history::Pending;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
-use openehr_proc::draft::proc_2_0::execution::hold::Hold;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
-use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -53,11 +49,22 @@ use crate::artefact::{ArtefactError, Use, admit};
 use crate::history::{Head, HistoryError};
 use crate::keys::Keys;
 use crate::scope::{self, NewScope, ScopeError, ScopeKind};
-use crate::seal::{SEAL_ALGORITHM, SealError, SubjectKey};
+use crate::seal::{Column, SealError, SubjectKey};
 use crate::transition::Recording;
 
 mod append;
+mod codec;
+mod expected;
+pub(crate) mod head;
 mod item;
+pub mod replace;
+pub mod sealed;
+mod write;
+
+use codec::{Raw, decode, encode};
+use expected::Expected;
+use head::item_head;
+use write::{Scoping, VALUE_COLUMN, ended, update_work_plan, write_plan, write_value};
 
 /// The sealed column of a work plan execution's record.
 const WORK_PLAN_COLUMN: &str = "work_plan_execution.record_sealed";
@@ -200,123 +207,6 @@ pub fn uuid(uid: &HierObjectId) -> Result<Uuid, ExecutionError> {
     })
 }
 
-/// A record encoded for its row: clear, or sealed under a key.
-struct Encoded {
-    clear: Option<String>,
-    sealed: Option<Vec<u8>>,
-    key_id: Option<Uuid>,
-    seal_algorithm: Option<&'static str>,
-}
-
-fn encode<T: serde::Serialize>(
-    record: &T,
-    sealed: bool,
-    column: &str,
-    id: Uuid,
-    key: Option<&SubjectKey>,
-) -> Result<Encoded, ExecutionError> {
-    let json = serde_json::to_string(record)?;
-    if !sealed {
-        return Ok(Encoded {
-            clear: Some(json),
-            sealed: None,
-            key_id: None,
-            seal_algorithm: None,
-        });
-    }
-    let key = key.ok_or(ExecutionError::Unsealed)?;
-    Ok(Encoded {
-        clear: None,
-        sealed: Some(key.seal(&aad(column, id), json.as_bytes())?),
-        key_id: Some(key.key_id()),
-        seal_algorithm: Some(SEAL_ALGORITHM),
-    })
-}
-
-/// The additional data of a sealed record: its column and its row's id, so
-/// a sealed record opens only in the row it was written to.
-fn aad(column: &str, id: Uuid) -> String {
-    format!("{column}/{id}")
-}
-
-/// A record's row as read: clear, or sealed under a key.
-struct Raw {
-    clear: Option<String>,
-    sealed: Option<Vec<u8>>,
-    key_id: Option<Uuid>,
-    seal_algorithm: Option<String>,
-}
-
-fn decode<T: serde::de::DeserializeOwned>(
-    raw: Raw,
-    column: &str,
-    id: Uuid,
-    key: Option<&SubjectKey>,
-) -> Result<T, ExecutionError> {
-    match (raw.clear, raw.sealed, raw.key_id, raw.seal_algorithm) {
-        (Some(clear), None, None, None) => Ok(serde_json::from_str(&clear)?),
-        (None, Some(sealed), Some(key_id), Some(algorithm)) => {
-            let key = key
-                .filter(|key| key.key_id() == key_id)
-                .ok_or(ExecutionError::Unsealed)?;
-            let clear = key.open(&aad(column, id), &algorithm, &sealed)?;
-            Ok(serde_json::from_slice(&clear)?)
-        }
-        _ => Err(ExecutionError::Inconsistent),
-    }
-}
-
-/// Whether an item execution names a patient: a `focus`, an `ehr_id`, or
-/// entries a task committed or a dispatch target reported.
-pub(crate) fn names_a_patient(item: &ItemExecution) -> bool {
-    match item {
-        ItemExecution::GroupExecution(group) => group.focus.is_some() || group.ehr_id.is_some(),
-        ItemExecution::TaskExecution(task) => {
-            task.focus.is_some()
-                || task.ehr_id.is_some()
-                || task.entries.is_some()
-                || task.reported_entries.is_some()
-        }
-    }
-}
-
-/// The uid, plan execution, state and parent of an item execution.
-pub(crate) struct ItemHead<'a> {
-    pub(crate) uid: &'a HierObjectId,
-    pub(crate) plan_execution: &'a HierObjectId,
-    is_group: bool,
-    pub(crate) item_id: &'a str,
-    pub(crate) execution_number: i32,
-    parent: Option<&'a HierObjectId>,
-    retry_of: Option<&'a HierObjectId>,
-    state: &'a TaskState,
-}
-
-pub(crate) fn item_head(item: &ItemExecution) -> ItemHead<'_> {
-    match item {
-        ItemExecution::GroupExecution(group) => ItemHead {
-            uid: &group.uid,
-            plan_execution: &group.plan_execution,
-            is_group: true,
-            item_id: &group.item_id,
-            execution_number: group.execution_number,
-            parent: group.parent.as_ref(),
-            retry_of: group.retry_of.as_ref(),
-            state: &group.state,
-        },
-        ItemExecution::TaskExecution(task) => ItemHead {
-            uid: &task.uid,
-            plan_execution: &task.plan_execution,
-            is_group: false,
-            item_id: &task.item_id,
-            execution_number: task.execution_number,
-            parent: task.parent.as_ref(),
-            retry_of: task.retry_of.as_ref(),
-            state: &task.state,
-        },
-    }
-}
-
 /// Stores a new work plan execution of the definition version `artefact`
 /// with its first `events` inside `tx`, once the version is admitted for a
 /// new execution.
@@ -346,7 +236,12 @@ pub async fn create(
     }
     let id = uuid(&record.uid)?;
     let individual = record.subject_kind == SubjectKind::Individual;
-    let encoded = encode(record, individual, WORK_PLAN_COLUMN, id, recording.subject)?;
+    let encoded = encode(
+        record,
+        individual,
+        Column::row(WORK_PLAN_COLUMN, id),
+        recording.subject,
+    )?;
     let replaces = record.replaces.as_ref().map(uuid).transpose()?;
     let subject = crate::worklist::subject_index(record, encoded.key_id.and(recording.subject))?;
     sqlx::query(
@@ -453,252 +348,6 @@ pub async fn write(
     Ok(head)
 }
 
-/// Whether a record in the status or state `name` has ended, so its scope
-/// is left.
-fn ended(name: &str) -> bool {
-    crate::erasure::ENDED.contains(&name)
-}
-
-/// A scope a write opens: the record's, inside its enclosing record's.
-struct Opening {
-    record: Uuid,
-    kind: ScopeKind,
-    enclosing: Uuid,
-}
-
-/// The scopes one write opens and the records whose scopes it leaves.
-#[derive(Default)]
-struct Scoping {
-    opens: Vec<Opening>,
-    ends: Vec<Uuid>,
-}
-
-impl Scoping {
-    /// Opens every new record's scope, each once its enclosing record's
-    /// scope is open, then leaves the live scope of every record that
-    /// ended, under the history sequence `seq`.
-    async fn apply(
-        mut self,
-        tx: &mut PgConnection,
-        execution_id: Uuid,
-        seq: i64,
-    ) -> Result<(), ExecutionError> {
-        while !self.opens.is_empty() {
-            let mut waiting = Vec::new();
-            let before = self.opens.len();
-            for opening in std::mem::take(&mut self.opens) {
-                match scope::live_of(tx, execution_id, opening.enclosing).await? {
-                    Some(enclosing) => {
-                        scope::open(
-                            tx,
-                            &NewScope {
-                                execution_id,
-                                kind: opening.kind,
-                                record: opening.record,
-                                branch: None,
-                                enclosing: Some(enclosing.id),
-                            },
-                        )
-                        .await?;
-                    }
-                    None => waiting.push(opening),
-                }
-            }
-            if waiting.len() == before {
-                return Err(ExecutionError::Scope(ScopeError::Left));
-            }
-            self.opens = waiting;
-        }
-        for record in self.ends {
-            if let Some(live) = scope::live_of(tx, execution_id, record).await? {
-                scope::leave(tx, live.id, live.row_version, seq).await?;
-            }
-        }
-        Ok(())
-    }
-}
-
-async fn update_work_plan(
-    tx: &mut PgConnection,
-    execution_id: Uuid,
-    record: &WorkPlanExecution,
-    row_version: i64,
-    recording: Recording<'_>,
-    expected: &mut Expected,
-) -> Result<(), ExecutionError> {
-    let id = uuid(&record.uid)?;
-    if id != execution_id {
-        return Err(ExecutionError::Foreign);
-    }
-    let status: Option<String> = sqlx::query_scalar(
-        "SELECT status FROM work_plan_execution WHERE execution_id = $1 FOR UPDATE",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let status = status.ok_or(ExecutionError::Unknown)?;
-    let individual = record.subject_kind == SubjectKind::Individual;
-    let encoded = encode(record, individual, WORK_PLAN_COLUMN, id, recording.subject)?;
-    let replaced_by = record.replaced_by.as_ref().map(uuid).transpose()?;
-    let updated = sqlx::query(
-        "UPDATE work_plan_execution SET status = $2, replaced_by = $3, record = $4::json, \
-         record_sealed = $5, row_version = row_version + 1 \
-         WHERE execution_id = $1 AND row_version = $6",
-    )
-    .bind(id)
-    .bind(record.status.as_str())
-    .bind(replaced_by)
-    .bind(encoded.clear)
-    .bind(encoded.sealed)
-    .bind(row_version)
-    .execute(&mut *tx)
-    .await?;
-    expected.changes(
-        record,
-        updated.rows_affected(),
-        (id, status, record.status.as_str()),
-    )
-}
-
-async fn write_plan(
-    tx: &mut PgConnection,
-    execution_id: Uuid,
-    plan: Write<'_, TaskPlanExecution>,
-    expected: &mut Expected,
-    scoping: &mut Scoping,
-) -> Result<(), ExecutionError> {
-    let (record, row_version) = match plan {
-        Write::New(record) => (record, None),
-        Write::Changed {
-            record,
-            row_version,
-        } => (record, Some(row_version)),
-    };
-    if uuid(&record.work_plan_execution)? != execution_id {
-        return Err(ExecutionError::Foreign);
-    }
-    let id = uuid(&record.uid)?;
-    let json = serde_json::to_string(record)?;
-    let Some(row_version) = row_version else {
-        sqlx::query(
-            "INSERT INTO task_plan_execution (plan_execution_id, execution_id, plan_id, \
-             execution_number, started_by, status, record) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7::json)",
-        )
-        .bind(id)
-        .bind(execution_id)
-        .bind(&record.plan_id)
-        .bind(record.execution_number)
-        .bind(record.started_by.as_ref().map(uuid).transpose()?)
-        .bind(record.status.as_str())
-        .bind(json)
-        .execute(&mut *tx)
-        .await?;
-        expected.stores(record, true)?;
-        scoping.opens.push(Opening {
-            record: id,
-            kind: ScopeKind::TaskPlan,
-            enclosing: execution_id,
-        });
-        if ended(record.status.as_str()) {
-            scoping.ends.push(id);
-        }
-        return Ok(());
-    };
-    let status: Option<String> = sqlx::query_scalar(
-        "SELECT status FROM task_plan_execution \
-         WHERE plan_execution_id = $1 AND execution_id = $2 FOR UPDATE",
-    )
-    .bind(id)
-    .bind(execution_id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let status = status.ok_or(ExecutionError::Unknown)?;
-    let updated = sqlx::query(
-        "UPDATE task_plan_execution SET status = $2, record = $3::json, \
-         row_version = row_version + 1 WHERE plan_execution_id = $1 AND row_version = $4",
-    )
-    .bind(id)
-    .bind(record.status.as_str())
-    .bind(json)
-    .bind(row_version)
-    .execute(&mut *tx)
-    .await?;
-    expected.changes(
-        record,
-        updated.rows_affected(),
-        (id, status, record.status.as_str()),
-    )
-}
-
-/// The sealed column of a context value's record.
-const VALUE_COLUMN: &str = "context_value.record_sealed";
-
-/// The UUID a present context value names when the value is a
-/// `HIER_OBJECT_ID` whose value is a UUID, such as the `uid` of an
-/// `EVALUATION_RESULT` a `result_variable` receives.
-///
-/// The store keeps it in the clear beside the value, so the retention purge
-/// keeps a result while a running execution holds its `uid` (CDS 3.0.0
-/// draft, "The evaluation service").
-fn named_uid(value: &ContextValue) -> Option<Uuid> {
-    let json = value.value.as_deref()?;
-    if json.get("_type")?.as_str()? != "HIER_OBJECT_ID" {
-        return None;
-    }
-    // NOTE: CDS 3.0.0 draft, "The evaluation service": a result uid is a UUID, so any other value names no result.
-    let id = <HierObjectId as serde::Deserialize>::deserialize(json).ok()?;
-    Uuid::try_parse(id.value()).ok()
-}
-
-async fn write_value(
-    tx: &mut PgConnection,
-    execution_id: Uuid,
-    value: &ContextValue,
-    recording: Recording<'_>,
-    expected: &mut Expected,
-) -> Result<(), ExecutionError> {
-    if uuid(&value.work_plan_execution)? != execution_id {
-        return Err(ExecutionError::Foreign);
-    }
-    let subject_kind: Option<String> =
-        sqlx::query_scalar("SELECT subject_kind FROM work_plan_execution WHERE execution_id = $1")
-            .bind(execution_id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let individual = subject_kind.ok_or(ExecutionError::Unknown)? == "individual";
-    let scope = value.scope.as_ref().map(uuid).transpose()?;
-    let id = scope.unwrap_or(execution_id);
-    let encoded = encode(
-        value,
-        individual,
-        &format!("{VALUE_COLUMN}/{}", value.variable),
-        id,
-        recording.subject,
-    )?;
-    sqlx::query(
-        "INSERT INTO context_value (execution_id, variable, scope, value_state, key_id, record, \
-         record_sealed, seal_algorithm, names_uid) VALUES ($1, $2, $3, $4, $5, $6::json, $7, $8, $9) \
-         ON CONFLICT (execution_id, variable, scope) DO UPDATE SET value_state = EXCLUDED.value_state, \
-         key_id = EXCLUDED.key_id, record = EXCLUDED.record, record_sealed = EXCLUDED.record_sealed, \
-         seal_algorithm = EXCLUDED.seal_algorithm, names_uid = EXCLUDED.names_uid, \
-         row_version = context_value.row_version + 1",
-    )
-    .bind(execution_id)
-    .bind(&value.variable)
-    .bind(scope)
-    .bind(value.state.as_str())
-    .bind(encoded.key_id)
-    .bind(encoded.clear)
-    .bind(encoded.sealed)
-    .bind(encoded.seal_algorithm)
-    .bind(named_uid(value))
-    .execute(&mut *tx)
-    .await?;
-    expected.stores(value, true)?;
-    Ok(())
-}
-
 /// The columns of a context value row.
 type ValueRow = (
     String,
@@ -740,8 +389,7 @@ pub async fn values(
                         key_id,
                         seal_algorithm,
                     },
-                    &format!("{VALUE_COLUMN}/{variable}"),
-                    scope.unwrap_or(execution_id),
+                    Column::named(VALUE_COLUMN, &variable, scope.unwrap_or(execution_id)),
                     key,
                 )?;
                 if value.variable != variable || value.state.as_str() != state {
@@ -751,66 +399,6 @@ pub async fn values(
             },
         )
         .collect()
-}
-
-/// What the events of a write must record: each record it created, and
-/// each status or state it moved, from and to.
-#[derive(Default)]
-struct Expected {
-    /// Each record the write stores, by uid: the canonical JSON of one it
-    /// changes, none for one it creates.
-    #[expect(
-        clippy::disallowed_types,
-        reason = "a record's canonical JSON, the form EXECUTION_EVENT.change carries, compared at the store's write seam"
-    )]
-    records: BTreeMap<String, Option<serde_json::Map<String, serde_json::Value>>>,
-    /// The records whose status or state the write moves: the uid, the
-    /// status or state before and after.
-    moved: Vec<(Uuid, String, String)>,
-    /// The key each item of a group execution was sealed under, by uid,
-    /// which seals the events that record it.
-    patients: BTreeMap<Uuid, SubjectKey>,
-}
-
-impl Expected {
-    /// Notes that the write stores `record`, which it creates when `new`.
-    /// A new record is checked for the event that creates it, which the
-    /// engine builds from the record itself; a changed one is checked
-    /// against its canonical JSON.
-    fn stores<R: history::delta::Record>(
-        &mut self,
-        record: &R,
-        new: bool,
-    ) -> Result<(), ExecutionError> {
-        let json = if new {
-            None
-        } else {
-            let serde_json::Value::Object(json) = serde_json::to_value(record)? else {
-                return Err(ExecutionError::Inconsistent);
-            };
-            Some(json)
-        };
-        self.records.insert(record.uid().value().to_owned(), json);
-        Ok(())
-    }
-
-    /// Notes that an update of `rows` rows changed `record`, the row `id`
-    /// moving from `was` to `now`; no row is a conflict.
-    fn changes<R: history::delta::Record>(
-        &mut self,
-        record: &R,
-        rows: u64,
-        (id, was, now): (Uuid, String, &str),
-    ) -> Result<(), ExecutionError> {
-        if rows != 1 {
-            return Err(ExecutionError::Conflict);
-        }
-        self.stores(record, false)?;
-        if was != now {
-            self.moved.push((id, was, now.to_owned()));
-        }
-        Ok(())
-    }
 }
 
 /// Reads the work plan execution `execution_id`, opening a sealed record
@@ -855,8 +443,7 @@ pub(crate) fn work_plan_from_row(
             key_id,
             seal_algorithm,
         },
-        WORK_PLAN_COLUMN,
-        execution_id,
+        Column::row(WORK_PLAN_COLUMN, execution_id),
         key,
     )?;
     if record.status.as_str() != status || uuid(&record.uid)? != execution_id {
@@ -1010,8 +597,7 @@ pub(crate) fn item_from_row(
             key_id,
             seal_algorithm,
         },
-        ITEM_COLUMN,
-        id,
+        Column::row(ITEM_COLUMN, id),
         key,
     )?;
     let head = item_head(&record);
@@ -1116,213 +702,4 @@ async fn item_rows(
     .bind(execution_id)
     .fetch_all(&mut *conn)
     .await?)
-}
-
-/// Returns the keys the records of `execution_id` are sealed under.
-///
-/// They are the work plan execution's, `None` when it is in the clear, and
-/// each item execution's.
-///
-/// # Errors
-///
-/// Returns [`ExecutionError::Unknown`] for no such execution and
-/// [`ExecutionError::Store`] when a read fails.
-pub async fn sealing_keys(
-    conn: &mut PgConnection,
-    execution_id: Uuid,
-) -> Result<(Option<Uuid>, BTreeSet<Uuid>), ExecutionError> {
-    let own: Option<Option<Uuid>> =
-        sqlx::query_scalar("SELECT key_id FROM work_plan_execution WHERE execution_id = $1")
-            .bind(execution_id)
-            .fetch_optional(&mut *conn)
-            .await?;
-    let own = own.ok_or(ExecutionError::Unknown)?;
-    let items: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT DISTINCT key_id FROM item_execution \
-         WHERE execution_id = $1 AND key_id IS NOT NULL ORDER BY key_id",
-    )
-    .bind(execution_id)
-    .fetch_all(&mut *conn)
-    .await?;
-    Ok((own, items.into_iter().collect()))
-}
-
-/// Returns the key the item execution `item_execution_id` opens under: its
-/// own, else its work plan execution's, `None` when both are in the clear.
-///
-/// # Errors
-///
-/// Returns [`ExecutionError::Unknown`] for no such item execution and
-/// [`ExecutionError::Store`] when the read fails.
-pub async fn item_key(
-    conn: &mut PgConnection,
-    item_execution_id: Uuid,
-) -> Result<Option<Uuid>, ExecutionError> {
-    let found: Option<Option<Uuid>> = sqlx::query_scalar(
-        "SELECT coalesce(i.key_id, w.key_id) FROM item_execution i \
-         JOIN work_plan_execution w ON w.execution_id = i.execution_id \
-         WHERE i.item_execution_id = $1",
-    )
-    .bind(item_execution_id)
-    .fetch_optional(conn)
-    .await?;
-    found.ok_or(ExecutionError::Unknown)
-}
-
-/// Reads the item executions of `execution_id` as [`items`] does, opening
-/// each sealed record with the key of `keys` it is sealed under.
-///
-/// A record sealed under a key `keys` does not hold is left out.
-///
-/// # Errors
-///
-/// Returns [`ExecutionError::Inconsistent`] when a record disagrees with
-/// its columns, and another [`ExecutionError`] when a read fails.
-pub async fn items_opened(
-    conn: &mut PgConnection,
-    execution_id: Uuid,
-    keys: &BTreeMap<Uuid, SubjectKey>,
-) -> Result<Vec<Stored<ItemExecution>>, ExecutionError> {
-    let rows = item_rows(conn, execution_id).await?;
-    let mut opened = Vec::with_capacity(rows.len());
-    for row in rows {
-        // NOTE: docs/architecture.md section 11.1: a record whose patient the caller does not read is absent from its answer.
-        let key = match row.5 {
-            Some(key_id) => match keys.get(&key_id) {
-                Some(key) => Some(key),
-                None => continue,
-            },
-            None => None,
-        };
-        opened.push(item_from_row(row, key)?);
-    }
-    Ok(opened)
-}
-
-/// A `replace_execution`: the old execution as [`ferrotask_engine::execution::replace`]
-/// ends it, and the new one on a newer version of its definition.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Replacement<'a> {
-    /// The content hash of the new definition version.
-    pub artefact: &'a [u8; 32],
-    /// What the old execution's end changes; its work plan execution is
-    /// `abandoned` with `replaced_by` naming the new one.
-    pub old: Change<'a>,
-    /// The holds the old execution's end opens on a person's started tasks.
-    pub holds: &'a [Hold],
-    /// The old execution's events.
-    pub old_events: Vec<Pending>,
-    /// The new execution, `planned` with `replaces` naming the old one.
-    pub new: &'a WorkPlanExecution,
-    /// The new execution's events, its creation first.
-    pub new_events: Vec<Pending>,
-}
-
-/// Stores a replacement inside `tx`, each execution naming the other.
-///
-/// The old execution ends abandoned naming the new one, and the new one is
-/// created for the same subject on a newer version of the old one's
-/// definition naming the old one; each history names the other (rule E16).
-/// It returns the old execution's history head.
-///
-/// # Errors
-///
-/// Returns [`ExecutionError::Unknown`] for an old execution the store does
-/// not hold, [`ExecutionError::Ended`] for one that has ended,
-/// [`ExecutionError::Replacement`] when the two records or their events do
-/// not name each other, the new subject differs or the key is not the old
-/// one's,
-/// [`ExecutionError::NotANewVersion`] when the artefact is no other version
-/// of the old one's, and the [`ExecutionError`] of [`write()`] or [`create`].
-pub async fn replace(
-    tx: &mut PgConnection,
-    replacement: Replacement<'_>,
-    recording: Recording<'_>,
-) -> Result<Head, ExecutionError> {
-    let Some((old, _)) = replacement.old.work_plan else {
-        return Err(ExecutionError::Replacement);
-    };
-    let old_id = uuid(&old.uid)?;
-    let new_id = uuid(&replacement.new.uid)?;
-    let names_each_other = old.status == ExecutionStatus::Abandoned
-        && old.replaced_by.as_ref().map(uuid).transpose()? == Some(new_id)
-        && replacement.new.replaces.as_ref().map(uuid).transpose()? == Some(old_id)
-        && old.subject == replacement.new.subject
-        && old.ehr_id == replacement.new.ehr_id
-        && events_name(&replacement.old_events, old_id, new_id)
-        && events_name(&replacement.new_events, new_id, old_id);
-    if !names_each_other {
-        return Err(ExecutionError::Replacement);
-    }
-    let running: Option<(String, Option<Uuid>)> = sqlx::query_as(
-        "SELECT status, key_id FROM work_plan_execution WHERE execution_id = $1 FOR UPDATE",
-    )
-    .bind(old_id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let (status, key_id) = running.ok_or(ExecutionError::Unknown)?;
-    if crate::erasure::ENDED.contains(&status.as_str()) {
-        return Err(ExecutionError::Ended(status));
-    }
-    if key_id != recording.subject.map(SubjectKey::key_id) {
-        return Err(ExecutionError::Replacement);
-    }
-    let new_version: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM work_plan_execution e, artefact old, artefact new \
-         WHERE e.execution_id = $1 AND old.content_hash = e.artefact_hash \
-         AND new.content_hash = $2 AND new.content_hash <> old.content_hash \
-         AND new.kind = 'tp' AND old.kind = 'tp' \
-         AND regexp_replace(new.declared_id, '\\.v[0-9]+\\.[0-9]+\\.[0-9]+.*$', '') \
-           = regexp_replace(old.declared_id, '\\.v[0-9]+\\.[0-9]+\\.[0-9]+.*$', ''))",
-    )
-    .bind(old_id)
-    .bind(replacement.artefact.as_slice())
-    .fetch_one(&mut *tx)
-    .await?;
-    // NOTE: PROC 2.0.0 draft, "Running executions and new definition versions": a newer version shares the identifier up to its version part.
-    if !new_version {
-        return Err(ExecutionError::NotANewVersion);
-    }
-    // NOTE: the new execution goes first, since the old one's replaced_by references it.
-    create(
-        tx,
-        replacement.artefact,
-        replacement.new,
-        replacement.new_events,
-        recording,
-    )
-    .await?;
-    for hold in replacement.holds {
-        crate::moves::insert_hold(tx, old_id, hold)
-            .await
-            .map_err(|error| ExecutionError::Hold(Box::new(error)))?;
-    }
-    let head = write(
-        tx,
-        old_id,
-        &replacement.old,
-        replacement.old_events,
-        recording,
-    )
-    .await?;
-    Ok(head)
-}
-
-/// Whether `events` hold a change of `execution` naming `other`: its end in
-/// `replaced_by`, or its creation in `replaces`.
-fn events_name(events: &[Pending], execution: Uuid, other: Uuid) -> bool {
-    let other = other.to_string();
-    events.iter().any(|pending| {
-        let event = pending.event();
-        history::read::target(event).is_some_and(|target| uuid(target).ok() == Some(execution))
-            && history::read::change(event).is_some_and(|change| {
-                ["replaced_by", "replaces"].iter().any(|name| {
-                    change
-                        .get(*name)
-                        .and_then(|id| id.get("value"))
-                        .and_then(|value| value.as_str())
-                        == Some(other.as_str())
-                })
-            })
-    })
 }

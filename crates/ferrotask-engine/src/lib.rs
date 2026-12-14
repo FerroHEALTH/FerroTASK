@@ -59,7 +59,6 @@ pub mod governance;
 pub mod group;
 pub mod halt;
 pub mod history;
-pub mod items;
 pub mod lifecycle;
 pub mod moves;
 pub mod patient;

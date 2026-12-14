@@ -37,19 +37,5 @@
       "p50_millis": 11,
       "max_millis": 12
     }
-  ],
-  "pending": [
-    {
-      "measure": "transitions_per_second",
-      "issue": 57
-    },
-    {
-      "measure": "callback_match_p99",
-      "issue": 83
-    },
-    {
-      "measure": "worklist_query_p99",
-      "issue": 80
-    }
   ]
 }

@@ -371,10 +371,11 @@ impl Checker<'_> {
         if (choice.choice_kind == ChoiceKind::Value) != choice.selector.is_some() {
             self.invariant_at("selector", "CHOICE_GROUP", "Inv_value_kind");
         }
+        let mut reads = BTreeSet::new();
         let selected = choice.selector.as_ref().map(|selector| {
-            self.at("selector", |checker| {
-                checker.context_expression(selector, None);
-            });
+            reads.extend(self.at("selector", |checker| {
+                checker.context_expression(selector, None)
+            }));
             expression_type(selector).unwrap_or("Any").to_owned()
         });
         for (index, branch) in branches.iter().enumerate() {
@@ -407,27 +408,31 @@ impl Checker<'_> {
                         checker.invariant("CHOICE_GROUP", class_invariant);
                     }
                     if let Some(condition) = &branch.condition {
-                        checker.at("condition", |checker| {
-                            checker.boolean_expression(condition);
-                        });
+                        reads.extend(
+                            checker
+                                .at("condition", |checker| checker.boolean_expression(condition)),
+                        );
                     }
                     if let Some(constraint) = &branch.value_constraint {
                         // NOTE: PROC 2.0.0 draft, CHOICE_BRANCH.value_constraint:
                         // evaluated with `selected` bound to the selector's value.
                         let ty = selected.clone().unwrap_or_else(|| "Any".to_owned());
                         checker.bound.push(("selected".to_owned(), ty));
-                        checker.at("value_constraint", |checker| {
-                            checker.boolean_expression(constraint);
-                        });
+                        reads.extend(checker.at("value_constraint", |checker| {
+                            checker.boolean_expression(constraint)
+                        }));
                         checker.bound.pop();
                     }
                     if let Some(event) = &branch.event {
-                        checker.at("event", |checker| checker.plan_event(event, &choice.id));
+                        checker.confirming(choice.confirmation.as_ref(), |checker| {
+                            checker.at("event", |checker| checker.plan_event(event, &choice.id));
+                        });
                     }
                     checker.at("body", |checker| checker.item(&branch.body));
                 });
             });
         }
+        self.confirmed("confirmation", choice.confirmation.as_ref(), &reads);
     }
 }
 

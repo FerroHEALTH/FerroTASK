@@ -30,7 +30,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ferrotask_engine::worklist::{self as rules, Priority};
-use ferrotask_engine::{items, perform, phase};
+use ferrotask_engine::{perform, phase};
 use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
 use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
@@ -302,7 +302,7 @@ struct Fact {
 #[derive(Debug)]
 pub struct Definitions {
     plans: BTreeMap<Vec<u8>, Arc<WorkPlan>>,
-    refined: Vec<TaskDefinition>,
+    refined: Arc<[TaskDefinition]>,
     facts: Vec<Fact>,
 }
 
@@ -389,7 +389,9 @@ pub async fn definitions(
     let mut facts = Vec::new();
     for (hash, plan) in &plans {
         let mut seen = BTreeSet::new();
-        for item in items::of(plan) {
+        let mut items = Vec::new();
+        ferrotask_tp::derived::each_item(plan, &mut |item| items.push(item));
+        for item in items {
             let item_id = phase::item_id(item);
             if !seen.insert(item_id) {
                 continue;
@@ -418,7 +420,7 @@ pub async fn definitions(
     }
     Ok(Definitions {
         plans,
-        refined: task_definitions,
+        refined: task_definitions.into(),
         facts,
     })
 }
@@ -534,10 +536,11 @@ pub struct Offering {
     /// The subject key its record is sealed under, for an individual's
     /// execution.
     pub key_id: Option<Uuid>,
-    /// The definition it runs.
-    pub definition: WorkPlan,
-    /// The task definitions its tasks refine.
-    pub task_definitions: Vec<TaskDefinition>,
+    /// The definition it runs, shared with the page's other offerings of
+    /// it.
+    pub definition: Arc<WorkPlan>,
+    /// The task definitions its tasks refine, shared by the page.
+    pub task_definitions: Arc<[TaskDefinition]>,
     /// Its task executions on the page, in the page's order.
     pub tasks: Vec<OpenTask>,
     /// Its `PROPOSAL`s in `pending`.

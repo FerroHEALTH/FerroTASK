@@ -10,12 +10,14 @@ use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::{
-    Encoded, ExecutionError, Expected, ITEM_COLUMN, ItemHead, Opening, Scoping, Write, encode,
-    ended, item_head, names_a_patient, uuid,
-};
+use super::codec::{Encoded, encode};
+use super::expected::Expected;
+use super::head::{ItemHead, item_head, names_a_patient};
+use super::write::{Opening, Scoping, ended};
+use super::{ExecutionError, ITEM_COLUMN, Write, uuid};
 use crate::keys::Sealing;
 use crate::scope::ScopeKind;
+use crate::seal::Column;
 use crate::transition::Recording;
 
 /// Inserts the item execution `id` of `execution_id` in the plan execution
@@ -84,8 +86,7 @@ pub(super) async fn write_item(
     let encoded = encode(
         record,
         names_a_patient(record),
-        ITEM_COLUMN,
-        id,
+        Column::row(ITEM_COLUMN, id),
         sealing.key(),
     )?;
     let listed = crate::worklist::task_columns(record, encoded.key_id.and(sealing.key()))?;

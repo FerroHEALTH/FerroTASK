@@ -16,9 +16,8 @@
 //! pool, and the run fails unless every timer of the burst fired exactly
 //! once. Leaving a scope that
 //! holds 1, 100 and 1,000 armed timers is timed through `scope::leave`. The
-//! performer transitions, the callback match and the worklist query wait on
-//! the execution records (#57), the callbacks (#83) and the worklist (#80);
-//! the results name them as pending.
+//! run also fails when the first burst's lag p99 reaches 3 s, the
+//! scheduler's time gate of the perf gate (#97).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -50,6 +49,7 @@ use ferrotask_store::subject;
 use ferrotask_store::subject::Keyring;
 use ferrotask_store::timer::{self, ClaimInstant, DueTimer, NewTimer};
 use ferrotask_store::transition::Recording as StoreRecording;
+use ferrotask_store::unit::Kept;
 use ferrotask_testkit::containers::{Postgres, postgres};
 use jiff::{SignedDuration, Timestamp};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -81,6 +81,10 @@ const SEED_WORKERS: usize = 16;
 
 /// The longest a burst may take to fire before the run fails.
 const BURST_BUDGET: Duration = Duration::from_secs(600);
+
+/// The first burst's lag p99 the run fails at: the scheduler's time gate of
+/// the perf gate, on two replicas (#97).
+const LAG_P99_MILLIS: i64 = 3_000;
 
 /// The execution core benchmark's settings.
 #[derive(Debug, clap::Args)]
@@ -189,13 +193,6 @@ struct Leave {
     max_millis: u128,
 }
 
-/// A measure of the issue that waits on another.
-#[derive(Debug, Serialize)]
-struct Pending {
-    measure: &'static str,
-    issue: u32,
-}
-
 /// The results file.
 #[derive(Debug, Serialize)]
 struct Results {
@@ -206,7 +203,6 @@ struct Results {
     burst: Burst,
     kill: Kill,
     scope_leave: Vec<Leave>,
-    pending: Vec<Pending>,
 }
 
 /// The effect `serve` fires with, logging each firing in the claim's
@@ -228,6 +224,7 @@ impl TimerEffect for Logged {
     fn fire<'a>(
         &'a self,
         tx: &'a mut PgConnection,
+        kept: &'a mut Kept,
         due: &'a DueTimer,
         batch: &'a [Uuid],
         at: ClaimInstant,
@@ -239,7 +236,7 @@ impl TimerEffect for Logged {
                 .execute(&mut *tx)
                 .await
                 .map_err(|error| EffectError(Box::new(error)))?;
-            self.applied.fire(tx, due, batch, at).await
+            self.applied.fire(tx, kept, due, batch, at).await
         })
     }
 
@@ -765,26 +762,9 @@ async fn leave(store: &Store, arms: usize, samples: usize) -> Result<Leave, Core
     })
 }
 
-/// The measures of #429 that wait on another issue.
-fn pending() -> Vec<Pending> {
-    vec![
-        Pending {
-            measure: "transitions_per_second",
-            issue: 57,
-        },
-        Pending {
-            measure: "callback_match_p99",
-            issue: 83,
-        },
-        Pending {
-            measure: "worklist_query_p99",
-            issue: 80,
-        },
-    ]
-}
-
 /// Runs the benchmark and writes its results; `false` when a timer of the
-/// killed burst fired twice or never.
+/// killed burst fired twice or never, or the first burst's lag p99 reached
+/// its budget.
 ///
 /// # Errors
 ///
@@ -855,6 +835,7 @@ pub(crate) async fn run(options_in: &Options) -> Result<bool, CoreBenchError> {
         scope_leave.push(leave(&application, arms, options_in.leaves).await?);
     }
     let exactly_once = kill.fired_twice == 0 && kill.never == 0 && kill.fired_once == kill.timers;
+    let in_budget = burst.lag_p99_millis < LAG_P99_MILLIS;
     let results = Results {
         benchmark: "core",
         executions: options_in.executions,
@@ -863,12 +844,14 @@ pub(crate) async fn run(options_in: &Options) -> Result<bool, CoreBenchError> {
         burst,
         kill,
         scope_leave,
-        pending: pending(),
     };
     crate::write::<CoreBenchError>(&options_in.output.out, &results)?;
     std::fs::remove_dir_all(&sink)?;
     if !exactly_once {
         eprintln!("a timer of the killed burst fired twice or never");
     }
-    Ok(exactly_once)
+    if !in_budget {
+        eprintln!("the first burst's lag p99 reached {LAG_P99_MILLIS} ms");
+    }
+    Ok(exactly_once && in_budget)
 }

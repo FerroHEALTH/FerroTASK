@@ -320,7 +320,7 @@ async fn the_view_before_deciding_names_the_executions_and_no_ehr_id() {
         .bind(key.key_id())
         .bind(
             key.seal(
-                &format!("work_plan_execution.record_sealed/{execution}"),
+                format!("work_plan_execution.record_sealed/{execution}").as_str(),
                 &record,
             )
             .unwrap(),

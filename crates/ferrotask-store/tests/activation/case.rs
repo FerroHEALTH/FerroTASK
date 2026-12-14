@@ -11,15 +11,19 @@
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_store::executor::{self, task::Transitioning};
-use ferrotask_store::seal::SubjectKey;
+use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
 use ferrotask_store::store::Store;
+use ferrotask_store::subject;
 use ferrotask_store::transition::Recording;
+use ferrotask_store::worklist::{self, Selection, Viewing};
 use ferrotask_testkit::cdr::FixtureCdr;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
+use openehr_proc::draft::proc_2_0::execution::worklist_filter::WorklistFilter;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
@@ -31,16 +35,20 @@ use crate::support::{self, admitted, bytea, login_as, migrated, run};
 /// The most statements the activation of 64 tasks may run (1,132 measured).
 const STATEMENTS: i64 = 1_250;
 
-/// The most allocations the activation of 64 tasks may make (33,993
+/// The most allocations the activation of 64 tasks may make (34,442
 /// measured; 148,018 while the plan and the record set were cloned).
 const ALLOCATIONS: u64 = 36_000;
 
 /// The most allocations a commence and a finish of one task of the 64 may
-/// make together (3,041 measured).
+/// make together (3,038 measured).
 const TRANSITIONS: u64 = 3_200;
 
-/// The most bytes those two transitions may allocate (740 KB measured).
+/// The most bytes those two transitions may allocate (772 KB measured).
 const TRANSITION_BYTES: u64 = 800_000;
+
+/// The most allocations a worklist page of 20 of the tasks may make (1,086
+/// measured; 1,885 while each offering copied its definition).
+const PAGE: u64 = 1_150;
 
 /// How much more the activation of 64 tasks may cost than that of 16, in
 /// tenths: 4x the tasks, so 50 allows a quarter over linear growth.
@@ -66,13 +74,24 @@ fn caller() -> Caller {
     }
 }
 
+/// The role every task asks for and the worklist's caller holds.
+fn nurse() -> Value {
+    json!({
+        "_type": "DV_CODED_TEXT", "value": "nurse",
+        "defining_code": {"_type": "CODE_PHRASE",
+            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"},
+            "code_string": "nurse"}
+    })
+}
+
 fn task(id: &str) -> Value {
     json!({
         "_type": "PERFORMABLE_TASK",
         "id": id,
         "archetype_node_id": "id9",
         "name": {"_type": "DV_TEXT", "value": id},
-        "required": true
+        "required": true,
+        "performer": {"_type": "PERFORMER_SPEC", "roles": [nurse()]}
     })
 }
 
@@ -230,6 +249,57 @@ async fn activation(
     }
 }
 
+/// Reads the first worklist page of 20 open tasks a nurse sees, and
+/// returns what it cost.
+async fn page((owner, store): (&Store, &Store), kek: &Kek) -> Cost {
+    const OPEN: [TaskState; 3] = [
+        TaskState::Available,
+        TaskState::Underway,
+        TaskState::Suspended,
+    ];
+    let definitions = worklist::definitions(store.pool(), &OPEN).await.unwrap();
+    let filter: WorklistFilter =
+        serde_json::from_value(json!({"_type": "WORKLIST_FILTER"})).unwrap();
+    let viewing = Viewing::new(
+        kek,
+        &caller().actor,
+        &[serde_json::from_value(nurse()).unwrap()],
+    )
+    .unwrap();
+    run(owner, "SELECT pg_stat_statements_reset()")
+        .await
+        .unwrap();
+    let before = heap();
+    let read = worklist::page(
+        store.pool(),
+        &definitions,
+        &Selection {
+            filter: &filter,
+            states: &OPEN,
+            viewing: &viewing,
+            kek,
+            compartment: None,
+            after: None,
+            limit: 20,
+            count: false,
+        },
+    )
+    .await
+    .unwrap();
+    let after = heap();
+    assert_eq!(
+        20,
+        read.order.len(),
+        "the page is full: {} tasks",
+        read.order.len()
+    );
+    Cost {
+        statements: statements(owner).await,
+        allocations: after.0 - before.0,
+        bytes: after.1 - before.1,
+    }
+}
+
 /// Commences and finishes the first task of the execution `id` of `plan`
 /// and returns what the two transitions cost.
 async fn transitions(
@@ -239,7 +309,8 @@ async fn transitions(
 ) -> Cost {
     let task: Uuid = sqlx::query_scalar(
         "SELECT item_execution_id FROM item_execution \
-         WHERE execution_id = $1 AND NOT is_group ORDER BY item_execution_id LIMIT 1",
+         WHERE execution_id = $1 AND NOT is_group AND state = 'available' \
+         ORDER BY item_execution_id LIMIT 1",
     )
     .bind(id)
     .fetch_one(owner.pool())
@@ -304,7 +375,11 @@ async fn an_activation_of_64_tasks_stays_under_its_bounds() {
         .await
         .unwrap();
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = support::subject_key();
+    let kek = Kek::new("kek-suite", &[0x4b; 32]).unwrap();
+    let lookup = LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap();
+    let key = subject::key_for(store.pool(), "ehr-activation", &lookup, &kek)
+        .await
+        .unwrap();
     let _profiler = dhat::Profiler::builder().testing().build();
     let small = activation((&owner, &store), 16, (Uuid::from_u128(0x0a16), &key)).await;
     let large = activation((&owner, &store), 64, (Uuid::from_u128(0x0a64), &key)).await;
@@ -314,7 +389,16 @@ async fn an_activation_of_64_tasks_stays_under_its_bounds() {
         (Uuid::from_u128(0x0a64), &key),
     )
     .await;
-    eprintln!("activation of 16: {small:?}; of 64: {large:?}; two transitions of 64: {moved:?}");
+    let listed = page((&owner, &store), &kek).await;
+    eprintln!(
+        "activation of 16: {small:?}; of 64: {large:?}; two transitions of 64: {moved:?}; \
+         a worklist page of 20: {listed:?}"
+    );
+    assert!(
+        listed.allocations <= PAGE,
+        "a worklist page of 20 tasks made {} allocations",
+        listed.allocations
+    );
     assert!(
         moved.allocations <= TRANSITIONS,
         "a commence and a finish of one task of 64 made {} allocations",
