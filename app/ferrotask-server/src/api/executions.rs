@@ -18,54 +18,50 @@
 //! `404`, and an item or event of another patient the caller may not read
 //! is absent from the answer.
 
+pub(crate) mod recorded;
+
+use prepared::{Target, make};
+pub(crate) mod prepared;
+
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::{Path, RawQuery};
+use axum::extract::Path;
 use axum::http::HeaderMap;
 use axum::response::Response;
-use ferrohealth_smart::openehr::smart_scopes::Permission;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
-use ferrotask_engine::execution::{Act, Caller, Concept, Ending, Loaded, Source, Work};
+use ferrotask_engine::execution::{Act, Caller, Ending, Source, Work};
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::perform;
-use ferrotask_engine::phase::{Create as Creating, Supplied};
+use ferrotask_engine::phase::Supplied;
 use ferrotask_store::control;
 use ferrotask_store::execution::{self, Stored};
-use ferrotask_store::executor::ending::Replacing;
 use ferrotask_store::executor::{self};
-use ferrotask_store::history::{self, Slice};
+use ferrotask_store::history::{self};
 use ferrotask_store::library;
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::subject;
 use ferrotask_store::transition::Recording;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
-use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
-use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
-use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
-use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 use serde::Serialize;
 use uuid::Uuid;
-use zeroize::Zeroizing;
 
 use openehr_proc::draft::proc_2_0::binding::create_work_plan_execution::CreateWorkPlanExecution;
 use openehr_proc::draft::proc_2_0::binding::execution_tree::ExecutionTree;
 use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
 use openehr_proc::draft::proc_2_0::binding::update_execution_status::UpdateExecutionStatus;
 
-use crate::api::binding::{self, Created, Page, Prefer, Tag};
-use crate::api::entry::Entry;
+use crate::api::binding::{self, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::tasks::event_created;
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
-use crate::smart::table::Family;
 
 /// The body of a created record under `Prefer: return=identifier`.
 #[derive(Debug, Serialize)]
@@ -154,7 +150,7 @@ impl Api {
             .acquire()
             .await
             .map_err(|error| ApiError::store(&error))?;
-        let (own, _items) = execution::sealing_keys(&mut conn, execution_id)
+        let (own, _items) = execution::sealed::sealing_keys(&mut conn, execution_id)
             .await
             .map_err(|error| match error {
                 execution::ExecutionError::Unknown => not_found(),
@@ -242,303 +238,6 @@ pub(crate) fn authorised(
         &record.definition.value,
         record.ehr_id.as_ref().map(HierObjectId::value),
     )
-}
-
-/// Where a new execution is made: under an individual subject's EHR, or
-/// for a group subject.
-enum Target {
-    /// The EHR `openehr-ehr-id` names, with its subject key.
-    Ehr(HierObjectId, SubjectKey),
-    /// A group subject.
-    Group,
-}
-
-/// Whether `plan` may be executed: in `published` or `release_candidate`.
-fn usable(plan: &WorkPlan) -> Loaded {
-    // NOTE: PROC 2.0.0 draft, "Execution operations": create_execution and replace_execution are refused for a definition not in published or release_candidate.
-    match plan
-        .description
-        .as_deref()
-        .map(|d| d.lifecycle_state.as_str())
-    {
-        Some("published" | "release_candidate") => Loaded::Usable,
-        _ => Loaded::NotUsable,
-    }
-}
-
-/// Makes the execution `body` asks for at `target`, and answers it.
-async fn make(
-    api: &Api,
-    principal: &Principal,
-    headers: &HeaderMap,
-    body: CreateWorkPlanExecution,
-    target: Target,
-) -> Result<Response, ApiError> {
-    let (hash, plan) = definition(api, &body.definition).await?;
-    if let Some(old) = body.replaces.clone() {
-        return replace(api, principal, headers, &old, (hash, plan), target).await;
-    }
-    let prepared = prepare(api, principal, body, (hash, plan), target).await?;
-    let at = api.now().await?;
-    let who = caller(principal);
-    executor::create(
-        api.store.pool(),
-        &prepared.creating(Act {
-            caller: &who,
-            at: &at,
-            reason: None,
-        }),
-        Recording {
-            data_category: DATA_CATEGORY,
-            subject: prepared.key.as_ref(),
-            service: Some(api.service.client_id()),
-            keyring: Some(&api.keyring),
-        },
-    )
-    .await
-    .map_err(executor_error)?;
-    let execution_id = prepared.execution_id;
-    let stored = api
-        .work_plan_of(execution_id, prepared.key.as_ref())
-        .await?;
-    Ok(Created {
-        location: format!("/work_plan_execution/{execution_id}"),
-        tag: Some(Tag::new(execution_id, stored.row_version)),
-        identifier: Identifier {
-            uid: execution_id.to_string(),
-        },
-        representation: stored.record,
-    }
-    .answer(Prefer::of(headers)))
-}
-
-/// An execution ready to be created: everything `create_execution` reads,
-/// checked against the definition and the target.
-pub(crate) struct Prepared {
-    plan: WorkPlan,
-    content_hash: String,
-    loaded: Loaded,
-    subject: PartyProxy,
-    ehr: Option<HierObjectId>,
-    pub(crate) key: Option<SubjectKey>,
-    time_zone: String,
-    parameters: Vec<Supplied>,
-    encounter: Option<ObjectRef>,
-    based_on: Option<Vec<LocatableRef>>,
-    pub(crate) execution_id: Uuid,
-}
-
-impl Prepared {
-    /// The engine's creation of this execution by `act`.
-    pub(crate) fn creating<'a>(&'a self, act: Act<'a>) -> Creating<'a> {
-        Creating {
-            definition: &self.plan,
-            content_hash: &self.content_hash,
-            loaded: self.loaded,
-            manifest: None,
-            modules: None,
-            subject_kind: self
-                .plan
-                .subject_kind
-                .as_ref()
-                .unwrap_or(&SubjectKind::Individual),
-            subject: &self.subject,
-            ehr_id: self.ehr.clone(),
-            time_zone: &self.time_zone,
-            encounter: self.encounter.clone(),
-            based_on: self.based_on.clone(),
-            part_of: None,
-            parameters: &self.parameters,
-            uid: HierObjectId::from(self.execution_id),
-            history_head: HierObjectId::from(Uuid::nil()),
-            act,
-        }
-    }
-}
-
-/// Checks `body` against its definition `plan` and the target, and
-/// prepares the execution.
-async fn prepare(
-    api: &Api,
-    principal: &Principal,
-    body: CreateWorkPlanExecution,
-    (hash, plan): ([u8; 32], WorkPlan),
-    target: Target,
-) -> Result<Prepared, ApiError> {
-    let individual = plan.subject_kind != Some(SubjectKind::Group);
-    let (ehr, key, subject) = match target {
-        Target::Ehr(ehr, key) => {
-            if !individual {
-                return Err(ApiError::new(
-                    proc::SUBJECT,
-                    "a group subject's execution names no openehr-ehr-id",
-                ));
-            }
-            let subject = match body.subject {
-                Some(subject) => {
-                    if ehr_of(principal, &subject).await?.value() != ehr.value() {
-                        return Err(ApiError::new(
-                            proc::SUBJECT,
-                            "the subject is not the subject of the EHR openehr-ehr-id names",
-                        ));
-                    }
-                    *subject
-                }
-                // NOTE: openEHR RM 1.2, PARTY_SELF: with no external_ref it names the subject of the EHR.
-                None => PartyProxy::PartySelf(PartySelf { external_ref: None }),
-            };
-            (Some(ehr), Some(key), subject)
-        }
-        Target::Group => {
-            if individual {
-                return Err(ApiError::new(
-                    proc::SUBJECT,
-                    "an individual subject's execution names its EHR in openehr-ehr-id",
-                ));
-            }
-            let subject = body.subject.ok_or_else(|| {
-                ApiError::new(proc::SUBJECT, "a group execution names its subject")
-            })?;
-            (None, None, *subject)
-        }
-    };
-    Ok(Prepared {
-        loaded: usable(&plan),
-        time_zone: time_zone(api, body.time_zone)?,
-        parameters: supplied(body.parameters.unwrap_or_default()),
-        content_hash: hex::encode(hash),
-        plan,
-        subject,
-        ehr,
-        key,
-        encounter: body.encounter.map(|encounter| *encounter),
-        based_on: body.based_on,
-        execution_id: Uuid::new_v4(),
-    })
-}
-
-/// Prepares the creation `body` of a change set: an individual subject's
-/// under the EHR the CDR resolves for it, which the caller must read, and a
-/// group subject's as itself.
-///
-/// # Errors
-///
-/// As [`create`].
-pub(crate) async fn prepare_member(
-    api: &Api,
-    principal: &Principal,
-    body: CreateWorkPlanExecution,
-) -> Result<Prepared, ApiError> {
-    if body.replaces.is_some() {
-        return Err(ApiError::new(
-            proc::PARAMETER,
-            "a change set creates executions and replaces none",
-        ));
-    }
-    let (hash, plan) = definition(api, &body.definition).await?;
-    let target = if plan.subject_kind == Some(SubjectKind::Group) {
-        principal.covers(
-            Family::Execution,
-            Permission::Create,
-            &body.definition.value,
-            None,
-        )?;
-        Target::Group
-    } else {
-        let subject = body.subject.as_ref().ok_or_else(|| {
-            ApiError::new(proc::SUBJECT, "a change set's creation names its subject")
-        })?;
-        let ehr = ehr_of(principal, subject).await?;
-        principal.covers(
-            Family::Execution,
-            Permission::Create,
-            &body.definition.value,
-            Some(ehr.value()),
-        )?;
-        let key = subject::key_for(api.store.pool(), ehr.value(), &api.lookup, &api.kek)
-            .await
-            .map_err(|error| ApiError::store(&error))?;
-        Target::Ehr(ehr, key)
-    };
-    prepare(api, principal, body, (hash, plan), target).await
-}
-
-/// `replace_execution`: the running execution `old`, read at the entity tag
-/// `If-Match` names, is abandoned for a new one of the newer definition
-/// `plan` (PROC 2.0.0 draft, "Running executions and new definition
-/// versions"), made at `target`.
-async fn replace(
-    api: &Api,
-    principal: &Principal,
-    headers: &HeaderMap,
-    old: &HierObjectId,
-    (hash, plan): ([u8; 32], WorkPlan),
-    target: Target,
-) -> Result<Response, ApiError> {
-    let old_id = execution::uuid(old)
-        .map_err(|_not_uuid| ApiError::new(proc::REQUEST, "replaces is no UUID"))?;
-    let key = api.execution_key(principal, old_id).await?;
-    let before = api.work_plan_of(old_id, key.as_ref()).await?;
-    authorised(principal, &before.record)?;
-    Tag::new(old_id, before.row_version).check(headers)?;
-    if let Target::Ehr(ehr, _) = &target
-        && before.record.ehr_id.as_ref().map(HierObjectId::value) != Some(ehr.value())
-    {
-        return Err(ApiError::new(
-            proc::SUBJECT,
-            "the replaced execution is no execution of the EHR openehr-ehr-id names",
-        ));
-    }
-    let loaded = usable(&plan);
-    let read = |value: &str| {
-        ferrotask_tp::id::definition_id(value).map_err(|_unread| {
-            ApiError::new(proc::DEFINITION, "a definition identifier does not read")
-        })
-    };
-    let (was, now) = (
-        read(&before.record.definition.value)?,
-        read(&plan.definition_id.value)?,
-    );
-    let concept =
-        if was.namespace == now.namespace && was.class == now.class && was.concept == now.concept {
-            Concept::Same
-        } else {
-            Concept::Other
-        };
-    let running = api.running(old_id, key).await?;
-    let at = api.now().await?;
-    let who = caller(principal);
-    let new = executor::ending::replace(
-        api.store.pool(),
-        Replacing {
-            execution: old_id,
-            definition: &plan.definition_id,
-            artefact: &hash,
-            loaded,
-            concept,
-            manifest: None,
-            modules: None,
-            act: Act {
-                caller: &who,
-                at: &at,
-                reason: None,
-            },
-        },
-        &|task: &TaskExecution| running.classify(task),
-        running.recording(api),
-    )
-    .await
-    .map_err(executor_error)?;
-    let stored = api.work_plan_of(new, running.key.as_ref()).await?;
-    Ok(Created {
-        location: format!("/work_plan_execution/{new}"),
-        tag: Some(Tag::new(new, stored.row_version)),
-        identifier: Identifier {
-            uid: new.to_string(),
-        },
-        representation: stored.record,
-    }
-    .answer(Prefer::of(headers)))
 }
 
 /// The EHR `openehr-ehr-id` names, the patient of a request for one
@@ -774,34 +473,6 @@ impl Api {
     }
 }
 
-/// The stored JSON of the event of `row`, opened under `key` when it is
-/// sealed, with no decode; `None` for a row sealed under another key.
-fn open(row: history::Row, key: Option<&SubjectKey>) -> Result<Option<Entry>, ApiError> {
-    if !history::EVENT_KINDS.contains(&row.event_kind.as_str()) {
-        return Err(ApiError::new(
-            proc::UNAVAILABLE,
-            "a history row is no execution event",
-        ));
-    }
-    let body = match (row.key_id, &row.seal_algorithm, key) {
-        (Some(_), Some(algorithm), Some(key)) => key
-            .open(history::BODY_COLUMN, algorithm, &row.body)
-            .map_err(|error| ApiError::store(&error))?,
-        (Some(_), _, _) => return Ok(None),
-        _ => Zeroizing::new(row.body),
-    };
-    Ok(Some(Entry::Event(body)))
-}
-
-/// The answer of `entries`, each event's stored JSON written as it is.
-fn answered(entries: &[Entry]) -> Result<Response, ApiError> {
-    let shown = entries
-        .iter()
-        .map(Entry::shown)
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(binding::read(&shown, None))
-}
-
 /// `POST /work_plan_execution/{uid}/status`: the status change the body
 /// names, at the entity tag `If-Match` names. `planned` to `active` is
 /// `activate`.
@@ -875,7 +546,7 @@ async fn read_execution(
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let (_, item_keys) = execution::sealing_keys(&mut conn, execution_id)
+    let (_, item_keys) = execution::sealed::sealing_keys(&mut conn, execution_id)
         .await
         .map_err(|error| ApiError::store(&error))?;
     drop(conn);
@@ -889,7 +560,7 @@ async fn read_execution(
     let plans = execution::plans(&mut conn, execution_id)
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let items = execution::items_opened(&mut conn, execution_id, &keys)
+    let items = execution::sealed::items_opened(&mut conn, execution_id, &keys)
         .await
         .map_err(|error| ApiError::store(&error))?;
     let tree = ExecutionTree {
@@ -915,115 +586,4 @@ pub async fn get(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     read_execution(&api, &principal, uid(&text)?, &headers).await
-}
-
-/// The history of the execution the caller may see from sequence `first`
-/// to `last`, in sequence order, paged by `page`.
-pub(crate) async fn events(
-    api: &Api,
-    principal: &Principal,
-    execution_id: Uuid,
-    range: (i64, i64),
-    page: Page,
-) -> Result<Vec<Entry>, ApiError> {
-    let key = api.execution_key(principal, execution_id).await?;
-    let stored = api.work_plan_of(execution_id, key.as_ref()).await?;
-    authorised(principal, &stored.record)?;
-    let key_ids = history::key_ids(api.store.pool(), execution_id)
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    // NOTE: docs/architecture.md section 11.1: an event of a patient the caller does not read is absent from the answer.
-    let (keys, erased) = api.history_keys(principal, key_ids).await?;
-    let readable: Vec<Uuid> = keys.keys().chain(&erased).copied().collect();
-    let slice = Slice::page(
-        execution_id,
-        range,
-        &readable,
-        (page.offset, Some(page.fetch)),
-    );
-    let rows = history::slice(api.store.pool(), &slice)
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    let mut entries = Vec::with_capacity(rows.len());
-    for row in rows {
-        let key = row.key_id.and_then(|key_id| keys.get(&key_id));
-        match row.key_id.filter(|key_id| erased.contains(key_id)) {
-            Some(_) => entries.push(Entry::erased(&row)?),
-            None => entries.extend(open(row, key)?),
-        }
-    }
-    Ok(entries)
-}
-
-/// `read_history`: the execution's events the caller may see, in sequence
-/// order, from `from_sequence` to `to_sequence` or within the history
-/// segment `segment`, paged by `offset` and `fetch`.
-///
-/// # Errors
-///
-/// [`proc::REQUEST`] for paging that does not read, [`proc::NOT_FOUND`]
-/// for no such execution or one the caller may not read, [`proc::CDR`] and
-/// [`proc::UNAVAILABLE`].
-pub async fn history(
-    api: Shared,
-    principal: Principal,
-    Path(text): Path<String>,
-    RawQuery(query): RawQuery,
-) -> Result<Response, ApiError> {
-    let page = Page::of(query.as_deref())?;
-    let execution_id = uid(&text)?;
-    let (mut from, mut to) = (i64::MIN, i64::MAX);
-    for (name, value) in
-        url::form_urlencoded::parse(query.as_deref().unwrap_or_default().as_bytes())
-    {
-        let sequence = || {
-            value.parse::<i64>().map_err(|_not_a_number| {
-                ApiError::new(proc::REQUEST, format!("{name} is no integer"))
-            })
-        };
-        match name.as_ref() {
-            "from_sequence" => from = from.max(sequence()?),
-            "to_sequence" => to = to.min(sequence()?),
-            "segment" => {
-                let segment = history::segment_of(api.store.pool(), uid(&value)?)
-                    .await
-                    .map_err(|error| ApiError::store(&error))?
-                    .filter(|segment| {
-                        segment.work_plan_execution.value() == execution_id.to_string()
-                    })
-                    .ok_or_else(not_found)?;
-                from = from.max(segment.first_sequence);
-                to = to.min(segment.last_sequence.unwrap_or(i64::MAX));
-            }
-            "offset" | "fetch" => {}
-            _ => {
-                return Err(ApiError::new(
-                    proc::REQUEST,
-                    format!("read_history takes no parameter {name}"),
-                ));
-            }
-        }
-    }
-    let events = events(&api, &principal, execution_id, (from, to), page).await?;
-    answered(&events)
-}
-
-/// One event of the execution's history by its sequence number.
-///
-/// # Errors
-///
-/// [`proc::NOT_FOUND`] for no such event or one the caller may not read,
-/// [`proc::CDR`] and [`proc::UNAVAILABLE`].
-pub async fn event(
-    api: Shared,
-    principal: Principal,
-    Path((text, sequence)): Path<(String, String)>,
-) -> Result<Response, ApiError> {
-    let sequence: i64 = sequence
-        .parse()
-        .map_err(|_not_a_number| ApiError::new(proc::REQUEST, "the sequence is no integer"))?;
-    let range = (sequence, sequence);
-    let events = events(&api, &principal, uid(&text)?, range, Page::default()).await?;
-    let event = events.first().ok_or_else(not_found)?.shown()?;
-    Ok(binding::read(&event, None))
 }

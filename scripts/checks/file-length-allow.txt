@@ -2,18 +2,3 @@
 # SPDX-License-Identifier: BUSL-1.1
 # Known file-length breaches: "<lines> <path> #<issue>". A listed file passes
 # while it does not grow past its recorded count; the split removes the entry.
-1162 app/ferrotask-server/src/api/executions.rs #829
-1072 app/ferrotask-server/src/commit.rs #829
-2033 app/ferrotask-server/tests/it/api_e2e.rs #829
-1432 app/ferrotask-server/tests/it/settings_e2e.rs #829
-1196 crates/ferrotask-engine/src/phase.rs #829
-1140 crates/ferrotask-engine/tests/it/lifecycle.rs #829
-1179 crates/ferrotask-engine/tests/it/moves.rs #829
-1181 crates/ferrotask-engine/tests/it/phase.rs #829
-1018 crates/ferrotask-store/src/choice.rs #829
-1037 crates/ferrotask-store/src/commit.rs #829
-1433 crates/ferrotask-store/src/execution.rs #829
-1045 crates/ferrotask-store/src/journal/mod.rs #829
-859 crates/ferrotask-store/src/timing.rs #829
-1143 crates/ferrotask-store/tests/it/journal_sink.rs #829
-1507 crates/ferrotask-tp/tests/it/conformance.rs #829
