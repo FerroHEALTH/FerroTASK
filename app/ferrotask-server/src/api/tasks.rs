@@ -10,9 +10,10 @@
 //!
 //! The read answers the task's entity tag, and a `transition` names it in
 //! `If-Match`: a stale one answers `412` and a missing one `400`, so two
-//! performers never both move one task. A performer's FLAT document, whose
-//! template `openehr-template-id` names, is committed to the task's
-//! patient's EHR through the CDR acting for the performer, built through
+//! performers never both move one task. A performer's composition, a
+//! canonical `COMPOSITION` or a FLAT document whose template
+//! `openehr-template-id` names (rule R11), is committed to the task's
+//! patient's EHR through the CDR acting for the performer, checked against
 //! the task's template, before the move is recorded.
 
 use axum::body::Bytes;
@@ -28,13 +29,12 @@ use ferrotask_store::executor::{self, TaskRead};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::transition::{Applied, Recording};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
-use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_proc::draft::proc_2_0::binding::update_task_transition::UpdateTaskTransition;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
-use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
-use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
-use serde::{Deserialize, Serialize};
+use openehr_rm::v1_2::composition::composition::Composition;
+use serde::Serialize;
 use uuid::Uuid;
 
 use crate::api::binding::{self, Created, Prefer, Tag};
@@ -42,27 +42,7 @@ use crate::api::error::{ApiError, proc};
 use crate::api::external;
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
-use crate::task::{self, PerformerCommit, Request, TaskError};
-
-/// A `transition` of one task execution, the binding's
-/// `UPDATE_TASK_TRANSITION` with its composition in FLAT.
-// TODO(#873): read the generated `UPDATE_TASK_TRANSITION` once its composition takes a Simplified Format.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateTaskTransition {
-    /// The verb.
-    pub transition: TaskTransition,
-    /// The coded reason.
-    pub reason: Option<DvCodedText>,
-    /// The comment.
-    pub comment: Option<String>,
-    /// Entries the performer committed beforehand.
-    #[serde(default)]
-    pub entries: Vec<LocatableRef>,
-    /// A FLAT document the move commits for the performer, built through
-    /// the task's template, which `openehr-template-id` names.
-    pub composition: Option<FlatDocument>,
-}
+use crate::task::{self, Performed, PerformerCommit, Request, TaskError};
 
 /// The body of a created event under `Prefer: return=identifier`.
 #[derive(Debug, Serialize)]
@@ -210,6 +190,55 @@ fn template_named(headers: &HeaderMap) -> Result<String, ApiError> {
         .map_err(|_not_text| ApiError::new(proc::REQUEST, "openehr-template-id is no text"))
 }
 
+/// The composition of an `UPDATE_TASK_TRANSITION`, read by its form.
+enum Content {
+    /// A FLAT document of the template `openehr-template-id` names.
+    Flat(FlatDocument),
+    /// A canonical `COMPOSITION`, which carries `_type`.
+    Canonical(Box<Composition>),
+}
+
+/// Reads `composition` as a canonical `COMPOSITION` when it carries
+/// `_type`, and otherwise as a FLAT document (PROC 2.0.0 draft,
+/// `UPDATE_TASK_TRANSITION.composition`).
+#[expect(
+    clippy::disallowed_types,
+    reason = "UPDATE_TASK_TRANSITION.composition is Any, held as JSON until its form is read"
+)]
+fn performed(composition: &serde_json::Value) -> Result<Content, ApiError> {
+    match composition.as_object() {
+        Some(members) if members.contains_key("_type") => {
+            serde_json::from_value(composition.clone())
+                .map(|read| Content::Canonical(Box::new(read)))
+                .map_err(|error| ApiError::new(proc::COMMIT, error.to_string()))
+        }
+        Some(members) => Ok(Content::Flat(members.clone())),
+        None => Err(ApiError::new(
+            proc::REQUEST,
+            "a composition is a canonical COMPOSITION or a FLAT document",
+        )),
+    }
+}
+
+/// The template a canonical `composition` names in its
+/// `archetype_details`, which `openehr-template-id`, when present, names
+/// too.
+fn canonical_template(composition: &Composition, headers: &HeaderMap) -> Result<String, ApiError> {
+    let named = composition
+        .archetype_details
+        .as_ref()
+        .and_then(|details| details.template_id.as_ref())
+        .map(|template| template.value.clone())
+        .ok_or_else(|| ApiError::new(proc::COMMIT, "a composition names no template"))?;
+    if headers.contains_key("openehr-template-id") && template_named(headers)? != named {
+        return Err(ApiError::new(
+            proc::REQUEST,
+            "openehr-template-id is not the composition's template",
+        ));
+    }
+    Ok(named)
+}
+
 /// `transition`: the verb applied to the task at the entity tag
 /// `If-Match` names, committing the performer's FLAT document first when
 /// the body carries one; `201` with the `Location` of its
@@ -256,9 +285,13 @@ pub async fn transition(
     let expected = read.row_version;
     let body: UpdateTaskTransition = binding::json(&body)?;
     let (plan, refined) = (once.definition(), once.task_definitions());
-    let template = match &body.composition {
-        Some(_) => {
-            let named = template_named(&headers)?;
+    let content = body.composition.as_deref().map(performed).transpose()?;
+    let template = match &content {
+        Some(content) => {
+            let named = match content {
+                Content::Flat(_) => template_named(&headers)?,
+                Content::Canonical(composition) => canonical_template(composition, &headers)?,
+            };
             Some(commit_template(&principal, plan, refined, &read.task.item_id, &named).await?)
         }
         None => None,
@@ -269,7 +302,7 @@ pub async fn transition(
         actor: principal.actor.clone(),
     };
     if external::starts(plan, &read.task.item_id, &body.transition) {
-        if body.composition.is_some() || !body.entries.is_empty() {
+        if body.composition.is_some() || body.entries.as_ref().is_some_and(|e| !e.is_empty()) {
             return Err(ApiError::new(
                 proc::REQUEST,
                 "an external request's start carries no record",
@@ -278,10 +311,13 @@ pub async fn transition(
         let applied = start_external(&api, (task_id, expected), &who, &at, key.as_ref()).await?;
         return task_event(&api, task_id, applied.event, key.as_ref(), &headers).await;
     }
-    let commit = match (&template, &body.composition) {
-        (Some(template), Some(flat)) => Some(PerformerCommit {
+    let commit = match (&template, &content) {
+        (Some(template), Some(content)) => Some(PerformerCommit {
             template,
-            flat,
+            content: match content {
+                Content::Flat(flat) => Performed::Flat(flat),
+                Content::Canonical(composition) => Performed::Canonical(composition),
+            },
             committer: &principal.actor,
             description: None,
         }),
@@ -299,7 +335,7 @@ pub async fn transition(
             definition: plan,
             task_definitions: refined,
             commit,
-            entries: body.entries,
+            entries: body.entries.unwrap_or_default(),
             rights: Rights {
                 reassign: principal.person.holds(Role::Assigner),
                 correct_records: principal.person.holds(Role::RecordCorrector),
@@ -308,7 +344,7 @@ pub async fn transition(
             act: Act {
                 caller: &who,
                 at: &at,
-                reason: body.reason.as_ref(),
+                reason: body.reason.as_deref(),
             },
         },
         recording,

@@ -57,6 +57,7 @@ use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_rm::Generation;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -423,7 +424,8 @@ pub(super) fn person(name: &str) -> PartyProxy {
 
 /// `claim`, `release`, `assign` or `reassign` of the newest execution of
 /// `item` by the person `by` with the step's `rights`; an assignment names
-/// its `party`, and every party matches the task's `PERFORMER_SPEC`.
+/// its `party` and the `owner_roles` it states, which are matched against
+/// the task's `PERFORMER_SPEC` (rule W6).
 pub(super) async fn allocate(case: &Case, step: &Value) -> Value {
     let item = step["item"].as_str().unwrap();
     let (task, expected) = case.task(item, None).await;
@@ -435,19 +437,19 @@ pub(super) async fn allocate(case: &Case, step: &Value) -> Value {
         },
     };
     let party = step["party"].as_str().map(person);
-    let operation = match (step["operation"].as_str().unwrap(), party) {
-        ("claim", _) => Allocating::Claim(Match::Matches),
-        ("release", _) => Allocating::Release,
-        ("assign", Some(party)) => Allocating::Assign {
-            party,
-            matches: Match::Matches,
-        },
-        ("reassign", Some(party)) => Allocating::Reassign {
-            party,
-            matches: Match::Matches,
-        },
-        (other, _) => return Value::from(format!("no allocation {other}")),
-    };
+    let stated: Vec<DvCodedText> = step["owner_roles"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|role| serde_json::from_value(role.clone()).unwrap())
+        .collect();
+    let kind = step["operation"].as_str().unwrap().to_owned();
+    if !matches!(
+        (kind.as_str(), &party),
+        ("claim" | "release", _) | ("assign" | "reassign", Some(_))
+    ) {
+        return Value::from(format!("no allocation {kind}"));
+    }
     let now = instant(step);
     let allocated = allocation::apply(
         case.store.pool(),
@@ -459,7 +461,21 @@ pub(super) async fn allocate(case: &Case, step: &Value) -> Value {
             now: &now,
             lapse_after: None,
         },
-        |_, _| operation,
+        // NOTE: PROC 2.0.0 draft, rule W6: the new owner is matched by the roles the caller states.
+        |_, spec| match (kind.as_str(), party) {
+            ("assign", Some(party)) => Allocating::Assign {
+                party,
+                matches: ferrotask_engine::allocation::matches(spec, &stated),
+                roles: stated,
+            },
+            ("reassign", Some(party)) => Allocating::Reassign {
+                party,
+                matches: ferrotask_engine::allocation::matches(spec, &stated),
+                roles: stated,
+            },
+            ("claim", _) => Allocating::Claim(Match::Matches),
+            _ => Allocating::Release,
+        },
     )
     .await;
     match allocated {

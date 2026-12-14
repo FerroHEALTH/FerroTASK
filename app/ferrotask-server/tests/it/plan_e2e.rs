@@ -30,7 +30,7 @@ use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_server::scheduler::{Applied, Scheduler, Service};
 use ferrotask_server::settings::migrate::run as seed_settings;
 use ferrotask_server::settings::snapshot::SettingsCache;
-use ferrotask_server::task::{self, PerformerCommit, Request};
+use ferrotask_server::task::{self, Performed, PerformerCommit, Request};
 use ferrotask_store::execution;
 use ferrotask_store::executor;
 use ferrotask_store::history::{self, ArtefactKind};
@@ -247,7 +247,7 @@ impl Case {
                 task_definitions: &[],
                 commit: commit.then_some(PerformerCommit {
                     template: &self.template,
-                    flat: &self.flat,
+                    content: Performed::Flat(&self.flat),
                     committer: &caller.actor,
                     description: None,
                 }),
