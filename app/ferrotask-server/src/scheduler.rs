@@ -567,8 +567,9 @@ pub struct Tick {
     /// Why the tick stopped ending holds before it ran out of due ones, if
     /// it did.
     pub expiry_stopped: Option<ExpiryError>,
-    /// Whether the tick ran out of due timers and holds; `false` when it
-    /// stopped at its limit, at a failure or at the stop.
+    /// Whether the tick ran out of due timers and holds and of marks for
+    /// its A2b steps; `false` when it stopped at a limit, at a failure or
+    /// at the stop.
     pub drained: bool,
     /// The timer batches that claimed at least one timer, each opening
     /// the subject keys of its timers once.
@@ -720,9 +721,10 @@ impl Scheduler {
         let (expired, expiry_stopped, holds_drained) = self.expire(at, stop, &mut fetches).await;
         self.settle_erased(at, stop, &mut fetches).await;
         self.effect.forget();
+        let mut more = false;
         if self.reevaluator.is_some() || self.rereader.is_some() {
             match database_now(&self.store).await {
-                Ok(now) => self.a2b(&now).await,
+                Ok(now) => more = self.a2b(&now).await,
                 Err(error) => {
                     tracing::warn!(error = %error, "the database clock could not be read for the A2b steps");
                 }
@@ -734,7 +736,7 @@ impl Scheduler {
             stopped,
             expired,
             expiry_stopped,
-            drained: timers_drained && holds_drained,
+            drained: timers_drained && holds_drained && !more,
             batches,
         }
     }
@@ -911,17 +913,26 @@ impl Scheduler {
 
     /// The steps of a tick at `now` that read the database clock: the
     /// re-reads of the watched variables a change made due, then the
-    /// re-evaluation of the marked modules.
-    async fn a2b(&self, now: &jiff::ZonedDateTime) {
-        if let Some(rereader) = &self.rereader
-            && let Err(error) = Box::pin(rereader.drain(now)).await
-        {
-            tracing::warn!(error = %error, "the re-reads failed; they stay for the next tick");
+    /// re-evaluation of the marked modules. Returns whether either took a
+    /// full batch, so the next tick follows at once.
+    async fn a2b(&self, now: &jiff::ZonedDateTime) -> bool {
+        let mut more = false;
+        if let Some(rereader) = &self.rereader {
+            match Box::pin(rereader.drain(now)).await {
+                Ok(drained) => more |= drained.full,
+                Err(error) => {
+                    tracing::warn!(error = %error, "the re-reads failed; they stay for the next tick");
+                }
+            }
         }
-        if let Some(reevaluator) = &self.reevaluator
-            && let Err(error) = reevaluator.drain(now).await
-        {
-            tracing::warn!(error = %error, "the A2b re-evaluation failed; its marks stay for the next tick");
+        if let Some(reevaluator) = &self.reevaluator {
+            match reevaluator.drain(now).await {
+                Ok(drained) => more |= drained.full,
+                Err(error) => {
+                    tracing::warn!(error = %error, "the A2b re-evaluation failed; its marks stay for the next tick");
+                }
+            }
         }
+        more
     }
 }

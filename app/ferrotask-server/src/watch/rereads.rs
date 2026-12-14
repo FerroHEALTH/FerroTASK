@@ -103,6 +103,8 @@ pub struct Drained {
     pub read: usize,
     /// The executions left for the next tick, a read having failed.
     pub left: usize,
+    /// Whether the drain took a full batch, so more executions may wait.
+    pub full: bool,
 }
 
 impl Rereader {
@@ -131,6 +133,7 @@ impl Rereader {
             let mut conn = self.store.pool().acquire().await?;
             watch::executions_due(&mut conn, now.timestamp(), EXECUTIONS_PER_DRAIN).await?
         };
+        drained.full = i64::try_from(due.len()).is_ok_and(|taken| taken >= EXECUTIONS_PER_DRAIN);
         for (execution_id, key_id) in due {
             match self.execution(execution_id, key_id, now).await {
                 Ok(read) => drained.read = drained.read.saturating_add(read),
