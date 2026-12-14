@@ -46,6 +46,10 @@ impl Drop for Wake {
 }
 
 /// Listens on `channel` and wakes `notify` until the task is aborted.
+#[expect(
+    clippy::infinite_loop,
+    reason = "the listener runs until the Drop of its Wake aborts it"
+)]
 async fn listen(store: Store, channel: &'static str, retry: Duration, notify: Arc<Notify>) {
     loop {
         let mut listener = match connect(&store, channel).await {
