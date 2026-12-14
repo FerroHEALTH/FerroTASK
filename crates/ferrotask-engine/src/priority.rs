@@ -25,7 +25,7 @@ use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 
 use crate::condition::armed::Basis;
 use crate::condition::compile::{Condition, EvaluationError};
-use crate::condition::context::{Origin, PlanContext};
+use crate::condition::context::{Origin, PlanContext, VariableName};
 use crate::condition::outcome::{self, OutcomeError};
 use crate::condition::values::ContextValues;
 use crate::history::{self, EventRefusal, Header, Pending};
@@ -112,6 +112,62 @@ pub fn evaluate(
     expression: &ContextExpression,
     values: &[&ContextValue],
 ) -> Result<Evaluated, PriorityError> {
+    let (context, condition) = compiled(plan, expression)?;
+    let (bound, _) = outcome::bind(&context, values).map_err(OutcomeError::Bind)?;
+    let value = condition
+        .evaluate(&bound)
+        .map_err(|error| OutcomeError::Evaluation(EvaluationError::Eval(error)))?;
+    let variables = patient_variables(&context, &condition)
+        .map(|name| name.as_str().to_owned())
+        .collect::<Vec<_>>();
+    let origin = if variables.is_empty() {
+        condition.origin()
+    } else {
+        Origin::Patient
+    };
+    Ok(Evaluated {
+        code: value.as_ref().and_then(code),
+        basis: Basis { origin, variables },
+    })
+}
+
+/// The origin of `expression`'s values over the context of `plan`:
+/// `Patient` when it reads a patient-derived variable, else the origin
+/// its compiled condition gives.
+///
+/// # Errors
+///
+/// As [`evaluate`], for a library expression or one that does not compile
+/// or gives no `Terminology_code`.
+pub fn origin(plan: &WorkPlan, expression: &ContextExpression) -> Result<Origin, PriorityError> {
+    let (context, condition) = compiled(plan, expression)?;
+    Ok(
+        if patient_variables(&context, &condition).next().is_some() {
+            Origin::Patient
+        } else {
+            condition.origin()
+        },
+    )
+}
+
+/// Whether a grant on `plan` may name the plan item `item_id`.
+///
+/// It may when the item's priority, its own or its task definition's in
+/// `task_definitions`, is a patient-derived expression (the governance
+/// profile, "Grants on plans").
+#[must_use]
+pub fn grantable(plan: &WorkPlan, task_definitions: &[TaskDefinition], item_id: &str) -> bool {
+    crate::phase::plan_item(plan, item_id)
+        .and_then(|item| expression(item, task_definitions))
+        .is_some_and(|expression| origin(plan, expression).is_ok_and(|o| o == Origin::Patient))
+}
+
+/// `expression` compiled over the context of `plan`, refused when it names
+/// a library expression or gives another type than `Terminology_code`.
+fn compiled(
+    plan: &WorkPlan,
+    expression: &ContextExpression,
+) -> Result<(PlanContext, Condition), PriorityError> {
     if expression.library_ref.is_some() {
         return Err(OutcomeError::Library.into());
     }
@@ -126,25 +182,16 @@ pub fn evaluate(
             found: condition.ty().clone(),
         });
     }
-    let (bound, _) = outcome::bind(&context, values).map_err(OutcomeError::Bind)?;
-    let value = condition
-        .evaluate(&bound)
-        .map_err(|error| OutcomeError::Evaluation(EvaluationError::Eval(error)))?;
-    let variables = context
-        .names()
-        .filter(|name| {
-            context.reads(&condition, name) && context.origin_of(name) == Some(Origin::Patient)
-        })
-        .map(|name| name.as_str().to_owned())
-        .collect::<Vec<_>>();
-    let origin = if variables.is_empty() {
-        condition.origin()
-    } else {
-        Origin::Patient
-    };
-    Ok(Evaluated {
-        code: value.as_ref().and_then(code),
-        basis: Basis { origin, variables },
+    Ok((context, condition))
+}
+
+/// The patient-derived variables of `context` that `condition` reads.
+fn patient_variables<'a>(
+    context: &'a PlanContext,
+    condition: &'a Condition,
+) -> impl Iterator<Item = &'a VariableName> {
+    context.names().filter(move |name| {
+        context.reads(condition, name) && context.origin_of(name) == Some(Origin::Patient)
     })
 }
 

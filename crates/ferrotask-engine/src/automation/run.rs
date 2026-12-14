@@ -214,7 +214,7 @@ pub fn authorise_stored(
     let grant = grant.filter(|held| {
         held.actions
             .iter()
-            .any(|named| named.as_str() == action.class().as_str())
+            .any(|named| named.as_str() == action.name())
     });
     let mut unmet = Vec::new();
     if grant.is_none() {
