@@ -19,9 +19,7 @@ max_transactions_per_second = 5.0
 settle_secs = 11
 
 [load]
-# Both arms at once at 15 a second stalled a 4-vCPU hosted runner in every
-# pair (perf run 49319494902); at 6 each the runner keeps the schedule.
-rate = 6.0
+rate = 15.0
 warmup_secs = 10
 duration_secs = 60
 
