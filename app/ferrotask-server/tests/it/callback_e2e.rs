@@ -47,7 +47,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::https_stub::TOKEN;
-use crate::settings_e2e::{admin, admitted, service, version};
+use crate::settings_e2e::{Stores, admin, admitted, service, version};
 use crate::smart::{Claims, ISSUER, PUBLIC, ml_dsa};
 use crate::task_e2e::{Case, EXECUTION, at, case, kek, nurse};
 
@@ -82,17 +82,17 @@ impl Channel for Lab {
 /// Configures the laboratory the work plan's `order` task calls and the
 /// radiology organisation, through a second administrator's approval.
 async fn configure(case: &Case) {
-    configure_at(case, "https://lab.example/orders/order").await;
+    configure_at(&case.stores, "https://lab.example/orders/order").await;
 }
 
 /// Configures the laboratory as [`configure`] does, its `order` operation
 /// at `endpoint`.
-pub(crate) async fn configure_at(case: &Case, endpoint: &str) {
-    seed_settings(&case.stores.owner, &case.stores.lane(&case.stores.owner))
+pub(crate) async fn configure_at(stores: &Stores, endpoint: &str) {
+    seed_settings(&stores.owner, &stores.lane(&stores.owner))
         .await
         .unwrap();
     operations(
-        case,
+        stores,
         &json!([{"name": "order", "endpoint": endpoint, "class": "logistics"}]),
     )
     .await;
@@ -105,9 +105,9 @@ pub(crate) async fn configure_at(case: &Case, endpoint: &str) {
     clippy::disallowed_types,
     reason = "the systems setting is written as its JSON, the wire seam of the settings"
 )]
-pub(crate) async fn operations(case: &Case, operations: &serde_json::Value) {
+pub(crate) async fn operations(stores: &Stores, operations: &serde_json::Value) {
     systems(
-        case,
+        stores,
         operations,
         &json!([{
             "namespace": "local",
@@ -126,12 +126,12 @@ pub(crate) async fn operations(case: &Case, operations: &serde_json::Value) {
     reason = "the systems setting is written as its JSON, the wire seam of the settings"
 )]
 pub(crate) async fn systems(
-    case: &Case,
+    stores: &Stores,
     operations: &serde_json::Value,
     organisations: &serde_json::Value,
 ) {
-    let settings = service(&case.stores, false);
-    let current = version(&case.stores.application, Group::Systems).await;
+    let settings = service(stores, false);
+    let current = version(&stores.application, Group::Systems).await;
     let value = json!({
         "services": [{
             "name": "https://lab.example/orders",
@@ -519,8 +519,8 @@ async fn a_dispatch_reaches_its_endpoint_and_its_owed_cancellation_follows() {
 async fn over_the_wire() {
     let case = Box::pin(case()).await;
     let peer = crate::https_stub::start(0).await;
-    configure_at(&case, &format!("{}/orders/order", peer.base)).await;
-    let (channel, _cache, _key) = lab_channel(&case, &peer).await;
+    configure_at(&case.stores, &format!("{}/orders/order", peer.base)).await;
+    let (channel, _cache, _key) = lab_channel(&case.stores, &peer).await;
 
     let correlation_id = dispatched_through(&case, &channel).await;
     let posted = peer.posted();
@@ -609,11 +609,11 @@ async fn cancel_state(case: &Case, correlation_id: Uuid) -> String {
 /// over the settings of `case`, with the settings it reads and the key file
 /// its client signs with.
 pub(crate) async fn lab_channel(
-    case: &Case,
+    stores: &Stores,
     peer: &crate::https_stub::Peer,
 ) -> (HttpChannel, Arc<SettingsCache>, tempfile::NamedTempFile) {
     channel_to(
-        case,
+        stores,
         peer,
         Addressee::Service("https://lab.example/orders".to_owned()),
     )
@@ -624,11 +624,11 @@ pub(crate) async fn lab_channel(
 /// the settings of `case`, with the settings it reads and the key file its
 /// client signs with.
 pub(crate) async fn channel_to(
-    case: &Case,
+    stores: &Stores,
     peer: &crate::https_stub::Peer,
     addressee: Addressee,
 ) -> (HttpChannel, Arc<SettingsCache>, tempfile::NamedTempFile) {
-    let cache = SettingsCache::new(case.stores.application.clone());
+    let cache = SettingsCache::new(stores.application.clone());
     cache.refresh().await;
     let key = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(
@@ -655,7 +655,7 @@ pub(crate) async fn channel_to(
         OutboundClient::build_sharing_tls(&endpoint, "credentials.systems.endpoint", &ServerTls)
             .unwrap();
     let channel = HttpChannel::new(
-        (case.stores.application.clone(), Arc::clone(&cache)),
+        (stores.application.clone(), Arc::clone(&cache)),
         BTreeMap::from([(addressee, client)]),
         "https://ferrotask.example/ferrotask/rest/openehr/v1/callback_notification",
     );

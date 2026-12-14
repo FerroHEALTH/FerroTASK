@@ -47,7 +47,7 @@ use crate::deploy_e2e::run;
 use crate::settings_e2e::{Stores, admitted, stores};
 
 /// The content hash of the work plan definition `plan`.
-fn definition(plan: &WorkPlan) -> [u8; 32] {
+pub(crate) fn definition(plan: &WorkPlan) -> [u8; 32] {
     crate::deploy_e2e::content_hash(&serde_json::to_vec(plan).unwrap())
 }
 
