@@ -4,7 +4,6 @@
 # while it does not grow past its recorded count; the split removes the entry.
 1162 app/ferrotask-server/src/api/executions.rs #829
 1072 app/ferrotask-server/src/commit.rs #829
-1016 app/ferrotask-server/src/lib.rs #829
 2033 app/ferrotask-server/tests/it/api_e2e.rs #829
 1432 app/ferrotask-server/tests/it/settings_e2e.rs #829
 1196 crates/ferrotask-engine/src/phase.rs #829

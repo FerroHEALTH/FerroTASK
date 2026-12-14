@@ -32,7 +32,8 @@ use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecu
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::execution::{self, Change, ExecutionError, Write, item_head};
+use crate::execution::head::item_head;
+use crate::execution::{self, Change, ExecutionError, Write};
 use crate::history::{self, Head};
 use crate::moves::{self as store_moves};
 use crate::seal::SubjectKey;

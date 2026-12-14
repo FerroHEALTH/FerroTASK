@@ -19,7 +19,8 @@ use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::execution::{ExecutionError, names_a_patient};
+use crate::execution::ExecutionError;
+use crate::execution::head::names_a_patient;
 use crate::seal::SubjectKey;
 use crate::subject::Keyring;
 use crate::transition::Recording;
