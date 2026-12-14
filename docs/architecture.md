@@ -694,7 +694,11 @@ performer of the target. A
 confirmation is refused when the table no longer admits the move in the
 target's state. Each step returns the `RECORD_EVENT` of its change, and
 `ferrotask_store::moves` writes the record and its history records in the
-caller's transaction.
+caller's transaction. Every proposal, of any kind, is made through one
+store path, which names in `basis` the patient-derived variables the move
+reads and in `results` the `uid` of each `EVALUATION_RESULT` they were set
+from: the value of the `result_variable` of the decision call that binds
+one, when it names one (PROC 2.0.0 draft, `PROPOSAL`).
 
 **Callbacks** move the task by the table's callback causes, and any other
 outcome in the task's state is refused: the engine never chains two rows to
@@ -4094,7 +4098,10 @@ its own form (master11, master13).
   page under p99 200 ms at 50,000 executions, with page 10 within 10% of
   page 1, a transition
   under 50 ms at 64 tasks, a cold CDS Hooks call within section 11.2's
-  p99 400 ms, and 8 commits in flight at 6 times the rate of 1.
+  p99 400 ms, and 8 commits in flight at 6 times the rate of 1. The core
+  benchmark fails when a burst of 5,000 timers through `Scheduler::run` on
+  two replicas reaches a lag p99 of 3 s, and records its statements per
+  firing.
 
 ## 17. Supply chain and release
 

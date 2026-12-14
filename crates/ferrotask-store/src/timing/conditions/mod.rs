@@ -21,9 +21,9 @@
 
 use ferrotask_engine::condition::armed::{self, Evaluation, Preconditions, Triggered, Verdict};
 use ferrotask_engine::history::Attribution;
-use ferrotask_engine::lifecycle::Item;
+use ferrotask_engine::lifecycle::{EngineMove, Item};
 use ferrotask_engine::moves::confirmation::{self, Effect};
-use ferrotask_engine::moves::proposal::Withdrawal;
+use ferrotask_engine::moves::proposal::{Target, Withdrawal};
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::confirmation_policy::ConfirmationPolicy;
@@ -532,11 +532,19 @@ pub(super) async fn preconditions(
     let item = phase_item(state, task)?;
     let proposing = |kind: ProposalKind, transition: Option<TaskTransition>| Proposing {
         target: &task.uid,
-        kind,
         source: format!("{}/start/preconditions", task.item_id),
+        on: Target::Task {
+            item: Item::Task(facts),
+            state: task.state.clone(),
+            engine: (kind == ProposalKind::Enable).then_some(EngineMove::Availability),
+            necessity: item,
+        },
+        kind,
         transition,
-        task: Some((Item::Task(facts), task.state.clone(), item)),
-        basis: &verdict.basis,
+        branch_id: None,
+        priority: None,
+        arguments: None,
+        basis: &verdict.basis.variables,
     };
     match verdict.verdict {
         Preconditions::Wait => {

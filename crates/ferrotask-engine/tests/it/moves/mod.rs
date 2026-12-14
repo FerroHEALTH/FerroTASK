@@ -107,6 +107,7 @@ fn candidate(kind: ProposalKind, transition: Option<TaskTransition>) -> Candidat
         priority,
         arguments,
         basis: vec!["systolic_pressure".to_owned()],
+        results: Vec::new(),
     }
 }
 

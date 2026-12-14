@@ -20,8 +20,7 @@
 
 use ferrotask_engine::automation::load::Organisation;
 use ferrotask_engine::cdr::CdrPort;
-use ferrotask_engine::condition::armed::start_origin;
-use ferrotask_engine::condition::context::Origin;
+use ferrotask_engine::condition::armed::{Basis, start_origin};
 use ferrotask_engine::dispatch::arguments::{self, ArgumentError, Arguments};
 use ferrotask_engine::dispatch::exchange::{self, CallbackError, Dispatched, Dispatches};
 use ferrotask_engine::dispatch::outputs::{self, OutputError};
@@ -214,17 +213,6 @@ pub async fn prepare(
     })
 }
 
-/// What a system call the engine makes by itself sends and what it rests
-/// on.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CallInputs {
-    /// The evaluated `input_map`; none for an external request.
-    pub arguments: Arguments,
-    /// Whether the arguments or what can start the task read patient data,
-    /// the start read unevaluated (`docs/architecture.md` section 10.1).
-    pub origin: Origin,
-}
-
 /// Evaluates the `input_map` of `prepared`'s system call over the context
 /// values its task reads, and classifies what it rests on.
 ///
@@ -236,14 +224,14 @@ pub async fn call_inputs(
     pool: &PgPool,
     prepared: &Prepared,
     key: Option<&SubjectKey>,
-) -> Result<CallInputs, DispatchError> {
+) -> Result<Arguments, DispatchError> {
     let mut tx = pool.begin().await?;
     let mut unit = Unit::new(&mut tx);
     let state = unit.state(prepared.execution_id, key).await?;
     let item = phase::plan_item(&state.definition, &prepared.task.item_id)
         .ok_or(ExecutorError::NotInDefinition)?;
     let origin = start_origin(&state.definition, phase::start_of(item));
-    let arguments = match prepared.dispatchable.target() {
+    let mut arguments = match prepared.dispatchable.target() {
         Target::SystemRequest { call, .. } => {
             let stored = execution::values(&mut unit, prepared.execution_id, key).await?;
             let values = crate::timing::read_by(&state, prepared.task.parent.as_ref(), &stored);
@@ -253,13 +241,15 @@ pub async fn call_inputs(
                 &values,
             )?
         }
-        Target::ExternalRequest { .. } | Target::HandOff { .. } => Arguments::default(),
+        Target::ExternalRequest { .. } | Target::HandOff { .. } => Arguments {
+            parameters: Vec::new(),
+            basis: Basis::workflow(),
+        },
     };
     tx.commit().await?;
-    Ok(CallInputs {
-        origin: origin.max(arguments.origin()),
-        arguments,
-    })
+    // NOTE: docs/architecture.md section 10.1: a dispatch rests on patient data when its start does too.
+    arguments.basis.origin = arguments.basis.origin.max(origin);
+    Ok(arguments)
 }
 
 /// Who `dispatchable`'s dispatch goes to.

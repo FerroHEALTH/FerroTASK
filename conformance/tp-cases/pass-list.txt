@@ -154,6 +154,7 @@ cases/E22/not-applicable.case.json
 cases/E22/refused.case.json
 cases/E23/absent-guard-takes-the-default.case.json
 cases/E23/absent-precondition-asks-for-data.case.json
+cases/E23/results-of-data-absent-and-enable.case.json
 cases/E23/unknown-guard-waits.case.json
 cases/E24/exit-cancelled-member-succeeds.case.json
 cases/E24/performer-cancel-of-required-refused.case.json
@@ -173,8 +174,10 @@ cases/E28/update-before-activation.case.json
 cases/E29/a-pin-stays.case.json
 cases/E29/applied-under-a-grant.case.json
 cases/E29/proposed-without-an-authorisation.case.json
+cases/E29/results-of-a-priority.case.json
 cases/E3/closed-table.case.json
 cases/E30/arguments-frozen-in-the-proposal.case.json
+cases/E30/results-of-a-dispatch.case.json
 cases/E30/withdrawn-when-the-operation-changes.case.json
 cases/E4/any-join-cancels-open-members.case.json
 cases/E4/choice-with-no-true-condition-cancelled.case.json
@@ -190,6 +193,8 @@ cases/E7/never-marks-in-error.case.json
 cases/E7/never-writes-a-clinical-value.case.json
 cases/E8/confirmed-exit-is-the-person-s-act.case.json
 cases/E8/rejected-exit-leaves-the-record.case.json
+cases/E8/results-of-a-choice.case.json
+cases/E8/results-of-trigger-and-exit.case.json
 cases/E8/withdrawn-when-the-basis-goes.case.json
 cases/E9/exit-hold-acknowledged.case.json
 cases/E9/exit-hold-expired.case.json
@@ -211,4 +216,4 @@ cases/W4/counts-of-what-the-caller-may-see.case.json
 cases/W5/hold-acknowledged-once-by-an-entitled-caller.case.json
 cases/W5/proposal-decided-once-by-an-entitled-caller.case.json
 cases/W6/stated-owner-roles.case.json
-total 211
+total 216

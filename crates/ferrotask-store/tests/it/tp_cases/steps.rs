@@ -289,12 +289,10 @@ pub(super) async fn dispatch(case: &Case, step: &Value) -> Value {
         service: ferrotask_engine::system_call::service(call),
         approved: Some(&operation(ActionClass::Logistics)),
         current: Some(&operation(current)),
-        effect: confirmation::effect(confirmation, inputs.origin).unwrap(),
+        effect: confirmation::effect(confirmation, inputs.basis.origin).unwrap(),
     });
     match verdict {
-        DispatchVerdict::Send => {
-            send(case, &prepared, inputs.arguments.parameters, None, &now).await
-        }
+        DispatchVerdict::Send => send(case, &prepared, inputs.parameters, None, &now).await,
         DispatchVerdict::Propose => {
             dispatch_due::propose(pool, &prepared, &inputs, &now, recording(&case.key))
                 .await

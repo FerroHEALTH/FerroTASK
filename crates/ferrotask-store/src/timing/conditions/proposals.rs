@@ -7,16 +7,16 @@
 //! moves and the never-list").
 
 use ferrotask_engine::condition::armed::Basis;
-use ferrotask_engine::lifecycle::{EngineMove, Item};
 use ferrotask_engine::moves::Stamp;
 use ferrotask_engine::moves::confirmation::{self, Effect};
 use ferrotask_engine::moves::proposal::{self, Candidate, Prior, Target, Withdrawal};
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
+use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
 use openehr_proc::draft::proc_2_0::definition::confirmation_policy::ConfirmationPolicy;
 use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
 use openehr_proc::draft::proc_2_0::execution::proposal_kind::ProposalKind;
-use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -75,8 +75,11 @@ pub(super) async fn decide(
                     kind: step.kind,
                     source: step.source,
                     transition: None,
-                    task: None,
-                    basis,
+                    branch_id: None,
+                    priority: None,
+                    arguments: None,
+                    on: Target::Scope,
+                    basis: &basis.variables,
                 },
                 now,
                 recording,
@@ -88,19 +91,28 @@ pub(super) async fn decide(
 }
 
 /// A proposal to make.
-pub(super) struct Proposing<'a> {
-    pub(super) target: &'a HierObjectId,
-    pub(super) kind: ProposalKind,
-    pub(super) source: String,
-    pub(super) transition: Option<TaskTransition>,
-    /// The target task's facts and state, for a move of a task.
-    pub(super) task: Option<(Item, TaskState, ferrotask_engine::lifecycle::Necessity)>,
-    pub(super) basis: &'a Basis,
+pub(crate) struct Proposing<'a> {
+    pub(crate) target: &'a HierObjectId,
+    pub(crate) kind: ProposalKind,
+    pub(crate) source: String,
+    pub(crate) transition: Option<TaskTransition>,
+    pub(crate) branch_id: Option<String>,
+    pub(crate) priority: Option<TerminologyCode>,
+    pub(crate) arguments: Option<Vec<ParameterValue>>,
+    /// The target as the engine checks the move against it.
+    pub(crate) on: Target,
+    pub(crate) basis: &'a [String],
 }
 
 /// Proposes a move unless one is pending or the same move was rejected and
-/// no variable of its basis changed since.
-pub(super) async fn propose(
+/// no variable of its basis changed since, with the results its basis
+/// was set from: the one path every proposal is made by.
+///
+/// # Errors
+///
+/// Returns the [`ExecutorError`] of a read or write that fails, or of a
+/// proposal the engine refuses.
+pub(crate) async fn propose(
     tx: &mut PgConnection,
     state: &State,
     proposing: Proposing<'_>,
@@ -111,23 +123,19 @@ pub(super) async fn propose(
     let prior = prior(
         tx,
         execution_id,
-        (proposing.target, &proposing.kind, None),
-        &proposing.basis.variables,
+        (
+            proposing.target,
+            &proposing.kind,
+            proposing.branch_id.as_deref(),
+        ),
+        proposing.basis,
         recording,
     )
     .await?;
     if matches!(prior, Prior::Pending | Prior::RejectedBasisUnchanged) {
         return Ok(());
     }
-    let target = match proposing.task {
-        Some((item, task_state, necessity)) => Target::Task {
-            item,
-            state: task_state,
-            engine: (proposing.kind == ProposalKind::Enable).then_some(EngineMove::Availability),
-            necessity,
-        },
-        None => Target::Scope,
-    };
+    let values = execution::values(tx, execution_id, recording.subject).await?;
     let made = proposal::propose(
         Candidate {
             uid: minter()?(),
@@ -136,12 +144,18 @@ pub(super) async fn propose(
             kind: proposing.kind,
             source: proposing.source,
             transition: proposing.transition,
-            branch_id: None,
-            priority: None,
-            arguments: None,
-            basis: proposing.basis.variables.clone(),
+            branch_id: proposing.branch_id,
+            priority: proposing.priority,
+            arguments: proposing.arguments,
+            basis: proposing.basis.to_vec(),
+            results: proposal::results(
+                &state.definition,
+                &state.task_definitions,
+                proposing.basis,
+                &values,
+            ),
         },
-        &target,
+        &proposing.on,
         prior,
         Stamp { sequence: 0, now },
     )
