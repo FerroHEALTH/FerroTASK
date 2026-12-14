@@ -19,7 +19,6 @@
 //! specification governs this: our own design.
 
 use std::process::ExitCode;
-use std::sync::Arc;
 
 use ehds_logging::record::Outcome;
 use ferrohealth_server::run::Failure;
@@ -29,7 +28,6 @@ use ferrotask_cdr::existence::{Existence, ExistenceAnswer, MAX_IDS};
 use ferrotask_engine::cdr::EhrId;
 use ferrotask_store::erasure::ERASURE_CATEGORY;
 use ferrotask_store::history::{self, ArtefactKind, Body, Record};
-use ferrotask_store::journal::SigningRole;
 use ferrotask_store::privacy::{Decision, Journal, decide};
 use ferrotask_store::reconcile::{self, CandidateView, Status, Subject};
 use ferrotask_store::store::Store;
@@ -39,7 +37,7 @@ use crate::audit::step::{self, Step};
 use crate::config::Settings;
 use crate::config::credentials::PrivacyCdr;
 use crate::config::error::Error;
-use crate::{cdr, connect, journal, journal_parts, settings, store_policy};
+use crate::{cdr, connect, journal_parts, passed, privacy_lane, settings};
 
 /// The event kind of the history record of a confirmed candidate.
 pub const CONFIRMED_EVENT: &str = "candidate_confirmed";
@@ -332,17 +330,9 @@ pub async fn erasure_decide(
     let place = step::reserve(job.log()).await.map_err(|error| {
         Failure::from(error).with_context("the decision's access record has no place")
     })?;
-    let store = connect(stores.privacy.as_ref(), "store.privacy_url").await?;
-    let lane = journal::Lane::new(
-        store.clone(),
-        sink,
-        Arc::new(key.into_role(SigningRole::Privacy)),
-    );
+    let (store, lane) = privacy_lane(stores.privacy.as_ref(), key, sink).await?;
     let ran = async {
-        let policy = store_policy(&store).await?;
-        lane.pass(policy).await.map_err(|error| {
-            Failure::from(error).with_context("the journal sink or the store refuses the decision")
-        })?;
+        let policy = passed(&store, &lane, "decision").await?;
         let mut tx = store.pool().begin().await?;
         let key_id: Option<sqlx::types::Uuid> = sqlx::query_scalar(
             "SELECT key_id FROM erasure_candidate WHERE candidate_id = $1 AND decision IS NULL",

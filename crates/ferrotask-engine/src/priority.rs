@@ -130,21 +130,9 @@ pub fn evaluate(
     let value = condition
         .evaluate(&bound)
         .map_err(|error| OutcomeError::Evaluation(EvaluationError::Eval(error)))?;
-    let variables = context
-        .names()
-        .filter(|name| {
-            context.reads(&condition, name) && context.origin_of(name) == Some(Origin::Patient)
-        })
-        .map(|name| name.as_str().to_owned())
-        .collect::<Vec<_>>();
-    let origin = if variables.is_empty() {
-        condition.origin()
-    } else {
-        Origin::Patient
-    };
     Ok(Evaluated {
         code: value.as_ref().and_then(code),
-        basis: Basis { origin, variables },
+        basis: Basis::read_by(&context, &condition),
     })
 }
 
