@@ -232,7 +232,7 @@ pub async fn retire(
         ApprovalState::Draft => return Err(ArtefactError::NotApproved),
         ApprovalState::Retired => return Err(ArtefactError::Retired),
     }
-    let entry = serde_json::to_string(&RetiredEntry {
+    let entry = serde_json::value::to_raw_value(&RetiredEntry {
         kind: EntryType::Retirement.name(),
         artefact: hex::encode(retirement.artefact),
         retirer: retirement.retirer,
@@ -240,7 +240,6 @@ pub async fn retire(
         reason: retirement.reason,
         risk_reference: retirement.risk_reference,
     })
-    .and_then(RawValue::from_string)
     .map_err(ArtefactError::Entry)?;
     let appended = append(tx, signer, &entry, view).await?;
     insert_retired(tx, retirement, &appended.entry_hash).await?;

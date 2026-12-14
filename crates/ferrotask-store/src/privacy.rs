@@ -11,7 +11,6 @@
 //! digest of one, so it resolves to nothing once the key is destroyed. No
 //! specification governs this: our own design.
 
-use serde_json::value::RawValue;
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -76,9 +75,7 @@ async fn journal_entry<T: serde::Serialize>(
     journal: Journal<'_>,
     entry: &T,
 ) -> Result<Appended, PrivacyError> {
-    let raw = serde_json::to_string(entry)
-        .and_then(RawValue::from_string)
-        .map_err(PrivacyError::Entry)?;
+    let raw = serde_json::value::to_raw_value(entry).map_err(PrivacyError::Entry)?;
     Ok(append(tx, journal.signer, &raw, journal.view).await?)
 }
 

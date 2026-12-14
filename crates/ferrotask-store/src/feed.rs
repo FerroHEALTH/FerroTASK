@@ -222,9 +222,7 @@ async fn request(
         feed_domain: domain.to_owned(),
         feed_seq: seq,
     };
-    let raw = serde_json::to_string(&entry)
-        .and_then(RawValue::from_string)
-        .map_err(FeedError::Entry)?;
+    let raw = serde_json::value::to_raw_value(&entry).map_err(FeedError::Entry)?;
     let appended = append(tx, erasures.signer, &raw, erasures.view).await?;
     queue(tx, key_id, &appended).await?;
     Ok(appended)

@@ -22,7 +22,8 @@
             "path": "/definition_id/value",
             "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_followup.v1.0.0"
           }
-        ]
+        ],
+        "publish": true
       },
       "expect": "accepted"
     },
@@ -71,7 +72,8 @@
               }
             }
           }
-        ]
+        ],
+        "publish": true
       },
       "expect": "accepted"
     }

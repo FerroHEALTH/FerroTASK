@@ -1,11 +1,13 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
 
-# The decision record storage benchmark (#897): one workload of evaluations
-# of the CHA2DS2-VASc example module written through the server's result
-# store against the testkit's PostgreSQL, once keeping every result and once
-# keeping only the results the CDS draft's keep rule keeps. It runs on a
-# pull request that changes the rule or the benchmark, and weekly. The
+# The evaluation benchmark (#897, #889): what one evaluation of each example
+# module costs in allocations, bytes and time, and one workload of
+# evaluations of the CHA2DS2-VASc example module written through the
+# server's result store against the testkit's PostgreSQL, once keeping
+# every result and once keeping only the results the CDS draft's keep rule
+# keeps. It runs on a pull request that changes the evaluation, the rule
+# or the benchmark, and weekly. The
 # results it uploads are what a maintainer commits as
 # conformance/bench/evaluation.json. No specification governs the benchmark:
 # FerroTASK's own design.
@@ -15,6 +17,7 @@ on:
   pull_request:
     paths:
       - crates/ferrotask-cds/src/service.rs
+      - crates/ferrotask-cds/src/evaluate/**
       - app/ferrotask-server/src/evaluation.rs
       - tools/ferrotask-bench/src/evaluation.rs
       - .github/workflows/bench-evaluation.yml

@@ -53,6 +53,7 @@
 [![Bytes per execution](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fbench-execution-bytes.json)](conformance/bench/definition.json)
 [![Activation p99](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fbench-activation.json)](conformance/bench/definition.json)
 [![Decision record storage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fbench-record-storage.json)](conformance/bench/evaluation.json)
+[![Allocations per evaluation](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fbench-evaluation-allocations.json)](conformance/bench/evaluation.json)
 
 **Security and compliance**<br>
 [![EHDS](https://img.shields.io/badge/EHDS-design%20record-blue?logo=europeanunion&labelColor=003399&logoColor=FFCC00)](docs/architecture.md#133-ehds)
@@ -210,8 +211,7 @@ FerroTASK works with any openEHR CDR that speaks ITS-REST.
 
 ## Support and contributing
 
-- [Support](SUPPORT.md), the [security policy](SECURITY.md) and the
-  [maintainers](MAINTAINERS.md)
+- [Support](SUPPORT.md), the [security policy](SECURITY.md) and the [maintainers](MAINTAINERS.md)
 - [Contributing](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md)
   and [governance](GOVERNANCE.md)
 

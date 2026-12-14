@@ -257,7 +257,7 @@ impl SettingsService {
             refuser: row.refuser,
             value: row.value,
         };
-        let entry = RawValue::from_string(serde_json::to_string(&entry)?)?;
+        let entry = serde_json::value::to_raw_value(&entry)?;
         let inserted = insert(&mut tx, row, &entry, self.lane.signer(), self.lane.view()).await;
         let (id, _appended) = match inserted {
             Ok(written) => written,
@@ -346,7 +346,7 @@ impl SettingsService {
         if !class.may_propose(person) {
             return Err(Refusal::Forbidden(class));
         }
-        let raw = RawValue::from_string(value.to_json()?)?;
+        let raw = value.to_raw()?;
         let at_once = class.at_once();
         let (state, approver, step) = if at_once {
             (State::Approved, Some(person.subject()), "approved")

@@ -126,12 +126,12 @@ pub fn key(execution: Uuid, task: &TaskExecution, point: &str) -> Result<CommitK
 
 /// A performer's composition, committed with the move (PROC 2.0.0 draft,
 /// rule R11).
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct PerformerCommit<'a> {
     /// The task's template.
     pub template: &'a CommitTemplate,
     /// The content.
-    pub content: Performed<'a>,
+    pub content: Performed,
     /// The committer the contribution's audit names: the performer.
     pub committer: &'a PartyProxy,
     /// The audit description.
@@ -140,15 +140,15 @@ pub struct PerformerCommit<'a> {
 
 /// The composition a performer posts: a FLAT document of the task's
 /// template, or a canonical `COMPOSITION`.
-#[derive(Clone, Copy)]
-pub enum Performed<'a> {
+#[derive(Clone)]
+pub enum Performed {
     /// A document in the Simplified Format `openehr-template-id` names.
-    Flat(&'a FlatDocument),
-    /// A `COMPOSITION` in canonical JSON.
-    Canonical(&'a Composition),
+    Flat(FlatDocument),
+    /// A `COMPOSITION` in canonical JSON, which the commit takes.
+    Canonical(Box<Composition>),
 }
 
-impl std::fmt::Debug for Performed<'_> {
+impl std::fmt::Debug for Performed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Flat(_) => "Flat",
@@ -256,11 +256,9 @@ where
         let key = key(read.execution_id, &read.task, ENTRIES)?;
         let now = instant(request.act.at)?;
         let composition = match commit.content {
-            Performed::Flat(flat) => commit.template.compose(flat, &key, &Origin::Task, now)?,
+            Performed::Flat(flat) => commit.template.compose(&flat, &key, &Origin::Task, now)?,
             Performed::Canonical(composition) => {
-                commit
-                    .template
-                    .checked(composition.clone(), &key, &Origin::Task)?
+                commit.template.checked(*composition, &key, &Origin::Task)?
             }
         };
         let outcome = point::attempt(

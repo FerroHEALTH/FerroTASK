@@ -225,9 +225,7 @@ async fn journal<T: serde::Serialize>(
     view: SinkView,
     entry: &T,
 ) -> Result<Appended, ContestError> {
-    let framed = serde_json::to_string(entry)
-        .and_then(RawValue::from_string)
-        .map_err(ContestError::Entry)?;
+    let framed = serde_json::value::to_raw_value(entry).map_err(ContestError::Entry)?;
     Ok(append(tx, signer, &framed, view).await?)
 }
 

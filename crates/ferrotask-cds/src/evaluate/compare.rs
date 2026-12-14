@@ -172,7 +172,8 @@ fn codes_equal(run: &Run<'_>, a: &ElValue, b: &ElValue) -> Compared {
 
 /// Reads a `DV_QUANTITY` value onto `openehr-rm`'s model.
 pub(crate) fn dv_quantity(value: &ElValue) -> Option<DvQuantity> {
-    serde_json::from_value(rm_json(value)?.clone()).ok()
+    // NOTE: a value that is no DV_QUANTITY has no quantity to read, which the caller answers as absent.
+    <DvQuantity as serde::Deserialize>::deserialize(rm_json(value)?).ok()
 }
 
 /// Why a quantity operation has no value.

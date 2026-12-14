@@ -228,7 +228,7 @@ async fn write(
     view: SinkView,
     row: &Row,
 ) -> Result<Appended, MappingError> {
-    let entry = serde_json::to_string(&Entry {
+    let entry = serde_json::value::to_raw_value(&Entry {
         kind: row.state.entry().name(),
         mapping_id: row.mapping_id,
         version: row.version,
@@ -237,7 +237,6 @@ async fn write(
         cdr_subject: &row.cdr_subject,
         set_by: &row.set_by,
     })
-    .and_then(RawValue::from_string)
     .map_err(MappingError::Entry)?;
     let appended = append(tx, signer, &entry, view).await?;
     sqlx::query(

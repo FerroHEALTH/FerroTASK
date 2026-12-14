@@ -124,7 +124,7 @@ END;
 -- in the clear, in the state `to_state`; when `left_at` is given, leaves the
 -- member's scope and every scope inside it at that history sequence and
 -- disarms their timers, subscriptions and watches.
-CREATE FUNCTION tombstone_member(member uuid, tombstone jsonb, to_state text, left_at bigint)
+CREATE FUNCTION tombstone_member(member uuid, tombstone json, to_state text, left_at bigint)
 RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE

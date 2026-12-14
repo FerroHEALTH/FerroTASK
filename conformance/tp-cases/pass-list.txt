@@ -109,6 +109,8 @@ cases/D8/deprecate.case.json
 cases/D8/modifier-move.case.json
 cases/D8/other-content.case.json
 cases/D8/same-content.case.json
+cases/D9/published-without-approval.case.json
+cases/D9/rejected.case.json
 cases/E1/names-no-copy.case.json
 cases/E10/commit-no-focus.case.json
 cases/E10/commit-other-ehr.case.json
@@ -208,5 +210,4 @@ cases/W4/counts-of-what-the-caller-may-see.case.json
 cases/W5/hold-acknowledged-once-by-an-entitled-caller.case.json
 cases/W5/proposal-decided-once-by-an-entitled-caller.case.json
 cases/W6/stated-owner-roles.case.json
-pending D9: the approval of a published definition (#902)
-total 209
+total 210

@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use openehr_lang::v1_1::el::ast::{Expr, ExprKind};
 
 /// Returns the free variable names of `tree`, as written.
-pub(super) fn free_variables(tree: &Expr) -> BTreeSet<String> {
+pub(crate) fn free_variables(tree: &Expr) -> BTreeSet<String> {
     let mut walk = Walk {
         bound: Vec::new(),
         free: BTreeSet::new(),
