@@ -54,6 +54,7 @@ url.workspace = true
 uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]
+dhat.workspace = true
 # The issued tokens of the onward exchange's stub.
 base64.workspace = true
 # The onward issuer's lifetime in the exchange tests.
