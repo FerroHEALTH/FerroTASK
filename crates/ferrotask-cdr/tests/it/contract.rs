@@ -67,6 +67,11 @@ fn composition() -> Composition {
     serde_json::from_str(COMPOSITION).unwrap()
 }
 
+/// The fixture composition as the bytes a commit point stores.
+fn encoded() -> Box<serde_json::value::RawValue> {
+    serde_json::from_str(COMPOSITION).unwrap()
+}
+
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
@@ -404,6 +409,42 @@ async fn an_adl14_template_is_fetched_as_xml_and_an_adl2_one_as_text() {
     );
 }
 
+#[tokio::test]
+async fn a_commit_sends_each_composition_as_the_bytes_it_was_given() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(format!("/openehr/v1/ehr/{EHR}/contribution")))
+        .respond_with(
+            ResponseTemplate::new(201)
+                .insert_header("etag", "\"f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f\""),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    // NOTE: the fixture's bytes are pretty-printed, which a decode and re-encode would not keep.
+    let stored = encoded();
+    assert_ne!(
+        serde_json::to_string(&composition()).unwrap(),
+        stored.get(),
+        "the fixture differs from what re-encoding writes"
+    );
+    let commit = Commit {
+        compositions: vec![stored.clone()],
+        committer: committer(),
+        description: None,
+    };
+    adapter(&server.uri())
+        .commit(&EhrId::new(EHR), &commit)
+        .await
+        .unwrap();
+    let received = server.received_requests().await.unwrap();
+    let body = std::str::from_utf8(&received[0].body).unwrap();
+    assert!(
+        body.contains(&format!("\"data\":{}", stored.get())),
+        "the version data on the wire is the stored bytes, unchanged"
+    );
+}
+
 #[expect(
     clippy::disallowed_types,
     reason = "the received contribution is read back as the JSON the CDR got"
@@ -446,7 +487,7 @@ async fn a_commit_posts_a_contribution_and_reads_its_uid_from_the_etag() {
         .mount(&server)
         .await;
     let commit = Commit {
-        compositions: vec![composition(), composition()],
+        compositions: vec![encoded(), encoded()],
         committer: committer(),
         description: Some("decision record dr-1, artefact 00ff".to_owned()),
     };

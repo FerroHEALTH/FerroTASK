@@ -34,6 +34,7 @@ use ferrotask_engine::cdr::{
 use ferrotask_engine::change::{ChangeFeed, FeedDomain, FeedRead};
 use openehr_rm::v1_2::composition::composition::Composition;
 use secrecy::SecretString;
+use serde_json::value::RawValue;
 
 use crate::audit::{Access, AccessLog, Place, failed};
 
@@ -264,6 +265,43 @@ fn root(composition: &Composition, version: Option<&str>) -> RootObject {
     }
 }
 
+/// The model ids of a composition's root, read from its canonical JSON.
+#[derive(serde::Deserialize)]
+struct Head {
+    archetype_details: Option<HeadDetails>,
+}
+
+/// A composition root's `ARCHETYPED`.
+#[derive(serde::Deserialize)]
+struct HeadDetails {
+    archetype_id: HeadId,
+    template_id: Option<HeadId>,
+}
+
+/// An id's `value`.
+#[derive(serde::Deserialize)]
+struct HeadId {
+    value: String,
+}
+
+/// Returns the root object the canonical JSON `composition` is, by its
+/// model ids, read without building the composition.
+fn written(composition: &RawValue) -> RootObject {
+    // NOTE: the commit carries the CDR's body as it was stored (#891); a root that does not read is recorded with no ids.
+    let details = serde_json::from_str::<Head>(composition.get())
+        .ok()
+        .and_then(|head| head.archetype_details);
+    RootObject {
+        template_id: details
+            .as_ref()
+            .and_then(|details| details.template_id.as_ref())
+            .map(|id| id.value.clone()),
+        archetype_id: details.map(|details| details.archetype_id.value),
+        version_uid: None,
+        kind: None,
+    }
+}
+
 /// Returns the record's subject of a query `request`: its EHR, or for a
 /// query over many EHRs the population its rows name none of.
 fn query_subject<P>(port: &Recorded<P>, request: &QueryRequest) -> DataSubject {
@@ -420,7 +458,7 @@ where
         let written = commit
             .compositions
             .iter()
-            .map(|composition| root(composition, None))
+            .map(|composition| written(composition))
             .collect();
         let call = Call {
             operation: Operation::Commit,

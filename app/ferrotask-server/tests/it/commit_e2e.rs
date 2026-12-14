@@ -33,7 +33,6 @@ use ferrotask_testkit::containers::{Cdr, cdr};
 use ferrotask_testkit::seed::{Plan, Seeded, Seeder, TEMPLATE_ID};
 use ferrotask_testkit::statements;
 use openehr_its::rest::client::{Credentials, RetryPolicy};
-use openehr_rm::v1_2::composition::composition::Composition;
 use openehr_sdt::flat::convert::composition_to_flat;
 use openehr_sdt::flat::example::{DetailLevel, example_composition};
 use openehr_sdt::flat::webtemplate::builder::build_web_template;
@@ -280,7 +279,8 @@ async fn a_killed_commit_is_reconciled_to_exactly_one_composition() {
             .unwrap();
             let claimed = claimed.pop().unwrap();
             let opened = claimed.open(&mut tx, &kek()).await.unwrap();
-            let composition: Composition = serde_json::from_slice(&opened.composition).unwrap();
+            let composition: Box<serde_json::value::RawValue> =
+                serde_json::from_slice(&opened.composition).unwrap();
             case.adapter
                 .commit(
                     &case.ehr,
@@ -629,7 +629,8 @@ async fn an_intent_point_the_cdr_already_holds_is_recorded_committed_when_the_ha
             let mut tx = case.stores.application.pool().begin().await.unwrap();
             let claimed = store::lock(&mut tx, id).await.unwrap().unwrap();
             let opened = claimed.open(&mut tx, &kek()).await.unwrap();
-            let composition: Composition = serde_json::from_slice(&opened.composition).unwrap();
+            let composition: Box<serde_json::value::RawValue> =
+                serde_json::from_slice(&opened.composition).unwrap();
             tx.rollback().await.unwrap();
             // The call in flight when the halt is set reaches the CDR.
             case.adapter
@@ -695,7 +696,7 @@ async fn a_performers_commit_during_a_halt_reaches_the_cdr_and_is_never_a_commit
                 point::Attempt {
                     ehr: &case.ehr,
                     key: &key,
-                    composition: &composition,
+                    composition: serde_json::value::to_raw_value(&composition).unwrap(),
                     committer: &serde_json::from_str(r#"{"_type":"PARTY_SELF"}"#).unwrap(),
                     description: None,
                 },

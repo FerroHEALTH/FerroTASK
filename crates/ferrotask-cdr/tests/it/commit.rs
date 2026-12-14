@@ -418,7 +418,11 @@ impl CdrPort for HoldingCdr {
         let mut held = self.held.lock().unwrap();
         for composition in &commit.compositions {
             let version = format!("{}::ferroehr.test::1", Uuid::now_v7());
-            held.push((ehr.clone(), version, composition.clone()));
+            held.push((
+                ehr.clone(),
+                version,
+                serde_json::from_str(composition.get()).unwrap(),
+            ));
         }
         let mut lose = self.lose_answer.lock().unwrap();
         if *lose {
@@ -439,13 +443,13 @@ fn committer() -> PartyProxy {
 fn attempt<'a>(
     ehr: &'a EhrId,
     key: &'a CommitKey,
-    composition: &'a Composition,
+    composition: &Composition,
     committer: &'a PartyProxy,
 ) -> Attempt<'a> {
     Attempt {
         ehr,
         key,
-        composition,
+        composition: serde_json::value::to_raw_value(composition).unwrap(),
         committer,
         description: Some("decision record dr-1"),
     }
