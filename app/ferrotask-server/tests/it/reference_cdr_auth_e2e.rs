@@ -70,17 +70,17 @@ const OUTBOX: &str = "__ferroehr.outbox";
 /// used.
 pub(crate) async fn adapter(cdr: &Cdr, issued: String) -> (ServiceCdr, MockServer) {
     adapter_over(
-        cdr,
+        cdr.base_url(),
         issued,
         client_tls(rustls::RootCertStore::empty()).unwrap(),
     )
     .await
 }
 
-/// The service identity's adapter at `cdr` over the client TLS `tls`, as
-/// [`adapter`] makes it.
-async fn adapter_over(
-    cdr: &Cdr,
+/// The service identity's adapter at the CDR `base` over the client TLS
+/// `tls`, as [`adapter`] makes it.
+pub(crate) async fn adapter_over(
+    base: &str,
     issued: String,
     tls: rustls::ClientConfig,
 ) -> (ServiceCdr, MockServer) {
@@ -105,7 +105,7 @@ async fn adapter_over(
             initial_backoff: Duration::from_millis(1),
             max_backoff: Duration::from_millis(1),
         });
-    let url = url::Url::parse(cdr.base_url()).unwrap();
+    let url = url::Url::parse(base).unwrap();
     let cdr = ServiceCdr::new(&config, move || Some(url.clone()), token).unwrap();
     (cdr, server)
 }
@@ -462,7 +462,7 @@ async fn over_mutual_tls_a_certificate_bound_token_reads_under_the_minimum_and_a
     let bound = issuer
         .bound_token(SERVICE, READ, &[], listener.client_thumbprint())
         .unwrap();
-    let (service, _endpoint) = adapter_over(&cdr, bound, mutual_tls(&listener)).await;
+    let (service, _endpoint) = adapter_over(cdr.base_url(), bound, mutual_tls(&listener)).await;
     assert_eq!(
         Some(seeded.ehr_id.clone()),
         service.cdr().ehr_of(&seeded.subject).await.unwrap(),
@@ -470,7 +470,7 @@ async fn over_mutual_tls_a_certificate_bound_token_reads_under_the_minimum_and_a
     );
 
     let unbound = issuer.token(SERVICE, READ, &[], None).unwrap();
-    let (unbound, _endpoint) = adapter_over(&cdr, unbound, mutual_tls(&listener)).await;
+    let (unbound, _endpoint) = adapter_over(cdr.base_url(), unbound, mutual_tls(&listener)).await;
     let refused = unbound.cdr().ehr_of(&seeded.subject).await.unwrap_err();
     assert!(
         refused.assurance_refused(),
