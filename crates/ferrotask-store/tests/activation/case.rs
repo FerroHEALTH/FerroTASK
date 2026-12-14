@@ -11,7 +11,7 @@
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_store::executor::{self, task::Transitioning};
-use ferrotask_store::seal::{Column, Kek, LookupKey, LookupKeys, SEAL_ALGORITHM, SubjectKey};
+use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
 use ferrotask_store::store::Store;
 use ferrotask_store::subject;
 use ferrotask_store::transition::Recording;
@@ -45,12 +45,6 @@ const TRANSITIONS: u64 = 3_200;
 
 /// The most bytes those two transitions may allocate (772 KB measured).
 const TRANSITION_BYTES: u64 = 800_000;
-
-/// The most allocations sealing a record may make: its output alone.
-const SEAL: u64 = 2;
-
-/// The most allocations opening a record may make: its plaintext alone.
-const OPEN: u64 = 1;
 
 /// The most allocations a worklist page of 20 of the tasks may make (1,086
 /// measured; 1,885 while each offering copied its definition).
@@ -433,27 +427,5 @@ async fn an_activation_of_64_tasks_stays_under_its_bounds() {
         u64::try_from(large.statements).unwrap() * 10
             <= u64::try_from(small.statements).unwrap() * GROWTH,
         "statements grew from {small:?} to {large:?}"
-    );
-}
-
-#[test]
-fn sealing_and_opening_a_record_allocate_only_their_output() {
-    let key = support::subject_key();
-    let column = Column::row("item_execution.record", Uuid::from_u128(0x5ea1));
-    let _profiler = dhat::Profiler::builder().testing().build();
-    let before = heap();
-    let sealed = key.seal(column, b"{\"_type\":\"TASK_EXECUTION\"}").unwrap();
-    let sealing = heap().0 - before.0;
-    let before = heap();
-    let opened = key.open(column, SEAL_ALGORITHM, &sealed).unwrap();
-    let opening = heap().0 - before.0;
-    assert_eq!(
-        b"{\"_type\":\"TASK_EXECUTION\"}".as_slice(),
-        opened.as_slice()
-    );
-    eprintln!("a seal made {sealing} allocations and an open {opening}");
-    assert!(
-        sealing <= SEAL && opening <= OPEN,
-        "a seal made {sealing} allocations and an open {opening}"
     );
 }

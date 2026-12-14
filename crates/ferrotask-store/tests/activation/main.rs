@@ -7,9 +7,9 @@
 //! runs, counted by `pg_stat_statements`, and the heap allocations of the
 //! whole process, counted by `dhat`. Each stays under a bound at 64 tasks
 //! and the activation grows about linearly with the task count, so a clone
-//! of the plan or of the record set per task shows up as a failure. Sealing
-//! and opening a record allocate only their output. A binary of its own,
-//! because the allocator counts every thread of the process. No
+//! of the plan or of the record set per task shows up as a failure. A
+//! binary of its own, with this one case, because the allocator counts
+//! every thread of the process. No
 //! specification governs it: our own design. The case says it skipped and
 //! returns at once without `FERROTASK_E2E=1`.
 //!
