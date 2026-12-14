@@ -516,12 +516,14 @@ fn audit(commit: &Commit, change: AuditChangeType) -> UpdateAudit {
     })
 }
 
-/// Returns the ITS-REST contribution of `commit`.
+/// Returns the ITS-REST contribution of `commit`, whose version data is
+/// each composition's JSON as the commit carries it.
 ///
 /// RM Release 1.2.0 common, change control: each version is the first of a
 /// new composition, of change type `creation` and lifecycle state
 /// `complete`.
-fn contribution(commit: &Commit) -> NewContribution<&RawValue> {
+#[must_use]
+pub fn contribution(commit: &Commit) -> NewContribution<&RawValue> {
     let complete = openehr_coded(
         VersionLifecycleState::Complete.code(),
         VersionLifecycleState::Complete.rubric(),
