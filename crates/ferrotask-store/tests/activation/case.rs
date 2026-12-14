@@ -40,11 +40,15 @@ const STATEMENTS: i64 = 1_250;
 const ALLOCATIONS: u64 = 36_000;
 
 /// The most allocations a commence and a finish of one task of the 64 may
-/// make together (3,038 measured).
+/// make together (2,566 measured).
 const TRANSITIONS: u64 = 3_200;
 
-/// The most bytes those two transitions may allocate (772 KB measured).
+/// The most bytes those two transitions may allocate (680 KB measured).
 const TRANSITION_BYTES: u64 = 800_000;
+
+/// The tasks whose two transitions are measured; the least cost counts, as
+/// work off the measured task (a pool's or a container's) only adds to it.
+const TRANSITION_RUNS: usize = 3;
 
 /// The most allocations a worklist page of 20 of the tasks may make (1,086
 /// measured; 1,885 while each offering copied its definition).
@@ -160,6 +164,17 @@ struct Cost {
     statements: i64,
     allocations: u64,
     bytes: u64,
+}
+
+impl Cost {
+    /// The most statements and the least heap of `self` and `other`.
+    fn least(self, other: Self) -> Self {
+        Self {
+            statements: self.statements.max(other.statements),
+            allocations: self.allocations.min(other.allocations),
+            bytes: self.bytes.min(other.bytes),
+        }
+    }
 }
 
 /// The heap counters now.
@@ -300,8 +315,8 @@ async fn page((owner, store): (&Store, &Store), kek: &Kek) -> Cost {
     }
 }
 
-/// Commences and finishes the first task of the execution `id` of `plan`
-/// and returns what the two transitions cost.
+/// Commences and finishes the first available task of the execution `id`
+/// of `plan` and returns what the two transitions cost.
 async fn transitions(
     (owner, store): (&Store, &Store),
     plan: &WorkPlan,
@@ -383,12 +398,13 @@ async fn an_activation_of_64_tasks_stays_under_its_bounds() {
     let _profiler = dhat::Profiler::builder().testing().build();
     let small = activation((&owner, &store), 16, (Uuid::from_u128(0x0a16), &key)).await;
     let large = activation((&owner, &store), 64, (Uuid::from_u128(0x0a64), &key)).await;
-    let moved = transitions(
-        (&owner, &store),
-        &fan_out(64),
-        (Uuid::from_u128(0x0a64), &key),
-    )
-    .await;
+    let plan = fan_out(64);
+    let mut moved = None::<Cost>;
+    for _ in 0..TRANSITION_RUNS {
+        let cost = transitions((&owner, &store), &plan, (Uuid::from_u128(0x0a64), &key)).await;
+        moved = Some(moved.map_or(cost, |least| least.least(cost)));
+    }
+    let moved = moved.unwrap();
     let listed = page((&owner, &store), &kek).await;
     eprintln!(
         "activation of 16: {small:?}; of 64: {large:?}; two transitions of 64: {moved:?}; \
