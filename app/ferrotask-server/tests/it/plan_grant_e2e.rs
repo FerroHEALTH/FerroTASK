@@ -15,9 +15,11 @@
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
-use crate::api_e2e::{Case, approve, case, code, definition_id, item, send, work_plan};
+use ferrotask_cds::trust::Keyring;
+
+use crate::api_e2e::{Case, approve, code, definition_id, item, prepared, work_plan};
 use crate::executing::{approve_setting, switch};
-use crate::settings_e2e::{admitted, deviates_on_ehrbase};
+use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase};
 
 /// [`work_plan`] at `version` whose task `record` takes its priority from
 /// the patient-derived parameter `screen_priority`.
@@ -53,35 +55,18 @@ fn grant(tasks: &[&str], outputs: &[&str]) -> Value {
 }
 
 /// Maps the plan's author `author` to an identity, so an approver can be
-/// shown to differ from them, and waits until the server serves it.
-async fn authors(case: &Case) {
-    let (status, _, roles) = send(
-        case,
-        &case.admin,
-        (Method::GET, "/setting/roles"),
-        (None, None),
-        None,
+/// shown to differ from them.
+async fn authors(stores: &Stores) {
+    let value: Value = sqlx::query_scalar(
+        "SELECT value FROM setting WHERE setting_group = 'roles' AND state = 'approved' \
+         ORDER BY id DESC LIMIT 1",
     )
-    .await;
-    assert_eq!(StatusCode::OK, status, "{roles}");
-    let mut value = roles["value"].clone();
+    .fetch_one(stores.owner.pool())
+    .await
+    .unwrap();
+    let mut value = value;
     value["authors"] = json!(["author"]);
-    approve_setting(&case.stores, "roles", &value.to_string()).await;
-    for _ in 0..100 {
-        let (_, _, served) = send(
-            case,
-            &case.admin,
-            (Method::GET, "/setting/roles"),
-            (None, None),
-            None,
-        )
-        .await;
-        if served["value"]["authors"] == json!(["author"]) {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    panic!("the server never served the author table");
+    approve_setting(stores, "roles", &value.to_string()).await;
 }
 
 /// Creates and activates an execution of [`prioritised`] at `version` with
@@ -122,8 +107,7 @@ async fn a_grant_on_a_plan_lets_a_patient_derived_priority_apply() {
 }
 
 async fn granted() {
-    let case = Box::pin(case()).await;
-    authors(&case).await;
+    let case = Box::pin(prepared(|_served| Keyring::default(), authors)).await;
     for version in ["4.0.0", "4.1.0"] {
         let (status, loaded) = case.post("/definition", &prioritised(version)).await;
         assert_eq!(StatusCode::CREATED, status, "{loaded}");
