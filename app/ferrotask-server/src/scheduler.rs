@@ -38,6 +38,7 @@ use ferrotask_store::subject::{self, ExecutionKey, Keyring, SubjectError};
 use ferrotask_store::timer::{self, ClaimInstant, DueTimer, FireError};
 use ferrotask_store::timing::{self, Fired};
 use ferrotask_store::transition::Recording;
+use ferrotask_store::unit::Kept;
 use openehr_proc::draft::proc_2_0::execution::hold::Hold;
 use serde_json::value::RawValue;
 use sqlx::PgConnection;
@@ -112,10 +113,12 @@ pub type FetchFuture<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
 /// again.
 pub trait TimerEffect: Send + Sync {
     /// Writes the effect of `due`, claimed as due at `at` in a batch whose
-    /// executions are `batch`, in `tx` and returns its firing record.
+    /// executions are `batch`, in `tx`, starting from the states the batch's
+    /// earlier timers left in `kept`, and returns its firing record.
     fn fire<'a>(
         &'a self,
         tx: &'a mut PgConnection,
+        kept: &'a mut Kept,
         due: &'a DueTimer,
         batch: &'a [Uuid],
         at: ClaimInstant,
@@ -179,6 +182,7 @@ impl TimerEffect for Recorded {
     fn fire<'a>(
         &'a self,
         _tx: &'a mut PgConnection,
+        _kept: &'a mut Kept,
         due: &'a DueTimer,
         _batch: &'a [Uuid],
         _at: ClaimInstant,
@@ -378,6 +382,7 @@ impl Applied {
     async fn apply(
         &self,
         tx: &mut PgConnection,
+        kept: &mut Kept,
         due: &DueTimer,
         batch: &[Uuid],
         at: ClaimInstant,
@@ -387,6 +392,7 @@ impl Applied {
         let now = claim_now(tx, at).await?;
         let fired = timing::fire::fire(
             tx,
+            kept,
             answers,
             due,
             Recording {
@@ -459,12 +465,13 @@ impl TimerEffect for Applied {
     fn fire<'a>(
         &'a self,
         tx: &'a mut PgConnection,
+        kept: &'a mut Kept,
         due: &'a DueTimer,
         batch: &'a [Uuid],
         at: ClaimInstant,
     ) -> EffectFuture<'a> {
         Box::pin(async move {
-            self.apply(tx, due, batch, at)
+            self.apply(tx, kept, due, batch, at)
                 .await
                 .map_err(|error| EffectError(Box::new(error)))
         })
@@ -542,12 +549,12 @@ async fn fire_one(
     at: ClaimInstant,
     limit: usize,
 ) -> Result<timer::Batch<EffectError>, FireError<EffectError>> {
-    timer::fire_batch(&pool, &claimant, at, limit, |tx, due, claimed| {
+    timer::fire_batch(&pool, &claimant, at, limit, |tx, kept, due, claimed| {
         let effect = Arc::clone(&effect);
         Box::pin(async move {
             let batch: Vec<Uuid> = claimed.iter().map(|timer| timer.execution_id).collect();
             let missed = answers::missed();
-            let firing = effect.fire(tx, due, &batch, at).await;
+            let firing = effect.fire(tx, kept, due, &batch, at).await;
             if answers::missed() > missed {
                 return Ok(None);
             }

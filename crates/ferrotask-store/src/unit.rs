@@ -10,6 +10,7 @@
 //! them without reading them again. No specification governs the read
 //! strategy: our own design.
 
+use std::collections::BTreeMap;
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
@@ -26,7 +27,8 @@ use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecu
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::execution::{self, Change, ExecutionError, Stored, Write, item_head};
+use crate::execution::head::item_head;
+use crate::execution::{self, Change, ExecutionError, Stored, Write};
 use crate::executor::ExecutorError;
 use crate::history::Head;
 use crate::keys::Keys;
@@ -39,6 +41,29 @@ use crate::transition::Recording;
 pub struct Unit<'c> {
     conn: &'c mut PgConnection,
     kept: Option<(Option<Uuid>, Arc<State>)>,
+}
+
+/// The states one transaction keeps between its units, by execution: the
+/// timers of one claimed batch fire in one transaction, so a state read for
+/// one timer serves every later timer of its execution.
+#[derive(Default)]
+pub struct Kept {
+    states: BTreeMap<Uuid, (Option<Uuid>, Arc<State>)>,
+}
+
+impl Kept {
+    /// Forgets every state, for a transaction or savepoint rolled back.
+    pub fn clear(&mut self) {
+        self.states.clear();
+    }
+}
+
+impl std::fmt::Debug for Kept {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Kept")
+            .field("executions", &self.states.len())
+            .finish()
+    }
 }
 
 impl std::fmt::Debug for Unit<'_> {
@@ -76,6 +101,28 @@ impl<'c> Unit<'c> {
         Self {
             conn,
             kept: Some((read.key_id, Arc::clone(&read.state))),
+        }
+    }
+
+    /// A unit over `conn` that starts from the state `kept` holds for
+    /// `execution_id`, if any, taking it out of `kept`.
+    pub(crate) fn resuming(
+        conn: &'c mut PgConnection,
+        kept: &mut Kept,
+        execution_id: Uuid,
+    ) -> Self {
+        Self {
+            conn,
+            kept: kept.states.remove(&execution_id),
+        }
+    }
+
+    /// Puts the state the unit holds back into `kept`, for the next unit of
+    /// the transaction.
+    pub(crate) fn keep(self, kept: &mut Kept) {
+        if let Some((key_id, state)) = self.kept {
+            kept.states
+                .insert(state.work_plan.execution_id, (key_id, state));
         }
     }
 

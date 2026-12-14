@@ -688,7 +688,11 @@ performer of the target. A
 confirmation is refused when the table no longer admits the move in the
 target's state. Each step returns the `RECORD_EVENT` of its change, and
 `ferrotask_store::moves` writes the record and its history records in the
-caller's transaction.
+caller's transaction. Every proposal, of any kind, is made through one
+store path, which names in `basis` the patient-derived variables the move
+reads and in `results` the `uid` of each `EVALUATION_RESULT` they were set
+from: the value of the `result_variable` of the decision call that binds
+one, when it names one (PROC 2.0.0 draft, `PROPOSAL`).
 
 **Callbacks** move the task by the table's callback causes, and any other
 outcome in the task's state is refused: the engine never chains two rows to
