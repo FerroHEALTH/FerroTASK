@@ -1127,7 +1127,7 @@
       "post": {
         "operationId": "approve",
         "summary": "Record an approval, an A2b grant or a grant withdrawal",
-        "description": "A row of the artefact's approval records, by its _type: APPROVAL confirms the classes of the draft artefact; AUTOMATION_GRANT (the governance profile's class without what the service assigns: outputs, reason, risk_reference, basis) enables an A2b grant on the approved module for the score outputs it names; GRANT_WITHDRAWAL (grant, reason) withdraws a grant in force under If-Match on the grant row's tag. Each answers 201 with the row's Location: an approval as /approval/{n}, a grant or withdrawal as /approval/grant-{n}.",
+        "description": "A row of the artefact's approval records, by its _type: APPROVAL confirms the classes of the draft artefact; AUTOMATION_GRANT (the governance profile's class without what the service assigns: outputs or tasks, reason, risk_reference, basis) enables an A2b grant on the approved module for the score outputs it names, or on the approved work plan definition for the patient-derived priority of the tasks it names; GRANT_WITHDRAWAL (grant, reason) withdraws a grant in force under If-Match on the grant row's tag. Each answers 201 with the row's Location: an approval as /approval/{n}, a grant or withdrawal as /approval/grant-{n}.",
         "tags": [
           "approvals"
         ],
@@ -5186,10 +5186,10 @@
                   "type": "integer"
                 }
               },
-              "openehr-next-offset": {
-                "description": "The offset the next page starts at; absent once no task follows. A page drops the tasks of EHRs the caller's token does not read, and answers short after 5 slices.",
+              "openehr-continuation": {
+                "description": "The opaque token of the next page, passed back as continuation; absent once no task follows. A page drops the tasks of EHRs the caller's token does not read, and answers short after 5 slices.",
                 "schema": {
-                  "type": "integer"
+                  "type": "string"
                 }
               }
             }
@@ -5242,12 +5242,12 @@
             }
           },
           {
-            "name": "offset",
+            "name": "continuation",
             "in": "query",
             "required": false,
-            "description": "The 0-based position the page starts at among the tasks the caller may be offered before the CDR is asked whether the caller reads their EHRs; a page's openehr-next-offset header names the next one.",
+            "description": "The opaque token of an earlier page's openehr-continuation header: the page starts after the last task that page considered, readable or not. Absent for the first page. The worklist takes no offset and refuses one.",
             "schema": {
-              "type": "integer"
+              "type": "string"
             }
           },
           {
@@ -5273,7 +5273,7 @@
       "post": {
         "operationId": "query_worklist_by_filter",
         "summary": "Query the worklist by filter",
-        "description": "The PROC 2.0.0 draft's query_worklist with a whole WORKLIST_FILTER, paged by offset and fetch.",
+        "description": "The PROC 2.0.0 draft's query_worklist with a whole WORKLIST_FILTER, paged by fetch and continuation.",
         "tags": [
           "worklist"
         ],
@@ -5327,10 +5327,10 @@
                   "type": "integer"
                 }
               },
-              "openehr-next-offset": {
-                "description": "The offset the next page starts at; absent once no task follows. A page drops the tasks of EHRs the caller's token does not read, and answers short after 5 slices.",
+              "openehr-continuation": {
+                "description": "The opaque token of the next page, passed back as continuation; absent once no task follows. A page drops the tasks of EHRs the caller's token does not read, and answers short after 5 slices.",
                 "schema": {
-                  "type": "integer"
+                  "type": "string"
                 }
               }
             }
@@ -5338,12 +5338,12 @@
         },
         "parameters": [
           {
-            "name": "offset",
+            "name": "continuation",
             "in": "query",
             "required": false,
-            "description": "The 0-based position the page starts at among the tasks the caller may be offered before the CDR is asked whether the caller reads their EHRs; a page's openehr-next-offset header names the next one.",
+            "description": "The opaque token of an earlier page's openehr-continuation header: the page starts after the last task that page considered, readable or not. Absent for the first page. The worklist takes no offset and refuses one.",
             "schema": {
-              "type": "integer"
+              "type": "string"
             }
           },
           {

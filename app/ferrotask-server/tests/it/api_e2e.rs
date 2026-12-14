@@ -496,6 +496,15 @@ pub(crate) async fn case() -> Case {
 /// the keys `trust` gives for the bytes the CDR serves as the seed's
 /// template.
 pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
+    Box::pin(prepared(trust, async |_stores| {})).await
+}
+
+/// A case as [`trusting`] gives, with `prepare` run on its seeded stores
+/// before its servers read their settings.
+pub(crate) async fn prepared(
+    trust: impl FnOnce(&[u8]) -> Keyring,
+    prepare: impl AsyncFnOnce(&Stores),
+) -> Case {
     let cdr = cdr().await.unwrap();
     let seed = Seeder::new(cdr.base_url())
         .unwrap()
@@ -512,6 +521,7 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
     seed_settings(&stores.owner, &stores.lane(&stores.owner))
         .await
         .unwrap();
+    prepare(&stores).await;
     let (log, records) = crate::access::memory();
     let service = Service::new(
         "ferrotask".to_owned(),

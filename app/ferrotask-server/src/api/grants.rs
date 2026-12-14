@@ -1,13 +1,15 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The A2b grants, rows of a module's approval records
+//! The A2b grants, rows of an artefact's approval records
 //! (`docs/architecture.md` sections 10.2 and 11.1).
 //!
 //! A grant is the governance profile's `AUTOMATION_GRANT`: a `POST` of one
 //! to `/definition/{id}/approval` enables it on the approved module for the
-//! `score` outputs it names, the service assigning its id, approver and
-//! time, and a `POST` of a `GRANT_WITHDRAWAL` naming it under `If-Match`
+//! `score` outputs it names, or on the approved work plan definition for
+//! the `priority` of the tasks it names ("Grants on plans"), the service
+//! assigning its id, approver and time, and a `POST` of a
+//! `GRANT_WITHDRAWAL` naming it under `If-Match`
 //! withdraws it, keeping the grant and its withdrawal. Each is the row
 //! `/definition/{id}/approval/grant-{n}`. A grant covers the program the module's
 //! approval names and only actions the approved module can produce, and is
@@ -35,6 +37,8 @@ use ferrotask_store::artefact::ApprovalState;
 use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::library::{self, StoredArtefact};
 use ferrotask_store::page::Window;
+use ferrotask_store::timing;
+use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde::{Deserialize, Serialize};
 
 use crate::api::approvals::{holding, policy_refusal, refusal};
@@ -62,8 +66,13 @@ pub struct Basis {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Enable {
-    /// The outputs granted, each of class `score` in the module.
+    /// On a module, the outputs granted, each of class `score`.
+    #[serde(default)]
     pub outputs: Vec<String>,
+    /// On a work plan definition, the plan items whose patient-derived
+    /// priority is granted.
+    #[serde(default)]
+    pub tasks: Vec<String>,
     /// Why it is granted.
     pub reason: String,
     /// The customer's risk assessment reference.
@@ -104,6 +113,7 @@ pub(crate) struct Described {
     #[serde(skip_serializing_if = "Option::is_none")]
     withdraws: Option<String>,
     outputs: Vec<String>,
+    tasks: Vec<String>,
     approver: String,
     at: String,
     reason: String,
@@ -131,6 +141,7 @@ impl Described {
             state: row.state,
             withdraws: row.withdraws.map(|grant| format!("{ROW}{grant}")),
             outputs: row.outputs,
+            tasks: row.tasks,
             approver: row.approver,
             at: at.to_string(),
             reason: row.reason,
@@ -186,6 +197,13 @@ async fn checked(
                 "the store lacks an OPT the approval names",
             )
         })?;
+    let (actions, patient_priorities) = match stored.kind {
+        ArtefactKind::Cds => (BTreeSet::from([A2bAction::Score]), BTreeSet::new()),
+        ArtefactKind::Tp => (
+            BTreeSet::from([A2bAction::Priority]),
+            patient_priorities(&mut conn, &stored.canonical, &body.tasks).await?,
+        ),
+    };
     drop(conn);
     let classes: BTreeMap<String, String> = serde_json::from_str(&approved_row.action_classes)
         .map_err(|error| ApiError::store(&error))?;
@@ -198,10 +216,11 @@ async fn checked(
         &settings.groups().systems,
     )
     .map_err(|e| policy_refusal(&e))?;
-    score_outputs(&body.outputs, &approved.report)?;
+    if stored.kind == ArtefactKind::Cds {
+        score_outputs(&body.outputs, &approved.report)?;
+    }
     let table = &settings.groups().roles.authors;
     let subject = principal.person.subject();
-    let actions = BTreeSet::from([A2bAction::Score]);
     let request = GrantRequest {
         key: ProgramKey {
             artefact: ContentHash::of(&stored.canonical),
@@ -210,7 +229,9 @@ async fn checked(
                 .map(|(id, content)| (id.clone(), ContentHash::of(content)))
                 .collect(),
         },
-        actions: actions.clone(),
+        actions,
+        tasks: body.tasks.iter().cloned().collect(),
+        patient_priorities,
         approver: subject.to_owned(),
         clinical_approver: principal.person.holds(Role::ClinicalApprover),
         authors: stored
@@ -239,6 +260,31 @@ async fn checked(
         )
     })?;
     Ok(grant)
+}
+
+/// The tasks among `tasks` the work plan definition `canonical` gives a
+/// patient-derived priority, its own or its task definition's.
+async fn patient_priorities(
+    conn: &mut sqlx::PgConnection,
+    canonical: &[u8],
+    tasks: &[String],
+) -> Result<BTreeSet<String>, ApiError> {
+    let ProcDefinition::WorkPlan(plan) =
+        serde_json::from_slice(canonical).map_err(|error| ApiError::store(&error))?
+    else {
+        return Err(ApiError::new(
+            proc::REQUEST,
+            "an automation grant names the tasks of a work plan definition, not a task definition",
+        ));
+    };
+    let definitions = timing::task_definitions(conn, &[&plan])
+        .await
+        .map_err(|error| ApiError::store(&error))?;
+    Ok(tasks
+        .iter()
+        .filter(|task| ferrotask_engine::priority::grantable(&plan, &definitions, task))
+        .cloned()
+        .collect())
 }
 
 /// Refuses `outputs` unless it names at least one output and each is a
@@ -286,17 +332,19 @@ fn created(id: &str, row: GrantRow, headers: &HeaderMap) -> Result<Response, Api
     .answer(Prefer::of(headers)))
 }
 
-/// A `POST` of an `AUTOMATION_GRANT` to the approval rows of the module
+/// A `POST` of an `AUTOMATION_GRANT` to the approval rows of the artefact
 /// `stored` under `id`: enables an A2b grant on the program its approval
-/// names for the outputs the body names, with its signed journal entry.
+/// names, for the outputs of a module or the task priorities of a work
+/// plan definition the body names, with its signed journal entry.
 ///
 /// # Errors
 ///
 /// [`proc::FORBIDDEN`] for a caller who is no clinical approver,
-/// [`proc::REQUEST`] for a work plan definition, [`proc::STATE`] for a
-/// draft or retired module, [`proc::POLICY`] with every problem of a grant
-/// the policy refuses or an output that is no `score` output of the
-/// module, and [`proc::UNAVAILABLE`].
+/// [`proc::REQUEST`] for a task definition or a body that names outputs
+/// of a work plan definition, [`proc::STATE`] for a draft or retired
+/// artefact, [`proc::POLICY`] with every problem of a grant the policy
+/// refuses, an output that is no `score` output of the module or a task
+/// whose priority is not patient-derived, and [`proc::UNAVAILABLE`].
 pub(crate) async fn enable(
     api: &Shared,
     principal: &Principal,
@@ -305,16 +353,21 @@ pub(crate) async fn enable(
     headers: &HeaderMap,
 ) -> Result<Response, ApiError> {
     holding(&principal.person, &[Role::ClinicalApprover])?;
-    if stored.kind != ArtefactKind::Cds {
+    if stored.kind == ArtefactKind::Tp && !body.outputs.is_empty() {
         return Err(ApiError::new(
             proc::REQUEST,
-            "an automation grant through the API names the outputs of a decision module",
+            "an automation grant on a work plan definition names tasks, not outputs",
         ));
     }
     let hash = stored.content_hash;
     let grant = checked(api, principal, body, &hash).await?;
     let basis = grant.basis();
-    let actions = ["score".to_owned()];
+    let actions: Vec<String> = grant
+        .actions()
+        .iter()
+        .map(|action| action.name().to_owned())
+        .collect();
+    let tasks: Vec<String> = grant.tasks().iter().cloned().collect();
     let mut tx = api
         .store
         .pool()
@@ -328,7 +381,7 @@ pub(crate) async fn enable(
         &Enabling {
             artefact: &hash,
             actions: &actions,
-            tasks: &[],
+            tasks: &tasks,
             outputs: &body.outputs,
             approver: grant.approver(),
             reason: &body.reason,

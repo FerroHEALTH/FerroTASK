@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The fixtures the end-to-end cases share: an approved work plan executing
-//! for one EHR, the keys its records are sealed under, and the `automation`
-//! switch.
+//! for one EHR, the keys its records are sealed under, the `automation`
+//! switch and any other approved setting.
 
 use ferrotask_engine::execution::{Act as ExecAct, Caller, Loaded, Source};
 use ferrotask_engine::phase::{Create, Supplied};
@@ -87,19 +87,27 @@ pub(crate) async fn approved(stores: &Stores, hash: [u8; 32], kind: &str, canoni
 
 /// Approves the `automation` setting's switch as `on`.
 pub(crate) async fn switch(stores: &Stores, on: bool) {
-    let lane = stores.lane(&stores.application);
-    let value =
-        serde_json::value::RawValue::from_string(format!("{{\"unattended_clinical\": {on}}}"))
-            .unwrap();
-    let entry = serde_json::value::RawValue::from_string(
-        r#"{"type":"setting","step":"approved","group":"automation"}"#.to_owned(),
+    approve_setting(
+        stores,
+        "automation",
+        &format!("{{\"unattended_clinical\": {on}}}"),
     )
+    .await;
+}
+
+/// Approves `value` as the setting `group`.
+pub(crate) async fn approve_setting(stores: &Stores, group: &str, value: &str) {
+    let lane = stores.lane(&stores.application);
+    let value = serde_json::value::RawValue::from_string(value.to_owned()).unwrap();
+    let entry = serde_json::value::RawValue::from_string(format!(
+        r#"{{"type":"setting","step":"approved","group":"{group}"}}"#
+    ))
     .unwrap();
     let mut tx = stores.application.pool().begin().await.unwrap();
     settings::insert(
         &mut tx,
         NewRow {
-            group: "automation",
+            group,
             schema_version: 1,
             value: &value,
             state: State::Approved,
