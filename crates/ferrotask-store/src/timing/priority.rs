@@ -18,8 +18,7 @@
 use ferrotask_engine::condition::context::Origin;
 use ferrotask_engine::history::{Attribution, Header};
 use ferrotask_engine::lifecycle::{Item, Necessity};
-use ferrotask_engine::moves::Stamp;
-use ferrotask_engine::moves::proposal::{self, Candidate, Prior, Target, Withdrawal};
+use ferrotask_engine::moves::proposal::{Target, Withdrawal};
 use ferrotask_engine::priority::{self, Decision};
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
@@ -34,9 +33,9 @@ use uuid::Uuid;
 use super::{ended, read_by, task_definitions};
 use crate::artefact;
 use crate::execution::{self, ExecutionError};
-use crate::executor::{ExecutorError, minter};
-use crate::moves as store_moves;
+use crate::executor::ExecutorError;
 use crate::settings as stored_settings;
+use crate::timing::conditions::proposals::Proposing;
 use crate::transition::Recording;
 use crate::unit::{State, Unit};
 
@@ -262,8 +261,7 @@ async fn write(
     Ok(())
 }
 
-/// Proposes `code` as the priority of `task` unless a proposal is pending
-/// or one was rejected and no variable of `basis` changed since.
+/// Proposes `code` as the priority of `task` through the one proposal path.
 async fn propose(
     tx: &mut Unit<'_>,
     state: &State,
@@ -273,51 +271,29 @@ async fn propose(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<(), ExecutorError> {
-    let execution_id = state.work_plan.execution_id;
-    let prior = super::conditions::proposals::prior(
+    super::conditions::proposals::propose(
         tx,
-        execution_id,
-        (&task.uid, &ProposalKind::Priority, None),
-        basis,
-        recording,
-    )
-    .await?;
-    if matches!(prior, Prior::Pending | Prior::RejectedBasisUnchanged) {
-        return Ok(());
-    }
-    let made = proposal::propose(
-        Candidate {
-            uid: minter()?(),
-            work_plan_execution: state.work_plan.record.uid.clone(),
-            target: task.uid.clone(),
+        state,
+        Proposing {
+            target: &task.uid,
             kind: ProposalKind::Priority,
             source: format!("{}/priority", task.item_id),
             transition: None,
             branch_id: None,
             priority: Some(code),
             arguments: None,
-            basis: basis.to_vec(),
+            on: Target::Task {
+                item: Item::Task(state.facts(task)?),
+                state: task.state.clone(),
+                engine: None,
+                necessity: Necessity::Optional,
+            },
+            basis,
         },
-        &Target::Task {
-            item: Item::Task(state.facts(task)?),
-            state: task.state.clone(),
-            engine: None,
-            necessity: Necessity::Optional,
-        },
-        prior,
-        Stamp { sequence: 0, now },
-    )
-    .map_err(ExecutorError::Proposal)?;
-    store_moves::propose(
-        tx,
-        execution_id,
-        &made.proposal,
+        now,
         recording,
-        vec![made.event],
     )
     .await
-    .map_err(|error| ExecutorError::Hold(Box::new(error)))?;
-    Ok(())
 }
 
 /// Withdraws a pending `priority` proposal on `task`, whose value no longer

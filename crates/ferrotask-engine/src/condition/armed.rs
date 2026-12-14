@@ -25,7 +25,8 @@ use openehr_proc::draft::proc_2_0::definition::trigger_edge::TriggerEdge;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 
-use crate::condition::context::Origin;
+use crate::condition::compile::Condition;
+use crate::condition::context::{Origin, PlanContext};
 use crate::condition::outcome::{self, OutcomeError};
 use crate::group::Classification;
 
@@ -39,14 +40,36 @@ pub struct Basis {
 }
 
 impl Basis {
-    fn workflow() -> Self {
+    /// The workflow basis: no patient-derived variable.
+    #[must_use]
+    pub fn workflow() -> Self {
         Self {
             origin: Origin::Workflow,
             variables: Vec::new(),
         }
     }
 
-    fn join(&mut self, other: Self) {
+    /// The basis of `condition` in `context`: the patient-derived variables
+    /// it reads, through the expressions it names as well.
+    #[must_use]
+    pub fn of(context: &PlanContext, condition: &Condition) -> Self {
+        let variables = context
+            .names()
+            .filter(|name| {
+                context.reads(condition, name) && context.origin_of(name) == Some(Origin::Patient)
+            })
+            .map(|name| name.as_str().to_owned())
+            .collect::<Vec<_>>();
+        let origin = if variables.is_empty() {
+            condition.origin()
+        } else {
+            Origin::Patient
+        };
+        Self { origin, variables }
+    }
+
+    /// Adds the variables and the origin of `other`.
+    pub fn join(&mut self, other: Self) {
         self.origin = self.origin.max(other.origin);
         for variable in other.variables {
             if !self.variables.contains(&variable) {
@@ -236,19 +259,7 @@ fn classified(
     let (bound, states) = outcome::bind(&context, values)?;
     let holds = condition.holds(&bound).map_err(OutcomeError::Evaluation)?;
     let classification = outcome::classification(holds, &condition, &context, &states);
-    let variables = context
-        .names()
-        .filter(|name| {
-            context.reads(&condition, name) && context.origin_of(name) == Some(Origin::Patient)
-        })
-        .map(|name| name.as_str().to_owned())
-        .collect::<Vec<_>>();
-    let origin = if variables.is_empty() {
-        condition.origin()
-    } else {
-        Origin::Patient
-    };
-    Ok((classification, Basis { origin, variables }))
+    Ok((classification, Basis::of(&context, &condition)))
 }
 
 /// The origin of what can start an item, read from `start` unevaluated.

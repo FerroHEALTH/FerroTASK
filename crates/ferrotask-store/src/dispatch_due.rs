@@ -16,10 +16,11 @@
 //! and [`refuse`] sets the task execution's `dispatch_refusal`. No
 //! specification governs the marks: our own design.
 
+use ferrotask_engine::dispatch::arguments::Arguments;
 use ferrotask_engine::history::{self, Attribution, Header};
 use ferrotask_engine::lifecycle::{EngineMove, Item, Necessity};
 use ferrotask_engine::moves::Stamp;
-use ferrotask_engine::moves::proposal::{self, Candidate, Decided, Prior, Target, Withdrawal};
+use ferrotask_engine::moves::proposal::{self, Decided, Target, Withdrawal};
 use jiff::ZonedDateTime;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
@@ -30,10 +31,11 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::choice::Deciding;
-use crate::dispatch::{CallInputs, Prepared};
+use crate::dispatch::Prepared;
 use crate::execution::Stored;
-use crate::executor::{ExecutorError, minter};
+use crate::executor::ExecutorError;
 use crate::halt::{self, HaltError};
+use crate::timing::conditions::proposals::Proposing;
 use crate::transition::Recording;
 use crate::unit::Unit;
 
@@ -131,9 +133,8 @@ pub async fn hold(tx: &mut PgConnection, task: Uuid, settings: i64) -> Result<()
     Ok(())
 }
 
-/// Proposes `prepared`'s dispatch with the arguments of `inputs` frozen,
-/// unless a proposal for it is pending or one was rejected and no variable
-/// of its basis changed since.
+/// Proposes `prepared`'s dispatch with `arguments` frozen, through the one
+/// proposal path ([`crate::timing::conditions::proposals::propose`]).
 ///
 /// # Errors
 ///
@@ -142,7 +143,7 @@ pub async fn hold(tx: &mut PgConnection, task: Uuid, settings: i64) -> Result<()
 pub async fn propose(
     pool: &PgPool,
     prepared: &Prepared,
-    inputs: &CallInputs,
+    arguments: &Arguments,
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<(), ExecutorError> {
@@ -150,55 +151,34 @@ pub async fn propose(
     let mut unit = Unit::new(&mut tx);
     let state = unit.state(prepared.execution_id, recording.subject).await?;
     let task = &prepared.task;
-    let basis: Vec<String> = inputs.arguments.basis.iter().cloned().collect();
-    let prior = crate::timing::conditions::proposals::prior(
-        &mut unit,
-        prepared.execution_id,
-        (&task.uid, &ProposalKind::Dispatch, None),
-        &basis,
-        recording,
-    )
-    .await?;
-    if matches!(prior, Prior::Pending | Prior::RejectedBasisUnchanged) {
-        return Ok(());
-    }
     let (transition, engine) = if prepared.dispatchable.blocking() {
         (TaskTransition::Commence, EngineMove::BlockingDispatch)
     } else {
         (TaskTransition::Complete, EngineMove::NonBlockingDispatch)
     };
-    let made = proposal::propose(
-        Candidate {
-            uid: minter()?(),
-            work_plan_execution: state.work_plan.record.uid.clone(),
-            target: task.uid.clone(),
+    crate::timing::conditions::proposals::propose(
+        &mut unit,
+        &state,
+        Proposing {
+            target: &task.uid,
             kind: ProposalKind::Dispatch,
             source: format!("{}/call", task.item_id),
             transition: Some(transition),
             branch_id: None,
             priority: None,
-            arguments: Some(inputs.arguments.parameters.clone()),
-            basis,
+            arguments: Some(arguments.parameters.clone()),
+            on: Target::Task {
+                item: Item::Task(state.facts(task)?),
+                state: task.state.clone(),
+                engine: Some(engine),
+                necessity: Necessity::Optional,
+            },
+            basis: &arguments.basis.variables,
         },
-        &Target::Task {
-            item: Item::Task(state.facts(task)?),
-            state: task.state.clone(),
-            engine: Some(engine),
-            necessity: Necessity::Optional,
-        },
-        prior,
-        Stamp { sequence: 0, now },
-    )
-    .map_err(ExecutorError::Proposal)?;
-    crate::moves::propose(
-        &mut unit,
-        prepared.execution_id,
-        &made.proposal,
+        now,
         recording,
-        vec![made.event],
     )
-    .await
-    .map_err(|error| ExecutorError::Hold(Box::new(error)))?;
+    .await?;
     tx.commit().await?;
     Ok(())
 }

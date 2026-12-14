@@ -25,6 +25,7 @@
 //! execution, its operation approved as `logistics` and declared as the
 //! step's `current` class, and a dispatch sent
 //! is recorded with its arguments (`sent`);
+//! `results` lists each proposal's kind with the result uids it records;
 //! `append` appends a run of context events and `change_segment` asks the
 //! schema owner to change a history segment; `read_history` reads the
 //! execution's events as `read_history` returns them, and `observe` reads
@@ -145,6 +146,32 @@ impl Case {
             .await
             .into_iter()
             .map(|(uid, kind, _)| (uid, kind))
+            .collect()
+    }
+
+    /// Each proposal of the execution as `[kind, results]`, oldest first and
+    /// by kind within an instant, each result written as its uid.
+    async fn results(&self) -> Value {
+        let rows: Vec<(String, Option<Value>)> = sqlx::query_as(
+            "SELECT record ->> 'kind', record -> 'results' FROM proposal \
+             WHERE execution_id = $1 \
+             ORDER BY record -> 'created_time' ->> 'value', record ->> 'kind', proposal_id",
+        )
+        .bind(EXECUTION)
+        .fetch_all(self.store.pool())
+        .await
+        .unwrap();
+        rows.into_iter()
+            .map(|(kind, results)| {
+                let uids: Vec<Value> = results
+                    .as_ref()
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .map(|uid| uid["value"].clone())
+                    .collect();
+                json!([kind, uids])
+            })
             .collect()
     }
 
@@ -581,6 +608,9 @@ async fn run(case: &Value) -> Result<(), String> {
         if expect.get("sent").is_some() {
             let sent = case_state.sent.lock().unwrap().clone();
             got.insert("sent".to_owned(), Value::Array(sent));
+        }
+        if expect.get("results").is_some() {
+            got.insert("results".to_owned(), case_state.results().await);
         }
         if step["action"] == "read_history" {
             read_history(&case_state, step, expect, &mut got).await;

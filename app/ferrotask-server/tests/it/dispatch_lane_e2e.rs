@@ -15,9 +15,8 @@
 
 use std::sync::Arc;
 
-use std::collections::BTreeSet;
-
 use ferrotask_engine::automation::dispatch::DispatchRefusal;
+use ferrotask_engine::condition::armed::Basis;
 use ferrotask_engine::condition::context::Origin;
 use ferrotask_engine::dispatch::arguments::Arguments;
 use ferrotask_engine::moves::proposal::Decider;
@@ -25,7 +24,7 @@ use ferrotask_server::api::external::{ExternalError, ExternalRequests};
 use ferrotask_server::callback::Identity;
 use ferrotask_server::dispatch::Dispatcher;
 use ferrotask_store::choice::Deciding;
-use ferrotask_store::dispatch::{self, CallInputs};
+use ferrotask_store::dispatch;
 use ferrotask_store::dispatch_due;
 use ferrotask_store::subject::Keyring;
 use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
@@ -266,12 +265,12 @@ async fn confirmed() {
     dispatch_due::propose(
         pool,
         &prepared,
-        &CallInputs {
-            arguments: Arguments {
-                parameters: vec![frozen],
-                basis: BTreeSet::from(["ward".to_owned()]),
+        &Arguments {
+            parameters: vec![frozen],
+            basis: Basis {
+                origin: Origin::Patient,
+                variables: vec!["ward".to_owned()],
             },
-            origin: Origin::Patient,
         },
         &now,
         case.recording(),

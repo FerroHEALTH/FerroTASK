@@ -17,7 +17,7 @@
 //! body. No specification governs the store: our own design.
 
 use ferrotask_engine::cdr::CdrPort;
-use ferrotask_engine::condition::context::Origin;
+use ferrotask_engine::condition::armed::Basis;
 use ferrotask_engine::group::aggregate::Progress;
 use ferrotask_engine::group::choice::Guards;
 use ferrotask_engine::group::choice::{self, Choice};
@@ -26,9 +26,7 @@ use ferrotask_engine::history::{self, Attribution, Header, Move as HistoryMove};
 use ferrotask_engine::lifecycle::{Cause, EngineMove, Item};
 use ferrotask_engine::moves::Stamp;
 use ferrotask_engine::moves::confirmation::Effect;
-use ferrotask_engine::moves::proposal::{
-    self, Act as ProposalAct, Candidate, Decided, Decider, Prior, Target,
-};
+use ferrotask_engine::moves::proposal::{self, Act as ProposalAct, Decided, Decider, Target};
 use ferrotask_engine::phase::{self, Place};
 use ferrotask_engine::{advance as engine_advance, lifecycle};
 use jiff::ZonedDateTime;
@@ -47,16 +45,17 @@ use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
-use sqlx::{PgConnection, PgPool};
+use sqlx::PgPool;
 use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::execution::{self, ExecutionError, Stored};
-use crate::executor::{ExecutorError, minter};
+use crate::executor::ExecutorError;
 use crate::history::Head;
 use crate::moves::{self as store_moves, MoveError};
 use crate::scope::{self, Read, ScopeError};
 use crate::timing;
+use crate::timing::conditions::proposals::Proposing;
 use crate::transition::Recording;
 use crate::unit::{State, Unit};
 
@@ -158,7 +157,7 @@ pub(crate) async fn occurred<C: CdrPort + Sync>(
                 group,
                 choice,
                 &chosen,
-                guarded.origin,
+                &guarded.basis,
                 now,
                 recording,
             )
@@ -246,7 +245,7 @@ async fn settle<C: CdrPort + Sync>(
                 group,
                 choice,
                 &branch,
-                guarded.origin,
+                &guarded.basis,
                 now,
                 recording,
             )
@@ -268,12 +267,12 @@ async fn take<C: CdrPort + Sync>(
     group: &GroupExecution,
     choice: &ChoiceGroup,
     branch: &str,
-    origin: Origin,
+    basis: &Basis,
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let execution_id = state.work_plan.execution_id;
-    match choice::effect(choice, origin).map_err(ExecutorError::Choice)? {
+    match choice::effect(choice, basis.origin).map_err(ExecutorError::Choice)? {
         Effect::AtOnce => apply(
             tx,
             cdr,
@@ -290,13 +289,20 @@ async fn take<C: CdrPort + Sync>(
         .await
         .map(|(_, moved)| moved),
         Effect::Propose => {
-            propose(
+            timing::conditions::proposals::propose(
                 tx,
-                execution_id,
                 state,
-                group,
-                branch,
-                origin,
+                Proposing {
+                    target: &group.uid,
+                    kind: ProposalKind::Choice,
+                    source: format!("{}/branches", group.item_id),
+                    transition: None,
+                    branch_id: Some(branch.to_owned()),
+                    priority: None,
+                    arguments: None,
+                    on: Target::Scope,
+                    basis: &basis.variables,
+                },
                 now,
                 recording,
             )
@@ -328,88 +334,6 @@ async fn moved_group(
         .await?;
     }
     Ok(())
-}
-
-/// Proposes the choice of `branch` for `group`, unless the same move was
-/// rejected and no variable it rests on changed since.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one proposal reads the records, the choice and the history's recording"
-)]
-async fn propose(
-    tx: &mut PgConnection,
-    execution_id: Uuid,
-    state: &State,
-    group: &GroupExecution,
-    branch: &str,
-    origin: Origin,
-    now: &ZonedDateTime,
-    recording: Recording<'_>,
-) -> Result<(), ExecutorError> {
-    // NOTE: PROC 2.0.0 draft, PROPOSAL.basis: the patient-derived variables the move rests on; every one the plan declares is named, so a change of any lets the move be proposed again.
-    let basis: Vec<String> = match origin {
-        Origin::Patient => state
-            .definition
-            .context
-            .iter()
-            .flatten()
-            .filter_map(patient_derived)
-            .collect(),
-        Origin::Workflow => Vec::new(),
-    };
-    let prior = timing::conditions::proposals::prior(
-        tx,
-        execution_id,
-        (&group.uid, &ProposalKind::Choice, Some(branch)),
-        &basis,
-        recording,
-    )
-    .await?;
-    if prior == Prior::RejectedBasisUnchanged {
-        return Ok(());
-    }
-    let uid = minter()?();
-    let made = proposal::propose(
-        Candidate {
-            uid,
-            work_plan_execution: state.work_plan.record.uid.clone(),
-            target: group.uid.clone(),
-            kind: ProposalKind::Choice,
-            source: format!("{}/branches", group.item_id),
-            transition: None,
-            branch_id: Some(branch.to_owned()),
-            priority: None,
-            arguments: None,
-            basis,
-        },
-        &Target::Scope,
-        prior,
-        Stamp { sequence: 0, now },
-    )
-    .map_err(ExecutorError::Proposal)?;
-    store_moves::propose(
-        tx,
-        execution_id,
-        &made.proposal,
-        recording,
-        vec![made.event],
-    )
-    .await
-    .map_err(|error| ExecutorError::Hold(Box::new(error)))?;
-    Ok(())
-}
-
-/// The name of a patient-derived context variable.
-fn patient_derived(
-    variable: &openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable,
-) -> Option<String> {
-    use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
-    let name = match variable {
-        ContextVariable::ExternalVariable(v) => &v.name,
-        ContextVariable::LocalVariable(v) => &v.name,
-        ContextVariable::ParameterVariable(v) => &v.name,
-    };
-    ferrotask_tp::rules::patient_derived(variable).then(|| name.clone())
 }
 
 /// One choice to apply: the group, the branch, who chose and how.

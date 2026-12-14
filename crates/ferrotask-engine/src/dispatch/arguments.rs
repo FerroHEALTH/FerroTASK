@@ -12,8 +12,6 @@
 //! absent or unknown is left out, as a decision call's is, so the target
 //! sees no value the engine does not hold.
 
-use std::collections::BTreeSet;
-
 use openehr_lang::v1_1::el::value::{ElEvalError, ElValue};
 use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
 use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
@@ -22,8 +20,9 @@ use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use serde::ser::{Error as _, SerializeSeq as _};
 
+use crate::condition::armed::Basis;
 use crate::condition::compile::{Condition, ConditionError};
-use crate::condition::context::{Origin, PlanContext, PlanContextError};
+use crate::condition::context::{PlanContext, PlanContextError};
 use crate::condition::outcome::{BindError, bind};
 use crate::condition::values::ContextValues;
 
@@ -74,12 +73,12 @@ pub enum ArgumentError {
 
 /// A call's evaluated inputs and what they read. Its `Debug` rendering
 /// names no value.
-#[derive(Clone, Default, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Arguments {
     /// The inputs, in `input_map` order.
     pub parameters: Vec<ParameterValue>,
-    /// The patient-derived variables the inputs read, by name.
-    pub basis: BTreeSet<String>,
+    /// The patient-derived variables the inputs read.
+    pub basis: Basis,
 }
 
 impl std::fmt::Debug for Arguments {
@@ -88,18 +87,6 @@ impl std::fmt::Debug for Arguments {
             .field("parameters", &super::Names(&self.parameters))
             .field("basis", &self.basis)
             .finish()
-    }
-}
-
-impl Arguments {
-    /// Returns [`Origin::Patient`] when an input reads patient data.
-    #[must_use]
-    pub fn origin(&self) -> Origin {
-        if self.basis.is_empty() {
-            Origin::Workflow
-        } else {
-            Origin::Patient
-        }
     }
 }
 
@@ -117,7 +104,10 @@ pub fn evaluate(
     values: &[&ContextValue],
 ) -> Result<Arguments, ArgumentError> {
     let mappings = call.input_map.as_deref().unwrap_or_default();
-    let mut arguments = Arguments::default();
+    let mut arguments = Arguments {
+        parameters: Vec::new(),
+        basis: Basis::workflow(),
+    };
     if mappings.is_empty() {
         return Ok(arguments);
     }
@@ -126,13 +116,7 @@ pub fn evaluate(
     for mapping in mappings {
         let parameter = || mapping.parameter.clone();
         let condition = compile(&context, mapping.expression.as_deref(), &parameter)?;
-        arguments.basis.extend(
-            condition
-                .free_variables()
-                .iter()
-                .filter(|(_, origin)| **origin == Origin::Patient)
-                .map(|(name, _)| name.as_str().to_owned()),
-        );
+        arguments.basis.join(Basis::of(&context, &condition));
         let value = condition
             .evaluate(&bound)
             .map_err(|source| ArgumentError::Evaluation {

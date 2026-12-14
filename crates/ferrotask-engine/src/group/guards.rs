@@ -18,8 +18,9 @@ use openehr_proc::draft::proc_2_0::definition::choice_kind::ChoiceKind;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 
+use crate::condition::armed::Basis;
 use crate::condition::compile::{Condition, ConditionError, EvaluationError};
-use crate::condition::context::{Origin, PlanContext, PlanContextError};
+use crate::condition::context::{PlanContext, PlanContextError};
 use crate::condition::outcome::{self, BindError, OutcomeError};
 use crate::condition::values::ValueError;
 use crate::group::Classification;
@@ -54,14 +55,14 @@ pub enum GuardError {
     Kind,
 }
 
-/// The guards of a choice and the origin of the data they read.
+/// The guards of a choice and the basis of the data they read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Guarded {
     /// The outcomes the choice reads.
     pub guards: Guards,
-    /// [`Origin::Patient`] when a guard or the selector reads
-    /// patient-derived data, [`Origin::Workflow`] otherwise.
-    pub origin: Origin,
+    /// The patient-derived variables a guard or the selector reads, with
+    /// the origin the confirmation rule reads.
+    pub basis: Basis,
 }
 
 /// Evaluates the guards of `group` in `plan` over `values`.
@@ -85,7 +86,7 @@ pub fn evaluate(
     match &group.choice_kind {
         ChoiceKind::Condition => {
             let mut outcomes = Vec::new();
-            let mut origin = Origin::Workflow;
+            let mut basis = Basis::workflow();
             for branch in group
                 .branches
                 .iter()
@@ -93,7 +94,7 @@ pub fn evaluate(
             {
                 let condition = branch.condition.as_deref().ok_or(GuardError::Kind)?;
                 let (context, compiled) = outcome::compile(plan, condition)?;
-                origin = origin.max(compiled.origin());
+                basis.join(Basis::of(&context, &compiled));
                 let (bound, states) =
                     outcome::bind(&context, values).map_err(OutcomeError::from)?;
                 let holds = compiled.holds(&bound).map_err(OutcomeError::Evaluation)?;
@@ -101,17 +102,17 @@ pub fn evaluate(
             }
             Ok(Guarded {
                 guards: Guards::Condition(outcomes),
-                origin,
+                basis,
             })
         }
         ChoiceKind::Value => value(plan, group, values),
         ChoiceKind::Event => Ok(Guarded {
             guards: Guards::Event(occurred.map(str::to_owned)),
-            origin: Origin::Workflow,
+            basis: Basis::workflow(),
         }),
         ChoiceKind::Performer => Ok(Guarded {
             guards: Guards::Performer(chosen.map(str::to_owned)),
-            origin: Origin::Workflow,
+            basis: Basis::workflow(),
         }),
         ChoiceKind::Other(_) => Err(GuardError::Kind),
     }
@@ -136,7 +137,7 @@ fn value(
     let source = expression.ok_or(OutcomeError::NoExpression)?;
     let context = PlanContext::of(plan).map_err(GuardError::Context)?;
     let compiled = Condition::compile(source, &context).map_err(GuardError::Selector)?;
-    let mut origin = compiled.origin();
+    let mut basis = Basis::of(&context, &compiled);
     let (bound, states) = outcome::bind(&context, values).map_err(OutcomeError::from)?;
     let Some(selected) = compiled
         .evaluate(&bound)
@@ -148,10 +149,10 @@ fn value(
         };
         return Ok(Guarded {
             guards: Guards::Value(selector),
-            origin,
+            basis,
         });
     };
-    let with = PlanContext::with(plan, &[(SELECTED, compiled.ty().clone(), origin)])
+    let with = PlanContext::with(plan, &[(SELECTED, compiled.ty().clone(), basis.origin)])
         .map_err(GuardError::Context)?;
     let mut outcomes = Vec::new();
     for branch in group
@@ -169,7 +170,10 @@ fn value(
         }
         let condition =
             Condition::compile_boolean(source, &with).map_err(OutcomeError::Expression)?;
-        origin = origin.max(condition.origin());
+        // NOTE: no specification governs this: our own design; `selected` is the selector's value, whose variables the basis already names.
+        let mut read = Basis::of(&with, &condition);
+        read.variables.retain(|name| name != SELECTED);
+        basis.join(read);
         let (mut bound, states) = outcome::bind(&with, values).map_err(OutcomeError::from)?;
         bound
             .set(SELECTED, selected.clone())
@@ -179,7 +183,7 @@ fn value(
     }
     Ok(Guarded {
         guards: Guards::Value(Selector::Present(outcomes)),
-        origin,
+        basis,
     })
 }
 
@@ -334,7 +338,7 @@ mod tests {
         );
         assert_eq!(
             Origin::Patient,
-            guarded.origin,
+            guarded.basis.origin,
             "lactate is patient-derived"
         );
         assert_eq!(
@@ -383,7 +387,7 @@ mod tests {
             ])),
             guarded.guards
         );
-        assert_eq!(Origin::Workflow, guarded.origin);
+        assert_eq!(Origin::Workflow, guarded.basis.origin);
         let guarded = evaluate(&plan(), &group, &[], None, None).unwrap();
         assert_eq!(Guards::Value(Selector::AbsentDriven), guarded.guards);
         assert_eq!(
