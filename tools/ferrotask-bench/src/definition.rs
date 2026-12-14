@@ -27,7 +27,7 @@ use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_engine::phase::Create;
 use ferrotask_store::executor::{self, ExecutorError};
-use ferrotask_store::seal::{Kek, SealError, random_id};
+use ferrotask_store::seal::{Kek, SealError, SubjectKey, random_id};
 use ferrotask_store::store::{Store, migrate};
 use ferrotask_store::transition::Recording;
 use ferrotask_testkit::containers::postgres;
@@ -316,16 +316,34 @@ async fn execute(
     hash: &str,
 ) -> Result<(Duration, Duration, Uuid), DefinitionBenchError> {
     let key = Kek::new("bench-kek", &[0x4b; 32])?.generate_key()?;
+    let id = random_id()?;
+    let (created, activated) =
+        create_and_activate(store, (plan, hash), (id, random_id()?.into()), &key).await?;
+    Ok((created, activated, id))
+}
+
+/// Creates and activates the execution `id` of `plan`, whose content hash
+/// is `hash`, for the EHR `ehr`, sealed under `key`; returns how long each
+/// step took.
+///
+/// # Errors
+///
+/// Returns the [`DefinitionBenchError`] of a step the store refuses or
+/// an id the random source cannot give.
+pub(crate) async fn create_and_activate(
+    store: &Store,
+    (plan, hash): (&WorkPlan, &str),
+    (id, ehr): (Uuid, HierObjectId),
+    key: &SubjectKey,
+) -> Result<(Duration, Duration), DefinitionBenchError> {
     let recording = Recording {
         data_category: "default",
-        subject: Some(&key),
+        subject: Some(key),
         service: None,
         keyring: None,
     };
     let (caller, at) = (caller(), at());
     let subject = PartyProxy::PartySelf(PartySelf { external_ref: None });
-    let id = random_id()?;
-    let ehr: HierObjectId = random_id()?.into();
     let act = || Act {
         caller: &caller,
         at: &at,
@@ -357,10 +375,41 @@ async fn execute(
     .await?;
     let created = started.elapsed();
     let started = Instant::now();
-    // No focus or parallel repeat of a measured definition asks the CDR.
+    // No focus or parallel repeat of a measured or seeded definition asks the CDR.
     let cdr = ferrotask_testkit::cdr::FixtureCdr::default();
     executor::activate(store.pool(), &cdr, id, None, plan, act(), recording).await?;
-    Ok((created, started.elapsed(), id))
+    Ok((created, started.elapsed()))
+}
+
+/// A work plan `definition_id` titled `title`: one sequential plan whose
+/// one member is `task`, a plan item's JSON.
+///
+/// # Errors
+///
+/// Returns the [`serde_json::Error`] of a `task` that is no plan item.
+pub(crate) fn one_task_plan(
+    definition_id: &str,
+    title: &str,
+    task: &str,
+) -> Result<WorkPlan, serde_json::Error> {
+    serde_json::from_str(&format!(
+        r#"{{"_type": "WORK_PLAN",
+        "definition_id": {{"_type": "DEFINITION_ID", "value": "{definition_id}"}},
+        "name": {{"_type": "DV_TEXT", "value": "{title}"}},
+        "archetype_node_id": "id1",
+        "original_language": {{"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"}},
+        "subject_kind": "individual",
+        "plans": [{{
+            "_type": "TASK_PLAN", "id": "p1", "archetype_node_id": "id2",
+            "name": {{"_type": "DV_TEXT", "value": "plan"}},
+            "body": {{
+                "_type": "TASK_GROUP", "id": "body", "archetype_node_id": "id8",
+                "name": {{"_type": "DV_TEXT", "value": "body"}}, "required": true,
+                "ordering": "sequential", "join": "all",
+                "members": [{task}]
+            }}
+        }}]}}"#
+    ))
 }
 
 /// Registers the definition `json` as an approved artefact, as the

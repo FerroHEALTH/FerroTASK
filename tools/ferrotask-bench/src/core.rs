@@ -334,42 +334,18 @@ fn service(sink: &Path) -> Result<Service, CoreBenchError> {
     Ok(Service::new("ferrotask-bench".to_owned(), cdr, &recorder))
 }
 
-/// The work plan each burst execution runs: one task whose timeout
+/// The one task of the work plan each burst execution runs, whose timeout
 /// abandons it a minute after it is reached, which ends the plan and the
 /// execution, the engine's moves a fired timer makes in production.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the benchmark's fixtures are canonical JSON"
-)]
-fn burst_plan() -> Result<WorkPlan, CoreBenchError> {
-    Ok(serde_json::from_value(serde_json::json!({
-        "_type": "WORK_PLAN",
-        "definition_id": {"_type": "DEFINITION_ID",
-            "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.bench_burst.v1.0.0"},
-        "name": {"_type": "DV_TEXT", "value": "Burst"},
-        "archetype_node_id": "id1",
-        "original_language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"},
-        "subject_kind": "individual",
-        "plans": [{
-            "_type": "TASK_PLAN", "id": "p1", "archetype_node_id": "id2",
-            "name": {"_type": "DV_TEXT", "value": "plan"},
-            "body": {
-                "_type": "TASK_GROUP", "id": "body", "archetype_node_id": "id8",
-                "name": {"_type": "DV_TEXT", "value": "body"}, "required": true,
-                "ordering": "sequential", "join": "all",
-                "members": [{
-                    "_type": "PERFORMABLE_TASK", "id": "t1", "archetype_node_id": "id9",
-                    "name": {"_type": "DV_TEXT", "value": "t1"}, "required": true,
-                    "timeout": {
-                        "_type": "TIMEOUT_SPEC",
-                        "after": {"_type": "Iso8601_duration", "value": "PT1M"},
-                        "outcome": "abandon"
-                    }
-                }]
+const BURST_TASK: &str = r#"{
+            "_type": "PERFORMABLE_TASK", "id": "t1", "archetype_node_id": "id9",
+            "name": {"_type": "DV_TEXT", "value": "t1"}, "required": true,
+            "timeout": {
+                "_type": "TIMEOUT_SPEC",
+                "after": {"_type": "Iso8601_duration", "value": "PT1M"},
+                "outcome": "abandon"
             }
-        }]
-    }))?)
-}
+        }"#;
 
 /// Creates and activates `count` executions of `plan` at `activated`, each
 /// for an EHR of its own sealed under that EHR's key, on `workers` tasks,
@@ -437,7 +413,11 @@ async fn seeding(owner: &Store, application: &Store) -> Result<Seeding, CoreBenc
             .and_then(|key| LookupKeys::new(vec![key]))
             .map_err(|error| CoreBenchError::Seed(Box::new(error)))?,
     );
-    let plan = burst_plan()?;
+    let plan = crate::definition::one_task_plan(
+        "org.example.hospital::openEHR-PROC-WORK_PLAN.bench_burst.v1.0.0",
+        "Burst",
+        BURST_TASK,
+    )?;
     Ok(Seeding {
         hash: Arc::from(
             crate::definition::artefact(owner, &serde_json::to_string(&plan)?)

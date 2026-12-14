@@ -16,9 +16,16 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+# The perf arm's no-op access record sink.
+async-trait.workspace = true
+# The perf arm's token endpoint, served over TLS as the server serves.
+axum.workspace = true
+ferrohealth-health.workspace = true
+ferrohealth-server.workspace = true
 clap.workspace = true
 # The allocations an evaluation makes, counted on the evaluation benchmark's run.
 dhat.workspace = true
+ehds-logging.workspace = true
 ferrohealth-openpgp-pq.workspace = true
 ferrohealth-secret.workspace = true
 # The core benchmark's service identity, as serve builds it.
@@ -46,12 +53,14 @@ openehr-its = { workspace = true, features = ["rest", "rest-client"] }
 openehr-proc.workspace = true
 # The definition benchmark's subject and caller.
 openehr-rm.workspace = true
+# The perf arm's token key, as the testkit's issuer makes one.
+rcgen.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx = { workspace = true, features = ["uuid"] }
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }
 url.workspace = true
 uuid.workspace = true
 
