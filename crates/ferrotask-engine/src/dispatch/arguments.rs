@@ -116,7 +116,7 @@ pub fn evaluate(
     for mapping in mappings {
         let parameter = || mapping.parameter.clone();
         let condition = compile(&context, mapping.expression.as_deref(), &parameter)?;
-        arguments.basis.join(Basis::of(&context, &condition));
+        arguments.basis.join(Basis::read_by(&context, &condition));
         let value = condition
             .evaluate(&bound)
             .map_err(|source| ArgumentError::Evaluation {

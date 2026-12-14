@@ -230,10 +230,13 @@ impl Case {
     async fn perform(&self, item: &str, verb: &TaskTransition, at: &str, commit: bool) -> i64 {
         let (id, _, expected) = self.task(item).await;
         let (caller, at) = (nurse(), instant(at));
-        let read =
-            executor::read_for_transition(self.stores.application.pool(), id, self.recording())
-                .await
-                .unwrap();
+        let read = executor::task::read_for_transition(
+            self.stores.application.pool(),
+            id,
+            self.recording(),
+        )
+        .await
+        .unwrap();
         task::transition(
             &self.stores.application,
             &self.adapter,

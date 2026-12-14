@@ -69,7 +69,10 @@ impl<'c> Unit<'c> {
 
     /// A unit over `conn` that starts from `read`, the state a caller read
     /// before the transaction began, so its first step reads nothing again.
-    pub fn from_read(conn: &'c mut PgConnection, read: &crate::executor::TransitionRead) -> Self {
+    pub fn from_read(
+        conn: &'c mut PgConnection,
+        read: &crate::executor::task::TransitionRead,
+    ) -> Self {
         Self {
             conn,
             kept: Some((read.key_id, Arc::clone(&read.state))),

@@ -94,7 +94,7 @@ pub fn evaluate(
             {
                 let condition = branch.condition.as_deref().ok_or(GuardError::Kind)?;
                 let (context, compiled) = outcome::compile(plan, condition)?;
-                basis.join(Basis::of(&context, &compiled));
+                basis.join(Basis::read_by(&context, &compiled));
                 let (bound, states) =
                     outcome::bind(&context, values).map_err(OutcomeError::from)?;
                 let holds = compiled.holds(&bound).map_err(OutcomeError::Evaluation)?;
@@ -137,7 +137,7 @@ fn value(
     let source = expression.ok_or(OutcomeError::NoExpression)?;
     let context = PlanContext::of(plan).map_err(GuardError::Context)?;
     let compiled = Condition::compile(source, &context).map_err(GuardError::Selector)?;
-    let mut basis = Basis::of(&context, &compiled);
+    let mut basis = Basis::read_by(&context, &compiled);
     let (bound, states) = outcome::bind(&context, values).map_err(OutcomeError::from)?;
     let Some(selected) = compiled
         .evaluate(&bound)
@@ -171,7 +171,7 @@ fn value(
         let condition =
             Condition::compile_boolean(source, &with).map_err(OutcomeError::Expression)?;
         // NOTE: no specification governs this: our own design; `selected` is the selector's value, whose variables the basis already names.
-        let mut read = Basis::of(&with, &condition);
+        let mut read = Basis::read_by(&with, &condition);
         read.variables.retain(|name| name != SELECTED);
         basis.join(read);
         let (mut bound, states) = outcome::bind(&with, values).map_err(OutcomeError::from)?;

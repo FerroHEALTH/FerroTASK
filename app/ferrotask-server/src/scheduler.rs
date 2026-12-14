@@ -385,7 +385,7 @@ impl Applied {
         let (service, answers) = self.acting()?;
         let key = self.key(tx, due.execution_id, batch).await?;
         let now = claim_now(tx, at).await?;
-        let fired = timing::fire(
+        let fired = timing::fire::fire(
             tx,
             answers,
             due,

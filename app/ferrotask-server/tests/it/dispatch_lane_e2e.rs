@@ -64,7 +64,7 @@ async fn approve(case: &Case, class: &str, signature: &str) {
 /// `class`.
 async fn declare(case: &Case, endpoint: &str, class: &str) {
     operations(
-        case,
+        &case.stores,
         &json!([{
             "name": "order",
             "endpoint": endpoint,
@@ -117,10 +117,10 @@ async fn sent() {
     let case = Box::pin(case()).await;
     let peer = crate::https_stub::start(0).await;
     let endpoint = format!("{}/orders/order", peer.base);
-    configure_at(&case, &endpoint).await;
+    configure_at(&case.stores, &endpoint).await;
     declare(&case, &endpoint, "logistics").await;
     approve(&case, "logistics", SIGNATURE).await;
-    let (channel, cache, _key) = lab_channel(&case, &peer).await;
+    let (channel, cache, _key) = lab_channel(&case.stores, &peer).await;
     cache.refresh().await;
     let lane = lane(&case, channel);
 
@@ -171,10 +171,10 @@ async fn held() {
     let case = Box::pin(case()).await;
     let peer = crate::https_stub::start(0).await;
     let endpoint = format!("{}/orders/order", peer.base);
-    configure_at(&case, &endpoint).await;
+    configure_at(&case.stores, &endpoint).await;
     declare(&case, &endpoint, "logistics").await;
     approve(&case, "logistics", "order() -> ()").await;
-    let (channel, cache, _key) = lab_channel(&case, &peer).await;
+    let (channel, cache, _key) = lab_channel(&case.stores, &peer).await;
     cache.refresh().await;
     let lane = lane(&case, channel);
 
@@ -205,7 +205,7 @@ async fn held() {
     );
 
     approve(&case, "logistics", SIGNATURE).await;
-    operations(&case, &json!([])).await;
+    operations(&case.stores, &json!([])).await;
     cache.refresh().await;
     assert_eq!(0, lane.round().await.unwrap());
     assert_eq!(
@@ -245,10 +245,10 @@ async fn confirmed() {
     let case = Box::pin(case()).await;
     let peer = crate::https_stub::start(0).await;
     let endpoint = format!("{}/orders/order", peer.base);
-    configure_at(&case, &endpoint).await;
+    configure_at(&case.stores, &endpoint).await;
     declare(&case, &endpoint, "logistics").await;
     approve(&case, "order", SIGNATURE).await;
-    let (channel, cache, _key) = lab_channel(&case, &peer).await;
+    let (channel, cache, _key) = lab_channel(&case.stores, &peer).await;
     cache.refresh().await;
     let external = ExternalRequests::new(channel, Arc::clone(&cache));
     let (task, _, _) = case.task("order").await;

@@ -21,7 +21,7 @@ use ferrotask_engine::phase::Supplied;
 use ferrotask_store::appointment::{self, Points, Report};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
-use ferrotask_store::timing::{self, Notification};
+use ferrotask_store::timing::notify::{self, Notification};
 use ferrotask_testkit::cdr::FixtureCdr;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
@@ -112,7 +112,7 @@ async fn report(store: &Store, key: &SubjectKey, kind: &str, start: Option<&str>
         }),
     };
     let attribution = Attribution::new(EventSource::Notification, Some(nurse().actor)).unwrap();
-    timing::notify(
+    notify::notify(
         store.pool(),
         &FixtureCdr::default(),
         EXECUTION,

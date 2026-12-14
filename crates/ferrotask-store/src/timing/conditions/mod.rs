@@ -46,7 +46,9 @@ use uuid::Uuid;
 
 use ferrotask_engine::arm::Specs;
 
-use super::{Record, ended, exit_item, live_scope, mark, occurred, open_records, read_by, regate};
+use super::fire::exit_item;
+use super::gate::regate;
+use super::{Record, ended, live_scope, mark, occurred, open_records, read_by};
 use crate::execution::{self, ExecutionError};
 use crate::executor::ExecutorError;
 use crate::scope::ScopeId;

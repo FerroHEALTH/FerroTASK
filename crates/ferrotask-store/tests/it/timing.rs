@@ -20,7 +20,8 @@
 use std::sync::Arc;
 
 use ferrotask_store::execution::{self, Change, Write};
-use ferrotask_store::executor::{self, ExecutorError, Moved};
+use ferrotask_store::executor::task::Moved;
+use ferrotask_store::executor::{self, ExecutorError};
 use ferrotask_store::history;
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
@@ -87,7 +88,7 @@ fn effect(
         Box::pin(async move {
             let now = at.to_zoned_datetime(TimeZone::UTC);
             let fired =
-                timing::fire(tx, &FixtureCdr::default(), due, recording(&key), &now).await?;
+                timing::fire::fire(tx, &FixtureCdr::default(), due, recording(&key), &now).await?;
             Ok(Some(serde_json::value::to_raw_value(&fired).unwrap()))
         })
     }
@@ -299,7 +300,7 @@ async fn moved_as(
     .await
     .unwrap();
     let now = instant(at).to_zoned_datetime(TimeZone::UTC);
-    executor::after_move(
+    executor::task::after_move(
         &mut Unit::new(&mut tx),
         &FixtureCdr::default(),
         &Moved {

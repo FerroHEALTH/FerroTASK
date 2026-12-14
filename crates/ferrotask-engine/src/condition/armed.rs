@@ -40,19 +40,9 @@ pub struct Basis {
 }
 
 impl Basis {
-    /// The workflow basis: no patient-derived variable.
-    #[must_use]
-    pub fn workflow() -> Self {
-        Self {
-            origin: Origin::Workflow,
-            variables: Vec::new(),
-        }
-    }
-
-    /// The basis of `condition` in `context`: the patient-derived variables
-    /// it reads, through the expressions it names as well.
-    #[must_use]
-    pub fn of(context: &PlanContext, condition: &Condition) -> Self {
+    /// The basis of `condition` over `context`: the patient-derived
+    /// variables it reads, and patient-derived when it reads any.
+    pub(crate) fn read_by(context: &PlanContext, condition: &Condition) -> Self {
         let variables = context
             .names()
             .filter(|name| {
@@ -66,6 +56,15 @@ impl Basis {
             Origin::Patient
         };
         Self { origin, variables }
+    }
+
+    /// The workflow basis: no patient-derived variable.
+    #[must_use]
+    pub fn workflow() -> Self {
+        Self {
+            origin: Origin::Workflow,
+            variables: Vec::new(),
+        }
     }
 
     /// Adds the variables and the origin of `other`.
@@ -259,7 +258,7 @@ fn classified(
     let (bound, states) = outcome::bind(&context, values)?;
     let holds = condition.holds(&bound).map_err(OutcomeError::Evaluation)?;
     let classification = outcome::classification(holds, &condition, &context, &states);
-    Ok((classification, Basis::of(&context, &condition)))
+    Ok((classification, Basis::read_by(&context, &condition)))
 }
 
 /// The origin of what can start an item, read from `start` unevaluated.

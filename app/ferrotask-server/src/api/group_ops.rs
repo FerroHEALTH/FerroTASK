@@ -25,7 +25,8 @@ use ferrotask_engine::moves::hold::HoldRefusal;
 use ferrotask_engine::phase;
 use ferrotask_store::acknowledge::{self, AcknowledgeError, Acknowledging};
 use ferrotask_store::execution::{self, Stored};
-use ferrotask_store::executor::{self, Addition, ExecutorError};
+use ferrotask_store::executor::addition::Addition;
+use ferrotask_store::executor::{self, ExecutorError};
 use ferrotask_store::library;
 use ferrotask_store::moves;
 use ferrotask_store::scope::{self, ScopeError};
@@ -270,7 +271,7 @@ pub async fn add_discretionary_item(
         .filter(|performer| **performer == principal.actor)
         .map_or(Performs::Other, |_| Performs::Group);
     let (at, who) = (api.now().await?, caller(&principal));
-    let sequence = executor::add_discretionary(
+    let sequence = executor::addition::add_discretionary(
         api.store.pool(),
         Addition {
             group: group_id,

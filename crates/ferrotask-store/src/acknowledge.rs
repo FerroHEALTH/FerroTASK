@@ -28,7 +28,8 @@ use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use sqlx::{PgConnection, PgPool};
 
 use crate::execution::{self, Change, ExecutionError, Stored, Write};
-use crate::executor::{ExecutorError, Moved, after_move};
+use crate::executor::ExecutorError;
+use crate::executor::task::{Moved, after_move};
 use crate::history::Head;
 use crate::moves::{self as store_moves, MoveError};
 use crate::transition::Recording;

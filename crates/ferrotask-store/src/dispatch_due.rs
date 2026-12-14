@@ -19,8 +19,7 @@
 use ferrotask_engine::dispatch::arguments::Arguments;
 use ferrotask_engine::history::{self, Attribution, Header};
 use ferrotask_engine::lifecycle::{EngineMove, Item, Necessity};
-use ferrotask_engine::moves::Stamp;
-use ferrotask_engine::moves::proposal::{self, Decided, Target, Withdrawal};
+use ferrotask_engine::moves::proposal::{Decided, Target, Withdrawal};
 use jiff::ZonedDateTime;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
@@ -196,19 +195,8 @@ pub async fn confirming(
     recording: Recording<'_>,
 ) -> Result<(Stored<Proposal>, Decided), ExecutorError> {
     let mut tx = pool.begin().await?;
-    let (stored, target, _) =
-        crate::choice::read_proposal(&mut Unit::new(&mut tx), &deciding, recording).await?;
-    let decided = proposal::confirm(
-        &stored.record,
-        deciding.decider,
-        deciding.actor.clone(),
-        &target,
-        Stamp {
-            sequence: 0,
-            now: deciding.now,
-        },
-    )
-    .map_err(ExecutorError::Proposal)?;
+    let (stored, decided, _) =
+        crate::choice::confirmed(&mut Unit::new(&mut tx), &deciding, recording).await?;
     Ok((stored, decided))
 }
 

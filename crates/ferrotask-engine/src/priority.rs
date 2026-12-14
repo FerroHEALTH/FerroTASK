@@ -119,7 +119,7 @@ pub fn evaluate(
         .map_err(|error| OutcomeError::Evaluation(EvaluationError::Eval(error)))?;
     Ok(Evaluated {
         code: value.as_ref().and_then(code),
-        basis: Basis::of(&context, &condition),
+        basis: Basis::read_by(&context, &condition),
     })
 }
 
@@ -133,7 +133,7 @@ pub fn evaluate(
 /// or gives no `Terminology_code`.
 pub fn origin(plan: &WorkPlan, expression: &ContextExpression) -> Result<Origin, PriorityError> {
     let (context, condition) = compiled(plan, expression)?;
-    Ok(Basis::of(&context, &condition).origin)
+    Ok(Basis::read_by(&context, &condition).origin)
 }
 
 /// Whether a grant on `plan` may name the plan item `item_id`.

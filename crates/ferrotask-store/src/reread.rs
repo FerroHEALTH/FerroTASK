@@ -11,7 +11,7 @@
 //! stale ([`ferrotask_engine::change::watch::stale_at`]). It then writes,
 //! in one transaction, the value with its `RECORD_EVENT`, re-evaluates
 //! each deferred `until_condition` that reads the variable
-//! ([`crate::timing::reevaluate`]), removes the re-reads the read answered
+//! ([`crate::timing::notify::reevaluate`]), removes the re-reads the read answered
 //! and marks each watch's `stale_at`. A read
 //! that fails writes nothing, so its re-reads stay pending and the next
 //! pass tries again. No specification governs the transaction boundaries:
@@ -136,7 +136,7 @@ where
     let stored = populate::store(&mut tx, rereading.execution_id, populated, recording)
         .await
         .map_err(RereadError::Populate)?;
-    crate::timing::reevaluate(
+    crate::timing::notify::reevaluate(
         &mut Unit::new(&mut tx),
         cdr,
         rereading.execution_id,

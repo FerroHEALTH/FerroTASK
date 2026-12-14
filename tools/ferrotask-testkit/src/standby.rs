@@ -306,7 +306,7 @@ async fn host_port(
 /// The network and the two container names of one pair, unique to this
 /// harness.
 fn names() -> (String, String, String) {
-    let id = crate::containers::unique_suffix();
+    let id = crate::containers::launch::unique_suffix();
     (
         format!("ferrotask-e2e-store-{id}"),
         format!("ferrotask-e2e-store-primary-{id}"),

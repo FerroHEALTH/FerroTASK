@@ -17,7 +17,8 @@ use ferrotask_engine::group::discretionary::{Performs, Requester};
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::phase::{ActivateError, Create, CreateError, HandOffs, Supplied};
 use ferrotask_store::execution::{self, Change, Write};
-use ferrotask_store::executor::{self, Addition, ExecutorError};
+use ferrotask_store::executor::addition::Addition;
+use ferrotask_store::executor::{self, ExecutorError};
 use ferrotask_store::halt::{self, Scope};
 use ferrotask_store::history::{self};
 use ferrotask_store::seal::SubjectKey;
@@ -746,7 +747,7 @@ async fn a_reached_task_takes_the_priority_of_the_task_definition_it_refines() {
     }))
     .unwrap();
     let group = body(&store, &key).await;
-    executor::add_discretionary(
+    executor::addition::add_discretionary(
         store.pool(),
         Addition {
             group,
@@ -871,12 +872,13 @@ async fn a_retry_creates_a_new_execution_beside_the_terminal_one() {
     };
     assert!(
         matches!(
-            executor::retry(store.pool(), failed, read + 1, act.clone(), recording(&key)).await,
+            executor::ending::retry(store.pool(), failed, read + 1, act.clone(), recording(&key))
+                .await,
             Err(ExecutorError::Conflict { .. })
         ),
         "a retry at another row version is refused"
     );
-    executor::retry(store.pool(), failed, read, act.clone(), recording(&key))
+    executor::ending::retry(store.pool(), failed, read, act.clone(), recording(&key))
         .await
         .unwrap();
     assert_eq!(
@@ -894,7 +896,7 @@ async fn a_retry_creates_a_new_execution_beside_the_terminal_one() {
     );
     assert!(
         matches!(
-            executor::retry(store.pool(), failed, read, act, recording(&key)).await,
+            executor::ending::retry(store.pool(), failed, read, act, recording(&key)).await,
             Err(ExecutorError::Retry(_))
         ),
         "an execution already retried is not retried again"

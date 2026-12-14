@@ -1,0 +1,138 @@
+{
+  "rule": "E11",
+  "title": "PROC 2.0.0 draft, Conformance E11 and CALLBACK_NOTIFICATION: two executions of one definition dispatch the same system task under correlation ids that differ, each the id the peer received; a callback is matched by its correlation id alone, so one with an unknown id, or one whose dispatch it already closed, is refused, and each known id closes only its own dispatch",
+  "runner": "server",
+  "laboratory": true,
+  "definition": {
+    "document": {
+      "_type": "WORK_PLAN",
+      "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.lab_order.v1.0.0"
+      },
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Laboratory order"
+      },
+      "archetype_node_id": "id1",
+      "original_language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "en"
+      },
+      "subject_kind": "individual",
+      "plans": [
+        {
+          "_type": "TASK_PLAN",
+          "id": "p1",
+          "archetype_node_id": "id2",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "plan"
+          },
+          "body": {
+            "_type": "TASK_GROUP",
+            "id": "body",
+            "archetype_node_id": "id8",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "body"
+            },
+            "required": true,
+            "ordering": "parallel",
+            "join": "all",
+            "members": [
+              {
+                "_type": "SYSTEM_REQUEST_TASK",
+                "id": "order",
+                "archetype_node_id": "id10",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "order"
+                },
+                "required": true,
+                "blocking": true,
+                "call": {
+                  "_type": "SYSTEM_CALL",
+                  "service": {
+                    "_type": "DV_URI",
+                    "value": "https://lab.example/orders"
+                  },
+                  "operation": "order"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "executions": [
+    {
+      "ehr": "a",
+      "at": "2027-01-04T09:00:00Z"
+    },
+    {
+      "ehr": "b",
+      "at": "2027-01-04T09:10:00Z"
+    }
+  ],
+  "steps": [
+    {
+      "action": "dispatch",
+      "expect": {
+        "dispatched": 2,
+        "distinct": true,
+        "sent": true,
+        "dispatches": {
+          "a": "open",
+          "b": "open"
+        }
+      }
+    },
+    {
+      "action": "callback",
+      "to": "unknown",
+      "expect": {
+        "outcome": "NoOpenDispatch",
+        "dispatches": {
+          "a": "open",
+          "b": "open"
+        }
+      }
+    },
+    {
+      "action": "callback",
+      "to": "a",
+      "expect": {
+        "outcome": "accepted",
+        "dispatches": {
+          "a": "closed",
+          "b": "open"
+        }
+      }
+    },
+    {
+      "action": "callback",
+      "to": "a",
+      "expect": {
+        "outcome": "NoOpenDispatch",
+        "dispatches": {
+          "a": "closed",
+          "b": "open"
+        }
+      }
+    },
+    {
+      "action": "callback",
+      "to": "b",
+      "expect": {
+        "outcome": "accepted",
+        "dispatches": {
+          "a": "closed",
+          "b": "closed"
+        }
+      }
+    }
+  ]
+}

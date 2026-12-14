@@ -285,10 +285,13 @@ impl Case {
     ) -> Result<ferrotask_store::transition::Applied, TaskError> {
         let (id, _, _) = self.task(item).await;
         let (caller, at) = (nurse(), at());
-        let read =
-            executor::read_for_transition(self.stores.application.pool(), id, self.recording())
-                .await
-                .unwrap();
+        let read = executor::task::read_for_transition(
+            self.stores.application.pool(),
+            id,
+            self.recording(),
+        )
+        .await
+        .unwrap();
         task::transition(
             &self.stores.application,
             &self.adapter,
@@ -502,7 +505,7 @@ async fn a_system_task_s_output_is_a_commit_point_the_lane_commits_under_the_tas
 /// The body of the system task's output case.
 async fn system_output() {
     let case = Box::pin(case()).await;
-    let read = executor::read_task(
+    let read = executor::task::read_task(
         case.stores.application.pool(),
         case.task("order").await.0,
         Some(&case.subject),

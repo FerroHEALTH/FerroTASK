@@ -19,10 +19,17 @@ fn every_image_is_pinned_in_the_matrix_by_its_digest() {
 
 #[test]
 fn the_harness_starts_no_image_outside_the_pinned_set() {
-    let source = include_str!("../../src/containers.rs");
+    let sources = [
+        include_str!("../../src/containers/mod.rs"),
+        include_str!("../../src/containers/cdr.rs"),
+        include_str!("../../src/containers/launch.rs"),
+    ];
     assert_eq!(
         1,
-        source.matches("GenericImage::new(").count(),
+        sources
+            .iter()
+            .map(|source| source.matches("GenericImage::new(").count())
+            .sum::<usize>(),
         "every image is built by PinnedImage::image alone"
     );
 }
