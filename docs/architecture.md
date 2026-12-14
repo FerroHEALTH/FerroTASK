@@ -1634,10 +1634,13 @@ and the timeline of the current WAL file
 second advisory lock, the sink lock, so one replica appends at a time. It
 reads the unpublished outbox rows in sequence order, appends each to the
 sink and marks it published. It runs right after each control-plane commit
-on its replica and every 2 seconds (the `publish_interval` of the `journal`
-runtime setting, section 25.11). The sink
-therefore holds only committed changes, and while a server runs and the
-sink can be written it lags the store by at most that interval. Before
+on its replica, on each outbox row any replica or job writes (the
+`journal_outbox` notification, section 25.4), again after the
+`publish_interval` of the `journal` runtime setting (section 25.11) when a
+pass failed, and once a minute at rest. The sink therefore holds only
+committed changes, and while a server runs and the sink can be written it
+lags the store by the notification's delay, at most a minute when a
+notification is lost. Before
 each append the publisher compares the row with the sink entry at the
 row's own sequence:
 
@@ -4882,7 +4885,7 @@ names every change.
 | `decision_record` | runtime | `value_snapshots` (8.4), a privacy choice of the controller |
 | `automation` | runtime | `unattended_clinical`, the A2b deployment switch (10.2), beside the grants and approvals already in the control plane |
 | `retention` | runtime | the periods per table group, artefact kind and data category (a deployment's category keyed as `terminology_id|code_string`, so one code in two terminologies is two categories), the floor with its Art 5(1)(e) assessment reference (8.1), the backup horizon the operator keeps (8.5, 25.1), which decides when a retired key may be destroyed (25.9), and through the default history period the sink's retention (8.5) |
-| `journal` | runtime | `publish_interval`, how often the publisher runs besides after each commit, and `segment_interval`, how often a new sink segment opens (8.5) |
+| `journal` | runtime | `publish_interval`, how soon the publisher tries a failed pass again, and `segment_interval`, how often a new sink segment opens (8.5) |
 | `cds_clients` | runtime | each trusted client: its `iss`, its `jku` allow-list or the `jwks_uri` of the key set it handed over, the clock tolerance, its card language and the `algorithms` its JWT may use, a narrowing of the default list (11.2, 25.5, 26.4); the user mapping stays its own control-plane table (11.3) |
 | `cdr` | runtime | the ITS-REST base URL, the `subject_namespace`, the scope ceiling of the token exchange, the lifetime of a CDS Hooks user assertion (60 s by default, at most 300 s), the interval at which the declared capability is read again, the AQL poll interval with its bound on queries in flight, and the change feed reader, none by default (9.3, 9.5, 11.3) |
 | `systems` | runtime | the endpoint of each organisation an `EXTERNAL_REQUEST_TASK` posts to, and the systems a `SYSTEM_REQUEST_TASK`'s `SYSTEM_CALL` reaches, each with every operation FerroTASK may call: its endpoint, its signature and its one action class; every one of them may send callbacks, each as the OAuth 2.0 client its `client_id` names (7.6, 10.1, 11.1) |

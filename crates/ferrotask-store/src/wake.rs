@@ -27,6 +27,10 @@ pub const DISPATCH: &str = "ferrotask_dispatch";
 /// subscription, an execution and a delivery retimed.
 pub const DELIVERY: &str = "ferrotask_delivery";
 
+/// The journal publisher's channel: an outbox entry written, by any
+/// replica or job.
+pub const JOURNAL: &str = "ferrotask_journal";
+
 /// When a lane's next work falls due.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Next {

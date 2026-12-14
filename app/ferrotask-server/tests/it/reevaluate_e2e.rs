@@ -147,7 +147,8 @@ async fn a_new_task_of_a_marked_subject_gets_the_a2b_score_with_its_act_record()
                 evaluated: 1,
                 proposed: 0,
                 intended: 1,
-                left: 0
+                left: 0,
+                full: false
             },
             reevaluator.drain(&now).await.unwrap(),
             "the task's mark evaluates the module once and intends its score"
