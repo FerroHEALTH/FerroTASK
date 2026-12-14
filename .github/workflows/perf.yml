@@ -29,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       base:
-        description: The ref whose merge base with the head is the A/B gate's base; empty takes the previous release.
+        description: The ref whose merge base with the head is the A/B gate's base; empty takes origin/main on a branch and the previous release on main.
         required: false
         default: ""
   workflow_call:
@@ -78,6 +78,8 @@ jobs:
       perf-version: 0.33.1
       arm: scripts/perf/arm.sh
       build: cd "$FERROHEALTH_PERF_DIR" && cargo build --release --locked -p ferrotask-server -p ferrotask-bench
-      base-ref: ${{ inputs.base }}
+      # A dispatch on a branch measures it against its merge base with main;
+      # main, its schedule and the release lane against the previous release.
+      base-ref: ${{ inputs.base || (github.ref_name != 'main' && github.ref_type != 'tag' && 'origin/main' || '') }}
       contract: scripts/perf/arm.sh
       timeout-minutes: 150
