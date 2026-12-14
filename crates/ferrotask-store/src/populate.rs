@@ -6,8 +6,9 @@
 //! classes).
 //!
 //! [`populate`] reads the EHR the value is read against, the work plan
-//! execution's `ehr_id` or the scoping item execution's, and the value the
-//! variable holds; makes the call through
+//! execution's `ehr_id` or the scoping item execution's, the value the
+//! variable holds, and the values a `QUERY_CALL`'s `input_map` evaluates
+//! over in the variable's scope; makes the call through
 //! [`ferrotask_engine::populate::populate`] with no transaction open; and
 //! stores the value with its `RECORD_EVENT` through [`execution::write()`],
 //! sealed under the subject's key for an individual. A call that sets no
@@ -17,11 +18,13 @@
 use std::collections::BTreeMap;
 
 use ferrotask_engine::cdr::{CdrPort, EhrId};
+use ferrotask_engine::dispatch::arguments::{self, ArgumentError};
 use ferrotask_engine::history::{Attribution, Header};
 use ferrotask_engine::populate::{self as engine, Read};
 use ferrotask_engine::system_call::SystemCaller;
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_proc::draft::proc_2_0::definition::call::Call;
 use openehr_proc::draft::proc_2_0::definition::external_variable::ExternalVariable;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
@@ -32,6 +35,7 @@ use uuid::Uuid;
 use crate::execution::{self, Change, ExecutionError};
 use crate::history::Head;
 use crate::transition::Recording;
+use crate::unit::Unit;
 
 /// One external variable to read and store.
 #[derive(Debug, Clone, Copy)]
@@ -43,9 +47,6 @@ pub struct Populating<'a> {
     /// The item execution the value belongs to and whose `ehr_id` it is
     /// read against; `None` for the execution's own value and `ehr_id`.
     pub scope: Option<Uuid>,
-    /// One canonical JSON value per `input_map` member, evaluated by the
-    /// caller.
-    pub inputs: &'a BTreeMap<String, Box<RawValue>>,
     /// The instant of the read, from the clock port.
     pub now: &'a ZonedDateTime,
 }
@@ -73,6 +74,13 @@ where
     /// Neither the scope nor the execution names an EHR to read against.
     #[error("no EHR to read the value against")]
     NoEhr,
+    /// The execution's state, which the `input_map` evaluates over, could
+    /// not be read.
+    #[error("the execution's state could not be read")]
+    State(#[source] Box<crate::executor::ExecutorError>),
+    /// The call's `input_map` does not evaluate.
+    #[error("the populating call's input_map does not evaluate")]
+    Inputs(#[source] ArgumentError),
     /// The call set no value: refused, failed or answered without the
     /// output.
     #[error("the populating call set no value")]
@@ -162,6 +170,9 @@ pub(crate) struct Prepared {
     pub(crate) ehr: EhrId,
     /// The value held before.
     pub(crate) previous: Option<ContextValue>,
+    /// One canonical JSON value per `input_map` member that evaluates to
+    /// a value, by its `parameter`.
+    pub(crate) inputs: BTreeMap<String, Box<RawValue>>,
 }
 
 /// Reads the EHR the value of `populating` is read against and the value
@@ -197,16 +208,43 @@ where
         None => (None, work_plan.record.ehr_id.clone()),
     };
     let ehr = EhrId::new(ehr.ok_or(PopulateError::NoEhr)?.value());
-    let previous = execution::values(&mut conn, execution_id, recording.subject)
+    let stored = execution::values(&mut conn, execution_id, recording.subject)
         .await
-        .map_err(PopulateError::Read)?
-        .into_iter()
-        .find(|value| value.variable == populating.variable.name && value.scope == scope);
+        .map_err(PopulateError::Read)?;
+    let previous = stored
+        .iter()
+        .find(|value| value.variable == populating.variable.name && value.scope == scope)
+        .cloned();
+    let mappings = match &populating.variable.populating_call {
+        Call::QueryCall(call) => call.input_map.as_deref().unwrap_or_default(),
+        Call::SystemCall(_) | Call::DecisionCall(_) => &[],
+    };
+    let mut inputs = BTreeMap::new();
+    if !mappings.is_empty() {
+        // NOTE: PROC 2.0.0 draft, "Data requirements and change detection": a variable is read through its populating call, whose input_map binds the query's parameters from the values its scope reads.
+        let state = Unit::new(&mut conn)
+            .state(execution_id, recording.subject)
+            .await
+            .map_err(|error| PopulateError::State(Box::new(error)))?;
+        let values = crate::timing::read_by(&state, scope.as_ref(), &stored);
+        let evaluated = arguments::evaluate(&state.definition, mappings, &values)
+            .map_err(PopulateError::Inputs)?;
+        for parameter in evaluated.parameters {
+            let value = serde_json::value::to_raw_value(&parameter.value).map_err(|source| {
+                PopulateError::Inputs(ArgumentError::Unwritable {
+                    parameter: parameter.name.clone(),
+                    source,
+                })
+            })?;
+            inputs.insert(parameter.name, value);
+        }
+    }
     Ok(Prepared {
         uid: work_plan.record.uid,
         scope,
         ehr,
         previous,
+        inputs,
     })
 }
 
@@ -229,7 +267,7 @@ where
             work_plan_execution: &read.uid,
             scope: read.scope.as_ref(),
             ehr: &read.ehr,
-            inputs: populating.inputs,
+            inputs: &read.inputs,
             previous: read.previous.as_ref(),
             header: &header,
         },

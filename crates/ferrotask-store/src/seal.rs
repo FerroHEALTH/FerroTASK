@@ -161,12 +161,107 @@ fn seal_algorithm(found: &str) -> Result<(), SealError> {
     }
 }
 
-/// The additional data of a value sealed under `key_id` for `column`.
-fn aad(key_id: Uuid, column: &str) -> Vec<u8> {
-    let mut aad = Vec::with_capacity(16 + column.len());
-    aad.extend_from_slice(key_id.as_bytes());
-    aad.extend_from_slice(column.as_bytes());
-    aad
+/// The column a sealed value belongs to, with the parts of its row that
+/// bind it there: `table.column`, then each part after a `/`.
+#[derive(Debug, Clone, Copy)]
+pub struct Column<'a> {
+    name: &'a str,
+    parts: [Option<Part<'a>>; 2],
+}
+
+/// One part of the row a sealed value is bound to.
+#[derive(Debug, Clone, Copy)]
+enum Part<'a> {
+    /// A row id, written as its hyphenated lowercase text.
+    Id(Uuid),
+    /// A name, such as a context variable's.
+    Text(&'a str),
+}
+
+impl<'a> Column<'a> {
+    /// The column `name` itself.
+    #[must_use]
+    pub const fn new(name: &'a str) -> Self {
+        Self {
+            name,
+            parts: [None, None],
+        }
+    }
+
+    /// The column `name` of the row `id`.
+    #[must_use]
+    pub const fn row(name: &'a str, id: Uuid) -> Self {
+        Self {
+            name,
+            parts: [Some(Part::Id(id)), None],
+        }
+    }
+
+    /// The column `name` of the value `text` in the row `id`.
+    #[must_use]
+    pub const fn named(name: &'a str, text: &'a str, id: Uuid) -> Self {
+        Self {
+            name,
+            parts: [Some(Part::Text(text)), Some(Part::Id(id))],
+        }
+    }
+}
+
+impl<'a> From<&'a str> for Column<'a> {
+    fn from(name: &'a str) -> Self {
+        Self::new(name)
+    }
+}
+
+/// The additional data most sealed values fit in without a heap buffer.
+const AAD_STACK: usize = 160;
+
+/// Calls `f` with the additional data of a value sealed under `key_id` for
+/// `column`: the key id's bytes, the column name and each part after a
+/// `/`, built on the stack when it fits.
+fn with_aad<R>(key_id: Uuid, column: Column<'_>, f: impl FnOnce(&[u8]) -> R) -> R {
+    let mut ids = [[0_u8; uuid::fmt::Hyphenated::LENGTH]; 2];
+    let mut pieces: [&[u8]; 6] = [
+        key_id.as_bytes(),
+        column.name.as_bytes(),
+        &[],
+        &[],
+        &[],
+        &[],
+    ];
+    for ((part, id), slots) in column
+        .parts
+        .iter()
+        .zip(&mut ids)
+        .zip(pieces.get_mut(2..).unwrap_or_default().chunks_mut(2))
+    {
+        let text: &[u8] = match part {
+            Some(Part::Id(uuid)) => uuid.hyphenated().encode_lower(id).as_bytes(),
+            Some(Part::Text(text)) => text.as_bytes(),
+            None => continue,
+        };
+        if let [separator, value] = slots {
+            *separator = b"/";
+            *value = text;
+        }
+    }
+    let length: usize = pieces.iter().map(|piece| piece.len()).sum();
+    let mut stack = [0_u8; AAD_STACK];
+    match stack.get_mut(..length) {
+        Some(buffer) => {
+            let mut rest: &mut [u8] = &mut *buffer;
+            for piece in pieces {
+                if let Some((head, tail)) =
+                    std::mem::take(&mut rest).split_at_mut_checked(piece.len())
+                {
+                    head.copy_from_slice(piece);
+                    rest = tail;
+                }
+            }
+            f(buffer)
+        }
+        None => f(&pieces.concat()),
+    }
 }
 
 /// Returns a random version 4 UUID from the operating system's random
@@ -307,8 +402,14 @@ impl SubjectKey {
     ///
     /// Returns [`SealError::Seal`] when AES-GCM refuses and
     /// [`SealError::Random`] when no nonce can be drawn.
-    pub fn seal(&self, column: &str, plaintext: &[u8]) -> Result<Vec<u8>, SealError> {
-        seal_with(&self.key, &aad(self.key_id, column), plaintext)
+    pub fn seal<'c>(
+        &self,
+        column: impl Into<Column<'c>>,
+        plaintext: &[u8],
+    ) -> Result<Vec<u8>, SealError> {
+        with_aad(self.key_id, column.into(), |aad| {
+            seal_with(&self.key, aad, plaintext)
+        })
     }
 
     /// Opens a value sealed for `column` whose row names `algorithm`.
@@ -317,14 +418,16 @@ impl SubjectKey {
     ///
     /// Returns [`SealError::Algorithm`] for another algorithm and
     /// [`SealError::Open`] for a value that does not open.
-    pub fn open(
+    pub fn open<'c>(
         &self,
-        column: &str,
+        column: impl Into<Column<'c>>,
         algorithm: &str,
         stored: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, SealError> {
         seal_algorithm(algorithm)?;
-        open_with(&self.key, &aad(self.key_id, column), stored)
+        with_aad(self.key_id, column.into(), |aad| {
+            open_with(&self.key, aad, stored)
+        })
     }
 }
 
@@ -399,11 +502,9 @@ impl Kek {
     /// Returns [`SealError::Seal`] when AES-GCM refuses and
     /// [`SealError::Random`] when no nonce can be drawn.
     pub fn wrap(&self, subject: &SubjectKey) -> Result<Vec<u8>, SealError> {
-        seal_with(
-            &self.key,
-            &aad(subject.key_id, WRAPPED_COLUMN),
-            subject.key.as_slice(),
-        )
+        with_aad(subject.key_id, Column::new(WRAPPED_COLUMN), |aad| {
+            seal_with(&self.key, aad, subject.key.as_slice())
+        })
     }
 
     /// Unwraps the key of `key_id` from `wrapped`, whose row names
@@ -420,7 +521,9 @@ impl Kek {
         wrapped: &[u8],
     ) -> Result<SubjectKey, SealError> {
         seal_algorithm(algorithm)?;
-        let opened = open_with(&self.key, &aad(key_id, WRAPPED_COLUMN), wrapped)?;
+        let opened = with_aad(key_id, Column::new(WRAPPED_COLUMN), |aad| {
+            open_with(&self.key, aad, wrapped)
+        })?;
         Ok(SubjectKey {
             key_id,
             key: key_bytes(&key_id.to_string(), &opened)?,
@@ -541,7 +644,46 @@ impl LookupKeys {
 
 #[cfg(test)]
 mod tests {
-    use super::{IdSource, Kek, LookupKey, LookupKeys, SealError, SubjectKey, clear_index};
+    use super::{
+        Column, IdSource, Kek, LookupKey, LookupKeys, SealError, SubjectKey, clear_index, with_aad,
+    };
+    use uuid::Uuid;
+
+    /// The additional data as the key id's bytes and `text`.
+    fn joined(key_id: Uuid, text: &str) -> Vec<u8> {
+        [key_id.as_bytes().as_slice(), text.as_bytes()].concat()
+    }
+
+    #[test]
+    fn a_column_s_additional_data_is_its_name_and_row_after_the_key_id() {
+        let (key_id, row) = (Uuid::from_u128(0xa1), Uuid::from_u128(0xb2));
+        let variable = "lactate".repeat(30);
+        let cases = [
+            (
+                Column::new("subject_key.wrapped_key"),
+                "subject_key.wrapped_key".to_owned(),
+            ),
+            (
+                Column::row("item_execution.record", row),
+                format!("item_execution.record/{row}"),
+            ),
+            (
+                Column::named("context_value.record", "lactate", row),
+                format!("context_value.record/lactate/{row}"),
+            ),
+            (
+                Column::named("context_value.record", &variable, row),
+                format!("context_value.record/{variable}/{row}"),
+            ),
+        ];
+        for (column, text) in cases {
+            assert_eq!(
+                joined(key_id, &text),
+                with_aad(key_id, column, <[u8]>::to_vec),
+                "{text}"
+            );
+        }
+    }
 
     fn test_kek() -> Kek {
         Kek::new("kek-test", &[0x4b; 32]).unwrap()
@@ -635,7 +777,7 @@ mod tests {
     #[test]
     fn a_value_and_a_key_sealed_by_the_aes_gcm_0_10_build_still_open() {
         let subject = SubjectKey {
-            key_id: uuid::Uuid::from_bytes([0x22; 16]),
+            key_id: Uuid::from_bytes([0x22; 16]),
             key: zeroize::Zeroizing::new([0x11; 32]),
             worklist: zeroize::Zeroizing::new([0x33; 32]),
         };
