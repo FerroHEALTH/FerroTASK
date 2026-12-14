@@ -1831,20 +1831,23 @@ engine makes by itself is recorded with `source` `system`, `timer`,
 `PROPOSAL` is that person's act: it is recorded with `source` `performer`,
 the person as `actor`, and the proposal's `uid` in the event's `proposal`.
 
-*Confirmation.* A move the engine derives from patient data is a proposal
-unless the definition lets it take effect at once: an enable whose
+*Confirmation.* A move the engine derives from patient data is a proposal:
+an enable whose
 preconditions read a patient-derived variable, a choice whose guards or
 selector read one, an exit or a state trigger whose condition reads one, and
 any move that follows from a decision task's output, a priority that
 follows from a patient-derived variable (<<_task_priority>>), and a
 dispatch whose arguments read one. `START_SPEC`, `EXIT_SPEC`,
 `CHOICE_GROUP`, `STATE_TRIGGER` and `DISPATCH_TASK` carry a `confirmation`
-of `required` or `none`; absent, it is `required`. A
+of `required` or `none`; absent, it is `required`. A definition SHALL NOT
+set `none` on a move derived from patient data, and a loader refuses one
+that does (D10); `none` and `required` agree on a move from workflow facts,
+which takes effect at once. A priority that follows from a patient-derived
+variable takes effect without a person only where the implementation
+authorises it (<<_task_priority>>). A
 proposed move is a `PROPOSAL` record in `pending` until a person confirms it
 (`confirm_move`) or rejects it (`reject_move`), or the engine withdraws it
-(<<_proposal_class>>). A definition sets `none` only for a move a clinical safety review accepted;
-an engine MAY refuse to load a definition with `confirmation = none` on a
-patient-derived move where its deployment does not allow it. Ground: GDPR
+(<<_proposal_class>>). Ground: GDPR
 Art 22 on decisions based solely on automated processing, and the
 human-oversight practice of decision support that informs a clinician and
 leaves the decision to them. FerroHEALTH's own design.
@@ -2658,8 +2661,7 @@ change matches those requirements, as for an external variable with
 
 Conditions that read a variable a decision set, or a patient-derived library
 expression, are patient-derived, so moves that follow from them are
-proposals unless the definition sets `confirmation = none`
-(<<_engine_moves_and_the_never_list>>). A decision call never commits to an
+proposals (<<_engine_moves_and_the_never_list>>). A decision call never commits to an
 EHR and never moves a task itself: what a module recommends reaches the
 plan only through the variables it binds and the conditions that read them.
 
@@ -3526,6 +3528,7 @@ fixed clock.
 |D7 |A definition naming a template conforms to it. |L refuses a definition that breaks a C_STRING pattern on `target_definition` in its template.
 |D8 |A loaded definition never changes, except its lifecycle state by `set_lifecycle_state`; loading different content under a loaded id is refused, and so is a lifecycle move that changes the required version modifier. |L refuses the second load; `set_lifecycle_state` from `release_candidate` to `published` is refused, from `published` to `deprecated` accepted.
 |D9 |A `published` definition carries `authentication` with a signature and an approval of its digest, and a loader refuses one in `rejected`. |L refuses a `published` definition without an approval and one in `rejected`; `create_execution` is refused for a published definition whose approval names another digest.
+|D10 |No `START_SPEC`, `EXIT_SPEC`, `CHOICE_GROUP`, `STATE_TRIGGER` or `DISPATCH_TASK` sets `confirmation = none` on a move derived from patient data (<<_engine_moves_and_the_never_list>>). |L refuses a start whose precondition, and a dispatch whose arguments, read a patient-derived variable with `confirmation = none`.
 |===
 
 === Execution rules (E)
