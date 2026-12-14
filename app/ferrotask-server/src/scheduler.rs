@@ -50,19 +50,14 @@ use uuid::Uuid;
 use crate::audit;
 use crate::journal::{Checked, Lane, LaneError};
 use crate::scheduler::answers::Answers;
-use crate::wake::Wake;
 
 pub mod answers;
 mod erased;
+mod rest;
 
 /// The scheduler tick: how long the loop waits before it looks again while
 /// due work is held, and the period of the lanes that tick.
 pub const TICK: Duration = Duration::from_secs(2);
-
-/// The longest a scheduler at rest sleeps when nothing falls due sooner: a
-/// bound on a wake-up no notification brings, such as a halt a fork
-/// resolution supersedes.
-const REST: Duration = Duration::from_secs(60);
 
 /// Waits one [`TICK`] or until `stop` is set, and returns whether the
 /// lane that waits should run again.
@@ -941,67 +936,6 @@ impl Scheduler {
             && let Err(error) = reevaluator.drain(now).await
         {
             tracing::warn!(error = %error, "the A2b re-evaluation failed; its marks stay for the next tick");
-        }
-    }
-
-    /// Ticks by the database clock until `stop` is set, then returns once
-    /// the firing in hand has committed or rolled back. A tick that stops
-    /// at its limit is followed by the next at once; once a tick has
-    /// drained the due timers and holds, the loop sleeps until the next due
-    /// instant, at most a minute, and wakes early when the store notifies
-    /// a change.
-    pub async fn run(self, mut stop: watch::Receiver<bool>) {
-        let wake = Wake::follow(&self.store, timer::DUE_CHANNEL, TICK);
-        loop {
-            loop {
-                if *stop.borrow() {
-                    return;
-                }
-                let tick = self.tick(ClaimInstant::Database, &stop).await;
-                if tick.drained || tick.stopped.is_some() || tick.expiry_stopped.is_some() {
-                    break;
-                }
-            }
-            let rest = self.rest().await;
-            tokio::select! {
-                () = tokio::time::sleep(rest) => {}
-                () = wake.woken() => {}
-                changed = stop.changed() => {
-                    if changed.is_err() {
-                        return;
-                    }
-                }
-            }
-        }
-    }
-
-    /// How long the loop may sleep after a drained tick: until the earliest
-    /// instant something it does falls due, [`TICK`] while due work is held
-    /// (a halt, safe mode, a lease), and at most [`REST`].
-    async fn rest(&self) -> Duration {
-        let next = match timer::next(self.store.pool()).await {
-            Ok(next) => next,
-            Err(error) => {
-                tracing::warn!(error = %error, "the scheduler's next due instant could not be read");
-                return TICK;
-            }
-        };
-        let mut due = next.due;
-        let mut marked = next.erased;
-        if self.rereader.is_some() {
-            due = due.into_iter().chain(next.stale).min();
-            marked |= next.reread;
-        }
-        if self.reevaluator.is_some() {
-            marked |= next.reevaluation;
-        }
-        match due.map(|due| due.duration_since(next.now)) {
-            _ if marked => TICK,
-            None => REST,
-            Some(left) => Duration::try_from(left)
-                .ok()
-                .filter(|left| !left.is_zero())
-                .map_or(TICK, |left| left.min(REST)),
         }
     }
 }
