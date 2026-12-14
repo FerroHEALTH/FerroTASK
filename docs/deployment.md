@@ -285,7 +285,7 @@ FerroTASK piece waits for its release.
 | OpenPGP signatures of the journal and the anchors | `ferrohealth-openpgp-pq` |
 | Per-client evaluation concurrency (`docs/architecture.md` section 25.6) | `ferrohealth-server` `caller_concurrency`, with the bounds FerroTASK's `limits` reads from the `limits` setting |
 | Journal sink object store TLS | `[journal.sink.tls]`, `ferrohealth-config` `tls::TlsClientSection` built by `ferrohealth-smart` `config::ServerTls` over the family provider, with revocation clearance |
-| Perf gate against the previous release (`docs/architecture.md` section 16) | `ferrohealth-perf`, not yet run (#97) |
+| Perf gate against the previous release (`docs/architecture.md` section 16) | `ferrohealth-perf ab` over `perf/plan.toml`, on the release lane and on dispatch (`scripts/perf/gate.sh`) |
 
 No CORS layer is mounted: no browser calls the API across origins.
 

@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The plan of the performance gate (#871): ferrohealth-perf's A/B mode over
+# two arms that `ferrotask-bench perf-arm` prepares, each its own tree's
+# server over its own store seeded to the reference load of 50,000 active
+# executions. Every request carries the arm's token (@TOKEN@). The executions
+# are named the same in both arms, so the counter `n` suspends the same one
+# on each, at the row version the seeding left (@VERSION@). Three requests
+# keep the item count odd, so the follower's requests land half an interval
+# after the leader's of the same item. No specification governs the gate:
+# our own design.
+
+[idle]
+duration_secs = 60
+max_cpu_percent = 2.0
+max_transactions_per_second = 5.0
+settle_secs = 11
+
+[load]
+rate = 15.0
+warmup_secs = 10
+duration_secs = 60
+
+[tolerance]
+latency = 0.25
+throughput = 0.2
+memory = 0.2
+cpu = 0.25
+transactions = 0.1
+
+[vars.n]
+kind = "counter"
+width = 12
+
+# A page of 20 of the caller's worklist (PROC 2.0.0 draft, "Worklist
+# operations").
+[[requests]]
+group = "worklist"
+method = "GET"
+path = "/ferrotask/rest/openehr/v1/worklist?fetch=20"
+status = 200
+headers = { authorization = "Bearer @TOKEN@" }
+
+# A page of 20 of the execution listing.
+[[requests]]
+group = "executions"
+method = "GET"
+path = "/ferrotask/rest/openehr/v1/work_plan_execution?fetch=20"
+status = 200
+headers = { authorization = "Bearer @TOKEN@" }
+
+# One execution suspended under If-Match, a status move with its event and
+# the suspension of its open tasks.
+[[requests]]
+group = "suspend"
+method = "POST"
+path = "/ferrotask/rest/openehr/v1/work_plan_execution/0196f1f4-8c3a-4d2e-9b1a-{{n}}/status"
+status = 201
+body = '{"to_status":"suspended"}'
+headers = { authorization = "Bearer @TOKEN@", content-type = "application/json", if-match = '"0196f1f4-8c3a-4d2e-9b1a-{{n}}::@VERSION@"' }

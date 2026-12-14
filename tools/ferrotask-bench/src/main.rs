@@ -45,6 +45,10 @@
 //! draft master10, "Kept results and decision records"), and what one
 //! evaluation of each example module costs in allocations, bytes and time
 //! (#889); `--cost-only` measures the cost alone.
+//!
+//! `ferrotask-bench perf-arm --binary <ferrotask> --dir <dir> --port <port>`
+//! prepares and serves one arm of the performance gate (#871): a store
+//! seeded to the reference load and its server, until a stop signal.
 #![expect(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -60,6 +64,7 @@ mod definition;
 mod evaluation;
 mod history;
 mod jobs;
+mod perf_arm;
 mod retrieve;
 
 use std::path::{Path, PathBuf};
@@ -99,6 +104,9 @@ enum Command {
     /// The storage decision records take, every result kept and only the
     /// results the keep rule keeps.
     Evaluation(evaluation::Options),
+    /// One arm of the performance gate: a seeded store and its server,
+    /// served until a stop signal.
+    PerfArm(perf_arm::Options),
 }
 
 /// The results file a run writes.
@@ -128,6 +136,7 @@ fn main() -> ExitCode {
         Command::Definition(options) => runtime.block_on(definition::run(&options)).map_err(report),
         Command::Retrieve(options) => runtime.block_on(retrieve::run(&options)).map_err(report),
         Command::Evaluation(options) => runtime.block_on(evaluation::run(&options)).map_err(report),
+        Command::PerfArm(options) => runtime.block_on(perf_arm::run(&options)).map_err(report),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,
