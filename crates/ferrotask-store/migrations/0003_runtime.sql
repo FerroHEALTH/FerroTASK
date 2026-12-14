@@ -808,15 +808,14 @@ CREATE TRIGGER dispatch_keeps_sender BEFORE UPDATE ON dispatch
 -- by the dispatch lane (section 7.6): a mark per task, made by the store's
 -- own trigger in the transaction that makes the task available, so it
 -- survives a restart. The lane drops the mark once the task is dispatched
--- or is no system request; a refused dispatch keeps it, held with its
--- refusal until the settings move past held_version. It names no patient.
+-- or is no system request; a proposed or refused dispatch keeps it, held
+-- until the settings move past held_version or a context value of its
+-- execution changes. It names no patient.
 CREATE TABLE dispatch_due (
   item_execution_id uuid PRIMARY KEY REFERENCES item_execution (item_execution_id)
     ON DELETE CASCADE,
   marked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  held_version bigint,
-  refusal text CHECK (refusal <> ''),
-  CONSTRAINT dispatch_due_held_with_refusal CHECK ((held_version IS NULL) = (refusal IS NULL))
+  held_version bigint
 );
 
 CREATE FUNCTION mark_dispatch_due() RETURNS trigger
@@ -834,6 +833,21 @@ $mark$;
 CREATE TRIGGER item_execution_marks_dispatch_due AFTER INSERT OR UPDATE OF state ON item_execution
   FOR EACH ROW WHEN (NOT NEW.is_group AND NEW.state = 'available')
   EXECUTE FUNCTION mark_dispatch_due();
+
+CREATE FUNCTION rearm_dispatch_due() RETURNS trigger
+LANGUAGE plpgsql AS $rearm$
+BEGIN
+  UPDATE dispatch_due d SET held_version = NULL
+    FROM item_execution i
+    WHERE i.item_execution_id = d.item_execution_id
+      AND i.execution_id = NEW.execution_id AND d.held_version IS NOT NULL;
+  RETURN NEW;
+END
+$rearm$;
+
+CREATE TRIGGER context_value_rearms_dispatch_due
+  AFTER INSERT OR UPDATE OF value_state, record, record_sealed ON context_value
+  FOR EACH ROW EXECUTE FUNCTION rearm_dispatch_due();
 
 CREATE FUNCTION refuse_proposal_reopen() RETURNS trigger
 LANGUAGE plpgsql AS $$

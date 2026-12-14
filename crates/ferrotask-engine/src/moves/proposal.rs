@@ -15,8 +15,11 @@
 //! for a required task ("Availability"). [`withdraw`] is the engine's end
 //! of a proposal whose basis no longer gives the move or whose target ended.
 
+use std::fmt;
+
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
+use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
 use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
 use openehr_proc::draft::proc_2_0::execution::proposal_kind::ProposalKind;
 use openehr_proc::draft::proc_2_0::execution::proposal_state::ProposalState;
@@ -69,6 +72,9 @@ pub struct Candidate {
     pub branch_id: Option<String>,
     /// For `priority`, the priority it would set.
     pub priority: Option<TerminologyCode>,
+    /// For `dispatch`, the call's inputs as evaluated now, which a
+    /// confirmation sends unchanged.
+    pub arguments: Option<Vec<ParameterValue>>,
     /// The names of the patient-derived variables the move rests on.
     pub basis: Vec<String>,
 }
@@ -130,18 +136,30 @@ pub enum Act {
     Choose(String),
     /// The priority the target task takes.
     Priority(TerminologyCode),
+    /// The dispatch of the target task with the proposal's `arguments`,
+    /// which the dispatch lane sends as the person's act.
+    Dispatch(Move),
     /// The move of a group, choice or plan the executor applies.
     Scope,
 }
 
 /// The attribution of the move a confirmation applies, for its own event:
 /// `source` `performer`, the person as `actor` and the proposal's `uid`.
-#[derive(Debug, Clone, PartialEq)]
+/// Its `Debug` rendering names no person.
+#[derive(Clone, PartialEq)]
 pub struct Attribution {
     /// The confirming person.
     pub actor: PartyProxy,
     /// The proposal whose confirmation the move is.
     pub proposal: HierObjectId,
+}
+
+impl fmt::Debug for Attribution {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Attribution")
+            .field("proposal", &self.proposal)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Attribution {
@@ -158,8 +176,9 @@ pub struct Made {
     pub event: Pending,
 }
 
-/// A proposal decided or withdrawn.
-#[derive(Debug, Clone, PartialEq)]
+/// A proposal decided or withdrawn. Its `Debug` rendering names no person
+/// and no argument's value.
+#[derive(Clone, PartialEq)]
 pub struct Decided {
     /// The proposal in its new state.
     pub proposal: Proposal,
@@ -169,6 +188,18 @@ pub struct Decided {
     pub act: Option<Act>,
     /// For a confirmation, the attribution of the move.
     pub attribution: Option<Attribution>,
+}
+
+impl fmt::Debug for Decided {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Decided")
+            .field("proposal", &self.proposal.uid)
+            .field("kind", &self.proposal.kind)
+            .field("state", &self.proposal.state)
+            .field("act", &self.act)
+            .field("attribution", &self.attribution)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A step on a proposal that is refused.
@@ -185,6 +216,10 @@ pub enum ProposalRefusal {
     /// `choice` (`Inv_choice_branch`).
     #[error("a branch_id is given if and only if the kind is choice")]
     BranchMismatch,
+    /// `arguments` is present on a kind other than `dispatch`, or absent on
+    /// a `dispatch` (`Inv_dispatch_arguments`).
+    #[error("arguments are given if and only if the kind is dispatch")]
+    ArgumentsMismatch,
     /// `priority` is present on a kind other than `priority`, or absent on
     /// a `priority` (`Inv_priority_value`).
     #[error("a priority is given if and only if the kind is priority")]
@@ -237,6 +272,9 @@ pub fn propose(
     if (candidate.kind == ProposalKind::Choice) != candidate.branch_id.is_some() {
         return Err(ProposalRefusal::BranchMismatch);
     }
+    if (candidate.kind == ProposalKind::Dispatch) != candidate.arguments.is_some() {
+        return Err(ProposalRefusal::ArgumentsMismatch);
+    }
     act(
         &candidate.kind,
         (
@@ -265,7 +303,7 @@ pub fn propose(
         transition: candidate.transition,
         branch_id: candidate.branch_id,
         priority: candidate.priority.map(Box::new),
-        arguments: None,
+        arguments: candidate.arguments,
         basis: (!candidate.basis.is_empty()).then_some(candidate.basis),
         results: None,
         state: ProposalState::Pending,
@@ -430,13 +468,10 @@ fn act(
     }
     match (kind, transition) {
         (ProposalKind::Other(kind), _) => Err(ProposalRefusal::NotAKind(kind.clone())),
-        // TODO(#905): confirm a dispatch proposal with its frozen arguments.
-        (ProposalKind::Dispatch, _) => Err(ProposalRefusal::NotAKind(kind.as_str().to_owned())),
         (ProposalKind::Priority, None) => match (target, priority) {
             (Target::Task { .. }, Some(priority)) => Ok(Act::Priority(priority.clone())),
             _ => Err(ProposalRefusal::TargetMismatch),
         },
-        (ProposalKind::Priority, Some(_)) => Err(ProposalRefusal::TransitionMismatch),
         (ProposalKind::Choice, None) => branch_id
             .map(|branch| Act::Choose(branch.to_owned()))
             .ok_or(ProposalRefusal::BranchMismatch),
@@ -463,7 +498,8 @@ fn act(
             ProposalKind::Enable
             | ProposalKind::Exit
             | ProposalKind::Trigger
-            | ProposalKind::DecisionMove,
+            | ProposalKind::DecisionMove
+            | ProposalKind::Dispatch,
             Some(verb),
         ) => {
             if (*kind == ProposalKind::Enable) != (*verb == TaskTransition::Enable) {
@@ -478,16 +514,16 @@ fn act(
             else {
                 return Err(ProposalRefusal::TargetMismatch);
             };
-            Ok(Act::Task(task_move(
-                *item,
-                state,
-                verb.clone(),
-                Cause::Confirmed(engine.clone()),
-            )?))
+            let step = task_move(*item, state, verb.clone(), Cause::Confirmed(engine.clone()))?;
+            Ok(if *kind == ProposalKind::Dispatch {
+                Act::Dispatch(step)
+            } else {
+                Act::Task(step)
+            })
         }
-        (ProposalKind::Enable | ProposalKind::Choice | ProposalKind::DataAbsent, _) => {
-            Err(ProposalRefusal::TransitionMismatch)
-        }
+        (ProposalKind::Enable | ProposalKind::Choice | ProposalKind::DataAbsent, _)
+        | (ProposalKind::Priority, Some(_))
+        | (ProposalKind::Dispatch, None) => Err(ProposalRefusal::TransitionMismatch),
     }
 }
 

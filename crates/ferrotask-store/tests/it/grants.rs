@@ -92,7 +92,6 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("occurrence", &["DELETE", "INSERT", "SELECT"]),
     ("dispatch_due", &["DELETE", "INSERT", "SELECT"]),
     ("dispatch_due.held_version", &["UPDATE"]),
-    ("dispatch_due.refusal", &["UPDATE"]),
     ("reevaluation", &["DELETE", "INSERT", "SELECT"]),
     ("reevaluation.marked_at", &["UPDATE"]),
     ("pg_control_system()", &["EXECUTE"]),

@@ -168,6 +168,8 @@ cases/E28/update-before-activation.case.json
 cases/E29/a-pin-stays.case.json
 cases/E29/applied-under-a-grant.case.json
 cases/E29/proposed-without-an-authorisation.case.json
+cases/E30/arguments-frozen-in-the-proposal.case.json
+cases/E30/withdrawn-when-the-operation-changes.case.json
 cases/E3/closed-table.case.json
 cases/E4/any-join-cancels-open-members.case.json
 cases/E4/choice-with-no-true-condition-cancelled.case.json
@@ -203,8 +205,7 @@ cases/W5/proposal-decided-once-by-an-entitled-caller.case.json
 cases/W6/stated-owner-roles.case.json
 pending D9: the approval of a published definition (#902)
 pending E11: the dispatch worker that mints each correlation id (#850)
-pending E30: dispatch proposals with frozen arguments (#905)
 pending S1: subscribe (#788)
 pending W1: the worklist (#834)
 pending W4: population counts (#834)
-total 207
+total 208
