@@ -2073,10 +2073,15 @@ dependencies = [
 name = "ferrotask-bench"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "axum",
  "clap",
  "dhat",
+ "ehds-logging",
+ "ferrohealth-health",
  "ferrohealth-openpgp-pq",
  "ferrohealth-secret",
+ "ferrohealth-server 0.17.0",
  "ferrohealth-smart",
  "ferrotask-cdr",
  "ferrotask-cds",
@@ -2092,6 +2097,7 @@ dependencies = [
  "openehr-its",
  "openehr-proc",
  "openehr-rm",
+ "rcgen",
  "rustls",
  "serde",
  "serde_json",
