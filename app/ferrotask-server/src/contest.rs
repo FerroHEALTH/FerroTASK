@@ -254,15 +254,7 @@ impl Contests {
             .await
             .map_err(Refusal::Unrecorded)?;
         let read = async {
-            if !person.holds(Role::Reviewer) {
-                return Err(Refusal::Forbidden);
-            }
-            let mut conn = self
-                .store
-                .pool()
-                .acquire()
-                .await
-                .map_err(|error| Refusal::Store(error.into()))?;
+            let mut conn = self.reviewing(person).await?;
             Ok(contest::open_contests(&mut conn).await?)
         }
         .await;
@@ -287,21 +279,28 @@ impl Contests {
             .await
             .map_err(Refusal::Unrecorded)?;
         let read = async {
-            if !person.holds(Role::Reviewer) {
-                return Err(Refusal::Forbidden);
-            }
-            let mut conn = self
-                .store
-                .pool()
-                .acquire()
-                .await
-                .map_err(|error| Refusal::Store(error.into()))?;
+            let mut conn = self.reviewing(person).await?;
             Ok(contest::statement(&mut conn, &self.kek, contest).await?)
         }
         .await;
         let label = contest.to_string();
         settle(place, Step::ContestStatement(&label), person, read.as_ref()).await;
         read
+    }
+
+    /// A connection for `person`, who holds the reviewing role.
+    async fn reviewing(
+        &self,
+        person: &Person,
+    ) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>, Refusal> {
+        if !person.holds(Role::Reviewer) {
+            return Err(Refusal::Forbidden);
+        }
+        self.store
+            .pool()
+            .acquire()
+            .await
+            .map_err(|error| Refusal::Store(error.into()))
     }
 
     async fn begin(&self) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, Refusal> {

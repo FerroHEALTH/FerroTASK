@@ -25,7 +25,8 @@ use openehr_proc::draft::proc_2_0::definition::trigger_edge::TriggerEdge;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 
-use crate::condition::context::Origin;
+use crate::condition::compile::Condition;
+use crate::condition::context::{Origin, PlanContext};
 use crate::condition::outcome::{self, OutcomeError};
 use crate::group::Classification;
 
@@ -39,6 +40,24 @@ pub struct Basis {
 }
 
 impl Basis {
+    /// The basis of `condition` over `context`: the patient-derived
+    /// variables it reads, and patient-derived when it reads any.
+    pub(crate) fn read_by(context: &PlanContext, condition: &Condition) -> Self {
+        let variables = context
+            .names()
+            .filter(|name| {
+                context.reads(condition, name) && context.origin_of(name) == Some(Origin::Patient)
+            })
+            .map(|name| name.as_str().to_owned())
+            .collect::<Vec<_>>();
+        let origin = if variables.is_empty() {
+            condition.origin()
+        } else {
+            Origin::Patient
+        };
+        Self { origin, variables }
+    }
+
     fn workflow() -> Self {
         Self {
             origin: Origin::Workflow,
@@ -236,19 +255,7 @@ fn classified(
     let (bound, states) = outcome::bind(&context, values)?;
     let holds = condition.holds(&bound).map_err(OutcomeError::Evaluation)?;
     let classification = outcome::classification(holds, &condition, &context, &states);
-    let variables = context
-        .names()
-        .filter(|name| {
-            context.reads(&condition, name) && context.origin_of(name) == Some(Origin::Patient)
-        })
-        .map(|name| name.as_str().to_owned())
-        .collect::<Vec<_>>();
-    let origin = if variables.is_empty() {
-        condition.origin()
-    } else {
-        Origin::Patient
-    };
-    Ok((classification, Basis { origin, variables }))
+    Ok((classification, Basis::read_by(&context, &condition)))
 }
 
 /// The origin of what can start an item, read from `start` unevaluated.

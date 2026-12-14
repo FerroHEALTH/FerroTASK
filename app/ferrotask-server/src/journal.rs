@@ -27,6 +27,7 @@ use tokio::sync::Notify;
 
 use crate::settings::schema::{Groups, Journal};
 use crate::settings::snapshot::SettingsCache;
+use ferrohealth_server::run::Failure;
 
 /// One journal pass that failed.
 #[derive(Debug, thiserror::Error)]
@@ -256,4 +257,34 @@ impl Lane {
             }
         }
     }
+}
+
+/// The privacy store and the journal lane its privacy role signs through.
+pub(crate) async fn privacy_lane(
+    options: Option<&ferrotask_store::transport::StoreOptions>,
+    key: crate::config::keys::JournalKey,
+    sink: Sink,
+) -> Result<(Store, Arc<Lane>), Failure> {
+    let store = crate::connect(options, "store.privacy_url").await?;
+    let lane = Lane::new(
+        store.clone(),
+        sink,
+        Arc::new(key.into_role(SigningRole::Privacy)),
+    );
+    Ok((store, lane))
+}
+
+/// Publishes what `lane` owes before the privacy `job` writes, and returns
+/// the store's segment policy.
+pub(crate) async fn passed(
+    store: &Store,
+    lane: &Lane,
+    job: &str,
+) -> Result<SegmentPolicy, Failure> {
+    let policy = crate::store_policy(store).await?;
+    lane.pass(policy).await.map_err(|error| {
+        Failure::from(error)
+            .with_context(format!("the journal sink or the store refuses the {job}"))
+    })?;
+    Ok(policy)
 }
