@@ -163,7 +163,7 @@ async fn an_accepted_suggestion_joins_the_record_and_offers_each_action_once_and
         async move {
         let cdr = cdr().await.unwrap();
         let seed = seeded(&cdr, 1, 2).await;
-        let bed = Bed::new(adapter(&cdr), true, Exchange).await;
+        let bed = Bed::new(adapter(&cdr), Exchange).await;
         let patient = seed.ehrs[0].subject.id().to_owned();
         let card = bed.card(&patient).await;
         let uuid = Uuid::parse_str(card["uuid"].as_str().unwrap()).unwrap();
@@ -259,7 +259,7 @@ async fn an_item_for_a_card_of_another_client_or_never_issued_is_refused_and_log
             let logs = logs();
             let cdr = cdr().await.unwrap();
             let seed = seeded(&cdr, 1, 1).await;
-            let bed = Bed::new(adapter(&cdr), true, Exchange).await;
+            let bed = Bed::new(adapter(&cdr), Exchange).await;
             let card = bed.card(seed.ehrs[0].subject.id()).await;
             let elsewhere = bed.feedback(1, SERVICE, &accepted(&card)).await;
             assert_eq!(

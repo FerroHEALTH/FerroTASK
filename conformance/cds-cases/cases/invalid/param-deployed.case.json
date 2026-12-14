@@ -35,8 +35,14 @@
     ]
   },
   "deployment": {
-    "parameters": {
-      "cut_off": "90"
+    "deployment": {
+      "parameters": [
+        {
+          "_type": "NAMED_VALUE",
+          "name": "cut_off",
+          "value": 90
+        }
+      ]
     }
   },
   "expect": {

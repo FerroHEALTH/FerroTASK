@@ -35,7 +35,6 @@ use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTi
 use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
 use openehr_cds::draft::cds_3_0::result::evaluation_status::EvaluationStatus;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
-use serde_json::value::RawValue;
 use uuid::Uuid;
 
 use crate::deploy_e2e::approve;
@@ -173,7 +172,8 @@ async fn loaded(adapter: &ItsRestCdr) -> Arc<LoadedModule> {
     ModuleSet::default().load(&module(), &context).unwrap()
 }
 
-/// A request to evaluate `module` for `ehr` now, for no clinical use.
+/// A request to evaluate `module` for `ehr` now, for no clinical use, that
+/// keeps its result.
 fn request(module: &LoadedModule, ehr: &EhrId) -> EvaluationRequest {
     let instant: Iso8601DateTime = serde_json::from_str(
         r#"{"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00+01:00"}"#,
@@ -190,7 +190,7 @@ fn request(module: &LoadedModule, ehr: &EhrId) -> EvaluationRequest {
         requested_time: instant.clone(),
         instant,
         request_id: Some("e2e-evaluation".to_owned()),
-        record: None,
+        record: Some(true),
         context: None,
     }
 }
@@ -218,8 +218,10 @@ async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
                 .iter()
                 .map(|requirement| requirement.stored_query(&hash))
                 .collect();
-            let settings =
-                RawValue::from_string(r#"{"hooks":["patient-view"]}"#.to_owned()).unwrap();
+            let settings = crate::hooks_e2e::deployment(
+                "org.example::deployed.v1.0.0",
+                &serde_json::json!({}),
+            );
             Deployer::new(stores.application.clone(), stores.lane(&stores.application))
                 .deploy(
                     &adapter,
@@ -255,7 +257,9 @@ async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
                     &NoTerminology,
                 )
                 .await
-                .unwrap();
+                .unwrap()
+                .result
+                .uid;
             let result = service.get_result(&uid, &adapter).await.unwrap();
             assert_eq!(EvaluationStatus::Completed, result.status, "{result:?}");
             let count = result

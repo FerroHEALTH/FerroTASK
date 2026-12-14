@@ -13,7 +13,6 @@
 //! fewer rows than the window keeps. No specification governs the
 //! benchmark: FerroTASK's own design.
 
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use ferrotask_cdr::adapter::ItsRestCdr;
@@ -286,7 +285,7 @@ pub(crate) async fn run(options: &Options) -> Result<bool, RetrieveBenchError> {
             after,
         });
     }
-    write(
+    crate::write::<RetrieveBenchError>(
         &options.output.out,
         &Results {
             benchmark: "retrieve",
@@ -300,14 +299,4 @@ pub(crate) async fn run(options: &Options) -> Result<bool, RetrieveBenchError> {
         eprintln!("a window's query returned fewer rows than the window keeps");
     }
     Ok(sound)
-}
-
-fn write(path: &Path, results: &Results) -> Result<(), RetrieveBenchError> {
-    let mut text = serde_json::to_string_pretty(results)?;
-    text.push('\n');
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, text)?;
-    Ok(())
 }

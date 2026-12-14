@@ -359,6 +359,10 @@ pub struct Current {
     pub artefact_hash: Vec<u8>,
     /// What it serves, as JSON.
     pub settings: String,
+    /// The subject of the person who wrote it.
+    pub set_by: String,
+    /// When it was written, RFC 3339 in UTC.
+    pub set_at: String,
 }
 
 /// Returns the current version of `deployment`, `None` when it has none.
@@ -370,18 +374,23 @@ pub async fn current(
     conn: &mut PgConnection,
     deployment: &DeploymentId,
 ) -> Result<Option<Current>, DeploymentError> {
-    let row: Option<(i32, Vec<u8>, String)> = sqlx::query_as(
-        "SELECT version, artefact_hash, settings::text FROM deployment \
-         WHERE deployment_id = $1::uuid ORDER BY version DESC LIMIT 1",
+    let row: Option<(i32, Vec<u8>, String, String, String)> = sqlx::query_as(
+        "SELECT version, artefact_hash, settings::text, set_by, \
+         to_char(set_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
+         FROM deployment WHERE deployment_id = $1::uuid ORDER BY version DESC LIMIT 1",
     )
     .bind(deployment.as_str())
     .fetch_optional(&mut *conn)
     .await?;
-    Ok(row.map(|(version, artefact_hash, settings)| Current {
-        version,
-        artefact_hash,
-        settings,
-    }))
+    Ok(row.map(
+        |(version, artefact_hash, settings, set_by, set_at)| Current {
+            version,
+            artefact_hash,
+            settings,
+            set_by,
+            set_at,
+        },
+    ))
 }
 
 /// One version of a deployment as its revision history lists it.

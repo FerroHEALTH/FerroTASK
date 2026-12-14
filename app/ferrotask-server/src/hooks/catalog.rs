@@ -5,10 +5,10 @@
 //! (`docs/architecture.md` sections 11.1 and 11.2; CDS 3.0.0 draft, "REST
 //! binding (ITS)").
 //!
-//! A deployment of a decision module states what it serves as its settings
-//! ([`Settings`]): its `TRIGGER_BINDING`s, the default language of its card
-//! text, the parameter values in force and the data category its decision
-//! records are retained under. One binding of kind `cds_hook` is one CDS
+//! A deployment of a decision module is the governance profile's
+//! `DEPLOYMENT` ([`Deployment`]): its `TRIGGER_BINDING`s, the default
+//! language of its card text, the parameter values in force and the data
+//! category its decision records are retained under. One binding of kind `cds_hook` is one CDS
 //! Service ([`Service`]), listed by its `service_id`. [`StoreCatalog`] reads
 //! the current version of every such deployment whose approval is in force,
 //! loads its module against the OPTs the approval names, with the modules
@@ -24,40 +24,17 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::canonical::{NoModuleObject, signed_form};
-use ferrotask_cds::load::LoadContext;
+use ferrotask_cds::load::{LoadContext, deployed_literals};
+use ferrotask_cds::refusal::LoadError;
 use ferrotask_cds::set::{LoadedModule, ModuleSet};
 use ferrotask_cds::trust::Keyring;
-use ferrotask_engine::governance::TriggerBinding;
+use ferrotask_engine::governance::{Deployment, TriggerBinding};
 use ferrotask_store::hook::{self, Serving};
 use ferrotask_store::store::Store;
 use ferrotask_tp::source::DefinitionSource;
-use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
 use openehr_cds::draft::cds_3_0::result::trigger_kind::TriggerKind;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde::Deserialize;
-
-/// What a deployment of a decision module serves, its settings JSON.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Settings {
-    /// The triggers it serves (CDS 3.0.0 draft, `DEPLOYMENT.triggers`).
-    #[serde(default)]
-    pub triggers: Vec<TriggerBinding>,
-    /// The default language of its card text, an ISO 639-1 code (CDS 3.0.0
-    /// draft, `DEPLOYMENT.language`).
-    #[serde(default)]
-    pub language: Option<String>,
-    /// The parameter values in force, each an EL literal, by name.
-    #[serde(default)]
-    pub parameters: BTreeMap<String, String>,
-    /// The data category its decision records are retained under (section
-    /// 8.1, Retention).
-    pub data_category: String,
-    /// The deployment's ceiling for the module, `proposal` when absent (CDS
-    /// 3.0.0 draft master03).
-    #[serde(default)]
-    pub automation_ceiling: Option<AutomationCeiling>,
-}
 
 /// One deployed decision module, whatever hooks it binds.
 #[derive(Debug, Clone)]
@@ -66,8 +43,10 @@ pub struct Deployed {
     pub deployment_id: String,
     /// The loaded module.
     pub module: Arc<LoadedModule>,
-    /// What the deployment serves.
-    pub settings: Settings,
+    /// The deployment as the governance profile's `DEPLOYMENT`.
+    pub deployment: Deployment,
+    /// The parameter values in force, each an EL literal, by name.
+    pub parameters: BTreeMap<String, String>,
     /// The OPT hashes its approval names, the program it runs.
     pub template_hashes: Vec<[u8; 32]>,
 }
@@ -346,7 +325,7 @@ fn load(
     definitions: &Definitions,
     keyring: &Keyring,
 ) -> Result<Deployed, String> {
-    let settings: Settings =
+    let profile: Deployment =
         serde_json::from_str(&deployment.settings).map_err(|error| error.to_string())?;
     let artefacts =
         Artefacts::new(deployment.templates.iter().cloned()).map_err(|error| error.to_string())?;
@@ -360,6 +339,8 @@ fn load(
     if module.content_hash().as_slice() != deployment.artefact_hash.as_slice() {
         return Err("the stored module under its identifier is another upload".to_owned());
     }
+    let parameters = deployed_literals(&module, &profile.parameters)
+        .map_err(|name| format!("the deployed value of `{name}` does not read"))?;
     let template_hashes = deployment
         .template_hashes
         .iter()
@@ -369,15 +350,68 @@ fn load(
     Ok(Deployed {
         deployment_id: deployment.deployment_id.clone(),
         module,
-        settings,
+        deployment: profile,
+        parameters,
         template_hashes,
     })
+}
+
+/// Why a deployment of a decision module was refused.
+#[derive(Debug)]
+pub enum Unloadable {
+    /// The deployment fails one or more load checks (CDS 3.0.0 draft
+    /// master13; the governance profile, "Deployments").
+    Refused(LoadError),
+    /// The module, an import or a template does not load.
+    Unread(String),
+    /// The store could not be read.
+    Store(sqlx::Error),
+}
+
+/// Loads the stored module `id` with its imports against `templates`, the
+/// OPTs its approval names, and checks `deployment` of it, `new` for a
+/// first version.
+///
+/// # Errors
+///
+/// Returns [`Unloadable`] when the store cannot be read, the module does not
+/// load or the deployment fails a load check.
+pub async fn deployable(
+    conn: &mut sqlx::PgConnection,
+    id: &str,
+    templates: Vec<Vec<u8>>,
+    keyring: &Keyring,
+    (deployment, new): (&Deployment, bool),
+) -> Result<Arc<LoadedModule>, Unloadable> {
+    let modules: Forms = hook::modules(conn)
+        .await
+        .map_err(Unloadable::Store)?
+        .into_iter()
+        .map(|(id, canonical, authentication)| {
+            let form = signed_form(&canonical, authentication.as_deref());
+            (id, form)
+        })
+        .collect();
+    let definitions = Definitions::read(&hook::definitions(conn).await.map_err(Unloadable::Store)?);
+    let artefacts =
+        Artefacts::new(templates).map_err(|error| Unloadable::Unread(error.to_string()))?;
+    let context = LoadContext {
+        keyring,
+        artefacts: &artefacts,
+        definitions: &definitions,
+    };
+    let mut set = ModuleSet::default();
+    let module =
+        load_with_imports(&mut set, id, &modules, &context, 0).map_err(Unloadable::Unread)?;
+    set.check_deployment(&module, (deployment, new), &context)
+        .map_err(Unloadable::Refused)?;
+    Ok(module)
 }
 
 /// A service per hook `deployed` binds.
 fn bindings(deployed: &Deployed) -> Vec<Service> {
     deployed
-        .settings
+        .deployment
         .triggers
         .iter()
         .filter_map(Binding::of)
@@ -385,9 +419,9 @@ fn bindings(deployed: &Deployed) -> Vec<Service> {
             binding,
             deployment_id: deployed.deployment_id.clone(),
             module: Arc::clone(&deployed.module),
-            parameters: deployed.settings.parameters.clone(),
-            data_category: deployed.settings.data_category.clone(),
-            language: deployed.settings.language.clone(),
+            parameters: deployed.parameters.clone(),
+            data_category: deployed.deployment.data_category.code_string.clone(),
+            language: deployed.deployment.language.clone(),
         })
         .collect()
 }

@@ -3,7 +3,7 @@
   "info": {
     "title": "FerroTASK REST API",
     "version": "v1",
-    "description": "The PROC 2.0.0 draft's service operations bound to HTTP as an openEHR ITS-REST binding under /ferrotask/rest/openehr/v1 (docs/architecture.md section 11.1; the drafts' chapter REST binding (ITS)). Every refusal is RFC 9457 problem details (application/problem+json) whose codes extension member names its codes of the openehr_proc or openehr_cds terminology.",
+    "description": "The PROC 2.0.0 draft's service operations bound to HTTP as an openEHR ITS-REST binding under /ferrotask/rest/openehr/v1 (docs/architecture.md section 11.1; the drafts' chapter REST binding (ITS)). Every refusal is RFC 9457 problem details (application/problem+json) whose codes extension member names its codes of the openehr_proc or openehr_cds terminology. The CDS binding's rules are master14 C1 to C8: C1 If-Match on every change of a record, C2 a strong ETag on every record answered, C3 Location only on 201 with Prefer and offset and fetch, C4 404 for a record the caller may not read, C5 the problem details and their openehr_cds codes, C6 the card language, C7 card feedback in the result's decision record, C8 one kept result per CDS Hooks call.",
     "license": {
       "name": "BUSL-1.1",
       "identifier": "BUSL-1.1"
@@ -630,10 +630,10 @@
     "/decision_record/{uid}": {
       "get": {
         "operationId": "get_decision_record",
-        "summary": "Explain a decision record",
-        "description": "One decision record by reference under the caller's access (GDPR Art 15(1)(h), Art 22, as C-203/22 reads them): the module and its digest, the engine, the instant, each input by composition version, entry position and digest, each requirement's state and exclusions counted by reason, the rule and table outcomes, the outputs by name and state, and the actions and cards. It holds no value: the EPD resolves the values under its own access control. A record of an EHR the caller does not read answers 404; an id from a restore's lost window answers 410.",
+        "summary": "Read the decision record of a kept result",
+        "description": "The DECISION_RECORD (CDS master10) of the kept result uid: the result, its subject and module, the CARD_FEEDBACK given on its cards by either transport (master14 C7, C8) and the UNATTENDED_ACT_RECORD uid of each output acted on without a person. It repeats nothing of the result. A record of an EHR the caller does not read answers 404 (master14 C4); an id from a restore's lost window answers 410.",
         "tags": [
-          "explanations"
+          "evaluations"
         ],
         "security": [
           {
@@ -656,11 +656,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The explanation.",
+            "description": "The DECISION_RECORD.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Explanation"
+                  "$ref": "#/components/schemas/Rm"
                 }
               }
             }
@@ -1049,7 +1049,7 @@
       "get": {
         "operationId": "list_approvals",
         "summary": "List the approval rows",
-        "description": "The artefact's approval and retirement rows, newest first.",
+        "description": "The artefact's approval and retirement rows and its A2b grant and withdrawal rows, each with its _type and uid, newest first, paged by offset and fetch.",
         "tags": [
           "approvals"
         ],
@@ -1126,8 +1126,8 @@
       },
       "post": {
         "operationId": "approve",
-        "summary": "Approve an artefact",
-        "description": "Confirms the action classes the draft artefact carries and records them with its signed journal entry, by a clinical approver who neither uploaded nor authored it (docs/architecture.md section 10.2).",
+        "summary": "Record an approval, an A2b grant or a grant withdrawal",
+        "description": "A row of the artefact's approval records, by its _type: APPROVAL confirms the classes of the draft artefact; AUTOMATION_GRANT (the governance profile's class without what the service assigns: outputs, reason, risk_reference, basis) enables an A2b grant on the approved module for the score outputs it names; GRANT_WITHDRAWAL (grant, reason) withdraws a grant in force under If-Match on the grant row's tag. Each answers 201 with the row's Location: an approval as /approval/{n}, a grant or withdrawal as /approval/grant-{n}.",
         "tags": [
           "approvals"
         ],
@@ -1158,6 +1158,15 @@
             "in": "header",
             "required": false,
             "description": "return=minimal (the default), return=identifier or return=representation.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "For GRANT_WITHDRAWAL only: the strong entity tag of the grant row it withdraws.",
             "schema": {
               "type": "string"
             }
@@ -1212,6 +1221,12 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          },
+          "204": {
+            "description": "Withdrawn."
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
           }
         }
       }
@@ -1220,7 +1235,7 @@
       "get": {
         "operationId": "get_approval",
         "summary": "Read an approval row",
-        "description": "One approval or retirement row; ETag names its id and state.",
+        "description": "One approval or retirement row by its integer uid, or a grant or withdrawal row grant-{n}, its id and state in its tag.",
         "tags": [
           "approvals"
         ],
@@ -1286,315 +1301,6 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      }
-    },
-    "/definition/{definition_id}/automation_grant": {
-      "get": {
-        "operationId": "list_grants",
-        "summary": "List the A2b grants",
-        "description": "The module's grant and withdrawal rows, newest first.",
-        "tags": [
-          "grants"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.r"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "definition_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the work plan definition or decision module.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "description": "The 0-based row to start from; default 0.",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "fetch",
-            "in": "query",
-            "required": false,
-            "description": "The number of rows; 50 when absent.",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The rows.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      },
-      "post": {
-        "operationId": "enable_grant",
-        "summary": "Grant A2b",
-        "description": "Enables an AUTOMATION_GRANT on the program the module's approval names, the service assigning its id, approver and time (CDS 3.0.0 draft master03).",
-        "tags": [
-          "grants"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.u"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "definition_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the work plan definition or decision module.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Prefer",
-            "in": "header",
-            "required": false,
-            "description": "return=minimal (the default), return=identifier or return=representation.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The actions, the reason, the risk reference and the controller's basis.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Rm"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Created; Location names it, ETag is its tag, and the body follows Prefer.",
-            "headers": {
-              "Location": {
-                "description": "Where it is.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "ETag": {
-                "description": "Its strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/Unprocessable"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      }
-    },
-    "/definition/{definition_id}/automation_grant/{grant}": {
-      "get": {
-        "operationId": "get_grant",
-        "summary": "Read an A2b grant",
-        "description": "One grant or withdrawal row; ETag names its id and state.",
-        "tags": [
-          "grants"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.r"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "definition_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the work plan definition or decision module.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "grant",
-            "in": "path",
-            "required": true,
-            "description": "The grant's id, an integer.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The row.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            },
-            "headers": {
-              "ETag": {
-                "description": "Its strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      },
-      "delete": {
-        "operationId": "withdraw_grant",
-        "summary": "Withdraw an A2b grant",
-        "description": "Withdraws the grant in force; the grant and its withdrawal stay.",
-        "tags": [
-          "grants"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.d"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "definition_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the work plan definition or decision module.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "grant",
-            "in": "path",
-            "required": true,
-            "description": "The grant's id, an integer.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "description": "The strong entity tag the read answered; a missing one answers 400, a stale or weak one 412.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "openehr-audit-details",
-            "in": "header",
-            "required": true,
-            "description": "The reason as description.value (ITS-REST Overview, openehr-audit-details); a committer is refused.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Withdrawn."
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "412": {
-            "$ref": "#/components/responses/Stale"
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -1802,7 +1508,7 @@
       "post": {
         "operationId": "deploy",
         "summary": "Deploy a definition",
-        "description": "An approved work plan bound to what it serves, as the first version of a new deployment (docs/architecture.md section 8.1).",
+        "description": "An approved decision module or work plan bound for use, as the first version of a new deployment (the FerroHEALTH governance profile, DEPLOYMENT; docs/architecture.md section 8.1).",
         "tags": [
           "deployments"
         ],
@@ -1826,7 +1532,7 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "The definition and what it serves.",
+          "description": "The DEPLOYMENT.",
           "content": {
             "application/json": {
               "schema": {
@@ -1896,7 +1602,7 @@
       "get": {
         "operationId": "list_deployments",
         "summary": "List the deployments that bind a trigger",
-        "description": "The decision service's discovery: one DECISION_SERVICE_DESCRIPTOR per deployment that binds a trigger, to a caller whose grant covers every module, in the language Accept-Language names when the module carries it, then the deployment's, then the module's original.",
+        "description": "The decision service's discovery: one DECISION_SERVICE_DESCRIPTOR per deployment that binds a trigger, to a caller whose grant covers every module, in the language Accept-Language names when the module carries it, then the deployment's, then the module's original (CDS master14 C6).",
         "tags": [
           "evaluations"
         ],
@@ -2050,7 +1756,7 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "The definition and what it serves.",
+          "description": "The DEPLOYMENT.",
           "content": {
             "application/json": {
               "schema": {
@@ -2176,7 +1882,7 @@
       "post": {
         "operationId": "evaluate",
         "summary": "Evaluate a module, or the modules a trigger binds",
-        "description": "evaluate (CDS master10) of an EVALUATION_REQUEST for the EHR its subject names, under the caller's CDR access, requested by the caller. A request that names its module answers 201 with the result's Location whatever its status (master14 C3); a refused one answers 422 with its R- code and keeps nothing. A request that names no module and carries a context.trigger evaluates every deployment whose TRIGGER_BINDING matches it and the caller's grant covers, and answers 200 with one EVALUATION_ANSWER per deployment, a refused request answered by its R- code. The compositions of context.draft_compositions join the retrieve as the latest versions they edit, FLAT when openehr-template-id names their template.",
+        "description": "evaluate (CDS master10) of an EVALUATION_REQUEST for the EHR its subject names, under the caller's CDR access, requested by the caller (master14 C4). A request that names its module answers 201 with the result's Location, whatever its status, when the result is kept: the request sets record, or the result emits a card or an action (master10, \"Kept results and decision records\"); it answers 200 with the result and no Location when the result is not kept (master14 C3). A refused one answers 422 with its R- code and keeps nothing (master14 C5). A request that names no module and carries a context.trigger evaluates every deployment whose TRIGGER_BINDING matches it and the caller's grant covers, and answers 200 with one EVALUATION_ANSWER per deployment, a refused request answered by its R- code. The compositions of context.draft_compositions join the retrieve as the latest versions they edit, FLAT when openehr-template-id names their template.",
         "tags": [
           "evaluations"
         ],
@@ -2211,7 +1917,7 @@
         },
         "responses": {
           "201": {
-            "description": "The EVALUATION_RESULT kept.",
+            "description": "The EVALUATION_RESULT, kept.",
             "headers": {
               "Location": {
                 "description": "The record created, below {base}.",
@@ -2250,7 +1956,7 @@
             "$ref": "#/components/responses/CdsUnprocessable"
           },
           "200": {
-            "description": "One EVALUATION_ANSWER per deployment the trigger binds.",
+            "description": "The EVALUATION_RESULT of a request that names its module, not kept; or one EVALUATION_ANSWER per deployment the trigger binds.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2266,7 +1972,7 @@
       "get": {
         "operationId": "get_result",
         "summary": "Read an evaluation result",
-        "description": "get_result (CDS master10); an unknown uid and one the caller may not read both answer 404 with R-RESULT-UNKNOWN (master14 C4).",
+        "description": "get_result (CDS master10) of a kept result; an unknown uid and one the caller may not read both answer 404 with R-RESULT-UNKNOWN (master14 C4, C5). With view=explanation it answers the result without parameters, supplied_inputs, each output's value and each input's anchor_time (master14, \"The evaluation request\").",
         "tags": [
           "evaluations"
         ],
@@ -2286,11 +1992,23 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "description": "explanation: the result's explanation view.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "explanation"
+              ]
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The EVALUATION_RESULT.",
+            "description": "The EVALUATION_RESULT, or its explanation view.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4272,7 +3990,7 @@
       "get": {
         "operationId": "list_unattended_acts",
         "summary": "List an EHR's unattended acts",
-        "description": "Every UNATTENDED_ACT_RECORD of the EHR the caller reads, each with its uid, in the order recorded (master14 C11).",
+        "description": "Every UNATTENDED_ACT_RECORD of the EHR the caller reads, each with its uid, in the order recorded (master14 \"Resources\").",
         "tags": [
           "evaluations"
         ],
@@ -4330,7 +4048,7 @@
       "get": {
         "operationId": "get_unattended_act",
         "summary": "Read an unattended act",
-        "description": "One UNATTENDED_ACT_RECORD (master14 C11).",
+        "description": "One UNATTENDED_ACT_RECORD (master14 \"Resources\").",
         "tags": [
           "evaluations"
         ],
@@ -6080,48 +5798,90 @@
       },
       "Deploy": {
         "type": "object",
-        "description": "A deployment to write.",
+        "description": "A DEPLOYMENT of the FerroHEALTH governance profile: a decision module or a work plan definition bound for use. A member that does not apply to the kind of definition named is refused with L-DEPLOYMENT-MEMBER.",
         "properties": {
-          "definition": {
-            "$ref": "#/components/schemas/DefinitionId"
+          "_type": {
+            "const": "DEPLOYMENT"
           },
-          "settings": {
+          "definition": {
+            "type": "string",
+            "description": "The complete identifier of the definition deployed: a MODULE_ID or a DEFINITION_ID."
+          },
+          "parameters": {
+            "type": "array",
+            "description": "NAMED_VALUE parameter values, each in the canonical JSON of its type.",
+            "items": {
+              "type": "object"
+            }
+          },
+          "automation_ceiling": {
+            "type": "string",
+            "description": "For a module: the deployment's ceiling, at most the module's; absent: proposal."
+          },
+          "triggers": {
+            "type": "array",
+            "description": "For a module: the TRIGGER_BINDINGs it serves.",
+            "items": {
+              "type": "object"
+            }
+          },
+          "language": {
+            "type": "string",
+            "description": "For a module: the default language of card text, ISO 639-1."
+          },
+          "assignment_rules": {
+            "type": "array",
+            "description": "For a work plan: the ASSIGNMENT_RULEs the engine applies.",
+            "items": {
+              "type": "object"
+            }
+          },
+          "confirming_role": {
+            "type": "string",
+            "description": "For a work plan: the role claim whose holder may decide a proposal beside its performers."
+          },
+          "data_category": {
             "type": "object",
-            "description": "What it serves."
+            "description": "The Terminology_code of the category of electronic health data its results are retained as."
+          },
+          "deployed_by": {
+            "type": "string",
+            "description": "Who deployed; assigned by the engine."
+          },
+          "deployed_time": {
+            "type": "object",
+            "description": "When the version was written; assigned by the engine."
           }
         },
         "required": [
+          "_type",
           "definition",
-          "settings"
+          "data_category"
         ]
       },
       "Deployment": {
         "type": "object",
         "description": "A deployment version.",
         "properties": {
-          "deployment": {
+          "uid": {
             "type": "string",
             "format": "uuid"
           },
           "version": {
             "type": "integer"
           },
-          "definition": {
-            "type": "string"
-          },
           "content_hash": {
             "type": "string"
           },
-          "settings": {
-            "type": "object"
+          "deployment": {
+            "$ref": "#/components/schemas/Deploy"
           }
         },
         "required": [
-          "deployment",
+          "uid",
           "version",
-          "definition",
           "content_hash",
-          "settings"
+          "deployment"
         ]
       },
       "Digest": {
@@ -6257,181 +6017,6 @@
           "version_uid",
           "entry_position",
           "digest"
-        ]
-      },
-      "Explanation": {
-        "type": "object",
-        "description": "A decision record by reference, with no value: the CDS 3.0.0 draft's EVALUATION_RESULT with every value left out (docs/architecture.md section 11.4).",
-        "properties": {
-          "decision_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "module": {
-            "type": "string"
-          },
-          "module_digest": {
-            "$ref": "#/components/schemas/Digest"
-          },
-          "engine": {
-            "type": "string"
-          },
-          "tzdb_version": {
-            "type": "string"
-          },
-          "instant": {
-            "type": "string"
-          },
-          "time_zone": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "ehr_id": {
-            "type": "string"
-          },
-          "requested_by": {
-            "type": "string"
-          },
-          "clinical_use": {
-            "type": "boolean"
-          },
-          "parameters": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The parameter names, without their values."
-          },
-          "supplied_inputs": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The supplied input names, without their values."
-          },
-          "inputs": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ExplainedInput"
-            }
-          },
-          "exclusions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Rm"
-            },
-            "description": "EXCLUSION_RECORDs: the entries each requirement left out, counted by reason."
-          },
-          "requirement_states": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Rm"
-            }
-          },
-          "unmet_requirements": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "applicability": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Rm"
-            }
-          },
-          "rule_outcomes": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Rm"
-            }
-          },
-          "table_outcomes": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Rm"
-            }
-          },
-          "outputs": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "description": "An output by name and state, without its value.",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "state": {
-                  "type": "string"
-                },
-                "reasons": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "name",
-                "state"
-              ]
-            }
-          },
-          "actions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Rm"
-            }
-          },
-          "cards": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Rm"
-            }
-          },
-          "terminology": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Rm"
-            }
-          },
-          "messages": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "description": "A message by severity and code, without its text.",
-              "properties": {
-                "severity": {
-                  "type": "string"
-                },
-                "code": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "severity",
-                "code"
-              ]
-            }
-          }
-        },
-        "required": [
-          "decision_id",
-          "module",
-          "module_digest",
-          "engine",
-          "tzdb_version",
-          "instant",
-          "time_zone",
-          "status",
-          "ehr_id",
-          "inputs",
-          "exclusions",
-          "outputs",
-          "actions",
-          "cards"
         ]
       },
       "History": {

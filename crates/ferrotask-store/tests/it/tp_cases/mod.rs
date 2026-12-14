@@ -181,8 +181,86 @@ impl Case {
             .collect()
     }
 
+    /// Each stored record of the execution, as its canonical JSON with the
+    /// attributes no change holds left out.
+    async fn stored(&self) -> Vec<serde_json::Map<String, Value>> {
+        let mut conn = self.store.pool().acquire().await.unwrap();
+        let key = Some(&self.key);
+        let mut stored = vec![
+            serde_json::to_value(
+                execution::work_plan(&mut conn, EXECUTION, key)
+                    .await
+                    .unwrap()
+                    .record,
+            )
+            .unwrap(),
+        ];
+        for plan in execution::plans(&mut conn, EXECUTION).await.unwrap() {
+            stored.push(serde_json::to_value(plan.record).unwrap());
+        }
+        for item in execution::items(&mut conn, EXECUTION, key).await.unwrap() {
+            stored.push(serde_json::to_value(item.record).unwrap());
+        }
+        for value in execution::values(&mut conn, EXECUTION, key).await.unwrap() {
+            stored.push(serde_json::to_value(value).unwrap());
+        }
+        let kept: Vec<Value> = sqlx::query_scalar(
+            "SELECT record FROM proposal WHERE execution_id = $1 \
+             UNION ALL SELECT record FROM hold WHERE execution_id = $1",
+        )
+        .bind(EXECUTION)
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
+        stored.extend(kept);
+        stored
+            .into_iter()
+            .map(|record| {
+                let Value::Object(mut record) = record else {
+                    panic!("a record is an object");
+                };
+                let class = record["_type"].as_str().unwrap().to_owned();
+                record.retain(|name, _| {
+                    !ferrotask_engine::history::delta::SILENT.contains(&(class.as_str(), name))
+                });
+                record
+            })
+            .collect()
+    }
+
+    /// Each attribute of a stored record that the record rebuilt from the
+    /// history does not hold alike, as `[record, attribute]` (rule H1).
+    async fn unrebuilt(&self) -> Vec<Value> {
+        let mut conn = self.store.pool().acquire().await.unwrap();
+        let rebuilt =
+            ferrotask_store::rebuild::rebuilt(&mut conn, EXECUTION, Some(&self.key), None)
+                .await
+                .unwrap();
+        drop(conn);
+        let names = self.names().await;
+        let mut differs = Vec::new();
+        for record in self.stored().await {
+            let uid = record["uid"]["value"].as_str().unwrap().to_owned();
+            let name = names.get(&uid).cloned().unwrap_or_else(|| uid.clone());
+            let empty = serde_json::Map::new();
+            let again = rebuilt.get(&uid).unwrap_or(&empty);
+            let mut attributes: Vec<&String> = record.keys().chain(again.keys()).collect();
+            attributes.sort();
+            attributes.dedup();
+            for attribute in attributes {
+                if record.get(attribute) != again.get(attribute) {
+                    differs.push(serde_json::json!([name, attribute]));
+                }
+            }
+        }
+        differs
+    }
+
     /// What the step's `expect` asks to see of the records.
     async fn records(&self, expect: &Value, got: &mut serde_json::Map<String, Value>) {
+        if expect.get("rebuilt").is_some() {
+            got.insert("rebuilt".to_owned(), Value::Array(self.unrebuilt().await));
+        }
         let mut conn = self.store.pool().acquire().await.unwrap();
         let items = execution::items(&mut conn, EXECUTION, Some(&self.key))
             .await
@@ -265,10 +343,6 @@ impl Case {
         }
         if expect.get("priorities").is_some() {
             got.insert("priorities".to_owned(), priorities(&items));
-        }
-        if expect.get("sent").is_some() {
-            let sent = self.sent.lock().unwrap().clone();
-            got.insert("sent".to_owned(), Value::Array(sent));
         }
         if expect.get("proposals").is_some() {
             let proposals = self
@@ -504,6 +578,10 @@ async fn run(case: &Value) -> Result<(), String> {
             got.insert("outcome".to_owned(), outcome);
         }
         case_state.records(expect, &mut got).await;
+        if expect.get("sent").is_some() {
+            let sent = case_state.sent.lock().unwrap().clone();
+            got.insert("sent".to_owned(), Value::Array(sent));
+        }
         if step["action"] == "read_history" {
             read_history(&case_state, step, expect, &mut got).await;
         }

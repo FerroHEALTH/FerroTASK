@@ -96,9 +96,10 @@ impl Authority {
         Self { declaration }
     }
 
-    /// Runs the checks of section 10.3 for an unattended `score` commit on
-    /// the program `program` inside `tx`. Returns the grant when every
-    /// check passes, and otherwise every condition that failed.
+    /// Runs the checks of section 10.3 for an unattended `score` commit of
+    /// the output `output` on the program `program` inside `tx`. Returns
+    /// the grant that covers the output when every check passes, and
+    /// otherwise every condition that failed.
     ///
     /// # Errors
     ///
@@ -107,6 +108,7 @@ impl Authority {
         &self,
         tx: &mut PgConnection,
         (artefact, templates): (&[u8; 32], &[[u8; 32]]),
+        output: &str,
         inputs_present: bool,
     ) -> Result<Result<HeldGrant, Vec<Unmet>>, ServiceError> {
         let mut unmet = Vec::new();
@@ -116,7 +118,7 @@ impl Authority {
                 None
             }
             ApprovalState::Draft => None,
-            ApprovalState::Approved => artefact::grant(&mut *tx, artefact, templates)
+            ApprovalState::Approved => artefact::grant(&mut *tx, artefact, templates, Some(output))
                 .await?
                 .filter(|held| held.actions.iter().any(|named| named == "score")),
         };

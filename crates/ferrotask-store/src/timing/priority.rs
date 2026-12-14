@@ -206,7 +206,7 @@ async fn authorisation(
     let templates = artefact::approved_templates(tx, &artefact)
         .await
         .map_err(|error| ExecutorError::Grant(Box::new(error)))?;
-    let held = artefact::grant(tx, &artefact, &templates)
+    let held = artefact::grant(tx, &artefact, &templates, None)
         .await
         .map_err(|error| ExecutorError::Grant(Box::new(error)))?;
     // NOTE: the governance profile, "Grants on plans": the grant names the definition's identifier and digest and the tasks it covers.

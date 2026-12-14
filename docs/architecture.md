@@ -1114,7 +1114,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `compiled_program` | the compiled program of section 6.8, keyed by the artefact hash and its OPT hashes, with the engine version that compiled it | insert only |
 | `approval` | artefact hash and the OPT hashes it covers, state (`draft`, `approved`, `retired`), approver, role, time, reason, the customer's risk assessment reference, the action class of every output (section 10.1) | append only; the current state is the latest row |
 | `automation_grant` | the CDS draft's `AUTOMATION_GRANT` (master03): the module's complete identifier, artefact hash and the set of OPT hashes the grant was approved against, the outputs it names, approver, time, reason, risk reference, the controller's GDPR Art 22(2) and Art 9(2) grounds, the suitable-measures reference and the reference to the controller's Art 35 assessment, and its withdrawal with who withdrew it and when, a row of its own naming the grant it withdraws | append only; the latest row on a program is in force; lapses when the artefact hash or any OPT hash changes, and never revives (section 10.2) |
-| `deployment` | the approved artefact a deployment serves and its settings: the hooks it answers, its parameter values, its automation ceiling (CDS master03, never above the module's) and the stored queries its data requirements registered (9.2), with the person who deployed it and when, whom a grant's approver may not be (the governance profile, `AUTOMATION_GRANT`, `Inv_approver_independent`) | versioned rows |
+| `deployment` | the approved artefact a deployment serves and the governance profile's `DEPLOYMENT` of it, one class for a module and a work plan: its parameter values, data category, a module's triggers, card language and automation ceiling (CDS master03, never above the module's), a work plan's assignment rules and confirming role, and the stored queries its data requirements registered (9.2), with the person who deployed it and when, whom a grant's approver may not be (the governance profile, `AUTOMATION_GRANT`, `Inv_approver_independent`) | versioned rows |
 | `work_plan_execution` | each `WORK_PLAN_EXECUTION` (section 7.2): its uid, the definition version's artefact hash, subject kind, status, `replaces` and `replaced_by`, and the record as canonical JSON, sealed under the subject key with the seal's algorithm for an individual (8.5, 26), in the clear for a group; never any content of the definition (rule E1) | optimistic concurrency by row version; keeps its definition, subject and key for life |
 | `task_plan_execution` | each `TASK_PLAN_EXECUTION`: its uid, execution, plan id, execution number, `started_by`, status, the record as canonical JSON | created when its plan starts; optimistic concurrency by row version |
 | `context_value` | each `CONTEXT_VALUE`: execution, variable, the item execution it belongs to, value state, and the record as canonical JSON, sealed under the subject key for an individual's execution | one row per variable and scope, replaced in place; never in the history (the draft's rule 4) |
@@ -1422,10 +1422,15 @@ evaluation and writes no result: the draft records it in the execution's
 history, through the `CONTEXT_VALUE` it read and the event or `PROPOSAL`
 its outcome caused ("History model"). FerroTASK's own design.
 
-An engine keeps every result it created as long as the deployment keeps
-decision records, and at least as long as any task plan that holds its
-`uid` runs (CDS 3.0.0 draft, "The evaluation service"). A result is the
-decision record of its `uid`, so it follows the decision record periods of
+An engine keeps a result when its request sets `record`, when it emits a
+card or an action, or when an output of it is committed without a person,
+and answers every other result without keeping it (CDS 3.0.0 draft,
+"Kept results and decision records"). A plan's `DECISION_CALL` with a
+`result_variable` sets `record`, and the re-evaluation keeps a result
+whose `score` is committed or proposed. A kept result lives as long as the
+deployment keeps decision records, and at least as long as any task plan
+that holds its `uid` runs. A kept result is the decision record of its
+`uid`, so it follows the decision record periods of
 section 8.1. A context value that is a `HIER_OBJECT_ID` of a UUID, the
 form a `result_variable` receives, keeps that UUID in the clear beside the
 sealed value, and while a work plan execution in no terminal status holds
@@ -2866,7 +2871,7 @@ state), `412`, `422`, `502` (a CDR failure) and `503`.
 | Resource | Routes |
 |---|---|
 | Definitions | one tree, `/definition/{id}`, for work plan and task definitions and decision modules, each route checked in the `plan-` or `module-` family by the artefact's kind: `POST /definition` loads either, its kind read from the content's `_type` (the PROC draft's `load_definition`, the CDS load of section 6.8), one identifier holding one artefact of either kind, `POST /definition?dry_run=true` validates a definition without storing, `GET /definition` lists both, `GET /definition/{id}` reads with its content hash and lifecycle state in its tag, and with `view=load_report` the automation policy's report, and `PUT .../lifecycle_state` moves either under `If-Match` |
-| Approvals and grants | records about an artefact, under its path so its family's scope covers them: `POST /definition/{id}/approval` with the confirmed action classes, `GET .../approval` and `.../approval/{row}`, and `POST .../retirement` with its reason and risk reference, which retires the artefact (section 25.10) and keeps it readable; `POST /definition/{id}/automation_grant` on a module, `GET` it and `.../automation_grant/{grant}`, and `DELETE .../automation_grant/{grant}` under `If-Match` with its reason in `openehr-audit-details`, which keeps the grant and its withdrawal; each a separate person from the uploader, the authors and the deployer where section 10.2 says so |
+| Approvals and grants | records about an artefact, under its path so its family's scope covers them: `POST /definition/{id}/approval` of a row by its `_type`: an `APPROVAL` with the confirmed action classes, an `AUTOMATION_GRANT` on a module naming the `score` outputs it covers, and a `GRANT_WITHDRAWAL` naming a grant under `If-Match`, which keeps the grant and its withdrawal; `GET .../approval` lists every row and `.../approval/{row}` reads one (a grant's row is `grant-{n}`), and `POST .../retirement` with its reason and risk reference retires the artefact (section 25.10) and keeps it readable; each a separate person from the uploader, the authors and the deployer where section 10.2 says so |
 | Deployments | `POST /deployment`, `GET` and `PUT /deployment/{deployment_id}`, `GET .../history`, versioned as an ITS-REST `COMPOSITION` (the governance profile, `docs/governance/ferrohealth_governance_profile.adoc`, "Deployments"; section 8.1) |
 | Work plan executions | `POST /work_plan_execution` (an individual subject's EHR in `openehr-ehr-id`, or a group subject), `GET` and `PUT` by uid, `POST .../status` for `activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution` and `mark_execution_in_error`, `POST .../notification`, `GET .../history` (by sequence or history segment) and `.../history/{sequence}`, `GET /work_plan_execution` the one search, by the `POPULATION_FILTER` members and `ehr_id`, answering `query_population` under `view=population`, and `GET /task_plan_execution/{uid}` (sections 7.2, 7.5, 7.8 and 8.4) |
 | Groups | `GET /group_execution/{uid}`, `POST .../branch_choice`, `POST .../discretionary_item` (section 7.4) |
@@ -2875,7 +2880,7 @@ state), `412`, `422`, `502` (a CDR failure) and `503`.
 | Change sets | `POST /change_set` and `GET /change_set/{uid}` |
 | Worklist | `GET` and `POST /worklist` (`query_worklist`: the caller's open task executions and proposals, filtered by role and ownership, held to a `patient/` token's EHR and to the EHRs the caller's own token reads in the CDR, each proposal re-checked under that token at list time, 11.3, in the draft's order by `priority`; `openehr-next-offset` names the next page; no total unless `count=true`, an upper bound in the `openehr-total-count` header, 7.7) |
 | Callbacks | `POST /callback_notification` with a `CALLBACK_NOTIFICATION` from a configured system, authenticated as that system, matched by `correlation_id` alone and accepted only from the dispatch's target (7.6) |
-| Evaluations | `POST /evaluation` (`evaluate` for the EHR its `subject` names, with the composition being edited as a draft input: `201` and the result for a request that names its module, `200` and one `EVALUATION_ANSWER` per bound deployment for a request with only a `context.trigger`), `GET /evaluation/{uid}` (`get_result` for a caller who reads that EHR), `GET /deployment` (the descriptors of the deployments that bind a trigger), `POST /decision_record/{uid}/feedback` and `GET /definition/{id}?view=data_requirement` (master10); a deployment's `TRIGGER_BINDING`s choose what a trigger evaluates and what discovery lists |
+| Evaluations | `POST /evaluation` (`evaluate` for the EHR its `subject` names, with the composition being edited as a draft input: `201` and the result for a request that names its module and whose result is kept, `200` and the result alone when it is not, `200` and one `EVALUATION_ANSWER` per bound deployment for a request with only a `context.trigger`), `GET /evaluation/{uid}` (`get_result` for a caller who reads that EHR, and `?view=explanation`), `GET /deployment` (the descriptors of the deployments that bind a trigger), `POST /decision_record/{uid}/feedback` and `GET /definition/{id}?view=data_requirement` (master10); a deployment's `TRIGGER_BINDING`s choose what a trigger evaluates and what discovery lists |
 | Decision records and contests | `GET /decision_record/{uid}` (11.4); `GET /unattended_act?ehr_id=` and `GET /unattended_act/{uid}`, an act's `uid` being `<decision record uid>::<output>` since master10 gives an act none (our own design), `POST .../contest` and `.../contest/{cid}/review` under `If-Match` with the contest's tag (section 10.2, GDPR Art 22(3)) |
 | Settings, user mapping, halts | `GET /setting` and `GET /setting/{group}`, the group's settings version in its tag, the group `user_mapping` holding the user mappings; a change to a setting or a user mapping is a `change_request` decided by a second person (`POST /change_request` naming the group and its new value, under `If-Match` on a setting group's tag, `GET /change_request`, `POST /change_request/{id}/decision`, `DELETE /change_request/{id}` by its proposer; a user mapping's request is named by the mapping's UUID, a setting's by an integer, and a user mapping proposal is never refused or withdrawn, a later proposal replaces it); `POST /halt`, `GET` and `DELETE /halt/{id}` with `id` `global` or an artefact's complete identifier and a release's reason in `openehr-audit-details`, `GET /halt` listing the held commit points and `POST /held_commit/{commit_id}/decision`, and safe mode as the halt `safe_mode`, lifted by its `DELETE` (sections 11.3, 25.1, 25.10, 25.11) |
 | Subscriptions | `POST /subscription` with a `SUBSCRIPTION`, `GET` and `DELETE /subscription/{uid}` under `If-Match`, which records `ended_time` and keeps it (PROC draft, "Event subscription"). A subscription needs `admin-subscription` and the subscriber's `execution-<definitionId>.r` for every definition its filter can match (`execution-*.r` when it names neither a definition nor an execution); each subject of the filter is stored by its EHR's key, its `PARTY_REF` sealed under that key, so an erasure takes it out. The delivery lane posts one `EVENT_DELIVERY` per execution to the `https` endpoint, verified against `[credentials.outbound] trust_roots_file`, from the event after the last one recorded before the subscription was made (or from `from_sequence`), in sequence order, and retries each until a `2xx` answer, at least once (rule R17); without `[credentials.outbound]` no subscription is taken |
@@ -2897,7 +2902,7 @@ evaluates with `POST /evaluation`, naming its module or a trigger,
 with the composition it is editing as a draft input, and a hook call is
 the same evaluation a request with a trigger of kind `cds_hook` makes, kept as one result
 so feedback by either transport reaches one record (CDS draft, "REST
-binding (ITS)", rule C12). The adapter checks the client JWT, maps the
+binding (ITS)", rule C8). The adapter checks the client JWT, maps the
 user, resolves the patient, builds the trigger of kind `cds_hook` and
 evaluates through the service's admission and retrieve, and renders the
 cards; discovery is a view of the deployments' `TRIGGER_BINDING`s.
@@ -3292,17 +3297,22 @@ paragraph), so this design is checked per jurisdiction (owner call OC3).
 
 ### 11.4 The explanation endpoint
 
-`GET /decision_record/{uid}` returns the decision record of
-section 8.4 under the caller's access. It holds the artefact and its hash,
-the engine version, the instant, and each input as EHR id, composition
-version uid, path and digest. It holds each rule and table with its outcome and
-reason, and the outputs, actions and cards. It names the entries each data
-requirement left out, counted by reason in its `EXCLUSION_RECORD` (for
-example "1 uncoded entry excluded", master10; section 6.4). It returns
-references and no values: the EPD resolves the values under its own access
-control. A decision id from the lost window of a point-in-time restore answers
-"record lost in restore at T", with T the restore point the signed restore
-epoch names (section 8.5). It serves GDPR Art 15(1)(h) as the CJEU read it in
+`GET /evaluation/{uid}?view=explanation` returns a kept result under the
+caller's access without its parameters, supplied inputs, output values and
+anchor times (CDS draft, "REST binding (ITS)"). It holds the module and its
+digest, the engine version, the instant, and each input as composition
+version uid, entry position and digest. It holds each rule and table with
+its outcome and reason, and the outputs by name and state, the actions and
+the cards. It names the entries each data requirement left out, counted by
+reason in its `EXCLUSION_RECORD` (for example "1 uncoded entry excluded",
+master10; section 6.4). The EPD resolves the values under its own access
+control. `GET /decision_record/{uid}` returns the result's
+`DECISION_RECORD`: the result, its subject and module, the card feedback by
+either transport and the unattended acts on its outputs, read from the
+result's chain (section 8.4), repeating nothing of the result. A decision
+id from the lost window of a point-in-time restore answers "record lost in
+restore at T" on the record route, with T the restore point the signed
+restore epoch names (section 8.5). It serves GDPR Art 15(1)(h) as the CJEU read it in
 C-203/22 *Dun & Bradstreet Austria* (an explanation of "the procedure and
 principles actually applied").
 

@@ -4,7 +4,9 @@
 //! An event as a reader takes it.
 //!
 //! [`apply`] folds its change into the target's canonical JSON, the one way
-//! a record is rebuilt from the history, and the accessors read the
+//! a record is rebuilt from the history; [`Rebuilt`] applies a history's
+//! events in sequence order to rebuild every record it names, of every
+//! record class, at any sequence number; and the accessors read the
 //! attributes every event class shares.
 
 #![expect(
@@ -16,6 +18,8 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value};
 
 /// Applies the `change` and `cleared` of `event` to `record`, the target's
@@ -32,6 +36,55 @@ pub fn apply(record: &mut Map<String, Value>, event: &ExecutionEvent) {
             record.extend(change.iter().map(|(name, value)| (name.clone(), value.clone())));
         }
     });
+}
+
+/// The records of one execution as its history rebuilds them.
+///
+/// Each record the events name is kept by uid as its canonical JSON (the
+/// draft's "History model", rule 5). `CONTEXT_VALUE.value` and
+/// `WORK_PLAN_EXECUTION.history_head` are in no change, so no rebuilt record
+/// holds them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Rebuilt {
+    records: BTreeMap<String, Map<String, Value>>,
+}
+
+impl Rebuilt {
+    /// Rebuilds the records `events` name from the events up to and
+    /// including the sequence number `up_to`, or all of them, applying them
+    /// in sequence order whatever order they come in.
+    #[must_use]
+    pub fn of<'a>(
+        events: impl IntoIterator<Item = &'a ExecutionEvent>,
+        up_to: Option<i64>,
+    ) -> Self {
+        let mut ordered: Vec<&ExecutionEvent> = events
+            .into_iter()
+            .filter(|event| up_to.is_none_or(|up_to| sequence(event) <= up_to))
+            .collect();
+        ordered.sort_by_key(|event| sequence(event));
+        let mut rebuilt = Self::default();
+        for event in ordered {
+            rebuilt.apply(event);
+        }
+        rebuilt
+    }
+
+    /// Applies `event`, the next in sequence order, to the record it names.
+    pub fn apply(&mut self, event: &ExecutionEvent) {
+        if let Some(target) = target(event) {
+            apply(
+                self.records.entry(target.value().to_owned()).or_default(),
+                event,
+            );
+        }
+    }
+
+    /// Returns the record `uid` as rebuilt, if an event names it.
+    #[must_use]
+    pub fn get(&self, uid: &str) -> Option<&Map<String, Value>> {
+        self.records.get(uid)
+    }
 }
 
 /// Returns the record `event` changes, if any.

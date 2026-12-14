@@ -13,7 +13,8 @@
 //! [`Prepared`] request then reads the subject's EHR through the caller's
 //! CDR port with each draft in place of the version it edits, and
 //! evaluates. [`Service::evaluate`] keeps the result in the [`Results`]
-//! store under a `uid` it makes; a transport that answers otherwise, such
+//! store under a `uid` it makes when the request sets `record` or the
+//! result [`emits`] a card or an action; a transport that answers otherwise, such
 //! as the CDS Hooks adapter, composes the same steps. `get_result` answers
 //! a result only to a caller whose CDR port reads the subject's EHR, and
 //! refuses an unknown `uid` and one the caller may not read with the one
@@ -111,8 +112,8 @@ impl<C: std::error::Error + 'static, R: std::error::Error + 'static> ServiceErro
     }
 }
 
-/// Where the service keeps every result it created (master10: "for as long
-/// as the deployment keeps decision records").
+/// Where the service keeps the results it keeps (master10, "Kept results
+/// and decision records": as long as the deployment keeps decision records).
 pub trait Results {
     /// A store call that failed.
     type Error: std::error::Error + Send + Sync + 'static;
@@ -233,8 +234,9 @@ impl<R> Service<R> {
 
 impl<R: Results + Sync> Service<R> {
     /// `evaluate(request)`: admits `request`, reads the subject's EHR
-    /// through `cdr`, the caller's port, evaluates asking `terminology`, and
-    /// returns the `uid` of the result it kept.
+    /// through `cdr`, the caller's port, evaluates asking `terminology`,
+    /// keeps the result when the request sets `record` or the result
+    /// [`emits`] a card or an action, and returns it.
     ///
     /// A CDR that fails a compiled query gives a kept result with status
     /// `failed` and `cdr_failure` (master10, "Status").
@@ -249,21 +251,25 @@ impl<R: Results + Sync> Service<R> {
         request: EvaluationRequest,
         cdr: &C,
         terminology: &T,
-    ) -> Result<HierObjectId, ServiceError<C::Error, R::Error>>
+    ) -> Result<Answered, ServiceError<C::Error, R::Error>>
     where
         C: CdrPort + Sync,
         T: TerminologyServer + Sync,
     {
+        let record = request.record == Some(true);
         let prepared = self.prepare(request, cdr).await?;
         let result = match prepared.read(cdr).await {
             Ok(ehr) => prepared.evaluate(&ehr, terminology).await.result,
             Err(error) => prepared.failed(&error),
         };
-        self.results
-            .put(&result, &prepared.deployed.data_category)
-            .await
-            .map_err(ServiceError::Results)?;
-        Ok(result.uid)
+        let kept = record || emits(&result);
+        if kept {
+            self.results
+                .put(&result, &prepared.deployed.data_category)
+                .await
+                .map_err(ServiceError::Results)?;
+        }
+        Ok(Answered { result, kept })
     }
 
     /// `get_result(uid)`: returns the result kept under `uid` to a caller
@@ -480,6 +486,30 @@ impl DraftTemplate {
     }
 }
 
+/// A result `evaluate` answered, and whether it kept it.
+#[derive(Debug, Clone)]
+pub struct Answered {
+    /// The result.
+    pub result: EvaluationResult,
+    /// Whether the result is kept, `get_result` then answering it by its
+    /// `uid`.
+    pub kept: bool,
+}
+
+/// Whether `result` emits a card or an action, either of which keeps it.
+///
+/// master10, "Kept results and decision records": the request's `record`
+/// keeps it too, and an output acted on without a person is the acting
+/// caller's reason to apply.
+#[must_use]
+pub fn emits(result: &EvaluationResult) -> bool {
+    result.cards.as_ref().is_some_and(|cards| !cards.is_empty())
+        || result
+            .actions
+            .as_ref()
+            .is_some_and(|actions| !actions.is_empty())
+}
+
 /// The evaluation service as the `DECISION_SERVICE` a running plan's
 /// decision calls go through.
 ///
@@ -525,15 +555,11 @@ where
             .evaluate(request.clone(), self.cdr, self.terminology)
             .await
         {
-            Ok(uid) => Ok(Evaluated::Created(uid)),
+            Ok(answered) => Ok(Evaluated::Answered(Box::new(answered.result))),
             Err(ServiceError::Refused(refusal)) => {
                 Ok(Evaluated::Refused(refusal.code().to_owned()))
             }
             Err(failure) => Err(failure),
         }
-    }
-
-    async fn get_result(&self, uid: &HierObjectId) -> Result<EvaluationResult, Self::Error> {
-        self.service.get_result(uid, self.cdr).await
     }
 }

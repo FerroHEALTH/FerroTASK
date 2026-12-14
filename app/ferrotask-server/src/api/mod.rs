@@ -12,8 +12,8 @@
 //! record names its patient in its own `ehr_id`, and a list takes
 //! `?ehr_id=`. A lifecycle move is
 //! a `POST` of its event to the record ([`binding`]), and every refusal
-//! answers RFC 9457 problem details ([`error`]). A decision record is
-//! explained by reference at `/decision_record/{uid}` ([`explanations`]). [`routes`] builds the router
+//! answers RFC 9457 problem details ([`error`]). A kept result's decision
+//! record is `/decision_record/{uid}` ([`records`]). [`routes`] builds the router
 //! and the list of its operations from one table, and `openapi.json` beside
 //! the crate describes them; a test holds the two equal.
 //!
@@ -35,7 +35,6 @@ pub mod error;
 pub mod evaluations;
 pub mod execution_ops;
 pub mod executions;
-pub mod explanations;
 pub mod external;
 pub mod grant;
 pub mod grants;
@@ -45,6 +44,7 @@ pub mod listing;
 pub mod modules;
 pub mod onward;
 pub mod proposal_ops;
+pub mod records;
 pub mod settings;
 mod subjects;
 pub mod subscriptions;
@@ -450,9 +450,9 @@ pub fn routes() -> Routes {
 
 impl Routes {
     /// The definition tree: one address per work plan definition or
-    /// decision module, its kind read from its content, with its load
-    /// report, approvals, retirement and lifecycle move, and a module's data
-    /// requirements and A2b grants.
+    /// decision module, its kind read from its content, with its approval
+    /// records (approvals, retirements, A2b grants and their withdrawals)
+    /// and its lifecycle move.
     fn definitions(self) -> Self {
         self.route(
             &Method::POST,
@@ -501,30 +501,6 @@ impl Routes {
             "/definition/{definition_id}/lifecycle_state",
             "set_lifecycle_state",
             definitions::set_lifecycle,
-        )
-        .route(
-            &Method::GET,
-            "/definition/{definition_id}/automation_grant",
-            "list_grants",
-            grants::list,
-        )
-        .route(
-            &Method::POST,
-            "/definition/{definition_id}/automation_grant",
-            "enable_grant",
-            grants::enable,
-        )
-        .route(
-            &Method::GET,
-            "/definition/{definition_id}/automation_grant/{grant}",
-            "get_grant",
-            grants::get,
-        )
-        .route(
-            &Method::DELETE,
-            "/definition/{definition_id}/automation_grant/{grant}",
-            "withdraw_grant",
-            grants::withdraw,
         )
     }
 
@@ -642,7 +618,7 @@ impl Routes {
             &Method::GET,
             "/decision_record/{uid}",
             "get_decision_record",
-            explanations::get,
+            records::get,
         )
         .route(
             &Method::GET,

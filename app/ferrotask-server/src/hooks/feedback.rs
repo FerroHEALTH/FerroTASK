@@ -9,9 +9,10 @@
 //! Clients", CDS Hooks 2.0.1, Feedback). An item is recorded only for a card
 //! FerroTASK issued to that same `iss` through that service, naming only
 //! suggestions the card carried; any other item is refused and logged. A
-//! recorded item joins the card's decision record, sealed into its chain
-//! with the user's comment, so the card's outcome stays on record against
-//! the artefact that issued it.
+//! recorded item joins the card's decision record as the `CARD_FEEDBACK` it
+//! reads as (CDS 3.0.0 draft master14, "The CDS Hooks adapter"), sealed into
+//! its chain with the user's comment, so the card's outcome stays on record
+//! against the artefact that issued it.
 //!
 //! A Feedback object names no user, so it is no person's act, while a
 //! `draft_entry` is committed only by a clinician under their own identity
@@ -24,10 +25,16 @@
 //! acceptance offers no action twice. FerroTASK's own design.
 
 use ferrotask_cds_hooks::feedback::{Feedback, FeedbackRequest, Outcome};
-use ferrotask_store::decision::{CDS_FEEDBACK, append};
 use ferrotask_store::hook::{self, KeptCard, NewFeedback};
+use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
+use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_cds::draft::cds_3_0::result::card_feedback::CardFeedback;
+use openehr_cds::draft::cds_3_0::result::feedback_outcome::FeedbackOutcome;
+use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
+use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use uuid::Uuid;
 
+use crate::evaluation::record_feedback;
 use crate::hooks::Hooks;
 use crate::hooks::answer::Failure;
 use crate::hooks::catalog::Service;
@@ -124,7 +131,7 @@ async fn one(
         }
     }
     let offers = offers(hooks, &card, &names).await?;
-    let body = canonical(item).map_err(|error| store(Box::new(error)))?;
+    let given = card_feedback(item, &card, &names);
     let reason = item
         .override_reason
         .as_ref()
@@ -143,7 +150,7 @@ async fn one(
     )
     .await
     .map_err(|error| store(Box::new(error)))?;
-    append(&mut tx, card.decision_uid, CDS_FEEDBACK, &body, &hooks.kek)
+    record_feedback(&mut tx, card.decision_uid, &given, &hooks.kek)
         .await
         .map_err(|error| store(Box::new(error)))?;
     if item.outcome == Outcome::Accepted {
@@ -209,23 +216,105 @@ fn actions(service: &Service, card: &str, suggestion: &str) -> Vec<String> {
         .collect()
 }
 
-/// Returns the RFC 8785 bytes of `item`.
-#[expect(
-    clippy::disallowed_types,
-    reason = "a feedback item's JSON form is the seam its canonical bytes are taken over"
-)]
-fn canonical(item: &Feedback) -> Result<Vec<u8>, CanonicalError> {
-    let value: serde_json::Value = serde_json::to_value(item).map_err(CanonicalError::Json)?;
-    ferrotask_cds::canonical::jcs_data(&value).map_err(CanonicalError::Number)
+/// The `CARD_FEEDBACK` the item `item` on `card` reads as, its accepted
+/// suggestions `names` by their names in the module (master14, "The CDS
+/// Hooks adapter").
+fn card_feedback(item: &Feedback, card: &KeptCard, names: &[(Uuid, &str)]) -> CardFeedback {
+    let override_reason = item.override_reason.as_ref();
+    CardFeedback {
+        card: card.card_name.clone(),
+        outcome: match item.outcome {
+            Outcome::Accepted => FeedbackOutcome::Accepted,
+            Outcome::Overridden => FeedbackOutcome::Overridden,
+        },
+        accepted_suggestions: (!names.is_empty())
+            .then(|| names.iter().map(|(_, name)| (*name).to_owned()).collect()),
+        override_reason: override_reason
+            .and_then(|reason| reason.reason.as_ref())
+            .map(|coding| {
+                Box::new(DvCodedText {
+                    value: coding
+                        .display
+                        .clone()
+                        .unwrap_or_else(|| coding.code.clone()),
+                    hyperlink: None,
+                    formatting: None,
+                    mappings: None,
+                    language: None,
+                    encoding: None,
+                    defining_code: CodePhrase {
+                        terminology_id: TerminologyId {
+                            value: coding.system.clone(),
+                        },
+                        code_string: coding.code.clone(),
+                        preferred_term: None,
+                    },
+                })
+            }),
+        comment: override_reason.and_then(|reason| reason.user_comment.clone()),
+        outcome_time: Iso8601DateTime {
+            value: item.outcome_timestamp.clone(),
+        },
+    }
 }
 
-/// A feedback item with no canonical form.
-#[derive(Debug, thiserror::Error)]
-enum CanonicalError {
-    /// The item does not serialise.
-    #[error("the feedback item does not serialise")]
-    Json(#[source] serde_json::Error),
-    /// The item holds a number RFC 8785 has no form for.
-    #[error(transparent)]
-    Number(ferrotask_cds::canonical::NotCanonicalisable),
+#[cfg(test)]
+mod tests {
+    use ferrotask_cds_hooks::feedback::Feedback;
+    use ferrotask_store::hook::KeptCard;
+    use openehr_cds::draft::cds_3_0::result::feedback_outcome::FeedbackOutcome;
+    use uuid::Uuid;
+
+    use super::card_feedback;
+
+    fn card() -> KeptCard {
+        KeptCard {
+            decision_uid: Uuid::from_u128(1),
+            card_name: "sepsis_card".to_owned(),
+            artefact_hash: vec![0xaa],
+            service_id: "sepsis".to_owned(),
+            client_iss: "https://ehr.example".to_owned(),
+            hook_instance: "hook-1".to_owned(),
+            cdr_subject: "clinician-1".to_owned(),
+            suggestions: vec![(Uuid::from_u128(2), "order_lactate".to_owned())],
+        }
+    }
+
+    // NOTE: CDS 3.0.0 draft master14, The CDS Hooks adapter: a feedback item is recorded as the CARD_FEEDBACK it reads as.
+    #[test]
+    fn a_feedback_item_reads_as_the_card_feedback_of_its_card() {
+        let overridden: Feedback = serde_json::from_str(
+            r#"{"card": "00000000-0000-0000-0000-000000000003", "outcome": "overridden",
+                "overrideReason": {"reason": {"system": "http://example.org/reasons", "code": "declined", "display": "Declined"}, "userComment": "Not now"},
+                "outcomeTimestamp": "2026-12-12T10:06:00Z"}"#,
+        )
+        .unwrap();
+        let given = card_feedback(&overridden, &card(), &[]);
+        assert_eq!("sepsis_card", given.card);
+        assert_eq!(FeedbackOutcome::Overridden, given.outcome);
+        assert_eq!(None, given.accepted_suggestions);
+        let reason = given.override_reason.unwrap();
+        assert_eq!("Declined", reason.value);
+        assert_eq!(
+            "http://example.org/reasons",
+            reason.defining_code.terminology_id.value
+        );
+        assert_eq!("declined", reason.defining_code.code_string);
+        assert_eq!(Some("Not now".to_owned()), given.comment);
+        assert_eq!("2026-12-12T10:06:00Z", given.outcome_time.value);
+
+        let accepted: Feedback = serde_json::from_str(
+            r#"{"card": "00000000-0000-0000-0000-000000000003", "outcome": "accepted",
+                "acceptedSuggestions": [{"id": "00000000-0000-0000-0000-000000000002"}],
+                "outcomeTimestamp": "2026-12-12T10:05:00Z"}"#,
+        )
+        .unwrap();
+        let given = card_feedback(&accepted, &card(), &[(Uuid::from_u128(2), "order_lactate")]);
+        assert_eq!(FeedbackOutcome::Accepted, given.outcome);
+        assert_eq!(
+            Some(vec!["order_lactate".to_owned()]),
+            given.accepted_suggestions
+        );
+        assert!(given.override_reason.is_none() && given.comment.is_none());
+    }
 }

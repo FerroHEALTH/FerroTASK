@@ -881,20 +881,10 @@ pub(crate) async fn run(options_in: &Options) -> Result<bool, CoreBenchError> {
         scope_leave,
         pending: pending(),
     };
-    write(&options_in.output.out, &results)?;
+    crate::write::<CoreBenchError>(&options_in.output.out, &results)?;
     std::fs::remove_dir_all(&sink)?;
     if !exactly_once {
         eprintln!("a timer of the killed burst fired twice or never");
     }
     Ok(exactly_once)
-}
-
-fn write(path: &Path, results: &Results) -> Result<(), CoreBenchError> {
-    let mut text = serde_json::to_string_pretty(results)?;
-    text.push('\n');
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, text)?;
-    Ok(())
 }

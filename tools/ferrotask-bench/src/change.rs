@@ -534,17 +534,7 @@ pub(crate) async fn run(options: &Options) -> Result<bool, ChangeBenchError> {
         steps,
         pending: pending(),
     };
-    write(&options.output.out, &results)?;
+    crate::write::<ChangeBenchError>(&options.output.out, &results)?;
     std::fs::remove_dir_all(&sink)?;
     Ok(true)
-}
-
-fn write(path: &Path, results: &Results) -> Result<(), ChangeBenchError> {
-    let mut text = serde_json::to_string_pretty(results)?;
-    text.push('\n');
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, text)?;
-    Ok(())
 }

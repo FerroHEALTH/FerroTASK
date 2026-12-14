@@ -15,8 +15,9 @@
 //! checks of section 10.3 in its own transaction. A value the checks refuse
 //! goes to a person as a proposal, its automation refusal code (CDS 3.0.0
 //! draft master13, or FerroTASK's own for a halt, the switch or the CDR's
-//! declaration) recorded as a message of the result. The result is kept as
-//! the sealed decision record of its `uid`, and each score that passes is
+//! declaration) recorded as a message of the result. A result with a score
+//! committed or proposed, or a card or an action, is kept as the sealed
+//! decision record of its `uid`, and each score that passes is
 //! written as a commit point beside it, whose act joins that record's chain
 //! as its `UNATTENDED_ACT_RECORD` once the CDR holds it (master03). An act
 //! is held whenever the evaluation read an input absent, unknown or from a
@@ -28,6 +29,7 @@ use std::sync::Arc;
 
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cds::evaluate::Evaluation;
+use ferrotask_cds::service::emits;
 use ferrotask_engine::cdr::EhrId;
 use ferrotask_store::decision::{self, NewRecord};
 use ferrotask_store::history::ArtefactKind;
@@ -202,7 +204,7 @@ impl Reevaluator {
             let evaluation = evaluate(
                 Ask {
                     module: &module.module,
-                    parameters: &module.settings.parameters,
+                    parameters: &module.parameters,
                     snapshot: &snapshot,
                     ehr: Some(&ehr),
                     requested_by: self.client_id.clone(),
@@ -230,7 +232,9 @@ impl Reevaluator {
     }
 
     /// Prepares the score commits of one evaluation and keeps its result as
-    /// its decision record.
+    /// its decision record when a score is committed or goes to a person, or
+    /// the result emits a card or an action (CDS 3.0.0 draft master10, "Kept
+    /// results and decision records").
     async fn act(
         &self,
         module: &Deployed,
@@ -239,9 +243,13 @@ impl Reevaluator {
         drained: &mut Drained,
     ) -> Result<(), Failed> {
         let mut result = evaluation.result;
+        let proposed = drained.proposed;
         let points = self
             .score(module, on, &mut result, evaluation.inputs_present, drained)
             .await?;
+        if points.is_empty() && drained.proposed == proposed && !emits(&result) {
+            return Ok(());
+        }
         self.keep(on.key, module, &result, &points).await
     }
 
@@ -329,7 +337,7 @@ impl Reevaluator {
             &NewRecord {
                 uid,
                 artefact_kind: ArtefactKind::Cds,
-                data_category: &module.settings.data_category,
+                data_category: &module.deployment.data_category.code_string,
                 body: &body,
             },
         )

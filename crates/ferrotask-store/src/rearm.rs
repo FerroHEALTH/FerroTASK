@@ -34,10 +34,9 @@ use uuid::Uuid;
 use crate::appointment::Booked;
 use crate::artefact::ArtefactError;
 use crate::execution::{self, ExecutionError};
-use crate::history::{self, BODY_COLUMN};
 use crate::keys::Keys;
+use crate::rebuild::{self, Read, RebuildError};
 use crate::scope::{self, ScopeError, ScopeId, ScopeKind};
-use crate::seal::SealError;
 use crate::timer::{self, NewTimer, TimerError};
 use crate::unit::Unit;
 
@@ -61,14 +60,8 @@ pub enum RearmError {
     #[error("the definition of execution {0} does not read")]
     Definition(Uuid, #[source] ArtefactError),
     /// A creation event does not read.
-    #[error("a creation event of execution {0} does not read")]
-    Event(Uuid, #[source] serde_json::Error),
-    /// A sealed creation event names another key than the execution's.
-    #[error("a creation event of execution {0} is sealed under another key")]
-    Unsealed(Uuid),
-    /// A sealed creation event does not open.
-    #[error("a creation event does not open")]
-    Seal(#[from] SealError),
+    #[error("a creation event does not read")]
+    Rebuild(#[from] RebuildError),
     /// A live item execution has no creation event to give its reach.
     #[error("the live item execution {0} has no creation event")]
     Unreached(Uuid),
@@ -285,36 +278,14 @@ pub(crate) async fn reached(
     execution_id: Uuid,
     keys: impl Into<Keys<'_>>,
 ) -> Result<BTreeMap<Uuid, jiff::Timestamp>, RearmError> {
-    let rows: Vec<(Option<Uuid>, Option<String>, Vec<u8>)> = sqlx::query_as(
-        "SELECT key_id, seal_algorithm, body FROM history \
-         WHERE instance_id = $1 AND event_kind = $2 ORDER BY seq",
-    )
-    .bind(execution_id)
-    .bind(CREATED)
-    .fetch_all(&mut *tx)
-    .await?;
-    let sealed: Vec<Uuid> = rows.iter().filter_map(|(key_id, _, _)| *key_id).collect();
-    let opened = keys.into().open(tx, sealed.iter().copied()).await?;
-    let erased = crate::subject::erased(&mut *tx, &sealed)
-        .await
-        .map_err(ExecutionError::from)?;
+    let read = Read {
+        kind: Some(CREATED),
+        up_to: None,
+    };
     let mut reached = BTreeMap::new();
-    for (key_id, algorithm, body) in rows {
-        let event = match (key_id, algorithm) {
-            // NOTE: docs/architecture.md section 8.5: an erased subject's item is a tombstone, which is never live, so its reach is not needed.
-            (Some(key_id), Some(_)) if erased.contains(&key_id) => continue,
-            (Some(key_id), Some(algorithm)) => {
-                let key = opened
-                    .get(Some(key_id))
-                    .ok_or(RearmError::Unsealed(execution_id))?;
-                history::decode(CREATED, &key.open(BODY_COLUMN, &algorithm, &body)?)
-            }
-            _ => history::decode(CREATED, &body),
-        }
-        .map_err(|error| RearmError::Event(execution_id, error))?;
+    for event in rebuild::events(tx, execution_id, keys, read).await? {
         // NOTE: PROC 2.0.0 draft, "History model", rule 5: an item execution is created by the event whose change carries every attribute, its plan_execution among them.
-        if let Some(event) = event
-            && let Some(target) = event_history::read::target(&event)
+        if let Some(target) = event_history::read::target(&event)
             && event_history::read::change(&event).is_some_and(|change| {
                 change.contains_key("plan_execution") && change.contains_key("item_id")
             })
