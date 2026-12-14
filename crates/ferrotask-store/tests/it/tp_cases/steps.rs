@@ -9,7 +9,6 @@
     reason = "a case is canonical JSON that the runner reads member by member"
 )]
 
-use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,7 +17,7 @@ use ferrotask_engine::allocation::{Caller, Match, Operation as Allocating, Right
 use ferrotask_engine::automation::dispatch::{Call as DispatchCall, DispatchVerdict, system_call};
 use ferrotask_engine::automation::load::Operation;
 use ferrotask_engine::bulk::Member;
-use ferrotask_engine::cdr::{Column, EhrId, Query, Rows};
+use ferrotask_engine::cdr::{Column, EhrId, Parameter, Query, Rows};
 use ferrotask_engine::change::watch::specs;
 use ferrotask_engine::dispatch::exchange::{self, Dispatches};
 use ferrotask_engine::dispatch::{Channel, CorrelationId, Receipt, Request, Target};
@@ -753,7 +752,6 @@ pub(super) async fn reread_due(
                 variable,
                 spec: &spec,
                 artefact_hash: &definition,
-                inputs: &BTreeMap::new(),
                 now: &now,
             },
             recording(&case.key),
@@ -765,11 +763,34 @@ pub(super) async fn reread_due(
         .calls()
         .into_iter()
         .filter_map(|call| match call {
-            Call::Query(request) => Some(Value::from(request.query.name().to_owned())),
+            Call::Query(request) => {
+                let name = Value::from(request.query.name().to_owned());
+                let inputs: serde_json::Map<String, Value> = request
+                    .parameters
+                    .iter()
+                    .filter(|(parameter, _)| parameter.as_str() != "ehr_id")
+                    .map(|(parameter, value)| (parameter.clone(), written(value)))
+                    .collect();
+                Some(if inputs.is_empty() {
+                    name
+                } else {
+                    json!([name, inputs])
+                })
+            }
             _ => None,
         })
         .collect();
     reads.sort_by_key(ToString::to_string);
     got.insert("reads".to_owned(), Value::Array(reads));
     Value::from("accepted")
+}
+
+/// An AQL parameter as a case writes it.
+fn written(parameter: &Parameter) -> Value {
+    match parameter {
+        Parameter::Text(text) => Value::from(text.clone()),
+        Parameter::Integer(number) => Value::from(*number),
+        Parameter::Real(number) => Value::from(*number),
+        Parameter::Boolean(flag) => Value::from(*flag),
+    }
 }

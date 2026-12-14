@@ -13,8 +13,6 @@
     reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
 )]
 
-use std::collections::BTreeMap;
-
 use ferrotask_engine::cdr::{Column, EhrId, Query, Rows};
 use ferrotask_engine::populate::PopulateError as CallError;
 use ferrotask_store::execution;
@@ -94,7 +92,6 @@ async fn read(
     ferrotask_store::populate::Stored,
     PopulateError<FixtureError, ferrotask_testkit::systems::FixtureSystemError>,
 > {
-    let inputs = BTreeMap::new();
     let now = now();
     populate(
         store.pool(),
@@ -104,7 +101,6 @@ async fn read(
             execution_id: execution,
             variable,
             scope,
-            inputs: &inputs,
             now: &now,
         },
         recording(key),
