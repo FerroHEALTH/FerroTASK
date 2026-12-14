@@ -948,7 +948,7 @@ impl Scheduler {
     /// the firing in hand has committed or rolled back. A tick that stops
     /// at its limit is followed by the next at once; once a tick has
     /// drained the due timers and holds, the loop sleeps until the next due
-    /// instant, at most [`REST`], and wakes early when the store notifies
+    /// instant, at most a minute, and wakes early when the store notifies
     /// a change.
     pub async fn run(self, mut stop: watch::Receiver<bool>) {
         let wake = Wake::follow(&self.store, timer::DUE_CHANNEL, TICK);
