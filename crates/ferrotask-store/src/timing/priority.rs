@@ -15,6 +15,7 @@
 //! kind `priority`. [`confirmed`] applies a confirmed one. No specification
 //! governs the store: our own design.
 
+use ferrotask_engine::automation::class::A2bAction;
 use ferrotask_engine::condition::context::Origin;
 use ferrotask_engine::history::{Attribution, Header};
 use ferrotask_engine::lifecycle::{Item, Necessity};
@@ -38,9 +39,6 @@ use crate::settings as stored_settings;
 use crate::timing::conditions::proposals::Proposing;
 use crate::transition::Recording;
 use crate::unit::{State, Unit};
-
-/// The A2b action a grant on a work plan definition names.
-const PRIORITY: &str = "priority";
 
 /// Evaluates the priority of every open task of `execution_id` whose
 /// expression reads `variable`, or of every one when `variable` is `None`.
@@ -211,7 +209,10 @@ async fn authorisation(
     // NOTE: the governance profile, "Grants on plans": the grant names the definition's identifier and digest and the tasks it covers.
     Ok(held
         .filter(|grant| {
-            grant.actions.iter().any(|action| action == PRIORITY)
+            grant
+                .actions
+                .iter()
+                .any(|action| action == A2bAction::Priority.name())
                 && grant.tasks.iter().any(|task| task == item_id)
         })
         .map(|grant| format!("ferrotask.eu::automation_grant.{}", grant.id)))
