@@ -678,9 +678,8 @@ to an EHR (a non-blocking dispatch's `complete` applies only to a task that
 commits nothing), no engine move to `entered_in_error`, and no engine move
 of a person's started task except when a `HOLD` ends ("Interruption of
 underway work"). The other rules are kept where those acts happen
-(sections 7.7, 9.4 and 8). At load, `confirmation = none` on a move derived
-from patient data is refused unless the deployment allows it, and a
-deployment refuses it by default.
+(sections 7.7, 9.4 and 8). A move derived from patient data whose spec sets
+`confirmation = none` applies at once; no load check refuses it yet (#989).
 
 **Proposals and holds.** `ferrotask_engine::moves` holds both records over
 the generated `PROPOSAL` and `HOLD`, by the draft's class rules.
@@ -996,8 +995,8 @@ Claiming and assigning are allocation, not lifecycle: they set or change a
 task execution's `owner` and record an `ALLOCATION_EVENT` of kind `claimed`,
 `assigned`, `reassigned` or `released` (the draft's "Worklist operations").
 A performer claims an `available` task that has no owner; a performer with
-the right to assign, or the engine applying a deployment's assignment rule
-with source `system`, assigns or reassigns one. Releasing an `available`
+the right to assign assigns or reassigns one. The engine assigns no task:
+a `DEPLOYMENT` carries no assignment rule. Releasing an `available`
 task clears its owner; releasing an `underway` or `suspended` one is the
 lifecycle's `release` (section 7.3). The engine never claims or assigns a
 task to a person by itself (never-list). The right to assign and reassign is
@@ -1123,7 +1122,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `artefact_lifecycle` | a Task Planning definition's `set_lifecycle_state` move (PROC 2.0.0 draft, "Versioning"): artefact hash, the state moved to (`deprecated`, `rejected`), who, when | append only; the state is the latest row, the description's while there is none |
 | `compiled_program` | the compiled program of section 6.8, keyed by the artefact hash and its OPT hashes, with the engine version that compiled it | insert only |
 | `approval` | artefact hash and the OPT hashes it covers, state (`draft`, `approved`, `retired`), approver, role, time, reason, the customer's risk assessment reference, the action class of every output (section 10.1) | append only; the current state is the latest row |
-| `automation_grant` | the CDS draft's `AUTOMATION_GRANT` (master03): the module's complete identifier, artefact hash and the set of OPT hashes the grant was approved against, the outputs it names, approver, time, reason, risk reference, the controller's GDPR Art 22(2) and Art 9(2) grounds, the suitable-measures reference and the reference to the controller's Art 35 assessment, and its withdrawal with who withdrew it and when, a row of its own naming the grant it withdraws | append only; the latest row on a program is in force; lapses when the artefact hash or any OPT hash changes, and never revives (section 10.2) |
+| `automation_grant` | the governance profile's `AUTOMATION_GRANT`, posted as an approval row of its definition: the artefact hash of the module or work plan and the set of OPT hashes the grant was approved against, its actions (`score` on a module naming its outputs, `priority` on a work plan naming its tasks), approver, time, reason, risk reference, the controller's GDPR Art 22(2) and Art 9(2) grounds, the suitable-measures reference and the reference to the controller's Art 35 assessment, and its withdrawal with who withdrew it and when, a row of its own naming the grant it withdraws | append only; the latest row on a program is in force; lapses when the artefact hash or any OPT hash changes, and never revives (section 10.2) |
 | `deployment` | the approved artefact a deployment serves and the governance profile's `DEPLOYMENT` of it, one class for a module and a work plan: its parameter values, data category, a module's triggers, card language and automation ceiling (CDS master03, never above the module's), and the stored queries its data requirements registered (9.2), with the person who deployed it and when, whom a grant's approver may not be (the governance profile, `AUTOMATION_GRANT`, `Inv_approver_independent`) | versioned rows |
 | `work_plan_execution` | each `WORK_PLAN_EXECUTION` (section 7.2): its uid, the definition version's artefact hash, subject kind, status, `replaces` and `replaced_by`, and the record as canonical JSON, sealed under the subject key with the seal's algorithm for an individual (8.5, 26), in the clear for a group; never any content of the definition (rule E1) | optimistic concurrency by row version; keeps its definition, subject and key for life |
 | `task_plan_execution` | each `TASK_PLAN_EXECUTION`: its uid, execution, plan id, execution number, `started_by`, status, the record as canonical JSON | created when its plan starts; optimistic concurrency by row version |
@@ -1134,6 +1133,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `change_set_member` | each `CHANGE_SET_MEMBER`: its change set, position, the execution it changed or created, and the record as canonical JSON with its `result`, sealed under that execution's subject key for an individual subject | inserted with its change set; never changed; deleted by an erasure with its execution |
 | `proposal` | each `PROPOSAL` of section 7.3: its uid, execution, target, the move it stands for (kind, verb, branch), state, the record as canonical JSON, row version | inserted `pending`, at most one per move of a target; decided or withdrawn once under its row version, never reopened |
 | `hold` | each `HOLD` of section 7.3: its uid, execution, task execution, state, `hold_until`, the record as canonical JSON, row version | inserted `open`, at most one per task execution; ended once under its row version, never reopened |
+| `suspension` | the task executions a `suspend_execution` suspended, which its `resume_execution` resumes while they stay suspended (PROC 2.0.0 draft, "Aggregate state") | rows live only while the execution is suspended |
 | `dispatch` | each dispatch FerroTASK made (7.6): its correlation id, execution, task execution, the system operation or organisation it went to, its state and times; no patient | inserted with the dispatch, `open` while its task waits for a callback, at most one open per task execution; closed when the task ends, never reopened; erased with its subject's executions |
 | `dispatch_due` | each task execution that became `available` and waits for the dispatch lane (7.6): its id, when it was marked, and for a proposed or refused dispatch the settings version it is held under, cleared when a context value of its execution changes; no patient | inserted by a trigger on `item_execution`; deleted by the lane once dispatched or not the engine's to dispatch, and with its task execution |
 | `timer` | timer id, execution, the scope it is armed in, kind, due instant, the local rule of a clock time (section 25.3), idempotency key, claim, firing record, disarmed mark | section 8.3 |
@@ -1147,14 +1147,17 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `erasure_replay_missing` | each erasure entry of a safe mode's replay window whose subject key the restored store does not hold (25.1, step 3): the safe mode, the entry's sequence, the key id, the time | insert only, by the privacy role's `erasure replay`; the restore report lists them |
 | `lookup_key` | one row: the id of the current lookup key (8.5) | changed only by `keys rotate-lookup`, under the subject-key lock in exclusive mode (8.5, 25.9) |
 | `subject_key` | one pseudonymisation key per EHR: a random key id, an HMAC index of the EHR id under the lookup key with that lookup key's id, the EHR id encrypted under the row's own key, and the key wrapped under the key-encryption key held outside the store, each naming its algorithm (8.5, 26) | insert by the application role under its per-subject lock (8.5), after a search under every retained lookup key finds no row for the EHR; index re-written only by a lookup-key rotation (25.9); deleted only by the privacy role's erasure (8.5) |
+| `subject_key_link` | a party-keyed subject (a focus that resolved to no EHR) linked to the EHR's subject it later resolved to, so erasing the EHR erases the party's key with it (8.5) | insert only; goes with either key |
 | `erasure_request` | pending erasures: the random `subject_key` id of the EHR to erase, the origin (a privacy-role request, a confirmed candidate, or a CDR `erase` event), the time | insert by the application and privacy roles; drained by the privacy role (8.5) |
+| `erased_member` | each group member an erasure ended, until the scheduler has run the engine's step after the move so its group's aggregate state follows (8.5) | deleted once the step ran |
 | `erase_event_pending` | CDR `erase` events the feed reader read while the sink could not be written (8.5): the random `subject_key` id of the event's EHR, the feed position of the event, the time | insert by the application role's feed reader; deleted by it in the transaction that journals the event's erasure request once the sink can be written; not a control-plane table |
 | `event_subscription`, `event_subscription_subject`, `event_delivery` | the event subscriptions (11.1): the subscriber, the `https` endpoint, the filter without its subjects, the definitions the subscriber's `execution-` scopes cover, made and ended times; each filter subject by its `subject_key` id with its `PARTY_REF` sealed under that key; per execution, the last sequence answered `2xx` and the next attempt | insert by the application role; a subscription is ended once and never deleted, a subject goes with its key on an erasure, and the delivery lane moves its rows on; not a control-plane table |
 | `erasure_candidate` | EHRs the daily reconciliation found `deleted` or `unknown` on the CDR's existence check: the random `subject_key` id of the EHR, the existence status read, the CDR's deletion time and audit reference where it gave them, the time, and the privacy role's decision (confirmed or dismissed, by whom, when, why, and the CDR reference a confirm cites) | insert and decision only by the privacy role (8.5) |
 | `user_mapping` | the CDS Hooks user mapping of section 11.3: client `iss`, `context.userId`, CDR subject, who set the row and when | versioned rows; every change audited |
 | `cds_jti` | the `jti` of each admitted CDS client JWT, as the base64url SHA-256 `ferrohealth-smart` keys it by, until the end of its window (section 11.2) | one row per `jti`; a row whose window ended is dropped and its key may be used again; no token and no subject |
 | `hook_card`, `hook_suggestion` | each card and suggestion UUID a CDS Hooks call issued, with its decision record's `uid`, the artefact, the service, the client `iss`, the hook instance and the CDR subject the user mapping named (sections 8.4 and 11.2) | insert only; purged with the decision record; no patient identifier |
-| `hook_feedback` | each feedback item recorded for a card: its outcome, the accepted suggestions, the override reason's code and the outcome time; the item whole, the user's comment among it, is sealed into the decision record's chain as a `cds_feedback` event (section 11.2) | insert only; goes with its card |
+| `hook_feedback` | each feedback item recorded for a card: its outcome, the accepted suggestions, the override reason's code and the outcome time; the item joins the decision record's chain as the `CARD_FEEDBACK` it reads as, its comment sealed with it, as feedback by the native route does (section 11.2) | insert only; goes with its card |
+| `unattended_act` | the decision record each `UNATTENDED_ACT_RECORD` joins, by the act's `uid`; the act itself is sealed on that record's chain (section 10.1) | insert only |
 | `action_offer` | each action of an accepted suggestion, offered once on the worklist of the clinician the card was issued to, with its state (section 11.2) | one row per card, suggestion and action; only the state changes |
 | `setting` | the runtime settings of section 25.11: one row per settings group and settings version, with the schema version, the value, its state (`proposed`, `approved`, `refused`, `withdrawn`), the proposer, the approver or the refuser, the times and the journal entry | append only; the current value is the latest approved row per group |
 | `halt` | the per-artefact and global halt switches of section 25.10, with who set them, when and why | append only; the current state is the latest row |
@@ -1169,6 +1172,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `contest_outcome` | the reviewing role's outcome on a contest: `upheld`, or `superseded` with the version uid of the entry the reviewer committed, the reviewer and when; the reason joins the decision record's chain sealed like the statement | insert only, by the application role, at most once per contest, with its journal entry |
 | `subscription` | the AQL poll watermarks and the expressions each change re-evaluates, each with the scope it is armed in and its disarmed mark | moved by the scheduler; disarmed with its scope (8.3) |
 | `occurrence` | what occurred in a live scope since its record was reached and a later timer or move reads: an event of its `start` (`start/<n>`), an exit that fired while work in the scope was open (`exit/<n>`), and a `before_*` relative timing checked once (`related/<n>`) | written by a fired timer and the step after a move (8.3); an exit's mark is deleted when it settles |
+| `appointment` | the points of each appointment an external scheduling system reported to an execution through `notify`, by the appointment's `OBJECT_REF` (section 7.5) | one row per appointment; a cancelled one keeps its row with no point |
 | `watch` | the watch index: per requirement of an `on_change` external variable, the EHR's `subject_key` id, the archetype id, the optional template id and the variable, with the scope it is armed in and its disarmed mark | armed with the item that needs it; disarmed with its scope (9.3) |
 | `watch_reread` | a change a live watch matched, once per watch and contribution: the variable to read again | written by the change lane's sink (9.3) |
 | `feed_position` | FerroTASK's own position on the CDR's change feed, per feed domain: the last `seq` processed, the last `seq` acknowledged, the last `seq` a safe mode scanned for `erase` events and, after a safe mode, the acknowledgement floor or that it is still to be read (section 9.3) | moved by the feed reader only after the events up to it are processed |
@@ -1252,7 +1256,9 @@ Every operation of `ferrotask_engine::phase` and
 `ferrotask_store::execution`: the records it creates or changes and their
 events, admitted by the history model, in one transaction. The store folds
 each target's events with `ferrotask_engine::history::apply`, the fold a
-reader rebuilds records with, and refuses a write whose fold disagrees with
+reader rebuilds every record with (`ferrotask_engine::history::read::Rebuilt`,
+at any sequence number, through `ferrotask_store::rebuild`), and refuses a
+write whose fold disagrees with
 what it stores: a record created whose fold is not the record, a record
 changed that lacks an attribute its events set or keeps one they cleared,
 or an event naming a record the write does not hold (rule H1).
@@ -1861,7 +1867,7 @@ signed restore epoch that names that checkpoint and whose restored root
 matches the restored heads. A checkpoint in a superseded window verifies as
 published but is no longer compared with the store. Any other fork is
 tampering. The history and decision records of the lost window are gone.
-The explanation endpoint answers a decision id from that window with
+The decision record route answers a decision id from that window with
 "record lost in restore at T" (section 11.4): decision ids are UUIDv7 (RFC
 9562 section 5.7), so an id the store does not hold whose instant lies in
 an epoch's lost window is one of them. The audit lane keeps the
@@ -1902,8 +1908,8 @@ and the 16-byte tag, and its additional data is the key id and the
 `table.column` the value belongs in, so a value moved to another row or
 column does not open; a wrapped key is bound to its key id the same way.
 The key-encryption key and the lookup keys are written as 64 hexadecimal
-digits. The explanation endpoint (section 11.4) decrypts
-with the EHR's key under the caller's access.
+digits. The explanation view and the decision record route (section 11.4)
+decrypt with the EHR's key under the caller's access.
 
 **Erasure (GDPR Art 17).** The privacy role runs every erasure. Each run is
 logged in the history and through the audit lane. An erasure takes the EHR
@@ -2453,9 +2459,9 @@ enforces them is FerroTASK's own design.
 | Class | What | Default |
 |---|---|---|
 | **A0 bookkeeping** | creating and activating executions on a person's request, transitions caused by performer input, timers, history, the worklist index | on |
-| **A1 logistics** | notifications, reminders, worklist items, scheduling proposals, assignment by a deployment's rule (section 7.7), the engine's moves on workflow data alone (a timer, a transition, plan state), and unattended `SYSTEM_CALL`s of a `SYSTEM_REQUEST_TASK` to an operation classified `logistics` (section 7.6); triggered by time or a workflow event only, except the built-in internal read `cdr.aql` and a `DECISION_CALL`, which run on any trigger (below) | on |
+| **A1 logistics** | notifications, reminders, worklist items, scheduling proposals, the engine's moves on workflow data alone (a timer, a transition, plan state), and unattended `SYSTEM_CALL`s of a `SYSTEM_REQUEST_TASK` to an operation classified `logistics` (section 7.6); triggered by time or a workflow event only, except the built-in internal read `cdr.aql` and a `DECISION_CALL`, which run on any trigger (below) | on |
 | **A2a proposals** | every action and card of a decision module (a `draft_entry`, a `plan_activation`, a card and its suggestions), every output a person must act on, and every engine move derived from patient data: an enable, a choice, an exit or a state trigger whose condition reads a patient-derived variable, and any move that follows from a decision task's output, each a `PROPOSAL` (section 7.3); notifications and reminders triggered by patient data | on |
-| **A2b unattended derived scores** | exactly the one act of CDS master03 and owner decision 9: committing a present value of an output classified `score` as the `OBSERVATION` or `EVALUATION` its target names | off; on only with the ceilings, a grant, the controller's recorded basis and the deployment switch (10.2) |
+| **A2b unattended acts** | two acts, each under a grant: committing a present value of a module output classified `score` as the `OBSERVATION` or `EVALUATION` its target names (CDS master03, owner decision 9), the one unattended commit to the EHR; and applying a patient-derived task priority a work plan grant names (PROC 2.0.0 draft, "Task priority"; section 7.7), which commits nothing | off; on only with the ceilings, a grant, the controller's recorded basis and the deployment switch (10.2) |
 | **Never** | the list in 10.4, which includes cancelling tasks and a choice on patient values unattended | refused in the engine |
 
 An action is classified by three facts the engine checks without knowing any
@@ -2487,8 +2493,7 @@ clinical meaning:
   until that person acts. The PROC draft's confirmation rule applies this
   to the engine's own moves: a move derived from patient data is a
   `PROPOSAL` unless its `START_SPEC`, `EXIT_SPEC` or `CHOICE_GROUP` sets
-  `confirmation = none`, which the load refuses unless the deployment
-  allows it (section 7.3). A2b stays exactly the one act of the table: an
+  `confirmation = none` (section 7.3). A2b stays exactly the two acts of the table: an
   output of any other class is a value the caller reads (CDS master03,
   "What may run without a person").
 
@@ -2846,8 +2851,9 @@ and `representation` are honoured as ITS-REST's "Representation details
 negotiation" defines them, `minimal` by default; under `representation` an
 event `POST` answers the record after the change. `Location` is sent only
 on `201` (Overview, "Location"). Lists take `offset` and `fetch` (Query
-API, "Common Headers and Query Parameters"), and the worklist is also
-searched by `POST` of its filter class. A request that makes a record for
+API, "Common Headers and Query Parameters"), except the worklist, which
+pages by an opaque `continuation` (7.7) and is also searched by `POST` of
+its filter class. A request that makes a record for
 one EHR names it in `openehr-ehr-id`. On a transition that commits a performer's composition,
 `openehr-template-id`, `openehr-version` and `openehr-audit-details` apply
 to that commit as ITS-REST defines them, with the committer always the
@@ -2891,7 +2897,7 @@ state), `412`, `422`, `502` (a CDR failure) and `503`.
 | Worklist | `GET` and `POST /worklist` (`query_worklist`: the caller's open task executions and proposals, filtered by role and ownership, held to a `patient/` token's EHR and to the EHRs the caller's own token reads in the CDR, each proposal re-checked under that token at list time, 11.3, in the draft's order by `priority`; `openehr-continuation` names the next page; no total unless `count=true`, an upper bound in the `openehr-total-count` header, 7.7) |
 | Callbacks | `POST /callback_notification` with a `CALLBACK_NOTIFICATION` from a configured system, authenticated as that system, matched by `correlation_id` alone and accepted only from the dispatch's target (7.6) |
 | Evaluations | `POST /evaluation` (`evaluate` for the EHR its `subject` names, with the composition being edited as a draft input: `201` and the result for a request that names its module and whose result is kept, `200` and the result alone when it is not, `200` and one `EVALUATION_ANSWER` per bound deployment for a request with only a `context.trigger`), `GET /evaluation/{uid}` (`get_result` for a caller who reads that EHR, and `?view=explanation`), `GET /deployment` (the descriptors of the deployments that bind a trigger), `POST /decision_record/{uid}/feedback` and `GET /definition/{id}?view=data_requirement` (master10); a deployment's `TRIGGER_BINDING`s choose what a trigger evaluates and what discovery lists |
-| Decision records and contests | `GET /decision_record/{uid}` (11.4); `GET /unattended_act?ehr_id=` and `GET /unattended_act/{uid}`, an act's `uid` being `<decision record uid>::<output>` since master10 gives an act none (our own design), `POST .../contest` and `.../contest/{cid}/review` under `If-Match` with the contest's tag (section 10.2, GDPR Art 22(3)) |
+| Decision records and contests | `GET /decision_record/{uid}` (11.4); `GET /unattended_act?ehr_id=` and `GET /unattended_act/{uid}` by the act's own `UNATTENDED_ACT_RECORD.uid` (master10), `POST .../contest` and `.../contest/{cid}/review` under `If-Match` with the contest's tag (section 10.2, GDPR Art 22(3)) |
 | Settings, user mapping, halts | `GET /setting` and `GET /setting/{group}`, the group's settings version in its tag, the group `user_mapping` holding the user mappings; a change to a setting or a user mapping is a `change_request` decided by a second person (`POST /change_request` naming the group and its new value, under `If-Match` on a setting group's tag, `GET /change_request`, `POST /change_request/{id}/decision`, `DELETE /change_request/{id}` by its proposer; a user mapping's request is named by the mapping's UUID, a setting's by an integer, and a user mapping proposal is never refused or withdrawn, a later proposal replaces it); `POST /halt`, `GET` and `DELETE /halt/{id}` with `id` `global` or an artefact's complete identifier and a release's reason in `openehr-audit-details`, `GET /halt` listing the held commit points and `POST /held_commit/{commit_id}/decision`, and safe mode as the halt `safe_mode`, lifted by its `DELETE` (sections 11.3, 25.1, 25.10, 25.11) |
 | Subscriptions | `POST /subscription` with a `SUBSCRIPTION`, `GET` and `DELETE /subscription/{uid}` under `If-Match`, which records `ended_time` and keeps it (PROC draft, "Event subscription"). A subscription needs `admin-subscription` and the subscriber's `execution-<definitionId>.r` for every definition its filter can match (`execution-*.r` when it names neither a definition nor an execution); each subject of the filter is stored by its EHR's key, its `PARTY_REF` sealed under that key, so an erasure takes it out. The delivery lane posts one `EVENT_DELIVERY` per execution to the `https` endpoint, verified against `[credentials.outbound] trust_roots_file`, from the event after the last one recorded before the subscription was made (or from `from_sequence`), in sequence order, and retries each until a `2xx` answer, at least once (rule R17); without `[credentials.outbound]` no subscription is taken |
 
@@ -2984,8 +2990,10 @@ cards; discovery is a view of the deployments' `TRIGGER_BINDING`s.
   CDS Hooks 2.0.1 says a service "may receive feedback for the same card
   instance multiple times", so every item is recorded with its
   `outcomeTimestamp` and a repeated acceptance offers no action twice.
-  An item joins the card's decision record as a `cds_feedback` event of
-  its chain, sealed under the record's key, and the card's outcome counts
+  An item joins the card's decision record as the `CARD_FEEDBACK` it reads
+  as (CDS master14, "The CDS Hooks adapter": the card and suggestions by
+  name, `userComment` as `comment`), a `cds_feedback` event of its chain
+  sealed under the record's key, and the card's outcome counts
   once toward its artefact's acceptance and override rates. A call whose
   every item is recorded answers `200`; one with a refused item answers
   `400` naming how many were refused, the others recorded.
@@ -3799,6 +3807,7 @@ the testkit are not published. FerroTASK's own design, the family's practice.
 | `tools/ferrotask-draft-bmm` | generates each draft's P_BMM 2.4 schema from its class and enumeration tables, held by `scripts/checks/draft-bmm.sh` (section 4.1) | tool |
 | `tools/ferrotask-bench` | the benchmarks behind the `bench` badges | tool |
 | `docs/drafts/` | the PROC 2.0.0 and CDS 3.0.0 drafts with their computable forms and examples | FerroHEALTH's own text |
+| `docs/governance/` | the FerroHEALTH governance profile: the policy over the drafts' hooks (approvals, grants, deployments, halts, contests, retention) and its classes | FerroHEALTH's own text |
 | `docs/specs/` | the vendored corpora of section 14, and FerroTASK's own patches beside each (section 14.1) | vendored; patches hand-written |
 
 No FerroTASK crate is generated: the drafts' generated models come from
@@ -3876,8 +3885,7 @@ its own form (master11, master13).
 - **The engine's own moves** (section 7.3): every row of the transition
   table whose last column names the engine has a test of each cause it
   admits, every move derived from patient data posts a `PROPOSAL` and moves
-  nothing until a performer confirms it, `confirmation = none` on such a
-  move is refused at load unless the deployment allows it, and a test over
+  nothing until a performer confirms it, and a test over
   every engine path asserts that each transition records a cause the table
   admits.
 - **Scope exits** (section 7.5): one test per cause and task state, each driving a plan with a task in each of planned, available,
@@ -3936,7 +3944,7 @@ its own form (master11, master13).
   truncated chain fails it. After a restore, verification accepts the fork
   at the signed restore epoch and refuses any fork without one. The epoch
   chains to the newest published head, and the first checkpoint after it
-  chains to the epoch. The explanation endpoint answers "record lost in
+  chains to the epoch. The decision record route answers "record lost in
   restore at T" for the lost window. The application, signer, retention
   and privacy roles each hold exactly the grants of section 8.5, and the
   store tests refuse every other statement. Two replicas inserting the same
@@ -4071,9 +4079,12 @@ its own form (master11, master13).
   fuzzed where it lives, in `openehr-lang`.
 - **Performance** is gated on counts first: the container suites hold the
   statements of a worklist page, a transition, a tick, a commit pass and a
-  CDS Hooks call to `conformance/bench/statements.json` on every change.
-  Times run in `perf.yml` on a runner alone, weekly and on the release
-  lane: a worklist page under p99 200 ms at 50,000 executions, a transition
+  CDS Hooks call to `conformance/bench/statements.json` on every change,
+  the activation of 64 tasks to its allocation bound, and one evaluation of
+  each example module to its allocation ceiling (`dhat`). Times run in
+  `perf.yml` on a runner alone, weekly and on the release lane: a worklist
+  page under p99 200 ms at 50,000 executions, with page 10 within 10% of
+  page 1, a transition
   under 50 ms at 64 tasks, a cold CDS Hooks call within section 11.2's
   p99 400 ms, and 8 commits in flight at 6 times the rate of 1.
 
@@ -4477,7 +4488,7 @@ recorded:
    checkpoints it supersedes and the lost window, chained to the newest
    published head (section 8.5). Verification accepts a fork only at such
    an epoch. The decision records of the lost window are gone, and the
-   explanation endpoint answers "record lost in restore at T" for them
+   decision record route answers "record lost in restore at T" for them
    (section 11.4).
 2. **The journal.** The server's recovery lane, as the application role,
    replays from the sink the entries of the replay window the `safe_mode`

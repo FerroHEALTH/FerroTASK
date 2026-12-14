@@ -56,10 +56,11 @@ toolchain of `docs/VERSIONS.md`, `clippy.toml` with the banned APIs and
   `openehr-proc`'s draft model: the reader, the rules D1 to D9, both kinds'
   RFC 8785 canonical form, the library and the ADL2 templates through
   `openehr-adl`. Its `conformance` test holds `conformance/tp-cases/`.
-- `crates/ferrotask-cds`: the CDS 3.0.0 module loader, no I/O: the reader,
-  signature trust, every load check of the draft with its `L-` code, the
-  loaded module set and the card rendering. Its `conformance` test holds
-  `conformance/cds-cases/` to its pass list.
+- `crates/ferrotask-cds`: the CDS 3.0.0 decision modules, no I/O: the reader,
+  signature trust, every load check with its `L-` code, the module set, the
+  evaluation behind the evaluation service's ports and the modules' own test
+  cases. Its `conformance` test holds `conformance/cds-cases/` to its pass
+  list; its `allocations` test holds an evaluation under a ceiling.
 - `crates/ferrotask-cds-hooks`: the CDS Hooks 2.0.1 wire types.
 - `crates/ferrotask-cdr`: the CDR port's ITS-REST 1.1.0 adapter over
   `openehr-its`'s generated client: the service identity, the onward token
@@ -95,7 +96,8 @@ toolchain of `docs/VERSIONS.md`, `clippy.toml` with the banned APIs and
   `post-market.md`, `post-quantum.md` (rendered from
   `conformance/post-quantum.tsv`), `VERSIONS.md` (the pin matrix, held by
   `scripts/checks/versions.sh`), `drafts/` (the two drafts, FerroHEALTH's
-  own text) and `specs/` (vendored corpora, verbatim with a `PROVENANCE.md`;
+  own text), `governance/` (the FerroHEALTH governance profile, the policy
+  over the drafts' hooks) and `specs/` (vendored corpora, verbatim with a `PROVENANCE.md`;
   a correction is a patch under `docs/specs/<corpus>/patches/`, and the
   issues labelled `errata` are the one record of each defect).
 - `conformance/`: the TP and CDS case corpora with their pass lists, the
@@ -238,9 +240,7 @@ history freely, and change them only in their own checkout and pull request
 
 - Task Planning 2.0.0 draft: `docs/drafts/proc/openehr_proc.adoc`
 - CDS 3.0.0 draft: `docs/drafts/cds/openehr_cds.adoc`
-- openEHR Expression Language:
-  <https://specifications.openehr.org/releases/LANG/development>
-- openEHR ITS-REST 1.1.0:
-  <https://specifications.openehr.org/releases/ITS-REST/Release-1.1.0/>
+- openEHR Expression Language: <https://specifications.openehr.org/releases/LANG/development>
+- openEHR ITS-REST 1.1.0: <https://specifications.openehr.org/releases/ITS-REST/Release-1.1.0/>
 - HL7 CDS Hooks 2.0.1: <https://cds-hooks.hl7.org/2.0.1/>
 - The tracker: `gh issue list --state open`.
