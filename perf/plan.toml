@@ -14,8 +14,9 @@
 [idle]
 duration_secs = 60
 max_cpu_percent = 2.0
-# The family's idle limit: each lane sleeps until its work falls due.
-max_transactions_per_second = 5.0
+# Each lane sleeps until its work falls due or a notification wakes it: 1.78
+# measured in perf run 49397746744, which this allows with room for noise (#1025).
+max_transactions_per_second = 2.5
 settle_secs = 11
 
 [load]
