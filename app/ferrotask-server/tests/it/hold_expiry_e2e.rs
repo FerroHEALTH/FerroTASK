@@ -21,7 +21,6 @@ use ferrotask_engine::execution::{Act, Caller, Source};
 use ferrotask_engine::perform::Rights;
 use ferrotask_server::scheduler::{Scheduler, Service};
 use ferrotask_server::settings::migrate::run as seed_settings;
-use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::execution;
 use ferrotask_store::executor::task::Transitioning;
 use ferrotask_store::executor::{self};
@@ -229,7 +228,6 @@ async fn replica(stores: &Stores, cdr: &MockServer) -> (Scheduler, MockServer) {
     .unwrap();
     let scheduler = Scheduler::applying(
         stores.application.clone(),
-        SettingsCache::new(stores.application.clone()),
         stores.lane(&stores.application),
         Some(Keyring::opening(
             stores.application.pool().clone(),

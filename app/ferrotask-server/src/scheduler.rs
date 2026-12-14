@@ -4,12 +4,14 @@
 //! The scheduler loop of `serve` (`docs/architecture.md` sections 8.3, 8.5,
 //! 25.1, 25.4 and 25.11).
 //!
-//! Each replica runs one loop. Every [`TICK`] it rereads the runtime
-//! settings, runs the journal check of section 8.5, and fires the timers
-//! due by the database clock in batches of up to [`BATCH`] claims per
-//! transaction under `FOR UPDATE SKIP LOCKED`, so replicas sharing the store
-//! fire each timer once; while a tick stops at its limit, the next follows
-//! at once. No CDR call runs while a claim's transaction is open: an effect
+//! Each replica runs one loop. A tick runs the journal check of section
+//! 8.5, then fires the timers due by the database clock in batches of up to [`BATCH`] claims per transaction under
+//! `FOR UPDATE SKIP LOCKED`, so replicas sharing the store fire each timer
+//! once; while a tick stops at its limit, the next follows at once. At rest
+//! the loop sleeps until its next due instant, which one statement reads
+//! (`timer::next`), and a statement that changes what it may do wakes it
+//! through the store's `ferrotask_due` channel, so a replica runs no
+//! transaction while nothing is due (#1000). No CDR call runs while a claim's transaction is open: an effect
 //! reads the CDR through [`answers::Answers`]. The claim holds every timer while the store is in safe mode and
 //! the timers of a halted artefact. A timer's effect is a [`TimerEffect`],
 //! written in the claim's transaction; `serve` applies it through the store
@@ -48,14 +50,19 @@ use uuid::Uuid;
 use crate::audit;
 use crate::journal::{Checked, Lane, LaneError};
 use crate::scheduler::answers::Answers;
-use crate::settings::snapshot::SettingsCache;
+use crate::wake::Wake;
 
 pub mod answers;
 mod erased;
 
-/// The scheduler tick: how often a replica rereads the settings, runs the
-/// journal check and looks for due timers.
+/// The scheduler tick: how long the loop waits before it looks again while
+/// due work is held, and the period of the lanes that tick.
 pub const TICK: Duration = Duration::from_secs(2);
+
+/// The longest a scheduler at rest sleeps when nothing falls due sooner: a
+/// bound on a wake-up no notification brings, such as a halt a fork
+/// resolution supersedes.
+const REST: Duration = Duration::from_secs(60);
 
 /// Waits one [`TICK`] or until `stop` is set, and returns whether the
 /// lane that waits should run again.
@@ -71,8 +78,8 @@ pub(crate) async fn next_tick(stop: &mut watch::Receiver<bool>) -> bool {
     !*stop.borrow()
 }
 
-/// The most timers one tick fires, so a backlog never starves the settings
-/// read and the check of the next tick.
+/// The most timers one tick fires, so a backlog never starves the check
+/// of the next tick.
 pub const FIRINGS_PER_TICK: usize = 256;
 
 /// The most timers one transaction claims and fires, each under a savepoint
@@ -627,7 +634,6 @@ async fn database_now(store: &Store) -> Result<jiff::ZonedDateTime, AppliedError
 /// One replica's scheduler.
 pub struct Scheduler {
     store: Store,
-    settings: Arc<SettingsCache>,
     lane: Arc<Lane>,
     claimant: String,
     effect: Arc<dyn TimerEffect>,
@@ -659,14 +665,12 @@ impl Scheduler {
     #[must_use]
     pub fn new(
         store: Store,
-        settings: Arc<SettingsCache>,
         lane: Arc<Lane>,
         claimant: String,
         effect: Arc<dyn TimerEffect>,
     ) -> Self {
         Self {
             store,
-            settings,
             lane,
             claimant,
             effect,
@@ -700,14 +704,13 @@ impl Scheduler {
     #[must_use]
     pub fn applying(
         store: Store,
-        settings: Arc<SettingsCache>,
         lane: Arc<Lane>,
         keyring: Option<Keyring>,
         service: Option<Service>,
     ) -> Self {
         let claimant = claimant();
         let effect = Arc::new(Applied::new(&claimant, keyring, service));
-        Self::new(store, settings, lane, claimant, effect)
+        Self::new(store, lane, claimant, effect)
     }
 
     /// The claimant name this scheduler's claims record.
@@ -716,8 +719,8 @@ impl Scheduler {
         &self.claimant
     }
 
-    /// Runs one tick: rereads the settings, runs the journal check, and
-    /// fires timers due at `at`, a batch of up to [`BATCH`] per
+    /// Runs one tick: runs the journal check, then fires timers due at
+    /// `at`, a batch of up to [`BATCH`] per
     /// transaction, until none is due, [`FIRINGS_PER_TICK`] have fired, a
     /// firing fails or `stop` is set; then ends the holds due at `at` the
     /// same way. A timer or hold whose effect waits for a CDR answer is
@@ -725,7 +728,6 @@ impl Scheduler {
     /// next batch claims it again, at most [`FETCHES_PER_TICK`] times a
     /// tick.
     pub async fn tick(&self, at: ClaimInstant, stop: &watch::Receiver<bool>) -> Tick {
-        self.settings.refresh().await;
         let check = self.lane.check().await;
         if let Err(error) = &check {
             tracing::warn!(error = %error, "the scheduler tick's journal check failed");
@@ -944,20 +946,13 @@ impl Scheduler {
 
     /// Ticks by the database clock until `stop` is set, then returns once
     /// the firing in hand has committed or rolled back. A tick that stops
-    /// at its limit is followed by the next at once; the loop waits for the
-    /// next [`TICK`] only once a tick has drained the due timers and holds.
+    /// at its limit is followed by the next at once; once a tick has
+    /// drained the due timers and holds, the loop sleeps until the next due
+    /// instant, at most [`REST`], and wakes early when the store notifies
+    /// a change.
     pub async fn run(self, mut stop: watch::Receiver<bool>) {
-        let mut interval = tokio::time::interval(TICK);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let wake = Wake::follow(&self.store, timer::DUE_CHANNEL, TICK);
         loop {
-            tokio::select! {
-                _ = interval.tick() => {}
-                changed = stop.changed() => {
-                    if changed.is_err() || *stop.borrow() {
-                        return;
-                    }
-                }
-            }
             loop {
                 if *stop.borrow() {
                     return;
@@ -967,6 +962,46 @@ impl Scheduler {
                     break;
                 }
             }
+            let rest = self.rest().await;
+            tokio::select! {
+                () = tokio::time::sleep(rest) => {}
+                () = wake.woken() => {}
+                changed = stop.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    /// How long the loop may sleep after a drained tick: until the earliest
+    /// instant something it does falls due, [`TICK`] while due work is held
+    /// (a halt, safe mode, a lease), and at most [`REST`].
+    async fn rest(&self) -> Duration {
+        let next = match timer::next(self.store.pool()).await {
+            Ok(next) => next,
+            Err(error) => {
+                tracing::warn!(error = %error, "the scheduler's next due instant could not be read");
+                return TICK;
+            }
+        };
+        let mut due = next.due;
+        let mut marked = next.erased;
+        if self.rereader.is_some() {
+            due = due.into_iter().chain(next.stale).min();
+            marked |= next.reread;
+        }
+        if self.reevaluator.is_some() {
+            marked |= next.reevaluation;
+        }
+        match due.map(|due| due.duration_since(next.now)) {
+            _ if marked => TICK,
+            None => REST,
+            Some(left) => Duration::try_from(left)
+                .ok()
+                .filter(|left| !left.is_zero())
+                .map_or(TICK, |left| left.min(REST)),
         }
     }
 }

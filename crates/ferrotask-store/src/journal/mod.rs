@@ -365,13 +365,19 @@ pub(crate) async fn head(tx: &mut PgConnection) -> Result<Head, JournalError> {
 
 /// Reads the head and the identities with no lock.
 pub(crate) async fn read_head(tx: &mut PgConnection) -> Result<Head, JournalError> {
-    let (seq, entry_hash, system, timeline): (i64, Option<Vec<u8>>, Option<i64>, Option<i64>) =
-        sqlx::query_as(
-            "SELECT seq, entry_hash, cluster_system_identifier, cluster_timeline FROM journal_head",
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-    let current = identity(tx).await?;
+    type Row = (i64, Option<Vec<u8>>, Option<i64>, Option<i64>, i64, i64);
+    let (seq, entry_hash, system, timeline, system_now, timeline_now): Row = sqlx::query_as(
+        "SELECT seq, entry_hash, cluster_system_identifier, cluster_timeline, \
+         (SELECT system_identifier FROM pg_control_system()), \
+         (SELECT timeline_id::bigint FROM pg_split_walfile_name(pg_walfile_name(pg_current_wal_lsn()))) \
+         FROM journal_head",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    let current = ClusterIdentity {
+        system_identifier: system_now,
+        timeline: timeline_now,
+    };
     Ok(Head {
         seq,
         entry_hash: entry_hash.as_deref().map(hash32).transpose()?,
@@ -382,20 +388,6 @@ pub(crate) async fn read_head(tx: &mut PgConnection) -> Result<Head, JournalErro
                 timeline,
             }),
         current,
-    })
-}
-
-/// Reads the store's cluster identity now.
-pub(crate) async fn identity(tx: &mut PgConnection) -> Result<ClusterIdentity, JournalError> {
-    let (system_identifier, timeline): (i64, i64) = sqlx::query_as(
-        "SELECT (SELECT system_identifier FROM pg_control_system()), \
-         (SELECT timeline_id::bigint FROM pg_split_walfile_name(pg_walfile_name(pg_current_wal_lsn())))",
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    Ok(ClusterIdentity {
-        system_identifier,
-        timeline,
     })
 }
 

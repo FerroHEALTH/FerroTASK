@@ -44,8 +44,8 @@ async fn a_standby_promoted_under_two_replicas_holds_both_in_safe_mode() {
         .await
         .unwrap();
     armed(&stores, 3).await;
-    let (finding, _) = scheduler(&stores, "replica-1");
-    let (following, _) = scheduler(&stores, "replica-2");
+    let finding = scheduler(&stores, "replica-1");
+    let following = scheduler(&stores, "replica-2");
     let (_stop, running) = watch::channel(false);
     let early = ClaimInstant::At(noon() - SignedDuration::from_hours(1));
     for replica in [&finding, &following] {

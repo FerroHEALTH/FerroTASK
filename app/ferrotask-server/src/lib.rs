@@ -59,6 +59,7 @@ pub mod worklist;
 
 mod erasure_cli;
 mod journal_cli;
+mod wake;
 
 use std::process::ExitCode;
 use std::sync::Arc;

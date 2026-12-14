@@ -278,13 +278,7 @@ fn scheduler(
             Arc::clone(kek),
         )
     });
-    let scheduler = Scheduler::applying(
-        store.clone(),
-        Arc::clone(cache),
-        Arc::clone(lane),
-        keyring,
-        service,
-    );
+    let scheduler = Scheduler::applying(store.clone(), Arc::clone(lane), keyring, service);
     let scheduler = match rereader {
         Some(rereader) => scheduler.with_rereads(rereader),
         None => scheduler,

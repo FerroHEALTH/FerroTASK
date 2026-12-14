@@ -29,7 +29,6 @@ use ferrotask_engine::perform::Rights;
 use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_server::scheduler::{Applied, Scheduler, Service};
 use ferrotask_server::settings::migrate::run as seed_settings;
-use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::task::{self, Performed, PerformerCommit, Request};
 use ferrotask_store::execution;
 use ferrotask_store::executor;
@@ -636,10 +635,8 @@ async fn plan_to_its_end() {
         "the timeout runs an hour from the reach"
     );
 
-    let cache = SettingsCache::new(case.stores.application.clone());
     let scheduler = Scheduler::new(
         case.stores.application.clone(),
-        cache,
         case.stores.lane(&case.stores.application),
         "replica".to_owned(),
         Arc::new(Applied::new(

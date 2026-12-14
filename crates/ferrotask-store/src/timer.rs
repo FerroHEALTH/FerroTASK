@@ -133,6 +133,71 @@ pub enum TimerError {
     Store(#[source] sqlx::Error),
 }
 
+/// The channel the store notifies when what the scheduler may do next
+/// changes.
+///
+/// A statement that arms or moves a timer or a hold, adds a mark to drain,
+/// changes an execution's status, a halt or safe mode notifies it once per
+/// transaction (migration `0009_wake`).
+pub const DUE_CHANNEL: &str = "ferrotask_due";
+
+/// What the scheduler may do next, read in one statement by [`next`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Next {
+    /// The earliest instant a timer of an execution that is not suspended,
+    /// or an open hold, falls due; `None` when none is armed.
+    pub due: Option<Timestamp>,
+    /// The earliest instant a live watch's newest entry passes its
+    /// currency; `None` when no watch has one.
+    pub stale: Option<Timestamp>,
+    /// Whether an erased member waits to be settled.
+    pub erased: bool,
+    /// Whether a module is marked for re-evaluation.
+    pub reevaluation: bool,
+    /// Whether a change marked a watch for a re-read.
+    pub reread: bool,
+    /// The database clock when it was read.
+    pub now: Timestamp,
+}
+
+/// Reads what the scheduler may do next, in one statement.
+///
+/// # Errors
+///
+/// Returns [`TimerError::Store`] when the read fails and
+/// [`TimerError::Instant`] for an instant out of range.
+pub async fn next(pool: &PgPool) -> Result<Next, TimerError> {
+    type Row = (Option<i64>, Option<i64>, bool, bool, bool, i64);
+    let (due, stale, erased, reevaluation, reread, now): Row = sqlx::query_as(
+        "SELECT (extract(epoch FROM least( \
+           (SELECT t.due_at FROM timer t \
+            WHERE t.fired_at IS NULL AND t.claimed_at IS NULL AND t.disarmed_at IS NULL \
+              AND NOT EXISTS (SELECT 1 FROM work_plan_execution p \
+                WHERE p.execution_id = t.execution_id AND p.status = 'suspended') \
+            ORDER BY t.due_at, t.timer_id LIMIT 1), \
+           (SELECT min(hold_until) FROM hold WHERE hold_state = 'open' AND hold_until IS NOT NULL) \
+         )) * 1000000)::bigint, \
+         (extract(epoch FROM (SELECT min(stale_at) FROM watch \
+           WHERE disarmed_at IS NULL AND stale_at IS NOT NULL)) * 1000000)::bigint, \
+         EXISTS (SELECT 1 FROM erased_member), \
+         EXISTS (SELECT 1 FROM reevaluation), \
+         EXISTS (SELECT 1 FROM watch_reread), \
+         (extract(epoch FROM clock_timestamp()) * 1000000)::bigint",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(TimerError::Store)?;
+    let instant = |micros| Timestamp::from_microsecond(micros).map_err(TimerError::Instant);
+    Ok(Next {
+        due: due.map(instant).transpose()?,
+        stale: stale.map(instant).transpose()?,
+        erased,
+        reevaluation,
+        reread,
+        now: instant(now)?,
+    })
+}
+
 /// Arms `timer` in `tx`, and returns its id. Arming a timer whose
 /// idempotency key, execution, scope, kind, due instant and rule equal an
 /// armed one returns that timer, so a retried arm arms once.
