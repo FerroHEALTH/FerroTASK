@@ -670,10 +670,10 @@ async fn redeployed() {
         .await
         .unwrap();
     assert_eq!(
-        vec!["cardiology"],
+        vec!["local|cardiology"],
         rows.iter()
             .map(|row| row.data_category.as_str())
             .collect::<Vec<_>>(),
-        "the decision record is kept under the category in force"
+        "the decision record is kept under the whole category in force, terminology and code"
     );
 }
