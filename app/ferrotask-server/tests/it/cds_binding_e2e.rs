@@ -76,17 +76,22 @@ pub(crate) fn operations(
     }
 }
 
-/// Deploys the end-to-end note module on the case's CDR and serves the
-/// binding, trusting its signer, for a privacy officer and for a reviewer.
-async fn deployed(case: &Case) -> (String, String) {
-    let port = adapter(&case.cdr);
-    let served = match port
+/// The note template as the case's CDR serves it.
+async fn served(case: &Case) -> Vec<u8> {
+    match adapter(&case.cdr)
         .template(&TemplateId::Adl14(TEMPLATE_ID.to_owned()))
         .await
     {
         Ok(Template::Adl14(xml)) => xml.into_bytes(),
         _ => ferrotask_testkit::seed::TEMPLATE.as_bytes().to_vec(),
-    };
+    }
+}
+
+/// Deploys the end-to-end note module on the case's CDR and serves the
+/// binding, trusting its signer, for a privacy officer and for a reviewer.
+async fn deployed(case: &Case) -> (String, String) {
+    let port = adapter(&case.cdr);
+    let served = served(case).await;
     let module = signed(&served, |_| {});
     uploaded(
         &case.stores,
@@ -562,5 +567,113 @@ async fn a_user_mapping_is_proposed_and_approved_as_a_change_request() {
             .iter()
             .any(|row| row["uid"] == uid.as_str() && row["state"] == "approved"),
         "{mappings}"
+    );
+}
+
+// NOTE: FerroHEALTH governance profile, DEPLOYMENT: a decision module is deployed and redeployed through the route, and its decision records are kept under the data category of the version in force (docs/architecture.md section 8.1).
+#[tokio::test]
+async fn a_module_is_deployed_and_redeployed_with_its_data_category() {
+    const CASE: &str = "a_module_is_deployed_and_redeployed_with_its_data_category";
+    if !admitted(CASE) {
+        return;
+    }
+    // NOTE: EHRbase's EHR answer has no ehr_access (#657), and its stored query name carries the version (#655).
+    deviates_on_ehrbase(&[655, 657], CASE, Box::pin(redeployed())).await;
+}
+
+/// The version of the deployment `read` and its data category's code.
+fn versioned(read: &Value) -> (i64, &str) {
+    (
+        read["version"].as_i64().unwrap(),
+        read["deployment"]["data_category"]["code_string"]
+            .as_str()
+            .unwrap(),
+    )
+}
+
+async fn redeployed() {
+    let case = Box::pin(case()).await;
+    let served = served(&case).await;
+    let module = signed(&served, |_| {});
+    uploaded(
+        &case.stores,
+        (&module.text, MODULE_ID),
+        &module.keyring,
+        &served,
+    )
+    .await;
+    let (officer, _server) = serve_as(
+        &case.stores,
+        case.service.clone(),
+        (adapter(&case.cdr), module.keyring.clone()),
+        &case.log,
+        Person::new("privacy-1", [Role::PrivacyOfficer]),
+        Vec::new(),
+    )
+    .await;
+    let body = |category: &str| {
+        json!({
+            "_type": "DEPLOYMENT",
+            "definition": MODULE_ID,
+            "data_category": {"terminology_id": "local", "code_string": category},
+            "triggers": [{"_type": "TRIGGER_BINDING", "kind": "record_opened"}]
+        })
+    };
+    let none = (None, None);
+    let (status, tag, first) = send(
+        &case,
+        &officer,
+        (Method::POST, "/deployment"),
+        none,
+        Some(&body("notes")),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{first}");
+    assert_eq!((1, "notes"), versioned(&first), "{first}");
+    let path = format!("/deployment/{}", first["uid"].as_str().unwrap());
+    let (status, _, refused) = send(
+        &case,
+        &officer,
+        (Method::PUT, &path),
+        none,
+        Some(&body("cardiology")),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::BAD_REQUEST,
+        status,
+        "a redeploy names its version: {refused}"
+    );
+    let (status, _, second) = send(
+        &case,
+        &officer,
+        (Method::PUT, &path),
+        (tag.as_deref(), None),
+        Some(&body("cardiology")),
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{second}");
+    let (status, _, read) = send(&case, &officer, (Method::GET, &path), none, None).await;
+    assert_eq!(StatusCode::OK, status, "{read}");
+    assert_eq!((2, "cardiology"), versioned(&read), "{read}");
+    let (status, _, result) = send(
+        &case,
+        &officer,
+        (Method::POST, "/evaluation"),
+        none,
+        Some(&request(MODULE_ID, &case.ehr_id)),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{result}");
+    let uid = Uuid::parse_str(result["uid"]["value"].as_str().unwrap()).unwrap();
+    let rows = ferrotask_store::history::rows(case.stores.application.pool(), uid)
+        .await
+        .unwrap();
+    assert_eq!(
+        vec!["local|cardiology"],
+        rows.iter()
+            .map(|row| row.data_category.as_str())
+            .collect::<Vec<_>>(),
+        "the decision record is kept under the whole category in force, terminology and code"
     );
 }
