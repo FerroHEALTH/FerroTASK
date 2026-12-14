@@ -19,7 +19,8 @@ use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::execution::{self, Change, ExecutionError, Replacement, Write};
+use crate::execution::replace::Replacement;
+use crate::execution::{self, Change, ExecutionError, Write};
 use crate::history::{self};
 use crate::seal::random_id;
 use crate::transition::Recording;
@@ -171,7 +172,7 @@ pub struct Replacing<'a> {
 /// in `replaced_by`, and every open scope of it is left. The new one is
 /// created `planned` for the same subject, naming the old one in
 /// `replaces`; each history names the other. A definition the store holds
-/// is loaded; [`crate::execution::replace`] refuses one that is no newer
+/// is loaded; [`crate::execution::replace::replace`] refuses one that is no newer
 /// version of the old one's.
 ///
 /// # Errors
@@ -215,7 +216,7 @@ pub async fn replace(
         .cloned()
         .map(ItemExecution::from)
         .collect();
-    let head = execution::replace(
+    let head = execution::replace::replace(
         &mut tx,
         Replacement {
             artefact: replacing.artefact,

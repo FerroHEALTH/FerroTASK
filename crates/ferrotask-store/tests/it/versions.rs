@@ -12,7 +12,8 @@ use ferrotask_store::artefact::{
 };
 use std::sync::LazyLock;
 
-use ferrotask_store::execution::{self, Change, ExecutionError, Replacement};
+use ferrotask_store::execution::replace::Replacement;
+use ferrotask_store::execution::{self, Change, ExecutionError};
 use ferrotask_store::history;
 use ferrotask_store::journal::SinkView;
 use ferrotask_store::seal::SubjectKey;
@@ -179,7 +180,7 @@ async fn restart_with(
     abandoned.replaced_by = Some(new.into());
     let mut created = records::work_plan(new, PLANNED, true);
     created.replaces = Some(old.into());
-    execution::replace(
+    execution::replace::replace(
         &mut tx,
         Replacement {
             artefact,

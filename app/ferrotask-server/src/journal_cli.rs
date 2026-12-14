@@ -1,0 +1,242 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The journal subcommands: the restore report, the journal's certificates,
+//! the fork resolution, the anchor's signature, the restore anchor and the
+//! chain's verification.
+
+use crate::{cli, config, journal_parts, recovery, required, store_policy};
+use std::process::ExitCode;
+
+use ferrohealth_server::run::Failure;
+
+use crate::config::Settings;
+use crate::config::error::Error;
+
+/// Runs `restore-report` as the application role and prints the restore
+/// report of the safe mode in effect; it exits 1 outside safe mode.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job's report goes to standard output"
+)]
+pub(crate) async fn restore_report(settings: Settings) -> Result<ExitCode, Failure> {
+    let store = ferrotask_store::store::Store::connect(&settings.store.application, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let report = ferrotask_store::recovery::report(store.pool()).await;
+    store.close().await;
+    let report =
+        report.map_err(|error| Failure::from(error).with_context("the report does not read"))?;
+    let Some(report) = report else {
+        println!("ferrotask: the store is not in safe mode; there is no restore to report");
+        return Ok(ExitCode::FAILURE);
+    };
+    for line in recovery::lines(&report) {
+        println!("{line}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Writes the certificate of every journal key on standard input to
+/// standard output, ASCII-armored.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job writes the certificates to standard output"
+)]
+pub(crate) fn journal_certificates() -> Result<ExitCode, Failure> {
+    use ferrohealth_openpgp_pq::certificate::encode_all;
+    use ferrohealth_openpgp_pq::encoding::Encoding;
+    use std::io::Read as _;
+    let mut armored = zeroize::Zeroizing::new(Vec::new());
+    std::io::stdin()
+        .read_to_end(&mut armored)
+        .map_err(|error| Failure::from(error).with_context("standard input does not read"))?;
+    let mut certificates = Vec::new();
+    for block in config::keys::armored_blocks(&armored) {
+        let keys = ferrohealth_openpgp_pq::key::Key::read_all(block).map_err(|error| {
+            Failure::from(error)
+                .with_context("standard input holds no ML-DSA-65+Ed25519 journal keys")
+        })?;
+        certificates.extend(keys.iter().map(|key| key.certificate().clone()));
+    }
+    let written = encode_all(&certificates, Encoding::Armored).map_err(|error| {
+        Failure::from(error).with_context("the certificates could not be written")
+    })?;
+    print!("{}", String::from_utf8_lossy(&written));
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Runs `journal resolve-fork` as the signer role and reports every row
+/// the fork record superseded.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job reports what it superseded on standard output"
+)]
+pub(crate) async fn resolve_fork(settings: Settings) -> Result<ExitCode, Failure> {
+    use ferrotask_store::journal::SigningRole;
+    let (key, sink) = journal_parts(settings.keys.journal, settings.journal.sink)?;
+    let key = key.into_role(SigningRole::Signer);
+    let store = ferrotask_store::store::Store::connect(&settings.store.application, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let policy = store_policy(&store).await;
+    let resolved = match policy {
+        Ok(policy) => {
+            ferrotask_store::journal::fork::resolve_fork(store.pool(), &sink, &key, policy)
+                .await
+                .map_err(|error| Failure::from(error).with_context("the fork is not resolved"))
+        }
+        Err(failure) => Err(failure),
+    };
+    store.close().await;
+    let resolved = resolved?;
+    println!(
+        "ferrotask: the fork at entry {} is resolved by fork record {}",
+        resolved.fork_seq, resolved.fork_record
+    );
+    for row in &resolved.superseded {
+        println!(
+            "ferrotask: superseded entry {} ({} {}); make it again if it is still wanted",
+            row.seq, row.role, row.kind
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Runs `anchor sign` as the signer role (`store.signer_url`): anchors, one
+/// head checkpoint and the publication of every unpublished checkpoint.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job's report goes to standard output"
+)]
+pub(crate) async fn anchor_sign(settings: Settings) -> Result<ExitCode, Failure> {
+    let key = required(settings.keys.anchor, "keys.anchor_file")?;
+    let sink = required(settings.journal.sink, "journal.sink")?;
+    let options = required(settings.store.signer, "store.signer_url")?;
+    let store = ferrotask_store::store::Store::connect(&options, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let run = ferrotask_store::anchor::run(store.pool(), key.as_ref(), &sink).await;
+    store.close().await;
+    let run = run.map_err(|error| Failure::from(error).with_context("the signer run failed"))?;
+    println!(
+        "ferrotask: {} anchors written, head checkpoint {} written, {} checkpoints published",
+        run.anchors.len(),
+        run.checkpoint
+            .map_or_else(|| "not".to_owned(), |id| id.to_string()),
+        run.published.len()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Runs `restore-anchor` as the signer role, or with `--lost-instances` its
+/// lost-instance record, and reports what it signed.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job's report goes to standard output"
+)]
+pub(crate) async fn restore_anchor(
+    settings: Settings,
+    args: &cli::RestoreAnchorArgs,
+) -> Result<ExitCode, Failure> {
+    use ferrotask_store::journal::SigningRole;
+    let anchor_key = required(settings.keys.anchor, "keys.anchor_file")?;
+    let (key, sink) = journal_parts(settings.keys.journal, settings.journal.sink)?;
+    let key = key.into_role(SigningRole::Signer);
+    let options = required(settings.store.signer, "store.signer_url")?;
+    let store = ferrotask_store::store::Store::connect(&options, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let report = match store_policy(&store).await {
+        Ok(policy) if args.lost_instances => ferrotask_store::restore::lost_instances(
+            store.pool(),
+            &sink,
+            anchor_key.as_ref(),
+            &key,
+            policy,
+        )
+        .await
+        .map(|record| {
+            format!(
+                "ferrotask: lost-instance record {} signed with {} lost instances",
+                record.epoch_id,
+                record.lost_instances.len()
+            )
+        }),
+        Ok(policy) => ferrotask_store::restore::restore_anchor(
+            store.pool(),
+            &sink,
+            anchor_key.as_ref(),
+            &key,
+            policy,
+        )
+        .await
+        .map(|restored| {
+            format!(
+                "ferrotask: restore epoch {} signed for the restore point {}, lost window to {}, \
+                 {} published heads superseded{}",
+                restored.epoch_id,
+                restored.restore_point,
+                restored.window_end,
+                restored.superseded,
+                if restored.entered_safe_mode {
+                    "; the store is in safe mode"
+                } else {
+                    ""
+                }
+            )
+        }),
+        Err(failure) => {
+            store.close().await;
+            return Err(failure);
+        }
+    };
+    store.close().await;
+    let report = report
+        .map_err(|error| Failure::from(error).with_context("the restore epoch is not written"))?;
+    println!("{report}");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Runs `verify` and prints each finding; exits 1 when anything does not
+/// verify.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job's report goes to standard output"
+)]
+pub(crate) async fn verify(settings: Settings) -> Result<ExitCode, Failure> {
+    let sink = required(settings.journal.sink, "journal.sink")?;
+    if settings.keys.anchor_certificates.is_empty() {
+        return Err(Failure::refused_configuration(Error::Missing {
+            key: "keys.anchor_certificate_files".to_owned(),
+        }));
+    }
+    let options = required(settings.store.signer, "store.signer_url")?;
+    let store = ferrotask_store::store::Store::connect(&options, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let report =
+        ferrotask_store::verify::verify(store.pool(), &sink, &settings.keys.anchor_certificates)
+            .await;
+    store.close().await;
+    let report =
+        report.map_err(|error| Failure::from(error).with_context("the verify step failed"))?;
+    for finding in &report.findings {
+        println!("ferrotask: does not verify: {finding:?}");
+    }
+    println!(
+        "ferrotask: {} anchors, {} chains, {} checkpoints, {} restore records and {} published \
+         heads checked, {} of them superseded by a restore epoch",
+        report.anchors,
+        report.chains,
+        report.checkpoints,
+        report.epochs,
+        report.published,
+        report.superseded
+    );
+    Ok(if report.verified() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
