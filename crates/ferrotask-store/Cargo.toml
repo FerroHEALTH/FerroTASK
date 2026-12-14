@@ -55,7 +55,8 @@ zeroize.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-# Counts the allocations of an activation in tests/activation.rs.
+# Counts the allocations of an activation in tests/activation and of a seal
+# in tests/seal_allocations.
 dhat.workspace = true
 # The family provider the sink tests build their TLS over.
 ferrohealth-server.workspace = true
