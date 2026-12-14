@@ -53,7 +53,7 @@ use crate::artefact::{ArtefactError, Use, admit};
 use crate::history::{Head, HistoryError};
 use crate::keys::Keys;
 use crate::scope::{self, NewScope, ScopeError, ScopeKind};
-use crate::seal::{SEAL_ALGORITHM, SealError, SubjectKey};
+use crate::seal::{Column, SEAL_ALGORITHM, SealError, SubjectKey};
 use crate::transition::Recording;
 
 mod append;
@@ -211,8 +211,7 @@ struct Encoded {
 fn encode<T: serde::Serialize>(
     record: &T,
     sealed: bool,
-    column: &str,
-    id: Uuid,
+    column: Column<'_>,
     key: Option<&SubjectKey>,
 ) -> Result<Encoded, ExecutionError> {
     let json = serde_json::to_string(record)?;
@@ -227,16 +226,10 @@ fn encode<T: serde::Serialize>(
     let key = key.ok_or(ExecutionError::Unsealed)?;
     Ok(Encoded {
         clear: None,
-        sealed: Some(key.seal(&aad(column, id), json.as_bytes())?),
+        sealed: Some(key.seal(column, json.as_bytes())?),
         key_id: Some(key.key_id()),
         seal_algorithm: Some(SEAL_ALGORITHM),
     })
-}
-
-/// The additional data of a sealed record: its column and its row's id, so
-/// a sealed record opens only in the row it was written to.
-fn aad(column: &str, id: Uuid) -> String {
-    format!("{column}/{id}")
 }
 
 /// A record's row as read: clear, or sealed under a key.
@@ -249,8 +242,7 @@ struct Raw {
 
 fn decode<T: serde::de::DeserializeOwned>(
     raw: Raw,
-    column: &str,
-    id: Uuid,
+    column: Column<'_>,
     key: Option<&SubjectKey>,
 ) -> Result<T, ExecutionError> {
     match (raw.clear, raw.sealed, raw.key_id, raw.seal_algorithm) {
@@ -259,7 +251,7 @@ fn decode<T: serde::de::DeserializeOwned>(
             let key = key
                 .filter(|key| key.key_id() == key_id)
                 .ok_or(ExecutionError::Unsealed)?;
-            let clear = key.open(&aad(column, id), &algorithm, &sealed)?;
+            let clear = key.open(column, &algorithm, &sealed)?;
             Ok(serde_json::from_slice(&clear)?)
         }
         _ => Err(ExecutionError::Inconsistent),
@@ -346,7 +338,12 @@ pub async fn create(
     }
     let id = uuid(&record.uid)?;
     let individual = record.subject_kind == SubjectKind::Individual;
-    let encoded = encode(record, individual, WORK_PLAN_COLUMN, id, recording.subject)?;
+    let encoded = encode(
+        record,
+        individual,
+        Column::row(WORK_PLAN_COLUMN, id),
+        recording.subject,
+    )?;
     let replaces = record.replaces.as_ref().map(uuid).transpose()?;
     let subject = crate::worklist::subject_index(record, encoded.key_id.and(recording.subject))?;
     sqlx::query(
@@ -538,7 +535,12 @@ async fn update_work_plan(
     .await?;
     let status = status.ok_or(ExecutionError::Unknown)?;
     let individual = record.subject_kind == SubjectKind::Individual;
-    let encoded = encode(record, individual, WORK_PLAN_COLUMN, id, recording.subject)?;
+    let encoded = encode(
+        record,
+        individual,
+        Column::row(WORK_PLAN_COLUMN, id),
+        recording.subject,
+    )?;
     let replaced_by = record.replaced_by.as_ref().map(uuid).transpose()?;
     let updated = sqlx::query(
         "UPDATE work_plan_execution SET status = $2, replaced_by = $3, record = $4::json, \
@@ -672,8 +674,7 @@ async fn write_value(
     let encoded = encode(
         value,
         individual,
-        &format!("{VALUE_COLUMN}/{}", value.variable),
-        id,
+        Column::named(VALUE_COLUMN, &value.variable, id),
         recording.subject,
     )?;
     sqlx::query(
@@ -740,8 +741,7 @@ pub async fn values(
                         key_id,
                         seal_algorithm,
                     },
-                    &format!("{VALUE_COLUMN}/{variable}"),
-                    scope.unwrap_or(execution_id),
+                    Column::named(VALUE_COLUMN, &variable, scope.unwrap_or(execution_id)),
                     key,
                 )?;
                 if value.variable != variable || value.state.as_str() != state {
@@ -855,8 +855,7 @@ pub(crate) fn work_plan_from_row(
             key_id,
             seal_algorithm,
         },
-        WORK_PLAN_COLUMN,
-        execution_id,
+        Column::row(WORK_PLAN_COLUMN, execution_id),
         key,
     )?;
     if record.status.as_str() != status || uuid(&record.uid)? != execution_id {
@@ -1010,8 +1009,7 @@ pub(crate) fn item_from_row(
             key_id,
             seal_algorithm,
         },
-        ITEM_COLUMN,
-        id,
+        Column::row(ITEM_COLUMN, id),
         key,
     )?;
     let head = item_head(&record);

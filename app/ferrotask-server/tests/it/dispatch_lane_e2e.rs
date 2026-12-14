@@ -8,7 +8,8 @@
 //! evaluated `input_map`, whose callback finishes the task; a missing
 //! operation, or one whose class or signature changed since the approval,
 //! keeps the task available with its coded `dispatch_refusal` until the
-//! settings change; and a person's confirmation of a `dispatch` proposal
+//! settings change; an operation of another class waits for a person as
+//! `needs_person` and sends nothing; and a person's confirmation of a `dispatch` proposal
 //! sends exactly its frozen arguments, and nothing while the operation's
 //! class differs from the approved one.
 //! Each case says it skipped and returns at once without `FERROTASK_E2E=1`.
@@ -227,6 +228,41 @@ async fn held() {
     let (_, underway, _) = case.task("order").await;
     assert_eq!(TaskState::Underway, underway.state);
     assert_eq!(None, refusal(&case).await);
+}
+
+// NOTE: docs/architecture.md section 7.6 (A1, A2a): the engine sends at once only a logistics operation; any other class waits for a person.
+#[tokio::test]
+async fn a_call_of_another_class_on_workflow_facts_waits_for_a_person_and_sends_nothing() {
+    if !admitted("a_call_of_another_class_on_workflow_facts_waits_for_a_person_and_sends_nothing") {
+        return;
+    }
+    Box::pin(needs_person()).await;
+}
+
+/// The body of the case of an operation of another class.
+async fn needs_person() {
+    let case = Box::pin(case()).await;
+    let peer = crate::https_stub::start(0).await;
+    let endpoint = format!("{}/orders/order", peer.base);
+    configure_at(&case.stores, &endpoint).await;
+    declare(&case, &endpoint, "order").await;
+    approve(&case, "order", SIGNATURE).await;
+    let (channel, cache, _key) = lab_channel(&case.stores, &peer).await;
+    cache.refresh().await;
+    let lane = lane(&case, channel);
+
+    assert_eq!(0, lane.round().await.unwrap(), "nothing is dispatched");
+    assert_eq!(Some("needs_person"), refusal(&case).await.as_deref());
+    let (_, available, _) = case.task("order").await;
+    assert_eq!(
+        TaskState::Available,
+        available.state,
+        "the task waits for a person"
+    );
+    assert!(
+        peer.posted().iter().all(|post| post.path == "/token"),
+        "an order is never sent by the engine alone"
+    );
 }
 
 #[tokio::test]

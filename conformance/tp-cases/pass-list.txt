@@ -127,6 +127,7 @@ cases/E14/instances-bound.case.json
 cases/E14/join-count.case.json
 cases/E14/join-unreachable-none.case.json
 cases/E14/join-unreachable-one.case.json
+cases/E15/a-mapped-query-reads-with-its-inputs.case.json
 cases/E15/only-a-matching-change-reads.case.json
 cases/E16/replace-names-both.case.json
 cases/E17/beyond-max-additions-refused.case.json
@@ -214,4 +215,4 @@ cases/W4/counts-of-what-the-caller-may-see.case.json
 cases/W5/hold-acknowledged-once-by-an-entitled-caller.case.json
 cases/W5/proposal-decided-once-by-an-entitled-caller.case.json
 cases/W6/stated-owner-roles.case.json
-total 214
+total 215

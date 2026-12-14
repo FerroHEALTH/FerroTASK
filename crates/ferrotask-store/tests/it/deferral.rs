@@ -15,7 +15,6 @@
     reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
 )]
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ferrotask_engine::cdr::{Column, EhrId, Query, Rows};
@@ -221,7 +220,6 @@ async fn changed(store: &Store, key: &SubjectKey, plan: &WorkPlan, cdr: &Fixture
             variable: &variable,
             spec: &spec,
             artefact_hash: &[0xaa; 32],
-            inputs: &BTreeMap::new(),
             now: &now,
         },
         recording(key),

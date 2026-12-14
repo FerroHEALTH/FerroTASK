@@ -64,7 +64,7 @@ async fn instance(application: &Store, key: &SubjectKey, ehr: &str, state: &str,
     let instance = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0b00 + n);
     let record = serde_json::to_vec(&crate::records::work_plan(instance, state, true)).unwrap();
     let sealed = key
-        .seal(&format!("{RECORD_COLUMN}/{instance}"), &record)
+        .seal(format!("{RECORD_COLUMN}/{instance}").as_str(), &record)
         .unwrap();
     sqlx::query(
         "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm) \
@@ -222,8 +222,12 @@ async fn nothing_decrypts(
     .await
     .unwrap();
     assert!(
-        next.open(&format!("{RECORD_COLUMN}/{running}"), &algorithm, &sealed)
-            .is_err()
+        next.open(
+            format!("{RECORD_COLUMN}/{running}").as_str(),
+            &algorithm,
+            &sealed
+        )
+        .is_err()
     );
 }
 

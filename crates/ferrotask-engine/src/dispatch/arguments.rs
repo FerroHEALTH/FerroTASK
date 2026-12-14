@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! A `SYSTEM_CALL`'s `input_map` evaluated over the context values its
-//! task reads (PROC 2.0.0 draft, `SYSTEM_CALL` and `PARAMETER_MAPPING`;
-//! `docs/architecture.md` section 7.6).
+//! A call's `input_map` evaluated over the context values its task or
+//! variable reads (PROC 2.0.0 draft, `SYSTEM_CALL`, `QUERY_CALL` and
+//! `PARAMETER_MAPPING`; `docs/architecture.md` section 7.6).
 //!
 //! [`evaluate`] binds the stored values in the plan's context and
 //! evaluates each mapping's inline expression to a `PARAMETER_VALUE` under
@@ -15,7 +15,7 @@
 use openehr_lang::v1_1::el::value::{ElEvalError, ElValue};
 use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
 use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
-use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
+use openehr_proc::draft::proc_2_0::definition::parameter_mapping::ParameterMapping;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use serde::ser::{Error as _, SerializeSeq as _};
@@ -90,8 +90,8 @@ impl std::fmt::Debug for Arguments {
     }
 }
 
-/// Evaluates `call`'s `input_map` over the context of `plan` with the
-/// stored `values` the task reads.
+/// Evaluates a call's `input_map`, `mappings`, over the context of `plan`
+/// with the stored `values` the task or variable reads.
 ///
 /// # Errors
 ///
@@ -100,10 +100,9 @@ impl std::fmt::Debug for Arguments {
 /// evaluate and a value with no JSON form.
 pub fn evaluate(
     plan: &WorkPlan,
-    call: &SystemCall,
+    mappings: &[ParameterMapping],
     values: &[&ContextValue],
 ) -> Result<Arguments, ArgumentError> {
-    let mappings = call.input_map.as_deref().unwrap_or_default();
     let mut arguments = Arguments {
         parameters: Vec::new(),
         basis: Basis::workflow(),
