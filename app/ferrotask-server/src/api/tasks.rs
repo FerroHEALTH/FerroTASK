@@ -80,7 +80,7 @@ impl Api {
             .acquire()
             .await
             .map_err(|error| ApiError::store(&error))?;
-        let item_key = execution::item_key(&mut conn, task)
+        let item_key = execution::sealed::item_key(&mut conn, task)
             .await
             .map_err(|error| match error {
                 execution::ExecutionError::Unknown => not_found(),

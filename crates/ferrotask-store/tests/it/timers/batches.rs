@@ -14,7 +14,7 @@ use crate::support::{self, admitted, login_as, migrated, run};
 
 /// Logs each firing of `due` by `claimant` in `fired_effect`.
 fn logged(claimant: &'static str) -> impl timer::BatchFn<EffectFailed> {
-    move |tx, due, _batch| {
+    move |tx, _kept, due, _batch| {
         Box::pin(async move {
             sqlx::query("INSERT INTO fired_effect (timer_id, claimant) VALUES ($1, $2)")
                 .bind(due.id.0)
@@ -96,7 +96,7 @@ async fn a_failing_effect_ends_its_batch_and_frees_only_its_timer() {
         "replica-1",
         ClaimInstant::At(noon()),
         10,
-        |_tx, due: &DueTimer, _batch: &[DueTimer]| -> BatchEffect<'_, EffectFailed> {
+        |_tx, _kept, due: &DueTimer, _batch: &[DueTimer]| -> BatchEffect<'_, EffectFailed> {
             let fails = due.idempotency_key == "third";
             let record = firing(due);
             Box::pin(async move { (!fails).then_some(Some(record)).ok_or(EffectFailed) })
@@ -152,7 +152,7 @@ async fn a_batch_in_safe_mode_fires_nothing() {
         "replica-1",
         ClaimInstant::At(noon()),
         10,
-        |_tx, due: &DueTimer, _batch: &[DueTimer]| -> BatchEffect<'_, EffectFailed> {
+        |_tx, _kept, due: &DueTimer, _batch: &[DueTimer]| -> BatchEffect<'_, EffectFailed> {
             let record = firing(due);
             Box::pin(async move { Ok(Some(record)) })
         },

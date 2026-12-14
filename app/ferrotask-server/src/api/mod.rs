@@ -606,13 +606,13 @@ impl Routes {
             &Method::GET,
             "/work_plan_execution/{uid}/history",
             "read_history",
-            executions::history,
+            executions::recorded::history,
         )
         .route(
             &Method::GET,
             "/work_plan_execution/{uid}/history/{sequence}",
             "read_history_event",
-            executions::event,
+            executions::recorded::event,
         )
         .route(
             &Method::GET,

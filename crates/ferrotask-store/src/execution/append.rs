@@ -21,7 +21,8 @@ use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::{ExecutionError, Expected};
+use super::ExecutionError;
+use super::expected::Expected;
 use crate::history::{self as store_history, EventTarget, Head};
 use crate::transition::Recording;
 

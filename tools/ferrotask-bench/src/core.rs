@@ -50,6 +50,7 @@ use ferrotask_store::subject;
 use ferrotask_store::subject::Keyring;
 use ferrotask_store::timer::{self, ClaimInstant, DueTimer, NewTimer};
 use ferrotask_store::transition::Recording as StoreRecording;
+use ferrotask_store::unit::Kept;
 use ferrotask_testkit::containers::{Postgres, postgres};
 use jiff::{SignedDuration, Timestamp};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -228,6 +229,7 @@ impl TimerEffect for Logged {
     fn fire<'a>(
         &'a self,
         tx: &'a mut PgConnection,
+        kept: &'a mut Kept,
         due: &'a DueTimer,
         batch: &'a [Uuid],
         at: ClaimInstant,
@@ -239,7 +241,7 @@ impl TimerEffect for Logged {
                 .execute(&mut *tx)
                 .await
                 .map_err(|error| EffectError(Box::new(error)))?;
-            self.applied.fire(tx, due, batch, at).await
+            self.applied.fire(tx, kept, due, batch, at).await
         })
     }
 

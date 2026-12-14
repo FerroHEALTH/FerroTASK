@@ -70,12 +70,13 @@ impl Api {
             .acquire()
             .await
             .map_err(|error| ApiError::store(&error))?;
-        let key_id = execution::item_key(&mut conn, item)
-            .await
-            .map_err(|error| match error {
-                execution::ExecutionError::Unknown => not_found(),
-                error => ApiError::store(&error),
-            })?;
+        let key_id =
+            execution::sealed::item_key(&mut conn, item)
+                .await
+                .map_err(|error| match error {
+                    execution::ExecutionError::Unknown => not_found(),
+                    error => ApiError::store(&error),
+                })?;
         drop(conn);
         match key_id {
             Some(key_id) => Ok(Some(self.readable_key(principal, key_id).await?)),
