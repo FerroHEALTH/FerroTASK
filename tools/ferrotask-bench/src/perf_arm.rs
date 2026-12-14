@@ -626,11 +626,10 @@ async fn store(
     sqlx::raw_sql("CREATE ROLE task_app LOGIN PASSWORD 'task_app' IN ROLE ferrotask_application")
         .execute(owner.pool())
         .await?;
-    let rest = database
-        .url()
+    let url = database.url();
+    let (_, rest) = url
         .split_once('@')
-        .map(|(_, rest)| rest.to_owned())
-        .unwrap_or_default();
+        .ok_or_else(|| ArmError::Token("the database URL names no host".into()))?;
     let application_url = format!("postgres://task_app:task_app@{rest}&sslrootcert={ca}");
     let application_options =
         StoreOptions::from_url("store.url", &SecretUrl::new(application_url.clone()))?;
