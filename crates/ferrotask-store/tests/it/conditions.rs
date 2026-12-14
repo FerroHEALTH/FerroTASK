@@ -123,7 +123,7 @@ async fn set(store: &Store, key: &SubjectKey, variable: &str, value: Value, as_o
         .replace('Z', "+00:00")
         .parse()
         .unwrap();
-    timing::reevaluate(
+    timing::notify::reevaluate(
         &mut Unit::new(&mut tx),
         &FixtureCdr::default(),
         EXECUTION,

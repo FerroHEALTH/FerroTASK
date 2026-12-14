@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::perform::Rights;
 use ferrotask_engine::phase::{Create, Supplied};
-use ferrotask_store::executor::{self, Transitioning};
+use ferrotask_store::executor::task::Transitioning;
+use ferrotask_store::executor::{self};
 use ferrotask_store::subject;
 use ferrotask_store::transition::Recording;
 use ferrotask_testkit::cdr::FixtureCdr;
@@ -172,7 +173,7 @@ async fn a_transition_at_64_tasks_stays_within_50_ms_at_p99() {
             .await
             .unwrap();
             let started = Instant::now();
-            executor::transition(
+            executor::task::transition(
                 stores.application.pool(),
                 &FixtureCdr::default(),
                 Transitioning {

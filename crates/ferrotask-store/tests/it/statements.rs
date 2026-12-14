@@ -13,7 +13,8 @@ use std::sync::Arc;
 
 use ferrotask_engine::execution::{Act, Loaded};
 use ferrotask_engine::phase::Create;
-use ferrotask_store::executor::{self, Transitioning};
+use ferrotask_store::executor::task::Transitioning;
+use ferrotask_store::executor::{self};
 use ferrotask_store::library;
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
@@ -138,7 +139,7 @@ async fn counted(
         .await
         .unwrap();
     let (caller, at) = (nurse(), at());
-    executor::transition(
+    executor::task::transition(
         store.pool(),
         &FixtureCdr::default(),
         Transitioning {

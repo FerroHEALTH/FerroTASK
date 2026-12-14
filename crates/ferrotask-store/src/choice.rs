@@ -76,7 +76,7 @@ fn ended(state: &TaskState) -> Result<bool, ExecutorError> {
 
 /// Lets every open choice group of `execution_id` with no branch chosen
 /// choose, and returns the tasks the choices moved, for the caller to run
-/// [`crate::executor::after_move`] on. A suspended execution chooses
+/// [`crate::executor::task::after_move`] on. A suspended execution chooses
 /// nothing ("Aggregate state", Suspending an execution).
 ///
 /// # Errors
@@ -629,8 +629,15 @@ pub async fn choose_branch<C: CdrPort + Sync>(
         recording,
     )
     .await?;
-    crate::executor::after_moves(&mut unit, cdr, execution_id, moved, choosing.now, recording)
-        .await?;
+    crate::executor::task::after_moves(
+        &mut unit,
+        cdr,
+        execution_id,
+        moved,
+        choosing.now,
+        recording,
+    )
+    .await?;
     tx.commit().await?;
     Ok(head)
 }
@@ -867,7 +874,8 @@ async fn act<C: CdrPort + Sync>(
         // NOTE: PROC 2.0.0 draft, PROPOSAL: a confirmed dispatch sends its arguments, which only the dispatch lane can.
         Some(ProposalAct::Dispatch(_)) => return Err(ExecutionError::Inconsistent.into()),
     };
-    crate::executor::after_moves(tx, cdr, execution_id, moved, deciding.now, recording).await?;
+    crate::executor::task::after_moves(tx, cdr, execution_id, moved, deciding.now, recording)
+        .await?;
     Ok(())
 }
 

@@ -88,7 +88,7 @@ async fn activated(plan: &WorkPlan) -> (Store, SubjectKey, impl Sized) {
 /// `transition`, and returns the history head it reported.
 async fn moved(store: &Store, key: &SubjectKey, plan: &WorkPlan, item: &str, verb: &str) -> i64 {
     let uid = crate::executor::timers::task_uuid(store, key, item, 1).await;
-    let read = ferrotask_store::executor::read_task(store.pool(), uid, Some(key))
+    let read = ferrotask_store::executor::task::read_task(store.pool(), uid, Some(key))
         .await
         .unwrap();
     perform(store, key, plan, item, verb, read.row_version, Vec::new())
@@ -252,7 +252,7 @@ async fn the_next_member_reached_after_a_move_arms_its_timeout() {
     moved(&store, &key, &plan, "a", "commence").await;
     moved(&store, &key, &plan, "a", "finish").await;
     let uid = crate::executor::timers::task_uuid(&store, &key, "b", 1).await;
-    let reached = ferrotask_store::executor::read_task(store.pool(), uid, Some(&key))
+    let reached = ferrotask_store::executor::task::read_task(store.pool(), uid, Some(&key))
         .await
         .unwrap()
         .task;

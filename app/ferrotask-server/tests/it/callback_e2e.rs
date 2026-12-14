@@ -476,7 +476,7 @@ async fn ended() {
     assert_eq!(recorded, history(&case).await, "nothing recorded");
 
     let (caller, at) = (nurse(), at());
-    executor::end(
+    executor::ending::end(
         case.stores.application.pool(),
         EXECUTION,
         &Ending::Cancel,
@@ -539,7 +539,7 @@ async fn over_the_wire() {
     assert_eq!("open", dispatch_state(&case, correlation_id).await);
 
     let (caller, at) = (nurse(), at());
-    executor::end(
+    executor::ending::end(
         case.stores.application.pool(),
         EXECUTION,
         &Ending::Cancel,

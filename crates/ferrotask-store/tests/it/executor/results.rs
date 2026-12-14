@@ -148,7 +148,7 @@ async fn a_result_a_running_execution_holds_is_kept_past_its_period_until_the_ex
     assert!(decision::read(store.pool(), &key, RESULT).await.is_ok());
 
     let (caller, at) = (nurse(), at());
-    executor::end(
+    executor::ending::end(
         store.pool(),
         EXECUTION,
         &Ending::Cancel,
