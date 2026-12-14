@@ -302,7 +302,7 @@ struct Fact {
 #[derive(Debug)]
 pub struct Definitions {
     plans: BTreeMap<Vec<u8>, Arc<WorkPlan>>,
-    refined: Vec<TaskDefinition>,
+    refined: Arc<[TaskDefinition]>,
     facts: Vec<Fact>,
 }
 
@@ -418,7 +418,7 @@ pub async fn definitions(
     }
     Ok(Definitions {
         plans,
-        refined: task_definitions,
+        refined: task_definitions.into(),
         facts,
     })
 }
@@ -534,10 +534,11 @@ pub struct Offering {
     /// The subject key its record is sealed under, for an individual's
     /// execution.
     pub key_id: Option<Uuid>,
-    /// The definition it runs.
-    pub definition: WorkPlan,
-    /// The task definitions its tasks refine.
-    pub task_definitions: Vec<TaskDefinition>,
+    /// The definition it runs, shared with the page's other offerings of
+    /// it.
+    pub definition: Arc<WorkPlan>,
+    /// The task definitions its tasks refine, shared by the page.
+    pub task_definitions: Arc<[TaskDefinition]>,
     /// Its task executions on the page, in the page's order.
     pub tasks: Vec<OpenTask>,
     /// Its `PROPOSAL`s in `pending`.
