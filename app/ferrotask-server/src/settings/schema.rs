@@ -111,7 +111,8 @@ pub struct RetentionPeriod {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Journal {
-    /// Seconds between publisher runs, besides the one after each commit.
+    /// Seconds before a failed publisher pass is tried again; a pass also
+    /// runs on each journal entry written and once a minute at rest.
     pub publish_interval_seconds: u32,
     /// Calendar months between sink segments.
     pub segment_interval_months: u32,

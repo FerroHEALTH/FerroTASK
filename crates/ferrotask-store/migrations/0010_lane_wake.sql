@@ -1,7 +1,8 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
 -- SPDX-License-Identifier: BUSL-1.1
 --
--- The wake-up of the commit, recovery, dispatch and delivery lanes
+-- The wake-up of the commit, recovery, dispatch and delivery lanes and of
+-- the journal publisher
 -- (docs/architecture.md section 25.4): a row change that gives a lane work
 -- notifies the lane's channel, named as the trigger's argument, once per
 -- transaction, so a replica at rest runs no lane transaction while nothing
@@ -61,3 +62,7 @@ CREATE TRIGGER execution_notifies_delivery AFTER INSERT ON work_plan_execution
   FOR EACH ROW EXECUTE FUNCTION notify_lane('ferrotask_delivery');
 CREATE TRIGGER event_delivery_notifies_delivery AFTER UPDATE OF next_attempt_at ON event_delivery
   FOR EACH ROW EXECUTE FUNCTION notify_lane('ferrotask_delivery');
+
+-- A journal entry written, which the publisher appends to the sink.
+CREATE TRIGGER journal_outbox_notifies_journal AFTER INSERT ON journal_outbox
+  FOR EACH ROW EXECUTE FUNCTION notify_lane('ferrotask_journal');

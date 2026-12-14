@@ -6,8 +6,10 @@
 //! publisher with the check around it.
 //!
 //! A replica runs [`Lane::follow`]: a pass right after each control-plane
-//! commit on the replica and every `publish_interval` of the `journal`
-//! runtime setting. Each pass reads the sink's highest entry, runs the
+//! commit on the replica, on each journal entry any replica or job writes
+//! (the `journal_outbox` notification), again after `publish_interval` of
+//! the `journal` runtime setting when a pass failed, and at rest once a
+//! [`REST`]. Each pass reads the sink's highest entry, runs the
 //! check, enters safe mode on a restore or a fork, and publishes. A CLI that
 //! commits a control-plane change runs one [`Lane::pass`] before it exits.
 //! No specification governs this: our own design.
@@ -25,8 +27,10 @@ use ferrotask_store::sink::record::HeadRecord;
 use ferrotask_store::store::Store;
 use tokio::sync::Notify;
 
+use crate::scheduler::TICK;
 use crate::settings::schema::{Groups, Journal};
 use crate::settings::snapshot::SettingsCache;
+use crate::wake::{REST, Wake};
 use ferrohealth_server::run::Failure;
 
 /// One journal pass that failed.
@@ -228,9 +232,11 @@ impl Lane {
         })
     }
 
-    /// Runs a pass after each commit and on every `publish_interval` of the
-    /// current settings, until the task is dropped.
+    /// Runs a pass after each commit and each journal entry written, again
+    /// after `publish_interval` of the current settings when it failed, and
+    /// once a [`REST`] at rest, until the task is dropped.
     pub async fn follow(self: Arc<Self>, settings: Arc<SettingsCache>) {
+        let written = Wake::follow(&self.store, ferrotask_store::wake::JOURNAL, TICK);
         loop {
             let (interval, policy) = settings.current().map_or(
                 (
@@ -246,14 +252,20 @@ impl Lane {
                     )
                 },
             );
-            if let Some(policy) = policy
-                && let Err(error) = self.pass(policy).await
-            {
-                tracing::warn!(error = %error, backlog = true, "the journal pass failed");
-            }
+            let rest = match policy {
+                Some(policy) => match self.pass(policy).await {
+                    Ok(_) => REST,
+                    Err(error) => {
+                        tracing::warn!(error = %error, backlog = true, "the journal pass failed");
+                        interval
+                    }
+                },
+                None => interval,
+            };
             tokio::select! {
                 () = self.wake.notified() => {}
-                () = tokio::time::sleep(interval) => {}
+                () = written.woken() => {}
+                () = tokio::time::sleep(rest) => {}
             }
         }
     }
