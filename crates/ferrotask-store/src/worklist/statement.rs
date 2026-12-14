@@ -7,6 +7,7 @@
 //! governs the read: our own design.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row as _};
@@ -427,17 +428,17 @@ pub(super) fn row_offering(
     let key_id = execution.3;
     let key = key_id.and_then(|key_id| keys.get(&key_id));
     let stored = execution::work_plan_from_row(execution_id, execution, key)?;
-    let definition = definitions
-        .plans
-        .get(&artefact)
-        .ok_or(ExecutionError::Inconsistent)?
-        .as_ref()
-        .clone();
+    let definition = Arc::clone(
+        definitions
+            .plans
+            .get(&artefact)
+            .ok_or(ExecutionError::Inconsistent)?,
+    );
     Ok(Offering {
         execution: stored.record,
         key_id,
         definition,
-        task_definitions: definitions.refined.clone(),
+        task_definitions: Arc::clone(&definitions.refined),
         tasks: Vec::new(),
         proposals: records(row.proposals.as_deref())?,
         holds: records(row.holds.as_deref())?,

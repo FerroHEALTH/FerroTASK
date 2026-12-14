@@ -4090,7 +4090,10 @@ its own form (master11, master13).
   page under p99 200 ms at 50,000 executions, with page 10 within 10% of
   page 1, a transition
   under 50 ms at 64 tasks, a cold CDS Hooks call within section 11.2's
-  p99 400 ms, and 8 commits in flight at 6 times the rate of 1.
+  p99 400 ms, and 8 commits in flight at 6 times the rate of 1. The core
+  benchmark fails when a burst of 5,000 timers through `Scheduler::run` on
+  two replicas reaches a lag p99 of 3 s, and records its statements per
+  firing.
 
 ## 17. Supply chain and release
 
