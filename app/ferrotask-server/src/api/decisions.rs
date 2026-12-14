@@ -23,6 +23,7 @@ use ferrotask_engine::governance::DecisionServiceDescriptor;
 use http::{HeaderMap, StatusCode};
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::result::card_feedback::CardFeedback;
+use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
 #[expect(
     clippy::disallowed_types,
     reason = "a FLAT composition is replaced by its canonical form on the request's JSON"
@@ -44,33 +45,53 @@ fn now() -> Iso8601DateTime {
     }
 }
 
-/// Replaces each FLAT composition at `pointer` of `body`, one composition
-/// or a list of them, by the composition it builds through the template
-/// `openehr-template-id` names, fetched through the caller's CDR access; a
-/// body without that header is canonical JSON and stays.
+/// The `EVALUATION_REQUEST` of `body`, read once straight to its typed
+/// form when no `openehr-template-id` header names a template.
+///
+/// With the header, each FLAT composition of its
+/// `context.draft_compositions`, one composition or a list of them, is
+/// replaced by the composition it builds through that template, fetched
+/// through the caller's CDR access, before the request is read.
 ///
 /// # Errors
 ///
-/// `B-REQUEST` for a header that is no text or a template that builds no
-/// Web Template, `R-DRAFT` for a document that builds no composition, and
-/// `B-CDR` when the CDR does not serve the template.
+/// `B-REQUEST` for a body that is no `EVALUATION_REQUEST`, a header that is
+/// no text or a template that builds no Web Template, `R-DRAFT` for a
+/// document that builds no composition, and `B-CDR` when the CDR does not
+/// serve the template.
 #[expect(
     clippy::disallowed_types,
     reason = "a FLAT composition is replaced by its canonical form on the request's JSON"
 )]
-pub(crate) async fn flat(
+pub(crate) async fn evaluation_request(
     principal: &Principal,
     headers: &HeaderMap,
-    body: &mut Value,
-    pointer: &str,
-) -> Result<(), ApiError> {
+    body: &Bytes,
+) -> Result<EvaluationRequest, ApiError> {
     let Some(named) = headers.get("openehr-template-id") else {
-        return Ok(());
+        return crate::api::binding::json(body).map_err(ApiError::in_cds);
     };
+    let mut value: Value = crate::api::binding::json(body).map_err(ApiError::in_cds)?;
+    flat(principal, named, &mut value).await?;
+    serde_json::from_value(value)
+        .map_err(|_unread| ApiError::new(cds::REQUEST, "the body is no EVALUATION_REQUEST"))
+}
+
+/// Replaces each FLAT composition of `body`'s `context.draft_compositions`
+/// by the composition it builds through the template `named`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a FLAT composition is replaced by its canonical form on the request's JSON"
+)]
+async fn flat(
+    principal: &Principal,
+    named: &http::HeaderValue,
+    body: &mut Value,
+) -> Result<(), ApiError> {
     let id = named
         .to_str()
         .map_err(|_not_text| ApiError::new(cds::REQUEST, "openehr-template-id is no text"))?;
-    let Some(found) = body.pointer_mut(pointer) else {
+    let Some(found) = body.pointer_mut("/context/draft_compositions") else {
         return Ok(());
     };
     let served = principal

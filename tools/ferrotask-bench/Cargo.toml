@@ -17,6 +17,8 @@ publish = false
 
 [dependencies]
 clap.workspace = true
+# The allocations an evaluation makes, counted on the evaluation benchmark's run.
+dhat.workspace = true
 ferrohealth-openpgp-pq.workspace = true
 ferrohealth-secret.workspace = true
 # The core benchmark's service identity, as serve builds it.
