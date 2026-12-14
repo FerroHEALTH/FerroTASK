@@ -41,7 +41,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::api_e2e::{adapter_at, answer, serve_as};
-use crate::settings_e2e::{admitted, stores};
+use crate::settings_e2e::{Stores, admitted, stores};
 use crate::worklist_e2e::{approve, execute, execution_of};
 
 fn corpus() -> PathBuf {
@@ -91,8 +91,10 @@ fn ehr_body(ehr: &str) -> Value {
     })
 }
 
-/// One case's server, its CDR and the label of each execution by uid.
+/// One case's server, its store and CDR, and the label of each execution
+/// by uid.
 struct Run {
+    _stores: Stores,
     client: reqwest::Client,
     base: String,
     labels: BTreeMap<String, String>,
@@ -252,6 +254,7 @@ async fn start(case: &Value) -> Run {
     )
     .await;
     Run {
+        _stores: stores,
         client: reqwest::Client::new(),
         base,
         labels,
