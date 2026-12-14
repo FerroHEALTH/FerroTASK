@@ -30,7 +30,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ferrotask_engine::worklist::{self as rules, Priority};
-use ferrotask_engine::{items, perform, phase};
+use ferrotask_engine::{perform, phase};
 use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
 use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
@@ -389,7 +389,9 @@ pub async fn definitions(
     let mut facts = Vec::new();
     for (hash, plan) in &plans {
         let mut seen = BTreeSet::new();
-        for item in items::of(plan) {
+        let mut items = Vec::new();
+        ferrotask_tp::derived::each_item(plan, &mut |item| items.push(item));
+        for item in items {
             let item_id = phase::item_id(item);
             if !seen.insert(item_id) {
                 continue;

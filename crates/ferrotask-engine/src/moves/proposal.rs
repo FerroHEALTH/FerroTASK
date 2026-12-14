@@ -337,12 +337,16 @@ pub fn results(
     basis: &[String],
     values: &[ContextValue],
 ) -> Vec<HierObjectId> {
-    let tasks = crate::items::of(plan)
+    let mut calls = Vec::new();
+    ferrotask_tp::derived::each_item(plan, &mut |item| {
+        if let PlanItem::DecisionTask(task) = item
+            && let Some(call) = task.call.as_deref()
+        {
+            calls.push(call);
+        }
+    });
+    let tasks = calls
         .into_iter()
-        .filter_map(|item| match item {
-            PlanItem::DecisionTask(task) => task.call.as_deref(),
-            _ => None,
-        })
         .chain(
             definitions
                 .iter()
