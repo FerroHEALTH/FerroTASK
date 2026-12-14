@@ -2,47 +2,46 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The cases of FerroTASK's PROC 2.0.0 conformance corpus
-//! (`conformance/tp-cases/`) whose `runner` is `server`: the worklist and
-//! population rules, run against PostgreSQL over the REST binding, with the
-//! caller's CDR answering which EHRs its token reads, and held to the
-//! corpus's pass list. Each case skips without `FERROTASK_E2E=1`;
-//! `ferrotask-tp`'s `conformance` test counts these rules as covered.
+//! (`conformance/tp-cases/`) whose `runner` is `server`: the worklist,
+//! population, dispatch and subscription rules, run against PostgreSQL
+//! over the REST binding and the server's lanes, with the caller's CDR
+//! answering which EHRs its token reads, and held to the corpus's pass
+//! list. Each case skips without `FERROTASK_E2E=1`; `ferrotask-tp`'s
+//! `conformance` test counts these rules as covered.
 //!
 //! A case is our own format, no specification governs it: a rule, a title,
 //! the definition `document`, the `executions` created and activated, each
 //! for the EHR its label names at its instant `at`, the labels of the EHRs
 //! the caller's CDR answers `404` for (`cdr_refuses`), the performer
-//! `roles` the caller holds, and steps. `query_worklist` asks the worklist
-//! with the step's `query` string, by `POST` of its `filter` when it has
-//! one; `query_population` asks `GET /work_plan_execution` with its
-//! `query`; `set_status` moves the execution its label names `to` a status.
-//! A step's outcome holds only what its `expect` names: the HTTP `status`,
-//! the worklist `entries` (each `label:item`), its `total` and
-//! `next_offset` headers, and the population `counts` with the one
-//! definition left out.
+//! `roles` the caller holds, whether the laboratory's `order` operation is
+//! declared and approved (`laboratory`), how many posts the case's `https`
+//! peer refuses first (`peer_refuses`), and steps, which `steps` runs.
 
 #![expect(
     clippy::disallowed_types,
     reason = "a case is canonical JSON that the runner reads member by member"
 )]
 
+mod steps;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use ferrotask_cds::trust::Keyring;
-use ferrotask_server::api::BASE;
 use ferrotask_server::scheduler::Service;
 use ferrotask_server::settings::migrate::run as seed_settings;
 use ferrotask_server::settings::rights::Person;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
-use reqwest::StatusCode;
 use serde_json::{Value, json};
+use uuid::Uuid;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::api_e2e::{adapter_at, answer, serve_as};
+use crate::api_e2e::{adapter_at, serve_as};
+use crate::https_stub::Peer;
 use crate::settings_e2e::{Stores, admitted, stores};
-use crate::worklist_e2e::{approve, execute, execution_of};
+use crate::worklist_e2e::{approve, definition, execute, execution_of};
 
 fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/tp-cases")
@@ -91,14 +90,18 @@ fn ehr_body(ehr: &str) -> Value {
     })
 }
 
-/// One case's server, its store and CDR, and the label of each execution
-/// by uid.
+/// One case's server, its store, CDR and `https` peer, the label of each
+/// execution by uid, and the sequence each execution's history had reached
+/// when the case subscribed.
 struct Run {
-    _stores: Stores,
+    stores: Stores,
     client: reqwest::Client,
     base: String,
     labels: BTreeMap<String, String>,
-    _cdr: MockServer,
+    cdr: MockServer,
+    peer: Peer,
+    subscribed: Mutex<BTreeMap<Uuid, i64>>,
+    continuation: Mutex<Option<String>>,
     _token: MockServer,
     server: tokio::task::JoinHandle<()>,
 }
@@ -109,90 +112,20 @@ impl Drop for Run {
     }
 }
 
-impl Run {
-    fn url(&self, path: &str) -> String {
-        format!("{}{BASE}{path}", self.base)
-    }
-
-    /// The uid of the execution `label` names.
-    fn uid(&self, label: &str) -> &str {
-        self.labels
-            .iter()
-            .find_map(|(uid, named)| (named == label).then_some(uid.as_str()))
-            .unwrap()
-    }
-
-    async fn query_worklist(&self, step: &Value, got: &mut serde_json::Map<String, Value>) {
-        let query = step["query"].as_str().unwrap_or_default();
-        let url = self.url(&format!("/worklist?{query}"));
-        let request = match step.get("filter") {
-            Some(filter) => self.client.post(url).json(filter),
-            None => self.client.get(url),
-        };
-        let response = request.send().await.unwrap();
-        let header = |name: &str| {
-            response
-                .headers()
-                .get(name)
-                .map_or(Value::Null, |value| Value::from(value.to_str().unwrap()))
-        };
-        let (total, next) = (header("openehr-total-count"), header("openehr-next-offset"));
-        let (status, body) = answer(response).await;
-        got.insert("status".to_owned(), Value::from(status.as_u16()));
-        let entries = body["entries"].as_array().cloned().unwrap_or_default();
-        let named = entries
-            .iter()
-            .map(|entry| {
-                let execution = entry["work_plan_execution"]["value"].as_str().unwrap();
-                let label = self.labels.get(execution).map_or(execution, String::as_str);
-                Value::from(format!("{label}:{}", entry["item_id"].as_str().unwrap()))
-            })
-            .collect();
-        got.insert("entries".to_owned(), Value::Array(named));
-        got.insert("total".to_owned(), total);
-        got.insert("next_offset".to_owned(), next);
-    }
-
-    async fn query_population(&self, step: &Value, got: &mut serde_json::Map<String, Value>) {
-        let query = step["query"].as_str().unwrap_or_default();
-        let url = self.url(&format!("/work_plan_execution?{query}"));
-        let (status, body) = answer(self.client.get(url).send().await.unwrap()).await;
-        got.insert("status".to_owned(), Value::from(status.as_u16()));
-        let counts = body
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|mut row| {
-                let row = row.as_object_mut().unwrap();
-                row.remove("_type");
-                row.remove("definition");
-                row.retain(|_, value| !value.is_null());
-                Value::Object(row.clone())
-            })
-            .collect();
-        got.insert("counts".to_owned(), Value::Array(counts));
-    }
-
-    async fn set_status(&self, step: &Value, got: &mut serde_json::Map<String, Value>) {
-        let path = format!(
-            "/work_plan_execution/{}",
-            self.uid(step["execution"].as_str().unwrap())
-        );
-        let read = self.client.get(self.url(&path)).send().await.unwrap();
-        assert_eq!(StatusCode::OK, read.status(), "the execution reads");
-        let tag = read.headers()["etag"].to_str().unwrap().to_owned();
-        let response = self
-            .client
-            .post(self.url(&format!("{path}/status")))
-            .header("If-Match", tag)
-            .json(&json!({"to_status": step["to"]}))
-            .send()
-            .await
-            .unwrap();
-        let (status, _) = answer(response).await;
-        got.insert("status".to_owned(), Value::from(status.as_u16()));
-    }
+/// Confirms in the approval of `plan` the laboratory's `order`, with no
+/// parameters, as a `logistics` operation.
+async fn approve_order(stores: &Stores, plan: &WorkPlan) {
+    let operation = "https://lab.example/orders/order";
+    sqlx::query(
+        "UPDATE approval SET action_classes = $2, operation_signatures = $3 \
+         WHERE artefact_hash = $1",
+    )
+    .bind(definition(plan).as_slice())
+    .bind(json!({ operation: "logistics" }))
+    .bind(json!({ operation: "order() -> ()" }))
+    .execute(stores.owner.pool())
+    .await
+    .unwrap();
 }
 
 /// Creates and activates the case's executions over a store with its
@@ -200,11 +133,22 @@ impl Run {
 /// `roles` whose CDR refuses the EHRs `cdr_refuses` names.
 async fn start(case: &Value) -> Run {
     let stores = stores().await;
-    seed_settings(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let refusals = case["peer_refuses"].as_u64().unwrap_or(0);
+    let peer = crate::https_stub::start(usize::try_from(refusals).unwrap()).await;
+    let laboratory = case["laboratory"] == true;
+    if laboratory {
+        let endpoint = format!("{}/orders/order", peer.base);
+        crate::callback_e2e::configure_at(&stores, &endpoint).await;
+    } else {
+        seed_settings(&stores.owner, &stores.lane(&stores.owner))
+            .await
+            .unwrap();
+    }
     let plan: WorkPlan = serde_json::from_value(case["definition"]["document"].clone()).unwrap();
     approve(&stores, &plan).await;
+    if laboratory {
+        approve_order(&stores, &plan).await;
+    }
     let cdr = MockServer::start().await;
     let refused: Vec<&str> = case["cdr_refuses"]
         .as_array()
@@ -234,11 +178,9 @@ async fn start(case: &Value) -> Run {
             .await;
     }
     let (log, _records) = crate::access::memory();
+    let tls = ferrotask_cdr::adapter::client_tls(rustls::RootCertStore::empty()).unwrap();
     let (system, token) =
-        crate::reference_cdr_auth_e2e::adapter_over(&cdr.uri(), "unchecked".to_owned(), {
-            ferrotask_cdr::adapter::client_tls(rustls::RootCertStore::empty()).unwrap()
-        })
-        .await;
+        crate::reference_cdr_auth_e2e::adapter_over(&cdr.uri(), "unchecked".to_owned(), tls).await;
     let service = Service::new(
         "ferrotask".to_owned(),
         system,
@@ -254,11 +196,14 @@ async fn start(case: &Value) -> Run {
     )
     .await;
     Run {
-        _stores: stores,
+        stores,
         client: reqwest::Client::new(),
         base,
         labels,
-        _cdr: cdr,
+        cdr,
+        peer,
+        subscribed: Mutex::default(),
+        continuation: Mutex::default(),
         _token: token,
         server,
     }
@@ -274,6 +219,10 @@ async fn run(case: &Value) -> Result<(), String> {
             "query_worklist" => run.query_worklist(step, &mut got).await,
             "query_population" => run.query_population(step, &mut got).await,
             "set_status" => run.set_status(step, &mut got).await,
+            "dispatch" => run.dispatch(&mut got).await,
+            "callback" => run.callback(step, &mut got).await,
+            "subscribe" => run.subscribe(step, &mut got).await,
+            "deliver" => run.deliver(&mut got).await,
             other => return Err(format!("step {index}: no action {other}")),
         }
         let expect = step["expect"].as_object().unwrap();

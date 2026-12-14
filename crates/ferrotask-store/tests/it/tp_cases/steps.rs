@@ -34,7 +34,8 @@ use ferrotask_store::codes::{self, Coded, Setting};
 use ferrotask_store::dispatch::{self, Prepared, Sending};
 use ferrotask_store::dispatch_due;
 use ferrotask_store::execution::{self, Change, Stored};
-use ferrotask_store::executor::{self, Transitioning};
+use ferrotask_store::executor::task::Transitioning;
+use ferrotask_store::executor::{self};
 use ferrotask_store::history::{self, EventTarget};
 use ferrotask_store::reread::{self, Rereading};
 use ferrotask_store::seal::{LookupKey, LookupKeys};
@@ -108,7 +109,7 @@ pub(super) async fn set(case: &Case, step: &Value) -> Value {
     )
     .await
     .unwrap();
-    timing::reevaluate(
+    timing::notify::reevaluate(
         &mut Unit::new(&mut tx),
         &FixtureCdr::default(),
         EXECUTION,
@@ -584,7 +585,7 @@ pub(super) async fn perform(case: &Case, step: &Value) -> Value {
     let at = Iso8601DateTime {
         value: instant(step).timestamp().to_string(),
     };
-    let moved = executor::transition(
+    let moved = executor::task::transition(
         case.store.pool(),
         &FixtureCdr::default(),
         Transitioning {

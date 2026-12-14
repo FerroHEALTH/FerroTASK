@@ -51,7 +51,8 @@ use uuid::Uuid;
 
 use crate::commit::{CommitPointError, NewPoint};
 use crate::execution::{self, Change, ExecutionError, Stored, Write};
-use crate::executor::{self, ExecutorError, Moved};
+use crate::executor::task::Moved;
+use crate::executor::{self, ExecutorError};
 use crate::seal::SubjectKey;
 use crate::transition::{Applied, Recording};
 use crate::unit::Unit;
@@ -738,7 +739,7 @@ async fn after<C: CdrPort + Sync>(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Option<crate::history::Head>, DispatchError> {
-    Ok(executor::after_move(
+    Ok(executor::task::after_move(
         tx,
         cdr,
         &Moved {

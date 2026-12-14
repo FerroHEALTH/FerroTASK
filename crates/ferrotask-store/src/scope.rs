@@ -225,30 +225,11 @@ pub async fn decide(
     expected: i64,
     branch: &str,
 ) -> Result<i64, ScopeError> {
-    let row = locked(tx, group).await?;
-    if row.kind != ScopeKind::Group {
-        return Err(ScopeError::NotAGroup);
-    }
-    if row.left_at_seq.is_some() {
-        return Err(ScopeError::Left);
-    }
+    let row = live_group(tx, group).await?;
     if row.decided_branch.is_some() {
         return Err(ScopeError::Decided);
     }
-    if row.row_version != expected {
-        return Err(ScopeError::Conflict { expected });
-    }
-    let next = expected
-        .checked_add(1)
-        .ok_or(ScopeError::Conflict { expected })?;
-    sqlx::query("UPDATE scope SET decided_branch = $1, row_version = $2 WHERE scope_id = $3")
-        .bind(branch)
-        .bind(next)
-        .bind(group.0)
-        .execute(&mut *tx)
-        .await
-        .map_err(ScopeError::Store)?;
-    Ok(next)
+    decide_as(tx, group, next_version(&row, expected)?, branch).await
 }
 
 /// Records `branch` in place of the branch the live choice group `group`
@@ -268,27 +249,11 @@ pub async fn redecide(
     expected: i64,
     branch: &str,
 ) -> Result<i64, ScopeError> {
-    let row = locked(tx, group).await?;
-    if row.kind != ScopeKind::Group {
-        return Err(ScopeError::NotAGroup);
-    }
-    if row.left_at_seq.is_some() {
-        return Err(ScopeError::Left);
-    }
-    if row.row_version != expected || row.decided_branch.is_none() {
+    let row = live_group(tx, group).await?;
+    if row.decided_branch.is_none() {
         return Err(ScopeError::Conflict { expected });
     }
-    let next = expected
-        .checked_add(1)
-        .ok_or(ScopeError::Conflict { expected })?;
-    sqlx::query("UPDATE scope SET decided_branch = $1, row_version = $2 WHERE scope_id = $3")
-        .bind(branch)
-        .bind(next)
-        .bind(group.0)
-        .execute(&mut *tx)
-        .await
-        .map_err(ScopeError::Store)?;
-    Ok(next)
+    decide_as(tx, group, next_version(&row, expected)?, branch).await
 }
 
 /// Records a change of the shape of the live group `group`.
@@ -308,19 +273,8 @@ pub async fn touch(
     group: ScopeId,
     expected: i64,
 ) -> Result<i64, ScopeError> {
-    let row = locked(tx, group).await?;
-    if row.kind != ScopeKind::Group {
-        return Err(ScopeError::NotAGroup);
-    }
-    if row.left_at_seq.is_some() {
-        return Err(ScopeError::Left);
-    }
-    if row.row_version != expected {
-        return Err(ScopeError::Conflict { expected });
-    }
-    let next = expected
-        .checked_add(1)
-        .ok_or(ScopeError::Conflict { expected })?;
+    let row = live_group(tx, group).await?;
+    let next = next_version(&row, expected)?;
     sqlx::query("UPDATE scope SET row_version = $1 WHERE scope_id = $2")
         .bind(next)
         .bind(group.0)
@@ -580,6 +534,45 @@ pub async fn branch(
         },
     )
     .await
+}
+
+/// Locks the scope `group`: a group that has not been left.
+async fn live_group(tx: &mut PgConnection, group: ScopeId) -> Result<ScopeRow, ScopeError> {
+    let row = locked(tx, group).await?;
+    if row.kind != ScopeKind::Group {
+        return Err(ScopeError::NotAGroup);
+    }
+    if row.left_at_seq.is_some() {
+        return Err(ScopeError::Left);
+    }
+    Ok(row)
+}
+
+/// The row version after `expected`, when `row` was read at it.
+fn next_version(row: &ScopeRow, expected: i64) -> Result<i64, ScopeError> {
+    if row.row_version != expected {
+        return Err(ScopeError::Conflict { expected });
+    }
+    expected
+        .checked_add(1)
+        .ok_or(ScopeError::Conflict { expected })
+}
+
+/// Writes `branch` as the decision of `group` at row version `next`.
+async fn decide_as(
+    tx: &mut PgConnection,
+    group: ScopeId,
+    next: i64,
+    branch: &str,
+) -> Result<i64, ScopeError> {
+    sqlx::query("UPDATE scope SET decided_branch = $1, row_version = $2 WHERE scope_id = $3")
+        .bind(branch)
+        .bind(next)
+        .bind(group.0)
+        .execute(&mut *tx)
+        .await
+        .map_err(ScopeError::Store)?;
+    Ok(next)
 }
 
 /// The scope `scope`, locked for the caller's transaction.

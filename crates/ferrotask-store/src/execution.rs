@@ -553,16 +553,11 @@ async fn update_work_plan(
     .bind(row_version)
     .execute(&mut *tx)
     .await?;
-    if updated.rows_affected() != 1 {
-        return Err(ExecutionError::Conflict);
-    }
-    expected.stores(record, false)?;
-    if status != record.status.as_str() {
-        expected
-            .moved
-            .push((id, status, record.status.as_str().to_owned()));
-    }
-    Ok(())
+    expected.changes(
+        record,
+        updated.rows_affected(),
+        (id, status, record.status.as_str()),
+    )
 }
 
 async fn write_plan(
@@ -629,16 +624,11 @@ async fn write_plan(
     .bind(row_version)
     .execute(&mut *tx)
     .await?;
-    if updated.rows_affected() != 1 {
-        return Err(ExecutionError::Conflict);
-    }
-    expected.stores(record, false)?;
-    if status != record.status.as_str() {
-        expected
-            .moved
-            .push((id, status, record.status.as_str().to_owned()));
-    }
-    Ok(())
+    expected.changes(
+        record,
+        updated.rows_affected(),
+        (id, status, record.status.as_str()),
+    )
 }
 
 /// The sealed column of a context value's record.
@@ -801,6 +791,24 @@ impl Expected {
             Some(json)
         };
         self.records.insert(record.uid().value().to_owned(), json);
+        Ok(())
+    }
+
+    /// Notes that an update of `rows` rows changed `record`, the row `id`
+    /// moving from `was` to `now`; no row is a conflict.
+    fn changes<R: history::delta::Record>(
+        &mut self,
+        record: &R,
+        rows: u64,
+        (id, was, now): (Uuid, String, &str),
+    ) -> Result<(), ExecutionError> {
+        if rows != 1 {
+            return Err(ExecutionError::Conflict);
+        }
+        self.stores(record, false)?;
+        if was != now {
+            self.moved.push((id, was, now.to_owned()));
+        }
         Ok(())
     }
 }

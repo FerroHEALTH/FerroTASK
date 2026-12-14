@@ -34,7 +34,8 @@ use ferrotask_engine::execution::Act;
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::patient::{self, PatientRefusal};
 use ferrotask_engine::perform::{self, Rights};
-use ferrotask_store::executor::{self, ExecutorError, TransitionRead, Transitioning};
+use ferrotask_store::executor::task::{TransitionRead, Transitioning};
+use ferrotask_store::executor::{self, ExecutorError};
 use ferrotask_store::store::Store;
 use ferrotask_store::transition::{Applied, Recording};
 use jiff::Timestamp;
@@ -281,7 +282,7 @@ where
             .map_err(TaskError::Cdr)?
             .into_entries()?
     };
-    let applied = executor::transition_from(
+    let applied = executor::task::transition_from(
         store.pool(),
         service,
         request.read,
@@ -322,7 +323,7 @@ pub struct Output<'a> {
     /// The task execution that produced it.
     pub task: &'a TaskExecution,
     /// The EHR the task's entries belong to
-    /// ([`ferrotask_store::executor::TaskRead::home`]).
+    /// ([`ferrotask_store::executor::task::TaskRead::home`]).
     pub home: Option<&'a HierObjectId>,
     /// The EHR the output goes to.
     pub ehr: &'a EhrId,

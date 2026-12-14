@@ -19,7 +19,8 @@ use std::path::Path;
 use ferrotask_engine::execution::{Act, Loaded};
 use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_store::execution;
-use ferrotask_store::executor::{self, ExecutorError, Transitioning};
+use ferrotask_store::executor::task::Transitioning;
+use ferrotask_store::executor::{self, ExecutorError};
 use ferrotask_store::history;
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
@@ -161,12 +162,12 @@ async fn moved(
     (item, verb): (&str, &str),
 ) -> Result<(), ExecutorError> {
     let uid = task_uuid(store, key, item, 1).await;
-    let read = executor::read_task(store.pool(), uid, Some(key))
+    let read = executor::task::read_task(store.pool(), uid, Some(key))
         .await
         .unwrap();
     let (caller, at) = (nurse(), at());
     let verb = serde_json::from_value(json!(verb)).unwrap();
-    executor::transition(
+    executor::task::transition(
         store.pool(),
         cdr,
         Transitioning {

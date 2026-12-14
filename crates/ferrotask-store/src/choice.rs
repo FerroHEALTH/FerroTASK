@@ -76,7 +76,7 @@ fn ended(state: &TaskState) -> Result<bool, ExecutorError> {
 
 /// Lets every open choice group of `execution_id` with no branch chosen
 /// choose, and returns the tasks the choices moved, for the caller to run
-/// [`crate::executor::after_move`] on. A suspended execution chooses
+/// [`crate::executor::task::after_move`] on. A suspended execution chooses
 /// nothing ("Aggregate state", Suspending an execution).
 ///
 /// # Errors
@@ -629,8 +629,15 @@ pub async fn choose_branch<C: CdrPort + Sync>(
         recording,
     )
     .await?;
-    crate::executor::after_moves(&mut unit, cdr, execution_id, moved, choosing.now, recording)
-        .await?;
+    crate::executor::task::after_moves(
+        &mut unit,
+        cdr,
+        execution_id,
+        moved,
+        choosing.now,
+        recording,
+    )
+    .await?;
     tx.commit().await?;
     Ok(head)
 }
@@ -732,6 +739,28 @@ impl std::fmt::Debug for Deciding<'_> {
             .field("decider", &self.decider)
             .finish_non_exhaustive()
     }
+}
+
+/// The proposal of `deciding` as read with its `confirm_move` checked, and
+/// the state it was read in; nothing is stored.
+pub(crate) async fn confirmed(
+    tx: &mut Unit<'_>,
+    deciding: &Deciding<'_>,
+    recording: Recording<'_>,
+) -> Result<(Stored<Proposal>, Decided, Arc<State>), ExecutorError> {
+    let (stored, target, state) = read_proposal(tx, deciding, recording).await?;
+    let decided = proposal::confirm(
+        &stored.record,
+        deciding.decider,
+        deciding.actor.clone(),
+        &target,
+        Stamp {
+            sequence: 0,
+            now: deciding.now,
+        },
+    )
+    .map_err(ExecutorError::Proposal)?;
+    Ok((stored, decided, state))
 }
 
 /// The proposal of `deciding` with the target the engine decides it on.
@@ -867,7 +896,8 @@ async fn act<C: CdrPort + Sync>(
         // NOTE: PROC 2.0.0 draft, PROPOSAL: a confirmed dispatch sends its arguments, which only the dispatch lane can.
         Some(ProposalAct::Dispatch(_)) => return Err(ExecutionError::Inconsistent.into()),
     };
-    crate::executor::after_moves(tx, cdr, execution_id, moved, deciding.now, recording).await?;
+    crate::executor::task::after_moves(tx, cdr, execution_id, moved, deciding.now, recording)
+        .await?;
     Ok(())
 }
 
@@ -892,18 +922,7 @@ pub async fn confirm<C: CdrPort + Sync>(
 ) -> Result<Head, ExecutorError> {
     let mut tx = pool.begin().await?;
     let mut unit = Unit::new(&mut tx);
-    let (stored, target, state) = read_proposal(&mut unit, &deciding, recording).await?;
-    let decided = proposal::confirm(
-        &stored.record,
-        deciding.decider,
-        deciding.actor.clone(),
-        &target,
-        Stamp {
-            sequence: 0,
-            now: deciding.now,
-        },
-    )
-    .map_err(ExecutorError::Proposal)?;
+    let (stored, decided, state) = confirmed(&mut unit, &deciding, recording).await?;
     let head = decide(
         &mut unit, &stored, decided, &deciding, cdr, &state, recording,
     )

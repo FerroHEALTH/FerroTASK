@@ -21,7 +21,8 @@ use std::sync::Arc;
 use ferrotask_engine::execution::{Act, Loaded};
 use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_store::erasure::{self, settle};
-use ferrotask_store::executor::{self, Transitioning};
+use ferrotask_store::executor::task::Transitioning;
+use ferrotask_store::executor::{self};
 use ferrotask_store::history;
 use ferrotask_store::privacy::{Journal, Origin};
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
@@ -251,12 +252,12 @@ async fn rebuilt(owner: &Store, uid: Uuid) -> Value {
 async fn move_kept(case: &Case, verb: &str) {
     let (uid, ..) = member(&case.owner, "kept").await;
     let key = case.ring.ehr(KEPT_EHR).await.unwrap();
-    let read = executor::read_task(case.application.pool(), uid, Some(&key))
+    let read = executor::task::read_task(case.application.pool(), uid, Some(&key))
         .await
         .unwrap();
     let (caller, at) = (nurse(), at());
     let verb = serde_json::from_value(json!(verb)).unwrap();
-    executor::transition(
+    executor::task::transition(
         case.application.pool(),
         &cdr(),
         Transitioning {

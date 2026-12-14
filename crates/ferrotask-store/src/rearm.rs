@@ -117,7 +117,7 @@ pub async fn execution(
     let tx = &mut Unit::new(tx);
     let read = |error| RearmError::State(execution_id, Box::new(error));
     let live = live_scopes(tx, execution_id).await?;
-    let deferrals = crate::timing::deferral_timers(tx, execution_id, keys)
+    let deferrals = crate::timing::repeat::deferral_timers(tx, execution_id, keys)
         .await
         .map_err(read)?;
     let mut rows: Vec<(ScopeId, String, jiff::Timestamp, String)> = deferrals

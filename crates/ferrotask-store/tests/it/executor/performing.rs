@@ -12,7 +12,8 @@
 
 use ferrotask_engine::execution::{Act, Concept, Ending, Loaded};
 use ferrotask_store::execution::{self};
-use ferrotask_store::executor::{self, ExecutorError, Replacing};
+use ferrotask_store::executor::ending::Replacing;
+use ferrotask_store::executor::{self, ExecutorError};
 use ferrotask_store::history::{self};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
@@ -98,8 +99,12 @@ pub(super) async fn last_transition(
 
 /// Reads task `item`, number 1, which the engine enabled when it was
 /// reached, as it has no start condition.
-pub(crate) async fn available(store: &Store, key: &SubjectKey, item: &str) -> executor::TaskRead {
-    let read = executor::read_task(
+pub(crate) async fn available(
+    store: &Store,
+    key: &SubjectKey,
+    item: &str,
+) -> executor::task::TaskRead {
+    let read = executor::task::read_task(
         store.pool(),
         task_uuid(store, key, item, 1).await,
         Some(key),
@@ -123,10 +128,10 @@ pub(crate) async fn perform(
 ) -> Result<ferrotask_store::transition::Applied, ExecutorError> {
     let (caller, at) = (nurse(), at());
     let verb = serde_json::from_value(json!(verb)).unwrap();
-    executor::transition(
+    executor::task::transition(
         store.pool(),
         &FixtureCdr::default(),
-        executor::Transitioning {
+        executor::task::Transitioning {
             task: task_uuid(store, key, item, 1).await,
             expected,
             verb: &verb,
@@ -160,7 +165,7 @@ async fn a_performer_s_transition_stores_the_move_with_its_entries_under_the_row
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
 
-    let read = executor::read_task(
+    let read = executor::task::read_task(
         store.pool(),
         task_uuid(&store, &key, "a", 1).await,
         Some(&key),
@@ -262,7 +267,7 @@ async fn a_performer_ending_a_held_task_releases_its_hold() {
     activate(&store, &plan, &key).await.unwrap();
     move_task(&store, &key, "a", "commence", "underway").await;
     let (caller, at) = (nurse(), at());
-    executor::end(
+    executor::ending::end(
         store.pool(),
         EXECUTION,
         &Ending::Abandon,
@@ -276,7 +281,7 @@ async fn a_performer_ending_a_held_task_releases_its_hold() {
     )
     .await
     .unwrap();
-    let read = executor::read_task(
+    let read = executor::task::read_task(
         store.pool(),
         task_uuid(&store, &key, "a", 1).await,
         Some(&key),
@@ -385,7 +390,7 @@ async fn a_replacement_takes_a_newer_version_of_the_complete_identifier_and_no_o
             (artefact, definition, true)
         },
     ] {
-        let outcome = executor::replace(
+        let outcome = executor::ending::replace(
             store.pool(),
             Replacing {
                 execution: EXECUTION,

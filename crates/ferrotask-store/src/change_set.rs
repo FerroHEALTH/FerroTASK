@@ -37,7 +37,8 @@ use uuid::Uuid;
 
 use crate::allocation::{self, AllocationError, Request};
 use crate::execution;
-use crate::executor::{self, ExecutorError, Transitioning};
+use crate::executor::task::Transitioning;
+use crate::executor::{self, ExecutorError};
 use crate::history;
 use crate::seal::{SEAL_ALGORITHM, SealError, SubjectKey};
 use crate::transition::Recording;
@@ -323,7 +324,7 @@ async fn one<C: CdrPort + Sync>(
             reason,
             comment,
         } => {
-            executor::transition_in(
+            executor::task::transition_in(
                 tx,
                 cdr,
                 Transitioning {

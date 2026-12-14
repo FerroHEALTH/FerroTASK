@@ -25,7 +25,8 @@ use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_engine::execution::{Act, Caller, Source};
 use ferrotask_engine::perform::{self, Rights};
 use ferrotask_store::execution;
-use ferrotask_store::executor::{self, TaskRead};
+use ferrotask_store::executor::task::TaskRead;
+use ferrotask_store::executor::{self};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::transition::{Applied, Recording};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -60,7 +61,7 @@ impl Api {
         task: Uuid,
     ) -> Result<(TaskRead, Option<SubjectKey>), ApiError> {
         let key = self.task_key(principal, task).await?;
-        let read = executor::read_task(self.store.pool(), task, key.as_ref())
+        let read = executor::task::read_task(self.store.pool(), task, key.as_ref())
             .await
             .map_err(executor_error)?;
         Ok((read, key))
@@ -268,7 +269,7 @@ pub async fn transition(
         service: Some(api.service.client_id()),
         keyring: Some(&api.keyring),
     };
-    let once = executor::read_for_transition(api.store.pool(), task_id, recording)
+    let once = executor::task::read_for_transition(api.store.pool(), task_id, recording)
         .await
         .map_err(executor_error)?;
     let read = &once.task;
@@ -413,7 +414,7 @@ pub(crate) async fn task_event(
     key: Option<&SubjectKey>,
     headers: &HeaderMap,
 ) -> Result<Response, ApiError> {
-    let after = executor::stored_task(api.store.pool(), task_id, key)
+    let after = executor::task::stored_task(api.store.pool(), task_id, key)
         .await
         .map_err(executor_error)?;
     Ok(event_created(

@@ -8,7 +8,8 @@
 use ferrotask_engine::execution::{Act, Concept, Ending, Loaded};
 use ferrotask_engine::phase::Supplied;
 use ferrotask_store::execution;
-use ferrotask_store::executor::{self, ExecutorError, Replacing, Updating};
+use ferrotask_store::executor::ending::Replacing;
+use ferrotask_store::executor::{self, ExecutorError, Updating};
 use ferrotask_store::history::{self};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -41,7 +42,7 @@ async fn cancel_execution_ends_its_tasks_and_leaves_every_open_scope() {
     // the plan's body group and the first task the sequential group reaches.
     assert_eq!((4, 1), armed(&owner).await);
     let (caller, at) = (nurse(), at());
-    executor::end(
+    executor::ending::end(
         store.pool(),
         EXECUTION,
         &Ending::Cancel,
@@ -86,7 +87,7 @@ async fn abandon_execution_holds_a_persons_started_task() {
     move_task(&store, &key, "a", "commence", "underway").await;
     armed_scope(&store).await;
     let (caller, at) = (nurse(), at());
-    executor::end(
+    executor::ending::end(
         store.pool(),
         EXECUTION,
         &Ending::Abandon,
@@ -119,7 +120,7 @@ async fn abandon_execution_holds_a_persons_started_task() {
     assert_eq!((0, 0), armed(&owner).await);
     assert!(
         matches!(
-            executor::end(
+            executor::ending::end(
                 store.pool(),
                 EXECUTION,
                 &Ending::Cancel,
@@ -169,7 +170,7 @@ async fn replace_execution_abandons_the_old_execution_for_one_on_the_newer_versi
     }))
     .unwrap();
     let (caller, at) = (nurse(), at());
-    let new = executor::replace(
+    let new = executor::ending::replace(
         store.pool(),
         Replacing {
             execution: EXECUTION,
