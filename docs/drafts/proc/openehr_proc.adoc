@@ -1834,10 +1834,11 @@ the person as `actor`, and the proposal's `uid` in the event's `proposal`.
 *Confirmation.* A move the engine derives from patient data is a proposal:
 an enable whose
 preconditions read a patient-derived variable, a choice whose guards or
-selector read one, an exit or a state trigger whose condition reads one, and
-any move that follows from a decision task's output, a priority that
-follows from a patient-derived variable (<<_task_priority>>), and a
-dispatch whose arguments read one. `START_SPEC`, `EXIT_SPEC`,
+selector read one, an exit or a state trigger whose condition reads one, a
+priority that follows from a patient-derived variable (<<_task_priority>>),
+and a dispatch whose arguments read one. A variable a decision call writes
+is patient-derived, so a move that follows from a decision output is one of
+these kinds. `START_SPEC`, `EXIT_SPEC`,
 `CHOICE_GROUP`, `STATE_TRIGGER` and `DISPATCH_TASK` carry a `confirmation`
 of `required` or `none`; absent, it is `required`. A definition SHALL NOT
 set `none` on a move derived from patient data, and a loader refuses one
@@ -3687,8 +3688,8 @@ its meaning, and a row of its values in order.
 2+|What a callback reports; `accepted`, and `in_progress` on an `underway` task, change no state.
 2+|`accepted`, `in_progress`, `suspended`, `completed`, `failed`, `rejected`
 2+h|*PROPOSAL_KIND* enumeration
-2+|The kind of a proposed engine move: an enable, a branch choice, an exit, a move a state trigger causes, a move that follows from a decision output, the settlement of an absent-driven precondition, a priority from patient data, and a dispatch whose arguments read patient data.
-2+|`enable`, `choice`, `exit`, `trigger`, `decision_move`, `data_absent`, `priority`, `dispatch`
+2+|The kind of a proposed engine move: an enable, a branch choice, an exit, a move a state trigger causes, the settlement of an absent-driven precondition, a priority from patient data, and a dispatch whose arguments read patient data.
+2+|`enable`, `choice`, `exit`, `trigger`, `data_absent`, `priority`, `dispatch`
 2+h|*PROPOSAL_STATE* enumeration
 2+|The state of a `PROPOSAL`.
 2+|`pending`, `confirmed`, `rejected`, `withdrawn`
