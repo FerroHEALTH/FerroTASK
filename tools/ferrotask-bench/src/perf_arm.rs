@@ -435,9 +435,28 @@ async fn authority(
 async fn repository() -> Result<String, ArmError> {
     let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let origin = format!("http://127.0.0.1:{}", tcp.local_addr()?.port());
-    let app = axum::Router::new().fallback(|| async { axum::http::StatusCode::OK });
+    let app = axum::Router::new()
+        .route("/fhir", axum::routing::post(take_batch))
+        .route(
+            "/fhir/AuditEvent",
+            axum::routing::post(|| async { axum::http::StatusCode::CREATED }),
+        );
     tokio::spawn(async move { axum::serve(tcp, app).await });
     Ok(origin)
+}
+
+/// Answers a `batch` Bundle of `AuditEvent`s with a `batch-response`
+/// holding one `201 Created` entry per record (IHE ITI TF-2 §3.20.4.5.2).
+async fn take_batch(body: String) -> ([(axum::http::HeaderName, &'static str); 1], String) {
+    // NOTE: no specification governs this: our own design; the feed writes each entry's request as this text, so counting it counts the records.
+    let records = body
+        .matches(r#""request":{"method":"POST","url":"AuditEvent"}"#)
+        .count();
+    let entries = vec![r#"{"response":{"status":"201 Created"}}"#; records].join(",");
+    (
+        [(axum::http::header::CONTENT_TYPE, "application/fhir+json")],
+        format!(r#"{{"resourceType":"Bundle","type":"batch-response","entry":[{entries}]}}"#),
+    )
 }
 
 /// An access record sink that keeps nothing: the gate measures the server,
