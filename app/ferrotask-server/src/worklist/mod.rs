@@ -490,9 +490,9 @@ impl SystemCaller for NoSystems {
 /// proposal holds when every one reads the value the store holds.
 ///
 /// A basis variable that is no `EXTERNAL_VARIABLE` populated by a
-/// `QUERY_CALL` with no `input_map`, a variable a decision call or another
-/// call binds included, cannot be read again under the caller's token, and
-/// its proposal does not hold.
+/// `QUERY_CALL`, a variable a decision call or another call binds included,
+/// cannot be read again under the caller's token, and its proposal does not
+/// hold.
 #[derive(Debug)]
 pub struct CdrRecheck<'a, C> {
     /// The store.
@@ -532,7 +532,6 @@ where
             SubjectKind::Individual => None,
             _ => Some(uid(&proposal.target)?),
         };
-        let empty = BTreeMap::new();
         for name in proposal.basis.iter().flatten() {
             let variable = offering
                 .definition
@@ -548,16 +547,9 @@ where
             let Some(variable) = variable else {
                 return Ok(false);
             };
-            let Call::QueryCall(call) = &variable.populating_call else {
+            let Call::QueryCall(_) = &variable.populating_call else {
                 return Ok(false);
             };
-            if call
-                .input_map
-                .as_ref()
-                .is_some_and(|inputs| !inputs.is_empty())
-            {
-                return Ok(false);
-            }
             let read = populate::read_again(
                 self.pool,
                 self.cdr,
@@ -566,7 +558,6 @@ where
                     execution_id,
                     variable,
                     scope,
-                    inputs: &empty,
                     now: self.now,
                 },
                 Recording {

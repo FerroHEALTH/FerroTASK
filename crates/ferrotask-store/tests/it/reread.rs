@@ -12,8 +12,6 @@
     reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
 )]
 
-use std::collections::BTreeMap;
-
 use ferrotask_engine::cdr::{Column, EhrId, Query, Rows};
 use ferrotask_engine::change::watch::{WatchSpec, specs};
 use ferrotask_engine::retrieve::templates::Templates;
@@ -247,7 +245,7 @@ async fn run(
         ferrotask_testkit::systems::FixtureSystemError,
     >,
 > {
-    let (variable, spec, inputs) = (variable(), spec(), BTreeMap::new());
+    let (variable, spec) = (variable(), spec());
     reread(
         store.pool(),
         cdr,
@@ -258,7 +256,6 @@ async fn run(
             variable: &variable,
             spec: &spec,
             artefact_hash: &ARTEFACT,
-            inputs: &inputs,
             now,
         },
         recording(Some(key)),

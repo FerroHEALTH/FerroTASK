@@ -247,7 +247,11 @@ pub async fn call_inputs(
         Target::SystemRequest { call, .. } => {
             let stored = execution::values(&mut unit, prepared.execution_id, key).await?;
             let values = crate::timing::read_by(&state, prepared.task.parent.as_ref(), &stored);
-            arguments::evaluate(&state.definition, call, &values)?
+            arguments::evaluate(
+                &state.definition,
+                call.input_map.as_deref().unwrap_or_default(),
+                &values,
+            )?
         }
         Target::ExternalRequest { .. } | Target::HandOff { .. } => Arguments::default(),
     };

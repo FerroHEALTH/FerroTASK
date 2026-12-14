@@ -17,8 +17,6 @@
 //! pass tries again. No specification governs the transaction boundaries:
 //! our own design.
 
-use std::collections::BTreeMap;
-
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::change::watch::{WatchSpec, newest, stale_at};
 use ferrotask_engine::system_call::SystemCaller;
@@ -26,7 +24,6 @@ use ferrotask_engine::temporal::OutOfRange;
 use jiff::{Timestamp, ZonedDateTime};
 use openehr_proc::draft::proc_2_0::definition::external_variable::ExternalVariable;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
-use serde_json::value::RawValue;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -51,9 +48,6 @@ pub struct Rereading<'a> {
     /// The content hash of the artefact, whose deployment registered each
     /// requirement's stored query.
     pub artefact_hash: &'a [u8; 32],
-    /// One canonical JSON value per `input_map` member, evaluated by the
-    /// caller.
-    pub inputs: &'a BTreeMap<String, Box<RawValue>>,
     /// The instant of the read, from the clock port.
     pub now: &'a ZonedDateTime,
 }
@@ -122,7 +116,6 @@ where
         execution_id: rereading.execution_id,
         variable: rereading.variable,
         scope,
-        inputs: rereading.inputs,
         now: rereading.now,
     };
     let read = populate::prepare(pool, &populating, recording)
