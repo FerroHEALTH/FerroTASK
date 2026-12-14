@@ -5,8 +5,7 @@
 //! Load refusals, the checks marked "deployment"): the deployed parameter
 //! values (`L-PARAM`), the tables under them (`L-TABLE-OVERLAP`,
 //! `L-TABLE-INCOMPLETE`), the ceiling (`L-CEILING`) and a new deployment of
-//! a deprecated module (`L-DEPRECATED`), and a member of a work plan's
-//! deployment (`L-DEPLOYMENT-MEMBER`, the governance profile).
+//! a deprecated module (`L-DEPRECATED`).
 
 #![expect(
     clippy::disallowed_types,
@@ -177,16 +176,4 @@ fn a_deployed_value_of_another_type() {
         &deployment(&module, &[("cut_off", json!("seventy"))]),
     );
     assert_eq!(found, [(LoadCode::Param, "/parameters/0".to_owned())]);
-}
-
-#[test]
-fn a_work_plans_member_on_a_modules_deployment() {
-    let module = example();
-    let mut deployment = deployment(&module, &[]);
-    deployment.confirming_role = Some("nurse".to_owned());
-    let found = deploy(&module, &deployment);
-    assert_eq!(
-        found,
-        [(LoadCode::DeploymentMember, "/confirming_role".to_owned())]
-    );
 }

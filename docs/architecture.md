@@ -677,8 +677,8 @@ deployment refuses it by default.
 
 **Proposals and holds.** `ferrotask_engine::moves` holds both records over
 the generated `PROPOSAL` and `HOLD`, by the draft's class rules.
-`confirm_move` and `reject_move` are refused for a caller who is neither a
-performer of the target nor holds the deployment's confirming role. A
+`confirm_move` and `reject_move` are refused for a caller who is not a
+performer of the target. A
 confirmation is refused when the table no longer admits the move in the
 target's state. Each step returns the `RECORD_EVENT` of its change, and
 `ferrotask_store::moves` writes the record and its history records in the
@@ -941,13 +941,25 @@ disagrees is refused with the element's path. One system is built in:
 `query_version` name (PROC 2.0.0 draft, `QUERY_CALL`: a definition never
 holds AQL text). FerroTASK's own design.
 
-**When the engine calls unattended.** The engine calls a built-in system on
-any trigger, and a configured operation by itself only when it is of class
-`logistics` and nothing that fires the call reads patient data (A1, section
-10.1). Every other dispatch the engine would make by itself is a
-`PROPOSAL` on the worklist with the operation, its arguments and the
-decision record that led to it (A2a). The deny-list classes are never called
-unattended. An `EXTERNAL_REQUEST_TASK` is a person's dispatch, made inside
+**When the engine calls by itself.** A dispatch whose arguments or start
+read a patient-derived variable is a `PROPOSAL` of kind `dispatch` unless
+its `DISPATCH_TASK.confirmation` is `none` (PROC 2.0.0 draft,
+`DISPATCH_TASK`, rule E30). The proposal holds the evaluated inputs in
+`arguments`, its `source` is `<item_id>/call` and its `basis` names the
+variables the inputs read. Confirming it (`confirm_move`) sends exactly
+those arguments, evaluating none again, as the confirming person's move,
+and records the decision with the dispatch in one transaction. The policy
+checks the operation again at the confirmation, and a dispatch it now
+refuses sends nothing: the lane withdraws the proposal with the refusal,
+and proposes again with the arguments then once the operation is approved
+again. Otherwise
+the engine calls a built-in system, and a configured operation of class
+`logistics` (A1, section 10.1). Every other dispatch the engine sends
+nothing for: the task stays `available` with the coded reason in
+`TASK_EXECUTION.dispatch_refusal`, which `WORKLIST_ENTRY.dispatch_refusal`
+shows, and a person starts the work by hand from the worklist. A refused
+dispatch holds no person's work, so it is no `HOLD`. The deny-list classes
+are never called unattended. An `EXTERNAL_REQUEST_TASK` is a person's dispatch, made inside
 that person's own request under their identity: their `commence` of a
 blocking one, or `complete` of a non-blocking one, posts it and is recorded
 as their move, and a post that fails fails the task by the engine's `fail`.
@@ -957,14 +969,19 @@ FerroTASK's own design under owner decision 9.
 its owed `DISPATCH_CANCELLATION`, posted through the target's
 `[[credentials.systems]]` client and only within that table's origin.
 
-**An operation missing at dispatch.** An artefact naming an operation or an
-endpoint `systems` does not configure is refused at load. The store marks
-each task that becomes `available` in `dispatch_due`, and the dispatch lane
-checks each marked system request against the current snapshot: a missing
-operation, or one whose class or signature differs from what the approval
-confirmed, holds the task `available` with the refusal on its mark until
-the settings change, and logs it. A dispatch or call that cannot be made
-moves its task to `failed` by the table's `fail`. FerroTASK's own design.
+**Refusals.** An artefact naming an operation or an endpoint `systems`
+does not configure is refused at load. The store marks each task that
+becomes `available` in `dispatch_due`, and the dispatch lane checks each
+marked system request against the current snapshot. A missing operation,
+one whose class or signature differs from what the approval confirmed, a
+class that needs a person, and an `input_map` that does not evaluate each
+set `dispatch_refusal` to their code of the governance profile. The lane
+holds the mark of a refused or proposed dispatch until the settings move
+or a context value of its execution changes, then decides again; a send
+clears `dispatch_refusal`. A performer's start of an external request whose
+organisation the setting no longer configures is refused and the task
+stays `available`. A dispatch or call that cannot be made moves its task
+to `failed` by the table's `fail`. FerroTASK's own design.
 
 ### 7.7 Allocation and the worklist
 
@@ -1100,7 +1117,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `compiled_program` | the compiled program of section 6.8, keyed by the artefact hash and its OPT hashes, with the engine version that compiled it | insert only |
 | `approval` | artefact hash and the OPT hashes it covers, state (`draft`, `approved`, `retired`), approver, role, time, reason, the customer's risk assessment reference, the action class of every output (section 10.1) | append only; the current state is the latest row |
 | `automation_grant` | the CDS draft's `AUTOMATION_GRANT` (master03): the module's complete identifier, artefact hash and the set of OPT hashes the grant was approved against, the outputs it names, approver, time, reason, risk reference, the controller's GDPR Art 22(2) and Art 9(2) grounds, the suitable-measures reference and the reference to the controller's Art 35 assessment, and its withdrawal with who withdrew it and when, a row of its own naming the grant it withdraws | append only; the latest row on a program is in force; lapses when the artefact hash or any OPT hash changes, and never revives (section 10.2) |
-| `deployment` | the approved artefact a deployment serves and the governance profile's `DEPLOYMENT` of it, one class for a module and a work plan: its parameter values, data category, a module's triggers, card language and automation ceiling (CDS master03, never above the module's), a work plan's assignment rules and confirming role, and the stored queries its data requirements registered (9.2), with the person who deployed it and when, whom a grant's approver may not be (the governance profile, `AUTOMATION_GRANT`, `Inv_approver_independent`) | versioned rows |
+| `deployment` | the approved artefact a deployment serves and the governance profile's `DEPLOYMENT` of it, one class for a module and a work plan: its parameter values, data category, a module's triggers, card language and automation ceiling (CDS master03, never above the module's), and the stored queries its data requirements registered (9.2), with the person who deployed it and when, whom a grant's approver may not be (the governance profile, `AUTOMATION_GRANT`, `Inv_approver_independent`) | versioned rows |
 | `work_plan_execution` | each `WORK_PLAN_EXECUTION` (section 7.2): its uid, the definition version's artefact hash, subject kind, status, `replaces` and `replaced_by`, and the record as canonical JSON, sealed under the subject key with the seal's algorithm for an individual (8.5, 26), in the clear for a group; never any content of the definition (rule E1) | optimistic concurrency by row version; keeps its definition, subject and key for life |
 | `task_plan_execution` | each `TASK_PLAN_EXECUTION`: its uid, execution, plan id, execution number, `started_by`, status, the record as canonical JSON | created when its plan starts; optimistic concurrency by row version |
 | `context_value` | each `CONTEXT_VALUE`: execution, variable, the item execution it belongs to, value state, and the record as canonical JSON, sealed under the subject key for an individual's execution | one row per variable and scope, replaced in place; never in the history (the draft's rule 4) |
@@ -1111,7 +1128,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `proposal` | each `PROPOSAL` of section 7.3: its uid, execution, target, the move it stands for (kind, verb, branch), state, the record as canonical JSON, row version | inserted `pending`, at most one per move of a target; decided or withdrawn once under its row version, never reopened |
 | `hold` | each `HOLD` of section 7.3: its uid, execution, task execution, state, `hold_until`, the record as canonical JSON, row version | inserted `open`, at most one per task execution; ended once under its row version, never reopened |
 | `dispatch` | each dispatch FerroTASK made (7.6): its correlation id, execution, task execution, the system operation or organisation it went to, its state and times; no patient | inserted with the dispatch, `open` while its task waits for a callback, at most one open per task execution; closed when the task ends, never reopened; erased with its subject's executions |
-| `dispatch_due` | each task execution that became `available` and waits for the dispatch lane (7.6): its id, when it was marked, and for a refused dispatch the settings version and refusal it is held with; no patient | inserted by a trigger on `item_execution`; deleted by the lane once dispatched or not the engine's to dispatch, and with its task execution |
+| `dispatch_due` | each task execution that became `available` and waits for the dispatch lane (7.6): its id, when it was marked, and for a proposed or refused dispatch the settings version it is held under, cleared when a context value of its execution changes; no patient | inserted by a trigger on `item_execution`; deleted by the lane once dispatched or not the engine's to dispatch, and with its task execution |
 | `timer` | timer id, execution, the scope it is armed in, kind, due instant, the local rule of a clock time (section 25.3), idempotency key, claim, firing record, disarmed mark | section 8.3 |
 | `history` | every event: transitions, evaluations, commits, overrides, feedback; ids and references only in the clear, with every subject identifier pseudonymised and every evaluation result sealed (8.5) | insert only for the application role; whole segments deleted only by the retention role (8.5) |
 | `history_segment` | the `HISTORY_SEGMENT` records of each work plan execution: the range of sequence numbers, the segment before it, and whether its close ended the execution (8.4) | insert and close once, by the application and privacy roles; deleted by the retention role once its rows are gone (8.5) |
@@ -1457,7 +1474,7 @@ cannot do another's work:
 
 | Role | Runs as | Holds |
 |---|---|---|
-| application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `artefact_template`, `artefact_lifecycle`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `setting`, `halt`, `safe_mode`, `history`, `subject_key`, and `subject_key_link`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` and `INSERT` on `journal_refused`, `lost_instance` and `timer_rearm`; `SELECT` on `erasure_replay_missing`; `EXECUTE` on `pg_control_system()`, `journal_entry_superseded()` and `result_held()`; `SELECT`, `INSERT` and `UPDATE` on `work_plan_execution`, `task_plan_execution`, `item_execution`, `scope`, `proposal`, `hold`, `dispatch`, `commit_point`, `feed_position` and `poll_position`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `cds_jti`; `SELECT` and `INSERT` on `hook_card`, `hook_suggestion` and `hook_feedback`; `SELECT` and `INSERT` on `action_offer`, and `UPDATE` of its state; `SELECT` and `INSERT` on `watch`, and `UPDATE` of its disarmed mark; `SELECT`, `INSERT` and `DELETE` on `watch_reread`, `occurrence` and `reevaluation`, and `UPDATE` of the mark time of `reevaluation`, which locking a mark needs; `SELECT`, `INSERT` and `DELETE` on `dispatch_due`, and `UPDATE` of its held version and refusal; `SELECT` and `INSERT` on `change_set` and `change_set_member`; `SELECT`, `INSERT` and `DELETE` on `erase_event_pending`; `SELECT` and `DELETE` on `erased_member`, and `UPDATE` of its `erased_at`, which locking a member needs; `SELECT` and `INSERT` on `event_subscription`, and `UPDATE` of its end and row version; `SELECT` and `INSERT` on `event_subscription_subject`; `SELECT` and `INSERT` on `event_delivery`, and `UPDATE` of its delivered sequence, attempts and next attempt; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the service identity's client key, which also signs the user assertions of section 11.3, and the application journal key; append and read access to the published-head sink, and no delete |
+| application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `artefact_template`, `artefact_lifecycle`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `setting`, `halt`, `safe_mode`, `history`, `subject_key`, and `subject_key_link`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` and `INSERT` on `journal_refused`, `lost_instance` and `timer_rearm`; `SELECT` on `erasure_replay_missing`; `EXECUTE` on `pg_control_system()`, `journal_entry_superseded()` and `result_held()`; `SELECT`, `INSERT` and `UPDATE` on `work_plan_execution`, `task_plan_execution`, `item_execution`, `scope`, `proposal`, `hold`, `dispatch`, `commit_point`, `feed_position` and `poll_position`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `cds_jti`; `SELECT` and `INSERT` on `hook_card`, `hook_suggestion` and `hook_feedback`; `SELECT` and `INSERT` on `action_offer`, and `UPDATE` of its state; `SELECT` and `INSERT` on `watch`, and `UPDATE` of its disarmed mark; `SELECT`, `INSERT` and `DELETE` on `watch_reread`, `occurrence` and `reevaluation`, and `UPDATE` of the mark time of `reevaluation`, which locking a mark needs; `SELECT`, `INSERT` and `DELETE` on `dispatch_due`, and `UPDATE` of its held version; `SELECT` and `INSERT` on `change_set` and `change_set_member`; `SELECT`, `INSERT` and `DELETE` on `erase_event_pending`; `SELECT` and `DELETE` on `erased_member`, and `UPDATE` of its `erased_at`, which locking a member needs; `SELECT` and `INSERT` on `event_subscription`, and `UPDATE` of its end and row version; `SELECT` and `INSERT` on `event_subscription_subject`; `SELECT` and `INSERT` on `event_delivery`, and `UPDATE` of its delivered sequence, attempts and next attempt; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the service identity's client key, which also signs the user assertions of section 11.3, and the application journal key; append and read access to the published-head sink, and no delete |
 | signer | `ferrotask anchor sign` (a scheduled job), `ferrotask restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` | the anchor signing key, outside the store; `SELECT` on `history` and `history_segment`; `SELECT` on `approval`, `automation_grant`, `deployment`, `halt`, `setting` and `user_mapping`, for the state checkpoint; `SELECT` and `INSERT` on `history_anchor`, `head_checkpoint` and `restore_epoch`, and `UPDATE` of the published mark of `head_checkpoint` and `restore_epoch`; `SELECT` on `lost_instance`; `SELECT` and `INSERT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published and superseded marks; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()`, `journal_entry_superseded()` and `result_held()`; the signer journal key; append and read access to the published-head sink, and no delete; nothing else |
 | retention | `ferrotask retention run`, a scheduled job | `SELECT` on `history_anchor` and `setting`, for the periods of section 8.1, and `EXECUTE` on `journal_entry_superseded()`, which tells a setting row a fork record superseded, and on `result_held()`, which tells a decision record a running execution holds; `SELECT` and `DELETE` on `history` and `history_segment` under the row-level policies below, and on `hook_card`, `hook_suggestion`, `hook_feedback` and `action_offer`, whose rows go with their decision record; no key and no `INSERT` on any anchor table |
 | privacy | `ferrotask erasure run` (`--ehr <id>` and `--pending`), `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay`, run by the customer's privacy role | exactly: `SELECT` on `subject_key`, `work_plan_execution`, `history` and `setting` (the CDR's URL for `erasure reconcile`); `SELECT` and `DELETE` on `subject_key_link`; `DELETE` on `subject_key`; `EXECUTE` on `erasing_keys()`, `erasing_members()` and `tombstone_member()`, which read and end the erased patient's members of group executions and nothing else; `INSERT` on `erased_member`; `UPDATE` of the status and row version columns of `work_plan_execution`, to abandon executions; `DELETE` on `task_plan_execution`, `item_execution`, `scope`, `timer`, `commit_point`, `subscription`, `occurrence`, `watch`, `watch_reread`, `worklist_item`, `proposal`, `hold`, `dispatch` and `change_set_member`, each limited by a row-level policy to the executions of the subject being erased; `UPDATE` of `names_uid` on `context_value`, limited by a row-level policy to the values naming a decision record of the subject being erased, which it clears; `SELECT`, `INSERT` and `DELETE` on `erasure_request`; `SELECT` and `INSERT` on `erasure_replay_missing`; `SELECT`, `INSERT` and `UPDATE` of the decision on `erasure_candidate`; `INSERT` on `history`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()`, `journal_entry_superseded()` and `result_held()`; the lookup keys; the key-encryption key, used only by `erasure reconcile`; the privacy journal key; append and read access to the published-head sink, and no delete; and its own CDR client credentials holding only the CDR's existence-check scope |
@@ -2672,12 +2689,14 @@ controller. FerroTASK's own design under GDPR Art 22(3).
 - **At dispatch:** before every call, the engine reads the operation from
   the current `systems` snapshot. A missing operation or endpoint, or a
   class or signature that differs from what the approval confirmed,
-  refuses the dispatch and holds the task (section 7.6). An unattended
-  call of a class other than `logistics`, or on a trigger that reads
-  patient data, becomes a proposal to a performer, and a never-unattended
-  class is never called unattended. A call to the built-in `cdr.aql` is an
-  internal read and runs on any trigger with no proposal (10.1); an entry
-  committed from its result is checked at commit.
+  refuses the dispatch with its code in `dispatch_refusal` (section 7.6).
+  A dispatch whose arguments read patient data is a `dispatch` proposal
+  with its arguments frozen; a call of a class other than `logistics` on
+  workflow facts is refused as needing a person, and a person starts it
+  from the worklist; a never-unattended class is never called unattended.
+  A call to the built-in `cdr.aql` is an internal read and runs on any
+  trigger with no proposal (10.1); an entry committed from its result is
+  checked at commit.
 
 ### 10.4 Never allowed
 
@@ -2714,11 +2733,12 @@ CDS draft's automation rules (master03, master09):
    patient data is itself a proposal first;
 8. an unattended call to an external operation whose declared class is
    never-unattended, or of any class other than `logistics` (section 7.6).
-   Such a dispatch reaches a performer as a proposal, and the performer
-   carries it out under their own identity. A call to an operation the
-   `systems` setting does not declare is never made: the definition is
-   refused at load, or the dispatch is refused and the task held when the
-   setting changed after load (section 7.6).
+   Such a dispatch is refused with `needs_person` in `dispatch_refusal`,
+   and a person starts it from the worklist under their own identity, or,
+   when its arguments read patient data, it is a `dispatch` proposal a
+   person confirms. A call to an operation the `systems` setting does not
+   declare is never made: the definition is refused at load, or the
+   dispatch is refused when the setting changed after load (section 7.6).
 
 A clinician may still commit an `INSTRUCTION` through FerroTASK in one action
 under their own identity, as a `draft_entry` action invites; what is refused
@@ -3834,16 +3854,16 @@ its own form (master11, master13).
   35 assessment reference, or approved by an author or the deployer.
   Further tests run A2b with and without each ceiling, the grant, the basis
   and the switch. For dispatches (never-list item 8), a `SYSTEM_CALL` of a
-  never-unattended class fired by a timer, by a state trigger and by a
-  callback becomes a proposal and makes no call; a `score` operation run
-  unattended becomes a proposal, with or without an A2b grant; a
-  `logistics` operation fired by patient data becomes a proposal; an
-  `EXTERNAL_REQUEST_TASK` posts only inside its performer's own request; a
-  definition that names an operation `systems` does not declare, or an
-  organisation with no endpoint, is refused at load; and an operation
-  removed, or its class changed, after approval refuses the dispatch and
-  holds the task available. A call to `cdr.aql` and a `DECISION_CALL`,
-  fired by a timer and by a `STATE_TRIGGER` on patient data, run with no
+  class other than `logistics` on workflow facts is refused as needing a
+  person and makes no call, with or without an A2b grant; a dispatch whose
+  arguments read patient data is a `dispatch` proposal whose confirmation
+  sends the proposed arguments (E30); an `EXTERNAL_REQUEST_TASK` posts
+  only inside its performer's own request; a definition that names an
+  operation `systems` does not declare, or an organisation with no
+  endpoint, is refused at load; and an operation removed, or its class
+  changed, after approval refuses the dispatch and leaves the task
+  available with the refusal's code. A call to `cdr.aql` and a
+  `DECISION_CALL`, fired by a timer and by a `STATE_TRIGGER` on patient data, run with no
   proposal, and a variable either binds is patient-derived: a task whose
   precondition reads it is enabled only through a proposal.
 - **The engine's own moves** (section 7.3): every row of the transition
@@ -4826,7 +4846,7 @@ names every change.
 | `terminology` | runtime | the terminology server URL and FHIR version (5.4); its credentials are under `[credentials]` |
 | `decision_record` | runtime | `value_snapshots` (8.4), a privacy choice of the controller |
 | `automation` | runtime | `unattended_clinical`, the A2b deployment switch (10.2), beside the grants and approvals already in the control plane |
-| `retention` | runtime | the periods per table group, artefact kind and data category, the floor with its Art 5(1)(e) assessment reference (8.1), the backup horizon the operator keeps (8.5, 25.1), which decides when a retired key may be destroyed (25.9), and through the default history period the sink's retention (8.5) |
+| `retention` | runtime | the periods per table group, artefact kind and data category (a deployment's category keyed as `terminology_id|code_string`, so one code in two terminologies is two categories), the floor with its Art 5(1)(e) assessment reference (8.1), the backup horizon the operator keeps (8.5, 25.1), which decides when a retired key may be destroyed (25.9), and through the default history period the sink's retention (8.5) |
 | `journal` | runtime | `publish_interval`, how often the publisher runs besides after each commit, and `segment_interval`, how often a new sink segment opens (8.5) |
 | `cds_clients` | runtime | each trusted client: its `iss`, its `jku` allow-list or the `jwks_uri` of the key set it handed over, the clock tolerance, its card language and the `algorithms` its JWT may use, a narrowing of the default list (11.2, 25.5, 26.4); the user mapping stays its own control-plane table (11.3) |
 | `cdr` | runtime | the ITS-REST base URL, the `subject_namespace`, the scope ceiling of the token exchange, the lifetime of a CDS Hooks user assertion (60 s by default, at most 300 s), the interval at which the declared capability is read again, the AQL poll interval with its bound on queries in flight, and the change feed reader, none by default (9.3, 9.5, 11.3) |

@@ -26,7 +26,7 @@ use crate::lifecycle::LifecycleState;
 use crate::load::{LoadContext, deployed_literal};
 use crate::read::read;
 use crate::refusal::{Findings, LoadCode, LoadError};
-use ferrotask_engine::governance::{DefinitionKind, Deployment};
+use ferrotask_engine::governance::Deployment;
 use ferrotask_tp::id::ModuleIdParts;
 
 /// A module that passed every load check.
@@ -302,13 +302,6 @@ impl ModuleSet {
                 Some(_) => {}
             }
         }
-        for pointer in deployment.misplaced(DefinitionKind::Module) {
-            ctx.refuse(
-                LoadCode::DeploymentMember,
-                pointer,
-                "the member does not apply to a decision module's deployment",
-            );
-        }
         if deployment.ceiling() == AutomationCeiling::UnattendedDerived
             && module.module.automation_ceiling != Some(AutomationCeiling::UnattendedDerived)
         {
@@ -333,7 +326,6 @@ impl ModuleSet {
                 LoadCode::TableIncomplete,
                 LoadCode::Ceiling,
                 LoadCode::Deprecated,
-                LoadCode::DeploymentMember,
             ])
             .finish()
     }
