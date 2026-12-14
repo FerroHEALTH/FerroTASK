@@ -32,8 +32,10 @@ use crate::audit::cdr::{Recorded, Recorder};
 use crate::config::credentials::{CredentialsSettings, PrivacyCdr};
 use crate::declaration::CdrDeclaration;
 use crate::journal::Lane;
+use crate::scheduler::TICK;
 use crate::settings::rights::{Person, Role};
 use crate::settings::snapshot::SettingsCache;
+use crate::wake::Wake;
 
 use ferrotask_cdr::commit::compose::{CommitTemplate, ComposeError, FlatDocument, Origin};
 use ferrotask_cdr::commit::key::{CommitKey, KeyError};
@@ -687,18 +689,35 @@ impl CommitLane {
         Ok(committer.pass().await?)
     }
 
-    /// Runs a tick every [`crate::scheduler::TICK`] until `stop` is set.
+    /// Runs a tick, then sleeps until the next point falls due, at most a
+    /// minute, woken early when a point waits or a halt is set, until
+    /// `stop` is set; a failed tick is tried again after
+    /// [`crate::scheduler::TICK`].
     pub async fn run(self, mut stop: watch::Receiver<bool>) {
-        while crate::scheduler::next_tick(&mut stop).await {
-            match self.tick().await {
-                Ok(attempted) => {
-                    for one in &attempted {
-                        if let Err(error) = &one.result {
-                            tracing::warn!(commit_id = %one.commit_id, error = %error, "a commit attempt failed");
-                        }
+        let wake = Wake::follow(&self.store, ferrotask_store::wake::COMMIT, TICK);
+        while wake.rest(self.pass_and_rest().await, &mut stop).await {}
+    }
+
+    /// Runs a tick and returns how long the lane may rest after it.
+    async fn pass_and_rest(&self) -> Duration {
+        match self.tick().await {
+            Ok(attempted) => {
+                for one in &attempted {
+                    if let Err(error) = &one.result {
+                        tracing::warn!(commit_id = %one.commit_id, error = %error, "a commit attempt failed");
                     }
                 }
-                Err(error) => tracing::warn!(error = %error, "the commit lane's tick failed"),
+            }
+            Err(error) => {
+                tracing::warn!(error = %error, "the commit lane's tick failed");
+                return TICK;
+            }
+        }
+        match ferrotask_store::wake::commit(self.store.pool()).await {
+            Ok(next) => crate::wake::until(next.at, next.now),
+            Err(error) => {
+                tracing::warn!(error = %error, "the commit lane's next due instant could not be read");
+                TICK
             }
         }
     }

@@ -242,6 +242,65 @@ async fn held() {
     assert_eq!(None, refusal(&case).await);
 }
 
+#[tokio::test]
+async fn a_settings_change_while_the_lane_rests_releases_the_held_dispatch_at_once() {
+    if !admitted("a_settings_change_while_the_lane_rests_releases_the_held_dispatch_at_once") {
+        return;
+    }
+    Box::pin(released()).await;
+}
+
+/// Waits up to ten seconds, well inside the lane's minute of rest, for the
+/// `order` task of `case` to read as `done` says.
+async fn within_seconds(case: &Case, done: impl AsyncFn(&Case) -> bool, what: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !done(case).await {
+        assert!(std::time::Instant::now() < deadline, "{what}");
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
+/// The body of the case of a hold released while the lane rests.
+async fn released() {
+    let case = Box::pin(case()).await;
+    let peer = crate::https_stub::start(0).await;
+    let endpoint = format!("{}/orders/order", peer.base);
+    configure_at(&case.stores, &endpoint).await;
+    approve(&case, "logistics", SIGNATURE).await;
+    let (channel, cache, _key) = lab_channel(&case.stores, &peer).await;
+    cache.refresh().await;
+    let identity = Identity {
+        client_id: "ferrotask".to_owned(),
+        cdr: case.adapter.clone(),
+    };
+    let keyring = Keyring::opening(case.stores.application.pool().clone(), Arc::new(kek()));
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    let running = ferrotask_server::dispatch::start(
+        &case.stores.application,
+        channel,
+        (Some(identity), Some(keyring)),
+        stopped,
+    );
+    within_seconds(
+        &case,
+        async |case| refusal(case).await.as_deref() == Some("operation_undeclared"),
+        "an undeclared operation holds the task",
+    )
+    .await;
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+
+    declare(&case, &endpoint, "logistics").await;
+    cache.refresh().await;
+    within_seconds(
+        &case,
+        async |case| case.task("order").await.1.state == TaskState::Underway,
+        "the resting lane sends the released dispatch within seconds",
+    )
+    .await;
+    stop.send(true).unwrap();
+    running.await.unwrap();
+}
+
 // NOTE: docs/architecture.md section 7.6 (A1, A2a): the engine sends at once only a logistics operation; any other class waits for a person.
 #[tokio::test]
 async fn a_call_of_another_class_on_workflow_facts_waits_for_a_person_and_sends_nothing() {

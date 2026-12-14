@@ -27,6 +27,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ferrohealth_smart::scope::{ScopeError, ScopeSet};
 use ferrotask_cdr::adapter::ItsRestCdr;
@@ -48,7 +49,9 @@ use crate::cdr::Served;
 use crate::config::credentials::{CredentialsSettings, PrivacyCdr};
 use crate::done::{RecordDoneError, record_done};
 use crate::journal::Lane;
+use crate::scheduler::TICK;
 use crate::settings::snapshot::SettingsCache;
+use crate::wake::{REST, Wake};
 
 /// A recovery step that failed; the next tick tries again.
 #[derive(Debug, thiserror::Error)]
@@ -326,21 +329,30 @@ impl RecoveryLane {
         Ok(())
     }
 
-    /// Runs a step every [`crate::scheduler::TICK`] until `stop` is set.
+    /// Runs the steps a safe mode still owes, then sleeps until safe mode
+    /// or a restore epoch changes, at most a minute, until `stop` is set;
+    /// a failed read or step is tried again after
+    /// [`crate::scheduler::TICK`].
     pub async fn run(self, mut stop: watch::Receiver<bool>) {
+        let wake = Wake::follow(&self.store, ferrotask_store::wake::RECOVERY, TICK);
         let mut marks = Marks::default();
-        while crate::scheduler::next_tick(&mut stop).await {
+        let mut rest = Duration::ZERO;
+        while wake.rest(rest, &mut stop).await {
             let due = recovery::since(self.store.pool())
                 .await
                 .map(|since| since.is_some_and(|(mode, _)| !marks.all(mode.id)));
             let outcome = match due {
-                Ok(false) => continue,
+                Ok(false) => Ok(()),
                 Ok(true) => self.step(&mut marks).await,
                 Err(error) => Err(error.into()),
             };
-            if let Err(error) = outcome {
-                tracing::warn!(error = %error, "the recovery read failed");
-            }
+            rest = match outcome {
+                Ok(()) => REST,
+                Err(error) => {
+                    tracing::warn!(error = %error, "the recovery read failed");
+                    TICK
+                }
+            };
         }
     }
 }

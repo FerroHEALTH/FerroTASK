@@ -27,6 +27,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ferrohealth_smart::client::outbound::{OutboundClient, SendError};
 use ferrotask_cdr::error::CdrError;
@@ -56,8 +57,9 @@ use serde::ser::SerializeMap as _;
 use uuid::Uuid;
 
 use crate::callback::Identity;
-use crate::scheduler::DATA_CATEGORY;
+use crate::scheduler::{DATA_CATEGORY, TICK};
 use crate::settings::snapshot::{SettingsCache, Snapshot, Unavailable};
+use crate::wake::Wake;
 
 /// The most owed cancellations, and the most dispatch marks, one round
 /// claims.
@@ -360,6 +362,23 @@ impl Cancellations {
     #[must_use]
     pub fn new(store: Store, channel: HttpChannel) -> Self {
         Self { store, channel }
+    }
+
+    /// How long the lane may rest after its rounds: [`TICK`] while a mark
+    /// the dispatch round takes waits, when `dispatching`, and otherwise
+    /// until the next owed cancellation falls due.
+    async fn rest(&self, dispatching: bool) -> Duration {
+        let next = async {
+            if dispatching && dispatch_due::waiting(self.store.pool()).await? {
+                return Ok(TICK);
+            }
+            let next = ferrotask_store::wake::cancellation(self.store.pool()).await?;
+            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(crate::wake::until(next.at, next.now))
+        };
+        next.await.unwrap_or_else(|error| {
+            tracing::warn!(error = %crate::chain(&*error), "the dispatch lane's next due instant could not be read");
+            TICK
+        })
     }
 
     /// Delivers the due owed cancellations once and returns how many
@@ -690,29 +709,31 @@ pub(crate) async fn verdict(
 }
 
 /// Runs the cancellation round and, under a service identity, the dispatch
-/// round every [`crate::scheduler::TICK`] until `stop` is set.
+/// round, then sleeps until a mark or an owed cancellation falls due, at
+/// most a minute, woken early when one is made or a halt, a setting or a
+/// suspension moves, until `stop` is set; a failed round is tried again
+/// after [`TICK`].
 async fn run<C: CdrPort<Error = CdrError> + Sync>(
     cancellations: Cancellations,
     dispatcher: Option<Dispatcher<C>>,
     mut stop: tokio::sync::watch::Receiver<bool>,
 ) {
-    let mut interval = tokio::time::interval(crate::scheduler::TICK);
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    loop {
-        tokio::select! {
-            _ = interval.tick() => {}
-            _ = stop.changed() => {}
-        }
-        if *stop.borrow() {
-            return;
-        }
+    let wake = Wake::follow(&cancellations.store, ferrotask_store::wake::DISPATCH, TICK);
+    let mut rest = Duration::ZERO;
+    while wake.rest(rest, &mut stop).await {
+        rest = Duration::ZERO;
         if let Err(error) = cancellations.round().await {
             tracing::warn!(error = %error, "a cancellation round failed; its cancellations stay for the next");
+            rest = TICK;
         }
         if let Some(dispatcher) = &dispatcher
             && let Err(error) = dispatcher.round().await
         {
             tracing::warn!(error = %crate::chain(&error), "a dispatch round failed; its marks stay for the next");
+            rest = TICK;
+        }
+        if rest.is_zero() {
+            rest = cancellations.rest(dispatcher.is_some()).await;
         }
     }
 }

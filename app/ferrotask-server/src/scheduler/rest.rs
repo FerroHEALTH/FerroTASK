@@ -12,12 +12,7 @@ use ferrotask_store::timer::{self, ClaimInstant};
 use tokio::sync::watch;
 
 use super::{Scheduler, TICK};
-use crate::wake::Wake;
-
-/// The longest a scheduler at rest sleeps when nothing falls due sooner: a
-/// bound on a wake-up no notification brings, such as a halt a fork
-/// resolution supersedes.
-const REST: Duration = Duration::from_secs(60);
+use crate::wake::{self, Wake};
 
 impl Scheduler {
     /// Ticks by the database clock until `stop` is set, then returns once
@@ -38,22 +33,15 @@ impl Scheduler {
                     break;
                 }
             }
-            let rest = self.rest().await;
-            tokio::select! {
-                () = tokio::time::sleep(rest) => {}
-                () = wake.woken() => {}
-                changed = stop.changed() => {
-                    if changed.is_err() {
-                        return;
-                    }
-                }
+            if !wake.rest(self.rest().await, &mut stop).await {
+                return;
             }
         }
     }
 
     /// How long the loop may sleep after a drained tick: until the earliest
     /// instant something it does falls due, [`TICK`] while due work is held
-    /// (a halt, safe mode, a lease), and at most [`REST`].
+    /// (a halt, safe mode, a lease), and at most [`wake::REST`].
     async fn rest(&self) -> Duration {
         let next = match timer::next(self.store.pool()).await {
             Ok(next) => next,
@@ -71,13 +59,6 @@ impl Scheduler {
         if self.reevaluator.is_some() {
             marked |= next.reevaluation;
         }
-        match due.map(|due| due.duration_since(next.now)) {
-            _ if marked => TICK,
-            None => REST,
-            Some(left) => Duration::try_from(left)
-                .ok()
-                .filter(|left| !left.is_zero())
-                .map_or(TICK, |left| left.min(REST)),
-        }
+        if marked { TICK } else { wake::until(due, next.now) }
     }
 }

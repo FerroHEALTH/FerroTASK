@@ -61,6 +61,42 @@ pub enum DueError {
     Store(#[from] sqlx::Error),
 }
 
+/// The marks [`take`] takes under the settings version `version`, leaving
+/// those of the halted artefacts `halted`.
+fn taken(version: &str, halted: &str) -> String {
+    format!(
+        "FROM dispatch_due d \
+         JOIN item_execution i ON i.item_execution_id = d.item_execution_id \
+         JOIN work_plan_execution p ON p.execution_id = i.execution_id \
+         WHERE (d.held_version IS NULL OR d.held_version < {version}) \
+         AND p.status <> 'suspended' AND NOT p.artefact_hash = ANY({halted})"
+    )
+}
+
+/// Whether [`take`] takes a mark under the settings version the store
+/// holds now, which the settings a replica has read may lag.
+///
+/// # Errors
+///
+/// Returns [`DueError::Halts`] when the halts cannot be read and
+/// [`DueError::Store`] when the read fails.
+pub async fn waiting(pool: &PgPool) -> Result<bool, DueError> {
+    let mut connection = pool.acquire().await?;
+    let halts = halt::in_force(&mut connection).await?;
+    if halts.all() {
+        return Ok(false);
+    }
+    let halted: Vec<Vec<u8>> = halts.artefacts.iter().map(|hash| hash.to_vec()).collect();
+    let version = "(SELECT max(id) FROM setting WHERE state = 'approved')";
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT EXISTS (SELECT 1 {})",
+        taken(version, "$1")
+    )))
+    .bind(halted)
+    .fetch_one(&mut *connection)
+    .await?)
+}
+
 /// Takes up to `limit` marks, oldest first, locked for the rest of `tx`.
 ///
 /// No other replica takes a locked mark. It takes every mark not held, and
@@ -81,14 +117,11 @@ pub async fn take(tx: &mut PgConnection, settings: i64, limit: i64) -> Result<Ve
         return Ok(Vec::new());
     }
     let halted: Vec<Vec<u8>> = halts.artefacts.iter().map(|hash| hash.to_vec()).collect();
-    let rows: Vec<(Uuid, Uuid, Option<Uuid>)> = sqlx::query_as(
-        "SELECT d.item_execution_id, i.execution_id, p.key_id FROM dispatch_due d \
-         JOIN item_execution i ON i.item_execution_id = d.item_execution_id \
-         JOIN work_plan_execution p ON p.execution_id = i.execution_id \
-         WHERE (d.held_version IS NULL OR d.held_version < $1) \
-           AND p.status <> 'suspended' AND NOT p.artefact_hash = ANY($2) \
+    let rows: Vec<(Uuid, Uuid, Option<Uuid>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT d.item_execution_id, i.execution_id, p.key_id {} \
          ORDER BY d.marked_at, d.item_execution_id LIMIT $3 FOR UPDATE OF d SKIP LOCKED",
-    )
+        taken("$1", "$2")
+    )))
     .bind(settings)
     .bind(halted)
     .bind(limit)

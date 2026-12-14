@@ -111,5 +111,6 @@ pub mod unit;
 pub mod upload;
 pub mod user_mapping;
 pub mod verify;
+pub mod wake;
 pub mod watch;
 pub mod worklist;
