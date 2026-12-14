@@ -58,8 +58,7 @@ impl Roster for SettingsCache {
     fn roles(&self) -> RoleClaims {
         // NOTE: docs/architecture.md section 25.11: settings that cannot be served grant no runtime role.
         self.current()
-            .map(|snapshot| snapshot.groups().roles.clone())
-            .unwrap_or_default()
+            .map_or_default(|snapshot| snapshot.groups().roles.clone())
     }
 }
 

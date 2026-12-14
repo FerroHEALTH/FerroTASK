@@ -134,7 +134,7 @@ pub enum ComposeError {
 
 /// Renders ` at <path>` when there is a path.
 fn at(path: Option<&str>) -> String {
-    path.map(|path| format!(" at {path}")).unwrap_or_default()
+    path.map_or_default(|path| format!(" at {path}"))
 }
 
 /// A template FerroTASK commits through: its Web Template, checked to leave

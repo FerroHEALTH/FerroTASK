@@ -116,8 +116,7 @@ pub(crate) fn enumeration(name: &str, block: &[&str]) -> Result<Json, Enumeratio
     let doc = block
         .first()
         .and_then(|l| l.strip_prefix("2+|"))
-        .map(first_sentence)
-        .unwrap_or_default();
+        .map_or_default(first_sentence);
     let mut items = Vec::new();
     for line in block.iter().skip(1).filter(|l| !l.trim().is_empty()) {
         items.extend(row_items(line)?);

@@ -56,8 +56,7 @@ impl Clients for SettingsCache {
     fn clients(&self) -> Vec<TrustedClient> {
         // NOTE: docs/architecture.md section 25.11: settings that cannot be served trust no client.
         self.current()
-            .map(|snapshot| snapshot.groups().cds_clients.clone())
-            .unwrap_or_default()
+            .map_or_default(|snapshot| snapshot.groups().cds_clients.clone())
     }
 }
 

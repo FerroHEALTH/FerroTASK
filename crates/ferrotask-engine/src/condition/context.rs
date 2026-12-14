@@ -489,9 +489,7 @@ fn patient_derived(plan: &WorkPlan) -> BTreeSet<String> {
 #[must_use]
 pub fn reads(source: &str) -> BTreeSet<String> {
     // NOTE: a definition whose expression does not parse is refused by rule D4, so no name is read from it.
-    parse_expression(source)
-        .map(|tree| walk::free_variables(&tree))
-        .unwrap_or_default()
+    parse_expression(source).map_or_default(|tree| walk::free_variables(&tree))
 }
 
 #[cfg(test)]

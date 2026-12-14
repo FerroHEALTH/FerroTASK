@@ -181,7 +181,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             let result = self
                 .write(&ehr, &key, &composition, claimed.description.as_deref())
                 .await;
-            let kept = result.as_ref().err().map(Kept::of).unwrap_or_default();
+            let kept = result.as_ref().err().map_or_default(Kept::of);
             (result.map(Ended::Commit), kept)
         };
         let mut tx = self.store.pool().begin().await?;
