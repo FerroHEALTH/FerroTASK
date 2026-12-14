@@ -14,11 +14,12 @@
 //! the caller's CDR answers `404` for (`cdr_refuses`), the performer
 //! `roles` the caller holds, and steps. `query_worklist` asks the worklist
 //! with the step's `query` string, by `POST` of its `filter` when it has
-//! one; `query_population` asks `GET /work_plan_execution` with its
+//! one, and with `continue` passes the continuation the last page named; `query_population` asks `GET /work_plan_execution` with its
 //! `query`; `set_status` moves the execution its label names `to` a status.
 //! A step's outcome holds only what its `expect` names: the HTTP `status`,
-//! the worklist `entries` (each `label:item`), its `total` and
-//! `next_offset` headers, and the population `counts` with the one
+//! the worklist `entries` (each `label:item`), its `offset`, its `total`
+//! header, whether it `continues` by naming a continuation, and the
+//! population `counts` with the one
 //! definition left out.
 
 #![expect(
@@ -98,6 +99,7 @@ struct Run {
     client: reqwest::Client,
     base: String,
     labels: BTreeMap<String, String>,
+    continuation: std::sync::Mutex<Option<String>>,
     _cdr: MockServer,
     _token: MockServer,
     server: tokio::task::JoinHandle<()>,
@@ -123,7 +125,12 @@ impl Run {
     }
 
     async fn query_worklist(&self, step: &Value, got: &mut serde_json::Map<String, Value>) {
-        let query = step["query"].as_str().unwrap_or_default();
+        let mut query = step["query"].as_str().unwrap_or_default().to_owned();
+        if step["continue"] == true {
+            let token = self.continuation.lock().unwrap().clone().unwrap();
+            query.push_str("&continuation=");
+            query.push_str(&token);
+        }
         let url = self.url(&format!("/worklist?{query}"));
         let request = match step.get("filter") {
             Some(filter) => self.client.post(url).json(filter),
@@ -136,7 +143,11 @@ impl Run {
                 .get(name)
                 .map_or(Value::Null, |value| Value::from(value.to_str().unwrap()))
         };
-        let (total, next) = (header("openehr-total-count"), header("openehr-next-offset"));
+        let (total, next) = (
+            header("openehr-total-count"),
+            header("openehr-continuation"),
+        );
+        *self.continuation.lock().unwrap() = next.as_str().map(str::to_owned);
         let (status, body) = answer(response).await;
         got.insert("status".to_owned(), Value::from(status.as_u16()));
         let entries = body["entries"].as_array().cloned().unwrap_or_default();
@@ -150,7 +161,8 @@ impl Run {
             .collect();
         got.insert("entries".to_owned(), Value::Array(named));
         got.insert("total".to_owned(), total);
-        got.insert("next_offset".to_owned(), next);
+        got.insert("offset".to_owned(), body["offset"].clone());
+        got.insert("continues".to_owned(), Value::from(!next.is_null()));
     }
 
     async fn query_population(&self, step: &Value, got: &mut serde_json::Map<String, Value>) {
@@ -258,6 +270,7 @@ async fn start(case: &Value) -> Run {
         client: reqwest::Client::new(),
         base,
         labels,
+        continuation: std::sync::Mutex::default(),
         _cdr: cdr,
         _token: token,
         server,

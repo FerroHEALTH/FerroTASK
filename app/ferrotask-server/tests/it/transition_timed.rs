@@ -30,9 +30,6 @@ use uuid::Uuid;
 use crate::executing::{approved, kek, lookup};
 use crate::settings_e2e::{Stores, admitted, stores};
 
-/// The content hash the plan is approved under.
-const PLAN: [u8; 32] = [0xe9; 32];
-
 /// The EHR the execution is for.
 const EHR: &str = "5d2e7b63-3d5e-4f9a-8b2c-1d3e4f5a6b82";
 
@@ -71,7 +68,7 @@ fn plan() -> WorkPlan {
     .unwrap()
 }
 
-/// Creates and activates [`EXECUTION`] of `plan`, approved under [`PLAN`],
+/// Creates and activates [`EXECUTION`] of `plan`, approved under its content hash,
 /// each act by `act`.
 async fn running<'a>(
     stores: &Stores,
@@ -84,7 +81,9 @@ async fn running<'a>(
         stores.application.pool(),
         &Create {
             definition: plan,
-            content_hash: &hex::encode(PLAN),
+            content_hash: &hex::encode(crate::deploy_e2e::content_hash(
+                &serde_json::to_vec(plan).unwrap(),
+            )),
             loaded: Loaded::Usable,
             manifest: None,
             modules: None,
@@ -125,7 +124,9 @@ async fn a_transition_at_64_tasks_stays_within_50_ms_at_p99() {
     }
     let stores = stores().await;
     let plan = plan();
-    approved(&stores, PLAN, "tp", &serde_json::to_vec(&plan).unwrap()).await;
+    let canonical = serde_json::to_vec(&plan).unwrap();
+    let hash = crate::deploy_e2e::content_hash(&canonical);
+    approved(&stores, hash, "tp", &canonical).await;
     let key = subject::key_for(stores.application.pool(), EHR, &lookup(), &kek())
         .await
         .unwrap();
