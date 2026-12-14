@@ -292,13 +292,13 @@ async fn holds_the_feedback(case: &Case, officer: &str, uid: &str) {
     assert_eq!(1, record["feedback"].as_array().unwrap().len(), "{record}");
 }
 
-/// Whether `GET /decision_service` lists the deployed module with its two
+/// Whether `GET /deployment` lists the deployed module with its two
 /// triggers.
 async fn lists_the_service(case: &Case, officer: &str) {
     let (status, _, listed) = send(
         case,
         officer,
-        (Method::GET, "/decision_service"),
+        (Method::GET, "/deployment"),
         (None, None),
         None,
     )

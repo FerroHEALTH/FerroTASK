@@ -754,55 +754,6 @@
         }
       }
     },
-    "/decision_service": {
-      "get": {
-        "operationId": "list_decision_services",
-        "summary": "List the decision services",
-        "description": "One DECISION_SERVICE_DESCRIPTOR per deployment that binds a trigger, to a caller whose grant covers every module, in the language Accept-Language names, then the deployment's, then the module's original (CDS master14 C6).",
-        "tags": [
-          "evaluations"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/evaluation-*.s"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "Accept-Language",
-            "in": "header",
-            "required": false,
-            "description": "The language of the titles and descriptions.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The DECISION_SERVICE_DESCRIPTOR list.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/CdsUnauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/CdsForbidden"
-          },
-          "503": {
-            "$ref": "#/components/responses/CdsUnavailable"
-          }
-        }
-      }
-    },
     "/definition": {
       "get": {
         "operationId": "list_definitions",
@@ -1939,6 +1890,53 @@
                 }
               }
             }
+          }
+        }
+      },
+      "get": {
+        "operationId": "list_deployments",
+        "summary": "List the deployments that bind a trigger",
+        "description": "The decision service's discovery: one DECISION_SERVICE_DESCRIPTOR per deployment that binds a trigger, to a caller whose grant covers every module, in the language Accept-Language names when the module carries it, then the deployment's, then the module's original (CDS master14 C6).",
+        "tags": [
+          "evaluations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/evaluation-*.s"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "The language of the titles and descriptions.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The DECISION_SERVICE_DESCRIPTOR list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
           }
         }
       }
