@@ -1044,12 +1044,15 @@ caller may be offered in one statement, opening no key: by role or by an
 HMAC of the owner under a key derived from the key-encryption key, without
 a task whose subject key an erasure destroyed, and for a `patient/`-only
 token within its launch EHR's keys, found by `subject_key.ehr_index`
-(section 8.5). It walks `item_execution_worklist_order` and stops at a slice
-of `fetch` tasks; only the slice's keys open, with their EHRs, and the CDR
-is asked once per EHR per request whether the caller's token reads it
-(11.3). An unread EHR's task is dropped and a short page refilled, at most 5
-slices, then answers short; `offset` counts tasks before the CDR is asked
-and `openehr-next-offset` names the next page. `count=true` counts the same
+(section 8.5). It walks `item_execution_worklist_order`, an index on the
+draft's order with each `NULLS LAST` column folded into a sentinel, from
+the place a continuation names by one row-value comparison, and stops at a
+slice of `fetch` tasks, so a deep page costs what the first one does; only
+the slice's keys open, with their EHRs, and the CDR is asked once per EHR
+per request whether the caller's token reads it (11.3). An unread EHR's
+task is dropped and a short page refilled, at most 5 slices, then answers
+short; `openehr-continuation` names an opaque token for the place after the
+last task considered, and the worklist takes no `offset`. `count=true` counts the same
 tasks, an upper bound. A proposal whose `basis` names patient-derived
 variables shows only once each reads again under the caller's token as
 stored. FerroTASK's own design.
@@ -2878,7 +2881,7 @@ state), `412`, `422`, `502` (a CDR failure) and `503`.
 | Task executions | `GET /task_execution/{uid}`, `POST .../transition` by a verb of section 7.3's table that a performer may cause, `POST .../allocation` for `claim`, `release`, `assign` and `reassign`, `PATCH` of `priority` (`null` clears a clinician's pin) or `business_status`, `POST /task_execution` with `retry_of` |
 | Proposals and holds | `GET /proposal/{uid}` and `POST .../decision` (`confirm_move`, `reject_move`), `GET /hold/{uid}` and `POST .../acknowledgement` |
 | Change sets | `POST /change_set` and `GET /change_set/{uid}` |
-| Worklist | `GET` and `POST /worklist` (`query_worklist`: the caller's open task executions and proposals, filtered by role and ownership, held to a `patient/` token's EHR and to the EHRs the caller's own token reads in the CDR, each proposal re-checked under that token at list time, 11.3, in the draft's order by `priority`; `openehr-next-offset` names the next page; no total unless `count=true`, an upper bound in the `openehr-total-count` header, 7.7) |
+| Worklist | `GET` and `POST /worklist` (`query_worklist`: the caller's open task executions and proposals, filtered by role and ownership, held to a `patient/` token's EHR and to the EHRs the caller's own token reads in the CDR, each proposal re-checked under that token at list time, 11.3, in the draft's order by `priority`; `openehr-continuation` names the next page; no total unless `count=true`, an upper bound in the `openehr-total-count` header, 7.7) |
 | Callbacks | `POST /callback_notification` with a `CALLBACK_NOTIFICATION` from a configured system, authenticated as that system, matched by `correlation_id` alone and accepted only from the dispatch's target (7.6) |
 | Evaluations | `POST /evaluation` (`evaluate` for the EHR its `subject` names, with the composition being edited as a draft input: `201` and the result for a request that names its module and whose result is kept, `200` and the result alone when it is not, `200` and one `EVALUATION_ANSWER` per bound deployment for a request with only a `context.trigger`), `GET /evaluation/{uid}` (`get_result` for a caller who reads that EHR, and `?view=explanation`), `GET /deployment` (the descriptors of the deployments that bind a trigger), `POST /decision_record/{uid}/feedback` and `GET /definition/{id}?view=data_requirement` (master10); a deployment's `TRIGGER_BINDING`s choose what a trigger evaluates and what discovery lists |
 | Decision records and contests | `GET /decision_record/{uid}` (11.4); `GET /unattended_act?ehr_id=` and `GET /unattended_act/{uid}`, an act's `uid` being `<decision record uid>::<output>` since master10 gives an act none (our own design), `POST .../contest` and `.../contest/{cid}/review` under `If-Match` with the contest's tag (section 10.2, GDPR Art 22(3)) |

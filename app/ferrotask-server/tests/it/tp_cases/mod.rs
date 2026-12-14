@@ -101,6 +101,7 @@ struct Run {
     cdr: MockServer,
     peer: Peer,
     subscribed: Mutex<BTreeMap<Uuid, i64>>,
+    continuation: Mutex<Option<String>>,
     _token: MockServer,
     server: tokio::task::JoinHandle<()>,
 }
@@ -202,6 +203,7 @@ async fn start(case: &Value) -> Run {
         cdr,
         peer,
         subscribed: Mutex::default(),
+        continuation: Mutex::default(),
         _token: token,
         server,
     }

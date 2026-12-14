@@ -124,12 +124,25 @@ pub struct Page {
     /// that the caller may be offered by role, ownership and compartment:
     /// an upper bound of the entries, which no CDR restriction lowers.
     pub total: Option<usize>,
-    /// The offset the next page starts at, `None` once no task follows.
-    pub next_offset: Option<usize>,
+    /// The tasks the earlier pages considered, the page's `offset`.
+    pub offset: usize,
+    /// Where the next page continues, `None` once no task follows.
+    pub next: Option<Continuation>,
     /// The pending offers of accepted CDS Hooks suggestions' actions to the
     /// caller, each over an EHR the caller reads, oldest first
     /// (`docs/architecture.md` section 11.2).
     pub offers: Vec<hook::Offer>,
+}
+
+/// Where a worklist page continues: the place after the last task the
+/// earlier pages considered, readable or not, and how many they considered
+/// (PROC 2.0.0 draft, "REST binding (ITS)").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Continuation {
+    /// The place the next page starts after.
+    pub after: store::Place,
+    /// The tasks the earlier pages considered.
+    pub considered: usize,
 }
 
 /// A `query_worklist` that gave no answer.
@@ -160,10 +173,9 @@ pub struct Query<'a> {
     pub filter: &'a WorklistFilter,
     /// The caller.
     pub viewer: Viewer<'a>,
-    /// The position the page starts at among the tasks the caller may be
-    /// offered by role, ownership and compartment, as a page's
-    /// [`Page::next_offset`] names it.
-    pub offset: usize,
+    /// Where the page continues, as an earlier page's [`Page::next`] names
+    /// it; `None` for the first page.
+    pub from: Option<Continuation>,
     /// The most entries the page holds.
     pub limit: usize,
     /// The caller's CDR subject, whom an accepted suggestion's actions are
@@ -215,28 +227,30 @@ pub async fn query<K: Readable, R: Recheck>(
     let offered = hook::offers(pool, query.subject)
         .await
         .map_err(|error| WorklistError::Offers(Box::new(error)))?;
-    let selection = |offset, count| store::Selection {
+    let selection = |after, count| store::Selection {
         filter: query.filter,
         states: &states,
         viewing: &viewing,
         kek: query.kek,
         compartment: compartment.as_deref(),
-        offset,
+        after,
         limit: query.limit,
         count,
     };
     let mut read = Read::default();
+    let offset = query.from.map_or(0, |from| from.considered);
     let mut paged = Paged {
         entries: Vec::with_capacity(query.limit),
-        at: query.offset,
-        next_offset: None,
+        after: query.from.map(|from| from.after),
+        considered: offset,
+        next: None,
     };
     let mut total = None;
     for slice in 0..SLICES {
         let page = store::page(
             pool,
             &definitions,
-            &selection(paged.at, query.count && slice == 0),
+            &selection(paged.after, query.count && slice == 0),
         )
         .await?;
         if slice == 0 {
@@ -246,7 +260,7 @@ pub async fn query<K: Readable, R: Recheck>(
         let more = paged.take(&page, &read, query.limit, recheck).await?;
         if !more || slice + 1 == SLICES {
             if more {
-                paged.next_offset = Some(paged.at);
+                paged.next = paged.here();
             }
             break;
         }
@@ -255,7 +269,8 @@ pub async fn query<K: Readable, R: Recheck>(
     Ok(Page {
         entries: paged.entries,
         total,
-        next_offset: paged.next_offset,
+        offset,
+        next: paged.next,
         offers,
     })
 }
@@ -263,11 +278,20 @@ pub async fn query<K: Readable, R: Recheck>(
 /// The entries a query has taken so far and where the next slice starts.
 struct Paged {
     entries: Vec<WorklistEntry>,
-    at: usize,
-    next_offset: Option<usize>,
+    after: Option<store::Place>,
+    considered: usize,
+    next: Option<Continuation>,
 }
 
 impl Paged {
+    /// The continuation after the last task considered so far.
+    fn here(&self) -> Option<Continuation> {
+        self.after.map(|after| Continuation {
+            after,
+            considered: self.considered,
+        })
+    }
+
     /// Takes the tasks of the slice `page` whose EHRs the caller reads, in
     /// order, until the page holds `limit` entries, and returns whether
     /// another slice is to be read.
@@ -278,11 +302,13 @@ impl Paged {
         limit: usize,
         recheck: &R,
     ) -> Result<bool, WorklistError<R::Error>> {
-        for (position, &(offering_at, index)) in page.order.iter().enumerate() {
+        for (&(offering_at, index), &place) in page.order.iter().zip(&page.places) {
             if self.entries.len() == limit {
-                self.next_offset = Some(self.at + position);
+                self.next = self.here();
                 return Ok(false);
             }
+            self.after = Some(place);
+            self.considered += 1;
             let (Some(offering), Some(open)) = (
                 page.offerings.get(offering_at),
                 page.offerings
@@ -296,10 +322,9 @@ impl Paged {
                     .push(entry(offering, open, &page.keys, recheck).await?);
             }
         }
-        self.at += page.order.len();
         let full = page.order.len() == limit;
         if full && self.entries.len() == limit {
-            self.next_offset = Some(self.at);
+            self.next = self.here();
             return Ok(false);
         }
         Ok(full)

@@ -16,7 +16,7 @@ use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 
 use super::{
-    Definitions, OWNER_REF, Offering, OpenTask, PARTY, SEEN, Selection, WorklistError, code,
+    Definitions, OWNER_REF, Offering, OpenTask, PARTY, Place, SEEN, Selection, WorklistError, code,
     located, party_key, rules,
 };
 use crate::execution::{self, ExecutionError, ItemRow, WorkPlanRow};
@@ -128,6 +128,7 @@ type WrappedKey = (Vec<u8>, String, String, Vec<u8>, String);
 /// wrapped subject keys of the task and the execution.
 #[derive(Debug)]
 pub(super) struct PageRow {
+    pub(super) place: Option<Place>,
     pub(super) total: Option<i64>,
     pub(super) unread: bool,
     pub(super) task: Option<ItemRow>,
@@ -187,7 +188,23 @@ impl PageRow {
                 _ => None,
             })
         };
+        let place = match id {
+            Some(id) => Some(Place {
+                rank: row.try_get("rank_key")?,
+                due: (
+                    row.try_get("due_second_key")?,
+                    row.try_get("due_nanosecond_key")?,
+                ),
+                available: (
+                    row.try_get("available_second_key")?,
+                    row.try_get("available_nanosecond_key")?,
+                ),
+                id,
+            }),
+            None => None,
+        };
         Ok(Self {
+            place,
             total: row.try_get("total")?,
             unread: row.try_get("unread")?,
             task,
@@ -202,21 +219,26 @@ impl PageRow {
 }
 
 /// The page statement over [`SEEN`]: `$10` the subject keys of a
-/// compartment, `$11` to `$22` the filter, `$23` and `$24` the offset and
-/// the limit, `$25` whether to count.
+/// compartment, `$11` to `$22` the filter, `$23` to `$28` the place the
+/// page starts after ([`Place::BEFORE`] for the first page, so one plan
+/// serves every page), `$29` the limit and `$30` whether to count.
 ///
 /// Both CTEs are inlined, so the page walks `item_execution_worklist_order`
-/// in the draft's order and stops at the limit; the count is an initplan
+/// from the place in the draft's order and stops at the limit; the count is an initplan
 /// that runs only when `$25` asks for it, and a selected time that is no
 /// instant is found through `item_execution_unread`.
 pub(super) fn page_statement() -> String {
     format!(
         "WITH seen AS NOT MATERIALIZED ( \
            SELECT i.item_execution_id, i.execution_id, i.key_id, w.key_id AS execution_key, \
-             i.owner_index, i.owner_ref_index, i.focus_index, i.priority_code, i.priority_rank, \
-             i.due_second, i.due_nanosecond, i.due_unread, i.available_second, \
-             i.available_nanosecond, i.available_unread, w.definition_id, w.subject_index, \
-             f.roles, f.location, f.coordination \
+             i.owner_index, i.owner_ref_index, i.focus_index, i.priority_code, \
+             coalesce(i.priority_rank::integer, 2147483647) AS rank_key, \
+             i.due_second, i.due_nanosecond, i.due_unread, \
+             coalesce(i.due_second, 9223372036854775807) AS due_second_key, \
+             coalesce(i.due_nanosecond, 0) AS due_nanosecond_key, i.available_unread, \
+             coalesce(i.available_second, 9223372036854775807) AS available_second_key, \
+             coalesce(i.available_nanosecond, 0) AS available_nanosecond_key, \
+             w.definition_id, w.subject_index, f.roles, f.location, f.coordination \
            {SEEN} \
              AND (i.key_id IS NULL \
                OR EXISTS (SELECT 1 FROM subject_key k WHERE k.key_id = i.key_id)) \
@@ -241,7 +263,8 @@ pub(super) fn page_statement() -> String {
              AND ($20::bigint IS NULL OR (s.due_second, s.due_nanosecond) < ($20, $21::integer)) \
              AND (NOT $22 OR s.coordination) \
          ) \
-         SELECT t.total, t.unread, p.item_execution_id, p.state, p.record, p.record_sealed, \
+         SELECT t.total, t.unread, p.rank_key, p.due_second_key, p.due_nanosecond_key, \
+           p.available_second_key, p.available_nanosecond_key, p.item_execution_id, p.state, p.record, p.record_sealed, \
            p.key_id, p.seal_algorithm, p.row_version, p.execution_id, p.artefact_hash, \
            p.execution_status, p.execution_record, p.execution_record_sealed, \
            p.execution_key, p.execution_seal_algorithm, p.execution_row_version, p.head, \
@@ -249,16 +272,17 @@ pub(super) fn page_statement() -> String {
            p.task_key_kek_id, p.task_key_ehr, p.task_key_seal_algorithm, \
            p.execution_key_wrapped, p.execution_key_wrap_algorithm, p.execution_key_kek_id, \
            p.execution_key_ehr, p.execution_key_seal_algorithm \
-         FROM (SELECT CASE WHEN $25 THEN (SELECT count(*) FROM matched) END AS total, \
+         FROM (SELECT CASE WHEN $30 THEN (SELECT count(*) FROM matched) END AS total, \
              EXISTS (SELECT 1 FROM matched m WHERE m.due_unread OR m.available_unread) \
                OR ($20::bigint IS NOT NULL AND EXISTS (SELECT 1 FROM seen s WHERE s.due_unread)) \
                AS unread) t \
          LEFT JOIN LATERAL ( \
            SELECT row_number() OVER ( \
-               ORDER BY top.priority_rank NULLS LAST, top.due_second NULLS LAST, \
-                 top.due_nanosecond, top.available_second NULLS LAST, \
-                 top.available_nanosecond, top.uid COLLATE \"C\") AS place, \
-             top.item_execution_id, i.state, i.record::text AS record, i.record_sealed, \
+               ORDER BY top.rank_key, top.due_second_key, top.due_nanosecond_key, \
+                 top.available_second_key, top.available_nanosecond_key, \
+                 top.item_execution_id) AS place, \
+             top.rank_key, top.due_second_key, top.due_nanosecond_key, \
+             top.available_second_key, top.available_nanosecond_key, top.item_execution_id, i.state, i.record::text AS record, i.record_sealed, \
              i.key_id, i.seal_algorithm, i.row_version, top.execution_id, w.artefact_hash, \
              w.status AS execution_status, w.record::text AS execution_record, \
              w.record_sealed AS execution_record_sealed, w.key_id AS execution_key, \
@@ -277,14 +301,15 @@ pub(super) fn page_statement() -> String {
              kw.wrap_algorithm AS execution_key_wrap_algorithm, kw.kek_id AS execution_key_kek_id, \
              kw.ehr_id_sealed AS execution_key_ehr, kw.seal_algorithm AS execution_key_seal_algorithm \
            FROM ( \
-             SELECT m.item_execution_id, m.execution_id, m.priority_rank, m.due_second, \
-               m.due_nanosecond, m.available_second, m.available_nanosecond, \
-               m.item_execution_id::text AS uid \
+             SELECT m.item_execution_id, m.execution_id, m.rank_key, m.due_second_key, \
+               m.due_nanosecond_key, m.available_second_key, m.available_nanosecond_key \
              FROM matched m \
-             ORDER BY m.priority_rank NULLS LAST, m.due_second NULLS LAST, m.due_nanosecond, \
-               m.available_second NULLS LAST, m.available_nanosecond, \
-               m.item_execution_id::text COLLATE \"C\" \
-             OFFSET $23 LIMIT $24 \
+             WHERE (m.rank_key, m.due_second_key, m.due_nanosecond_key, m.available_second_key, \
+                 m.available_nanosecond_key, m.item_execution_id) \
+               > ($23::integer, $24::bigint, $25::integer, $26::bigint, $27::integer, $28::uuid) \
+             ORDER BY m.rank_key, m.due_second_key, m.due_nanosecond_key, \
+               m.available_second_key, m.available_nanosecond_key, m.item_execution_id \
+             LIMIT $29 \
            ) top \
            JOIN item_execution i ON i.item_execution_id = top.item_execution_id \
            JOIN work_plan_execution w ON w.execution_id = top.execution_id \
