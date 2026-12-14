@@ -292,7 +292,7 @@ impl From<&LoadReport> for Report {
             a2b: report
                 .a2b()
                 .into_iter()
-                .map(|action| action.class().as_str().to_owned())
+                .map(|action| action.name().to_owned())
                 .collect(),
         }
     }
