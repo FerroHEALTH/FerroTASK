@@ -287,3 +287,37 @@ fn a_dispatch_proposal_carries_its_arguments_and_no_other_kind_does() {
         Err(ProposalRefusal::ArgumentsMismatch)
     ));
 }
+
+#[test]
+fn the_debug_rendering_of_a_confirmation_names_no_person_and_no_argument() {
+    let now = at("2027-01-04T12:05:00Z");
+    let target = task(
+        SYSTEM_EHR,
+        TaskState::Available,
+        Some(EngineMove::BlockingDispatch),
+    );
+    let mut made = candidate(ProposalKind::Dispatch, Some(TaskTransition::Commence));
+    made.arguments = Some(vec![ParameterValue {
+        name: "potassium".to_owned(),
+        r#type: "Real".to_owned(),
+        value: json!(5.9),
+    }]);
+    let proposed = proposal::propose(made, &target, Prior::None, stamp(4, &now))
+        .unwrap()
+        .proposal;
+    let named: PartyProxy =
+        serde_json::from_value(json!({"_type": "PARTY_IDENTIFIED", "name": "nurse-a"})).unwrap();
+    let decided = proposal::confirm(
+        &proposed,
+        Decider::Performer,
+        named,
+        &target,
+        stamp(5, &now),
+    )
+    .unwrap();
+    let rendered = format!("{decided:?}");
+    assert!(
+        !rendered.contains("nurse-a") && !rendered.contains("5.9"),
+        "{rendered}"
+    );
+}

@@ -17,10 +17,12 @@
 
 use std::sync::Arc;
 
+use ferrotask_engine::automation::dispatch::{DispatchRefusal, DispatchVerdict};
 use ferrotask_engine::automation::load::Systems as _;
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::dispatch::exchange::SendError;
 use ferrotask_engine::execution::Caller;
+use ferrotask_engine::moves::confirmation::Effect;
 use ferrotask_engine::moves::proposal::Decided;
 use ferrotask_store::choice::Deciding;
 use ferrotask_store::dispatch::{self, DispatchError, Prepared, Sender, Sending};
@@ -38,7 +40,7 @@ use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use uuid::Uuid;
 
 use crate::api::error::{ApiError, proc};
-use crate::dispatch::{ChannelError, HttpChannel};
+use crate::dispatch::{ChannelError, HttpChannel, LaneError};
 use crate::settings::snapshot::{SettingsCache, Unavailable};
 
 /// The deployment's channel to the organisations an external request
@@ -83,6 +85,13 @@ pub enum ExternalError {
     /// The proposal's confirmation is refused; nothing is sent.
     #[error(transparent)]
     Decision(Box<ExecutorError>),
+    /// The operation changed since the proposal was made, and the policy
+    /// refuses it now; nothing is sent and the proposal stays pending.
+    #[error("the dispatch is refused: {0}")]
+    Refused(DispatchRefusal),
+    /// The approval of the definition could not be read.
+    #[error(transparent)]
+    Lane(Box<LaneError>),
     /// The dispatch did not reach the organisation; the task failed.
     #[error("the request did not reach the organisation; the task failed")]
     Unreached(#[source] Box<ChannelError>),
@@ -179,6 +188,15 @@ impl ExternalRequests {
         let task = Uuid::try_parse(stored.record.target.value())
             .map_err(|_not_a_task| ExternalError::NotExternal)?;
         let prepared = dispatch::prepare(store.pool(), task, recording.subject).await?;
+        let snapshot = self.cache.current()?;
+        // NOTE: PROC 2.0.0 draft, DISPATCH_TASK: a confirmed dispatch is still the policy's to refuse, so an operation changed since the proposal sends nothing.
+        if let DispatchVerdict::Refuse(refusal) =
+            crate::dispatch::verdict(store, &snapshot, &prepared, Effect::Propose)
+                .await
+                .map_err(|error| ExternalError::Lane(Box::new(error)))?
+        {
+            return Err(ExternalError::Refused(refusal));
+        }
         let arguments = stored.record.arguments.clone().unwrap_or_default();
         self.send(
             (store, cdr),
@@ -244,9 +262,10 @@ pub fn starts(plan: &WorkPlan, item_id: &str, verb: &TaskTransition) -> bool {
 pub fn refused(error: ExternalError) -> ApiError {
     let detail = error.to_string();
     match error {
-        ExternalError::NotExternal | ExternalError::NoEndpoint | ExternalError::Send(_) => {
-            ApiError::new(proc::STATE, detail)
-        }
+        ExternalError::NotExternal
+        | ExternalError::NoEndpoint
+        | ExternalError::Refused(_)
+        | ExternalError::Send(_) => ApiError::new(proc::STATE, detail),
         ExternalError::Conflict => ApiError::new(proc::STALE, detail),
         ExternalError::Unreached(failure) => {
             let refusal = ApiError::new(proc::UNAVAILABLE, detail);
@@ -257,7 +276,9 @@ pub fn refused(error: ExternalError) -> ApiError {
         }
         ExternalError::Decision(refusal) => super::proposal_ops::refused(*refusal),
         ExternalError::Settings(_) => ApiError::new(proc::UNAVAILABLE, detail),
-        ExternalError::Dispatch(_) | ExternalError::Store(_) => ApiError::store(&error),
+        ExternalError::Dispatch(_) | ExternalError::Lane(_) | ExternalError::Store(_) => {
+            ApiError::store(&error)
+        }
     }
 }
 

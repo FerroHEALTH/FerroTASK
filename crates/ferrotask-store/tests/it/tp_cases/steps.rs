@@ -259,8 +259,9 @@ impl Channel for Recorder<'_> {
 }
 
 /// `dispatch`: the dispatch lane's decision for the newest execution of
-/// `item`, its operation approved and declared as `logistics`: the call
-/// sent, proposed, or refused with the refusal's code as the outcome.
+/// `item`, its operation approved as `logistics` and declared as the
+/// step's `current` class or `logistics`: the call sent, proposed, or
+/// refused with the refusal's code as the outcome.
 pub(super) async fn dispatch(case: &Case, step: &Value) -> Value {
     let (task, _) = case.task(step["item"].as_str().unwrap(), None).await;
     let now = instant(step);
@@ -275,14 +276,19 @@ pub(super) async fn dispatch(case: &Case, step: &Value) -> Value {
         Ok(inputs) => inputs,
         Err(error) => return failure(&error),
     };
-    let logistics = Operation {
-        class: ActionClass::Logistics,
+    let operation = |class| Operation {
+        class,
         signature: String::new(),
     };
+    let current = step["current"]
+        .as_str()
+        .map_or(ActionClass::Logistics, |class| {
+            ActionClass::try_from(class).unwrap()
+        });
     let verdict = system_call(&DispatchCall {
         service: ferrotask_engine::system_call::service(call),
-        approved: Some(&logistics),
-        current: Some(&logistics),
+        approved: Some(&operation(ActionClass::Logistics)),
+        current: Some(&operation(current)),
         effect: confirmation::effect(confirmation, inputs.origin).unwrap(),
     });
     match verdict {
@@ -295,7 +301,12 @@ pub(super) async fn dispatch(case: &Case, step: &Value) -> Value {
                 .unwrap();
             Value::from("proposed")
         }
-        DispatchVerdict::Refuse(refusal) => Value::from(refusal.code()),
+        DispatchVerdict::Refuse(refusal) => {
+            dispatch_due::refuse(pool, &prepared, refusal.coded(), &now, recording(&case.key))
+                .await
+                .unwrap();
+            Value::from(refusal.code())
+        }
     }
 }
 

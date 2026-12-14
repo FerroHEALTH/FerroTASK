@@ -169,6 +169,7 @@ cases/E29/a-pin-stays.case.json
 cases/E29/applied-under-a-grant.case.json
 cases/E29/proposed-without-an-authorisation.case.json
 cases/E30/arguments-frozen-in-the-proposal.case.json
+cases/E30/withdrawn-when-the-operation-changes.case.json
 cases/E3/closed-table.case.json
 cases/E4/any-join-cancels-open-members.case.json
 cases/E4/choice-with-no-true-condition-cancelled.case.json
@@ -204,4 +205,4 @@ pending H1: a reader that rebuilds records from the history (#852)
 pending S1: subscribe (#788)
 pending W1: the worklist (#834)
 pending W4: population counts (#834)
-total 204
+total 205

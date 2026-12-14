@@ -36,7 +36,7 @@ use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::dispatch::exchange::{self, Dispatched, Dispatches};
 use ferrotask_engine::dispatch::{Channel, CorrelationId, Receipt, Request, Target};
 use ferrotask_engine::execution::Caller;
-use ferrotask_engine::moves::confirmation::{self, PolicyRefusal};
+use ferrotask_engine::moves::confirmation::{self, Effect, PolicyRefusal};
 use ferrotask_store::artefact::{self, ArtefactError};
 use ferrotask_store::dispatch::{self, DispatchError, Prepared, Sender, Sending};
 use ferrotask_store::dispatch_due::{self, Due, DueError};
@@ -565,18 +565,8 @@ impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
             }
             Err(error) => return Err(error.into()),
         };
-        let approved = self.approved(&prepared, service, &call.operation).await?;
-        let current = snapshot
-            .groups()
-            .systems
-            .operation(service, &call.operation);
-        let verdict = system_call(&Call {
-            service,
-            approved: approved.as_ref(),
-            current: current.as_ref(),
-            effect: confirmation::effect(confirmation, inputs.origin)?,
-        });
-        match verdict {
+        let effect = confirmation::effect(confirmation, inputs.origin)?;
+        match verdict(&self.store, snapshot, &prepared, effect).await? {
             DispatchVerdict::Send => {
                 let arguments = inputs.arguments.parameters;
                 self.send(&prepared, arguments, &now, recording).await?;
@@ -590,28 +580,6 @@ impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
             }
             DispatchVerdict::Refuse(refusal) => refuse(refusal).await,
         }
-    }
-
-    /// The operation the latest approval of `prepared`'s definition
-    /// confirmed as `service/operation`, with its class and signature.
-    async fn approved(
-        &self,
-        prepared: &Prepared,
-        service: &str,
-        operation: &str,
-    ) -> Result<Option<Operation>, LaneError> {
-        let mut conn = self.store.pool().acquire().await?;
-        let name = crate::approval::operation_key(&(service.to_owned(), operation.to_owned()));
-        let classes = artefact::action_classes(&mut conn, &prepared.artefact_hash).await?;
-        let signatures = artefact::operation_signatures(&mut conn, &prepared.artefact_hash).await?;
-        Ok(classes
-            .get(&name)
-            .and_then(|class| ActionClass::try_from(class.as_str()).ok())
-            .zip(signatures.get(&name))
-            .map(|(class, signature)| Operation {
-                class,
-                signature: signature.clone(),
-            }))
     }
 
     /// Sends `prepared`'s dispatch with `arguments` under a new correlation
@@ -678,6 +646,47 @@ impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
             .ok_or(LaneError::NoKek)?;
         Ok(subject::key_by_id(self.store.pool(), key_id, kek).await?)
     }
+}
+
+/// What the engine does with `prepared`'s system call under `effect`, by
+/// the operation the current `snapshot` declares against the one the
+/// latest approval of its definition confirmed.
+///
+/// # Errors
+///
+/// Returns [`LaneError`] when the approval cannot be read.
+pub(crate) async fn verdict(
+    store: &Store,
+    snapshot: &Snapshot,
+    prepared: &Prepared,
+    effect: Effect,
+) -> Result<DispatchVerdict, LaneError> {
+    let Target::SystemRequest { call, .. } = prepared.dispatchable.target() else {
+        return Ok(DispatchVerdict::Refuse(DispatchRefusal::Undeclared));
+    };
+    let service = ferrotask_engine::system_call::service(call);
+    let mut conn = store.pool().acquire().await?;
+    let name = crate::approval::operation_key(&(service.to_owned(), call.operation.clone()));
+    let classes = artefact::action_classes(&mut conn, &prepared.artefact_hash).await?;
+    let signatures = artefact::operation_signatures(&mut conn, &prepared.artefact_hash).await?;
+    let approved = classes
+        .get(&name)
+        .and_then(|class| ActionClass::try_from(class.as_str()).ok())
+        .zip(signatures.get(&name))
+        .map(|(class, signature)| Operation {
+            class,
+            signature: signature.clone(),
+        });
+    let current = snapshot
+        .groups()
+        .systems
+        .operation(service, &call.operation);
+    Ok(system_call(&Call {
+        service,
+        approved: approved.as_ref(),
+        current: current.as_ref(),
+        effect,
+    }))
 }
 
 /// Runs the cancellation round and, under a service identity, the dispatch

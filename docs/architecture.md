@@ -948,7 +948,11 @@ its `DISPATCH_TASK.confirmation` is `none` (PROC 2.0.0 draft,
 `arguments`, its `source` is `<item_id>/call` and its `basis` names the
 variables the inputs read. Confirming it (`confirm_move`) sends exactly
 those arguments, evaluating none again, as the confirming person's move,
-and records the decision with the dispatch in one transaction. Otherwise
+and records the decision with the dispatch in one transaction. The policy
+checks the operation again at the confirmation, and a dispatch it now
+refuses sends nothing: the lane withdraws the proposal with the refusal,
+and proposes again with the arguments then once the operation is approved
+again. Otherwise
 the engine calls a built-in system, and a configured operation of class
 `logistics` (A1, section 10.1). Every other dispatch the engine sends
 nothing for: the task stays `available` with the coded reason in

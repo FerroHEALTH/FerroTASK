@@ -333,3 +333,91 @@ fn a_failed_callback_carries_its_reason_on_the_move() {
         transition(events)
     );
 }
+
+/// Sends the blocking dispatch of an available task as the confirmation of
+/// a proposal, by `by` or by the engine, and returns what `sent` makes of
+/// it with the dispatch's own `Debug` rendering.
+async fn confirmed_by(by: Option<&Caller>) -> (Result<Vec<ExecutionEvent>, String>, String) {
+    let dispatchable = dispatchable(true);
+    let request = Request {
+        correlation_id: CorrelationId::new("c-1"),
+        task_execution: uid(),
+        target: dispatchable.target().clone(),
+        arguments: Vec::new(),
+        proposal: Some("3c1d2e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5".parse().unwrap()),
+    };
+    let available = task(&TaskState::Available);
+    let made = send(
+        &Lab { down: false },
+        &mut Dispatches::default(),
+        &dispatchable,
+        &available.state,
+        (&request, by),
+    )
+    .await
+    .unwrap();
+    let rendered = format!("{made:?}");
+    let recorded = sent(
+        &available,
+        &dispatchable,
+        &made,
+        &request.correlation_id,
+        &now(),
+    )
+    .map(|recorded| appended(recorded).1)
+    .map_err(|refusal| refusal.to_string());
+    (recorded, rendered)
+}
+
+#[tokio::test]
+async fn only_a_person_confirms_a_dispatch_proposal() {
+    let person = Caller {
+        source: Source::Performer,
+        actor: PartyProxy::PartySelf(PartySelf { external_ref: None }),
+    };
+    let (events, _) = confirmed_by(Some(&person)).await;
+    let moved = events.unwrap().into_iter().find_map(|event| match event {
+        ExecutionEvent::TaskTransitionEvent(event) => Some((event.source, event.proposal)),
+        _ => None,
+    });
+    assert_eq!(
+        Some((
+            EventSource::Performer,
+            Some("3c1d2e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5".parse().unwrap())
+        )),
+        moved,
+        "the person's move names the proposal"
+    );
+    let service = Caller {
+        source: Source::Service,
+        ..person
+    };
+    let (refused, _) = confirmed_by(Some(&service)).await;
+    assert!(refused.is_err(), "a service confirms no proposal");
+    let (unattended, _) = confirmed_by(None).await;
+    let moved = unattended
+        .unwrap()
+        .into_iter()
+        .find_map(|event| match event {
+            ExecutionEvent::TaskTransitionEvent(event) => Some((event.source, event.proposal)),
+            _ => None,
+        });
+    assert_eq!(
+        Some((EventSource::System, None)),
+        moved,
+        "the engine's own dispatch confirms nothing"
+    );
+}
+
+#[tokio::test]
+async fn the_debug_rendering_of_a_confirmed_dispatch_names_no_person() {
+    let person = Caller {
+        source: Source::Performer,
+        actor: serde_json::from_value(json!({
+            "_type": "PARTY_IDENTIFIED", "name": "nurse-a"
+        }))
+        .unwrap(),
+    };
+    let (_, rendered) = confirmed_by(Some(&person)).await;
+    assert!(!rendered.contains("nurse-a"), "{rendered}");
+}

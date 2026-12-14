@@ -22,7 +22,8 @@
 //! `reread` reads every due variable again through its populating call,
 //! answered by the step's `rows`, reporting the queries it ran (`reads`);
 //! `dispatch` is the dispatch lane's decision for an item's newest task
-//! execution, its operation approved as `logistics`, and a dispatch sent
+//! execution, its operation approved as `logistics` and declared as the
+//! step's `current` class, and a dispatch sent
 //! is recorded with its arguments (`sent`);
 //! `append` appends a run of context events and `change_segment` asks the
 //! schema owner to change a history segment; `read_history` reads the

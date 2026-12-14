@@ -19,7 +19,7 @@
 use ferrotask_engine::history::{self, Attribution, Header};
 use ferrotask_engine::lifecycle::{EngineMove, Item, Necessity};
 use ferrotask_engine::moves::Stamp;
-use ferrotask_engine::moves::proposal::{self, Candidate, Decided, Prior, Target};
+use ferrotask_engine::moves::proposal::{self, Candidate, Decided, Prior, Target, Withdrawal};
 use jiff::ZonedDateTime;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
@@ -232,8 +232,11 @@ pub async fn confirming(
     Ok((stored, decided))
 }
 
-/// Sets `refusal` as the `dispatch_refusal` of `prepared`'s task, with its
-/// `RECORD_EVENT`, unless the task already shows it.
+/// Sets `refusal` as the `dispatch_refusal` of `prepared`'s task.
+///
+/// The task's `RECORD_EVENT` is written unless the task already shows the
+/// refusal, and a pending `dispatch` proposal of the task, whose move the
+/// policy no longer gives, is withdrawn.
 ///
 /// # Errors
 ///
@@ -247,22 +250,33 @@ pub async fn refuse(
     recording: Recording<'_>,
 ) -> Result<(), ExecutorError> {
     let before = &prepared.task;
-    if before.dispatch_refusal.as_deref() == Some(&refusal) {
-        return Ok(());
-    }
-    let mut after = before.clone();
-    after.dispatch_refusal = Some(Box::new(refusal));
-    let event = history::changed(Header::new(now, Attribution::system()), before, &after)?;
     let mut tx = pool.begin().await?;
-    crate::timing::write(
-        &mut Unit::new(&mut tx),
-        prepared.execution_id,
-        &[],
-        &[(ItemExecution::from(after), Some(prepared.row_version))],
-        vec![event],
+    let mut unit = Unit::new(&mut tx);
+    let state = unit.state(prepared.execution_id, recording.subject).await?;
+    crate::timing::conditions::proposals::withdraw(
+        &mut unit,
+        &state,
+        &before.uid,
+        &ProposalKind::Dispatch,
+        Withdrawal::BasisGone,
+        now,
         recording,
     )
     .await?;
+    if before.dispatch_refusal.as_deref() != Some(&refusal) {
+        let mut after = before.clone();
+        after.dispatch_refusal = Some(Box::new(refusal));
+        let event = history::changed(Header::new(now, Attribution::system()), before, &after)?;
+        crate::timing::write(
+            &mut unit,
+            prepared.execution_id,
+            &[],
+            &[(ItemExecution::from(after), Some(prepared.row_version))],
+            vec![event],
+            recording,
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(())
 }

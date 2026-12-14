@@ -86,8 +86,7 @@ pub enum SendError {
     Reused(#[from] DispatchesError),
 }
 
-/// What a dispatch did.
-#[derive(Debug)]
+/// What a dispatch did. Its `Debug` rendering names no person.
 pub struct Dispatched<E> {
     /// The verb that moved the task.
     pub verb: TaskTransition,
@@ -103,6 +102,20 @@ pub struct Dispatched<E> {
     pub by: Option<Caller>,
     /// The `PROPOSAL` the person confirmed, when the dispatch is one.
     pub proposal: Option<HierObjectId>,
+}
+
+impl<E: std::fmt::Debug> std::fmt::Debug for Dispatched<E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Dispatched")
+            .field("verb", &self.verb)
+            .field("state", &self.state)
+            .field("receipt", &self.receipt)
+            .field("failure", &self.failure)
+            .field("records", &self.records)
+            .field("by_a_person", &self.by.is_some())
+            .field("proposal", &self.proposal)
+            .finish()
+    }
 }
 
 /// Dispatches `request` for `dispatchable`, whose task is in `state`, once

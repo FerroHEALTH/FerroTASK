@@ -15,6 +15,8 @@
 //! for a required task ("Availability"). [`withdraw`] is the engine's end
 //! of a proposal whose basis no longer gives the move or whose target ended.
 
+use std::fmt;
+
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
@@ -143,12 +145,21 @@ pub enum Act {
 
 /// The attribution of the move a confirmation applies, for its own event:
 /// `source` `performer`, the person as `actor` and the proposal's `uid`.
-#[derive(Debug, Clone, PartialEq)]
+/// Its `Debug` rendering names no person.
+#[derive(Clone, PartialEq)]
 pub struct Attribution {
     /// The confirming person.
     pub actor: PartyProxy,
     /// The proposal whose confirmation the move is.
     pub proposal: HierObjectId,
+}
+
+impl fmt::Debug for Attribution {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Attribution")
+            .field("proposal", &self.proposal)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Attribution {
@@ -165,8 +176,9 @@ pub struct Made {
     pub event: Pending,
 }
 
-/// A proposal decided or withdrawn.
-#[derive(Debug, Clone, PartialEq)]
+/// A proposal decided or withdrawn. Its `Debug` rendering names no person
+/// and no argument's value.
+#[derive(Clone, PartialEq)]
 pub struct Decided {
     /// The proposal in its new state.
     pub proposal: Proposal,
@@ -176,6 +188,18 @@ pub struct Decided {
     pub act: Option<Act>,
     /// For a confirmation, the attribution of the move.
     pub attribution: Option<Attribution>,
+}
+
+impl fmt::Debug for Decided {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Decided")
+            .field("proposal", &self.proposal.uid)
+            .field("kind", &self.proposal.kind)
+            .field("state", &self.proposal.state)
+            .field("act", &self.act)
+            .field("attribution", &self.attribution)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A step on a proposal that is refused.

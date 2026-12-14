@@ -709,8 +709,9 @@ async fn cancel_body(
     Ok(())
 }
 
-/// A person's `confirm_move` or `reject_move` of a pending proposal.
-#[derive(Debug, Clone)]
+/// A person's `confirm_move` or `reject_move` of a pending proposal. Its
+/// `Debug` rendering names no person.
+#[derive(Clone)]
 pub struct Deciding<'a> {
     /// The proposal's uid.
     pub proposal: &'a str,
@@ -722,6 +723,15 @@ pub struct Deciding<'a> {
     pub reason: Option<&'a DvCodedText>,
     /// The instant of the decision.
     pub now: &'a ZonedDateTime,
+}
+
+impl std::fmt::Debug for Deciding<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Deciding")
+            .field("proposal", &self.proposal)
+            .field("decider", &self.decider)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The proposal of `deciding` with the target the engine decides it on.
