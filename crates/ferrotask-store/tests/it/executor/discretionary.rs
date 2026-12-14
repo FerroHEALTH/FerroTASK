@@ -8,7 +8,8 @@
 use ferrotask_engine::execution::Act;
 use ferrotask_engine::group::discretionary::{AdditionRefusal, Performs, Requester};
 use ferrotask_store::execution;
-use ferrotask_store::executor::{self, Addition, ExecutorError};
+use ferrotask_store::executor::addition::Addition;
+use ferrotask_store::executor::{self, ExecutorError};
 use ferrotask_store::history::{self};
 use ferrotask_store::scope;
 use ferrotask_store::seal::SubjectKey;
@@ -81,7 +82,7 @@ pub(super) async fn add_at(
 ) -> Result<(), ExecutorError> {
     let (caller, at, offer) = (nurse(), at(), offer());
     let group = body(store, key).await;
-    executor::add_discretionary(
+    executor::addition::add_discretionary(
         store.pool(),
         Addition {
             group,

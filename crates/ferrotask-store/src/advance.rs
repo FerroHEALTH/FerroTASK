@@ -75,7 +75,7 @@ pub(crate) async fn after<C: CdrPort + Sync>(
         if !running(&state.work_plan.record.status) {
             return Ok(more);
         }
-        let deferred: Vec<HierObjectId> = timing::deferred(tx, &state)
+        let deferred: Vec<HierObjectId> = timing::repeat::deferred(tx, &state)
             .await?
             .iter()
             .map(|deferral| deferral.iteration.into())
@@ -107,8 +107,15 @@ pub(crate) async fn after<C: CdrPort + Sync>(
                     .is_terminal()
                 {
                     more.extend(
-                        timing::iterate_group(tx, cdr, execution_id, &group_moved, now, recording)
-                            .await?,
+                        timing::repeat::iterate_group(
+                            tx,
+                            cdr,
+                            execution_id,
+                            &group_moved,
+                            now,
+                            recording,
+                        )
+                        .await?,
                     );
                 }
                 group_now = group_moved;
@@ -400,7 +407,7 @@ async fn reach<C: CdrPort + Sync>(
 /// Enables each of the just reached tasks `uids` whose item has no `start`
 /// and which has no `earliest_start`, in the transaction that reached it
 /// ("Availability"), unless the execution is suspended. Returns the tasks
-/// it enabled, for the caller to run [`crate::executor::after_move`] on.
+/// it enabled, for the caller to run [`crate::executor::task::after_move`] on.
 ///
 /// # Errors
 ///

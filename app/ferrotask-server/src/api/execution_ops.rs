@@ -25,7 +25,7 @@ use ferrotask_engine::execution::Act;
 use ferrotask_engine::history::Attribution;
 use ferrotask_store::appointment::{self, Points, Report};
 use ferrotask_store::executor::{self, Updating};
-use ferrotask_store::timing::{self, Notification};
+use ferrotask_store::timing::notify::{self, Notification};
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_proc::draft::proc_2_0::binding::update_notification::UpdateNotification;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
@@ -259,7 +259,7 @@ pub async fn notify(
         .parse::<jiff::Timestamp>()
         .map_err(|error| ApiError::store(&error))?
         .to_zoned_datetime(jiff::tz::TimeZone::UTC);
-    let (head, _) = timing::notify(
+    let (head, _) = notify::notify(
         api.store.pool(),
         api.service.cdr(),
         execution_id,

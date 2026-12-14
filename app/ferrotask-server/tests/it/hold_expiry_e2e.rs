@@ -23,7 +23,8 @@ use ferrotask_server::scheduler::{Scheduler, Service};
 use ferrotask_server::settings::migrate::run as seed_settings;
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::execution;
-use ferrotask_store::executor::{self, Transitioning};
+use ferrotask_store::executor::task::Transitioning;
+use ferrotask_store::executor::{self};
 use ferrotask_store::history;
 use ferrotask_store::moves;
 use ferrotask_store::seal::SubjectKey;
@@ -95,7 +96,7 @@ async fn held(until: &str) -> (Stores, SubjectKey) {
     let task = item(&stores, &key, "t1").await;
     let (caller, at) = (person(), instant("2026-12-11T09:40:00Z"));
     let plan = work_plan();
-    executor::transition(
+    executor::task::transition(
         stores.application.pool(),
         &FixtureCdr::default(),
         Transitioning {

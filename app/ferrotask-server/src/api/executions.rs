@@ -32,7 +32,8 @@ use ferrotask_engine::perform;
 use ferrotask_engine::phase::{Create as Creating, Supplied};
 use ferrotask_store::control;
 use ferrotask_store::execution::{self, Stored};
-use ferrotask_store::executor::{self, Replacing};
+use ferrotask_store::executor::ending::Replacing;
+use ferrotask_store::executor::{self};
 use ferrotask_store::history::{self, Slice};
 use ferrotask_store::library;
 use ferrotask_store::seal::SubjectKey;
@@ -493,7 +494,7 @@ async fn replace(
     let running = api.running(old_id, key).await?;
     let at = api.now().await?;
     let who = caller(principal);
-    let new = executor::replace(
+    let new = executor::ending::replace(
         api.store.pool(),
         Replacing {
             execution: old_id,
@@ -634,7 +635,7 @@ async fn move_status(
             .await
         }
         (_, ExecutionStatus::Cancelled) => {
-            executor::end(
+            executor::ending::end(
                 api.store.pool(),
                 execution_id,
                 &Ending::Cancel,
@@ -645,7 +646,7 @@ async fn move_status(
             .await
         }
         (_, ExecutionStatus::Abandoned) => {
-            executor::end(
+            executor::ending::end(
                 api.store.pool(),
                 execution_id,
                 &Ending::Abandon,

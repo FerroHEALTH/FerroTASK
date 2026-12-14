@@ -19,7 +19,7 @@ use ferrotask_store::executor::ExecutorError;
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use ferrotask_store::timer::{self, ClaimInstant};
-use ferrotask_store::timing::{self, Notification};
+use ferrotask_store::timing::notify::{self, Notification};
 use ferrotask_testkit::cdr::FixtureCdr;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
@@ -276,7 +276,7 @@ pub(crate) async fn notify(
 ) -> Result<usize, ExecutorError> {
     let kind = coded(kind);
     let attribution = Attribution::new(EventSource::Notification, Some(nurse().actor)).unwrap();
-    timing::notify(
+    notify::notify(
         store.pool(),
         &FixtureCdr::default(),
         EXECUTION,

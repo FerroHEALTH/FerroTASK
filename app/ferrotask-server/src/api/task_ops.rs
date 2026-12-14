@@ -228,7 +228,7 @@ pub async fn retry(
         .task_at(&principal, body.retry_of.value(), &headers)
         .await?;
     let (at, who) = (api.now().await?, caller(&principal));
-    let new = executor::retry(
+    let new = executor::ending::retry(
         api.store.pool(),
         task_id,
         expected,
@@ -244,7 +244,7 @@ pub async fn retry(
         ExecutorError::Conflict { .. } => stale(),
         error => executor_error(error),
     })?;
-    let made = executor::read_task(api.store.pool(), new, key.as_ref())
+    let made = executor::task::read_task(api.store.pool(), new, key.as_ref())
         .await
         .map_err(executor_error)?;
     Ok(Created {
@@ -274,7 +274,7 @@ async fn changed(
     key: Option<&SubjectKey>,
     headers: &HeaderMap,
 ) -> Result<Response, ApiError> {
-    let after = executor::read_task(api.store.pool(), task_id, key)
+    let after = executor::task::read_task(api.store.pool(), task_id, key)
         .await
         .map_err(executor_error)?;
     let tag = Tag::new(task_id, after.row_version);

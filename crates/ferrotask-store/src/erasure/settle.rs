@@ -101,5 +101,6 @@ pub async fn member<C: CdrPort + Sync>(
         recording,
     )
     .await?;
-    crate::executor::after_moves(&mut unit, cdr, erased.execution_id, moved, now, recording).await
+    crate::executor::task::after_moves(&mut unit, cdr, erased.execution_id, moved, now, recording)
+        .await
 }

@@ -27,7 +27,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::execution::{self, ExecutionError};
-use crate::executor::{Classify, ExecutorError, instant, leave_scopes, open_tasks, release_hold};
+use crate::executor::task::release_hold;
+use crate::executor::{Classify, ExecutorError, instant, leave_scopes, open_tasks};
 use crate::history;
 use crate::transition::Recording;
 use crate::unit::{State, Unit};
@@ -153,7 +154,7 @@ pub async fn resume<C: CdrPort + Sync>(
         .collect();
     let changed = control::resume(&state.work_plan.record, &suspended, &act)?;
     let status = write(&mut unit, execution_id, &state, &changed, recording).await?;
-    crate::executor::after_moves(
+    crate::executor::task::after_moves(
         &mut unit,
         cdr,
         execution_id,
@@ -162,7 +163,7 @@ pub async fn resume<C: CdrPort + Sync>(
         recording,
     )
     .await?;
-    crate::timing::wake(&mut unit, cdr, execution_id, &now, recording).await?;
+    crate::timing::notify::wake(&mut unit, cdr, execution_id, &now, recording).await?;
     tx.commit().await?;
     Ok(status)
 }

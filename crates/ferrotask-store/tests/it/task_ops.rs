@@ -155,7 +155,7 @@ async fn an_acknowledged_hold_applies_its_outcome_for_an_entitled_caller_once() 
     activate(&store, &plan, &key).await.unwrap();
     move_task(&store, &key, "a", "commence", "underway").await;
     let (caller, at) = (nurse(), at());
-    executor::end(
+    executor::ending::end(
         store.pool(),
         EXECUTION,
         &Ending::Abandon,
