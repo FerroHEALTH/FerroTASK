@@ -2,12 +2,9 @@
 # SPDX-License-Identifier: BUSL-1.1
 cases/automation/allowed.case.json
 cases/automation/ceiling.case.json
-cases/automation/grant-basis.case.json
-cases/automation/grant-binding.case.json
-cases/automation/grant-withdrawn.case.json
 cases/automation/inputs.case.json
 cases/automation/kind.case.json
-cases/automation/no-grant.case.json
+cases/automation/not-authorised.case.json
 cases/automation/value.case.json
 cases/invalid/action-plan.case.json
 cases/invalid/action.case.json
@@ -83,5 +80,5 @@ cases/valid/status-completed.case.json
 cases/valid/status-data-required.case.json
 cases/valid/status-failed.case.json
 cases/valid/status-not-applicable.case.json
-pending A-NOT-AUTHORISED: the CDS core code; FerroTASK refines it into the governance profile grant codes, which the corpus covers, until the engine records it (#899)
-total 84
+pending L-DEPLOYMENT-MEMBER: a member that does not apply to the kind of definition deployed, refused once a deployment is the profile class (#934)
+total 81

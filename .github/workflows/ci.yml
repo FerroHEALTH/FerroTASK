@@ -590,7 +590,7 @@ jobs:
           for package in $PACKAGES; do
             selection+=(-p "$package")
           done
-          cargo nextest run --locked "${selection[@]}"
+          cargo nextest run --locked --no-fail-fast "${selection[@]}"
 
   doc:
     name: rustdoc

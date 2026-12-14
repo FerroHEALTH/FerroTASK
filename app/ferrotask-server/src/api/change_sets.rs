@@ -40,10 +40,11 @@ use uuid::Uuid;
 use crate::api::binding::{self, Created, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::executions::{Prepared, caller, prepare_member};
-use crate::api::task_ops::{UpdateAllocation, allocation_refused, operation};
+use crate::api::task_ops::{allocation_refused, operation};
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
 use crate::smart::table::Family;
+use openehr_proc::draft::proc_2_0::binding::update_allocation::UpdateAllocation;
 
 /// The change of a member, by its `_type`.
 enum ChangeIn {
@@ -67,15 +68,9 @@ impl ChangeIn {
             "UPDATE_TASK_TRANSITION" => Ok(Self::Transition(Box::new(
                 serde_json::from_value(change).map_err(read)?,
             ))),
-            "UPDATE_ALLOCATION" => {
-                let mut change = change;
-                if let Some(members) = change.as_object_mut() {
-                    members.remove("_type");
-                }
-                Ok(Self::Allocation(Box::new(
-                    serde_json::from_value(change).map_err(read)?,
-                )))
-            }
+            "UPDATE_ALLOCATION" => Ok(Self::Allocation(Box::new(
+                serde_json::from_value(change).map_err(read)?,
+            ))),
             "CREATE_WORK_PLAN_EXECUTION" => Ok(Self::Create(Box::new(
                 serde_json::from_value(change).map_err(read)?,
             ))),

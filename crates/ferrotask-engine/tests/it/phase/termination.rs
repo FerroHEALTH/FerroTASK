@@ -112,16 +112,11 @@ fn a_planned_execution_does_not_terminate_by_aggregate() {
 
 #[test]
 fn terminate_records_the_end_as_an_engine_move() {
-    let (ended, event) = terminate(&active(), ExecutionStatus::Completed, &at());
+    let (ended, event) = terminate(&active(), ExecutionStatus::Completed, &at()).unwrap();
     assert_eq!(ExecutionStatus::Completed, ended.status);
     assert_eq!(Some(Box::new(at())), ended.termination_time);
-    let ExecutionEvent::ExecutionStatusEvent(event) = event else {
-        panic!("{event:?}");
-    };
-    let ExecutionStatusEvent::ExecutionStatusEvent(data) = *event else {
-        panic!("not a status change");
-    };
-    assert_eq!(EventSource::System, data.source);
-    assert_eq!(None, data.actor);
-    assert_eq!(Some(ExecutionStatus::Active), data.from_status);
+    let event = crate::fixture::json(&event);
+    assert_eq!("system", event["source"]);
+    assert_eq!(None, event.get("actor"));
+    assert_eq!("completed", event["change"]["status"]);
 }

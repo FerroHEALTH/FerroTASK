@@ -9,7 +9,12 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
+use openehr_lang::v1_1::el::types::ElType;
 use openehr_lang::v1_1::el::value::{ElObject, ElValue};
+
+use crate::check::items;
+use crate::evaluate::terminology::{Code, code};
 use openehr_rm::v1_2::model::Container;
 use openehr_rm::v1_2::typing::{RmType, attribute_type};
 #[expect(
@@ -17,6 +22,10 @@ use openehr_rm::v1_2::typing::{RmType, attribute_type};
     reason = "an RM value is read by attribute name from its canonical ITS-JSON, the seam to openehr-rm"
 )]
 use serde_json::Value as Json;
+
+/// The BASE foundation type a terminology code value is written as
+/// (master12, "Foundation types").
+pub(crate) const TERMINOLOGY_CODE: &str = "Terminology_code";
 
 /// The model type name of a row or table record, which no RM class name can
 /// be.
@@ -205,11 +214,18 @@ pub(crate) fn rm_class(value: &ElValue) -> Option<&str> {
     }
 }
 
-/// Returns the `defining_code` of a `DV_CODED_TEXT`, or the value itself
-/// for a `CODE_PHRASE`: its terminology identifier and code string.
+/// Returns the terminology identifier and code string of a
+/// `Terminology_code`, of a `CODE_PHRASE`, or of a `DV_CODED_TEXT`'s
+/// `defining_code`.
 pub(crate) fn code_phrase(value: &ElValue) -> Option<(&str, &str)> {
     let json = rm_json(value)?;
     let phrase = match rm_class(value)? {
+        TERMINOLOGY_CODE => {
+            return Some((
+                json.get("terminology_id")?.as_str()?,
+                json.get("code_string")?.as_str()?,
+            ));
+        }
         "CODE_PHRASE" => json,
         _ => json.get("defining_code")?,
     };
@@ -219,14 +235,148 @@ pub(crate) fn code_phrase(value: &ElValue) -> Option<(&str, &str)> {
     ))
 }
 
-/// Returns the written form of a present output value (master10,
-/// `OUTPUT_VALUE.value`): an EL literal of a primitive, the canonical JSON
-/// of an RM value, `None` for a value with neither.
+/// The foundation types written as an object with `_type` and `value`
+/// (master12, "Foundation types"), by the EL value that holds each.
+fn foundation(value: &ElValue) -> Option<(&'static str, &str)> {
+    Some(match value {
+        ElValue::Date(text) => ("Iso8601_date", text),
+        ElValue::DateTime(text) => ("Iso8601_date_time", text),
+        ElValue::Time(text) => ("Iso8601_time", text),
+        ElValue::Duration(text) => ("Iso8601_duration", text),
+        _ => return None,
+    })
+}
+
+/// Returns the canonical JSON of a present value (master10,
+/// `NAMED_VALUE.value` and `OUTPUT_VALUE.value`; master12, "JSON form"): a
+/// JSON boolean, number or string for a primitive, an object with `_type`
+/// for a foundation type, the `Terminology_code` a terminology code names, the
+/// RM value's own JSON with its magnitude rounded to `precision`, and an
+/// array for a list. `None` for a value with no canonical form.
 #[expect(
     clippy::disallowed_types,
-    reason = "an RM value is written as its canonical ITS-JSON, the seam to openehr-rm"
+    reason = "a NAMED_VALUE or OUTPUT_VALUE holds its value as canonical JSON (master10), the seam of the generated model"
 )]
-pub(crate) fn written(value: &ElValue, precision: Option<u32>) -> Option<String> {
+pub(crate) fn canonical(
+    module: &DecisionModule,
+    value: &ElValue,
+    precision: Option<u32>,
+) -> Option<Json> {
+    if let Some((class, text)) = foundation(value) {
+        return Some(serde_json::json!({ "_type": class, "value": text }));
+    }
+    Some(match value {
+        ElValue::Boolean(b) => Json::Bool(*b),
+        ElValue::Integer(n) => Json::from(*n),
+        ElValue::Integer64(n) => Json::from(*n),
+        ElValue::Real(x) => number(f64::from(*x), precision)?,
+        ElValue::Double(x) => number(*x, precision)?,
+        ElValue::String(text) => Json::String(text.clone()),
+        ElValue::Character(c) => Json::String(c.to_string()),
+        ElValue::TerminologyCode(_) => {
+            let Some(Code::Coded(coding)) = code(module, value) else {
+                return None;
+            };
+            let system = items(&module.terminology.code_systems)
+                .iter()
+                .find(|system| system.name == coding.reference)?;
+            // NOTE: master12, Foundation types: a Terminology_code; a system with no openEHR id is named by its canonical URI and the code's `uri` (FerroTASK's own design).
+            match items(&system.openehr_ids).first() {
+                Some(terminology) => serde_json::json!({
+                    "_type": "Terminology_code",
+                    "terminology_id": terminology,
+                    "code_string": coding.code,
+                }),
+                None => serde_json::json!({
+                    "_type": "Terminology_code",
+                    "terminology_id": system.system,
+                    "code_string": coding.code,
+                    "uri": format!("{}|{}", system.system, coding.code),
+                }),
+            }
+        }
+        ElValue::Object(_) => {
+            let mut json = rm_json(value)?.clone();
+            if let (Some(places), Some(magnitude)) =
+                (precision, json.get("magnitude").and_then(Json::as_f64))
+            {
+                *json.get_mut("magnitude")? = number(magnitude, Some(places))?;
+            }
+            json
+        }
+        ElValue::List(values) => Json::Array(
+            values
+                .iter()
+                .map(|value| canonical(module, value, precision))
+                .collect::<Option<_>>()?,
+        ),
+        ElValue::Date(_) | ElValue::DateTime(_) | ElValue::Time(_) | ElValue::Duration(_) => {
+            return None;
+        }
+        ElValue::Set(_)
+        | ElValue::Array(_)
+        | ElValue::Map(_)
+        | ElValue::Interval(_)
+        | ElValue::Tuple(_) => return None,
+    })
+}
+
+/// `x` as a JSON number, rounded to `precision` places when one is given.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a NAMED_VALUE or OUTPUT_VALUE holds its value as canonical JSON (master10), the seam of the generated model"
+)]
+fn number(x: f64, precision: Option<u32>) -> Option<Json> {
+    let x = match precision {
+        Some(places) => crate::evaluate::number::round(x, places)?,
+        None => x,
+    };
+    serde_json::Number::from_f64(x).map(Json::Number)
+}
+
+/// Reads `json`, a value in canonical JSON, as a value of the declared type
+/// `ty` (master10, `NAMED_VALUE.value`): `None` when it is not one.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a NAMED_VALUE or OUTPUT_VALUE holds its value as canonical JSON (master10), the seam of the generated model"
+)]
+pub(crate) fn from_canonical(json: &Json, ty: &ElType) -> Option<ElValue> {
+    let foundation = |class: &str| {
+        (json.get("_type")?.as_str()? == class)
+            .then(|| json.get("value")?.as_str().map(str::to_owned))
+            .flatten()
+    };
+    Some(match ty {
+        ElType::Boolean => ElValue::Boolean(json.as_bool()?),
+        ElType::Integer => ElValue::Integer(i32::try_from(json.as_i64()?).ok()?),
+        ElType::Integer64 => ElValue::Integer64(json.as_i64()?),
+        ElType::Real | ElType::Double => ElValue::Double(json.as_f64()?),
+        ElType::String => ElValue::String(json.as_str()?.to_owned()),
+        ElType::Date => ElValue::Date(foundation("Iso8601_date")?),
+        ElType::DateTime => ElValue::DateTime(foundation("Iso8601_date_time")?),
+        ElType::Time => ElValue::Time(foundation("Iso8601_time")?),
+        ElType::Duration => ElValue::Duration(foundation("Iso8601_duration")?),
+        ElType::TerminologyCode => {
+            let value = rm_object(json)?;
+            (rm_class(&value)? == TERMINOLOGY_CODE).then_some(value)?
+        }
+        ElType::Model(class) => {
+            let value = rm_object(json)?;
+            openehr_rm::v1_2::model::is_a(rm_class(&value)?, class).then_some(value)?
+        }
+        ElType::List(item) => ElValue::List(
+            json.as_array()?
+                .iter()
+                .map(|value| from_canonical(value, item))
+                .collect::<Option<_>>()?,
+        ),
+        _ => return None,
+    })
+}
+
+/// Returns the text of a present value as an EL literal would write it, the
+/// fallback of a card text's display form.
+fn literal(value: &ElValue, precision: Option<u32>) -> Option<String> {
     Some(match value {
         ElValue::Boolean(true) => "True".to_owned(),
         ElValue::Boolean(false) => "False".to_owned(),
@@ -241,17 +391,8 @@ pub(crate) fn written(value: &ElValue, precision: Option<u32>) -> Option<String>
         | ElValue::DateTime(text)
         | ElValue::Duration(text)
         | ElValue::TerminologyCode(text) => text.clone(),
-        ElValue::Object(_) => {
-            let mut json = rm_json(value)?.clone();
-            if let (Some(places), Some(magnitude)) =
-                (precision, json.get("magnitude").and_then(Json::as_f64))
-            {
-                let rounded = crate::evaluate::number::round(magnitude, places)?;
-                *json.get_mut("magnitude")? = Json::from(rounded);
-            }
-            String::from_utf8(crate::canonical::jcs_data(&json).ok()?).ok()?
-        }
-        ElValue::List(_)
+        ElValue::Object(_)
+        | ElValue::List(_)
         | ElValue::Set(_)
         | ElValue::Array(_)
         | ElValue::Map(_)
@@ -290,7 +431,7 @@ pub(crate) fn display(value: &ElValue, precision: Option<u32>) -> Option<String>
                 .map(str::to_owned)
                 .or_else(magnitude)
         }
-        _ => written(value, precision),
+        _ => literal(value, precision),
     }
 }
 

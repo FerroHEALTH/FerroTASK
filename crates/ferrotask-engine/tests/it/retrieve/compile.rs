@@ -16,7 +16,7 @@ use openehr_rm::Generation;
 use super::{compiled, requirement};
 
 const EXAMPLE: &str =
-    include_str!("../../../../../conformance/cds-cases/bases/cha2ds2_vasc.module.json");
+    include_str!("../../../../../docs/drafts/cds/examples/cha2ds2_vasc.module.json");
 
 fn refusal(json: &str, reader: Reader) -> (String, Fault) {
     let error = CompiledRequirement::compile(
@@ -68,7 +68,8 @@ fn the_draft_example_compiles_to_the_draft_query_shape() {
     assert_eq!(
         "SELECT c/uid/value, c/context/start_time, e \
          FROM EHR h[ehr_id/value=$ehr_id] CONTAINS COMPOSITION c \
-         CONTAINS EVALUATION e[openEHR-EHR-EVALUATION.problem_diagnosis.v1]",
+         CONTAINS EVALUATION e[openEHR-EHR-EVALUATION.problem_diagnosis.v1] \
+         ORDER BY c/uid/value",
         diagnoses.aql()
     );
 }
@@ -82,7 +83,8 @@ fn a_named_template_adds_the_where_clause_with_an_escaped_literal() {
         "SELECT c/uid/value, c/context/start_time, e \
          FROM EHR h[ehr_id/value=$ehr_id] CONTAINS COMPOSITION c \
          CONTAINS OBSERVATION e[openEHR-EHR-OBSERVATION.ferrotask_reading.v1] \
-         WHERE c/archetype_details/template_id/value = 'ferrotask.o\\'clock.v1'",
+         WHERE c/archetype_details/template_id/value = 'ferrotask.o\\'clock.v1' \
+         ORDER BY c/uid/value",
         compiled.aql()
     );
 }
@@ -106,7 +108,7 @@ fn a_window_or_a_currency_compiles_the_time_predicate_on_the_event_time() {
         r#", "window": {"_type": "TIME_WINDOW", "start_offset": {"_type": "Iso8601_duration", "value": "-P90D"},
            "end_offset": {"_type": "Iso8601_duration", "value": "-P1D"}},
            "currency": {"_type": "Iso8601_duration", "value": "P30D"}, "order": [{"_type": "ORDER_KEY", "element": "systolic",
-           "direction": "descending"}], "cardinality": "one", "reduction": "latest""#,
+           "descending": true}], "cardinality": "one", "reduction": "latest""#,
     ));
     assert_eq!(
         "SELECT c/uid/value, c/context/start_time, e \
@@ -114,7 +116,8 @@ fn a_window_or_a_currency_compiles_the_time_predicate_on_the_event_time() {
          CONTAINS COMPOSITION c \
          CONTAINS OBSERVATION e[openEHR-EHR-OBSERVATION.ferrotask_reading.v1] \
          CONTAINS EVENT v[at0002] \
-         WHERE v/time/value >= $anchor_from AND v/time/value < $anchor_before",
+         WHERE v/time/value >= $anchor_from AND v/time/value < $anchor_before \
+         ORDER BY c/uid/value",
         bounded.aql()
     );
     let read = openehr_query::parser::parse_str(bounded.aql()).unwrap();
@@ -125,7 +128,7 @@ fn a_window_or_a_currency_compiles_the_time_predicate_on_the_event_time() {
     assert!(
         currency
             .aql()
-            .ends_with("WHERE v/time/value >= $anchor_from"),
+            .ends_with("WHERE v/time/value >= $anchor_from ORDER BY c/uid/value"),
         "a currency alone bounds below: {}",
         currency.aql()
     );
@@ -410,7 +413,7 @@ fn a_negative_currency_is_refused() {
 #[test]
 fn an_order_key_naming_no_element_is_refused() {
     let (path, fault) = refused(&with(
-        r#", "order": [{"_type": "ORDER_KEY", "element": "diastolic", "direction": "ascending"}],
+        r#", "order": [{"_type": "ORDER_KEY", "element": "diastolic"}],
            "cardinality": "many""#,
     ));
     assert_eq!("/r/order/0/element", path);
@@ -420,7 +423,7 @@ fn an_order_key_naming_no_element_is_refused() {
 #[test]
 fn an_order_key_of_an_unordered_type_is_refused() {
     let (path, fault) = refused(&with(
-        r#", "order": [{"_type": "ORDER_KEY", "element": "position", "direction": "ascending"}],
+        r#", "order": [{"_type": "ORDER_KEY", "element": "position"}],
            "cardinality": "many""#,
     ));
     assert_eq!("/r/order/0/element", path);
@@ -430,7 +433,7 @@ fn an_order_key_of_an_unordered_type_is_refused() {
 #[test]
 fn an_order_key_on_the_anchor_time_is_admitted() {
     compiled(&with(
-        r#", "order": [{"_type": "ORDER_KEY", "element": "anchor_time", "direction": "ascending"}],
+        r#", "order": [{"_type": "ORDER_KEY", "element": "anchor_time"}],
            "cardinality": "one", "reduction": "first""#,
     ));
 }
@@ -451,12 +454,6 @@ fn a_value_outside_its_enumeration_is_refused() {
             r#", "cardinality": "one", "reduction": "newest""#,
             "/r/reduction",
             "newest",
-        ),
-        (
-            r#", "order": [{"_type": "ORDER_KEY", "element": "systolic", "direction": "up"}],
-               "cardinality": "many""#,
-            "/r/order/0/direction",
-            "up",
         ),
     ] {
         assert_eq!(
@@ -496,7 +493,7 @@ fn a_watched_requirement_refuses_what_only_the_retrieve_reads() {
             "window",
         ),
         (
-            r#", "order": [{"_type": "ORDER_KEY", "element": "systolic", "direction": "ascending"}]"#,
+            r#", "order": [{"_type": "ORDER_KEY", "element": "systolic"}]"#,
             "order",
         ),
         (r#", "reduction": "latest""#, "reduction"),

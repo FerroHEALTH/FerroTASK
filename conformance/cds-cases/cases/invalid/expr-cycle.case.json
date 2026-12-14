@@ -12,8 +12,7 @@
           "_type": "DEFINITION",
           "name": "loop_a",
           "type": "Boolean",
-          "expression": "loop_b",
-          "visibility": "private"
+          "expression": "loop_b"
         }
       },
       {
@@ -32,8 +31,7 @@
           "_type": "DEFINITION",
           "name": "loop_b",
           "type": "Boolean",
-          "expression": "loop_a",
-          "visibility": "private"
+          "expression": "loop_a"
         }
       },
       {

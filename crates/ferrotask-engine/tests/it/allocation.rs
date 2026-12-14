@@ -6,17 +6,21 @@
 //! `ALLOCATION_EVENT`, and a case per refusal.
 
 use ferrotask_engine::allocation::{
-    Allocation, Caller, Match, Operation, Refusal, Rights, Target, allocate,
+    Allocation, Caller, Match, Operation, Refusal, Rights, Target, allocate, matches,
 };
 use ferrotask_engine::history::Pending;
 use ferrotask_engine::lifecycle::{self, Commits, Item, STATES, Task, WorkedBy};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::history::allocation_event::AllocationEvent;
 use openehr_proc::draft::proc_2_0::history::allocation_kind::AllocationKind;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
+use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
+
+use crate::fixture::blank_task;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 
@@ -70,6 +74,7 @@ fn assign(id: &str) -> Operation {
     Operation::Assign {
         party: party(id),
         matches: Match::Matches,
+        roles: Vec::new(),
     }
 }
 
@@ -77,6 +82,7 @@ fn reassign(id: &str) -> Operation {
     Operation::Reassign {
         party: party(id),
         matches: Match::Matches,
+        roles: Vec::new(),
     }
 }
 
@@ -86,14 +92,32 @@ fn terminal() -> impl Iterator<Item = &'static TaskState> {
         .filter(|state| lifecycle::outcome(state).unwrap().is_terminal())
 }
 
+/// The `ALLOCATION_EVENT` an allocation records on a task execution whose
+/// owner is the allocation's previous one, numbered 7.
 fn event_of(allocation: &Allocation) -> AllocationEvent {
-    allocation.event(
-        HierObjectId::new("8f1b6e0a-4c1d-4e8a-9a51-1d2c3b4a5f60").unwrap(),
-        7,
-        Iso8601DateTime {
-            value: "2026-12-11T09:00:00Z".to_owned(),
-        },
-    )
+    let task = TaskExecution {
+        uid: HierObjectId::new("8f1b6e0a-4c1d-4e8a-9a51-1d2c3b4a5f60").unwrap(),
+        owner: allocation.previous().cloned().map(Box::new),
+        state: TaskState::Underway,
+        ..blank_task()
+    };
+    let time = Iso8601DateTime {
+        value: "2026-12-11T09:00:00Z".to_owned(),
+    };
+    let (_, mut events) = allocation.record(&task, &time).unwrap();
+    let ExecutionEvent::AllocationEvent(event) = events.remove(0).at(7) else {
+        panic!("an allocation is an ALLOCATION_EVENT");
+    };
+    *event
+}
+
+/// The owner an allocation event sets; `None` when it sets none.
+fn set_owner(event: &AllocationEvent) -> Option<Box<PartyProxy>> {
+    event
+        .change
+        .as_deref()
+        .and_then(|change| change.get("owner"))
+        .map(|owner| Box::new(serde_json::from_value(owner.clone()).unwrap()))
 }
 
 #[test]
@@ -115,7 +139,7 @@ fn claim_makes_the_caller_owner_and_records_claimed() {
     assert!(json.contains(r#""kind":"claimed""#), "{json}");
     assert_eq!(AllocationKind::Claimed, event.kind);
     assert_eq!(EventSource::Performer, event.source);
-    assert_eq!(event.actor, event.owner);
+    assert_eq!(event.actor, set_owner(&event));
     assert_eq!(7, event.sequence);
 }
 
@@ -190,7 +214,8 @@ fn release_of_an_available_task_clears_the_owner_and_keeps_the_state() {
     assert_eq!(None, made.moved());
     let event = event_of(&made);
     assert_eq!(AllocationKind::Released, event.kind);
-    assert_eq!(None, event.owner, "no owner once released");
+    assert_eq!(None, set_owner(&event), "no owner once released");
+    assert_eq!(Some(vec!["owner".to_owned()]), event.cleared);
 }
 
 #[test]
@@ -328,8 +353,39 @@ fn assign_sets_the_owner_of_every_open_task() {
         let event = event_of(&made);
         assert_eq!(AllocationKind::Assigned, event.kind);
         assert_eq!(EventSource::Performer, event.source);
-        assert_ne!(event.actor, event.owner);
+        assert_ne!(event.actor, set_owner(&event));
     }
+}
+
+#[test]
+fn an_assignment_records_the_roles_its_owner_was_matched_by() {
+    let role: openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText =
+        serde_json::from_value(serde_json::json!({
+            "_type": "DV_CODED_TEXT", "value": "Ward nurse",
+            "defining_code": {"_type": "CODE_PHRASE",
+                "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"},
+                "code_string": "at10"}
+        }))
+        .unwrap();
+    let spec: openehr_proc::draft::proc_2_0::definition::performer_spec::PerformerSpec =
+        serde_json::from_value(serde_json::json!({"_type": "PERFORMER_SPEC", "roles": [role]}))
+            .unwrap();
+    assert_eq!(Match::DoesNotMatch, matches(Some(&spec), &[]));
+    assert_eq!(
+        Match::Matches,
+        matches(Some(&spec), std::slice::from_ref(&role))
+    );
+    let made = allocate(
+        &person("coordinator", COORDINATOR),
+        target(&TaskState::Available, None),
+        Operation::Assign {
+            party: party("nurse-a"),
+            matches: matches(Some(&spec), std::slice::from_ref(&role)),
+            roles: vec![role.clone()],
+        },
+    )
+    .unwrap();
+    assert_eq!(Some(vec![role]), event_of(&made).owner_roles);
 }
 
 #[test]
@@ -424,6 +480,7 @@ fn assign_and_reassign_are_refused_for_a_party_outside_the_performer_spec() {
             Operation::Assign {
                 party: party("porter"),
                 matches: Match::DoesNotMatch,
+                roles: Vec::new(),
             },
         ),
     );
@@ -435,6 +492,7 @@ fn assign_and_reassign_are_refused_for_a_party_outside_the_performer_spec() {
             Operation::Reassign {
                 party: party("porter"),
                 matches: Match::DoesNotMatch,
+                roles: Vec::new(),
             },
         ),
     );
@@ -569,13 +627,16 @@ fn the_event_names_its_task_execution_and_source() {
     )
     .unwrap();
     let event = event_of(&made);
-    assert_eq!("8f1b6e0a-4c1d-4e8a-9a51-1d2c3b4a5f60", event.target.value());
+    assert_eq!(
+        Some("8f1b6e0a-4c1d-4e8a-9a51-1d2c3b4a5f60"),
+        event.target.as_ref().map(HierObjectId::value)
+    );
     assert_eq!("2026-12-11T09:00:00Z", event.time.value);
     assert_eq!(EventSource::Performer, event.source);
 }
 
 #[test]
-fn the_event_names_the_previous_owner_as_its_kind_requires() {
+fn the_event_sets_the_new_owner_or_clears_the_old_as_its_kind_requires() {
     let coordinator = person("coordinator", COORDINATOR);
     let reassigned = allocate(
         &coordinator,
@@ -584,14 +645,8 @@ fn the_event_names_the_previous_owner_as_its_kind_requires() {
     )
     .unwrap();
     let event = event_of(&reassigned);
-    assert_eq!(
-        (Some(party("nurse-b")), Some(party("nurse-a"))),
-        (
-            event.owner.map(|owner| *owner),
-            event.previous_owner.map(|owner| *owner)
-        ),
-        "a reassignment names the owner before it (Inv_previous_owner_by_kind)"
-    );
+    assert_eq!(Some(Box::new(party("nurse-b"))), set_owner(&event));
+    assert_eq!(None, event.cleared, "a reassignment replaces the owner");
     let released = allocate(
         &person("nurse-a", NO_RIGHTS),
         target(&TaskState::Available, Some(&party("nurse-a"))),
@@ -599,9 +654,9 @@ fn the_event_names_the_previous_owner_as_its_kind_requires() {
     )
     .unwrap();
     assert_eq!(
-        Some(party("nurse-a")),
-        event_of(&released).previous_owner.map(|owner| *owner),
-        "a release of an owned task names its owner"
+        Some(vec!["owner".to_owned()]),
+        event_of(&released).cleared,
+        "a release clears the owner (Inv_owner_by_kind)"
     );
     let claimed = allocate(
         &person("nurse-c", NO_RIGHTS),
@@ -609,7 +664,10 @@ fn the_event_names_the_previous_owner_as_its_kind_requires() {
         Operation::Claim(Match::Matches),
     )
     .unwrap();
-    assert_eq!(None, event_of(&claimed).previous_owner);
+    assert_eq!(
+        Some(Box::new(party("nurse-c"))),
+        set_owner(&event_of(&claimed))
+    );
     for made in [reassigned, released, claimed] {
         Pending::new(event_of(&made)).unwrap();
     }

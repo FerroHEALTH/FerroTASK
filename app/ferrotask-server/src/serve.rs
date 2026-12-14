@@ -46,7 +46,6 @@ use crate::indicator::{
     SnapshotIndicator, StoreIndicator, facts,
 };
 use crate::journal::Lane;
-use crate::priority::Priorities;
 use crate::scheduler::{Scheduler, Service, TICK};
 use crate::settings::snapshot::SettingsCache;
 use crate::usage_report::Reported;
@@ -227,7 +226,7 @@ fn cdr_lanes(
 
 /// Starts the scheduler, which applies each fired timer through the store
 /// under the service identity of `credentials`, opening sealed records
-/// through `keyring`, and reverts each A2b priority whose authorisation ended,
+/// through `keyring`, and re-evaluates the marked decision modules,
 /// reading the CDR's declaration from `acting`.
 fn scheduler(
     store: &Store,
@@ -249,26 +248,14 @@ fn scheduler(
         .as_ref()
         .zip(access)
         .and_then(|(identity, access)| service(identity, cache, access));
-    let priorities = credentials
-        .service_cdr
-        .as_ref()
-        .zip(kek.as_ref())
-        .map(|(identity, kek)| {
-            Priorities::new(
-                store.clone(),
-                Arc::clone(kek),
-                &identity.grant.client_id,
-                declaration.clone(),
-            )
-        });
     // NOTE: docs/architecture.md section 11.3: A2b outputs are evaluated only on inputs read under the service identity.
     let reevaluator = credentials
         .service_cdr
         .as_ref()
         .zip(access)
         .and_then(|(identity, access)| self::service(identity, cache, access))
-        .zip(kek.as_ref().zip(priorities.clone()))
-        .map(|(own, (kek, priorities))| {
+        .zip(kek.as_ref())
+        .map(|(own, kek)| {
             crate::reevaluate::Reevaluator::new(crate::reevaluate::Parts {
                 store: store.clone(),
                 settings: Arc::clone(cache),
@@ -279,7 +266,7 @@ fn scheduler(
                 cdr: own.cdr().clone(),
                 client_id: own.client_id().to_owned(),
                 kek: Arc::clone(kek),
-                priorities,
+                authority: crate::authority::Authority::new(declaration.clone()),
                 tzdb_version: jiff_tzdb::VERSION.to_owned(),
             })
         });
@@ -300,10 +287,6 @@ fn scheduler(
     );
     let scheduler = match rereader {
         Some(rereader) => scheduler.with_rereads(rereader),
-        None => scheduler,
-    };
-    let scheduler = match priorities {
-        Some(priorities) => scheduler.with_priorities(priorities),
         None => scheduler,
     };
     let scheduler = match reevaluator {
@@ -537,18 +520,7 @@ fn rest_api(parts: &RestApi<'_>) -> Router {
             lookup: Arc::clone(&parts.lookup),
         },
     )
-    .with_operations(operations(
-        parts,
-        (identity, &kek),
-        (access, onward),
-        held_cdr,
-    ))
-    .with_priorities(Priorities::new(
-        parts.store.clone(),
-        Arc::clone(&kek),
-        &identity.grant.client_id,
-        parts.acting.declaration.clone(),
-    ))
+    .with_operations(operations(parts, &kek, (access, onward), held_cdr))
     .with_module_trust(parts.acting.module_trust.clone());
     let api = match crate::dispatch::channel(
         (parts.store, parts.cache),
@@ -571,21 +543,14 @@ fn rest_api(parts: &RestApi<'_>) -> Router {
 }
 
 /// The services the settings and halt routes take their steps through,
-/// each step audited in `access`; a halt reverts each A2b priority it ends
-/// under the service identity `identity`, and a held point is decided
-/// through `cdr` acting for it.
+/// each step audited in `access`; a held point is decided through `cdr`
+/// acting for it.
 fn operations(
     parts: &RestApi<'_>,
-    (identity, kek): (&PrivacyCdr, &Arc<Kek>),
+    kek: &Arc<Kek>,
     (access, onward): (&AccessLog, ferrotask_cdr::onward::CdrOnward),
     cdr: Recorded<ItsRestCdr>,
 ) -> crate::api::Operations {
-    let priorities = Priorities::new(
-        parts.store.clone(),
-        Arc::clone(kek),
-        &identity.grant.client_id,
-        parts.acting.declaration.clone(),
-    );
     crate::api::Operations {
         settings: crate::settings::service::SettingsService::new(
             parts.store.clone(),
@@ -598,8 +563,7 @@ fn operations(
             parts.store.clone(),
             Arc::clone(parts.lane),
             access.clone(),
-        )
-        .with_priorities(priorities),
+        ),
         held: crate::commit::HeldPoints::new(
             parts.store.clone(),
             Arc::clone(parts.lane),
@@ -616,7 +580,6 @@ fn operations(
             Arc::clone(kek),
             Arc::clone(parts.lane),
             access.clone(),
-            &identity.grant.client_id,
         ),
     }
 }

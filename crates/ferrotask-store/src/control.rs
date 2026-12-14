@@ -27,9 +27,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::execution::{self, ExecutionError};
-use crate::executor::{
-    Classify, ExecutorError, instant, leave_scopes, open_tasks, pending, release_hold,
-};
+use crate::executor::{Classify, ExecutorError, instant, leave_scopes, open_tasks, release_hold};
 use crate::history;
 use crate::transition::Recording;
 use crate::unit::{State, Unit};
@@ -47,7 +45,7 @@ async fn write(
     let items: Vec<_> = tasks
         .chain(changed.groups.iter().cloned().map(ItemExecution::from))
         .collect();
-    let events = pending(changed.events.clone())?;
+    let events = changed.events.clone();
     let back = history::from_end(&events, |event| {
         history::moves_status_of(event, execution_id)
     })?;
@@ -62,7 +60,7 @@ async fn write(
 }
 
 /// Runs `suspend_execution` on the `active` execution `execution_id`.
-/// Returns the sequence of its `EXECUTION_STATUS_EVENT`.
+/// Returns the sequence of its status change.
 ///
 /// Each underway task a person works is suspended, recorded in
 /// `suspension`, and each group enclosing one takes its aggregate state.
@@ -114,7 +112,7 @@ pub async fn suspend<C: CdrPort + Sync>(
 }
 
 /// Runs `resume_execution` on the `suspended` execution `execution_id`.
-/// Returns the sequence of its `EXECUTION_STATUS_EVENT`.
+/// Returns the sequence of its status change.
 ///
 /// The tasks the suspension suspended that are still `suspended` are
 /// resumed, and then the engine evaluates once what the suspension held
@@ -171,7 +169,7 @@ pub async fn resume<C: CdrPort + Sync>(
 
 /// Runs `mark_execution_in_error` on `execution_id` for a caller who
 /// `may_correct` records.
-/// Returns the sequence of its `EXECUTION_STATUS_EVENT`.
+/// Returns the sequence of its status change.
 ///
 /// The execution and every open record in it take `entered_in_error`, an
 /// open hold on a task it moved is released, and every scope of the

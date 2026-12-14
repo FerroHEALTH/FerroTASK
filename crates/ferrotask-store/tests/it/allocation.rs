@@ -8,18 +8,14 @@
 //! task give one owner.
 
 use ferrotask_engine::allocation::{self, Caller, Match, Operation, Rights, Target};
-use ferrotask_engine::history::{Attribution, Header, ItemExecution, Move, Pending};
-use ferrotask_engine::lifecycle::{Cause, Commits, Item, Task, WorkedBy};
+use ferrotask_engine::lifecycle::{Commits, Item, Task, WorkedBy};
 use ferrotask_store::history;
 use ferrotask_store::store::Store;
 use ferrotask_store::transition::{self, Applied, Recording, Step, TransitionError};
-use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution as ItemRecord;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
-use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::history::allocation_kind::AllocationKind;
-use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
@@ -67,11 +63,6 @@ fn person(id: &str, rights: Rights) -> Caller {
     }
 }
 
-/// The task execution `t1` of [`INSTANCE`].
-fn execution() -> HierObjectId {
-    task_of(INSTANCE).into()
-}
-
 /// Applies `operation` by `caller` through the store at row version
 /// `expected`, recording its event, and a release's move, in the history.
 async fn allocate(
@@ -108,45 +99,8 @@ async fn allocate(
             let time = Iso8601DateTime {
                 value: "2026-12-11T09:00:00Z".to_owned(),
             };
-            let mut events =
-                vec![Pending::new(ExecutionEvent::from(made.event(execution(), 0, time))).unwrap()];
-            if let Some(to) = made.moved() {
-                let Caller::Person { party, .. } = &caller else {
-                    panic!("a person releases the task here");
-                };
-                let header = Header::new(
-                    &"2026-12-11T10:00:00+01:00[Europe/Amsterdam]"
-                        .parse()
-                        .unwrap(),
-                    Attribution::new(EventSource::Performer, Some(party.clone())).unwrap(),
-                );
-                let execution = ItemExecution {
-                    uid: execution(),
-                    item_id: "t1".to_owned(),
-                    execution_number: 1,
-                };
-                let step = Move {
-                    item: PERSON,
-                    from: &state,
-                    verb: &TaskTransition::Release,
-                    cause: &Cause::Performer,
-                };
-                let (moved, pending) = ferrotask_engine::history::transition(
-                    &execution,
-                    &step,
-                    header,
-                    Vec::new(),
-                    None,
-                )
-                .unwrap();
-                assert_eq!(to, &moved);
-                events.push(pending);
-            }
-            let mut task = task.clone();
-            if let Some(to) = made.moved() {
-                task.state = to.clone();
-            }
-            task.owner = made.owner().cloned().map(Box::new);
+            let (task, events) = made.record(task, &time).unwrap();
+            let task = Box::new(task);
             Ok(Step {
                 record: ItemRecord::TaskExecution(task),
                 events,
@@ -193,7 +147,12 @@ async fn recorded_of(
         panic!("an allocation event");
     };
     assert_eq!(row.seq, event.sequence);
-    (event.kind, event.owner.map(|owner| *owner))
+    let owner = event
+        .change
+        .as_deref()
+        .and_then(|change| change.get("owner"))
+        .map(|owner| serde_json::from_value(owner.clone()).unwrap());
+    (event.kind, owner)
 }
 
 /// The kind and owner of the allocation event at row index `seq`, the
@@ -377,11 +336,10 @@ async fn release_of_an_underway_task_returns_it_to_the_worklist() {
     };
     let moved = serde_json::to_value(moved).unwrap();
     assert_eq!(
-        ("release", "underway", "available", "performer"),
+        ("release", "available", "performer"),
         (
             moved["transition"].as_str().unwrap(),
-            moved["from_state"].as_str().unwrap(),
-            moved["to_state"].as_str().unwrap(),
+            moved["change"]["state"].as_str().unwrap(),
             moved["source"].as_str().unwrap()
         )
     );
@@ -419,6 +377,7 @@ fn assign_to(id: &str) -> Operation {
     Operation::Assign {
         party: party(id),
         matches: Match::Matches,
+        roles: Vec::new(),
     }
 }
 
@@ -426,5 +385,6 @@ fn reassign_to(id: &str) -> Operation {
     Operation::Reassign {
         party: party(id),
         matches: Match::Matches,
+        roles: Vec::new(),
     }
 }

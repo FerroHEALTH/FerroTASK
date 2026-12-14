@@ -5,8 +5,8 @@
 //!
 //! CDS 3.0.0 draft master10 and master14: the execution store as its
 //! result store, each result the sealed decision record of its `uid`
-//! (`docs/architecture.md` section 8.4); the request a `DECISION_TRIGGER`
-//! makes of each deployment whose `TRIGGER_BINDING` matches it; and the
+//! (`docs/architecture.md` section 8.4); the request a trigger makes of
+//! each deployment whose `TRIGGER_BINDING` matches it; and the
 //! `CARD_FEEDBACK` recorded on a result, by the native route and by the
 //! CDS Hooks adapter alike (rules C5, C7 and C12).
 
@@ -14,20 +14,17 @@ use std::sync::Arc;
 
 use ferrotask_cds::canonical::{NotCanonicalisable, jcs_data};
 use ferrotask_cds::service::Results;
+use ferrotask_engine::governance::TriggerBinding;
 use ferrotask_store::decision::{self, DecisionError, NewRecord};
 use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::seal::{Kek, LookupKeys};
 use ferrotask_store::subject::{SubjectError, key_for};
-use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
-use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
-use openehr_cds::draft::cds_3_0::binding::card_feedback::CardFeedback;
-use openehr_cds::draft::cds_3_0::binding::decision_trigger::DecisionTrigger;
-use openehr_cds::draft::cds_3_0::binding::feedback_outcome::FeedbackOutcome;
-use openehr_cds::draft::cds_3_0::binding::trigger_binding::TriggerBinding;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
+use openehr_cds::draft::cds_3_0::result::card_feedback::CardFeedback;
 use openehr_cds::draft::cds_3_0::result::evaluation_context::EvaluationContext;
 use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
 use openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult;
+use openehr_cds::draft::cds_3_0::result::feedback_outcome::FeedbackOutcome;
 use openehr_cds::draft::cds_3_0::result::trigger_kind::TriggerKind;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -131,72 +128,50 @@ impl Results for StoreResults {
     }
 }
 
-/// Whether `trigger` holds the data its kind needs (CDS 3.0.0 draft
-/// master14, `DECISION_TRIGGER`, invariant `Kind_data`).
+/// Whether `context` holds the data its trigger needs (CDS 3.0.0 draft
+/// master10, `EVALUATION_CONTEXT`, invariant `Inv_trigger_data`).
 #[must_use]
-pub fn kind_data(trigger: &DecisionTrigger) -> bool {
-    match trigger.kind {
-        TriggerKind::CompositionEdit => trigger.composition.is_some(),
-        TriggerKind::CompositionCommitted => trigger.version_uid.is_some(),
-        TriggerKind::TaskReached => trigger.task_execution.is_some(),
-        TriggerKind::CdsHook => trigger.hook.is_some(),
-        TriggerKind::RecordOpened | TriggerKind::Other(_) => true,
+pub fn trigger_data(context: &EvaluationContext) -> bool {
+    match context.trigger {
+        Some(TriggerKind::CompositionEdit) => context.draft_compositions.is_some(),
+        Some(TriggerKind::CompositionCommitted) => context.version_uid.is_some(),
+        Some(TriggerKind::CdsHook) => context.hook.is_some(),
+        Some(TriggerKind::RecordOpened | TriggerKind::TaskReached | TriggerKind::Other(_))
+        | None => true,
     }
 }
 
-/// Whether `binding` serves `trigger`.
+/// Whether `binding` serves the trigger of `context`.
 ///
-/// The same kind, and for a composition trigger no templates or the
-/// trigger's, for `cds_hook` the same hook (CDS 3.0.0 draft master14,
-/// "Triggers and the decision service descriptor").
+/// It does for the same kind, and for a composition trigger with no
+/// templates or the context's, for `cds_hook` with the same hook (the
+/// FerroHEALTH governance profile, `TRIGGER_BINDING`).
 #[must_use]
-pub fn matches(binding: &TriggerBinding, trigger: &DecisionTrigger) -> bool {
-    binding.kind == trigger.kind
-        && match trigger.kind {
+pub fn matches(binding: &TriggerBinding, context: &EvaluationContext) -> bool {
+    let Some(kind) = &context.trigger else {
+        return false;
+    };
+    binding.kind == *kind
+        && match kind {
             TriggerKind::CompositionEdit | TriggerKind::CompositionCommitted => {
-                binding.template_ids.as_ref().is_none_or(|ids| {
-                    trigger
+                binding.template_ids.is_empty()
+                    || context
                         .template_id
                         .as_ref()
-                        .is_some_and(|id| ids.contains(id))
-                })
+                        .is_some_and(|id| binding.template_ids.contains(id))
             }
-            TriggerKind::CdsHook => binding.hook.is_some() && binding.hook == trigger.hook,
+            TriggerKind::CdsHook => binding.hook.is_some() && binding.hook == context.hook,
             TriggerKind::RecordOpened | TriggerKind::TaskReached | TriggerKind::Other(_) => true,
         }
 }
 
-/// The `EVALUATION_REQUEST` `trigger` makes of `module` for `subject` by
-/// `requested_by` at `requested_time`, its composition being edited the
-/// one draft of its context.
+/// The request a trigger `request` makes of `module`: the same request,
+/// naming the module (master10, "The evaluation service").
 #[must_use]
-pub fn request(
-    trigger: &DecisionTrigger,
-    module: &ModuleId,
-    subject: HierObjectId,
-    requested_by: &str,
-    requested_time: Iso8601DateTime,
-) -> EvaluationRequest {
+pub fn for_module(request: &EvaluationRequest, module: &ModuleId) -> EvaluationRequest {
     EvaluationRequest {
-        module: module.clone(),
-        subject,
-        instant: trigger.instant.clone(),
-        time_zone: trigger.time_zone.clone(),
-        inputs: None,
-        parameters: None,
-        clinical_use: trigger.clinical_use,
-        requested_by: requested_by.to_owned(),
-        requested_time,
-        request_id: trigger.request_id.clone(),
-        context: Some(Box::new(EvaluationContext {
-            trigger: Some(trigger.kind.clone()),
-            template_id: trigger.template_id.clone(),
-            draft_compositions: trigger
-                .composition
-                .as_ref()
-                .map(|composition| vec![(**composition).clone()]),
-            task_execution: trigger.task_execution.clone(),
-        })),
+        module: Some(module.clone()),
+        ..request.clone()
     }
 }
 

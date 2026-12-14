@@ -128,10 +128,10 @@
       "action": "read_history",
       "select": {
         "where": {
-          "/item_id": "a"
+          "/change/item_id": "a"
         },
         "fields": [
-          "/item_execution/value"
+          "/target/value"
         ],
         "distinct": true
       },

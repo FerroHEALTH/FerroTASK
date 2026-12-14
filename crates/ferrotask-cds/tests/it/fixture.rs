@@ -25,7 +25,7 @@ use serde_json::Value;
 
 /// The example module of master12.
 pub(crate) const EXAMPLE: &str =
-    include_str!("../../../../conformance/cds-cases/bases/cha2ds2_vasc.module.json");
+    include_str!("../../../../docs/drafts/cds/examples/cha2ds2_vasc.module.json");
 
 /// The example work plan of the PROC 2.0.0 draft.
 const WORK_PLAN: &str =

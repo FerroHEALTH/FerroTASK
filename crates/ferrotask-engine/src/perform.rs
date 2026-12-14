@@ -27,7 +27,6 @@ use openehr_base::v1_3::base_types::identification::template_id::TemplateId;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::override_policy::OverridePolicy;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
-use openehr_proc::draft::proc_2_0::definition::task_action::TaskAction;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
@@ -35,7 +34,7 @@ use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 
 use crate::execution::Act;
-use crate::history::{self, Attribution, EventRefusal, Header, ItemExecution, Move, Pending};
+use crate::history::{self, Attribution, EventRefusal, Header, Move, Pending};
 use crate::lifecycle::{self, Cause, Commits, Item, Task, WorkedBy};
 use crate::phase;
 
@@ -63,7 +62,7 @@ pub fn work(item: &PlanItem, definition: Option<&TaskDefinition>) -> Option<Work
         PlanItem::PerformableTask(task) => (
             task.required,
             task.capture.as_ref(),
-            task.action.as_deref(),
+            task.action.as_ref(),
             WorkedBy::Person,
         ),
         PlanItem::SubPlanTask(task) => {
@@ -82,10 +81,10 @@ pub fn work(item: &PlanItem, definition: Option<&TaskDefinition>) -> Option<Work
             (task.required, task.capture.as_ref(), None, WorkedBy::System)
         }
     };
-    let action = action.or_else(|| definition.and_then(|definition| definition.action.as_deref()));
+    let action = action.or_else(|| definition.and_then(|definition| definition.action.as_ref()));
     let capture = capture.or_else(|| definition.and_then(|definition| definition.capture.as_ref()));
     // NOTE: PROC 2.0.0 draft, TASK.commits_to_ehr (): an ENTRY_ACTION or a capture data set.
-    let entry_template = action.map(|TaskAction::EntryAction(action)| action.template_id.clone());
+    let entry_template = action.map(|action| action.template_id.clone());
     let template = entry_template.or_else(|| capture.map(|capture| capture.template_id.clone()));
     let commits = if template.is_some() {
         Commits::ToEhr
@@ -94,8 +93,14 @@ pub fn work(item: &PlanItem, definition: Option<&TaskDefinition>) -> Option<Work
     };
     Some(Work {
         task: Task { worked_by, commits },
-        required,
-        start_override: phase::start_of(item).map(|start| start.r#override.clone()),
+        // NOTE: PROC 2.0.0 draft, PLAN_ITEM.required and START_SPEC.override: absent is True and prohibited.
+        required: required.unwrap_or(true),
+        start_override: phase::start_of(item).map(|start| {
+            start
+                .r#override
+                .clone()
+                .unwrap_or(OverridePolicy::Prohibited)
+        }),
         template,
     })
 }
@@ -127,8 +132,10 @@ pub fn refined<'a>(
     })
 }
 
-/// The `definition_ref` of a task item.
-fn definition_ref(item: &PlanItem) -> Option<&DefinitionId> {
+/// The `definition_ref` of a task item; `None` for a group or a task that
+/// refines no task definition.
+#[must_use]
+pub fn definition_ref(item: &PlanItem) -> Option<&DefinitionId> {
     match item {
         PlanItem::PerformableTask(task) => task.definition_ref.as_ref(),
         PlanItem::SubPlanTask(task) => task.definition_ref.as_ref(),
@@ -267,22 +274,17 @@ pub fn transition(request: &Transition<'_>) -> Result<Transitioned, TransitionRe
         header = header.with_caller_comment(comment.clone());
     }
     let time = header.time().clone();
-    let (to, event) = history::transition(
-        &ItemExecution {
-            uid: task.uid.clone(),
-            item_id: task.item_id.clone(),
-            execution_number: task.execution_number,
-        },
+    let step = history::transition(
         &Move {
             item: Item::Task(request.work.task),
             from: &task.state,
             verb,
             cause: &Cause::Performer,
         },
-        header,
-        request.entries.clone(),
+        &header,
         None,
     )?;
+    let to = step.to().clone();
     let mut moved = task.clone();
     if *verb == TaskTransition::StartEarly {
         moved.available_time = Some(Box::new(time.clone()));
@@ -303,6 +305,7 @@ pub fn transition(request: &Transition<'_>) -> Result<Transitioned, TransitionRe
             .extend(request.entries.iter().cloned());
     }
     moved.state = to;
+    let event = step.event(header, task, &moved)?;
     Ok(Transitioned { task: moved, event })
 }
 

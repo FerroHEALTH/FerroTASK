@@ -22,7 +22,7 @@ pub enum LoadCode {
     IdState,
     /// `L-LIFECYCLE-REJECTED`: a `rejected` module.
     LifecycleRejected,
-    /// `L-LIFECYCLE-TEXT`: `description.lifecycle_state` differs from `lifecycle_state`.
+    /// `L-LIFECYCLE-TEXT`: `description.lifecycle_state` is not one of the five states.
     LifecycleText,
     /// `L-PUBLISHED`: a `published` module missing what publication requires.
     Published,

@@ -9,16 +9,15 @@
 use crate::fixture::{at, caller, execution, open, plan, task, uid};
 use ferrotask_engine::control::{self, ControlError, Records};
 use ferrotask_engine::execution::{Act, Caller, Source, Work};
+use ferrotask_engine::history::Pending;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
-use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
+
+use crate::fixture::{self, json, transitions};
 
 fn group(n: u32, state: TaskState) -> GroupExecution {
     GroupExecution {
@@ -51,47 +50,14 @@ fn act<'a>(caller: &'a Caller, at: &'a Iso8601DateTime) -> Act<'a> {
     }
 }
 
-/// The verb, from state and to state of each task transition event, in order.
-fn moves(events: &[ExecutionEvent]) -> Vec<(HierObjectId, TaskTransition, TaskState, TaskState)> {
-    events
-        .iter()
-        .filter_map(|event| match event {
-            ExecutionEvent::TaskTransitionEvent(event) => {
-                let TaskTransitionEvent::TaskTransitionEvent(data) = event.as_ref() else {
-                    return None;
-                };
-                Some((
-                    data.item_execution.clone(),
-                    data.transition.clone().unwrap(),
-                    data.from_state.clone().unwrap(),
-                    data.to_state.clone(),
-                ))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-/// The target and the from and to status of each status event, in order.
-fn statuses(events: &[ExecutionEvent]) -> Vec<(HierObjectId, ExecutionStatus, ExecutionStatus)> {
-    events
-        .iter()
-        .filter_map(|event| match event {
-            ExecutionEvent::ExecutionStatusEvent(event) => {
-                let ExecutionStatusEvent::ExecutionStatusEvent(data) = event.as_ref() else {
-                    return None;
-                };
-                assert_eq!(data.source, EventSource::Performer);
-                assert!(data.actor.is_some(), "the caller is the actor");
-                Some((
-                    data.target.clone(),
-                    data.from_status.clone().unwrap(),
-                    data.to_status.clone(),
-                ))
-            }
-            _ => None,
-        })
-        .collect()
+/// The status changes among `events`, each the caller's act.
+fn statuses(events: &[Pending]) -> Vec<(HierObjectId, ExecutionStatus)> {
+    for event in events {
+        let event = json(event);
+        assert_eq!("performer", event["source"]);
+        assert!(event.get("actor").is_some(), "the caller is the actor");
+    }
+    fixture::statuses(events)
 }
 
 #[test]
@@ -118,21 +84,12 @@ fn suspend_suspends_a_persons_underway_task_and_leaves_system_work_underway() {
     assert_eq!(changed.tasks[0].uid, uid(1));
     assert_eq!(changed.tasks[0].state, TaskState::Suspended);
     assert_eq!(
-        moves(&changed.events),
-        vec![(
-            uid(1),
-            TaskTransition::Suspend,
-            TaskState::Underway,
-            TaskState::Suspended
-        )]
+        transitions(&changed.events),
+        vec![(uid(1), TaskTransition::Suspend, TaskState::Suspended)]
     );
     assert_eq!(
         statuses(&changed.events),
-        vec![(
-            uid(700),
-            ExecutionStatus::Active,
-            ExecutionStatus::Suspended
-        )]
+        vec![(uid(700), ExecutionStatus::Suspended)]
     );
 }
 
@@ -165,13 +122,8 @@ fn resume_resumes_only_the_suspended_tasks_given() {
     .unwrap();
     assert_eq!(changed.execution.status, ExecutionStatus::Active);
     assert_eq!(
-        moves(&changed.events),
-        vec![(
-            uid(1),
-            TaskTransition::Resume,
-            TaskState::Suspended,
-            TaskState::Underway
-        )]
+        transitions(&changed.events),
+        vec![(uid(1), TaskTransition::Resume, TaskState::Underway)]
     );
     assert_eq!(changed.tasks.len(), 1);
 }
@@ -213,18 +165,16 @@ fn mark_in_error_moves_every_open_record_and_keeps_the_ended_ones() {
     .unwrap();
     assert_eq!(changed.execution.status, ExecutionStatus::EnteredInError);
     assert_eq!(
-        moves(&changed.events),
+        transitions(&changed.events),
         vec![
             (
                 uid(1),
                 TaskTransition::MarkInError,
-                TaskState::Underway,
                 TaskState::EnteredInError
             ),
             (
                 uid(900),
                 TaskTransition::MarkInError,
-                TaskState::Underway,
                 TaskState::EnteredInError
             ),
         ]
@@ -232,16 +182,8 @@ fn mark_in_error_moves_every_open_record_and_keeps_the_ended_ones() {
     assert_eq!(
         statuses(&changed.events),
         vec![
-            (
-                uid(800),
-                ExecutionStatus::Active,
-                ExecutionStatus::EnteredInError
-            ),
-            (
-                uid(700),
-                ExecutionStatus::Active,
-                ExecutionStatus::EnteredInError
-            ),
+            (uid(800), ExecutionStatus::EnteredInError),
+            (uid(700), ExecutionStatus::EnteredInError),
         ]
     );
     assert_eq!(changed.tasks.len(), 1);
@@ -267,11 +209,7 @@ fn mark_in_error_marks_an_ended_execution() {
     .unwrap();
     assert_eq!(
         statuses(&changed.events),
-        vec![(
-            uid(700),
-            ExecutionStatus::Completed,
-            ExecutionStatus::EnteredInError
-        )]
+        vec![(uid(700), ExecutionStatus::EnteredInError)]
     );
 }
 

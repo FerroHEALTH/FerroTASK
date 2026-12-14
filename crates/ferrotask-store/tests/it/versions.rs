@@ -83,8 +83,8 @@ async fn approve(store: &Store, hash: &[u8; 32]) {
         format!(
             "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
              VALUES ('\\x{hash}', 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{\"out\": \"score\"}}', decode(repeat('ee', 32), 'hex'), ARRAY['\\x{opt}'::bytea]); \
-             INSERT INTO automation_grant (artefact_hash, state, actions, approver, reason, risk_reference, art22_ground, art9_ground, measures_reference, dpia_reference, journal_entry, template_hashes) \
-             VALUES ('\\x{hash}', 'enabled', ARRAY['score'], 'approver', 'ok', 'risk-1', 'law', 'substantial_public_interest', 'measures-1', 'dpia-1', decode(repeat('ee', 32), 'hex'), ARRAY['\\x{opt}'::bytea])"
+             INSERT INTO automation_grant (artefact_hash, state, actions, outputs, approver, reason, risk_reference, art22_ground, art9_ground, measures_reference, dpia_reference, journal_entry, template_hashes) \
+             VALUES ('\\x{hash}', 'enabled', ARRAY['score'], ARRAY['out'], 'approver', 'ok', 'risk-1', 'law', 'substantial_public_interest', 'measures-1', 'dpia-1', decode(repeat('ee', 32), 'hex'), ARRAY['\\x{opt}'::bytea])"
         ),
     )
     .await
@@ -159,7 +159,7 @@ async fn restart_once(
     new: Uuid,
     artefact: &[u8; 32],
 ) -> Result<(), ExecutionError> {
-    let ended = events::status(0, old, PLANNED, ABANDONED, Some(new));
+    let ended = events::status(0, old, ABANDONED, Some(new));
     restart_with(store, old, new, artefact, ended).await
 }
 
@@ -212,7 +212,10 @@ async fn a_retired_artefact_refuses_new_instances_and_evaluations_and_stops_its_
     new_instance(&application, running, &V1).await.unwrap();
     let mut conn = application.pool().acquire().await.unwrap();
     assert!(
-        grant(&mut conn, &V1, &[OPT]).await.unwrap().is_some(),
+        grant(&mut conn, &V1, &[OPT], Some("out"))
+            .await
+            .unwrap()
+            .is_some(),
         "the grant acts on the approved artefact"
     );
 
@@ -237,7 +240,7 @@ async fn a_retired_artefact_refuses_new_instances_and_evaluations_and_stops_its_
     tx.rollback().await.unwrap();
     assert_eq!(
         None,
-        grant(&mut conn, &V1, &[OPT]).await.unwrap(),
+        grant(&mut conn, &V1, &[OPT], Some("out")).await.unwrap(),
         "the grant on the retired hash stops"
     );
     run(
@@ -336,7 +339,7 @@ async fn terminate_and_restart_abandons_the_old_instance_for_the_new_version() {
         ),
         "the same version is no new version"
     );
-    let unnamed = events::status(0, old, PLANNED, ABANDONED, None);
+    let unnamed = events::status(0, old, ABANDONED, None);
     assert!(
         matches!(
             restart_with(&application, old, new, &V2, unnamed).await,
@@ -358,7 +361,7 @@ async fn terminate_and_restart_abandons_the_old_instance_for_the_new_version() {
         "the new instance runs the new version for the same subject"
     );
     assert_eq!(
-        events::status(2, old, PLANNED, ABANDONED, Some(new)),
+        events::status(2, old, ABANDONED, Some(new)),
         last_event(&application, old, 2).await,
         "the old history names the new execution"
     );

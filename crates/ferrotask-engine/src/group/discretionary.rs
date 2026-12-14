@@ -4,19 +4,13 @@
 //! Discretionary items (PROC 2.0.0 draft, `DISCRETIONARY_ITEM`).
 //!
 //! [`admit`] checks a performer's `add_discretionary_item` against the
-//! offer's applicability, authorised roles and count, and [`added`] writes
-//! the `STRUCTURE_EVENT` of kind `discretionary_added` that records the
-//! addition with its actor. An added item joins the group execution after
-//! its existing members.
+//! offer's applicability, authorised roles and count; the caller records the
+//! addition as the `RECORD_EVENT` of the group's `added_items`, with its
+//! actor. An added item joins the group execution after its existing
+//! members.
 
-use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
-use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::discretionary_item::DiscretionaryItem;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
-use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::structure_event::StructureEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
-use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 
 use crate::group::Classification;
@@ -128,31 +122,5 @@ pub fn item_id(item: &PlanItem) -> &str {
         PlanItem::SubPlanTask(item) => &item.id,
         PlanItem::SystemRequestTask(item) => &item.id,
         PlanItem::TaskGroup(item) => &item.id,
-    }
-}
-
-/// Returns the `STRUCTURE_EVENT` that records the addition of `offer` to
-/// `group_execution` by `actor`, at history position `sequence` and `time`.
-#[must_use]
-pub fn added(
-    offer: &DiscretionaryItem,
-    group_execution: HierObjectId,
-    actor: PartyProxy,
-    sequence: i64,
-    time: Iso8601DateTime,
-) -> StructureEvent {
-    StructureEvent {
-        sequence,
-        time,
-        source: EventSource::Performer,
-        actor: Some(Box::new(actor)),
-        reason: None,
-        comment: None,
-        kind: StructureEventKind::DiscretionaryAdded,
-        item_execution: Some(group_execution),
-        item_id: Some(item_id(&offer.item).to_owned()),
-        record: None,
-        code: None,
-        instant: None,
     }
 }

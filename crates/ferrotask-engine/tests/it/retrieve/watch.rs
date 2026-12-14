@@ -37,7 +37,7 @@ fn requirement(extra: &str) -> String {
 const QUERY: &str =
     r#"{"_type": "QUERY_CALL", "query_name": "eu.ferrotask::readings", "query_version": "1.0.0"}"#;
 const SYSTEM: &str = r#"{"_type": "SYSTEM_CALL", "service": {"_type": "DV_URI", "value": "urn:ferrotask:test"}, "operation": "read"}"#;
-const DECISION: &str = r#"{"_type": "DECISION_CALL", "service": {"_type": "DV_URI", "value": "urn:ferrotask:cds"}, "operation": "evaluate", "module": {"_type": "MODULE_ID", "value": "org.example::screen.v1.0.0"}}"#;
+const DECISION: &str = r#"{"_type": "DECISION_CALL","module": {"_type": "MODULE_ID", "value": "org.example::screen.v1.0.0"}}"#;
 
 /// An external variable named `name` populated by `call`, with `members`.
 fn external(name: &str, call: &str, members: &str) -> String {

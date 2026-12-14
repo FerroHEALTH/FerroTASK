@@ -326,6 +326,10 @@ pub struct HeldGrant {
     pub id: i64,
     /// The A2b actions granted.
     pub actions: Vec<String>,
+    /// For `priority`, the plan items whose priority it covers.
+    pub tasks: Vec<String>,
+    /// For `score`, the outputs it covers.
+    pub outputs: Vec<String>,
     /// Who enabled it.
     pub approver: String,
 }
@@ -406,12 +410,17 @@ pub async fn operation_signatures(
     }
 }
 
-/// Returns the A2b grant that may act on a program of `artefact`.
+/// An `automation_grant` row as [`grant`] reads it: its id, actions,
+/// tasks, outputs and approver.
+type GrantRow = (i64, Vec<String>, Vec<String>, Vec<String>, String);
+
+/// Returns the A2b grant that may act on a program of `artefact`, for the
+/// output `output` when one is named.
 ///
-/// It is the latest grant on exactly the program compiled against
-/// `templates`, the OPT hashes in any order, while the artefact is
-/// approved and that grant is not withdrawn. A retired artefact has
-/// none, so a retirement stops every grant on its hash (section 25.10).
+/// It is the latest grant in force on exactly the program compiled against
+/// `templates`, the OPT hashes in any order, that names `output` among its
+/// outputs, while the artefact is approved. A retired artefact has none,
+/// so a retirement stops every grant on its hash (section 25.10).
 ///
 /// # Errors
 ///
@@ -420,27 +429,34 @@ pub async fn grant(
     conn: &mut PgConnection,
     artefact: &[u8; 32],
     templates: &[[u8; 32]],
+    output: Option<&str>,
 ) -> Result<Option<HeldGrant>, ArtefactError> {
     if state(conn, artefact).await? != ApprovalState::Approved {
         return Ok(None);
     }
     let key: Vec<&[u8]> = templates.iter().map(<[u8; 32]>::as_slice).collect();
-    let row: Option<(i64, String, Vec<String>, String)> = sqlx::query_as(
-        "SELECT grant_id, state, actions, approver FROM automation_grant \
+    let row: Option<GrantRow> = sqlx::query_as(
+        "SELECT grant_id, actions, tasks, outputs, approver FROM automation_grant g \
          WHERE artefact_hash = $1 AND template_hashes @> $2 AND template_hashes <@ $2 \
-         AND cardinality(template_hashes) = cardinality($2) ORDER BY grant_id DESC LIMIT 1",
+         AND cardinality(template_hashes) = cardinality($2) AND state = 'enabled' \
+         AND ($3::text IS NULL OR $3 = ANY (outputs)) \
+         AND NOT EXISTS (SELECT FROM automation_grant w WHERE w.withdraws = g.grant_id) \
+         ORDER BY grant_id DESC LIMIT 1",
     )
     .bind(artefact.as_slice())
     .bind(key)
+    .bind(output)
     .fetch_optional(conn)
     .await?;
-    Ok(row
-        .filter(|(_, state, _, _)| state == "enabled")
-        .map(|(id, _, actions, approver)| HeldGrant {
+    Ok(
+        row.map(|(id, actions, tasks, outputs, approver)| HeldGrant {
             id,
             actions,
+            tasks,
+            outputs,
             approver,
-        }))
+        }),
+    )
 }
 
 /// Returns whether the grant `grant_id` is withdrawn.

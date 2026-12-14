@@ -31,11 +31,11 @@ use openehr_proc::draft::proc_2_0::definition::repeat_spec::RepeatSpec;
 use openehr_proc::draft::proc_2_0::definition::timer_event::TimerEvent;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
+use openehr_proc::draft::proc_2_0::history::occurrence_kind::OccurrenceKind;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 
 use super::{Appointments, ArmError, Slot, Specs, Timeline, Timer, arm};
-use crate::history::{self, Attribution, EventRefusal, Header, Pending};
+use crate::history::{self, Attribution, EventRefusal, Header, Occurrence, Pending};
 
 /// The events of `specs`' `start`, `exit` and event choice branches, with
 /// the slot each holds.
@@ -256,12 +256,12 @@ pub fn notify(
         Some(reason) => header.with_reason(reason.clone()),
         None => header,
     };
-    let event = history::shape(
+    let event = history::occurrence(
         header,
-        StructureEventKind::NotificationReceived,
-        None,
-        None,
-        None,
+        Occurrence {
+            notification: Some(kind.clone()),
+            ..Occurrence::of(OccurrenceKind::Notification)
+        },
     )?;
     Ok(Notified { event, occurred })
 }

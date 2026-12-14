@@ -16,28 +16,31 @@ fn create_makes_a_planned_execution_naming_its_definition() {
     assert_eq!(Some(uid(701)), execution.ehr_id);
     assert_eq!("Europe/Amsterdam", execution.time_zone);
     assert_eq!(None, execution.activation_time);
-    let ExecutionEvent::ExecutionStatusEvent(event) = &created.events[0] else {
-        panic!("{:?}", created.events[0]);
-    };
-    let ExecutionStatusEvent::WorkPlanExecutionCreatedEvent(event) = event.as_ref() else {
-        panic!("{event:?}");
-    };
-    assert_eq!(uid(700), event.target);
-    assert_eq!(ExecutionStatus::Planned, event.to_status);
-    assert_eq!(None, event.from_status);
-    assert_eq!(EventSource::Performer, event.source);
+    let event = crate::fixture::json(&created.events[0]);
+    assert_eq!("RECORD_EVENT", event["_type"]);
+    assert_eq!(crate::fixture::uid_json(&uid(700)), event["target"]);
+    assert_eq!("planned", event["change"]["status"]);
+    assert_eq!(None, event.get("cleared"), "a creation clears nothing");
+    assert_eq!("performer", event["source"]);
 }
 
 #[test]
 fn each_supplied_parameter_is_a_value_and_a_set_event_without_it() {
     let parameters = [volume()];
     let created = create_with(&plain(), &parameters, |_| {}).unwrap();
-    assert_eq!(vec![volume()], created.values);
-    let ExecutionEvent::ContextEvent(event) = &created.events[1] else {
-        panic!("{:?}", created.events[1]);
-    };
-    assert_eq!("target_volume", event.variable);
-    assert_eq!(ContextEventKind::Set, event.kind);
+    assert_eq!(
+        vec![(volume().name, Some(Box::new(volume().value)))],
+        created
+            .values
+            .iter()
+            .map(|value| (value.variable.clone(), value.value.clone()))
+            .collect::<Vec<_>>()
+    );
+    let event = crate::fixture::json(&created.events[1]);
+    assert_eq!("CONTEXT_VALUE", event["change"]["_type"]);
+    assert_eq!("target_volume", event["change"]["variable"]);
+    assert_eq!("present", event["change"]["state"]);
+    assert_eq!(None, event["change"].get("value"), "never the value");
     assert_eq!(2, created.events.len());
 }
 

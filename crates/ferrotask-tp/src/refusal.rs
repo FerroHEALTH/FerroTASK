@@ -95,6 +95,19 @@ pub enum Fault {
     /// An expression outside the profile or that does not type-check (D4).
     #[error("the expression is refused")]
     Expression(#[source] Box<dyn Error + Send + Sync>),
+    /// An expression whose own `type` does not conform to the type its
+    /// holding attribute states (D4, `CONTEXT_EXPRESSION.type`).
+    #[error("the expression yields `{found}`, its holder takes `{holder}`")]
+    HolderType {
+        /// The expression's own `type`.
+        found: String,
+        /// The type the holding attribute states.
+        holder: String,
+    },
+    /// An expression with no `type` where its holder leaves the type open
+    /// (D4, `CONTEXT_EXPRESSION.type`).
+    #[error("the expression names no type and its holder states none")]
+    UntypedExpression,
     /// A dependency or module that is not loaded (D5).
     #[error("`{reference}` is not loaded")]
     NotLoaded {
@@ -156,7 +169,7 @@ impl Fault {
             Self::Invariant { .. } | Self::Enumeration { .. } => Rule::D1,
             Self::Identifier(_) | Self::IdentifierClass { .. } => Rule::D2,
             Self::ModuleIdentifier(_) | Self::ModifiedReference { .. } => Rule::D3,
-            Self::Expression(_) => Rule::D4,
+            Self::Expression(_) | Self::HolderType { .. } | Self::UntypedExpression => Rule::D4,
             Self::NotLoaded { .. } | Self::WrongClass { .. } | Self::TaskKind { .. } => Rule::D5,
             Self::DecisionCall(_) => Rule::D6,
             Self::TemplateNotLoaded { .. } | Self::Template(_) => Rule::D7,

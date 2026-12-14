@@ -23,28 +23,18 @@ use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::hold::Hold;
 use openehr_proc::draft::proc_2_0::execution::hold_cause::HoldCause;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
-use openehr_proc::draft::proc_2_0::history::dispatch_event::DispatchEvent;
 use openehr_proc::draft::proc_2_0::history::dispatch_kind::DispatchKind;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::execution_status_event::{
-    ExecutionStatusEvent, ExecutionStatusEventData,
-};
-use openehr_proc::draft::proc_2_0::history::item_execution_created_event::ItemExecutionCreatedEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event::StructureEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::{
-    TaskTransitionEvent, TaskTransitionEventData,
-};
-use openehr_proc::draft::proc_2_0::history::work_plan_execution_created_event::WorkPlanExecutionCreatedEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 
+use crate::history::{self, Attribution, EventRefusal, Header, Moved, Pending, Verb};
 use crate::lifecycle::{
     self, Cause, Commits, Enclosing, EngineMove, Item, Necessity, Refusal, RetryRefusal, Task,
     WorkedBy,
@@ -91,21 +81,17 @@ pub struct Act<'a> {
     pub reason: Option<&'a DvCodedText>,
 }
 
-/// The fields every event of an act shares.
-pub(crate) struct Header {
-    pub(crate) time: Iso8601DateTime,
-    pub(crate) source: EventSource,
-    pub(crate) actor: Option<Box<PartyProxy>>,
-    pub(crate) reason: Option<Box<DvCodedText>>,
-}
-
 impl Act<'_> {
-    pub(crate) fn header(&self) -> Header {
-        Header {
-            time: self.at.clone(),
-            source: self.caller.source.event_source(),
-            actor: Some(Box::new(self.caller.actor.clone())),
-            reason: self.reason.map(|reason| Box::new(reason.clone())),
+    /// Returns the header every event of the act carries.
+    #[must_use]
+    pub fn header(&self) -> Header {
+        let header = Header::at(
+            self.at.clone(),
+            Attribution::party(self.caller.source, self.caller.actor.clone()),
+        );
+        match self.reason {
+            Some(reason) => header.with_reason(reason.clone()),
+            None => header,
         }
     }
 }
@@ -163,6 +149,9 @@ pub enum RetryError {
         /// The retried execution's number.
         old: i32,
     },
+    /// The history model refuses an event of the move.
+    #[error(transparent)]
+    Event(#[from] EventRefusal),
 }
 
 /// The task execution a retry creates and the event that records it.
@@ -170,8 +159,8 @@ pub enum RetryError {
 pub struct Retried {
     /// The new task execution, in `planned`.
     pub execution: TaskExecution,
-    /// Its `ITEM_EXECUTION_CREATED_EVENT`.
-    pub event: ItemExecutionCreatedEvent,
+    /// Its creation event.
+    pub event: Pending,
 }
 
 /// Retries a terminal task execution as a new execution of its item.
@@ -209,13 +198,13 @@ pub fn retry(retry: &Retry<'_>) -> Result<Retried, RetryError> {
             old: retry.old.execution_number,
         });
     }
-    Ok(renewed(
+    renewed(
         retry.old,
         retry.uid.clone(),
         retry.number,
         state,
         retry.act.header(),
-    ))
+    )
 }
 
 /// The new execution of `old`'s item, numbered `number`, in `state`, with
@@ -226,7 +215,7 @@ fn renewed(
     number: i32,
     state: TaskState,
     header: Header,
-) -> Retried {
+) -> Result<Retried, RetryError> {
     let execution = TaskExecution {
         uid,
         plan_execution: old.plan_execution.clone(),
@@ -247,40 +236,21 @@ fn renewed(
         owner: None,
         business_status: None,
         priority: old.priority.clone(),
+        priority_pinned: old.priority_pinned,
         correlation_id: None,
+        dispatch_refusal: None,
         entries: None,
         reported_entries: None,
         decision_result: None,
         started_execution: None,
     };
-    let event = ItemExecutionCreatedEvent {
-        sequence: 0,
-        time: header.time,
-        source: header.source,
-        actor: header.actor,
-        reason: header.reason,
-        comment: None,
-        item_execution: execution.uid.clone(),
-        item_id: execution.item_id.clone(),
-        execution_number: execution.execution_number,
-        transition: None,
-        from_state: None,
-        to_state: execution.state.clone(),
-        entries: None,
-        proposal: None,
-        plan_execution: execution.plan_execution.clone(),
-        is_group: false,
-        iteration: execution.iteration,
-        parent: execution.parent.clone(),
-        retry_of: execution.retry_of.clone(),
-        discretionary: execution.discretionary,
-        focus: execution.focus.clone(),
-        ehr_id: execution.ehr_id.clone(),
-        priority: execution.priority.clone(),
-        earliest_start: None,
-        due_time: None,
-    };
-    Retried { execution, event }
+    let event = history::record(
+        header,
+        None,
+        &ItemExecution::TaskExecution(Box::new(execution.clone())),
+    )?
+    .ok_or(EventRefusal::Unchanged)?;
+    Ok(Retried { execution, event })
 }
 
 /// A required item execution marked `entered_in_error`, to create again.
@@ -329,19 +299,15 @@ pub fn recreate(recreate: &Recreate<'_>) -> Result<Option<Retried>, RetryError> 
             old: recreate.old.execution_number,
         });
     }
-    let header = Header {
-        time: recreate.at.clone(),
-        source: EventSource::System,
-        actor: None,
-        reason: None,
-    };
-    Ok(Some(renewed(
+    let header = Header::at(recreate.at.clone(), Attribution::system());
+    renewed(
         recreate.old,
         recreate.uid.clone(),
         recreate.number,
         state,
         header,
-    )))
+    )
+    .map(Some)
 }
 
 /// The operation that ends an execution.
@@ -431,6 +397,9 @@ pub enum EndError {
         /// The refusal.
         refusal: Refusal,
     },
+    /// The history model refuses an event of the move.
+    #[error(transparent)]
+    Event(#[from] EventRefusal),
 }
 
 /// An execution as an end leaves it, with the events in the order they
@@ -446,7 +415,7 @@ pub struct Ended {
     /// The holds opened on a person's started tasks.
     pub holds: Vec<Hold>,
     /// The events.
-    pub events: Vec<ExecutionEvent>,
+    pub events: Vec<Pending>,
 }
 
 /// Ends `execution` by `ending`: `cancel_execution`, `abandon_execution`,
@@ -490,28 +459,23 @@ pub fn end(
         if !status_open(&plan.status).map_err(EndError::NotAStatus)? {
             continue;
         }
-        let mut plan = plan.clone();
+        let mut moved = plan.clone();
+        moved.status = status.clone();
+        moved.end_time = Some(Box::new(act.at.clone()));
         ended
             .events
-            .push(status_event(act, &plan.uid, &plan.status, &status, None));
-        plan.status = status.clone();
-        plan.end_time = Some(Box::new(act.at.clone()));
-        ended.plans.push(plan);
+            .push(history::changed(act.header(), plan, &moved)?);
+        ended.plans.push(moved);
     }
     let related = match ending {
         Ending::Replace(by) => Some(by.clone()),
         Ending::Cancel | Ending::Abandon => None,
     };
-    ended.events.push(status_event(
-        act,
-        &execution.uid,
-        &execution.status,
-        &status,
-        related.clone(),
-    ));
     ended.execution.status = status;
     ended.execution.termination_time = Some(Box::new(act.at.clone()));
     ended.execution.replaced_by = related;
+    let event = history::changed(act.header(), execution, &ended.execution)?;
+    ended.events.push(event);
     Ok(ended)
 }
 
@@ -564,117 +528,63 @@ fn end_task(
             EngineMove::StartedPlanEnded(ending.status()),
         ),
         (true, Work::Person) => {
-            hold(open, ending, act, ended, hold_uid());
+            hold(open, ending, act, ended, hold_uid())?;
             return Ok(());
         }
     };
     let cause = Cause::Engine(engine);
     let to = lifecycle::transition(item, &task.state, &verb, &cause).map_err(refused)?;
-    let header = act.header();
     if lifecycle::sends_cancellation(&task.state, &cause) {
         let correlation_id = task
             .correlation_id
             .clone()
             .ok_or_else(|| EndError::NoCorrelation(task.uid.clone()))?;
-        let header = act.header();
-        ended
-            .events
-            .push(ExecutionEvent::DispatchEvent(Box::new(DispatchEvent {
-                sequence: 0,
-                time: header.time,
-                source: header.source,
-                actor: header.actor,
-                reason: header.reason,
-                comment: None,
-                task_execution: task.uid.clone(),
+        ended.events.push(history::event(
+            act.header(),
+            Verb::Dispatch {
                 correlation_id,
                 kind: DispatchKind::CancelSent,
                 outcome: None,
-            })));
+            },
+            None,
+        )?);
     }
+    let mut moved = task.clone();
+    moved.state = to.clone();
+    moved.end_time = Some(Box::new(act.at.clone()));
     ended
         .events
-        .push(ExecutionEvent::TaskTransitionEvent(Box::new(
-            TaskTransitionEvent::TaskTransitionEvent(TaskTransitionEventData {
-                sequence: 0,
-                time: header.time,
-                source: header.source,
-                actor: header.actor,
-                reason: header.reason,
-                comment: None,
-                item_execution: task.uid.clone(),
-                item_id: task.item_id.clone(),
-                execution_number: task.execution_number,
-                transition: Some(verb),
-                from_state: Some(task.state.clone()),
-                to_state: to.clone(),
-                entries: None,
-                proposal: None,
-            }),
-        )));
-    let mut task = task.clone();
-    task.state = to;
-    task.end_time = Some(Box::new(act.at.clone()));
+        .push(Moved::checked(verb, to).event(act.header(), task, &moved)?);
+    let task = moved;
     ended.tasks.push(task);
     Ok(())
 }
 
-/// Opens the hold on a person's started task, with its `hold_opened` event.
-fn hold(open: &OpenTask<'_>, ending: &Ending, act: &Act<'_>, ended: &mut Ended, uid: HierObjectId) {
-    let task = open.execution;
-    let header = act.header();
-    ended
-        .events
-        .push(ExecutionEvent::StructureEvent(Box::new(StructureEvent {
-            sequence: 0,
-            time: header.time,
-            source: header.source,
-            actor: header.actor,
-            reason: header.reason,
-            comment: None,
-            kind: StructureEventKind::HoldOpened,
-            item_execution: Some(task.uid.clone()),
-            item_id: Some(task.item_id.clone()),
-            record: Some(uid.clone()),
-            code: None,
-            instant: None,
-        })));
-    ended.holds.push(hold::record(
+/// Opens the hold on a person's started task, with the event that
+/// creates it.
+fn hold(
+    open: &OpenTask<'_>,
+    ending: &Ending,
+    act: &Act<'_>,
+    ended: &mut Ended,
+    uid: HierObjectId,
+) -> Result<(), EventRefusal> {
+    let hold = hold::record(
         Subject {
             uid,
             work_plan_execution: ended.execution.uid.clone(),
-            task_execution: task.uid.clone(),
+            task_execution: open.execution.uid.clone(),
         },
         HoldCause::ExecutionEnd,
         ending.hold_outcome(),
         None,
         act.at.clone(),
-    ));
-}
-
-/// An `EXECUTION_STATUS_EVENT` of one status change.
-pub(crate) fn status_event(
-    act: &Act<'_>,
-    target: &HierObjectId,
-    from: &ExecutionStatus,
-    to: &ExecutionStatus,
-    related_execution: Option<HierObjectId>,
-) -> ExecutionEvent {
-    let header = act.header();
-    ExecutionEvent::ExecutionStatusEvent(Box::new(ExecutionStatusEvent::ExecutionStatusEvent(
-        ExecutionStatusEventData {
-            sequence: 0,
-            time: header.time,
-            source: header.source,
-            actor: header.actor,
-            reason: header.reason,
-            comment: None,
-            target: target.clone(),
-            from_status: Some(from.clone()),
-            to_status: to.clone(),
-            related_execution,
-        },
-    )))
+    );
+    ended
+        .events
+        .push(history::record(act.header(), None, &hold)?.ok_or(EventRefusal::Unchanged)?);
+    ended.holds.push(hold);
+    Ok(())
 }
 
 /// Whether the new definition of a replacement is loaded.
@@ -754,7 +664,7 @@ pub struct Replaced {
     /// The new execution, in `planned` with `replaces` naming the old.
     pub new: WorkPlanExecution,
     /// The new execution's first event.
-    pub created: WorkPlanExecutionCreatedEvent,
+    pub created: Pending,
 }
 
 /// Replaces a running execution with a new one for a newer version of its
@@ -814,30 +724,9 @@ pub fn replace(
         termination_time: None,
         history_head: replace.history_head.clone(),
     };
-    let header = replace.act.header();
-    let created = WorkPlanExecutionCreatedEvent {
-        sequence: 0,
-        time: header.time,
-        source: header.source,
-        actor: header.actor,
-        reason: header.reason,
-        comment: None,
-        target: new.uid.clone(),
-        from_status: None,
-        to_status: new.status.clone(),
-        related_execution: Some(old.uid.clone()),
-        definition: new.definition.clone(),
-        manifest: new.manifest.clone(),
-        modules: new.modules.clone(),
-        subject_kind: new.subject_kind.clone(),
-        subject: new.subject.clone(),
-        ehr_id: new.ehr_id.clone(),
-        time_zone: new.time_zone.clone(),
-        encounter: new.encounter.clone(),
-        based_on: new.based_on.clone(),
-        part_of: new.part_of.clone(),
-        replaces: new.replaces.clone(),
-    };
+    let created = history::record(replace.act.header(), None, &new)
+        .map_err(EndError::from)?
+        .ok_or(EndError::Event(EventRefusal::Unchanged))?;
     Ok(Replaced {
         old: ended,
         new,

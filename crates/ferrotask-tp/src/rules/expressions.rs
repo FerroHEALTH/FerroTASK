@@ -6,11 +6,9 @@
 use std::collections::BTreeSet;
 
 use openehr_base::v1_3::foundation_types::time::iso8601_duration::Iso8601Duration;
-use openehr_cds::draft::cds_3_0::logic::visibility::Visibility;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
 use openehr_cds::draft::cds_3_0::module::module_kind::ModuleKind;
-use openehr_proc::draft::proc_2_0::definition::boolean_context_expression::BooleanContextExpression;
 use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
@@ -29,41 +27,48 @@ struct Form<'e> {
 }
 
 impl<'a> Checker<'a> {
-    /// Checks a `CONTEXT_EXPRESSION` and returns the variables it reads;
-    /// `boolean` holds it to `BOOLEAN_CONTEXT_EXPRESSION`.
+    /// Checks a `CONTEXT_EXPRESSION` against the type its holding attribute
+    /// states, `holder`, or its own `type` where the holder leaves the type
+    /// open, and returns the variables it reads.
     pub(super) fn context_expression(
         &mut self,
         expression: &ContextExpression,
-        boolean: bool,
+        holder: Option<&str>,
     ) -> BTreeSet<String> {
-        match expression {
-            ContextExpression::BooleanContextExpression(b) => self.boolean_expression(b),
-            ContextExpression::ContextExpression(e) => {
-                if boolean {
-                    self.invariant("BOOLEAN_CONTEXT_EXPRESSION", "Inv_boolean");
+        let ty = match (expression.r#type.as_deref(), holder) {
+            (Some(own), Some(holder)) => {
+                if own != holder && !self.ports.expressions.conforms(own, holder) {
+                    self.refuse_at(
+                        "type",
+                        Fault::HolderType {
+                            found: own.to_owned(),
+                            holder: holder.to_owned(),
+                        },
+                    );
+                    return BTreeSet::new();
                 }
-                self.form(&Form {
-                    expression: e.expression.as_deref(),
-                    library_ref: e.library_ref.as_ref(),
-                    expression_name: e.expression_name.as_deref(),
-                    ty: &e.r#type,
-                })
+                own
             }
-        }
+            (Some(ty), None) | (None, Some(ty)) => ty,
+            (None, None) => {
+                self.refuse_at("type", Fault::UntypedExpression);
+                return BTreeSet::new();
+            }
+        };
+        self.form(&Form {
+            expression: expression.expression.as_deref(),
+            library_ref: expression.library_ref.as_ref(),
+            expression_name: expression.expression_name.as_deref(),
+            ty,
+        })
     }
 
-    /// Checks a `BOOLEAN_CONTEXT_EXPRESSION` and returns the variables it
-    /// reads.
-    pub(super) fn boolean_expression(&mut self, b: &BooleanContextExpression) -> BTreeSet<String> {
-        if b.r#type != "Boolean" {
-            self.invariant_at("type", "BOOLEAN_CONTEXT_EXPRESSION", "Inv_boolean");
-        }
-        self.form(&Form {
-            expression: b.expression.as_deref(),
-            library_ref: b.library_ref.as_ref(),
-            expression_name: b.expression_name.as_deref(),
-            ty: &b.r#type,
-        })
+    /// Checks a `CONTEXT_EXPRESSION` whose holder states `Boolean`.
+    pub(super) fn boolean_expression(
+        &mut self,
+        expression: &ContextExpression,
+    ) -> BTreeSet<String> {
+        self.context_expression(expression, Some("Boolean"))
     }
 
     fn form(&mut self, form: &Form<'_>) -> BTreeSet<String> {
@@ -106,9 +111,11 @@ impl<'a> Checker<'a> {
     /// definition of the library and its type, and the library's required
     /// inputs, which only its own data requirements may fill (D6).
     fn library_expression(&mut self, library: &DecisionModule, name: &str, declared: &str) {
-        let public = library.definitions.iter().flatten().find(|definition| {
-            definition.name == name && definition.visibility == Visibility::Public
-        });
+        let public = library
+            .definitions
+            .iter()
+            .flatten()
+            .find(|definition| definition.name == name && definition.public == Some(true));
         match public {
             None => self.refuse_at(
                 "expression_name",
@@ -131,7 +138,7 @@ impl<'a> Checker<'a> {
             }
         }
         for input in library.inputs.iter().flatten() {
-            if input.min >= 1 && input.data_requirement.is_none() {
+            if input.min.unwrap_or(0) >= 1 && input.data_requirement.is_none() {
                 self.refuse_at(
                     "library_ref",
                     Fault::DecisionCall(DecisionCallFault::LibraryInput(input.name.clone())),
@@ -233,48 +240,37 @@ impl<'a> Checker<'a> {
     /// Checks one context variable's own invariants and expressions.
     pub(super) fn variable(&mut self, variable: &ContextVariable) {
         match variable {
-            ContextVariable::ConstantVariable(v) => {
-                self.at("value", |checker| {
-                    checker.context_expression(&v.value, false);
-                });
-            }
             ContextVariable::ParameterVariable(v) => {
                 if let Some(default) = &v.default {
-                    if v.is_mandatory {
+                    if v.is_mandatory == Some(true) {
                         self.invariant_at("default", "PARAMETER_VARIABLE", "Inv_default_optional");
                     }
                     self.at("default", |checker| {
-                        checker.context_expression(default, false);
+                        checker.context_expression(default, Some(&v.r#type));
                     });
                 }
             }
             ContextVariable::LocalVariable(v) => {
                 if let Some(initial) = &v.initial {
                     self.at("initial", |checker| {
-                        checker.context_expression(initial, false);
+                        checker.context_expression(initial, Some(&v.r#type));
                     });
                 }
             }
             ContextVariable::ExternalVariable(v) => {
-                closed!(self, "refresh", "REFRESH_POLICY", v.refresh, RefreshPolicy);
-                if v.max_read_age.is_some() && v.refresh != RefreshPolicy::OnUse {
+                closed!(self, "refresh", "REFRESH_POLICY", opt v.refresh.as_ref(), RefreshPolicy);
+                let refresh = v.refresh.clone().unwrap_or(RefreshPolicy::OnUse);
+                if v.max_read_age.is_some() && refresh != RefreshPolicy::OnUse {
                     self.invariant_at("max_read_age", "EXTERNAL_VARIABLE", "Inv_read_age_on_use");
                 }
                 if let Some(age) = &v.max_read_age {
                     self.duration("max_read_age", age);
                 }
-                if v.refresh == RefreshPolicy::OnChange && v.data_requirements.is_none() {
+                if refresh == RefreshPolicy::OnChange && v.data_requirements.is_none() {
                     self.invariant_at(
                         "refresh",
                         "EXTERNAL_VARIABLE",
                         "Inv_change_needs_requirements",
-                    );
-                }
-                if v.data_requirements.is_some() && !v.patient_derived {
-                    self.invariant_at(
-                        "patient_derived",
-                        "EXTERNAL_VARIABLE",
-                        "Inv_patient_derived",
                     );
                 }
                 self.at("populating_call", |checker| {

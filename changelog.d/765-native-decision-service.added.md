@@ -1,7 +1,7 @@
 - The decision service of the CDS binding: `POST /decision_trigger`
   evaluates, for the EHR `openehr-ehr-id` names, every deployment whose `TRIGGER_BINDING` matches a
   `DECISION_TRIGGER` and answers a `DECISION_TRIGGER_RESULT`,
-  `GET /decision_service` lists one `DECISION_SERVICE_DESCRIPTOR` per
+  `GET /deployment` lists one `DECISION_SERVICE_DESCRIPTOR` per
   deployment that binds a trigger, and
   `POST /decision_record/{uid}/feedback` records a `CARD_FEEDBACK` on
   the result, refusing a card the result did not emit with `B-CARD`. An

@@ -15,6 +15,7 @@
 use openehr_proc::draft::proc_2_0::definition::choice_branch::ChoiceBranch;
 use openehr_proc::draft::proc_2_0::definition::choice_group::ChoiceGroup;
 use openehr_proc::draft::proc_2_0::definition::choice_kind::ChoiceKind;
+use openehr_proc::draft::proc_2_0::definition::confirmation_policy::ConfirmationPolicy;
 use openehr_proc::draft::proc_2_0::definition::override_policy::OverridePolicy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 
@@ -92,7 +93,10 @@ pub enum ChoiceError {
 }
 
 fn guarded(group: &ChoiceGroup) -> impl Iterator<Item = &ChoiceBranch> {
-    group.branches.iter().filter(|branch| !branch.is_default)
+    group
+        .branches
+        .iter()
+        .filter(|branch| branch.is_default != Some(true))
 }
 
 /// Returns the branch `id` of `group`.
@@ -113,7 +117,7 @@ fn default(group: &ChoiceGroup) -> Choice {
     group
         .branches
         .iter()
-        .find(|branch| branch.is_default)
+        .find(|branch| branch.is_default == Some(true))
         .map_or(Choice::NoBranch, |branch| Choice::Branch(branch.id.clone()))
 }
 
@@ -174,7 +178,13 @@ pub fn choose(group: &ChoiceGroup, guards: &Guards) -> Result<Choice, ChoiceErro
 /// Returns [`ChoiceError::Confirmation`] for a `confirmation` outside its
 /// set.
 pub fn effect(group: &ChoiceGroup, origin: Origin) -> Result<Effect, ChoiceError> {
-    let effect = confirmation::effect(&group.confirmation, origin)?;
+    let effect = confirmation::effect(
+        group
+            .confirmation
+            .as_ref()
+            .unwrap_or(&ConfirmationPolicy::Required),
+        origin,
+    )?;
     Ok(match group.choice_kind {
         ChoiceKind::Performer => Effect::AtOnce,
         _ => effect,
@@ -242,7 +252,11 @@ pub fn overridable(
     group: &ChoiceGroup,
     reason: Option<&DvCodedText>,
 ) -> Result<(), OverrideRefusal> {
-    match &group.r#override {
+    match group
+        .r#override
+        .as_ref()
+        .unwrap_or(&OverridePolicy::Prohibited)
+    {
         OverridePolicy::Prohibited => Err(OverrideRefusal::Prohibited),
         OverridePolicy::WithReason if reason.is_none() => Err(OverrideRefusal::NoReason),
         OverridePolicy::WithReason | OverridePolicy::Allowed => Ok(()),

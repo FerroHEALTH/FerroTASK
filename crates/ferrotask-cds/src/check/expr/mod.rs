@@ -23,7 +23,6 @@ use ferrotask_engine::expression::check as check_expression;
 use ferrotask_engine::expression::scope::Scope;
 use ferrotask_engine::expression::types::parse_type;
 use ferrotask_engine::expression::{Checked, ExpressionError, ExpressionErrorKind};
-use openehr_cds::draft::cds_3_0::logic::visibility::Visibility;
 use openehr_lang::v1_1::el::ast::{Expr, ExprKind};
 use openehr_lang::v1_1::el::types::ElType;
 
@@ -137,10 +136,10 @@ fn private_import(ctx: &Ctx<'_>, alias: &str, name: &str) -> bool {
     let module = imported.module();
     let public = items(&module.definitions)
         .iter()
-        .any(|d| d.name == name && d.visibility == Visibility::Public)
+        .any(|d| d.name == name && d.public == Some(true))
         || items(&module.functions)
             .iter()
-            .any(|f| f.name == name && f.visibility == Visibility::Public);
+            .any(|f| f.name == name && f.public == Some(true));
     !public
 }
 
@@ -350,7 +349,7 @@ fn bindings(ctx: &mut Ctx<'_>, pass: &mut Pass<'_>) {
         for (j, binding) in items(&import.input_bindings).iter().enumerate() {
             let Some(input) = items(&imported.module().inputs)
                 .iter()
-                .find(|input| input.name == binding.input)
+                .find(|input| input.name == binding.target)
             else {
                 continue;
             };

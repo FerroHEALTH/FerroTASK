@@ -11,7 +11,7 @@
 //! at the first schedule instant at or after the end of n; with neither,
 //! at the end of n. The gate is the new iteration's `earliest_start`, with
 //! the [`Slot::EarliestStart`] timer that wakes it. Every slot iteration n
-//! overran is recorded as a `STRUCTURE_EVENT` of kind `slot_skipped`, so no
+//! overran is recorded as an `OCCURRENCE_EVENT` of kind `slot_skipped`, so no
 //! slot is made up. [`first`] gates iteration 1 of a scheduled repeat at
 //! its first schedule instant.
 
@@ -22,14 +22,13 @@ use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::repeat_spec::RepeatSpec;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::timer_event::TimerEvent;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use openehr_proc::draft::proc_2_0::history::occurrence_kind::OccurrenceKind;
 
 use crate::arm::schedule::{Schedule, ScheduleFault};
-use crate::arm::{self, Appointments, ArmError, Slot, Timeline, Timer, instant_set};
+use crate::arm::{self, Appointments, ArmError, Slot, Timeline, Timer};
 use crate::execution::Act;
-use crate::history::{self, Attribution, EventRefusal, Header, Pending};
+use crate::history::{self, Attribution, EventRefusal, Header, Occurrence, Pending};
 use crate::phase::{Place, Reached, reach_instance, repeat_of};
 use crate::temporal::{self, Duration, DurationFault};
 
@@ -160,7 +159,7 @@ pub struct Ended<'a> {
 
 fn sequential<'a>(item: &'a PlanItem, id: &str) -> Result<&'a RepeatSpec, SequentialError> {
     repeat_of(item)
-        .filter(|repeat| !repeat.parallel)
+        .filter(|repeat| repeat.parallel != Some(true))
         .ok_or_else(|| SequentialError::NotSequential(id.to_owned()))
 }
 
@@ -285,40 +284,35 @@ pub fn next(
             record.get_or_insert_with(|| (group.uid.clone(), group.item_id.clone()));
         }
     }
+    let records: Vec<ItemExecution> = reached
+        .tasks
+        .iter()
+        .map(|task| ItemExecution::TaskExecution(Box::new(task.clone())))
+        .chain(
+            reached
+                .groups
+                .iter()
+                .map(|group| ItemExecution::GroupExecution(Box::new(group.clone()))),
+        )
+        .collect();
     for event in &mut reached.events {
-        if let ExecutionEvent::TaskTransitionEvent(transition) = event
-            && let TaskTransitionEvent::ItemExecutionCreatedEvent(created) = transition.as_mut()
-            && created.item_id == id
-        {
-            created.earliest_start = Some(Box::new(text.clone()));
+        for created in &records {
+            event.amend(created, &["earliest_start"])?;
         }
     }
     let (record, item_id) = record.ok_or(SequentialError::Count)?;
-    let header = || Header::new(ended.now, Attribution::system());
     let mut events = Vec::new();
     for slot in skipped {
-        events.push(instant_set(
-            StructureEventKind::SlotSkipped,
-            &record,
-            &item_id,
-            ended.timeline.text(slot),
-            ended.now,
+        events.push(history::occurrence(
+            Header::new(ended.now, Attribution::system()),
+            Occurrence {
+                item_execution: Some(record.clone()),
+                item_id: Some(item_id.clone()),
+                instant: Some(ended.timeline.text(slot)),
+                ..Occurrence::of(OccurrenceKind::SlotSkipped)
+            },
         )?);
     }
-    events.push(history::shape(
-        header(),
-        StructureEventKind::IterationCreated,
-        Some(record.clone()),
-        Some(item_id.clone()),
-        None,
-    )?);
-    events.push(instant_set(
-        StructureEventKind::EarliestStartSet,
-        &record,
-        &item_id,
-        text,
-        ended.now,
-    )?);
     Ok(Next::Iteration(Box::new(NextIteration {
         reached,
         events,
@@ -349,7 +343,7 @@ pub fn first(
     let Some(schedule) = &repeat.schedule else {
         return Ok(None);
     };
-    if repeat.parallel {
+    if repeat.parallel == Some(true) {
         return Ok(None);
     }
     Schedule::read(schedule, timeline.zone())

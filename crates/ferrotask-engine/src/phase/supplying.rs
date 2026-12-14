@@ -22,7 +22,7 @@ pub(super) fn parameters(
         if supplied.iter().any(|given| given.name == parameter.name) {
             continue;
         }
-        if parameter.is_mandatory {
+        if parameter.is_mandatory == Some(true) {
             return Err(CreateError::Missing(parameter.name.clone()));
         }
         if parameter.default.is_some() {

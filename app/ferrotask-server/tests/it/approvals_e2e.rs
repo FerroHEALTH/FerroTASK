@@ -79,8 +79,6 @@ fn calling_plan() -> Value {
                     "required": true,
                     "call": {
                         "_type": "DECISION_CALL",
-                        "service": {"_type": "DV_URI", "value": "urn:ferrotask:evaluation"},
-                        "operation": "evaluate",
                         "module": {"_type": "MODULE_ID", "value": MODULE_ID},
                         "output_map": [{"_type": "PARAMETER_MAPPING", "parameter": "note_count", "variable": "count"}],
                         "result_variable": "result"
@@ -132,7 +130,7 @@ async fn entries(case: &Case) -> Vec<String> {
 async fn through_the_routes() {
     let case = Box::pin(case()).await;
     let unresolved = "\"D5\" \"/plans/0/body/members/0/call/module\"".to_owned();
-    let (status, validated) = case.post("/definition/validation", &calling_plan()).await;
+    let (status, validated) = case.post("/definition?dry_run=true", &calling_plan()).await;
     assert_eq!(StatusCode::OK, status);
     assert!(rules(&validated).contains(&unresolved), "{validated}");
 
@@ -149,7 +147,7 @@ async fn through_the_routes() {
     assert_eq!(StatusCode::OK, status, "{read}");
     assert_eq!("DECISION_MODULE", read["definition"]["_type"]);
 
-    let (_, validated) = case.post("/definition/validation", &calling_plan()).await;
+    let (_, validated) = case.post("/definition?dry_run=true", &calling_plan()).await;
     assert!(
         !rules(&validated).contains(&unresolved),
         "the decision call resolves against the stored module: {validated}"
@@ -178,6 +176,7 @@ async fn through_the_routes() {
     let approving = (Method::POST, approve.as_str());
     let none = (None, None);
     let confirmed = json!({
+        "_type": "APPROVAL",
         "outputs": {"note_count": "observation_note"},
         "reason": "reviewed",
         "risk_reference": "risk-1"
@@ -195,13 +194,12 @@ async fn through_the_routes() {
         .await;
     assert_eq!(StatusCode::CONFLICT, status, "{refused}");
     assert_eq!("P-STATE", code(&refused), "{refused}");
-    let differs =
-        json!({"outputs": {"note_count": "score"}, "reason": "r", "risk_reference": "risk-1"});
+    let differs = json!({"_type": "APPROVAL", "outputs": {"note_count": "score"}, "reason": "r", "risk_reference": "risk-1"});
     let (status, _, differs) = case
         .act(Some("approver"), approving.clone(), none, Some(&differs))
         .await;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{differs}");
-    let unconfirmed = json!({"reason": "r", "risk_reference": "risk-1"});
+    let unconfirmed = json!({"_type": "APPROVAL", "reason": "r", "risk_reference": "risk-1"});
     let (status, _, unconfirmed) = case
         .act(
             Some("approver"),
@@ -234,14 +232,14 @@ async fn through_the_routes() {
     assert_eq!(StatusCode::OK, status);
     assert_eq!(module_hash, approvals[0]["artefact"]);
 
-    let grants = format!("/definition/{MODULE_ID}/automation_grant");
     let (status, _, grant) = case
         .act(
             Some("approver"),
-            (Method::POST, &grants),
+            (Method::POST, &approve),
             none,
             Some(&json!({
-                "actions": ["score"],
+                "_type": "AUTOMATION_GRANT",
+                "outputs": ["note_count"],
                 "reason": "safe",
                 "risk_reference": "risk-2",
                 "basis": {
@@ -254,20 +252,17 @@ async fn through_the_routes() {
         )
         .await;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{grant}");
+    assert_eq!("P-POLICY", code(&grant), "{grant}");
     assert!(
-        grant["violations"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|refusal| refusal.as_str().unwrap().contains("produces no")),
-        "a grant covers only actions the artefact produces: {grant}"
+        grant["detail"].as_str().unwrap().contains("score outputs"),
+        "a grant covers only score outputs of the module: {grant}"
     );
     let (status, _, _) = case
         .act(
             Some("approver"),
-            (Method::DELETE, &format!("{grants}/999")),
-            (Some("\"999::enabled\""), Some("description.value=\"r\"")),
-            None,
+            (Method::POST, &approve),
+            (Some("\"grant-999::enabled\""), None),
+            Some(&json!({"_type": "GRANT_WITHDRAWAL", "grant": "grant-999", "reason": "r"})),
         )
         .await;
     assert_eq!(StatusCode::NOT_FOUND, status);
@@ -434,6 +429,7 @@ async fn a_published_module_uploaded_through_the_api_is_served_by_the_hooks_cata
             (Method::POST, &format!("/definition/{SIGNED_ID}/approval")),
             (None, None),
             Some(&json!({
+                "_type": "APPROVAL",
                 "outputs": {"note_count": "observation_note"},
                 "reason": "reviewed",
                 "risk_reference": "risk-1"

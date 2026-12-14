@@ -40,14 +40,14 @@ impl Checker<'_> {
             self,
             "override",
             "OVERRIDE_POLICY",
-            start.r#override,
+            opt start.r#override.as_ref(),
             OverridePolicy
         );
         closed!(
             self,
             "confirmation",
             "CONFIRMATION_POLICY",
-            start.confirmation,
+            opt start.confirmation.as_ref(),
             ConfirmationPolicy
         );
         if start.events.is_none() && start.preconditions.is_none() && start.related.is_none() {
@@ -75,18 +75,18 @@ impl Checker<'_> {
     }
 
     pub(super) fn exit(&mut self, exit: &ExitSpec, holder: &str) {
-        closed!(self, "outcome", "EXIT_OUTCOME", exit.outcome, ExitOutcome);
+        closed!(self, "outcome", "EXIT_OUTCOME", opt exit.outcome.as_ref(), ExitOutcome);
         closed!(
             self,
             "confirmation",
             "CONFIRMATION_POLICY",
-            exit.confirmation,
+            opt exit.confirmation.as_ref(),
             ConfirmationPolicy
         );
         if exit.events.is_none() && exit.condition.is_none() {
             self.invariant("EXIT_SPEC", "Inv_not_empty");
         }
-        if exit.hold.is_some() && !exit.interrupting {
+        if exit.hold.is_some() && exit.interrupting != Some(true) {
             self.invariant_at("hold", "EXIT_SPEC", "Inv_hold_interrupting");
         }
         if let Some(hold) = &exit.hold {
@@ -130,10 +130,11 @@ impl Checker<'_> {
         if repeat.period.is_some() && repeat.schedule.is_some() {
             self.invariant("REPEAT_SPEC", "Inv_period_or_schedule");
         }
-        if repeat.instances.is_some() && !repeat.parallel {
+        let parallel = repeat.parallel == Some(true);
+        if repeat.instances.is_some() && !parallel {
             self.invariant_at("instances", "REPEAT_SPEC", "Inv_instances_parallel");
         }
-        if repeat.parallel && repeat.instances.is_none() && repeat.max_count.is_none() {
+        if parallel && repeat.instances.is_none() && repeat.max_count.is_none() {
             self.invariant_at("parallel", "REPEAT_SPEC", "Inv_parallel_bounded");
         }
         let counts_valid = repeat.min_count.is_none_or(|n| n >= 0)
@@ -146,7 +147,7 @@ impl Checker<'_> {
             self.invariant("REPEAT_SPEC", "Inv_counts");
         }
         if let Some(join) = repeat.join_count
-            && (!repeat.parallel || join < 1 || repeat.max_count.is_some_and(|max| join > max))
+            && (!parallel || join < 1 || repeat.max_count.is_some_and(|max| join > max))
         {
             self.invariant_at("join_count", "REPEAT_SPEC", "Inv_join_count");
         }
@@ -166,9 +167,9 @@ impl Checker<'_> {
         }
         let instances_type = repeat.instances.as_deref().map(|instances| {
             self.at("instances", |checker| {
-                checker.context_expression(instances, false);
+                checker.context_expression(instances, None);
             });
-            expression_type(instances).to_owned()
+            expression_type(instances).unwrap_or_default().to_owned()
         });
         let item_type = instances_type
             .as_deref()
@@ -182,7 +183,7 @@ impl Checker<'_> {
                 }
             }
         }
-        if repeat.instance_is_focus {
+        if repeat.instance_is_focus == Some(true) {
             if item_type.as_deref() == Some("PARTY_REF") {
                 self.focused += 1;
             } else {
@@ -278,7 +279,7 @@ impl Checker<'_> {
                 }
             }
             PlanEvent::StateTrigger(e) => {
-                closed!(self, "edge", "TRIGGER_EDGE", e.edge, TriggerEdge);
+                closed!(self, "edge", "TRIGGER_EDGE", opt e.edge.as_ref(), TriggerEdge);
                 let reads = self.at("condition", |checker| {
                     checker.boolean_expression(&e.condition)
                 });
@@ -290,7 +291,7 @@ impl Checker<'_> {
     fn appointment(&mut self, e: &AppointmentEvent) {
         closed!(self, "point", "ITEM_POINT", e.point, ItemPoint);
         self.at("appointment", |checker| {
-            checker.context_expression(&e.appointment, false);
+            checker.context_expression(&e.appointment, Some("OBJECT_REF"));
         });
         if let Some(offset) = &e.offset {
             self.duration("offset", offset);

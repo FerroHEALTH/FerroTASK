@@ -3,27 +3,26 @@
 
 //! The outputs a completing callback reports, bound through the call's
 //! `output_map` (PROC 2.0.0 draft, `SYSTEM_CALL`, `PARAMETER_MAPPING` and
-//! `CONTEXT_EVENT`; `docs/architecture.md` section 7.6).
+//! `RECORD_EVENT`; `docs/architecture.md` section 7.6).
 //!
 //! [`bind`] refuses an output the operation does not declare, then sets
 //! each mapped variable: to the reported value, held as the variable's
 //! type, or to `unknown` when the callback left the output out, as a
-//! decision call's missing output is. Each set records a `CONTEXT_EVENT`;
+//! decision call's missing output is. Each set records a `RECORD_EVENT`;
 //! no value enters the history.
 
 use std::collections::BTreeSet;
 
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
-use openehr_proc::draft::proc_2_0::definition::system_call::SystemCallData;
+use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
-use openehr_proc::draft::proc_2_0::history::context_event_kind::ContextEventKind;
 
 use super::Values;
 use crate::condition::context::{PlanContext, PlanContextError};
 use crate::condition::values::{ContextValues, ValueError};
-use crate::history::{self, Header, Pending};
+use crate::history::{self, EventRefusal, Header, Pending};
 use crate::system_call::Parameter;
 
 /// Outputs a callback cannot bind; nothing is set.
@@ -57,6 +56,9 @@ pub enum OutputError {
         #[source]
         source: ValueError,
     },
+    /// The history model refuses a value's event.
+    #[error(transparent)]
+    Event(EventRefusal),
 }
 
 /// The values a callback sets, with their events in order.
@@ -64,7 +66,7 @@ pub enum OutputError {
 pub struct Bound {
     /// The context values to write.
     pub values: Vec<ContextValue>,
-    /// One `CONTEXT_EVENT` per value.
+    /// One `RECORD_EVENT` per value.
     pub events: Vec<Pending>,
 }
 
@@ -82,7 +84,7 @@ pub struct Bound {
 )]
 pub fn bind(
     plan: &WorkPlan,
-    call: &SystemCallData,
+    call: &SystemCall,
     (reported, declared): (&Values, &[Parameter]),
     execution: &HierObjectId,
     header: &Header,
@@ -107,7 +109,7 @@ pub fn bind(
             continue;
         };
         let output = || mapping.parameter.clone();
-        let (state, value, kind) = match reported.values().get(&mapping.parameter) {
+        let (state, value) = match reported.values().get(&mapping.parameter) {
             Some(raw) => {
                 let json: serde_json::Value =
                     serde_json::from_str(raw.get()).map_err(|source| OutputError::Json {
@@ -120,16 +122,13 @@ pub fn bind(
                         output: output(),
                         source,
                     })?;
-                (
-                    ValueState::Present,
-                    Some(Box::new(json)),
-                    ContextEventKind::Set,
-                )
+                (ValueState::Present, Some(Box::new(json)))
             }
             // NOTE: PROC 2.0.0 draft, decision tasks, `completed`: each mapped output sets its variable with its state, so one left out is unknown.
-            None => (ValueState::Unknown, None, ContextEventKind::BecameUnknown),
+            None => (ValueState::Unknown, None),
         };
-        bound.values.push(ContextValue {
+        let value = ContextValue {
+            uid: history::value_uid(execution, None, variable),
             work_plan_execution: execution.clone(),
             variable: variable.clone(),
             scope: None,
@@ -137,10 +136,11 @@ pub fn bind(
             value,
             as_of: header.time().clone(),
             source: None,
-        });
+        };
         bound
             .events
-            .push(history::context(header.clone(), variable, kind));
+            .push(history::value_set(header.clone(), &value).map_err(OutputError::Event)?);
+        bound.values.push(value);
     }
     Ok(bound)
 }

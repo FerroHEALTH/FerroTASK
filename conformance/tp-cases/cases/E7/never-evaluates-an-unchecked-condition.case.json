@@ -22,9 +22,8 @@
               "confirmation": "required",
               "preconditions": [
                 {
-                  "_type": "BOOLEAN_CONTEXT_EXPRESSION",
-                  "expression": "$sepsis_likely > 2",
-                  "type": "Boolean"
+                  "_type": "CONTEXT_EXPRESSION",
+                  "expression": "$sepsis_likely > 2"
                 }
               ]
             }

@@ -26,9 +26,15 @@ fn a_confirmed_proposal_is_the_confirming_persons_act() {
             .as_deref()
             .map(|t| t.value.as_str())
     );
-    assert_eq!(StructureEventKind::ProposalConfirmed, decided.event.kind);
-    assert_eq!(EventSource::Performer, decided.event.source);
-    assert_eq!(Some(Box::new(person())), decided.event.actor);
+    assert_eq!("confirmed", json(&decided.event)["change"]["state"]);
+    assert_eq!(
+        EventSource::Performer.as_str(),
+        json(&decided.event)["source"]
+    );
+    assert_eq!(
+        serde_json::to_value(person()).unwrap(),
+        json(&decided.event)["actor"]
+    );
     assert_eq!(
         Some(Act::Task(Move {
             verb: TaskTransition::Enable,
@@ -181,3 +187,38 @@ fn a_confirmed_data_absent_proposal_starts_the_task_early() {
 }
 
 // Rejecting.
+
+#[test]
+fn a_confirmed_priority_proposal_sets_its_priority_on_the_task() {
+    let now = at("2027-01-04T12:05:00Z");
+    let target = task(PERSON, TaskState::Available, None);
+    let proposed = pending(ProposalKind::Priority, None, &target);
+    assert_eq!(Some(Box::new(stat())), proposed.priority);
+    let decided = proposal::confirm(
+        &proposed,
+        Decider::Performer,
+        person(),
+        &target,
+        stamp(5, &now),
+    )
+    .unwrap();
+    assert_eq!(Some(Act::Priority(stat())), decided.act);
+}
+
+#[test]
+fn a_priority_proposal_names_its_priority_and_no_other_kind_does() {
+    let now = at("2027-01-04T12:00:00Z");
+    let target = task(PERSON, TaskState::Available, None);
+    let mut bare = candidate(ProposalKind::Priority, None);
+    bare.priority = None;
+    assert!(matches!(
+        proposal::propose(bare, &target, Prior::None, stamp(4, &now)),
+        Err(ProposalRefusal::PriorityMismatch)
+    ));
+    let mut enable = candidate(ProposalKind::Enable, Some(TaskTransition::Enable));
+    enable.priority = Some(stat());
+    assert!(matches!(
+        proposal::propose(enable, &planned_enable(), Prior::None, stamp(4, &now)),
+        Err(ProposalRefusal::PriorityMismatch)
+    ));
+}

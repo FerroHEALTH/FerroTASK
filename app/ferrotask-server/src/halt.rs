@@ -26,7 +26,6 @@ use ehds_logging::record::Outcome;
 use crate::audit::AccessLog;
 use crate::audit::step::{self, Step};
 use crate::journal::Lane;
-use crate::priority::Priorities;
 use crate::settings::rights::{Person, Role};
 
 /// A halt step the service refuses; nothing was stored.
@@ -90,7 +89,6 @@ pub struct HaltService {
     store: Store,
     lane: Arc<Lane>,
     access: AccessLog,
-    priorities: Option<Priorities>,
 }
 
 impl std::fmt::Debug for HaltService {
@@ -122,16 +120,7 @@ impl HaltService {
             store,
             lane,
             access,
-            priorities: None,
         }
-    }
-
-    /// The service with every halt also reverting each A2b priority it
-    /// ended, through `priorities` (`docs/architecture.md` section 10.1).
-    #[must_use]
-    pub fn with_priorities(mut self, priorities: Priorities) -> Self {
-        self.priorities = Some(priorities);
-        self
     }
 
     /// Sets the switch `scope` for `person`, recording `reason`.
@@ -233,9 +222,6 @@ impl HaltService {
             .await
             .map_err(|error| Refusal::Store(error.into()))?;
         self.lane.committed();
-        if let (true, Some(priorities)) = (halted, &self.priorities) {
-            priorities.after_change().await;
-        }
         Ok(appended.seq)
     }
 

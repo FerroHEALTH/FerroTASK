@@ -53,9 +53,9 @@ fn step_with(to: &str, events: Vec<ExecutionEvent>) -> Step {
     }
 }
 
-/// A step from `from` by `verb` to `to`, with its event.
-fn step(from: &'static str, verb: &'static str, to: &'static str) -> Step {
-    step_with(to, vec![moved(0, item(), from, verb, to)])
+/// A step by `verb` into `to`, with its event.
+fn step(verb: &'static str, to: &'static str) -> Step {
+    step_with(to, vec![moved(0, item(), verb, to)])
 }
 
 /// Returns once `count` application sessions wait on a row lock, as the
@@ -108,7 +108,7 @@ async fn concurrent_transitions_on_one_task_give_one_success_and_one_conflict() 
         tokio::spawn(async move {
             transition::apply(&pool, task, 0, RECORDING, move |row| {
                 assert_eq!(0, row.row_version);
-                Ok::<_, std::io::Error>(step("available", verb, to))
+                Ok::<_, std::io::Error>(step(verb, to))
             })
             .await
         })
@@ -140,19 +140,18 @@ async fn concurrent_transitions_on_one_task_give_one_success_and_one_conflict() 
         .unwrap();
     assert_eq!(("underway".to_owned(), 1), state);
     assert_eq!(
-        Some(moved(5, item(), "available", "commence", "underway")),
+        Some(moved(5, item(), "commence", "underway")),
         history::decode(&rows[0].event_kind, &rows[0].body).unwrap(),
         "the event records the move that applied"
     );
 
     // Two transitions racing from version 1, in whatever order they run.
-    let from = "underway";
     let (one, two) = tokio::join!(
         transition::apply(application.pool(), task, 1, RECORDING, |_| {
-            Ok::<_, std::io::Error>(step(from, "suspend", "suspended"))
+            Ok::<_, std::io::Error>(step("suspend", "suspended"))
         }),
         transition::apply(application.pool(), task, 1, RECORDING, |_| {
-            Ok::<_, std::io::Error>(step(from, "finish", "completed"))
+            Ok::<_, std::io::Error>(step("finish", "completed"))
         }),
     );
     let outcomes = [one, two];
@@ -215,7 +214,7 @@ async fn a_refused_or_failed_transition_stores_nothing() {
             service: None,
             keyring: None,
         },
-        |_| Ok::<_, std::io::Error>(step("available", "commence", "underway")),
+        |_| Ok::<_, std::io::Error>(step("commence", "underway")),
     )
     .await;
     assert!(matches!(
@@ -226,7 +225,7 @@ async fn a_refused_or_failed_transition_stores_nothing() {
     let mismatch = transition::apply(application.pool(), task, 0, RECORDING, |_| {
         Ok::<_, std::io::Error>(step_with(
             "underway",
-            vec![moved(0, item(), "planned", "enable", "available")],
+            vec![moved(0, item(), "enable", "available")],
         ))
     })
     .await;
@@ -238,7 +237,7 @@ async fn a_refused_or_failed_transition_stores_nothing() {
     let elsewhere = transition::apply(application.pool(), task, 0, RECORDING, |_| {
         Ok::<_, std::io::Error>(step_with(
             "underway",
-            vec![moved(0, ITEM_NAMED, "available", "commence", "underway")],
+            vec![moved(0, ITEM_NAMED, "commence", "underway")],
         ))
     })
     .await;
@@ -269,7 +268,7 @@ async fn a_refused_or_failed_transition_stores_nothing() {
     let unwritten = transition::apply(application.pool(), task, 0, RECORDING, |_| {
         Ok::<_, std::io::Error>(step_with(
             "available",
-            vec![moved(0, item(), "available", "commence", "underway")],
+            vec![moved(0, item(), "commence", "underway")],
         ))
     })
     .await;
@@ -278,7 +277,7 @@ async fn a_refused_or_failed_transition_stores_nothing() {
         Err(TransitionError::Write(ExecutionError::Mismatch))
     ));
     let missing = transition::apply(application.pool(), ITEM_NAMED, 0, RECORDING, |_| {
-        Ok::<_, std::io::Error>(step("available", "commence", "underway"))
+        Ok::<_, std::io::Error>(step("commence", "underway"))
     })
     .await;
     assert!(matches!(missing, Err(TransitionError::NotFound)));
@@ -334,7 +333,7 @@ async fn three_rows(application: &Store, key: &SubjectKey) {
     .await
     .unwrap();
     history::append_event(&mut tx, target, |sequence| {
-        moved(sequence, ITEM_NAMED, "planned", "enable", "available")
+        moved(sequence, ITEM_NAMED, "enable", "available")
     })
     .await
     .unwrap();
@@ -357,11 +356,7 @@ async fn history_rows_carry_the_proc_events_and_verify() {
     three_rows(&application, &key).await;
     let rows = history::rows(application.pool(), INSTANCE).await.unwrap();
     assert_eq!(
-        vec![
-            "WORK_PLAN_EXECUTION_CREATED_EVENT",
-            "TASK_TRANSITION_EVENT",
-            "CONTEXT_EVENT"
-        ],
+        vec!["RECORD_EVENT", "TASK_TRANSITION_EVENT", "RECORD_EVENT"],
         rows.iter()
             .map(|row| row.event_kind.as_str())
             .collect::<Vec<_>>()
@@ -380,7 +375,7 @@ async fn history_rows_carry_the_proc_events_and_verify() {
         history::decode(&rows[0].event_kind, &opened).unwrap()
     );
     assert_eq!(
-        Some(moved(2, ITEM_NAMED, "planned", "enable", "available")),
+        Some(moved(2, ITEM_NAMED, "enable", "available")),
         history::decode(&rows[1].event_kind, &rows[1].body).unwrap()
     );
     assert_eq!(None, rows[2].key_id, "a context change names no subject");

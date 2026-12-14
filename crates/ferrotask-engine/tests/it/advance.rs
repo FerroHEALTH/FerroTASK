@@ -59,7 +59,7 @@ fn started(mut item: serde_json::Value) -> serde_json::Value {
         "_type": "START_SPEC",
         "override": "prohibited",
         "confirmation": "none",
-        "preconditions": [{"_type": "BOOLEAN_CONTEXT_EXPRESSION", "expression": "ready", "type": "Boolean"}]
+        "preconditions": [{"_type": "CONTEXT_EXPRESSION", "expression": "ready", "type": "Boolean"}]
     });
     item
 }
@@ -278,7 +278,7 @@ mod sequential {
             "parallel": false,
             "max_count": 3,
             "instance_is_focus": false,
-            "until_condition": {"_type": "BOOLEAN_CONTEXT_EXPRESSION", "expression": "ready", "type": "Boolean"}
+            "until_condition": {"_type": "CONTEXT_EXPRESSION", "expression": "ready", "type": "Boolean"}
         });
         let item = group("sequential", "all", &[repeated, performable("t1")]);
         let mut records = records(&reached(&item));

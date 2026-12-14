@@ -35,7 +35,7 @@ use uuid::Uuid;
 
 use crate::appointment::Booked;
 use crate::execution::{Change, ExecutionError};
-use crate::executor::{ExecutorError, minter, pending};
+use crate::executor::{ExecutorError, minter};
 use crate::timing::{self, Resolving};
 use crate::transition::Recording;
 use crate::unit::{State, Unit};
@@ -388,15 +388,7 @@ async fn reach<C: CdrPort + Sync>(
         .map(ItemExecution::from)
         .chain(reached.tasks.iter().cloned().map(ItemExecution::from))
         .collect();
-    timing::create(
-        tx,
-        execution_id,
-        &items,
-        &bound,
-        pending(events)?,
-        recording,
-    )
-    .await?;
+    timing::create(tx, execution_id, &items, &bound, events, recording).await?;
     let key = recording.subject;
     arm_reach(tx, execution_id, &state.definition, &armed, &items, key).await?;
     let uids: Vec<HierObjectId> = reached.tasks.iter().map(|task| task.uid.clone()).collect();
@@ -510,14 +502,14 @@ async fn follow_body(
     let at = Header::new(now, ferrotask_engine::history::Attribution::system())
         .time()
         .clone();
-    let (ended, event) = phase::terminate(&state.work_plan.record, status, &at);
+    let (ended, event) = phase::terminate(&state.work_plan.record, status, &at)?;
     tx.write(
         execution_id,
         &Change {
             work_plan: Some((&ended, state.work_plan.row_version)),
             ..Change::default()
         },
-        vec![Pending::new(event)?],
+        vec![event],
         recording,
     )
     .await?;

@@ -3,7 +3,8 @@
   "rule": "R-RESULT-UNKNOWN",
   "title": "master13 R-RESULT-UNKNOWN: get_result of a uid the service never made is refused",
   "module": {
-    "base": "cha2ds2_vasc"
+    "base": "cha2ds2_vasc",
+    "edits": []
   },
   "expect": {
     "result_unknown": true

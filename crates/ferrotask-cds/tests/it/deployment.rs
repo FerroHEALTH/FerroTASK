@@ -129,23 +129,22 @@ fn a_ceiling_above_the_modules() {
     let found = deploy(&example(), &deployment);
     assert_eq!(
         found,
-        [(
-            LoadCode::Ceiling,
-            "/intended_use/automation_ceiling".to_owned()
-        )]
+        [(LoadCode::Ceiling, "/automation_ceiling".to_owned())]
     );
 }
 
 #[test]
 fn a_new_deployment_of_a_deprecated_module() {
     let mut module = example();
-    module["lifecycle_state"] = "deprecated".into();
     module["description"]["lifecycle_state"] = "deprecated".into();
     module["id"]["value"] = "org.example::cha2ds2_vasc.v1.0.0".into();
     let found = deploy(&module, &Deployment::default());
     assert_eq!(
         found,
-        [(LoadCode::Deprecated, "/lifecycle_state".to_owned())]
+        [(
+            LoadCode::Deprecated,
+            "/description/lifecycle_state".to_owned()
+        )]
     );
     let existing = Deployment {
         new: false,

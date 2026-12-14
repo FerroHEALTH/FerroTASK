@@ -75,7 +75,7 @@ async fn move_task(
     store: &Store,
     execution: Uuid,
     key: Option<&SubjectKey>,
-    (from, verb, to): (&str, &str, &str),
+    (verb, to): (&str, &str),
 ) {
     let mut tx = store.pool().begin().await.unwrap();
     let task = task_of(execution);
@@ -91,7 +91,7 @@ async fn move_task(
             }],
             ..Change::default()
         },
-        records::pending([events::moved(0, task, from, verb, to)]),
+        records::pending([events::moved(0, task, verb, to)]),
         recording(key),
     )
     .await
@@ -111,7 +111,7 @@ async fn cancel(store: &Store, execution: Uuid, key: Option<&SubjectKey>) {
             work_plan: Some((&ended, stored.row_version)),
             ..Change::default()
         },
-        records::pending([events::status(0, execution, "active", "cancelled", None)]),
+        records::pending([events::status(0, execution, "cancelled", None)]),
         recording(key),
     )
     .await
@@ -187,13 +187,13 @@ async fn ending_a_task_leaves_its_scope_and_disarms_its_timers_only() {
         .unwrap();
     arm(&store, execution, task_scope, "task-timeout").await;
     arm(&store, execution, plan_scope, "plan-timeout").await;
-    move_task(&store, execution, None, ("available", "start", "underway")).await;
+    move_task(&store, execution, None, ("start", "underway")).await;
     assert_eq!(
         vec!["plan-timeout", "task-timeout"],
         armed(&store, execution).await,
         "a task that moves on without ending keeps its arms"
     );
-    move_task(&store, execution, None, ("underway", "finish", "completed")).await;
+    move_task(&store, execution, None, ("finish", "completed")).await;
     assert_eq!(None, scope_of(&store, execution, task_of(execution)).await);
     assert_eq!(
         vec!["plan-timeout"],
@@ -298,13 +298,7 @@ async fn no_arm_outlives_its_record_s_scope_over_executions() {
         }
         let cancelled = match rng.below(3) {
             0 => {
-                move_task(
-                    &store,
-                    execution,
-                    None,
-                    ("available", "cancel", "cancelled"),
-                )
-                .await;
+                move_task(&store, execution, None, ("cancel", "cancelled")).await;
                 false
             }
             1 => {

@@ -28,7 +28,6 @@
               "_type": "PARAMETER_VARIABLE",
               "name": "target_volume",
               "type": "Integer",
-              "patient_derived": false,
               "is_mandatory": false
             }
           ],
@@ -90,8 +89,8 @@
           "/timeline_origin/value": "2027-01-05T08:00:00Z"
         },
         "events": [
-          "CONTEXT_EVENT",
-          "EXECUTION_UPDATED_EVENT"
+          "RECORD_EVENT",
+          "RECORD_EVENT"
         ]
       }
     },

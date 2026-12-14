@@ -8,9 +8,7 @@
 //! the window before the lift, so each change holds again:
 //!
 //! - an approval, a grant withdrawal and a user mapping retirement;
-//! - a clinician's priority reset and pin clear, a contest of a priority
-//!   and its reviewer's outcome, after which the contested value goes
-//!   back to the priority before it.
+//! - a contest of a score and its reviewer's outcome.
 //!
 //! The CDR is a stub, since no change of the window reads it. Each case
 //! says it skipped and returns at once without `FERROTASK_E2E=1`.
@@ -19,34 +17,25 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ferrotask_engine::cdr::EhrId;
-use ferrotask_engine::worklist::Priority;
 use ferrotask_server::halt::HaltService;
 use ferrotask_server::journal::Lane;
 use ferrotask_server::recovery::replay_window;
 use ferrotask_store::approval::{Approval, Enabling, Withdrawal, approve, enable, withdraw};
 use ferrotask_store::artefact::{ApprovalState, state, withdrawn};
-use ferrotask_store::contest::{self, Contesting, Outcome, Output, Reverts, Reviewing};
+use ferrotask_store::contest::{self, Contesting, Outcome, Output, Reviewing};
 use ferrotask_store::decision::{self, NewRecord};
-use ferrotask_store::execution;
 use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::journal::replay::Replayed;
-use ferrotask_store::priority::{self, Applying, Reset};
-use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use ferrotask_store::subject;
 use ferrotask_store::user_mapping::{self, Proposal};
-use jiff::ZonedDateTime;
-use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
-use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
-use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use uuid::Uuid;
 use wiremock::MockServer;
 
 use crate::deploy_e2e::run as sql;
 use crate::recovery_e2e::adapter as stub_adapter;
 use crate::restore_drill_e2e::{
-    EXECUTION, POLICY, activated, anchored, count, file_sink, kek, keyring, kinds, lookup,
-    privacy_key, signer,
+    POLICY, anchored, count, file_sink, kek, keyring, kinds, lookup, privacy_key, signer,
 };
 use crate::restored::{copy, maintenance, restore};
 use crate::settings_e2e::{Stores, admin, admitted, seeded};
@@ -54,23 +43,8 @@ use crate::settings_e2e::{Stores, admin, admitted, seeded};
 /// The draft artefact the window approves.
 const DRAFT: [u8; 32] = crate::deploy_e2e::EMPTY_OBJECT;
 
-/// The decision record whose priority the window contests.
+/// The decision record whose score the window contests.
 const DECISION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_d0c1);
-
-fn party(name: &str) -> PartyProxy {
-    PartyProxy::PartyIdentified(
-        PartyIdentifiedData {
-            external_ref: None,
-            name: Some(name.to_owned()),
-            identifiers: None,
-        }
-        .into(),
-    )
-}
-
-fn at(text: &str) -> ZonedDateTime {
-    text.parse().unwrap()
-}
 
 /// A migrated store with its settings, its lane published, and a copy of
 /// it taken; `before` runs between the settings and the copy.
@@ -153,6 +127,7 @@ async fn an_approval_a_grant_withdrawal_and_a_user_mapping_retirement_hold_again
         crate::restore_drill_e2e::approved(stores).await;
         draft(stores).await;
         let actions = vec!["score".to_owned()];
+        let outputs = vec!["out".to_owned()];
         let mut tx = stores.application.pool().begin().await.unwrap();
         let enabled = enable(
             &mut tx,
@@ -161,6 +136,8 @@ async fn an_approval_a_grant_withdrawal_and_a_user_mapping_retirement_hold_again
             &Enabling {
                 artefact: &artefact(),
                 actions: &actions,
+                tasks: &[],
+                outputs: &outputs,
                 approver: "approver-2",
                 reason: "safe",
                 risk_reference: "risk-2",
@@ -276,57 +253,17 @@ async fn an_approval_a_grant_withdrawal_and_a_user_mapping_retirement_hold_again
     lift(&stores, &lane).await;
 }
 
-/// The open tasks of [`EXECUTION`] with their priority codes, by item id.
-async fn priorities(stores: &Stores, key: &SubjectKey) -> Vec<(String, Option<String>, Uuid)> {
-    let mut connection = stores.application.pool().acquire().await.unwrap();
-    let mut found: Vec<_> = execution::items(&mut connection, EXECUTION, Some(key))
-        .await
-        .unwrap()
-        .into_iter()
-        .filter_map(|stored| match stored.record {
-            ItemExecution::TaskExecution(task) if task.state.as_str() == "available" => Some((
-                task.item_id.clone(),
-                task.priority
-                    .as_deref()
-                    .map(|code| code.defining_code.code_string.clone()),
-                execution::uuid(&task.uid).unwrap(),
-            )),
-            _ => None,
-        })
-        .collect();
-    found.sort();
-    found
-}
-
-/// The `worklist_priority` row kinds of the task `task`, in order.
-async fn rows(stores: &Stores, task: Uuid) -> Vec<String> {
-    sqlx::query_scalar(
-        "SELECT kind FROM worklist_priority WHERE task_execution_id = $1 ORDER BY priority_id",
-    )
-    .bind(task)
-    .fetch_all(stores.owner.pool())
-    .await
-    .unwrap()
-}
-
 #[tokio::test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "the drill runs the restore procedure's steps in order, each checked where it happens"
-)]
-async fn a_reset_a_pin_clear_a_contest_and_its_outcome_hold_again() {
-    let case = "a_reset_a_pin_clear_a_contest_and_its_outcome_hold_again";
+async fn a_contest_and_its_outcome_hold_again() {
+    let case = "a_contest_and_its_outcome_hold_again";
     if !admitted(case) {
         return;
     }
-    let server = MockServer::start().await;
-    let cdr = stub_adapter(&server);
     let ehr = EhrId::new("7d44b88c-4199-4bad-97dc-d78268e01398".to_owned());
     let (stores, lane, maintenance) = copied(async |stores: &Stores, _: &Lane| {
         let key = subject::key_for(stores.application.pool(), ehr.as_str(), &lookup(), &kek())
             .await
             .unwrap();
-        activated(stores, &ehr, &key, &cdr).await;
         let mut tx = stores.application.pool().begin().await.unwrap();
         decision::write(
             &mut tx,
@@ -340,72 +277,11 @@ async fn a_reset_a_pin_clear_a_contest_and_its_outcome_hold_again() {
         )
         .await
         .unwrap();
-        let (now, service, decision) = (
-            at("2027-01-04T13:00:00+00:00[UTC]"),
-            party("ferrotask-service"),
-            DECISION.to_string(),
-        );
-        priority::apply(
-            &mut tx,
-            &Applying {
-                subject: &key,
-                code: Priority::Urgent,
-                artefact_hash: &artefact(),
-                grant_id: 7,
-                template_hashes: &[[0x0c; 32]],
-                decision_record: &decision,
-                now: &now,
-                service: &service,
-                data_category: "default",
-            },
-        )
-        .await
-        .unwrap();
         tx.commit().await.unwrap();
     })
     .await;
-    let key = subject::key_for(stores.application.pool(), ehr.as_str(), &lookup(), &kek())
-        .await
-        .unwrap();
-    let before = priorities(&stores, &key).await;
-    assert_eq!(
-        vec![Some("urgent"), Some("urgent")],
-        before
-            .iter()
-            .map(|task| task.1.as_deref())
-            .collect::<Vec<_>>(),
-        "the act set every open task"
-    );
-    let (first, second) = (before[0].2, before[1].2);
 
-    // The lost window: the first task reset and its pin cleared, then the
-    // decision contested and the contest rejected.
-    let (now, nurse, service) = (
-        at("2027-01-04T14:00:00+00:00[UTC]"),
-        party("nurse-a"),
-        party("ferrotask-service"),
-    );
-    let mut tx = stores.application.pool().begin().await.unwrap();
-    priority::reset(
-        &mut tx,
-        &kek(),
-        lane.signer(),
-        lane.view(),
-        &Reset {
-            task: first,
-            priority: Some(Priority::Routine),
-            performer: &nurse,
-            by: "nurse-a",
-            now: &now,
-            data_category: "default",
-        },
-    )
-    .await
-    .unwrap();
-    priority::clear_pin(&mut tx, lane.signer(), lane.view(), first, "nurse-b")
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
+    // The lost window: the decision's score contested and the contest upheld.
     let mut tx = stores.application.pool().begin().await.unwrap();
     let contested = contest::contest(
         &mut tx,
@@ -414,12 +290,9 @@ async fn a_reset_a_pin_clear_a_contest_and_its_outcome_hold_again() {
         lane.view(),
         &Contesting {
             decision_record: DECISION,
-            output: Output::WorklistPriority,
+            output: Output::Score,
             statement: "my results were read wrongly",
             by: "privacy-1",
-            now: &now,
-            service: &service,
-            data_category: "default",
         },
     )
     .await
@@ -431,9 +304,9 @@ async fn a_reset_a_pin_clear_a_contest_and_its_outcome_hold_again() {
         lane.view(),
         &Reviewing {
             contest: contested.contest,
-            outcome: &Outcome::Rejected,
+            outcome: &Outcome::Upheld,
             reviewer: "reviewer-1",
-            reason: "the inputs were current",
+            reason: "the inputs were stale",
         },
     )
     .await
@@ -442,24 +315,17 @@ async fn a_reset_a_pin_clear_a_contest_and_its_outcome_hold_again() {
     lane.pass(POLICY).await.unwrap();
 
     restore(&maintenance).await;
-    assert_eq!(vec!["value".to_owned()], rows(&stores, second).await);
     assert_eq!(
         0,
         count(&stores, "SELECT count(*) FROM contest").await,
         "the restored store lost the contest"
     );
     let (kinds, lane) = replayed(&stores).await;
-    assert_eq!(vec![Replayed::Applied; 4], kinds);
+    assert_eq!(vec![Replayed::Applied; 2], kinds);
     assert_eq!(
-        vec![
-            "value".to_owned(),
-            "reset".to_owned(),
-            "pin_clear".to_owned(),
-            "contest".to_owned(),
-            "review".to_owned()
-        ],
-        rows(&stores, first).await,
-        "the reset, the pin clear, the contest's pin and the outcome hold again"
+        1,
+        count(&stores, "SELECT count(*) FROM contest_outcome").await,
+        "the contest and its outcome hold again"
     );
     let mut connection = stores.application.pool().acquire().await.unwrap();
     assert_eq!(
@@ -473,29 +339,4 @@ async fn a_reset_a_pin_clear_a_contest_and_its_outcome_hold_again() {
     );
     drop(connection);
     lift(&stores, &lane).await;
-
-    // The sweep after the lift sets back the value the restore brought back.
-    let mut tx = stores.application.pool().begin().await.unwrap();
-    contest::revert_contested(
-        &mut tx,
-        &kek(),
-        None,
-        &Reverts {
-            now: &at("2027-01-05T08:00:00+00:00[UTC]"),
-            service: &service,
-            data_category: "default",
-        },
-    )
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
-    assert_eq!(
-        vec![None, None],
-        priorities(&stores, &key)
-            .await
-            .iter()
-            .map(|task| task.1.clone())
-            .collect::<Vec<_>>(),
-        "a contested value goes back to the priority before it"
-    );
 }

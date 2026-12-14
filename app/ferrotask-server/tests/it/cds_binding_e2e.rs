@@ -11,7 +11,7 @@
 
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_server::settings::rights::{Person, Role};
-use ferrotask_store::decision::{self, UNATTENDED_ACT};
+use ferrotask_store::decision;
 use std::sync::Arc;
 
 use ferrotask_server::api::Operations;
@@ -67,7 +67,6 @@ pub(crate) fn operations(
             Arc::clone(&kek),
             Arc::clone(&lane),
             log.clone(),
-            "ferrotask-service",
         ),
         mappings: ferrotask_server::user_mapping::UserMappings::new(
             stores.application.clone(),
@@ -240,14 +239,7 @@ async fn evaluated() {
 async fn triggered(case: &Case, officer: &str) {
     let none = (None, None);
     let ehr = &case.ehr_id;
-    let (status, _, listed) = send(
-        case,
-        officer,
-        (Method::GET, "/decision_service"),
-        none,
-        None,
-    )
-    .await;
+    let (status, _, listed) = send(case, officer, (Method::GET, "/deployment"), none, None).await;
     assert_eq!(StatusCode::OK, status, "{listed}");
     assert_eq!(MODULE_ID, listed[0]["module"]["value"], "{listed}");
     assert_eq!("Notes", listed[0]["title"], "{listed}");
@@ -257,26 +249,34 @@ async fn triggered(case: &Case, officer: &str) {
         "{listed}"
     );
     let draft: Value = serde_json::from_str(&ferrotask_testkit::seed::note(0)).unwrap();
-    let edit = json!({
-        "_type": "DECISION_TRIGGER",
-        "kind": "composition_edit",
+    let triggered = |context: Value| {
+        json!({
+            "_type": "EVALUATION_REQUEST",
+            "subject": {"_type": "HIER_OBJECT_ID", "value": ehr.as_str()},
+            "instant": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00+01:00"},
+            "time_zone": "Europe/Amsterdam",
+            "clinical_use": true,
+            "requested_by": "officer",
+            "requested_time": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00+01:00"},
+            "context": context
+        })
+    };
+    let edit = triggered(json!({
+        "_type": "EVALUATION_CONTEXT",
+        "trigger": "composition_edit",
         "template_id": TEMPLATE_ID,
-        "composition": draft,
-        "instant": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00+01:00"},
-        "time_zone": "Europe/Amsterdam",
-        "clinical_use": true
-    });
+        "draft_compositions": [draft]
+    }));
     let trigger = |body: &Value| {
         let request = case
             .client
-            .post(format!("{officer}{BASE}/decision_trigger"))
-            .header("openehr-ehr-id", ehr.as_str())
+            .post(format!("{officer}{BASE}/evaluation"))
             .json(body);
         async move { crate::api_e2e::answer(request.send().await.unwrap()).await }
     };
     let (status, answered) = trigger(&edit).await;
     assert_eq!(StatusCode::OK, status, "{answered}");
-    let result = &answered["results"][0];
+    let result = &answered[0]["result"];
     assert_eq!(1, result["inputs"][0]["draft_index"], "{answered}");
     assert_eq!(
         "composition_edit", result["context"]["trigger"],
@@ -316,46 +316,45 @@ async fn triggered(case: &Case, officer: &str) {
     )
     .await;
     assert_eq!(StatusCode::CREATED, status, "{recorded}");
-    let opened = json!({
-        "_type": "DECISION_TRIGGER",
-        "kind": "record_opened",
-        "instant": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00+01:00"},
-        "time_zone": "Europe/Amsterdam",
-        "clinical_use": true
-    });
+    let opened = triggered(json!({"_type": "EVALUATION_CONTEXT", "trigger": "record_opened"}));
     let (status, answered) = trigger(&opened).await;
     assert_eq!(StatusCode::OK, status, "{answered}");
-    assert_eq!(
-        1,
-        answered["results"].as_array().unwrap().len(),
-        "{answered}"
-    );
-    let lacking = json!({"_type": "DECISION_TRIGGER", "kind": "composition_edit",
-        "instant": opened["instant"], "time_zone": "Europe/Amsterdam", "clinical_use": true});
+    assert_eq!(1, answered.as_array().unwrap().len(), "{answered}");
+    assert!(answered[0]["result"].is_object(), "{answered}");
+    let lacking = triggered(json!({"_type": "EVALUATION_CONTEXT", "trigger": "composition_edit"}));
     let (status, refused) = trigger(&lacking).await;
-    assert_eq!(StatusCode::BAD_REQUEST, status, "Kind_data: {refused}");
+    assert_eq!(
+        StatusCode::BAD_REQUEST,
+        status,
+        "Inv_trigger_data: {refused}"
+    );
 }
 
 /// Appends a committed act to the result `uid`, then reads it and contests
 /// it through the binding.
 async fn contested(case: &Case, (officer, reviewer): (&str, &str), uid: &str) {
+    let act_uid = Uuid::now_v7().to_string();
     let act = json!({
         "_type": "UNATTENDED_ACT_RECORD",
+        "uid": {"_type": "HIER_OBJECT_ID", "value": act_uid},
+        "subject": {"_type": "HIER_OBJECT_ID", "value": case.ehr_id},
         "result": {"_type": "HIER_OBJECT_ID", "value": uid},
         "output": "note_count",
-        "kind": "commit",
-        "grant": {"_type": "HIER_OBJECT_ID", "value": "ferrotask.eu::automation_grant.1"},
-        "approver": "clinician-b",
+        "authorisation": "ferrotask.eu::automation_grant.1",
+        "authorised_by": "clinician-b",
         "module_digest": {"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": "00"},
-        "value": "2",
+        "value": 2,
+        "committed_version": {"_type": "OBJECT_VERSION_ID", "value": "8849182c-82ad-4088-a07f-48ead4180515::ehr.example::1"},
         "time": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:00:00Z"},
         "actor": "ferrotask-service"
     });
     let mut tx = case.stores.application.pool().begin().await.unwrap();
-    decision::append(
+    decision::append_act(
         &mut tx,
-        Uuid::parse_str(uid).unwrap(),
-        UNATTENDED_ACT,
+        (
+            Uuid::parse_str(uid).unwrap(),
+            Uuid::parse_str(&act_uid).unwrap(),
+        ),
         act.to_string().as_bytes(),
         &Kek::new("kek-a", &[0x4b; 32]).unwrap(),
     )
@@ -373,12 +372,11 @@ async fn contested(case: &Case, (officer, reviewer): (&str, &str), uid: &str) {
     )
     .await;
     assert_eq!(StatusCode::OK, status, "{acts}");
-    let act_uid = format!("{uid}::note_count");
-    assert_eq!(act_uid, acts[0]["uid"], "{acts}");
+    assert_eq!(act_uid, acts[0]["uid"]["value"], "{acts}");
     let at = format!("/unattended_act/{act_uid}");
     let (status, _, one) = send(case, officer, (Method::GET, &at), none, None).await;
     assert_eq!(StatusCode::OK, status, "{one}");
-    assert_eq!("commit", one["kind"]);
+    assert_eq!("note_count", one["output"], "{one}");
     let point_of_view =
         json!({"_type": "CONTEST", "point_of_view": "The score misreads my record."});
     let (status, tag, contest) = send(
@@ -390,7 +388,7 @@ async fn contested(case: &Case, (officer, reviewer): (&str, &str), uid: &str) {
     )
     .await;
     assert_eq!(StatusCode::CREATED, status, "{contest}");
-    let cid = contest["uid"].as_str().unwrap().to_owned();
+    let cid = contest["uid"]["value"].as_str().unwrap().to_owned();
     let (status, _, again) = send(
         case,
         officer,

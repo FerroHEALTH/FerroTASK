@@ -17,7 +17,7 @@
             "plan_id": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0",
             "values": [
               {
-                "_type": "DYNAMIC_VALUE",
+                "_type": "VALUE_BINDING",
                 "target": "urgent",
                 "expression": "cha2ds2_vasc >= 2"
               }

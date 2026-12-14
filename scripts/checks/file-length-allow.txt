@@ -18,7 +18,6 @@
 1642 crates/ferrotask-store/src/executor.rs #829
 1045 crates/ferrotask-store/src/journal/mod.rs #829
 2442 crates/ferrotask-store/src/timing.rs #829
-2167 crates/ferrotask-store/tests/it/executor.rs #829
 1143 crates/ferrotask-store/tests/it/journal_sink.rs #829
 1207 crates/ferrotask-store/tests/it/timers.rs #829
 1507 crates/ferrotask-tp/tests/it/conformance.rs #829

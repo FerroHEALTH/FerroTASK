@@ -143,8 +143,6 @@ fn families() -> Families {
 /// Where a route's resource, the id its scope's pattern matches, is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Resource {
-    /// The path parameter of this name.
-    Path(&'static str),
     /// The record the route touches or the body it carries, which the
     /// handler reads before it authorises.
     Record,
@@ -211,7 +209,7 @@ impl Rule {
         };
         let pattern = match self.resource {
             Resource::Area(area) => area,
-            Resource::Path(_) | Resource::Record | Resource::Every => "*",
+            Resource::Record | Resource::Every => "*",
         };
         format!("user/{}-{pattern}.{letter}", self.family.name())
     }
@@ -273,12 +271,11 @@ const fn admin(
 
 /// Every route of the REST API with what it needs (sections 11.1 and 11.5).
 pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
-    use Family::{Evaluation, Execution, Module, Plan, Task};
+    use Family::{Evaluation, Execution, Plan, Task};
     use Permission::{Create, Delete, Read, Search, Update};
-    use Resource::{Every, Path, Record};
+    use Resource::{Every, Record};
     vec![
         artefact(Method::POST, "/definition", Create),
-        rule(Method::POST, "/definition/validation", Plan, Create, Record),
         artefact(Method::GET, "/definition", Search),
         artefact(Method::GET, "/definition/{definition_id}", Read),
         artefact(Method::GET, "/definition/{definition_id}/approval", Read),
@@ -297,34 +294,6 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             Method::PUT,
             "/definition/{definition_id}/lifecycle_state",
             Update,
-        ),
-        rule(
-            Method::GET,
-            "/definition/{definition_id}/automation_grant",
-            Module,
-            Read,
-            Path("definition_id"),
-        ),
-        rule(
-            Method::POST,
-            "/definition/{definition_id}/automation_grant",
-            Module,
-            Update,
-            Path("definition_id"),
-        ),
-        rule(
-            Method::GET,
-            "/definition/{definition_id}/automation_grant/{grant}",
-            Module,
-            Read,
-            Path("definition_id"),
-        ),
-        rule(
-            Method::DELETE,
-            "/definition/{definition_id}/automation_grant/{grant}",
-            Module,
-            Delete,
-            Path("definition_id"),
         ),
         rule(Method::POST, "/deployment", Plan, Update, Record),
         rule(
@@ -486,14 +455,7 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             Create,
             Record,
         ),
-        rule(
-            Method::POST,
-            "/decision_trigger",
-            Evaluation,
-            Create,
-            Record,
-        ),
-        rule(Method::GET, "/decision_service", Evaluation, Search, Every),
+        rule(Method::GET, "/deployment", Evaluation, Search, Every),
         rule(Method::GET, "/unattended_act", Evaluation, Read, Record),
         rule(
             Method::GET,
@@ -665,21 +627,9 @@ pub fn place(method: &Method, template: Option<&str>, relative: &str) -> Place {
         .map_or(Place::Unknown, Place::Rule)
 }
 
-/// The value of the path parameter `name` of `route` in `path`, both below
-/// the binding's base.
-#[must_use]
-pub fn parameter<'a>(route: &str, path: &'a str, name: &str) -> Option<&'a str> {
-    let wanted = format!("{{{name}}}");
-    route
-        .split('/')
-        .zip(path.split('/'))
-        .find(|(segment, _)| *segment == wanted)
-        .map(|(_, value)| value)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{API, FAMILIES, Family, Place, RULES, Resource, parameter, place};
+    use super::{API, FAMILIES, Family, Place, RULES, Resource, place};
     use http::Method;
 
     #[test]
@@ -701,11 +651,11 @@ mod tests {
         };
         assert_eq!(Family::Task, rule.family);
         assert_eq!("user/task-*.u", rule.example_scope());
-        let read = format!("{API}/definition/{{definition_id}}/automation_grant");
+        let read = format!("{API}/work_plan_execution");
         let Place::Rule(rule) = place(&Method::HEAD, Some(&read), &read) else {
             panic!("a HEAD reads as a GET");
         };
-        assert_eq!(Resource::Path("definition_id"), rule.resource);
+        assert_eq!(Resource::Every, rule.resource);
         let definition = format!("{API}/definition/{{definition_id}}");
         let Place::Rule(rule) = place(&Method::GET, Some(&definition), &definition) else {
             panic!("a definition read has its rule");
@@ -742,19 +692,6 @@ mod tests {
             Place::Outside,
             place(&Method::GET, None, &format!("{API}0/task_execution"))
         );
-    }
-
-    #[test]
-    fn a_path_parameter_is_read_by_its_name() {
-        assert_eq!(
-            Some("org.example::plan.v1.0.0"),
-            parameter(
-                "/definition/{definition_id}",
-                "/definition/org.example::plan.v1.0.0",
-                "definition_id"
-            )
-        );
-        assert_eq!(None, parameter("/halt", "/halt", "group"));
     }
 
     #[test]

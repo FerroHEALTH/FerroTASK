@@ -24,6 +24,7 @@
 
 pub(crate) mod conditions;
 mod deferral;
+pub(crate) mod priority;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -45,6 +46,7 @@ use ferrotask_engine::repeat::until;
 use jiff::{Timestamp, ZonedDateTime};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_proc::draft::proc_2_0::definition::exit_outcome::ExitOutcome;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::repeat_spec::RepeatSpec;
 use openehr_proc::draft::proc_2_0::definition::start_spec::StartSpec;
@@ -66,7 +68,7 @@ use uuid::Uuid;
 use crate::appointment::{self, Booked};
 use crate::artefact::ArtefactError;
 use crate::execution::{self, Change, ExecutionError, Write};
-use crate::executor::{ExecutorError, minter, pending};
+use crate::executor::{ExecutorError, minter};
 use crate::history::Head;
 use crate::keys::Keys;
 use crate::scope::{self, ScopeId, ScopeKind};
@@ -1187,7 +1189,7 @@ async fn until_moved<C: CdrPort + Sync>(
         }
         let occurs = phase::plan_item(&state.definition, record.item_id)
             .and_then(phase::repeat_of)
-            .filter(|repeat| !repeat.parallel)
+            .filter(|repeat| repeat.parallel != Some(true))
             .is_some_and(|repeat| events::until_occurs(repeat, &moved.item_id, &moved.state));
         let latest = records.iter().all(|(other, _)| {
             other.item_id != record.item_id
@@ -1351,7 +1353,7 @@ async fn iterate<C: CdrPort + Sync>(
     let Some(item) = phase::plan_item(&state.definition, moved.item_id) else {
         return Ok(Vec::new());
     };
-    let Some(repeat) = phase::repeat_of(item).filter(|repeat| !repeat.parallel) else {
+    let Some(repeat) = phase::repeat_of(item).filter(|repeat| repeat.parallel != Some(true)) else {
         return Ok(Vec::new());
     };
     let bounds = bounds(tx, &state, repeat, &moved, recording).await?;
@@ -1436,8 +1438,8 @@ async fn iterate<C: CdrPort + Sync>(
         .map(ItemExecution::from)
         .chain(next.reached.tasks.into_iter().map(ItemExecution::from))
         .collect();
-    let mut events = pending(created_events)?;
-    events.extend(next.events);
+    let mut events = next.events;
+    events.extend(created_events);
     create(tx, execution_id, &items, &bound, events, recording).await?;
     let key = recording.subject;
     arm_reach(tx, execution_id, &state.definition, &armed, &items, key).await?;
@@ -1688,7 +1690,7 @@ pub async fn reevaluate<C: CdrPort + Sync>(
         let ended = Iterated::from(&record);
         let Some(repeat) = phase::plan_item(&state.definition, ended.item_id)
             .and_then(phase::repeat_of)
-            .filter(|repeat| !repeat.parallel)
+            .filter(|repeat| repeat.parallel != Some(true))
         else {
             continue;
         };
@@ -2340,7 +2342,7 @@ async fn settle(
         let outcome = state
             .specs_of(record.held())
             .and_then(|(_, specs)| specs.exit)
-            .map(|spec| spec.outcome.clone())
+            .map(|spec| spec.outcome.clone().unwrap_or(ExitOutcome::Cancelled))
             .ok_or(ExecutorError::NotInDefinition)?;
         let (item, mut plans, mut items) = match &record {
             Record::Task(task) if task.uid == moved.uid && ended(&task.state)? => {

@@ -32,7 +32,6 @@ use jiff::{Timestamp, ZonedDateTime};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::appointment_event::AppointmentEvent;
-use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
@@ -76,10 +75,7 @@ struct Scheduled(BTreeMap<(String, String), Timestamp>);
 
 /// The text of an appointment's expression, which names it in a case.
 fn appointment_key(event: &AppointmentEvent) -> Option<String> {
-    match &event.appointment {
-        ContextExpression::ContextExpression(data) => data.expression.clone(),
-        ContextExpression::BooleanContextExpression(_) => None,
-    }
+    event.appointment.expression.clone()
 }
 
 impl Appointments for Scheduled {
@@ -112,7 +108,7 @@ pub(super) fn reached(
     plan: &WorkPlan,
     execution: &WorkPlanExecution,
     reached: &mut Reached,
-    events: &mut [ExecutionEvent],
+    events: &mut [Pending],
     plans: &[TaskPlanExecution],
 ) -> Result<(), String> {
     let timeline = Timeline::of(execution).map_err(|e| e.to_string())?;
@@ -211,20 +207,46 @@ fn open(run: &Run, uid: &HierObjectId) -> bool {
         .unwrap_or_else(|| run.plans.iter().any(|plan| &plan.uid == uid))
 }
 
-/// The structure events of the history, kept as `[kind, item, instant]`.
+/// The occurrences of the history, kept as `[kind, item, instant]`, with
+/// the creation of each later iteration as `["created", item,
+/// earliest_start]`.
 fn record_events(run: &mut Run, events: &[Pending]) {
     for pending in events {
-        if let ExecutionEvent::StructureEvent(event) = pending.event() {
-            let instant = event
-                .instant
-                .as_deref()
-                .and_then(|value| instant(value).ok())
-                .map(|value| Value::from(value.to_string()));
-            run.timing.structure.push(serde_json::json!([
-                event.kind.as_str(),
-                event.item_id,
-                instant
-            ]));
+        match pending.event() {
+            ExecutionEvent::OccurrenceEvent(event) => {
+                let instant = event
+                    .instant
+                    .as_deref()
+                    .and_then(|value| instant(value).ok())
+                    .map(|value| Value::from(value.to_string()));
+                run.timing.structure.push(serde_json::json!([
+                    event.kind.as_str(),
+                    event.item_id,
+                    instant
+                ]));
+            }
+            event => {
+                let Some(change) = ferrotask_engine::history::read::change(event) else {
+                    continue;
+                };
+                let later = change
+                    .get("iteration")
+                    .and_then(Value::as_i64)
+                    .is_some_and(|iteration| iteration > 1);
+                if let (true, Some(item), Some(earliest)) = (
+                    later && change.contains_key("plan_execution"),
+                    change.get("item_id"),
+                    change.get("earliest_start"),
+                ) {
+                    let earliest = serde_json::from_value(earliest.clone())
+                        .ok()
+                        .and_then(|value| instant(&value).ok())
+                        .map(|value| Value::from(value.to_string()));
+                    run.timing
+                        .structure
+                        .push(serde_json::json!(["created", item, earliest]));
+                }
+            }
         }
     }
 }
@@ -538,7 +560,7 @@ pub(super) fn iterate(
     let Some(item) = plan_item(&plan, &task.item_id) else {
         return Ok(());
     };
-    if repeat_of(item).is_none_or(|repeat| repeat.parallel) {
+    if repeat_of(item).is_none_or(|repeat| repeat.parallel == Some(true)) {
         return Ok(());
     }
     let execution = run.execution.clone().ok_or("no execution")?;
@@ -593,6 +615,7 @@ pub(super) fn iterate(
     run.next_uid = next_uid;
     if let Next::Iteration(next) = next {
         record_events(run, &next.events);
+        record_events(run, &next.reached.events);
         let (record, timer) = next.wake;
         run.timing.armed.push(Armed {
             record,

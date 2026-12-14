@@ -16,9 +16,8 @@
 //! operation a definition calls, and the approval records them. A
 //! confirmation that differs from what the artefact carries is refused. The
 //! approver holds the clinical approver role and neither uploaded nor
-//! authored the artefact. A retirement stops every grant on the artefact,
-//! so every A2b priority set under one reverts once it commits. No
-//! specification governs the binding: our own design.
+//! authored the artefact. A retirement stops every grant on the artefact.
+//! No specification governs the binding: our own design.
 
 use std::collections::BTreeMap;
 
@@ -149,9 +148,49 @@ pub struct Retire {
     pub risk_reference: String,
 }
 
+/// A row the caller posts to an artefact's approval records, by its
+/// `_type`.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "_type")]
+enum Posted {
+    /// An approval of the draft artefact.
+    #[serde(rename = "APPROVAL")]
+    Approval(Approve),
+    /// An A2b grant on the approved module.
+    #[serde(rename = "AUTOMATION_GRANT")]
+    Grant(crate::api::grants::Enable),
+    /// The withdrawal of a grant in force.
+    #[serde(rename = "GRANT_WITHDRAWAL")]
+    Withdrawal(crate::api::grants::Withdraw),
+}
+
+/// One of an artefact's approval records: an approval or retirement row,
+/// or a grant or withdrawal row.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+enum Record {
+    Approval(Described),
+    Grant(crate::api::grants::Described),
+}
+
+impl Record {
+    /// When the row was written, in microseconds since the Unix epoch.
+    fn at(&self) -> i64 {
+        match self {
+            Self::Approval(described) => described.at_micros,
+            Self::Grant(described) => described.at_micros,
+        }
+    }
+}
+
 /// An approval row as the API describes it.
 #[derive(Debug, Serialize)]
 pub(crate) struct Described {
+    #[serde(rename = "_type")]
+    kind: &'static str,
+    uid: String,
+    #[serde(skip)]
+    at_micros: i64,
     artefact: String,
     state: String,
     approver: String,
@@ -170,6 +209,9 @@ impl Described {
         let action_classes =
             serde_json::from_str(&row.action_classes).map_err(|error| ApiError::store(&error))?;
         Ok(Self {
+            kind: "APPROVAL",
+            uid: row.id.to_string(),
+            at_micros: row.at_micros,
             artefact: hex::encode(row.artefact),
             state: row.state,
             approver: row.approver,
@@ -317,16 +359,21 @@ pub(crate) async fn newest(
         .next())
 }
 
-/// `POST /definition/{id}/approval`: confirms the classes of the
-/// draft artefact and records them with its signed journal entry.
+/// `POST /definition/{id}/approval`: a row of the artefact's approval
+/// records, by its `_type`.
+///
+/// An `APPROVAL` confirms the classes of the draft artefact, an `AUTOMATION_GRANT` enables an A2b grant on the
+/// approved module ([`crate::api::grants`]), and a `GRANT_WITHDRAWAL`
+/// withdraws one; each is recorded with its signed journal entry.
 ///
 /// # Errors
 ///
-/// [`proc::FORBIDDEN`] for a caller who is no clinical approver,
+/// [`proc::REQUEST`] for a body that is none of the three,
+/// [`proc::FORBIDDEN`] for a caller without the row's role,
 /// [`proc::NOT_FOUND`] for no such artefact, [`proc::STATE`] for an author,
 /// the uploader, or an artefact approved or retired already,
-/// [`proc::POLICY`] for a confirmation the policy refuses, and
-/// [`proc::UNAVAILABLE`].
+/// [`proc::POLICY`] for a confirmation or grant the policy refuses, the
+/// errors of a withdrawal, and [`proc::UNAVAILABLE`].
 pub async fn approve(
     api: Shared,
     principal: Principal,
@@ -335,9 +382,20 @@ pub async fn approve(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
-    holding(&principal.person, &[Role::ClinicalApprover])?;
-    let body: Approve = binding::json(&body)?;
+    let posted: Posted = binding::json(&body)?;
     let stored = artefact(&api, &principal, &id).await?;
+    let body = match posted {
+        Posted::Approval(body) => body,
+        Posted::Grant(body) => {
+            return crate::api::grants::enable(&api, &principal, (&id, &stored), &body, &headers)
+                .await;
+        }
+        Posted::Withdrawal(body) => {
+            return crate::api::grants::withdraw(&api, &principal, (&id, &stored), &body, &headers)
+                .await;
+        }
+    };
+    holding(&principal.person, &[Role::ClinicalApprover])?;
     let hash = stored.content_hash;
     let subject = principal.person.subject();
     if stored.authors.iter().any(|author| author == subject) {
@@ -410,8 +468,7 @@ pub async fn approve(
 }
 
 /// `POST /definition/{id}/retirement`: retires the approved
-/// artefact with its signed journal entry, then reverts every A2b priority
-/// set under a grant on it; the artefact stays readable.
+/// artefact with its signed journal entry; the artefact stays readable.
 ///
 /// # Errors
 ///
@@ -469,7 +526,6 @@ pub async fn retire(
         .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the retirement did not store"))?;
     tx.commit().await.map_err(|error| ApiError::store(&error))?;
     api.lane.committed();
-    api.after_change().await;
     let described = Described::of(row.clone())?;
     Ok(created(&id, &row, described, &headers))
 }
@@ -488,49 +544,55 @@ pub async fn list(
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
-    let rows = rows(&api, &principal, &id, page.window()).await?;
-    let approvals = rows
+    let hash = artefact(&api, &principal, &id).await?.content_hash;
+    let mut records = rows(&api, &hash)
+        .await?
         .into_iter()
-        .map(Described::of)
+        .map(|row| Described::of(row).map(Record::Approval))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(binding::read(&approvals, None))
+    records.extend(
+        crate::api::grants::rows(&api, &hash)
+            .await?
+            .into_iter()
+            .map(Record::Grant),
+    );
+    records.sort_by_key(|record| std::cmp::Reverse(record.at()));
+    Ok(binding::read(&page.apply(records), None))
 }
 
-/// The approval rows of the artefact `id`, newest first.
-async fn rows(
-    api: &Shared,
-    principal: &Principal,
-    id: &str,
-    window: Window,
-) -> Result<Vec<ApprovalRow>, ApiError> {
-    let hash = artefact(api, principal, id).await?.content_hash;
+/// The approval rows of the artefact `hash`, newest first.
+async fn rows(api: &Shared, hash: &[u8; 32]) -> Result<Vec<ApprovalRow>, ApiError> {
     let mut conn = api
         .store
         .pool()
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    approval::approvals(&mut conn, Some(&hash), window)
+    approval::approvals(&mut conn, Some(hash), Window::ALL)
         .await
         .map_err(|error| ApiError::store(&error))
 }
 
-/// `GET /definition/{id}/approval/{row}`: one approval or
-/// retirement row, its id and state in its tag.
+/// `GET /definition/{id}/approval/{row}`: one approval or retirement row,
+/// or a grant or withdrawal row `grant-{n}`, its id and state in its tag.
 ///
 /// # Errors
 ///
 /// [`proc::NOT_FOUND`] for no such artefact or row, [`proc::REQUEST`] for a
-/// row id that is no integer, and [`proc::UNAVAILABLE`].
+/// row id that is no integer and no grant row, and [`proc::UNAVAILABLE`].
 pub async fn get(
     api: Shared,
     principal: Principal,
     Path((id, row)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
+    let hash = artefact(&api, &principal, &id).await?.content_hash;
+    if let Some(grant_id) = crate::api::grants::row_id(&row) {
+        return crate::api::grants::row(&api, &hash, grant_id).await;
+    }
     let row: i64 = row
         .parse()
         .map_err(|_not_a_number| ApiError::new(proc::REQUEST, "the row id is no integer"))?;
-    let found = rows(&api, &principal, &id, Window::ALL)
+    let found = rows(&api, &hash)
         .await?
         .into_iter()
         .find(|approval| approval.id == row)

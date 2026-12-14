@@ -645,7 +645,7 @@ async fn through_the_api() {
     let case = Box::pin(case()).await;
 
     let (status, refused) = case
-        .post("/definition/validation", &json!({"_type": "WORK_PLAN"}))
+        .post("/definition?dry_run=true", &json!({"_type": "WORK_PLAN"}))
         .await;
     assert_eq!(StatusCode::OK, status);
     assert_ne!(
@@ -1203,6 +1203,11 @@ pub(crate) async fn item(case: &Case, execution: &str, item: &str) -> (String, S
     )
 }
 
+/// The `task priority` code `urgent` as a `TASK_EXECUTION.priority` holds it.
+fn urgent() -> Value {
+    json!({"_type": "Terminology_code", "terminology_id": "openehr", "code_string": "urgent"})
+}
+
 fn coded(code: &str) -> Value {
     json!({
         "_type": "DV_CODED_TEXT",
@@ -1329,10 +1334,28 @@ async fn operations() {
         Some(&json!({"priority": coded("urgent")})),
     )
     .await;
+    assert_eq!(
+        StatusCode::BAD_REQUEST,
+        status,
+        "TASK_EXECUTION.priority is a Terminology_code, not a DV_CODED_TEXT: {set}"
+    );
+    let (status, set, _) = call(
+        &case,
+        &base,
+        Method::PATCH,
+        &task,
+        Some(&tag),
+        Some(&json!({"priority": urgent()})),
+    )
+    .await;
     assert_eq!(StatusCode::OK, status, "{set}");
-    assert_eq!("urgent", set["priority"]["value"]);
+    assert_eq!("urgent", set["priority"]["code_string"]);
+    assert_eq!(
+        true, set["priority_pinned"],
+        "a person's priority is pinned"
+    );
     let tag = case.tag(&task).await;
-    let (status, refused, _) = call(
+    let (status, cleared, _) = call(
         &case,
         &base,
         Method::PATCH,
@@ -1341,14 +1364,40 @@ async fn operations() {
         Some(&json!({"priority": null})),
     )
     .await;
-    assert_eq!(StatusCode::NOT_FOUND, status, "no pin to clear: {refused}");
+    assert_eq!(StatusCode::OK, status, "{cleared}");
+    assert_eq!(
+        Value::Null,
+        cleared["priority_pinned"],
+        "a null clears the pin"
+    );
+    let tag = case.tag(&task).await;
+    let (status, unchanged, _) = call(
+        &case,
+        &base,
+        Method::PATCH,
+        &task,
+        Some(&tag),
+        Some(&json!({"priority": null})),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::OK,
+        status,
+        "no pin to clear changes nothing: {unchanged}"
+    );
+    assert_eq!(cleared, unchanged, "the task is as it was");
+    assert_eq!(
+        tag,
+        case.tag(&task).await,
+        "no event, so the entity tag stays"
+    );
     let (status, refused, _) = call(
         &case,
         &base,
         Method::PATCH,
         &task,
         Some(&tag),
-        Some(&json!({"priority": coded("urgent"), "business_status": coded("in_transit")})),
+        Some(&json!({"priority": urgent(), "business_status": coded("in_transit")})),
     )
     .await;
     assert_eq!(StatusCode::BAD_REQUEST, status, "one attribute: {refused}");
@@ -1431,7 +1480,9 @@ async fn operations() {
         Method::POST,
         &format!("{path}/notification"),
         None,
-        Some(&json!({"kind": "at1"})),
+        Some(&json!({"kind": {"_type": "DV_CODED_TEXT", "value": "at1", "defining_code":
+            {"_type": "CODE_PHRASE", "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"},
+            "code_string": "at1"}}})),
     )
     .await;
     assert_eq!(StatusCode::CREATED, status, "{notified}");

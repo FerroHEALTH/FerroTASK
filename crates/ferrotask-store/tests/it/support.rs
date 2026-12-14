@@ -216,19 +216,19 @@ pub(crate) fn signer() -> Arc<Signer> {
     }))
 }
 
-/// Commits `value` as the approved `retention` setting, with its journal
+/// Commits `value` as the approved setting of `group`, with its journal
 /// entry, as `owner`.
-pub(crate) async fn approve_retention(owner: &Store, value: &str) {
+pub(crate) async fn approve_setting(owner: &Store, group: &str, value: &str) {
     let value = serde_json::value::RawValue::from_string(value.to_owned()).unwrap();
-    let entry = serde_json::value::RawValue::from_string(
-        r#"{"type":"setting","step":"approved","group":"retention"}"#.to_owned(),
-    )
+    let entry = serde_json::value::RawValue::from_string(format!(
+        r#"{{"type":"setting","step":"approved","group":"{group}"}}"#
+    ))
     .unwrap();
     let mut tx = owner.pool().begin().await.unwrap();
     ferrotask_store::settings::insert(
         &mut tx,
         ferrotask_store::settings::NewRow {
-            group: "retention",
+            group,
             schema_version: 1,
             value: &value,
             state: ferrotask_store::settings::State::Approved,

@@ -20,13 +20,13 @@ fuzz_target!(|data: &[u8]| {
     let Ok(text) = std::str::from_utf8(data) else {
         return;
     };
-    let keyring = Keyring::new();
+    let keyring = Keyring::default();
     let artefacts = Artefacts::default();
-    let definitions = Library::new();
+    let definitions = Library::default();
     let context = LoadContext {
         keyring: &keyring,
         artefacts: &artefacts,
         definitions: &definitions,
     };
-    let _loaded = ModuleSet::new().load(text, &context);
+    let _loaded = ModuleSet::default().load(text, &context);
 });

@@ -8,7 +8,7 @@ use super::{EntryType, JournalError, SigningRole};
 
 impl EntryType {
     /// Every entry type.
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 30] = [
         Self::ArtefactUpload,
         Self::Approval,
         Self::Retirement,
@@ -28,10 +28,7 @@ impl EntryType {
         Self::SettingsSeed,
         Self::SettingsMigration,
         Self::ErasureRequestFromEvent,
-        Self::PriorityReset,
-        Self::PinClear,
         Self::Contest,
-        Self::ReviewOutcome,
         Self::ContestedScoreReview,
         Self::ErasureRequest,
         Self::CandidateConfirmed,
@@ -67,10 +64,7 @@ impl EntryType {
             Self::SettingsSeed => "settings_seed",
             Self::SettingsMigration => "settings_migration",
             Self::ErasureRequestFromEvent => "erasure_request_event",
-            Self::PriorityReset => "priority_reset",
-            Self::PinClear => "pin_clear",
             Self::Contest => "contest",
-            Self::ReviewOutcome => "review_outcome",
             Self::ContestedScoreReview => "contested_score_review",
             Self::ErasureRequest => "erasure_request",
             Self::CandidateConfirmed => "candidate_confirmed",

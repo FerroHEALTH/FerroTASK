@@ -5,7 +5,6 @@
 
 use super::*;
 use ferrotask_engine::phase::{Update, UpdateError, update};
-use openehr_proc::draft::proc_2_0::history::execution_updated_event::ExecutionUpdatedEvent;
 
 fn origin() -> Iso8601DateTime {
     Iso8601DateTime {
@@ -45,38 +44,34 @@ fn a_planned_execution_takes_its_parameters_and_fields_each_recorded() {
         updated.execution.timeline_origin,
         "the record holds the new field"
     );
-    let [
-        ExecutionEvent::ContextEvent(context),
-        ExecutionEvent::ExecutionUpdatedEvent(changed),
-    ] = updated.events.as_slice()
-    else {
-        panic!(
-            "a CONTEXT_EVENT and an EXECUTION_UPDATED_EVENT: {:?}",
-            updated.events
-        );
+    let [context, changed] = updated.events.as_slice() else {
+        panic!("a value's event and the execution's: {:?}", updated.events);
     };
+    let context = crate::fixture::json(context);
     assert_eq!(
-        ("target_volume", &ContextEventKind::Set),
-        (context.variable.as_str(), &context.kind),
+        ("target_volume", None),
+        (
+            context["change"]["variable"].as_str().unwrap(),
+            context["change"].get("value")
+        ),
         "a parameter is recorded as set, never its value"
     );
-    let ExecutionUpdatedEvent {
-        target,
-        timeline_origin,
-        based_on,
-        encounter,
-        ..
-    } = changed;
+    let changed = crate::fixture::json(changed);
+    assert_eq!(crate::fixture::uid_json(&execution.uid), changed["target"]);
     assert_eq!(
-        (&execution.uid, Some(&origin()), None, None),
-        (
-            target,
-            timeline_origin.as_deref(),
-            based_on.as_ref(),
-            encounter.as_ref()
-        )
+        serde_json::to_value(origin()).unwrap(),
+        changed["change"]["timeline_origin"]
     );
-    assert_eq!(vec![volume()], updated.values);
+    assert_eq!(None, changed["change"].get("based_on"));
+    assert_eq!(None, changed["change"].get("encounter"));
+    assert_eq!(
+        vec![(volume().name, Some(Box::new(volume().value)))],
+        updated
+            .values
+            .iter()
+            .map(|value| (value.variable.clone(), value.value.clone()))
+            .collect::<Vec<_>>()
+    );
 
     let activated = activated(&plan, &updated.execution, None).unwrap();
     assert_eq!(

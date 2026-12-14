@@ -4,7 +4,7 @@
 use ferrotask_engine::system_call::{
     BuiltIn, Operation, Parameter, SignatureFault, SystemCatalogue, Target, check,
 };
-use openehr_proc::draft::proc_2_0::definition::system_call::SystemCallData;
+use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 
 /// A risk calculator's one operation: three required inputs, an optional
 /// one and one output.
@@ -43,7 +43,7 @@ fn output(parameter: &str, variable: &str) -> String {
 }
 
 /// A `SYSTEM_CALL` of `operation` on `service` with the given maps.
-fn call(service: &str, operation: &str, inputs: &[String], outputs: &[String]) -> SystemCallData {
+fn call(service: &str, operation: &str, inputs: &[String], outputs: &[String]) -> SystemCall {
     let json = format!(
         r#"{{"_type":"SYSTEM_CALL","service":{{"_type":"DV_URI","value":"{service}"}},"operation":"{operation}","input_map":[{}],"output_map":[{}]}}"#,
         inputs.join(","),
@@ -53,7 +53,7 @@ fn call(service: &str, operation: &str, inputs: &[String], outputs: &[String]) -
 }
 
 /// A call to the risk calculator with the given maps.
-fn risk(inputs: &[String], outputs: &[String]) -> SystemCallData {
+fn risk(inputs: &[String], outputs: &[String]) -> SystemCall {
     call("urn:example:risk", "calc_risk", inputs, outputs)
 }
 

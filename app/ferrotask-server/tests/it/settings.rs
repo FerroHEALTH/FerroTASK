@@ -245,8 +245,7 @@ fn a_signature_names_its_types_by_bmm_type_name() {
     );
 }
 
-// NOTE: docs/architecture.md section 7.6: every operation declares exactly one action class
-// of section 10.1, and worklist_priority is no class an operation can have.
+// NOTE: docs/architecture.md section 7.6: every operation declares exactly one action class of section 10.1.
 #[test]
 fn an_operation_with_no_class_or_an_unknown_class_is_refused() {
     let missing = systems(
@@ -277,7 +276,7 @@ fn an_operation_with_no_class_or_an_unknown_class_is_refused() {
                 "[]"
             )
         ),
-        "a class outside the list and worklist_priority are refused"
+        "a class outside the list is refused"
     );
 }
 

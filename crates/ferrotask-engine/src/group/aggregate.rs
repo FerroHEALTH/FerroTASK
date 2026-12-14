@@ -90,7 +90,10 @@ impl Shape {
     /// and for a group that breaks `Inv_sequential_join` or
     /// `Inv_join_count`.
     pub fn of(group: &TaskGroup) -> Result<Self, ShapeError> {
-        let join = match (&group.join, group.join_count) {
+        let join = match (
+            group.join.as_ref().unwrap_or(&JoinKind::All),
+            group.join_count,
+        ) {
             (JoinKind::All, None) => Join::All,
             (JoinKind::Any, None) => Join::Any,
             (JoinKind::Count, Some(count)) => {
@@ -105,7 +108,11 @@ impl Shape {
             (JoinKind::Other(kind), _) => return Err(ShapeError::Join(kind.clone())),
             _ => return Err(ShapeError::JoinCount),
         };
-        match &group.ordering {
+        match group
+            .ordering
+            .as_ref()
+            .unwrap_or(&GroupOrdering::Sequential)
+        {
             GroupOrdering::Sequential if join == Join::All => Ok(Self::Sequential),
             GroupOrdering::Sequential => Err(ShapeError::SequentialJoin),
             GroupOrdering::Parallel => Ok(Self::Parallel(join)),

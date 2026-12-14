@@ -7,11 +7,6 @@
     "edits": [
       {
         "op": "replace",
-        "path": "/lifecycle_state",
-        "value": "rejected"
-      },
-      {
-        "op": "replace",
         "path": "/description/lifecycle_state",
         "value": "rejected"
       }
@@ -21,7 +16,7 @@
     "refused": [
       {
         "code": "L-LIFECYCLE-REJECTED",
-        "pointer": "/lifecycle_state"
+        "pointer": "/description/lifecycle_state"
       }
     ]
   }
