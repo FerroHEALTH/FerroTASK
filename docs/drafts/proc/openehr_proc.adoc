@@ -3197,7 +3197,7 @@ The terminology `openehr_proc` holds these codes, and the definition rules
 |Method and path |Operation |Body |Success
 
 |`POST /definition` |`load_definition` |`WORK_PLAN` or `TASK_DEFINITION` |`201`, `Location: /definition/{definition_id}`; `200` when the same content is loaded
-|`POST /definition/validation` |`validate_definition` |the definition |`200`, `VALIDATION_REPORT`
+|`POST /definition?dry_run=true` |`validate_definition`, the dry run of the load: nothing is stored |the definition |`200`, `VALIDATION_REPORT`
 |`GET /definition` |`list_definitions` |none; `namespace`, `concept`, `class`, `lifecycle_state` |`200`
 |`GET /definition/{definition_id}` |`get_definition` |none |`200`
 |`PUT /definition/{definition_id}/lifecycle_state` |`set_lifecycle_state` |the state; IM |`200` or `204`
