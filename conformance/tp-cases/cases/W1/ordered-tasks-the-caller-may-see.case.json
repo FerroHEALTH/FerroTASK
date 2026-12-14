@@ -1,6 +1,6 @@
 {
   "rule": "W1",
-  "title": "PROC 2.0.0 draft, Conformance W1, \"Worklist operations\" (order) and \"REST binding\": query_worklist answers exactly the open tasks the filter selects that the caller may be offered and whose EHR its token reads in the CDR, ordered by priority, due time, available time and uid; tasks tied on priority and due time keep that order on a second query, a counted query names the upper bound no CDR restriction lowers, and each page names the offset the next starts at",
+  "title": "PROC 2.0.0 draft, Conformance W1, \"Worklist operations\" (order) and \"REST binding\": query_worklist answers exactly the open tasks the filter selects that the caller may be offered and whose EHR its token reads in the CDR, ordered by priority, due time, available time and uid; tasks tied on priority and due time keep that order on a second query, a counted query names the upper bound no CDR restriction lowers, and each page names an opaque continuation for the next, which takes no offset",
   "runner": "server",
   "definition": {
     "document": {
@@ -246,7 +246,7 @@
           "c:plain"
         ],
         "total": "12",
-        "next_offset": null
+        "continues": false
       }
     },
     {
@@ -265,7 +265,7 @@
           "c:plain"
         ],
         "total": "12",
-        "next_offset": null
+        "continues": false
       }
     },
     {
@@ -279,12 +279,13 @@
           "a:urgent"
         ],
         "total": null,
-        "next_offset": "4"
+        "continues": true,
+        "offset": 0
       }
     },
     {
       "action": "query_worklist",
-      "query": "offset=4&fetch=3",
+      "query": "fetch=3",
       "expect": {
         "status": 200,
         "entries": [
@@ -292,7 +293,30 @@
           "a:routine",
           "c:routine"
         ],
-        "next_offset": "9"
+        "offset": 4,
+        "continues": true
+      },
+      "continue": true
+    },
+    {
+      "action": "query_worklist",
+      "query": "fetch=3",
+      "continue": true,
+      "expect": {
+        "status": 200,
+        "entries": [
+          "a:plain",
+          "c:plain"
+        ],
+        "offset": 9,
+        "continues": false
+      }
+    },
+    {
+      "action": "query_worklist",
+      "query": "offset=4&fetch=3",
+      "expect": {
+        "status": 400
       }
     },
     {
