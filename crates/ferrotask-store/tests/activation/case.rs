@@ -10,7 +10,7 @@
 
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::phase::{Create, Supplied};
-use ferrotask_store::executor;
+use ferrotask_store::executor::{self, task::Transitioning};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use ferrotask_store::transition::Recording;
@@ -19,6 +19,7 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
@@ -27,12 +28,19 @@ use uuid::Uuid;
 
 use crate::support::{self, admitted, bytea, login_as, migrated, run};
 
-/// The most statements the activation of 64 tasks may run (1,196 measured).
+/// The most statements the activation of 64 tasks may run (1,132 measured).
 const STATEMENTS: i64 = 1_250;
 
-/// The most allocations the activation of 64 tasks may make (42,708
+/// The most allocations the activation of 64 tasks may make (33,993
 /// measured; 148,018 while the plan and the record set were cloned).
-const ALLOCATIONS: u64 = 55_000;
+const ALLOCATIONS: u64 = 36_000;
+
+/// The most allocations a commence and a finish of one task of the 64 may
+/// make together (3,041 measured).
+const TRANSITIONS: u64 = 3_200;
+
+/// The most bytes those two transitions may allocate (740 KB measured).
+const TRANSITION_BYTES: u64 = 800_000;
 
 /// How much more the activation of 64 tasks may cost than that of 16, in
 /// tenths: 4x the tasks, so 50 allows a quarter over linear growth.
@@ -127,11 +135,29 @@ async fn approved(owner: &Store, plan: &WorkPlan) -> String {
     hex::encode(hash)
 }
 
-/// What one activation cost.
+/// What one operation cost.
 #[derive(Debug, Clone, Copy)]
 struct Cost {
     statements: i64,
     allocations: u64,
+    bytes: u64,
+}
+
+/// The heap counters now.
+fn heap() -> (u64, u64) {
+    let stats = dhat::HeapStats::get();
+    (stats.total_blocks, stats.total_bytes)
+}
+
+/// The statements the application's role ran since the last reset.
+async fn statements(owner: &Store) -> i64 {
+    sqlx::query_scalar(
+        "SELECT coalesce(sum(s.calls), 0)::bigint FROM pg_stat_statements s \
+         JOIN pg_roles r ON r.oid = s.userid WHERE r.rolname = 'ferrotask_application_login'",
+    )
+    .fetch_one(owner.pool())
+    .await
+    .unwrap()
 }
 
 /// Creates the execution `id` of a parallel group of `size` tasks, then
@@ -184,7 +210,7 @@ async fn activation(
     run(owner, "SELECT pg_stat_statements_reset()")
         .await
         .unwrap();
-    let before = dhat::HeapStats::get().total_blocks;
+    let before = heap();
     executor::activate(
         store.pool(),
         &FixtureCdr::default(),
@@ -196,17 +222,75 @@ async fn activation(
     )
     .await
     .unwrap();
-    let allocations = dhat::HeapStats::get().total_blocks - before;
-    let statements = sqlx::query_scalar(
-        "SELECT coalesce(sum(s.calls), 0)::bigint FROM pg_stat_statements s \
-         JOIN pg_roles r ON r.oid = s.userid WHERE r.rolname = 'ferrotask_application_login'",
+    let after = heap();
+    Cost {
+        statements: statements(owner).await,
+        allocations: after.0 - before.0,
+        bytes: after.1 - before.1,
+    }
+}
+
+/// Commences and finishes the first task of the execution `id` of `plan`
+/// and returns what the two transitions cost.
+async fn transitions(
+    (owner, store): (&Store, &Store),
+    plan: &WorkPlan,
+    (id, key): (Uuid, &SubjectKey),
+) -> Cost {
+    let task: Uuid = sqlx::query_scalar(
+        "SELECT item_execution_id FROM item_execution \
+         WHERE execution_id = $1 AND NOT is_group ORDER BY item_execution_id LIMIT 1",
     )
+    .bind(id)
     .fetch_one(owner.pool())
     .await
     .unwrap();
+    let (caller, at) = (caller(), at());
+    run(owner, "SELECT pg_stat_statements_reset()")
+        .await
+        .unwrap();
+    let before = heap();
+    for verb in [TaskTransition::Commence, TaskTransition::Finish] {
+        let expected: i64 = sqlx::query_scalar(
+            "SELECT row_version FROM item_execution WHERE item_execution_id = $1",
+        )
+        .bind(task)
+        .fetch_one(owner.pool())
+        .await
+        .unwrap();
+        executor::task::transition(
+            store.pool(),
+            &FixtureCdr::default(),
+            Transitioning {
+                task,
+                expected,
+                verb: &verb,
+                definition: plan,
+                task_definitions: &[],
+                entries: Vec::new(),
+                rights: ferrotask_engine::perform::Rights::default(),
+                comment: None,
+                act: Act {
+                    caller: &caller,
+                    at: &at,
+                    reason: None,
+                },
+            },
+            Recording {
+                data_category: "default",
+                subject: Some(key),
+                service: Some(support::SERVICE),
+                keyring: None,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let after = heap();
     Cost {
-        statements,
-        allocations,
+        statements: statements(owner).await,
+        allocations: after.0 - before.0,
+        bytes: after.1 - before.1,
     }
 }
 
@@ -224,6 +308,23 @@ async fn an_activation_of_64_tasks_stays_under_its_bounds() {
     let _profiler = dhat::Profiler::builder().testing().build();
     let small = activation((&owner, &store), 16, (Uuid::from_u128(0x0a16), &key)).await;
     let large = activation((&owner, &store), 64, (Uuid::from_u128(0x0a64), &key)).await;
+    let moved = transitions(
+        (&owner, &store),
+        &fan_out(64),
+        (Uuid::from_u128(0x0a64), &key),
+    )
+    .await;
+    eprintln!("activation of 16: {small:?}; of 64: {large:?}; two transitions of 64: {moved:?}");
+    assert!(
+        moved.allocations <= TRANSITIONS,
+        "a commence and a finish of one task of 64 made {} allocations",
+        moved.allocations
+    );
+    assert!(
+        moved.bytes <= TRANSITION_BYTES,
+        "a commence and a finish of one task of 64 allocated {} bytes",
+        moved.bytes
+    );
     assert!(
         large.statements <= STATEMENTS,
         "64 tasks ran {} statements",

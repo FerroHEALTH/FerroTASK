@@ -34,6 +34,9 @@ pub enum Rule {
     D7,
     /// D8: a loaded definition never changes but by `set_lifecycle_state`.
     D8,
+    /// D9: a `published` definition carries its authentication, and none
+    /// loads in `rejected`.
+    D9,
 }
 
 impl fmt::Display for Rule {
@@ -47,6 +50,7 @@ impl fmt::Display for Rule {
             Self::D6 => "D6",
             Self::D7 => "D7",
             Self::D8 => "D8",
+            Self::D9 => "D9",
         })
     }
 }
@@ -159,6 +163,9 @@ pub enum Fault {
         /// The state asked for.
         to: String,
     },
+    /// A definition's authentication or lifecycle state rule D9 refuses.
+    #[error("{0}")]
+    Authentication(AuthenticationFault),
 }
 
 impl Fault {
@@ -174,8 +181,25 @@ impl Fault {
             Self::DecisionCall(_) => Rule::D6,
             Self::TemplateNotLoaded { .. } | Self::Template(_) => Rule::D7,
             Self::Changed { .. } | Self::LifecycleMove { .. } => Rule::D8,
+            Self::Authentication(_) => Rule::D9,
         }
     }
+}
+
+/// What rule D9 refuses (PROC 2.0.0 draft, "Approval and publication").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum AuthenticationFault {
+    /// A definition in `rejected`, which no loader loads.
+    #[error("a definition in rejected is not loaded")]
+    Rejected,
+    /// A `published` definition without `authentication`, a signature or
+    /// an approval (`PROC_DEFINITION.Inv_published_authenticated`).
+    #[error("a published definition carries no authentication with a signature and an approval")]
+    Missing,
+    /// `authentication.digest` is not the digest of the canonical form, or
+    /// names an algorithm the CDS draft does not admit.
+    #[error("the authentication's digest is not the digest of the definition's canonical form")]
+    Digest,
 }
 
 /// A load-time check of the PROC 2.0.0 draft's "Decision calls" that a call

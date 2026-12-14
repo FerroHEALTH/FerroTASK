@@ -116,6 +116,18 @@ impl Duration {
         })
     }
 
+    /// The duration of `months` months and `days` days and no exact part,
+    /// as `PnMnD` reads; `None` when either is negative.
+    #[must_use]
+    pub fn calendar(months: i64, days: i64) -> Option<Self> {
+        (months >= 0 && days >= 0).then_some(Self {
+            negative: false,
+            months,
+            days,
+            exact: SignedDuration::ZERO,
+        })
+    }
+
     /// Returns whether the duration carries a leading minus sign.
     #[must_use]
     pub fn is_negative(&self) -> bool {

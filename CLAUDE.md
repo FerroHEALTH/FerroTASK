@@ -53,13 +53,13 @@ toolchain of `docs/VERSIONS.md`, `clippy.toml` with the banned APIs and
   exits, proposals and holds, the decision call, the history model and the
   change lane's port.
 - `crates/ferrotask-tp`: the Task Planning 2.0.0 definitions on
-  `openehr-proc`'s draft model: the reader, the definition rules D1 to D8,
-  the loaded library and the ADL2 templates through `openehr-adl`. Its
-  `conformance` test holds `conformance/tp-cases/` to its pass list.
+  `openehr-proc`'s draft model: the reader, the rules D1 to D9, both kinds'
+  RFC 8785 canonical form, the library and the ADL2 templates through
+  `openehr-adl`. Its `conformance` test holds `conformance/tp-cases/`.
 - `crates/ferrotask-cds`: the CDS 3.0.0 module loader, no I/O: the reader,
-  the RFC 8785 canonical form, signature trust, every load check of the
-  draft with its `L-` code, the loaded module set and the card rendering.
-  Its `conformance` test holds `conformance/cds-cases/` to its pass list.
+  signature trust, every load check of the draft with its `L-` code, the
+  loaded module set and the card rendering. Its `conformance` test holds
+  `conformance/cds-cases/` to its pass list.
 - `crates/ferrotask-cds-hooks`: the CDS Hooks 2.0.1 wire types.
 - `crates/ferrotask-cdr`: the CDR port's ITS-REST 1.1.0 adapter over
   `openehr-its`'s generated client: the service identity, the onward token

@@ -385,7 +385,7 @@ fn present(result: &EvaluationResult, output: &str) -> Option<String> {
         .value
         .as_deref()?;
     // NOTE: a value with no canonical form is no present value, which the act refuses with A-VALUE.
-    String::from_utf8(ferrotask_cds::canonical::jcs_data(value).ok()?).ok()
+    String::from_utf8(ferrotask_tp::canonical::jcs_data(value).ok()?).ok()
 }
 
 /// Whether `module` has an output of class `score`.
