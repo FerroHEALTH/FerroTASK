@@ -634,6 +634,10 @@ mod confirmation {
 mod overrides {
     use super::*;
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn reason() -> DvCodedText {
         serde_json::from_value(json!({
             "_type": "DV_CODED_TEXT",
@@ -713,6 +717,10 @@ mod overrides {
 mod additions {
     use super::*;
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn role(code: &str) -> DvCodedText {
         serde_json::from_value(json!({
             "_type": "DV_CODED_TEXT",
@@ -856,6 +864,10 @@ mod additions {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn records_the_addition_as_a_change_of_the_group_by_its_actor() {
         let actor: PartyProxy = serde_json::from_value(json!({"_type": "PARTY_SELF"})).unwrap();
         let group: GroupExecution = serde_json::from_value(json!({

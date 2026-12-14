@@ -637,6 +637,10 @@ async fn live_timers(owner: &Store) -> Vec<(String, jiff::Timestamp, Uuid)> {
 /// `key`, with its definition stored as its artefact's canonical bytes:
 /// `dose` waits 30 minutes, `review` times out after two hours and `check`
 /// after one and is offered. Returns the three tasks' uids.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn timed_execution(roles: &Roles, key: &SubjectKey) -> [Uuid; 3] {
     use crate::executor::timers::task_uuid;
     use crate::executor::{activate, create, group, task, work_plan};
@@ -673,6 +677,10 @@ async fn timed_execution(roles: &Roles, key: &SubjectKey) -> [Uuid; 3] {
 
 /// Claims and fires every timer due at `at`, one transaction each, and
 /// returns each fired timer's kind and due instant.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn fire(store: &Store, at: ClaimInstant) -> Vec<(String, jiff::Timestamp)> {
     let mut fired = Vec::new();
     for _ in 0..4 {

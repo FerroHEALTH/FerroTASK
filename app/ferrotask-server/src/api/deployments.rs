@@ -87,7 +87,7 @@ async fn run(
     body: &Deployment,
     existing: Option<(&DeploymentId, i32)>,
 ) -> Result<Deployed, ApiError> {
-    let deployer = Deployer::new(api.store.clone(), api.lane.clone());
+    let deployer = Deployer::new(api.store.clone(), std::sync::Arc::clone(&api.lane));
     let (written, _hash) = deployer
         .deploy_definition(
             &principal.cdr,

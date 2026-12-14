@@ -130,6 +130,10 @@ pub struct Run {
 /// # Errors
 ///
 /// Returns the I/O error of a list that cannot be rewritten.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test harness's run switches are environment variables of the test runner, which are no server configuration"
+)]
 pub fn hold(list_path: &Path, run: &Run, rules: &BTreeSet<String>) -> std::io::Result<Vec<String>> {
     let committed = std::fs::read_to_string(list_path).unwrap_or_default();
     let list = PassList::read(&committed);

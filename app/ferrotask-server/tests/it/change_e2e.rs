@@ -245,6 +245,10 @@ async fn a_refused_acknowledgement_fails_the_round_and_leaves_the_position_moved
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn after_a_restore_the_reader_scans_then_acknowledges_only_above_the_floor() {
     if !admitted("after_a_restore_the_reader_scans_then_acknowledges_only_above_the_floor") {
         return;

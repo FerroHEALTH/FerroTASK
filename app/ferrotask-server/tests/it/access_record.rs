@@ -173,6 +173,10 @@ fn request() -> QueryRequest {
     }
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn commit() -> Commit {
     Commit {
         compositions: vec![composition()],

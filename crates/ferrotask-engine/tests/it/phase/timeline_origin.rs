@@ -7,6 +7,10 @@ use super::*;
 
 /// `plain()` with an optional `surgery` parameter and the timeline
 /// origin `expression`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn surgical(expression: &str) -> WorkPlan {
     let mut plan = serde_json::to_value(plain()).unwrap();
     plan["context"].as_array_mut().unwrap().push(json!({

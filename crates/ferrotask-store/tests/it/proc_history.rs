@@ -52,6 +52,10 @@ fn target(subject: Option<&SubjectKey>) -> EventTarget<'_> {
 }
 
 /// One event of each concrete class, the creation first.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn every_class(sequence: i64) -> ExecutionEvent {
     let item = || id(ITEM);
     let (class, fields) = match sequence {

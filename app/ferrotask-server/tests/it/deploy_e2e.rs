@@ -96,6 +96,10 @@ fn request<'a>(settings: &'a Deployment, stored_queries: &'a [StoredQuery]) -> R
     }
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn settings() -> Deployment {
     crate::hooks_e2e::deployment("org.example::deployed.v1.0.0", &serde_json::json!({}))
 }
@@ -255,6 +259,10 @@ async fn every_stored_query_is_registered_before_the_version() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_refused_registration_leaves_no_deployment_and_names_the_query() {
     if !admitted("a_refused_registration_leaves_no_deployment_and_names_the_query") {
         return;

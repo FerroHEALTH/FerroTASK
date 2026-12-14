@@ -125,6 +125,10 @@ pub(crate) fn lane(stores: &Stores, adapter: ItsRestCdr) -> ChangeLane<Watches> 
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_deployed_requirement_compiles_against_the_seeded_cdr_and_reads_its_notes() {
     if !admitted("a_deployed_requirement_compiles_against_the_seeded_cdr_and_reads_its_notes") {
         return;

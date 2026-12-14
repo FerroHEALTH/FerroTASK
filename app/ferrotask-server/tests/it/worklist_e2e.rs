@@ -73,6 +73,10 @@ fn lookup() -> LookupKeys {
     LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn nurse_role() -> DvCodedText {
     serde_json::from_value(json!({
         "_type": "DV_CODED_TEXT", "value": "nurse",
@@ -84,6 +88,10 @@ pub(crate) fn nurse_role() -> DvCodedText {
 }
 
 /// A plan of one task `t1` a nurse performs.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn work_plan() -> WorkPlan {
     serde_json::from_value(json!({
         "_type": "WORK_PLAN",
@@ -278,6 +286,10 @@ impl Readable for Reads {
     }
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn no_filter() -> WorklistFilter {
     serde_json::from_value(json!({"_type": "WORKLIST_FILTER"})).unwrap()
 }
@@ -463,6 +475,10 @@ async fn a_caller_with_no_role_the_performer_names_and_no_claim_sees_nothing() {
 }
 
 /// Stores a pending proposal on the task of `execution` with `basis`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn propose(stores: &Stores, execution: Uuid, key_id: Uuid, basis: Option<Vec<&str>>) {
     let key = subject::key_by_id(stores.application.pool(), key_id, &kek())
         .await

@@ -207,7 +207,7 @@ async fn evaluated() {
         &officer,
         (Method::POST, &path),
         none,
-        Some(&request(MODULE_ID, &Uuid::new_v4().to_string())),
+        Some(&request(MODULE_ID, &Uuid::now_v7().to_string())),
     )
     .await;
     assert_eq!(

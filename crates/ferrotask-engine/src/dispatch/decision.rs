@@ -237,6 +237,19 @@ fn mapped(call: &DecisionCall, result: &EvaluationResult) -> Vec<Binding> {
     bindings
 }
 
+/// The canonical JSON of the `HIER_OBJECT_ID` a call's `result_variable`
+/// takes.
+#[expect(
+    clippy::disallowed_types,
+    reason = "an OUTPUT_VALUE holds its value as canonical JSON, the wire seam of the generated model"
+)]
+fn hier_object_id(value: &str) -> serde_json::Value {
+    serde_json::json!({
+        "_type": "HIER_OBJECT_ID",
+        "value": value,
+    })
+}
+
 /// Returns the value an `EXTERNAL_VARIABLE` populated by a decision call
 /// takes from `result`: the output named `output` of a `completed` result,
 /// `absent` for `not_applicable` and `unknown` otherwise.
@@ -340,10 +353,7 @@ pub async fn decide<S: DecisionService>(
         decided.bindings.push(Binding {
             variable: name.clone(),
             state: ValueState::Present,
-            value: Some(Box::new(serde_json::json!({
-                "_type": "HIER_OBJECT_ID",
-                "value": uid.value(),
-            }))),
+            value: Some(Box::new(hier_object_id(uid.value()))),
         });
     }
     if let Some(task) = task {
