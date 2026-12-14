@@ -333,6 +333,9 @@ impl Definitions {
 /// Reads the definition of every artefact with a task execution in one of
 /// `states` and the task definitions they refine.
 ///
+/// Each artefact stops at its first such task, through the executions of
+/// that artefact, so the read costs the artefacts and not the executions.
+///
 /// # Errors
 ///
 /// Returns [`WorklistError::Definition`] or
@@ -345,9 +348,10 @@ pub async fn definitions(
 ) -> Result<Definitions, WorklistError> {
     let rows: Vec<Vec<u8>> = sqlx::query_scalar(
         "SELECT a.content_hash FROM artefact a \
-         WHERE a.kind = 'tp' AND EXISTS (SELECT 1 FROM work_plan_execution w \
+         WHERE a.kind = 'tp' AND (SELECT 1 FROM work_plan_execution w \
            JOIN item_execution i ON i.execution_id = w.execution_id \
-           WHERE w.artefact_hash = a.content_hash AND NOT i.is_group AND i.state = ANY($1)) \
+           WHERE w.artefact_hash = a.content_hash AND NOT i.is_group AND i.state = ANY($1) \
+           LIMIT 1) IS NOT NULL \
          ORDER BY a.content_hash",
     )
     .bind(names(states))
@@ -582,6 +586,16 @@ pub struct Place {
     pub id: Uuid,
 }
 
+impl Place {
+    /// The place before every task: a stored rank is never negative.
+    pub const BEFORE: Self = Self {
+        rank: i32::MIN,
+        due: (i64::MIN, i32::MIN),
+        available: (i64::MIN, i32::MIN),
+        id: Uuid::nil(),
+    };
+}
+
 /// What one page selects.
 #[derive(Debug, Clone, Copy)]
 pub struct Selection<'a> {
@@ -648,6 +662,7 @@ pub async fn page(
     let subject_keys = subject_keys(pool, definitions, selection).await?;
     let filtering = Filtering::of(selection, &subject_keys)?;
     let facts = definitions.columns();
+    let after = selection.after.unwrap_or(Place::BEFORE);
     // NOTE: a page of more than i64::MAX tasks reads as one of i64::MAX.
     let limit = i64::try_from(selection.limit).unwrap_or(i64::MAX);
     let rows = sqlx::query(sqlx::AssertSqlSafe(page_statement()))
@@ -673,12 +688,12 @@ pub async fn page(
         .bind(filtering.due_before.map(|(second, _)| second))
         .bind(filtering.due_before.map(|(_, nanosecond)| nanosecond))
         .bind(filtering.coordination_only)
-        .bind(selection.after.map(|place| place.rank))
-        .bind(selection.after.map(|place| place.due.0))
-        .bind(selection.after.map(|place| place.due.1))
-        .bind(selection.after.map(|place| place.available.0))
-        .bind(selection.after.map(|place| place.available.1))
-        .bind(selection.after.map(|place| place.id))
+        .bind(after.rank)
+        .bind(after.due.0)
+        .bind(after.due.1)
+        .bind(after.available.0)
+        .bind(after.available.1)
+        .bind(after.id)
         .bind(limit)
         .bind(selection.count)
         .fetch_all(pool)

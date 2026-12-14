@@ -220,8 +220,8 @@ impl PageRow {
 
 /// The page statement over [`SEEN`]: `$10` the subject keys of a
 /// compartment, `$11` to `$22` the filter, `$23` to `$28` the place the
-/// page starts after (none for the first page), `$29` the limit and `$30`
-/// whether to count.
+/// page starts after ([`Place::BEFORE`] for the first page, so one plan
+/// serves every page), `$29` the limit and `$30` whether to count.
 ///
 /// Both CTEs are inlined, so the page walks `item_execution_worklist_order`
 /// from the place in the draft's order and stops at the limit; the count is an initplan
@@ -304,10 +304,9 @@ pub(super) fn page_statement() -> String {
              SELECT m.item_execution_id, m.execution_id, m.rank_key, m.due_second_key, \
                m.due_nanosecond_key, m.available_second_key, m.available_nanosecond_key \
              FROM matched m \
-             WHERE $23::integer IS NULL \
-               OR (m.rank_key, m.due_second_key, m.due_nanosecond_key, m.available_second_key, \
+             WHERE (m.rank_key, m.due_second_key, m.due_nanosecond_key, m.available_second_key, \
                  m.available_nanosecond_key, m.item_execution_id) \
-                 > ($23, $24::bigint, $25::integer, $26::bigint, $27::integer, $28::uuid) \
+               > ($23::integer, $24::bigint, $25::integer, $26::bigint, $27::integer, $28::uuid) \
              ORDER BY m.rank_key, m.due_second_key, m.due_nanosecond_key, \
                m.available_second_key, m.available_nanosecond_key, m.item_execution_id \
              LIMIT $29 \
