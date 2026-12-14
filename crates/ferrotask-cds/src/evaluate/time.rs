@@ -450,13 +450,12 @@ fn between_complete(unit: Unit, a: Point, b: Point, clock: &Clock) -> Option<i64
         return between_complete(unit, b, a, clock).map(|n| -n);
     }
     let step = |n: i64| -> Option<Duration> {
-        let text = match unit {
-            Unit::Years => format!("P{n}Y"),
-            Unit::Months => format!("P{n}M"),
-            Unit::Weeks => format!("P{n}W"),
-            Unit::Days => format!("P{n}D"),
-        };
-        Duration::read(&Iso8601Duration { value: text }).ok()
+        match unit {
+            Unit::Years => Duration::calendar(n.checked_mul(12)?, 0),
+            Unit::Months => Duration::calendar(n, 0),
+            Unit::Weeks => Duration::calendar(0, n.checked_mul(7)?),
+            Unit::Days => Duration::calendar(0, n),
+        }
     };
     let not_after = |n: i64| -> Option<bool> {
         let moved = plus(a, &step(n)?, clock)?;

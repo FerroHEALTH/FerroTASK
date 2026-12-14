@@ -20,6 +20,7 @@ mod supplying;
 
 use self::reaching::{Reach, Reaching, reach_into};
 use self::supplying::{check_supplied, declared, parameters};
+use ferrotask_tp::derived::head;
 
 use std::collections::BTreeSet;
 
@@ -522,26 +523,6 @@ pub fn start_of(item: &PlanItem) -> Option<&StartSpec> {
 #[must_use]
 pub fn repeat_of(item: &PlanItem) -> Option<&RepeatSpec> {
     head(item).1
-}
-
-/// The `id`, `repeat` and `start` of a plan item.
-fn head(item: &PlanItem) -> (&str, Option<&RepeatSpec>, Option<&StartSpec>) {
-    match item {
-        PlanItem::ChoiceGroup(item) => (&item.id, item.repeat.as_deref(), item.start.as_deref()),
-        PlanItem::DecisionTask(item) => (&item.id, item.repeat.as_deref(), item.start.as_deref()),
-        PlanItem::ExternalRequestTask(item) => {
-            (&item.id, item.repeat.as_deref(), item.start.as_deref())
-        }
-        PlanItem::HandOffTask(item) => (&item.id, item.repeat.as_deref(), item.start.as_deref()),
-        PlanItem::PerformableTask(item) => {
-            (&item.id, item.repeat.as_deref(), item.start.as_deref())
-        }
-        PlanItem::SubPlanTask(item) => (&item.id, item.repeat.as_deref(), item.start.as_deref()),
-        PlanItem::SystemRequestTask(item) => {
-            (&item.id, item.repeat.as_deref(), item.start.as_deref())
-        }
-        PlanItem::TaskGroup(item) => (&item.id, item.repeat.as_deref(), item.start.as_deref()),
-    }
 }
 
 /// An `activate`.

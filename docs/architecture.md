@@ -580,6 +580,13 @@ EHR holds what the work produces: RM `ENTRY` instances, each with
 openEHR RM", since the RM has no class that holds a definition or an
 execution.
 
+A definition is stored as its canonical form, RFC 8785 over its JSON form
+with `authentication` left out (`ferrotask_tp::canonical`, shared with the
+decision modules), and its `authentication` beside it. A `published`
+definition loads only with the digest of that form, a signature and an
+approval, none loads in `rejected` (rule D9), and `create_execution`
+refuses a published one with no approval of its digest (`P-NOT-APPROVED`).
+
 ### 7.2 The three phases
 
 A definition version is immutable once loaded (section 4.3). An execution
@@ -1114,7 +1121,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 
 | Table | Holds | Mutability |
 |---|---|---|
-| `artefact` | kind (`cds` for a CDS 3.0.0 decision module, `tp` for a Task Planning definition), declared id and version label, SHA-256 content hash of the canonical bytes, canonical bytes (at most 1 MiB; a larger upload is refused), a decision module's `authentication` as RFC 8785 JSON, which its canonical form leaves out and its signature is verified with, uploader, upload time | insert only; the hash is the key |
+| `artefact` | kind (`cds` for a CDS 3.0.0 decision module, `tp` for a Task Planning definition), declared id and version label, SHA-256 content hash of the canonical bytes, canonical bytes (at most 1 MiB; a larger upload is refused), the artefact's `authentication` as RFC 8785 JSON, which its canonical form leaves out (`ferrotask_tp::canonical`) and a module's signature is verified with, uploader, upload time | insert only; the hash is the key |
 | `template` | each OPT an artefact compiled against: template id, SHA-256 content hash, bytes | insert only; the hash is the key |
 | `artefact_template` | which OPTs each artefact compiled against at its upload, by the two hashes; an approval covers these | insert only |
 | `artefact_lifecycle` | a Task Planning definition's `set_lifecycle_state` move (PROC 2.0.0 draft, "Versioning"): artefact hash, the state moved to (`deprecated`, `rejected`), who, when | append only; the state is the latest row, the description's while there is none |
@@ -4898,7 +4905,7 @@ the `template_id` it states), so it reads no CDR, prints the load report
 and exits 1 when an artefact or the settings document is refused. It
 loads the artefact files in the order given into one set, so a file may
 depend on one before it: a PROC 2.0.0 `WORK_PLAN` or `TASK_DEFINITION`
-through `ferrotask-tp`, each refusal printed with its rule (D1 to D8) and
+through `ferrotask-tp`, each refusal printed with its rule (D1 to D9) and
 JSON pointer, and a CDS 3.0.0 `DECISION_MODULE` through `ferrotask-cds`'s
 module set, against the OPT files as served templates and with the keys
 `--trust NAMESPACE=FILE` names as the keys the deployment trusts, each an

@@ -39,13 +39,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use ferrotask_cds::canonical::{DigestAlgorithm, module_bytes};
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::set::{LoadFailure, ModuleSet};
 use ferrotask_cds::suite;
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::governance::Deployment;
 use ferrotask_testkit::pass_list::{self, Run};
+use ferrotask_tp::canonical::{DigestAlgorithm, artefact_bytes};
 use serde_json::{Value, json};
 
 use crate::evaluation::engine;
@@ -200,7 +200,7 @@ fn module(spec: &Value, set: &ModuleSet) -> Result<Value, String> {
             Value::from(loaded.digest(DigestAlgorithm::Sha256).value);
     }
     if let Some(signatures) = spec.get("authenticate") {
-        let canonical = module_bytes(&document).map_err(|e| e.to_string())?;
+        let canonical = artefact_bytes(&document).map_err(|e| e.to_string())?;
         document["authentication"] = json!({
             "_type": "ARTEFACT_AUTHENTICATION",
             "digest": {"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": DigestAlgorithm::Sha256.hex(&canonical)},

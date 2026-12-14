@@ -57,6 +57,10 @@ pub trait ExpressionCheck {
     /// Returns whether the BMM type `sub` conforms to the BMM type `sup`;
     /// `false` when either does not read as a type.
     fn conforms(&self, sub: &str, sup: &str) -> bool;
+
+    /// Returns the variable names `expression` reads; none for one that
+    /// does not parse, which [`Self::check`] refuses.
+    fn reads(&self, expression: &str) -> BTreeSet<String>;
 }
 
 /// The loaded templates a definition's `archetype_details` names (rule D7).

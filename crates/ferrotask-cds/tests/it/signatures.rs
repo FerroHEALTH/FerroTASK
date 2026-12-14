@@ -17,10 +17,10 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use ferrohealth_openpgp_pq::encoding::{Encoding, encode};
 use ferrohealth_openpgp_pq::key::Key;
 use ferrohealth_openpgp_pq::mode::Mode;
-use ferrotask_cds::canonical::{DigestAlgorithm, module_bytes};
 use ferrotask_cds::refusal::LoadCode;
 use ferrotask_cds::set::{LoadFailure, ModuleSet};
 use ferrotask_cds::trust::{Keyring, MlDsa, TrustedKey};
+use ferrotask_tp::canonical::{DigestAlgorithm, artefact_bytes};
 use serde_json::{Value, json};
 
 use crate::fixture::{example, load_into};
@@ -42,7 +42,7 @@ fn publishable() -> Value {
 
 /// Adds the authentication with the module's digest and `signature`.
 fn authenticate(module: &mut Value, signature: &Value) {
-    let canonical = module_bytes(module).expect("integers only");
+    let canonical = artefact_bytes(module).expect("integers only");
     let digest = json!({"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": DigestAlgorithm::Sha256.hex(&canonical)});
     module["authentication"] = json!({
         "_type": "ARTEFACT_AUTHENTICATION",
@@ -79,7 +79,7 @@ fn refused_with_signature(result: Result<(), LoadFailure>) -> bool {
 #[test]
 fn an_openpgp_signature_verifies_only_under_a_trusted_key() {
     let mut module = publishable();
-    let canonical = module_bytes(&module).expect("integers only");
+    let canonical = artefact_bytes(&module).expect("integers only");
     let key = Key::generate(&["Example Clinical Content <content@example.org>"]).expect("a key");
     let signer = key
         .unlock(&pgp::types::Password::empty())
@@ -110,7 +110,7 @@ fn an_openpgp_signature_verifies_only_under_a_trusted_key() {
 #[test]
 fn a_detached_unencoded_jws_verifies_under_its_kid() {
     let mut module = publishable();
-    let canonical = module_bytes(&module).expect("integers only");
+    let canonical = artefact_bytes(&module).expect("integers only");
     let pair = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING).expect("a key");
     let header = URL_SAFE_NO_PAD
         .encode(br#"{"alg":"ML-DSA-65","kid":"content-2027","b64":false,"crit":["b64"]}"#);

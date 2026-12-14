@@ -146,13 +146,14 @@ impl PlanContext {
                 .variable(name, ty.clone(), *origin)
                 .map_err(PlanContextError::Context)?;
         }
+        let derived = patient_derived(plan);
         for variable in plan.context.iter().flatten() {
             let (name, ty) = match variable {
                 ContextVariable::ExternalVariable(v) => (&v.name, &v.r#type),
                 ContextVariable::LocalVariable(v) => (&v.name, &v.r#type),
                 ContextVariable::ParameterVariable(v) => (&v.name, &v.r#type),
             };
-            let patient = ferrotask_tp::rules::patient_derived(variable);
+            let patient = derived.contains(name);
             let ty = parse_type(ty).map_err(|source| PlanContextError::Type {
                 name: name.clone(),
                 source,
@@ -475,6 +476,22 @@ pub enum ContextError {
         #[source]
         source: ConditionError,
     },
+}
+
+/// The names of the patient-derived variables of `plan`, as a loader
+/// derives them (PROC 2.0.0 draft, "Patient-derived variables").
+fn patient_derived(plan: &WorkPlan) -> BTreeSet<String> {
+    ferrotask_tp::derived::patient_derived(plan, &reads)
+}
+
+/// The variable names the inline expression `source` reads; none for one
+/// that does not parse.
+#[must_use]
+pub fn reads(source: &str) -> BTreeSet<String> {
+    // NOTE: a definition whose expression does not parse is refused by rule D4, so no name is read from it.
+    parse_expression(source)
+        .map(|tree| walk::free_variables(&tree))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

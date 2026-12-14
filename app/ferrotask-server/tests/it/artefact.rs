@@ -36,7 +36,7 @@ fn template() -> NamedTempFile {
 const ARTEFACT: &str = r#"{"id":"synthetic"}"#;
 
 /// A synthetic `TASK_DEFINITION` with the fewest members the model requires.
-const DEFINITION: &str = r#"{"_type":"TASK_DEFINITION","definition_id":{"_type":"DEFINITION_ID","value":"org.example::openEHR-PROC-TASK_DEFINITION.blood_cultures.v1.0.0"},"archetype_node_id":"id1","name":{"_type":"DV_TEXT","value":"Take blood cultures"},"original_language":{"_type":"Terminology_code","terminology_id":"ISO_639-1","code_string":"en"},"description":{"_type":"RESOURCE_DESCRIPTION","original_author":{"name":"FerroTASK test author"},"lifecycle_state":"published","details":[{"_type":"RESOURCE_DESCRIPTION_ITEM","language":{"_type":"Terminology_code","terminology_id":"ISO_639-1","code_string":"en"},"purpose":"Synthetic test definition."}]},"task_kind":"PERFORMABLE_TASK"}"#;
+const DEFINITION: &str = r#"{"_type":"TASK_DEFINITION","definition_id":{"_type":"DEFINITION_ID","value":"org.example::openEHR-PROC-TASK_DEFINITION.blood_cultures.v1.0.0-rc.1"},"archetype_node_id":"id1","name":{"_type":"DV_TEXT","value":"Take blood cultures"},"original_language":{"_type":"Terminology_code","terminology_id":"ISO_639-1","code_string":"en"},"description":{"_type":"RESOURCE_DESCRIPTION","original_author":{"name":"FerroTASK test author"},"lifecycle_state":"release_candidate","details":[{"_type":"RESOURCE_DESCRIPTION_ITEM","language":{"_type":"Terminology_code","terminology_id":"ISO_639-1","code_string":"en"},"purpose":"Synthetic test definition."}]},"task_kind":"PERFORMABLE_TASK"}"#;
 
 /// The PROC 2.0.0 draft's worked work plan, which calls a decision module.
 const WORKED_PLAN: &str = concat!(
@@ -88,7 +88,7 @@ fn a_definition_loads_after_its_templates_read() {
     );
     assert!(
         report.contains(
-            "loaded the definition org.example::openEHR-PROC-TASK_DEFINITION.blood_cultures.v1.0.0 (sha256 "
+            "loaded the definition org.example::openEHR-PROC-TASK_DEFINITION.blood_cultures.v1.0.0-rc.1 (sha256 "
         ),
         "{report}"
     );
@@ -228,17 +228,7 @@ fn a_decision_module_without_its_templates_is_refused_with_its_load_codes() {
 
 #[test]
 fn a_plan_loads_after_the_module_it_calls() {
-    let plan = std::fs::read_to_string(WORKED_PLAN)
-        .unwrap()
-        .replace(
-            "sepsis_screening.v1.0.0\"",
-            "sepsis_screening.v1.0.0-rc.1\"",
-        )
-        .replace(
-            r#""lifecycle_state": "published""#,
-            r#""lifecycle_state": "release_candidate""#,
-        );
-    let plan = file(&plan);
+    let plan = file(&std::fs::read_to_string(WORKED_PLAN).unwrap());
     let trust = format!("org.example={SEPSIS_KEY}");
     // NOTE: PROC 2.0.0 draft, Decision calls, Load-time checks: the call must match the
     // signature of the module it names, so the plan calls its paired module.
@@ -406,7 +396,7 @@ fn the_worked_plan_loads_after_the_worked_module_under_its_trusted_key() {
     );
     assert!(
         report.contains(
-            "loaded the definition org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0 (sha256 "
+            "loaded the definition org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0-rc.1 (sha256 "
         ),
         "{report}"
     );

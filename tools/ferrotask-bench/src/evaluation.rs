@@ -18,6 +18,7 @@
 use std::collections::BTreeMap;
 use std::future::{Future, ready};
 use std::sync::Arc;
+use std::time::Instant;
 
 use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::evaluate::retrieve::Ehr;
@@ -25,7 +26,7 @@ use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::service::{Deployed, Results as ResultStore, Service, emits};
 use ferrotask_cds::set::{LoadedModule, ModuleSet};
 use ferrotask_cds::suite::Fixtures;
-use ferrotask_cds::trust::Keyring;
+use ferrotask_cds::trust::{Keyring, TrustedKey};
 use ferrotask_server::evaluation::StoreResults;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::store::{Store, migrate};
@@ -47,6 +48,18 @@ use crate::history::{login, options};
 /// The example module the workload evaluates.
 const MODULE: &str = include_str!("../../../docs/drafts/cds/examples/cha2ds2_vasc.module.json");
 
+/// The published example module whose cost is measured beside it, signed
+/// by the example key, with its template.
+const SEPSIS: (&str, &[u8], &str) = (
+    include_str!("../../../docs/drafts/cds/examples/sepsis_screen.module.json"),
+    include_bytes!("../../../docs/drafts/cds/examples/sepsis_screen.opt"),
+    include_str!("../../../docs/drafts/cds/examples/sepsis_screen.public.jwk.json"),
+);
+
+/// The rounds of every test case the cost of an evaluation is averaged
+/// over.
+const ROUNDS: u64 = 200;
+
 /// The templates the module's data requirements name.
 const TEMPLATES: [&[u8]; 2] = [
     include_bytes!("../../../crates/ferrotask-cds/tests/fixtures/templates/problem_list.opt"),
@@ -60,6 +73,9 @@ pub(crate) struct Options {
     /// The evaluations in each pass.
     #[arg(long, default_value_t = 3_000)]
     evaluations: usize,
+    /// Measures the cost of an evaluation alone, with no store.
+    #[arg(long)]
+    cost_only: bool,
     /// The synthetic EHRs the evaluations cycle over.
     #[arg(long, default_value_t = 100)]
     ehrs: usize,
@@ -107,6 +123,19 @@ struct Results {
     cases: Vec<Case>,
     every_result_kept: Pass,
     kept_by_the_rule: Pass,
+    costs: Vec<Cost>,
+}
+
+/// What one evaluation costs: the request admitted, the EHR read from the
+/// case's compositions, the module evaluated and the result's canonical
+/// bytes taken, averaged over [`ROUNDS`] of every test case of the module.
+#[derive(Debug, Serialize)]
+struct Cost {
+    module: String,
+    evaluations: u64,
+    allocations_per_evaluation: u64,
+    bytes_per_evaluation: u64,
+    micros_per_evaluation: u64,
 }
 
 /// One test case of the workload.
@@ -132,7 +161,30 @@ struct Pass {
 /// Returns [`EvaluationBenchError`] when a step fails before its measure is
 /// taken.
 pub(crate) async fn run(options_in: &Options) -> Result<bool, EvaluationBenchError> {
-    let module = load()?;
+    let artefacts =
+        Artefacts::new(TEMPLATES.iter().map(|template| template.to_vec())).map_err(module_error)?;
+    let module = load(MODULE, &artefacts, &Keyring::default())?;
+    let sepsis = load(
+        SEPSIS.0,
+        &Artefacts::new([SEPSIS.1.to_vec()]).map_err(module_error)?,
+        &Keyring::default().with_key(
+            "org.example",
+            TrustedKey::from_jwk(SEPSIS.2).map_err(module_error)?,
+        ),
+    )?;
+    let costs = vec![cost(&module).await?, cost(&sepsis).await?];
+    for each in &costs {
+        println!(
+            "{}: {} allocations, {} bytes and {} µs per evaluation",
+            each.module,
+            each.allocations_per_evaluation,
+            each.bytes_per_evaluation,
+            each.micros_per_evaluation
+        );
+    }
+    if options_in.cost_only {
+        return Ok(true);
+    }
     let cases = evaluated(&module).await?;
     let postgres = postgres().await?;
     let owner_options = options(&postgres, &postgres.url())?;
@@ -188,6 +240,7 @@ pub(crate) async fn run(options_in: &Options) -> Result<bool, EvaluationBenchErr
                 .collect(),
             every_result_kept: every,
             kept_by_the_rule: ruled,
+            costs,
         },
     )?;
     Ok(true)
@@ -237,24 +290,24 @@ async fn measure(owner: &PgPool) -> Result<(i64, i64, i64), sqlx::Error> {
     .await
 }
 
-/// Loads the example module.
-fn load() -> Result<Arc<LoadedModule>, EvaluationBenchError> {
-    let artefacts =
-        Artefacts::new(TEMPLATES.iter().map(|template| template.to_vec())).map_err(module_error)?;
+/// Loads the module `text` against `artefacts` under `keyring`.
+fn load(
+    text: &str,
+    artefacts: &Artefacts,
+    keyring: &Keyring,
+) -> Result<Arc<LoadedModule>, EvaluationBenchError> {
     let context = LoadContext {
-        keyring: &Keyring::default(),
-        artefacts: &artefacts,
+        keyring,
+        artefacts,
         definitions: &Library::default(),
     };
     ModuleSet::default()
-        .load(MODULE, &context)
+        .load(text, &context)
         .map_err(module_error)
 }
 
-/// Evaluates each test case of `module` once through the service's steps.
-async fn evaluated(
-    module: &Arc<LoadedModule>,
-) -> Result<Vec<(String, EvaluationResult)>, EvaluationBenchError> {
+/// The service serving `module` alone, keeping nothing.
+fn serving(module: &Arc<LoadedModule>) -> Service<NoResults> {
     let mut service = Service::new(NoResults, "ferrotask-bench", "2026a");
     service.serve(
         Arc::clone(module),
@@ -263,27 +316,97 @@ async fn evaluated(
             data_category: "default".to_owned(),
         },
     );
+    service
+}
+
+/// Evaluates `case` of `module` once through the service's steps: the
+/// request admitted, the EHR read from the case's compositions and the
+/// module evaluated.
+async fn evaluate(
+    service: &Service<NoResults>,
+    module: &LoadedModule,
+    case: &TestCase,
+) -> Result<EvaluationResult, EvaluationBenchError> {
+    let prepared = service
+        .prepare::<_, std::convert::Infallible>(request(module, case)?, &FixtureCdr::default())
+        .await
+        .map_err(module_error)?;
+    let mut ehr = Ehr::default();
+    for composition in case.compositions.iter().flatten() {
+        let version = composition
+            .uid
+            .as_ref()
+            .map(|uid| ObjectVersionId::new(uid.value().to_owned()))
+            .transpose()
+            .map_err(module_error)?
+            .ok_or_else(|| module_error("a case composition has no version id"))?;
+        ehr.add(&version, composition).map_err(module_error)?;
+    }
+    Ok(prepared.evaluate(&ehr, &Fixtures::of(case)).await.result)
+}
+
+/// Evaluates each test case of `module` once.
+async fn evaluated(
+    module: &Arc<LoadedModule>,
+) -> Result<Vec<(String, EvaluationResult)>, EvaluationBenchError> {
+    let service = serving(module);
     let mut evaluated = Vec::new();
     for case in module.module().test_cases.iter().flatten() {
-        let prepared = service
-            .prepare::<_, std::convert::Infallible>(request(module, case)?, &FixtureCdr::default())
-            .await
-            .map_err(module_error)?;
-        let mut ehr = Ehr::default();
-        for composition in case.compositions.iter().flatten() {
-            let version = composition
-                .uid
-                .as_ref()
-                .map(|uid| ObjectVersionId::new(uid.value().to_owned()))
-                .transpose()
-                .map_err(module_error)?
-                .ok_or_else(|| module_error("a case composition has no version id"))?;
-            ehr.add(&version, composition).map_err(module_error)?;
-        }
-        let result = prepared.evaluate(&ehr, &Fixtures::of(case)).await.result;
-        evaluated.push((case.name.clone(), result));
+        evaluated.push((case.name.clone(), evaluate(&service, module, case).await?));
     }
     Ok(evaluated)
+}
+
+/// Evaluates `case` of `module` and takes the result's canonical bytes, as
+/// the service keeps a result.
+async fn once(
+    service: &Service<NoResults>,
+    module: &LoadedModule,
+    case: &TestCase,
+) -> Result<Vec<u8>, EvaluationBenchError> {
+    let result = evaluate(service, module, case).await?;
+    ferrotask_server::evaluation::canonical(&result).map_err(module_error)
+}
+
+/// The cost of one evaluation of `module` with its canonical bytes, over
+/// [`ROUNDS`] of every test case: timed on a run with no profiler, then
+/// counted by `dhat` on a second run.
+async fn cost(module: &Arc<LoadedModule>) -> Result<Cost, EvaluationBenchError> {
+    let service = serving(module);
+    let cases: Vec<&TestCase> = module.module().test_cases.iter().flatten().collect();
+    let started = Instant::now();
+    for _ in 0..ROUNDS {
+        for case in &cases {
+            once(&service, module, case).await?;
+        }
+    }
+    let took = started.elapsed();
+    let profiler = match std::env::var_os("FERROTASK_BENCH_DHAT") {
+        Some(directory) => dhat::Profiler::builder()
+            .file_name(
+                std::path::Path::new(&directory)
+                    .join(format!("dhat-{}.json", module.module().id.value)),
+            )
+            .build(),
+        None => dhat::Profiler::builder().testing().build(),
+    };
+    let before = dhat::HeapStats::get();
+    for _ in 0..ROUNDS {
+        for case in &cases {
+            once(&service, module, case).await?;
+        }
+    }
+    let after = dhat::HeapStats::get();
+    drop(profiler);
+    let evaluations = ROUNDS * u64::try_from(cases.len()).map_err(module_error)?;
+    let per = |total: u64| total.checked_div(evaluations).unwrap_or(0);
+    Ok(Cost {
+        module: module.module().id.value.clone(),
+        evaluations,
+        allocations_per_evaluation: per(after.total_blocks - before.total_blocks),
+        bytes_per_evaluation: per(after.total_bytes - before.total_bytes),
+        micros_per_evaluation: per(u64::try_from(took.as_micros()).map_err(module_error)?),
+    })
 }
 
 /// The request of `case`, as a chart open asks it: no `record`.

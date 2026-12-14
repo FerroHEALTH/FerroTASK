@@ -28,5 +28,21 @@
     "rows": 1000,
     "body_bytes": 3128000,
     "history_bytes": 4366336
-  }
+  },
+  "costs": [
+    {
+      "module": "org.example::cha2ds2_vasc.v1.0.0-rc.1",
+      "evaluations": 600,
+      "allocations_per_evaluation": 1438,
+      "bytes_per_evaluation": 177462,
+      "micros_per_evaluation": 118
+    },
+    {
+      "module": "org.example::sepsis_screen.v1.2.0",
+      "evaluations": 1000,
+      "allocations_per_evaluation": 608,
+      "bytes_per_evaluation": 71582,
+      "micros_per_evaluation": 52
+    }
+  ]
 }

@@ -124,8 +124,8 @@ REVOKE ALL ON FUNCTION erasing_keys() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION erasing_keys() TO ferrotask_privacy;
 REVOKE ALL ON FUNCTION erasing_members() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION erasing_members() TO ferrotask_privacy;
-REVOKE ALL ON FUNCTION tombstone_member(uuid, jsonb, text, bigint) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION tombstone_member(uuid, jsonb, text, bigint) TO ferrotask_privacy;
+REVOKE ALL ON FUNCTION tombstone_member(uuid, json, text, bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION tombstone_member(uuid, json, text, bigint) TO ferrotask_privacy;
 GRANT INSERT ON erased_member TO ferrotask_privacy;
 GRANT SELECT, DELETE ON erased_member TO ferrotask_application;
 -- Locking a queued member for its step (FOR UPDATE) needs a column's UPDATE.

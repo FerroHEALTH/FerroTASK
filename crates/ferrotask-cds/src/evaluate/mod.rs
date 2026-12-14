@@ -49,7 +49,6 @@ use openehr_cds::draft::cds_3_0::result::terminology_answer::TerminologyAnswer;
 use openehr_lang::v1_1::el::value::ElValue;
 use uuid::Uuid;
 
-use crate::canonical::DigestAlgorithm;
 use crate::check::items;
 use crate::evaluate::expr::{Fault, Reasons, Run, Shared, literal_value, truth};
 use crate::evaluate::request::Admitted;
@@ -58,6 +57,7 @@ use crate::evaluate::terminology::{Answers, TerminologyServer};
 use crate::evaluate::time::Clock;
 use crate::evaluate::value::State;
 use crate::set::LoadedModule;
+use ferrotask_tp::canonical::DigestAlgorithm;
 
 /// What the result records of the engine itself (master10).
 #[derive(Debug, Clone, PartialEq, Eq)]
