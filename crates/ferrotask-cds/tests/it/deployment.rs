@@ -55,7 +55,7 @@ fn deploy_as(module: &Value, deployment: &Deployment, new: bool) -> Vec<(LoadCod
     let mut set = ModuleSet::default();
     load_into(&mut set, module, &Keyring::default()).expect("loads");
     let id = module["id"]["value"].as_str().expect("an id");
-    let loaded = set.get(id).expect("loaded").clone();
+    let loaded = std::sync::Arc::clone(set.get(id).expect("loaded"));
     let artefacts = artefacts();
     let plans = plans("individual");
     let keyring = Keyring::default();

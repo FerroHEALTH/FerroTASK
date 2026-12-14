@@ -389,6 +389,10 @@ pub(crate) fn written(point: Point) -> String {
 }
 
 /// The value of a moved point, of the kind of the point it moved.
+#[expect(
+    clippy::disallowed_types,
+    reason = "an RM value is read by attribute name from its canonical ITS-JSON, the seam to openehr-rm"
+)]
 pub(crate) fn value(point: Point, kind: Kind) -> ElValue {
     let text = written(point);
     match kind {

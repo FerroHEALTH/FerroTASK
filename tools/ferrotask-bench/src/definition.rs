@@ -27,7 +27,7 @@ use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_engine::phase::Create;
 use ferrotask_store::executor::{self, ExecutorError};
-use ferrotask_store::seal::{Kek, SealError, SubjectKey};
+use ferrotask_store::seal::{Kek, SealError, SubjectKey, random_id};
 use ferrotask_store::store::{Store, migrate};
 use ferrotask_store::transition::Recording;
 use ferrotask_testkit::containers::postgres;
@@ -316,9 +316,9 @@ async fn execute(
     hash: &str,
 ) -> Result<(Duration, Duration, Uuid), DefinitionBenchError> {
     let key = Kek::new("bench-kek", &[0x4b; 32])?.generate_key()?;
-    let id = Uuid::new_v4();
+    let id = random_id()?;
     let (created, activated) =
-        create_and_activate(store, (plan, hash), (id, Uuid::new_v4().into()), &key).await?;
+        create_and_activate(store, (plan, hash), (id, random_id()?.into()), &key).await?;
     Ok((created, activated, id))
 }
 
@@ -328,13 +328,14 @@ async fn execute(
 ///
 /// # Errors
 ///
-/// Returns the [`ExecutorError`] of a step the store refuses.
+/// Returns the [`DefinitionBenchError`] of a step the store refuses or
+/// an id the random source cannot give.
 pub(crate) async fn create_and_activate(
     store: &Store,
     (plan, hash): (&WorkPlan, &str),
     (id, ehr): (Uuid, HierObjectId),
     key: &SubjectKey,
-) -> Result<(Duration, Duration), ExecutorError> {
+) -> Result<(Duration, Duration), DefinitionBenchError> {
     let recording = Recording {
         data_category: "default",
         subject: Some(key),
@@ -366,7 +367,7 @@ pub(crate) async fn create_and_activate(
             part_of: None,
             parameters: &[],
             uid: id.into(),
-            history_head: Uuid::new_v4().into(),
+            history_head: random_id()?.into(),
             act: act(),
         },
         recording,

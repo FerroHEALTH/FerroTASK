@@ -67,6 +67,10 @@ fn composition() -> Composition {
     serde_json::from_str(COMPOSITION).unwrap()
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn committer() -> PartyProxy {
     serde_json::from_value(serde_json::json!({ "_type": "PARTY_SELF" })).unwrap()
 }
@@ -155,6 +159,10 @@ async fn a_403_for_the_ehr_is_a_typed_refusal() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_stored_query_posts_to_its_name_and_version_with_parameters_and_ehr_scope() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
@@ -261,6 +269,10 @@ async fn a_registration_puts_the_aql_under_its_name_and_version() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_409_registers_only_when_the_stored_version_holds_the_same_text() {
     for (held, registered) in [(AQL, true), ("SELECT e FROM EHR e", false)] {
         let server = MockServer::start().await;

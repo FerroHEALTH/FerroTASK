@@ -276,6 +276,10 @@ fn a_dispatch_proposal_carries_its_arguments_and_no_other_kind_does() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn the_debug_rendering_of_a_confirmation_names_no_person_and_no_argument() {
     let now = at("2027-01-04T12:05:00Z");
     let target = task(

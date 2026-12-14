@@ -145,6 +145,10 @@ fn the_vendored_examples_hold_to_the_schema() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn the_start_report_names_ferrotask_and_holds_to_the_schema() {
     let state = tempfile::tempdir().unwrap();
     let (reporter, _window) = reporter(&section(state.path(), None), false);

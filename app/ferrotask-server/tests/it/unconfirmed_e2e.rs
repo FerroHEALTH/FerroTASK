@@ -13,6 +13,10 @@ use crate::api_e2e::{case, code, work_plan};
 use crate::settings_e2e::admitted;
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_plan_with_an_unconfirmed_move_on_patient_data_is_refused_at_post_definition() {
     if !admitted("a_plan_with_an_unconfirmed_move_on_patient_data_is_refused_at_post_definition") {
         return;

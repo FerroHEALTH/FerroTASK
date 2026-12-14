@@ -37,7 +37,7 @@ impl Scope {
         }
     }
 
-    const fn hash(&self) -> Option<&[u8; 32]> {
+    const fn content_hash(&self) -> Option<&[u8; 32]> {
         match self {
             Self::Global => None,
             Self::Artefact(hash) => Some(hash),
@@ -137,7 +137,7 @@ pub async fn set(
     let entry = serde_json::value::to_raw_value(&Entry {
         kind: kind.name(),
         scope: change.scope.name(),
-        artefact_hash: change.scope.hash().map(hex::encode),
+        artefact_hash: change.scope.content_hash().map(hex::encode),
         set_by: change.set_by,
         reason: change.reason,
     })
@@ -157,7 +157,7 @@ async fn insert(
          VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(change.scope.name())
-    .bind(change.scope.hash().map(<[u8; 32]>::as_slice))
+    .bind(change.scope.content_hash().map(<[u8; 32]>::as_slice))
     .bind(change.halted)
     .bind(change.set_by)
     .bind(change.reason)

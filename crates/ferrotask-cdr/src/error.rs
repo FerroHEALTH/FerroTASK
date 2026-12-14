@@ -23,7 +23,7 @@ impl RequestId {
     /// Returns a new random request id.
     #[must_use]
     pub fn random() -> Self {
-        Self(uuid::Uuid::new_v4().to_string())
+        Self(uuid::Uuid::now_v7().to_string())
     }
 
     /// Returns the id.

@@ -345,7 +345,7 @@ fn bindings(ctx: &mut Ctx<'_>, pass: &mut Pass<'_>) {
         let Some(imported) = ctx.loaded.get(&import.module.value) else {
             continue;
         };
-        let imported = imported.clone();
+        let imported = std::sync::Arc::clone(imported);
         for (j, binding) in items(&import.input_bindings).iter().enumerate() {
             let Some(input) = items(&imported.module().inputs)
                 .iter()

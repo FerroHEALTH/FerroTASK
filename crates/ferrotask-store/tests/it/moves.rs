@@ -33,6 +33,10 @@ async fn instance(owner: &Store) {
     seed(owner, INSTANCE, None, "underway").await;
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn id(value: &str) -> HierObjectId {
     serde_json::from_value(serde_json::json!({"_type": "HIER_OBJECT_ID", "value": value})).unwrap()
 }
@@ -86,6 +90,10 @@ const RECORDING: Recording<'static> = Recording {
 
 /// The step's `RECORD_EVENT` for `kind`, the proposal's or hold's state
 /// change, naming the proposal or hold.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn event(kind: &'static str) -> Vec<Pending> {
     let (class, state) = kind.split_once('_').unwrap();
     let state = match state {

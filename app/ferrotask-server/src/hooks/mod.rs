@@ -204,7 +204,7 @@ pub fn routes(wiring: Wiring<'_>) -> Router {
         Arc::clone(wiring.lane),
         Some(onward.clone()),
     );
-    let clients: Arc<dyn crate::smart::cds::Clients> = wiring.settings.clone();
+    let clients: Arc<dyn crate::smart::cds::Clients> = Arc::<SettingsCache>::clone(wiring.settings);
     let hooks = Hooks::new(Parts {
         trust: Arc::new(CdsTrust::new(
             wiring.public_url.map(str::to_owned),
@@ -223,7 +223,7 @@ pub fn routes(wiring: Wiring<'_>) -> Router {
         lookup: Arc::clone(wiring.lookup),
         kek: Arc::clone(kek),
         tzdb_version: jiff_tzdb::VERSION.to_owned(),
-        limiter: crate::limits::Limiter::new(wiring.settings.clone()),
+        limiter: crate::limits::Limiter::new(Arc::<SettingsCache>::clone(wiring.settings)),
     });
     router(Arc::new(hooks))
 }

@@ -74,6 +74,10 @@ async fn the_service_token_is_sent_and_renewed_once_after_a_401() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_engine_commit_goes_under_the_service_identity_with_its_decision_audit() {
     use ferrotask_engine::cdr::{EhrId, EngineAudit};
     use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;

@@ -53,6 +53,10 @@ const SYSTEM_EHR: Task = Task {
     commits: Commits::ToEhr,
 };
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn id(value: &str) -> HierObjectId {
     serde_json::from_value(json!({"_type": "HIER_OBJECT_ID", "value": value})).unwrap()
 }
@@ -67,10 +71,18 @@ fn ended_by(end: ExecutionEnd, source: Source) -> Interruption {
     }
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn person() -> PartyProxy {
     serde_json::from_value(json!({"_type": "PARTY_SELF"})).unwrap()
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn reason() -> DvCodedText {
     serde_json::from_value(json!({
         "_type": "DV_CODED_TEXT",

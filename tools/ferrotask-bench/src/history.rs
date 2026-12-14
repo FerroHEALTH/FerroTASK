@@ -94,6 +94,9 @@ pub(crate) enum BenchError {
     #[error("a count or a latency is out of range")]
     Range(#[from] std::num::TryFromIntError),
     /// A run key was not generated.
+    #[error("an id was not drawn")]
+    Mint(#[from] ferrotask_store::seal::SealError),
+
     #[error("a run key was not generated")]
     Generate(#[from] ferrohealth_openpgp_pq::error::Error),
     /// A run key did not unlock as the server reads it.
@@ -222,6 +225,10 @@ pub(crate) async fn instances(owner: &Store, count: usize) -> Result<Vec<Uuid>, 
 /// sequence number.
 type Record = TaskTransitionEvent;
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the benchmark's fixtures are canonical JSON"
+)]
 fn record() -> Record {
     TaskTransitionEvent {
         sequence: 1,
@@ -320,7 +327,12 @@ async fn concurrent(
     let started = Instant::now();
     let mut tasks = Vec::with_capacity(workers);
     for _ in 0..workers {
-        let (store, ids, record, next) = (store.clone(), ids.clone(), record.clone(), next.clone());
+        let (store, ids, record, next) = (
+            store.clone(),
+            Arc::clone(&ids),
+            Arc::clone(&record),
+            Arc::clone(&next),
+        );
         tasks.push(tokio::spawn(async move {
             let mut latencies = Vec::new();
             loop {

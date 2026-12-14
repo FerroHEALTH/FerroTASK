@@ -27,7 +27,7 @@ use ferrotask_cds::set::{LoadedModule, ModuleSet};
 use ferrotask_cds::suite::evaluate_case;
 use ferrotask_cds::trust::{Keyring, TrustedKey};
 use ferrotask_server::evaluation::StoreResults;
-use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
+use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, random_id};
 use ferrotask_store::store::{Store, migrate};
 use ferrotask_testkit::cdr::FixtureCdr;
 use ferrotask_testkit::containers::postgres;
@@ -94,6 +94,9 @@ pub(crate) enum EvaluationBenchError {
     #[error("the store's options do not read")]
     Transport(#[from] ferrotask_store::transport::TransportError),
     /// The example module does not load or evaluate.
+    #[error("an id was not drawn")]
+    Mint(#[from] ferrotask_store::seal::SealError),
+
     #[error("the example module does not load or evaluate")]
     Module(#[source] Box<dyn std::error::Error + Send + Sync>),
     /// A result was not kept.
@@ -197,8 +200,8 @@ pub(crate) async fn run(options_in: &Options) -> Result<bool, EvaluationBenchErr
         Kek::new("bench-kek", &[0x4b; 32]).map_err(module_error)?,
     );
     let ehrs: Vec<String> = (0..options_in.ehrs.max(1))
-        .map(|_| Uuid::new_v4().to_string())
-        .collect();
+        .map(|_| random_id().map(|id| id.to_string()))
+        .collect::<Result<_, _>>()?;
     let every = pass(
         &results,
         owner.pool(),
@@ -353,6 +356,10 @@ async fn once(
 /// The cost of one evaluation of `module` with its canonical bytes, over
 /// [`ROUNDS`] of every test case: timed on a run with no profiler, then
 /// counted by `dhat` on a second run.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the benchmark's profiler switch is an environment variable of the benchmark lane, which is no server configuration"
+)]
 async fn cost(module: &Arc<LoadedModule>) -> Result<Cost, EvaluationBenchError> {
     let service = serving(module);
     let cases: Vec<&TestCase> = module.module().test_cases.iter().flatten().collect();

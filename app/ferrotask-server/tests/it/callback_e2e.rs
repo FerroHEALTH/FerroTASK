@@ -87,6 +87,10 @@ async fn configure(case: &Case) {
 
 /// Configures the laboratory as [`configure`] does, its `order` operation
 /// at `endpoint`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) async fn configure_at(stores: &Stores, endpoint: &str) {
     seed_settings(&stores.owner, &stores.lane(&stores.owner))
         .await
@@ -176,7 +180,7 @@ async fn dispatched_through<C: Channel + Sync>(case: &Case, channel: &C) -> Uuid
         },
         prepared.sender
     );
-    let correlation_id = Uuid::new_v4();
+    let correlation_id = Uuid::now_v7();
     let request = Request {
         correlation_id: CorrelationId::new(correlation_id.to_string()),
         task_execution: prepared.task.uid.clone(),
@@ -274,6 +278,10 @@ pub(crate) async fn dispatch_state(case: &Case, correlation_id: Uuid) -> String 
 }
 
 /// An access token of the client `client_id` holding `scope`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn token(key: &AssertionKey, client_id: &str, scope: &str) -> String {
     let now = jiff::Timestamp::now().as_second();
     let claims = json!({
@@ -317,6 +325,10 @@ async fn serve(case: &Case, key: &AssertionKey) -> (String, tempfile::TempDir) {
 }
 
 /// Posts `body` as the client `client_id`, or with no token.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn post(url: &str, key: &AssertionKey, client_id: Option<&str>, body: &Body) -> StatusCode {
     let json = json!({
         "notification": serde_json::to_value(&body.notification).unwrap(),
@@ -365,7 +377,7 @@ async fn matched() {
     );
     // NOTE: PROC 2.0.0 draft, rule E11: an id FerroTASK never issued names no dispatch.
     let unknown = body(notification(
-        &Uuid::new_v4().to_string(),
+        &Uuid::now_v7().to_string(),
         CallbackOutcome::Completed,
     ));
     assert_eq!(
@@ -444,6 +456,10 @@ async fn a_callback_after_the_wait_ended_or_outside_the_task_s_ehr_is_refused() 
 }
 
 /// The body of the ended wait case.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn ended() {
     let case = Box::pin(case()).await;
     configure(&case).await;
@@ -623,6 +639,10 @@ pub(crate) async fn lab_channel(
 /// The channel to `addressee` at `peer` under its client credentials, over
 /// the settings of `case`, with the settings it reads and the key file its
 /// client signs with.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) async fn channel_to(
     stores: &Stores,
     peer: &crate::https_stub::Peer,

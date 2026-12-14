@@ -456,8 +456,8 @@ fn product(
     let smart = crate::smart::Smart::new(auth)
         .map_err(ServeError::Smart)?
         .with_honours(honours(acting, cache));
-    let roles: Arc<dyn crate::smart::guard::Roster> = cache.clone();
-    let limiter = crate::limits::Limiter::new(cache.clone());
+    let roles: Arc<dyn crate::smart::guard::Roster> = Arc::<SettingsCache>::clone(cache);
+    let limiter = crate::limits::Limiter::new(Arc::<SettingsCache>::clone(cache));
     // NOTE: docs/architecture.md section 25.6: every evaluation route is held to its client's bound inside the guard.
     let routes =
         api.merge(crate::callback::routes(callbacks))
@@ -620,6 +620,16 @@ struct RestApi<'a> {
 }
 
 /// Binds the listener of `server` and logs where it serves.
+/// Returns the CI provider the usage report names a test run by, from the
+/// provider's own variables.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a CI provider's variables name the run, and are no configuration of FerroTASK"
+)]
+fn ci_run() -> Option<&'static str> {
+    ferrohealth_usage_report::section::ci_of(|name| std::env::var(name).ok())
+}
+
 async fn bind(server: &ServerSection) -> Result<TcpListener, ServeError> {
     let listener = TcpListener::bind(server.listen)
         .await
@@ -644,7 +654,9 @@ fn policy(
     StackPolicy {
         request_log: RequestLog::new(&section.logged_query_parameters)
             .with_metrics(&meter)
-            .with_recorder(window.clone()),
+            .with_recorder(Arc::<ferrohealth_usage_report::window::Window>::clone(
+                window,
+            )),
         meter: Some(meter),
         ..StackPolicy::default()
     }
@@ -780,7 +792,7 @@ pub async fn serve(
         policy,
     );
     let listener = bind(&server).await?;
-    let ci = ferrohealth_usage_report::section::ci_of(|name| std::env::var(name).ok());
+    let ci = ci_run();
     let report = crate::usage_report::start(&usage_report, reported, started, ci).await;
     let draining = lifecycle.clone();
     let shutdown_timeout = server.shutdown_timeout.get();

@@ -417,7 +417,7 @@ impl CdrPort for HoldingCdr {
         *writes += 1;
         let mut held = self.held.lock().unwrap();
         for composition in &commit.compositions {
-            let version = format!("{}::ferroehr.test::1", Uuid::new_v4());
+            let version = format!("{}::ferroehr.test::1", Uuid::now_v7());
             held.push((ehr.clone(), version, composition.clone()));
         }
         let mut lose = self.lose_answer.lock().unwrap();

@@ -20,6 +20,10 @@ pub const P99_SAMPLES: usize = 100;
 
 /// Returns whether the timed gates run.
 #[must_use]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test harness's run switches are environment variables of the test runner, which are no server configuration"
+)]
 pub fn timed_enabled() -> bool {
     std::env::var(PERF_GATE).is_ok_and(|value| value == "1")
 }

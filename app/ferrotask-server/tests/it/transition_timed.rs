@@ -38,6 +38,10 @@ const EHR: &str = "5d2e7b63-3d5e-4f9a-8b2c-1d3e4f5a6b82";
 const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_e900);
 
 /// A plan whose body runs 64 tasks in parallel.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn plan() -> WorkPlan {
     let members: Vec<_> = (0..64)
         .map(|n| {

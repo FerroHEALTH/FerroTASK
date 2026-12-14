@@ -28,7 +28,10 @@ use crate::subject::{self, SubjectError};
 use crate::transition::{self, Recording, Step, TransitionError};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
+use openehr_base::v1_3::base_types::identification::lexical::IdError;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
@@ -70,7 +73,7 @@ pub enum DecideError {
     Event(#[from] EventRefusal),
     /// The version uid is no `OBJECT_VERSION_ID`.
     #[error("the committed version is no OBJECT_VERSION_ID")]
-    Version(#[source] serde_json::Error),
+    Version(#[source] IdError),
 }
 
 /// One task recorded as done.
@@ -192,13 +195,14 @@ fn completed(
         TaskState::Underway => TaskTransition::Finish,
         _ => return Err(DecideError::NotOpen),
     };
-    let entry: LocatableRef = serde_json::from_value(serde_json::json!({
-        "_type": "LOCATABLE_REF",
-        "namespace": "local",
-        "type": commit.entry_class,
-        "id": { "_type": "OBJECT_VERSION_ID", "value": commit.version },
-    }))
-    .map_err(DecideError::Version)?;
+    let entry = LocatableRef {
+        namespace: "local".to_owned(),
+        r#type: commit.entry_class.clone(),
+        id: UidBasedId::ObjectVersionId(
+            ObjectVersionId::try_from(commit.version.as_str()).map_err(DecideError::Version)?,
+        ),
+        path: None,
+    };
     // NOTE: docs/architecture.md section 25.1, step 4: the key proves the task committed to the EHR; who worked it the CDR's audit names.
     let item = Item::Task(Task {
         worked_by: WorkedBy::Person,

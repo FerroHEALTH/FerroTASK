@@ -16,6 +16,7 @@ use ferrotask_store::anchor;
 use ferrotask_store::chain::{self, Link};
 use ferrotask_store::journal::SinkView;
 use ferrotask_store::retention;
+use ferrotask_store::seal::random_id;
 use ferrotask_store::settings::{self, NewRow, State};
 use ferrotask_store::store::Store;
 use serde::Serialize;
@@ -189,7 +190,7 @@ pub(crate) async fn segment_delete(
         signer,
         retention: retention_role,
     } = *roles;
-    expired_chain(owner, Uuid::new_v4(), records).await?;
+    expired_chain(owner, random_id()?, records).await?;
     approve_retention(owner).await?;
     let anchors = anchor::anchors(signer.pool(), signer_key).await?;
     if anchors.len() != 1 {

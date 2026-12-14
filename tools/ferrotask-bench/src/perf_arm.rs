@@ -172,7 +172,9 @@ async fn seed_one(
     let key = subject::key_for(store.pool(), ehr, keys.0, keys.1).await?;
     let id = execution(n).map_err(|error| ArmError::Token(Box::new(error)))?;
     let ehr = HierObjectId::new(ehr).map_err(|error| ArmError::Token(Box::new(error)))?;
-    crate::definition::create_and_activate(store, (plan, hash), (id, ehr), &key).await?;
+    crate::definition::create_and_activate(store, (plan, hash), (id, ehr), &key)
+        .await
+        .map_err(|error| ArmError::Token(Box::new(error)))?;
     Ok(())
 }
 
@@ -348,6 +350,15 @@ struct Authority {
     thumbprint: String,
 }
 
+/// A token endpoint's answer (RFC 6749 section 5.1; RFC 8693 section 2.2.1).
+#[derive(serde::Serialize)]
+struct TokenAnswer {
+    access_token: String,
+    token_type: &'static str,
+    expires_in: u32,
+    issued_token_type: &'static str,
+}
+
 async fn issue(
     axum::extract::State(authority): axum::extract::State<Arc<Authority>>,
     body: String,
@@ -367,10 +378,12 @@ async fn issue(
         )
     };
     match issued {
-        Ok(token) => axum::Json(serde_json::json!({
-            "access_token": token, "token_type": "Bearer", "expires_in": 600,
-            "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
-        }))
+        Ok(access_token) => axum::Json(TokenAnswer {
+            access_token,
+            token_type: "Bearer",
+            expires_in: 600,
+            issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
+        })
         .into_response(),
         Err(_) => axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
@@ -387,11 +400,11 @@ async fn authority(
     let boxed = |error: Box<dyn std::error::Error + Send + Sync>| ArmError::Token(error);
     std::fs::write(dir.join("authority.pem"), listener.server_certificate())?;
     std::fs::write(dir.join("authority-key.pem"), listener.server_key())?;
-    let section: ferrohealth_server::section::TlsSection =
-        serde_json::from_value(serde_json::json!({
-            "certificate_file": dir.join("authority.pem"),
-            "key_file": dir.join("authority-key.pem"),
-        }))?;
+    let section: ferrohealth_server::section::TlsSection = serde_json::from_str(&format!(
+        r#"{{"certificate_file":{},"key_file":{}}}"#,
+        serde_json::to_string(&dir.join("authority.pem"))?,
+        serde_json::to_string(&dir.join("authority-key.pem"))?,
+    ))?;
     let tls = Arc::new(
         ferrohealth_server::tls::ReloadableTls::new(&section)
             .map_err(|error| boxed(Box::new(error)))?,
@@ -655,12 +668,10 @@ pub(crate) async fn run(options: &Options) -> Result<bool, ArmError> {
         &[
             (
                 Group::Cdr,
-                serde_json::json!({
-                    "base_url": reference.base_url(),
-                    "change_feed_reader": SERVICE,
-                    "scope_ceiling": [CEILING],
-                })
-                .to_string(),
+                format!(
+                    r#"{{"base_url":{},"change_feed_reader":"{SERVICE}","scope_ceiling":["{CEILING}"]}}"#,
+                    serde_json::to_string(reference.base_url())?
+                ),
             ),
             (
                 Group::Roles,

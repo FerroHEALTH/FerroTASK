@@ -279,7 +279,7 @@ impl Bed {
             lookup: lookup(),
             kek: kek(),
             tzdb_version: "2026f".to_owned(),
-            limiter: ferrotask_server::limits::Limiter::new(cache.clone()),
+            limiter: ferrotask_server::limits::Limiter::new(Arc::<SettingsCache>::clone(&cache)),
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -447,7 +447,7 @@ async fn a_hook_call_answers_its_card_kept_with_the_client_the_hook_instance_and
             listed
         );
         let patient = seed.ehrs[0].subject.id().to_owned();
-        let instance = Uuid::new_v4().to_string();
+        let instance = Uuid::now_v7().to_string();
         let answered = cards(bed.call(0, &patient, Some(USER), &instance).await).await;
         assert_eq!(1, answered.len(), "{answered:?}");
         let card = &answered[0];
@@ -461,7 +461,7 @@ async fn a_hook_call_answers_its_card_kept_with_the_client_the_hook_instance_and
         assert_recorded(&bed, &instance);
         // NOTE: docs/architecture.md section 11.2: a token minted for one client never serves another.
         let exchanged = exchanges(&bed.authorization).await;
-        let other = Uuid::new_v4().to_string();
+        let other = Uuid::now_v7().to_string();
         cards(bed.call(1, &patient, Some(USER), &other).await).await;
         assert_eq!(
             exchanged + 1,
@@ -493,7 +493,7 @@ async fn a_hook_call_answers_its_card_kept_with_the_client_the_hook_instance_and
                 0,
                 "no-such-subject",
                 Some(USER),
-                &Uuid::new_v4().to_string(),
+                &Uuid::now_v7().to_string(),
             )
             .await,
         )
@@ -555,7 +555,7 @@ async fn a_call_that_cannot_be_answered_gets_its_status_and_no_card_list() {
             .mount(&cdr)
             .await;
         let answered = bed
-            .call(0, "p-1", Some(USER), &Uuid::new_v4().to_string())
+            .call(0, "p-1", Some(USER), &Uuid::now_v7().to_string())
             .await;
         assert_eq!(status, answered.status());
         assert_eq!(
@@ -573,7 +573,7 @@ async fn a_call_that_cannot_be_answered_gets_its_status_and_no_card_list() {
         .mount(&cdr)
         .await;
     let absent = cards(
-        bed.call(0, "p-1", Some(USER), &Uuid::new_v4().to_string())
+        bed.call(0, "p-1", Some(USER), &Uuid::now_v7().to_string())
             .await,
     )
     .await;
@@ -646,7 +646,7 @@ async fn a_cold_call_runs_the_same_statements_exchange_and_cdr_calls_each_time()
             let bed = Bed::new(adapter(&cdr), Exchange).await;
             let patient = seed.ehrs[0].subject.id().to_owned();
             cards(
-                bed.call(0, &patient, Some(USER), &Uuid::new_v4().to_string())
+                bed.call(0, &patient, Some(USER), &Uuid::now_v7().to_string())
                     .await,
             )
             .await;
@@ -657,7 +657,7 @@ async fn a_cold_call_runs_the_same_statements_exchange_and_cdr_calls_each_time()
                 let called = bed.records.records().len();
                 statements::reset(bed.stores.owner.pool()).await.unwrap();
                 let answered = bed
-                    .call(0, &patient, Some(USER), &Uuid::new_v4().to_string())
+                    .call(0, &patient, Some(USER), &Uuid::now_v7().to_string())
                     .await;
                 assert_eq!(1, cards(answered).await.len());
                 counted_calls.push((
@@ -701,7 +701,7 @@ async fn a_cold_exchange_and_an_evaluation_stay_within_400_ms_at_p99() {
             let bed = Bed::new(adapter(&cdr), Exchange).await;
             let patient = seed.ehrs[0].subject.id().to_owned();
             cards(
-                bed.call(0, &patient, Some(USER), &Uuid::new_v4().to_string())
+                bed.call(0, &patient, Some(USER), &Uuid::now_v7().to_string())
                     .await,
             )
             .await;
@@ -711,7 +711,7 @@ async fn a_cold_exchange_and_an_evaluation_stay_within_400_ms_at_p99() {
                 let exchanged = exchanges(&bed.authorization).await;
                 let started = std::time::Instant::now();
                 let answered = bed
-                    .call(0, &patient, Some(USER), &Uuid::new_v4().to_string())
+                    .call(0, &patient, Some(USER), &Uuid::now_v7().to_string())
                     .await;
                 assert_eq!(1, cards(answered).await.len());
                 took.push(started.elapsed());
@@ -836,13 +836,13 @@ async fn a_login_that_meets_the_assurance_minimum_gets_cards_and_one_below_it_ge
     *at.lock().unwrap() = url::Url::parse(cdr.base_url()).unwrap();
     let patient = seed.ehrs[0].subject.id().to_owned();
     let met = cards(
-        bed.call(0, &patient, Some(USER), &Uuid::new_v4().to_string())
+        bed.call(0, &patient, Some(USER), &Uuid::now_v7().to_string())
             .await,
     )
     .await;
     assert_eq!(1, met.len(), "a login at the minimum gets the card");
     let below = bed
-        .call(0, &patient, Some(LOW_USER), &Uuid::new_v4().to_string())
+        .call(0, &patient, Some(LOW_USER), &Uuid::now_v7().to_string())
         .await;
     assert_eq!(reqwest::StatusCode::FORBIDDEN, below.status());
     assert!(!below.headers().contains_key("retry-after"));
@@ -869,11 +869,11 @@ async fn a_call_over_its_clients_concurrency_limit_answers_503_with_retry_after(
         .respond_with(ResponseTemplate::new(404).set_delay(Duration::from_millis(1500)))
         .mount(&cdr)
         .await;
-    let instance = Uuid::new_v4().to_string();
+    let instance = Uuid::now_v7().to_string();
     let first = bed.call(0, "p-1", Some(USER), &instance);
     let second = async {
         tokio::time::sleep(Duration::from_millis(500)).await;
-        bed.call(0, "p-1", Some(USER), &Uuid::new_v4().to_string())
+        bed.call(0, "p-1", Some(USER), &Uuid::now_v7().to_string())
             .await
     };
     let (first, second) = tokio::join!(first, second);
@@ -886,7 +886,7 @@ async fn a_call_over_its_clients_concurrency_limit_answers_503_with_retry_after(
     let body: Value = second.json().await.unwrap();
     assert!(body.get("cards").is_none(), "no card list: {body}");
     let after = bed
-        .call(0, "p-1", Some(USER), &Uuid::new_v4().to_string())
+        .call(0, "p-1", Some(USER), &Uuid::now_v7().to_string())
         .await;
     assert!(cards(after).await.is_empty(), "the permit went back");
 }

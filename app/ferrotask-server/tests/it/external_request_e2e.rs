@@ -28,6 +28,10 @@ use crate::settings_e2e::admitted;
 use crate::task_e2e::{Case, EXECUTION, case, nurse};
 
 /// Declares the radiology organisation at `endpoint`, or none.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn radiology(case: &Case, endpoint: Option<&str>) {
     let organisations = endpoint.map_or_else(
         || json!([]),
@@ -158,6 +162,10 @@ async fn a_completing_callback_binds_its_declared_outputs_and_refuses_an_undecla
 }
 
 /// The body of the outputs case.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn outputs() {
     let case = Box::pin(case()).await;
     configure_at(&case.stores, "https://lab.example/orders/order").await;

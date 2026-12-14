@@ -51,6 +51,10 @@ fn nurse(id: &str) -> Caller {
 }
 
 /// A plan of one task `t1` a nurse performs.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn plan() -> WorkPlan {
     let mut t1 = task("t1");
     t1["performer"] = json!({
