@@ -247,6 +247,8 @@ pub struct Enabling<'a> {
     pub actions: &'a [String],
     /// For `priority`, the plan items whose priority the grant covers.
     pub tasks: &'a [String],
+    /// For `score`, the outputs the grant covers.
+    pub outputs: &'a [String],
     /// Who enables it.
     pub approver: &'a str,
     /// Why.
@@ -272,6 +274,8 @@ struct GrantEntry<'a> {
     templates: Vec<String>,
     actions: Vec<String>,
     tasks: Vec<String>,
+    #[serde(default)]
+    outputs: Vec<String>,
     approver: &'a str,
     reason: &'a str,
     risk_reference: &'a str,
@@ -351,6 +355,7 @@ pub async fn enable(
             templates: templates.iter().map(hex::encode).collect(),
             actions: enabling.actions.to_vec(),
             tasks: enabling.tasks.to_vec(),
+            outputs: enabling.outputs.to_vec(),
             approver: enabling.approver,
             reason: enabling.reason,
             risk_reference: enabling.risk_reference,
@@ -380,8 +385,9 @@ async fn insert_grant(
     Ok(sqlx::query_scalar(
         "INSERT INTO automation_grant (artefact_hash, state, actions, approver, reason, \
          risk_reference, art22_ground, art9_ground, measures_reference, dpia_reference, \
-         journal_entry, template_hashes, tasks) \
-         VALUES ($1, 'enabled', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING grant_id",
+         journal_entry, template_hashes, tasks, outputs) \
+         VALUES ($1, 'enabled', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
+         RETURNING grant_id",
     )
     .bind(enabling.artefact.as_slice())
     .bind(enabling.actions)
@@ -395,6 +401,7 @@ async fn insert_grant(
     .bind(entry_hash.as_slice())
     .bind(templates)
     .bind(enabling.tasks)
+    .bind(enabling.outputs)
     .fetch_one(conn)
     .await?)
 }
@@ -440,6 +447,7 @@ pub async fn replay_grant(
             artefact: &artefact,
             actions: &read.actions,
             tasks: &read.tasks,
+            outputs: &read.outputs,
             approver: read.approver,
             reason: read.reason,
             risk_reference: read.risk_reference,
@@ -557,9 +565,10 @@ async fn insert_withdrawal(
     sqlx::query(
         "INSERT INTO automation_grant (artefact_hash, state, withdraws, actions, approver, reason, \
          risk_reference, art22_ground, art9_ground, measures_reference, dpia_reference, \
-         journal_entry, template_hashes, tasks) \
+         journal_entry, template_hashes, tasks, outputs) \
          SELECT artefact_hash, 'withdrawn', grant_id, actions, $2, $3, risk_reference, \
-         art22_ground, art9_ground, measures_reference, dpia_reference, $4, template_hashes, tasks \
+         art22_ground, art9_ground, measures_reference, dpia_reference, $4, template_hashes, \
+         tasks, outputs \
          FROM automation_grant WHERE grant_id = $1",
     )
     .bind(withdrawal.grant_id)
@@ -738,6 +747,10 @@ pub struct GrantRow {
     pub dpia_reference: String,
     /// The OPT hashes covered.
     pub templates: Vec<Vec<u8>>,
+    /// For `score`, the outputs covered.
+    pub outputs: Vec<String>,
+    /// For `priority`, the plan items covered.
+    pub tasks: Vec<String>,
 }
 
 /// Returns the grant and withdrawal rows `window` selects, of `artefact`
@@ -754,7 +767,8 @@ pub async fn grants(
     let query = sqlx::query_as::<_, GrantTuple>(
         "SELECT grant_id, artefact_hash, state, withdraws, actions, approver, \
          (extract(epoch FROM granted_at) * 1000000)::bigint, reason, risk_reference, \
-         art22_ground, art9_ground, measures_reference, dpia_reference, template_hashes \
+         art22_ground, art9_ground, measures_reference, dpia_reference, template_hashes, \
+         outputs, tasks \
          FROM automation_grant WHERE $1::bytea IS NULL OR artefact_hash = $1 \
          ORDER BY grant_id DESC OFFSET $2 LIMIT $3",
     );
@@ -781,6 +795,8 @@ type GrantTuple = (
     String,
     String,
     Vec<Vec<u8>>,
+    Vec<String>,
+    Vec<String>,
 );
 
 impl From<GrantTuple> for GrantRow {
@@ -800,6 +816,8 @@ impl From<GrantTuple> for GrantRow {
             measures_reference,
             dpia_reference,
             templates,
+            outputs,
+            tasks,
         ): GrantTuple,
     ) -> Self {
         Self {
@@ -817,6 +835,8 @@ impl From<GrantTuple> for GrantRow {
             measures_reference,
             dpia_reference,
             templates,
+            outputs,
+            tasks,
         }
     }
 }

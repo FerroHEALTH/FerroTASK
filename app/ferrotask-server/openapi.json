@@ -1049,7 +1049,7 @@
       "get": {
         "operationId": "list_approvals",
         "summary": "List the approval rows",
-        "description": "The artefact's approval and retirement rows, newest first.",
+        "description": "The artefact's approval and retirement rows and its A2b grant and withdrawal rows, each with its _type and uid, newest first, paged by offset and fetch.",
         "tags": [
           "approvals"
         ],
@@ -1126,8 +1126,8 @@
       },
       "post": {
         "operationId": "approve",
-        "summary": "Approve an artefact",
-        "description": "Confirms the action classes the draft artefact carries and records them with its signed journal entry, by a clinical approver who neither uploaded nor authored it (docs/architecture.md section 10.2).",
+        "summary": "Record an approval, an A2b grant or a grant withdrawal",
+        "description": "A row of the artefact's approval records, by its _type: APPROVAL confirms the classes of the draft artefact; AUTOMATION_GRANT (the governance profile's class without what the service assigns: outputs, reason, risk_reference, basis) enables an A2b grant on the approved module for the score outputs it names; GRANT_WITHDRAWAL (grant, reason) withdraws a grant in force under If-Match on the grant row's tag. Each answers 201 with the row's Location: an approval as /approval/{n}, a grant or withdrawal as /approval/grant-{n}.",
         "tags": [
           "approvals"
         ],
@@ -1158,6 +1158,15 @@
             "in": "header",
             "required": false,
             "description": "return=minimal (the default), return=identifier or return=representation.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "For GRANT_WITHDRAWAL only: the strong entity tag of the grant row it withdraws.",
             "schema": {
               "type": "string"
             }
@@ -1212,6 +1221,12 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          },
+          "204": {
+            "description": "Withdrawn."
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
           }
         }
       }
@@ -1220,7 +1235,7 @@
       "get": {
         "operationId": "get_approval",
         "summary": "Read an approval row",
-        "description": "One approval or retirement row; ETag names its id and state.",
+        "description": "One approval or retirement row by its integer uid, or a grant or withdrawal row grant-{n}, its id and state in its tag.",
         "tags": [
           "approvals"
         ],
@@ -1286,315 +1301,6 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      }
-    },
-    "/definition/{definition_id}/automation_grant": {
-      "get": {
-        "operationId": "list_grants",
-        "summary": "List the A2b grants",
-        "description": "The module's grant and withdrawal rows, newest first.",
-        "tags": [
-          "grants"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.r"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "definition_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the work plan definition or decision module.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "description": "The 0-based row to start from; default 0.",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "fetch",
-            "in": "query",
-            "required": false,
-            "description": "The number of rows; 50 when absent.",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The rows.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      },
-      "post": {
-        "operationId": "enable_grant",
-        "summary": "Grant A2b",
-        "description": "Enables an AUTOMATION_GRANT on the program the module's approval names, the service assigning its id, approver and time (CDS 3.0.0 draft master03).",
-        "tags": [
-          "grants"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.u"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "definition_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the work plan definition or decision module.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Prefer",
-            "in": "header",
-            "required": false,
-            "description": "return=minimal (the default), return=identifier or return=representation.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The actions, the reason, the risk reference and the controller's basis.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Rm"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Created; Location names it, ETag is its tag, and the body follows Prefer.",
-            "headers": {
-              "Location": {
-                "description": "Where it is.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "ETag": {
-                "description": "Its strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/Unprocessable"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      }
-    },
-    "/definition/{definition_id}/automation_grant/{grant}": {
-      "get": {
-        "operationId": "get_grant",
-        "summary": "Read an A2b grant",
-        "description": "One grant or withdrawal row; ETag names its id and state.",
-        "tags": [
-          "grants"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.r"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "definition_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the work plan definition or decision module.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "grant",
-            "in": "path",
-            "required": true,
-            "description": "The grant's id, an integer.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The row.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            },
-            "headers": {
-              "ETag": {
-                "description": "Its strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          }
-        }
-      },
-      "delete": {
-        "operationId": "withdraw_grant",
-        "summary": "Withdraw an A2b grant",
-        "description": "Withdraws the grant in force; the grant and its withdrawal stay.",
-        "tags": [
-          "grants"
-        ],
-        "security": [
-          {
-            "smart": [
-              "user/module-*.d"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "definition_id",
-            "in": "path",
-            "required": true,
-            "description": "The complete identifier of the work plan definition or decision module.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "grant",
-            "in": "path",
-            "required": true,
-            "description": "The grant's id, an integer.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "description": "The strong entity tag the read answered; a missing one answers 400, a stale or weak one 412.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "openehr-audit-details",
-            "in": "header",
-            "required": true,
-            "description": "The reason as description.value (ITS-REST Overview, openehr-audit-details); a committer is refused.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Withdrawn."
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "412": {
-            "$ref": "#/components/responses/Stale"
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"

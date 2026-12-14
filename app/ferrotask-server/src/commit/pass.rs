@@ -129,7 +129,10 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             );
             let key = CommitKey::parse(&claimed.key).map_err(CommitError::Key)?;
             let authorised = match claimed.decision {
-                Some(_) => self.authorised(&mut tx, &claimed.artefact_hash).await?,
+                Some(_) => {
+                    self.authorised(&mut tx, &claimed.artefact_hash, key.path())
+                        .await?
+                }
                 None => true,
             };
             ready.push(Ready {

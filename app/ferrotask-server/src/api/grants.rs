@@ -1,16 +1,15 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The A2b grant routes on the ITS-REST binding (`docs/architecture.md`
-//! sections 10.2 and 11.1).
+//! The A2b grants, rows of a module's approval records
+//! (`docs/architecture.md` sections 10.2 and 11.1).
 //!
-//! A grant is a record about a decision module, the draft's
-//! `AUTOMATION_GRANT` (CDS master03): `POST
-//! /definition/{id}/automation_grant` enables one on the approved
-//! module, the service assigning its id, approver and time, `GET` lists or
-//! reads them, and `DELETE .../automation_grant/{grant}` under `If-Match`
-//! withdraws one with its reason in `openehr-audit-details`, keeping the
-//! grant and its withdrawal. A grant covers the program the module's
+//! A grant is the governance profile's `AUTOMATION_GRANT`: a `POST` of one
+//! to `/definition/{id}/approval` enables it on the approved module for the
+//! `score` outputs it names, the service assigning its id, approver and
+//! time, and a `POST` of a `GRANT_WITHDRAWAL` naming it under `If-Match`
+//! withdraws it, keeping the grant and its withdrawal. Each is the row
+//! `/definition/{id}/approval/grant-{n}`. A grant covers the program the module's
 //! approval names and only actions the approved module can produce, and is
 //! enabled by a clinical approver who is neither a named author nor the
 //! uploader, with the controller's recorded basis (CDS 3.0.0 draft
@@ -22,15 +21,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use axum::body::Bytes;
-use axum::extract::{Path, RawQuery};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::http::HeaderMap;
+use axum::response::Response;
 use ferrotask_engine::artefact::{ContentHash, ProgramKey};
 use ferrotask_engine::automation::approval::{
     Author, BasisRequest, Grant, GrantRequest, approve as policy,
 };
 use ferrotask_engine::automation::class::A2bAction;
+use ferrotask_engine::automation::load::{Handling, LoadReport};
 use ferrotask_engine::governance::{Art9Ground, Art22Ground};
 use ferrotask_store::approval::{self, Enabling, GrantRow, Withdrawal};
 use ferrotask_store::artefact::ApprovalState;
@@ -40,7 +38,7 @@ use ferrotask_store::page::Window;
 use serde::{Deserialize, Serialize};
 
 use crate::api::approvals::{holding, policy_refusal, refusal};
-use crate::api::binding::{self, Created, Page, Prefer, Tag};
+use crate::api::binding::{self, Created, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::{Principal, Shared};
 use crate::settings::rights::Role;
@@ -59,13 +57,13 @@ pub struct Basis {
     pub assessment_reference: Option<String>,
 }
 
-/// A grant the caller asks for: the draft's `AUTOMATION_GRANT` without
+/// A grant the caller asks for: the profile's `AUTOMATION_GRANT` without
 /// what the service assigns.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Enable {
-    /// The A2b actions granted: `score`.
-    pub actions: Vec<A2bAction>,
+    /// The outputs granted, each of class `score` in the module.
+    pub outputs: Vec<String>,
     /// Why it is granted.
     pub reason: String,
     /// The customer's risk assessment reference.
@@ -75,15 +73,37 @@ pub struct Enable {
     pub basis: Basis,
 }
 
+/// A withdrawal the caller asks for: the grant it ends and why.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Withdraw {
+    /// The grant's row, `grant-{n}`.
+    pub grant: String,
+    /// Why it is withdrawn.
+    pub reason: String,
+}
+
+/// The prefix of a grant row's uid among an artefact's approval rows.
+pub(crate) const ROW: &str = "grant-";
+
+/// The grant id the row uid `text` names, `None` for another row.
+pub(crate) fn row_id(text: &str) -> Option<i64> {
+    text.strip_prefix(ROW)?.parse().ok()
+}
+
 /// A grant row as the API describes it.
 #[derive(Debug, Serialize)]
-struct Described {
-    id: i64,
+pub(crate) struct Described {
+    #[serde(rename = "_type")]
+    kind: &'static str,
+    uid: String,
+    #[serde(skip)]
+    pub(crate) at_micros: i64,
     artefact: String,
     state: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    withdraws: Option<i64>,
-    actions: Vec<String>,
+    withdraws: Option<String>,
+    outputs: Vec<String>,
     approver: String,
     at: String,
     reason: String,
@@ -100,11 +120,17 @@ impl Described {
         let at = jiff::Timestamp::from_microsecond(row.at_micros)
             .map_err(|error| ApiError::store(&error))?;
         Ok(Self {
-            id: row.id,
+            kind: if row.withdraws.is_some() {
+                "GRANT_WITHDRAWAL"
+            } else {
+                "AUTOMATION_GRANT"
+            },
+            uid: format!("{ROW}{}", row.id),
+            at_micros: row.at_micros,
             artefact: hex::encode(row.artefact),
             state: row.state,
-            withdraws: row.withdraws,
-            actions: row.actions,
+            withdraws: row.withdraws.map(|grant| format!("{ROW}{grant}")),
+            outputs: row.outputs,
             approver: row.approver,
             at: at.to_string(),
             reason: row.reason,
@@ -115,13 +141,6 @@ impl Described {
             assessment_reference: row.dpia_reference,
             templates: row.templates.iter().map(hex::encode).collect(),
         })
-    }
-}
-
-/// How the store spells an A2b action.
-const fn action_name(action: A2bAction) -> &'static str {
-    match action {
-        A2bAction::Score => "score",
     }
 }
 
@@ -179,9 +198,10 @@ async fn checked(
         &settings.groups().systems,
     )
     .map_err(|e| policy_refusal(&e))?;
+    score_outputs(&body.outputs, &approved.report)?;
     let table = &settings.groups().roles.authors;
     let subject = principal.person.subject();
-    let actions: BTreeSet<A2bAction> = body.actions.iter().copied().collect();
+    let actions = BTreeSet::from([A2bAction::Score]);
     let request = GrantRequest {
         key: ProgramKey {
             artefact: ContentHash::of(&stored.canonical),
@@ -221,44 +241,80 @@ async fn checked(
     Ok(grant)
 }
 
+/// Refuses `outputs` unless it names at least one output and each is a
+/// `score` output of the approved program `report` describes (profile,
+/// `Inv_outputs_class`).
+fn score_outputs(outputs: &[String], report: &LoadReport) -> Result<(), ApiError> {
+    let grantable = |output: &String| {
+        report.outputs.iter().any(|reported| {
+            &reported.id == output && reported.handling == Handling::Grantable(A2bAction::Score)
+        })
+    };
+    if outputs.is_empty() || !outputs.iter().all(grantable) {
+        return Err(ApiError::new(
+            proc::POLICY,
+            "a grant names one or more score outputs of the approved module",
+        ));
+    }
+    Ok(())
+}
+
 /// The body of a created grant under `Prefer: return=identifier`.
 #[derive(Debug, Serialize)]
 struct Identifier {
-    uid: i64,
+    uid: String,
 }
 
 /// The entity tag of the grant `row`.
 fn grant_tag(row: &GrantRow) -> Tag {
-    Tag::new(row.id, &row.state)
+    Tag::new(format!("{ROW}{}", row.id), &row.state)
 }
 
-/// `POST /definition/{id}/automation_grant`: enables an A2b grant on the
-/// program the module's approval names, with its signed journal entry.
+/// The answer of the grant row `row` of the artefact `id`, `201` with its
+/// `Location` among the approval rows.
+fn created(id: &str, row: GrantRow, headers: &HeaderMap) -> Result<Response, ApiError> {
+    let tag = grant_tag(&row);
+    let described = Described::of(row)?;
+    Ok(Created {
+        location: format!("/definition/{id}/approval/{}", described.uid),
+        tag: Some(tag),
+        identifier: Identifier {
+            uid: described.uid.clone(),
+        },
+        representation: described,
+    }
+    .answer(Prefer::of(headers)))
+}
+
+/// A `POST` of an `AUTOMATION_GRANT` to the approval rows of the module
+/// `stored` under `id`: enables an A2b grant on the program its approval
+/// names for the outputs the body names, with its signed journal entry.
 ///
 /// # Errors
 ///
 /// [`proc::FORBIDDEN`] for a caller who is no clinical approver,
-/// [`proc::NOT_FOUND`] for no such module, [`proc::STATE`] for a draft or
-/// retired module, [`proc::POLICY`] with every problem of a grant the
-/// policy refuses, and [`proc::UNAVAILABLE`].
-pub async fn enable(
-    api: Shared,
-    principal: Principal,
-    Path(id): Path<String>,
-    headers: HeaderMap,
-    body: Bytes,
+/// [`proc::REQUEST`] for a work plan definition, [`proc::STATE`] for a
+/// draft or retired module, [`proc::POLICY`] with every problem of a grant
+/// the policy refuses or an output that is no `score` output of the
+/// module, and [`proc::UNAVAILABLE`].
+pub(crate) async fn enable(
+    api: &Shared,
+    principal: &Principal,
+    (id, stored): (&str, &StoredArtefact),
+    body: &Enable,
+    headers: &HeaderMap,
 ) -> Result<Response, ApiError> {
-    binding::no_committer(&headers)?;
     holding(&principal.person, &[Role::ClinicalApprover])?;
-    let body: Enable = binding::json(&body)?;
-    let hash = module(&api, &id).await?.content_hash;
-    let grant = checked(&api, &principal, &body, &hash).await?;
-    let names: Vec<String> = grant
-        .actions()
-        .iter()
-        .map(|action| action_name(*action).to_owned())
-        .collect();
+    if stored.kind != ArtefactKind::Cds {
+        return Err(ApiError::new(
+            proc::REQUEST,
+            "an automation grant through the API names the outputs of a decision module",
+        ));
+    }
+    let hash = stored.content_hash;
+    let grant = checked(api, principal, body, &hash).await?;
     let basis = grant.basis();
+    let actions = ["score".to_owned()];
     let mut tx = api
         .store
         .pool()
@@ -271,8 +327,9 @@ pub async fn enable(
         api.lane.view(),
         &Enabling {
             artefact: &hash,
-            actions: &names,
+            actions: &actions,
             tasks: &[],
+            outputs: &body.outputs,
             approver: grant.approver(),
             reason: &body.reason,
             risk_reference: &body.risk_reference,
@@ -284,100 +341,65 @@ pub async fn enable(
     )
     .await
     .map_err(refusal)?;
-    let row = approval::grants(&mut tx, Some(&hash), Window::ALL)
-        .await
-        .map_err(|error| ApiError::store(&error))?
-        .into_iter()
-        .find(|row| row.id == enabled.grant_id)
-        .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the grant did not store"))?;
+    let row = grant_row(&mut tx, &hash, enabled.grant_id).await?;
     tx.commit().await.map_err(|error| ApiError::store(&error))?;
     api.lane.committed();
-    Ok(Created {
-        location: format!("/definition/{id}/automation_grant/{}", row.id),
-        tag: Some(grant_tag(&row)),
-        identifier: Identifier { uid: row.id },
-        representation: Described::of(row)?,
-    }
-    .answer(Prefer::of(&headers)))
+    created(id, row, headers)
 }
 
-/// The decision module loaded under its complete identifier `id`.
-async fn module(api: &Shared, id: &str) -> Result<StoredArtefact, ApiError> {
-    let mut conn = api
-        .store
-        .pool()
-        .acquire()
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    library::by_declared_id(&mut conn, Some(ArtefactKind::Cds), id)
+/// The grant or withdrawal row `grant_id` of the artefact `hash`.
+async fn grant_row(
+    conn: &mut sqlx::PgConnection,
+    hash: &[u8; 32],
+    grant_id: i64,
+) -> Result<GrantRow, ApiError> {
+    approval::grants(conn, Some(hash), Window::ALL)
         .await
         .map_err(|error| ApiError::store(&error))?
-        .ok_or_else(|| ApiError::new(proc::NOT_FOUND, "no module is loaded under the identifier"))
-}
-
-/// The grant rows of the module `id`, newest first.
-async fn rows(api: &Shared, id: &str, window: Window) -> Result<Vec<GrantRow>, ApiError> {
-    let hash = module(api, id).await?.content_hash;
-    let mut conn = api
-        .store
-        .pool()
-        .acquire()
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    approval::grants(&mut conn, Some(&hash), window)
-        .await
-        .map_err(|error| ApiError::store(&error))
-}
-
-/// The grant or withdrawal row `grant_id` of the module `id`.
-async fn grant(api: &Shared, id: &str, grant_id: i64) -> Result<GrantRow, ApiError> {
-    rows(api, id, Window::ALL)
-        .await?
         .into_iter()
         .find(|row| row.id == grant_id)
-        .ok_or_else(|| ApiError::new(proc::NOT_FOUND, "no grant of the module has the id"))
+        .ok_or_else(|| ApiError::new(proc::NOT_FOUND, "no grant of the artefact has the id"))
 }
 
-/// The grant id a path names.
-fn grant_id(text: &str) -> Result<i64, ApiError> {
-    text.parse()
-        .map_err(|_not_a_number| ApiError::new(proc::REQUEST, "the grant id is no integer"))
-}
-
-/// `DELETE /definition/{id}/automation_grant/{grant}`: withdraws a grant.
-///
-/// The grant in force is withdrawn under `If-Match` with its signed journal
-/// entry, its reason the `openehr-audit-details` description. The grant
-/// and its withdrawal stay.
+/// A `POST` of a `GRANT_WITHDRAWAL` to the approval rows of the artefact
+/// `stored` under `id`: withdraws the grant the body names, in force at
+/// the tag `If-Match` names, with its signed journal entry. The grant and
+/// its withdrawal stay.
 ///
 /// # Errors
 ///
-/// [`proc::REQUEST`] for an id that is no integer or no reason,
+/// [`proc::REQUEST`] for a body that names no grant row or no reason,
 /// [`proc::IF_MATCH`] and [`proc::STALE`], [`proc::FORBIDDEN`] for a caller
 /// who is neither a clinical approver nor an administrator,
 /// [`proc::NOT_FOUND`] when no grant in force has the id, and
 /// [`proc::UNAVAILABLE`].
-pub async fn withdraw(
-    api: Shared,
-    principal: Principal,
-    Path((id, text)): Path<(String, String)>,
-    headers: HeaderMap,
+pub(crate) async fn withdraw(
+    api: &Shared,
+    principal: &Principal,
+    (id, stored): (&str, &StoredArtefact),
+    body: &Withdraw,
+    headers: &HeaderMap,
 ) -> Result<Response, ApiError> {
-    binding::no_committer(&headers)?;
     holding(
         &principal.person,
         &[Role::ClinicalApprover, Role::Administrator],
     )?;
-    let grant_id = grant_id(&text)?;
-    let reason = binding::audit_description(&headers)?;
-    let current = grant(&api, &id, grant_id).await?;
-    grant_tag(&current).check(&headers)?;
+    let grant_id = row_id(&body.grant)
+        .ok_or_else(|| ApiError::new(proc::REQUEST, "the withdrawal names no grant row"))?;
+    if body.reason.trim().is_empty() {
+        return Err(ApiError::new(
+            proc::REQUEST,
+            "a withdrawal records why it is taken",
+        ));
+    }
     let mut tx = api
         .store
         .pool()
         .begin()
         .await
         .map_err(|error| ApiError::store(&error))?;
+    let current = grant_row(&mut tx, &stored.content_hash, grant_id).await?;
+    grant_tag(&current).check(headers)?;
     approval::withdraw(
         &mut tx,
         api.lane.signer(),
@@ -385,50 +407,60 @@ pub async fn withdraw(
         &Withdrawal {
             grant_id,
             withdrawer: principal.person.subject(),
-            reason: &reason,
+            reason: &body.reason,
         },
     )
     .await
     .map_err(refusal)?;
+    let withdrawn = approval::grants(&mut tx, Some(&stored.content_hash), Window::new(0, 1))
+        .await
+        .map_err(|error| ApiError::store(&error))?
+        .into_iter()
+        .next()
+        .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the withdrawal did not store"))?;
     tx.commit().await.map_err(|error| ApiError::store(&error))?;
     api.lane.committed();
-    Ok(StatusCode::NO_CONTENT.into_response())
+    created(id, withdrawn, headers)
 }
 
-/// `GET /definition/{id}/automation_grant`: the module's grant and
-/// withdrawal rows, newest first, paged by `offset` and `fetch`.
+/// Every grant and withdrawal row of the artefact `hash`, newest first.
 ///
 /// # Errors
 ///
-/// [`proc::NOT_FOUND`] for no such module, [`proc::REQUEST`] for paging that
-/// does not read, and [`proc::UNAVAILABLE`].
-pub async fn list(
-    api: Shared,
-    _principal: Principal,
-    Path(id): Path<String>,
-    RawQuery(query): RawQuery,
-) -> Result<Response, ApiError> {
-    let grants = rows(&api, &id, Page::of(query.as_deref())?.window())
-        .await?
+/// [`proc::UNAVAILABLE`] when they cannot be read.
+pub(crate) async fn rows(api: &Shared, hash: &[u8; 32]) -> Result<Vec<Described>, ApiError> {
+    let mut conn = api
+        .store
+        .pool()
+        .acquire()
+        .await
+        .map_err(|error| ApiError::store(&error))?;
+    approval::grants(&mut conn, Some(hash), Window::ALL)
+        .await
+        .map_err(|error| ApiError::store(&error))?
         .into_iter()
         .map(Described::of)
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(binding::read(&grants, None))
+        .collect()
 }
 
-/// `GET /definition/{id}/automation_grant/{grant}`: one grant or
-/// withdrawal row, its id and state in its tag.
+/// The grant or withdrawal row `grant_id` of the artefact `hash`, its id
+/// and state in its tag.
 ///
 /// # Errors
 ///
-/// As [`list`], and [`proc::NOT_FOUND`] for no such row.
-pub async fn get(
-    api: Shared,
-    _principal: Principal,
-    Path((id, text)): Path<(String, String)>,
+/// [`proc::NOT_FOUND`] for no such row and [`proc::UNAVAILABLE`].
+pub(crate) async fn row(
+    api: &Shared,
+    hash: &[u8; 32],
+    grant_id: i64,
 ) -> Result<Response, ApiError> {
-    let grant_id = grant_id(&text)?;
-    let row = grant(&api, &id, grant_id).await?;
+    let mut conn = api
+        .store
+        .pool()
+        .acquire()
+        .await
+        .map_err(|error| ApiError::store(&error))?;
+    let row = grant_row(&mut conn, hash, grant_id).await?;
     let tag = grant_tag(&row);
     Ok(binding::read(&Described::of(row)?, Some(&tag)))
 }
