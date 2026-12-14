@@ -45,7 +45,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use crate::commit_e2e::adapter;
 
 /// A CDR port at `url` as [`adapter`] makes one.
-fn adapter_at(url: &str) -> ItsRestCdr {
+pub(crate) fn adapter_at(url: &str) -> ItsRestCdr {
     use ferrotask_cdr::adapter::{Config, client_tls};
     use openehr_its::rest::client::{Credentials, RetryPolicy};
     let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())

@@ -200,13 +200,13 @@ cases/H3/three-linked-segments-closed-for-good.case.json
 cases/H4/every-event-keeps-its-invariants.case.json
 cases/H5/no-clinical-value-in-the-history.case.json
 cases/L/worked-example-loads.case.json
+cases/W1/ordered-tasks-the-caller-may-see.case.json
 cases/W2/allocation-changes-only-the-owner.case.json
 cases/W3/a-committing-task-refuses-the-list.case.json
+cases/W4/counts-of-what-the-caller-may-see.case.json
 cases/W5/hold-acknowledged-once-by-an-entitled-caller.case.json
 cases/W5/proposal-decided-once-by-an-entitled-caller.case.json
 cases/W6/stated-owner-roles.case.json
 pending E11: the dispatch worker that mints each correlation id (#850)
 pending S1: subscribe (#788)
-pending W1: the worklist (#834)
-pending W4: population counts (#834)
 total 209
