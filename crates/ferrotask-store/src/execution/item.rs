@@ -16,6 +16,7 @@ use super::{
 };
 use crate::keys::Sealing;
 use crate::scope::ScopeKind;
+use crate::seal::Column;
 use crate::transition::Recording;
 
 /// Inserts the item execution `id` of `execution_id` in the plan execution
@@ -84,8 +85,7 @@ pub(super) async fn write_item(
     let encoded = encode(
         record,
         names_a_patient(record),
-        ITEM_COLUMN,
-        id,
+        Column::row(ITEM_COLUMN, id),
         sealing.key(),
     )?;
     let listed = crate::worklist::task_columns(record, encoded.key_id.and(sealing.key()))?;
