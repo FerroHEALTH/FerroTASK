@@ -1,0 +1,171 @@
+{
+  "rule": "E30",
+  "title": "PROC 2.0.0 draft, PROPOSAL.results: a dispatch proposal whose arguments read a potassium a decision call sets records the uid of the EVALUATION_RESULT its result_variable holds",
+  "runner": "store",
+  "definition": {
+    "document": {
+      "_type": "WORK_PLAN",
+      "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.potassium.v1.0.0"
+      },
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Potassium"
+      },
+      "original_language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "en"
+      },
+      "context": [
+        {
+          "_type": "LOCAL_VARIABLE",
+          "name": "potassium",
+          "type": "Real",
+          "patient_derived": true
+        },
+        {
+          "_type": "LOCAL_VARIABLE",
+          "name": "screen_result",
+          "type": "HIER_OBJECT_ID"
+        }
+      ],
+      "plans": [
+        {
+          "_type": "TASK_PLAN",
+          "id": "p1",
+          "archetype_node_id": "id2",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "plan"
+          },
+          "body": {
+            "_type": "TASK_GROUP",
+            "id": "body",
+            "archetype_node_id": "id3",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "body"
+            },
+            "members": [
+              {
+                "_type": "SYSTEM_REQUEST_TASK",
+                "id": "order",
+                "archetype_node_id": "id4",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "order"
+                },
+                "blocking": true,
+                "call": {
+                  "_type": "SYSTEM_CALL",
+                  "service": {
+                    "_type": "DV_URI",
+                    "value": "https://lab.example/orders"
+                  },
+                  "operation": "order",
+                  "input_map": [
+                    {
+                      "_type": "PARAMETER_MAPPING",
+                      "parameter": "potassium",
+                      "expression": {
+                        "_type": "CONTEXT_EXPRESSION",
+                        "expression": "$potassium",
+                        "type": "Real"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "_type": "DECISION_TASK",
+                "id": "screen",
+                "archetype_node_id": "id20",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "screen"
+                },
+                "required": false,
+                "start": {
+                  "_type": "START_SPEC",
+                  "preconditions": [
+                    {
+                      "_type": "CONTEXT_EXPRESSION",
+                      "expression": "1 > 2"
+                    }
+                  ]
+                },
+                "call": {
+                  "_type": "DECISION_CALL",
+                  "module": {
+                    "_type": "MODULE_ID",
+                    "value": "org.example::sepsis_screen.v1.2.0"
+                  },
+                  "output_map": [
+                    {
+                      "_type": "PARAMETER_MAPPING",
+                      "parameter": "potassium",
+                      "variable": "potassium"
+                    }
+                  ],
+                  "result_variable": "screen_result"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "set",
+      "variable": "screen_result",
+      "value": {
+        "_type": "HIER_OBJECT_ID",
+        "value": "5e8a1c2b-3d4f-4a6b-9c8d-7e6f5a4b3c2d"
+      },
+      "at": "2027-01-04T12:01:00Z",
+      "expect": {}
+    },
+    {
+      "action": "set",
+      "variable": "potassium",
+      "value": 5.9,
+      "at": "2027-01-04T12:05:00Z",
+      "expect": {
+        "tasks": [
+          [
+            "order",
+            1,
+            "available"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "dispatch",
+      "item": "order",
+      "at": "2027-01-04T12:06:00Z",
+      "expect": {
+        "outcome": "proposed",
+        "proposals": [
+          [
+            "dispatch",
+            "pending"
+          ]
+        ],
+        "sent": [],
+        "results": [
+          [
+            "dispatch",
+            [
+              "5e8a1c2b-3d4f-4a6b-9c8d-7e6f5a4b3c2d"
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

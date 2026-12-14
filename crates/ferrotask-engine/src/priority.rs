@@ -25,7 +25,7 @@ use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 
 use crate::condition::armed::Basis;
 use crate::condition::compile::{Condition, EvaluationError};
-use crate::condition::context::{Origin, PlanContext, VariableName};
+use crate::condition::context::{Origin, PlanContext};
 use crate::condition::outcome::{self, OutcomeError};
 use crate::condition::values::ContextValues;
 use crate::history::{self, EventRefusal, Header, Pending};
@@ -133,13 +133,7 @@ pub fn evaluate(
 /// or gives no `Terminology_code`.
 pub fn origin(plan: &WorkPlan, expression: &ContextExpression) -> Result<Origin, PriorityError> {
     let (context, condition) = compiled(plan, expression)?;
-    Ok(
-        if patient_variables(&context, &condition).next().is_some() {
-            Origin::Patient
-        } else {
-            condition.origin()
-        },
-    )
+    Ok(Basis::read_by(&context, &condition).origin)
 }
 
 /// Whether a grant on `plan` may name the plan item `item_id`.
@@ -175,16 +169,6 @@ fn compiled(
         });
     }
     Ok((context, condition))
-}
-
-/// The patient-derived variables of `context` that `condition` reads.
-fn patient_variables<'a>(
-    context: &'a PlanContext,
-    condition: &'a Condition,
-) -> impl Iterator<Item = &'a VariableName> {
-    context.names().filter(move |name| {
-        context.reads(condition, name) && context.origin_of(name) == Some(Origin::Patient)
-    })
 }
 
 /// Whether a value of a priority expression reads `variable`.

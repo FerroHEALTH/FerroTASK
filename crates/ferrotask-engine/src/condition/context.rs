@@ -480,8 +480,7 @@ pub enum ContextError {
 
 /// The names of the patient-derived variables of `plan`, as a loader
 /// derives them (PROC 2.0.0 draft, "Patient-derived variables").
-#[must_use]
-pub fn patient_derived(plan: &WorkPlan) -> BTreeSet<String> {
+fn patient_derived(plan: &WorkPlan) -> BTreeSet<String> {
     ferrotask_tp::derived::patient_derived(plan, &reads)
 }
 

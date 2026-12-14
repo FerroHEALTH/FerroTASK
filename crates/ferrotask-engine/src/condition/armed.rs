@@ -58,14 +58,17 @@ impl Basis {
         Self { origin, variables }
     }
 
-    fn workflow() -> Self {
+    /// The workflow basis: no patient-derived variable.
+    #[must_use]
+    pub fn workflow() -> Self {
         Self {
             origin: Origin::Workflow,
             variables: Vec::new(),
         }
     }
 
-    fn join(&mut self, other: Self) {
+    /// Adds the variables and the origin of `other`.
+    pub fn join(&mut self, other: Self) {
         self.origin = self.origin.max(other.origin);
         for variable in other.variables {
             if !self.variables.contains(&variable) {
