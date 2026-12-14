@@ -19,8 +19,10 @@
 //! target answers `2xx`, each failure recorded on the dispatch.
 //! [`Dispatcher`] decides each available `SYSTEM_REQUEST_TASK` the store
 //! marked by the check of section 7.6, under the service identity: it sends
-//! an unattended call with its evaluated `input_map`, and holds the mark of
-//! a refused one with its refusal. The wire shape is FerroTASK's own design
+//! the call with its evaluated `input_map`, proposes one whose arguments
+//! rest on patient data with the arguments frozen (PROC 2.0.0 draft, rule
+//! E30), or sets the task's `dispatch_refusal`, and holds the mark of a
+//! proposed or refused one. The wire shape is FerroTASK's own design
 //! (section 20, Q11): no specification governs it.
 
 use std::collections::BTreeMap;
@@ -28,26 +30,29 @@ use std::sync::Arc;
 
 use ferrohealth_smart::client::outbound::{OutboundClient, SendError};
 use ferrotask_cdr::error::CdrError;
-use ferrotask_engine::automation::dispatch::{Call, DispatchVerdict, system_call};
+use ferrotask_engine::automation::dispatch::{Call, DispatchRefusal, DispatchVerdict, system_call};
 use ferrotask_engine::automation::load::{CDR_AQL, Operation, Organisation, Systems as _};
-use ferrotask_engine::automation::trigger::{Firing, Trigger};
 use ferrotask_engine::cdr::CdrPort;
-use ferrotask_engine::condition::context::Origin;
 use ferrotask_engine::dispatch::exchange::{self, Dispatched, Dispatches};
-use ferrotask_engine::dispatch::{Channel, CorrelationId, Receipt, Request, Target, Values};
+use ferrotask_engine::dispatch::{Channel, CorrelationId, Receipt, Request, Target};
 use ferrotask_engine::execution::Caller;
+use ferrotask_engine::moves::confirmation::{self, Effect, PolicyRefusal};
 use ferrotask_store::artefact::{self, ArtefactError};
 use ferrotask_store::dispatch::{self, DispatchError, Prepared, Sender, Sending};
 use ferrotask_store::dispatch_due::{self, Due, DueError};
+use ferrotask_store::executor::ExecutorError;
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use ferrotask_store::subject::{self, Keyring, SubjectError};
 use ferrotask_store::transition::Recording;
 use http::StatusCode;
+use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
+use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use serde::Serialize;
+use serde::ser::SerializeMap as _;
 use uuid::Uuid;
 
 use crate::callback::Identity;
@@ -130,7 +135,21 @@ struct DispatchRequest<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     request_kind: Option<&'a openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    arguments: Option<&'a Values>,
+    arguments: Option<Inputs<'a>>,
+}
+
+/// A call's inputs on the wire: each value by its parameter's name.
+#[derive(Debug)]
+struct Inputs<'a>(&'a [ParameterValue]);
+
+impl Serialize for Inputs<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for input in self.0 {
+            map.serialize_entry(&input.name, &input.value)?;
+        }
+        map.end()
+    }
 }
 
 /// The binding class `DISPATCH_CANCELLATION`: the end of a dispatch's wait.
@@ -252,7 +271,8 @@ impl HttpChannel {
 impl HttpChannel {
     /// Sends `prepared`'s dispatch with `arguments` once under a new
     /// correlation id, as the engine or, for `by`, inside that person's
-    /// request, and returns the id with what [`exchange::send`] did.
+    /// request confirming `proposal` when it names one, and returns the id
+    /// with what [`exchange::send`] did.
     ///
     /// # Errors
     ///
@@ -261,7 +281,7 @@ impl HttpChannel {
     pub async fn make(
         &self,
         prepared: &Prepared,
-        arguments: Values,
+        (arguments, proposal): (Vec<ParameterValue>, Option<HierObjectId>),
         by: Option<&Caller>,
     ) -> Result<(Uuid, Dispatched<ChannelError>), exchange::SendError> {
         // NOTE: PROC 2.0.0 draft, rule E11: each dispatch carries a correlation id no other shares.
@@ -271,6 +291,7 @@ impl HttpChannel {
             task_execution: prepared.task.uid.clone(),
             target: prepared.dispatchable.target().clone(),
             arguments,
+            proposal,
         };
         let made = exchange::send(
             self,
@@ -310,7 +331,7 @@ impl Channel for HttpChannel {
                 service,
                 operation,
                 request_kind,
-                arguments: service.map(|_| &request.arguments),
+                arguments: service.map(|_| Inputs(&request.arguments)),
             },
         )
         .await?;
@@ -408,6 +429,12 @@ pub enum LaneError {
     /// The engine refused the dispatch's move.
     #[error(transparent)]
     Send(#[from] exchange::SendError),
+    /// The proposal or the refusal was not recorded.
+    #[error(transparent)]
+    Record(#[from] Box<ExecutorError>),
+    /// The task's `confirmation` is outside its set.
+    #[error(transparent)]
+    Confirmation(#[from] PolicyRefusal),
     /// The database clock read as no instant.
     #[error("the database clock read as no instant")]
     Clock(#[source] jiff::Error),
@@ -421,8 +448,8 @@ pub enum LaneError {
 enum Step {
     /// The task needs no dispatch by the engine, or was dispatched.
     Done,
-    /// The dispatch was refused, with this refusal.
-    Held(String),
+    /// The dispatch was proposed or refused; the mark waits for a change.
+    Held,
 }
 
 /// The lane that dispatches each available `SYSTEM_REQUEST_TASK` the
@@ -464,9 +491,10 @@ impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
     /// Decides the due marks once and returns how many dispatches it made.
     ///
     /// A mark whose task is no longer available, or is no system request
-    /// the engine dispatches, is dropped; an unattended call is sent and
-    /// recorded; a refused one holds its mark with the refusal until the
-    /// settings change. A mark whose step fails stays for the next round.
+    /// the engine dispatches, is dropped; a call the engine may make is sent
+    /// and recorded; a proposed or refused one holds its mark until the
+    /// settings or a context value of its execution change. A mark whose
+    /// step fails stays for the next round.
     ///
     /// # Errors
     ///
@@ -483,9 +511,8 @@ impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
                     dispatch_due::done(&mut tx, due.task).await?;
                     dispatched += usize::from(sent);
                 }
-                Ok((Step::Held(refusal), _)) => {
-                    tracing::warn!(task = %due.task, refusal = %refusal, "a dispatch was refused; its task is held available");
-                    dispatch_due::hold(&mut tx, due.task, snapshot.version(), &refusal).await?;
+                Ok((Step::Held, _)) => {
+                    dispatch_due::hold(&mut tx, due.task, snapshot.version()).await?;
                 }
                 Err(error) => {
                     tracing::warn!(task = %due.task, error = %crate::chain(&error), "a task's dispatch was not decided; it is tried again");
@@ -505,73 +532,54 @@ impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
                 return Ok((Step::Done, false));
             }
             Err(DispatchError::Resolve(refusal)) => {
-                return Ok((Step::Held(refusal.to_string()), false));
+                tracing::warn!(task = %due.task, refusal = %refusal, "a dispatch task breaks an invariant; it is held");
+                return Ok((Step::Held, false));
             }
             Err(error) => return Err(error.into()),
         };
-        let Target::SystemRequest { call } = prepared.dispatchable.target() else {
+        let Target::SystemRequest { call, confirmation } = prepared.dispatchable.target() else {
             return Ok((Step::Done, false));
         };
         let service = ferrotask_engine::system_call::service(call);
         if prepared.task.state != TaskState::Available || service == CDR_AQL {
             return Ok((Step::Done, false));
         }
+        let now = self.now().await?;
+        let recording = self.recording(key.as_ref());
+        let refuse = async |refusal: DispatchRefusal| {
+            dispatch_due::refuse(
+                self.store.pool(),
+                &prepared,
+                refusal.coded(),
+                &now,
+                recording,
+            )
+            .await
+            .map(|()| (Step::Held, false))
+            .map_err(|error| LaneError::Record(Box::new(error)))
+        };
         let inputs = match dispatch::call_inputs(self.store.pool(), &prepared, key.as_ref()).await {
             Ok(inputs) => inputs,
-            Err(DispatchError::Arguments(refusal)) => {
-                return Ok((Step::Held(crate::chain(&refusal)), false));
+            Err(DispatchError::Arguments(_)) => {
+                return refuse(DispatchRefusal::ArgumentsUnevaluable).await;
             }
             Err(error) => return Err(error.into()),
         };
-        let approved = self.approved(&prepared, service, &call.operation).await?;
-        let current = snapshot
-            .groups()
-            .systems
-            .operation(service, &call.operation);
-        let verdict = system_call(&Call {
-            service,
-            approved: approved.as_ref(),
-            current: current.as_ref(),
-            firing: Firing::NonHuman,
-            trigger: match inputs.origin {
-                Origin::Workflow => Trigger::Workflow,
-                Origin::Patient => Trigger::PatientData,
-            },
-        });
-        match verdict {
-            DispatchVerdict::Unattended => {
-                self.send(&prepared, inputs.arguments, key.as_ref()).await?;
+        let effect = confirmation::effect(confirmation, inputs.origin)?;
+        match verdict(&self.store, snapshot, &prepared, effect).await? {
+            DispatchVerdict::Send => {
+                let arguments = inputs.arguments.parameters;
+                self.send(&prepared, arguments, &now, recording).await?;
                 Ok((Step::Done, true))
             }
-            DispatchVerdict::Hold(held) => Ok((Step::Held(held.to_string()), false)),
-            // TODO(#905): a dispatch a person approves becomes a `dispatch` PROPOSAL once openehr-proc carries DISPATCH_CALL.
-            DispatchVerdict::Propose | DispatchVerdict::AsPerformer => Ok((
-                Step::Held("the dispatch waits for a person's approval".to_owned()),
-                false,
-            )),
+            DispatchVerdict::Propose => {
+                dispatch_due::propose(self.store.pool(), &prepared, &inputs, &now, recording)
+                    .await
+                    .map_err(|error| LaneError::Record(Box::new(error)))?;
+                Ok((Step::Held, false))
+            }
+            DispatchVerdict::Refuse(refusal) => refuse(refusal).await,
         }
-    }
-
-    /// The operation the latest approval of `prepared`'s definition
-    /// confirmed as `service/operation`, with its class and signature.
-    async fn approved(
-        &self,
-        prepared: &Prepared,
-        service: &str,
-        operation: &str,
-    ) -> Result<Option<Operation>, LaneError> {
-        let mut conn = self.store.pool().acquire().await?;
-        let name = crate::approval::operation_key(&(service.to_owned(), operation.to_owned()));
-        let classes = artefact::action_classes(&mut conn, &prepared.artefact_hash).await?;
-        let signatures = artefact::operation_signatures(&mut conn, &prepared.artefact_hash).await?;
-        Ok(classes
-            .get(&name)
-            .and_then(|class| ActionClass::try_from(class.as_str()).ok())
-            .zip(signatures.get(&name))
-            .map(|(class, signature)| Operation {
-                class,
-                signature: signature.clone(),
-            }))
     }
 
     /// Sends `prepared`'s dispatch with `arguments` under a new correlation
@@ -580,20 +588,14 @@ impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
     async fn send(
         &self,
         prepared: &Prepared,
-        arguments: Values,
-        key: Option<&SubjectKey>,
+        arguments: Vec<ParameterValue>,
+        now: &ZonedDateTime,
+        recording: Recording<'_>,
     ) -> Result<(), LaneError> {
-        let (correlation_id, made) = self.channel.make(prepared, arguments, None).await?;
+        let (correlation_id, made) = self.channel.make(prepared, (arguments, None), None).await?;
         if let Some(failure) = &made.failure {
             tracing::warn!(task = %prepared.task.uid.value(), error = %crate::chain(failure), "a dispatch did not reach its target; its task fails");
         }
-        let micros: i64 =
-            sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
-                .fetch_one(self.store.pool())
-                .await?;
-        let now = jiff::Timestamp::from_microsecond(micros)
-            .map_err(LaneError::Clock)?
-            .to_zoned_datetime(jiff::tz::TimeZone::UTC);
         dispatch::sent(
             self.store.pool(),
             &self.service.cdr,
@@ -601,17 +603,34 @@ impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
                 prepared,
                 correlation_id,
                 dispatched: &made,
-                now: &now,
+                confirms: None,
+                now,
             },
-            Recording {
-                data_category: DATA_CATEGORY,
-                subject: key,
-                service: Some(&self.service.client_id),
-                keyring: self.keyring.as_ref(),
-            },
+            recording,
         )
         .await?;
         Ok(())
+    }
+
+    /// The database clock's instant, in UTC.
+    async fn now(&self) -> Result<ZonedDateTime, LaneError> {
+        let micros: i64 =
+            sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
+                .fetch_one(self.store.pool())
+                .await?;
+        Ok(jiff::Timestamp::from_microsecond(micros)
+            .map_err(LaneError::Clock)?
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC))
+    }
+
+    /// How the lane's acts on records sealed under `key` are recorded.
+    fn recording<'a>(&'a self, key: Option<&'a SubjectKey>) -> Recording<'a> {
+        Recording {
+            data_category: DATA_CATEGORY,
+            subject: key,
+            service: Some(&self.service.client_id),
+            keyring: self.keyring.as_ref(),
+        }
     }
 
     /// The subject key `key_id` names, when the execution's records are
@@ -627,6 +646,47 @@ impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
             .ok_or(LaneError::NoKek)?;
         Ok(subject::key_by_id(self.store.pool(), key_id, kek).await?)
     }
+}
+
+/// What the engine does with `prepared`'s system call under `effect`, by
+/// the operation the current `snapshot` declares against the one the
+/// latest approval of its definition confirmed.
+///
+/// # Errors
+///
+/// Returns [`LaneError`] when the approval cannot be read.
+pub(crate) async fn verdict(
+    store: &Store,
+    snapshot: &Snapshot,
+    prepared: &Prepared,
+    effect: Effect,
+) -> Result<DispatchVerdict, LaneError> {
+    let Target::SystemRequest { call, .. } = prepared.dispatchable.target() else {
+        return Ok(DispatchVerdict::Refuse(DispatchRefusal::Undeclared));
+    };
+    let service = ferrotask_engine::system_call::service(call);
+    let mut conn = store.pool().acquire().await?;
+    let name = crate::approval::operation_key(&(service.to_owned(), call.operation.clone()));
+    let classes = artefact::action_classes(&mut conn, &prepared.artefact_hash).await?;
+    let signatures = artefact::operation_signatures(&mut conn, &prepared.artefact_hash).await?;
+    let approved = classes
+        .get(&name)
+        .and_then(|class| ActionClass::try_from(class.as_str()).ok())
+        .zip(signatures.get(&name))
+        .map(|(class, signature)| Operation {
+            class,
+            signature: signature.clone(),
+        });
+    let current = snapshot
+        .groups()
+        .systems
+        .operation(service, &call.operation);
+    Ok(system_call(&Call {
+        service,
+        approved: approved.as_ref(),
+        current: current.as_ref(),
+        effect,
+    }))
 }
 
 /// Runs the cancellation round and, under a service identity, the dispatch

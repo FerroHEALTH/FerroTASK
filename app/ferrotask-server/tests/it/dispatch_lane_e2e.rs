@@ -7,15 +7,28 @@
 //! `logistics` operation started by workflow facts alone with its
 //! evaluated `input_map`, whose callback finishes the task; a missing
 //! operation, or one whose class or signature changed since the approval,
-//! holds the task available with the refusal until the settings change.
+//! keeps the task available with its coded `dispatch_refusal` until the
+//! settings change; and a person's confirmation of a `dispatch` proposal
+//! sends exactly its frozen arguments, and nothing while the operation's
+//! class differs from the approved one.
 //! Each case says it skipped and returns at once without `FERROTASK_E2E=1`.
 
 use std::sync::Arc;
 
+use std::collections::BTreeSet;
+
+use ferrotask_engine::automation::dispatch::DispatchRefusal;
+use ferrotask_engine::condition::context::Origin;
+use ferrotask_engine::dispatch::arguments::Arguments;
+use ferrotask_engine::moves::proposal::Decider;
+use ferrotask_server::api::external::{ExternalError, ExternalRequests};
 use ferrotask_server::callback::Identity;
 use ferrotask_server::dispatch::Dispatcher;
+use ferrotask_store::choice::Deciding;
+use ferrotask_store::dispatch::{self, CallInputs};
 use ferrotask_store::dispatch_due;
 use ferrotask_store::subject::Keyring;
+use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
 use openehr_proc::draft::proc_2_0::execution::callback_outcome::CallbackOutcome;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use serde_json::json;
@@ -25,7 +38,7 @@ use crate::callback_e2e::{
     LAB, body, callbacks, configure_at, dispatch_state, lab_channel, notification, operations,
 };
 use crate::settings_e2e::admitted;
-use crate::task_e2e::{Case, case, definition, kek};
+use crate::task_e2e::{Case, case, definition, kek, nurse};
 
 /// The signature the laboratory's `order` operation is declared with.
 const SIGNATURE: &str = "order(ward: String) -> ()";
@@ -82,11 +95,11 @@ fn lane(
     )
 }
 
-/// The refusal the mark of the `order` task is held with.
+/// The code of the `order` task's `dispatch_refusal`.
 async fn refusal(case: &Case) -> Option<String> {
-    let (id, _, _) = case.task("order").await;
-    let mut conn = case.stores.application.pool().acquire().await.unwrap();
-    dispatch_due::refusal(&mut conn, id).await.unwrap()
+    let (_, task, _) = case.task("order").await;
+    task.dispatch_refusal
+        .map(|refusal| refusal.defining_code.code_string)
 }
 
 #[tokio::test]
@@ -167,7 +180,10 @@ async fn held() {
     let lane = lane(&case, channel);
 
     assert_eq!(0, lane.round().await.unwrap());
-    assert!(refusal(&case).await.unwrap().contains("signature"));
+    assert_eq!(
+        Some("operation_signature_changed"),
+        refusal(&case).await.as_deref()
+    );
     let (_, available, _) = case.task("order").await;
     assert_eq!(
         TaskState::Available,
@@ -184,13 +200,19 @@ async fn held() {
     declare(&case, &endpoint, "logistics").await;
     cache.refresh().await;
     assert_eq!(0, lane.round().await.unwrap());
-    assert!(refusal(&case).await.unwrap().contains("class"));
+    assert_eq!(
+        Some("operation_class_changed"),
+        refusal(&case).await.as_deref()
+    );
 
     approve(&case, "logistics", SIGNATURE).await;
     operations(&case, &json!([])).await;
     cache.refresh().await;
     assert_eq!(0, lane.round().await.unwrap());
-    assert!(refusal(&case).await.unwrap().contains("no longer declares"));
+    assert_eq!(
+        Some("operation_undeclared"),
+        refusal(&case).await.as_deref()
+    );
     assert!(
         peer.posted().iter().all(|post| post.path == "/token"),
         "a held dispatch sends nothing"
@@ -206,4 +228,99 @@ async fn held() {
     let (_, underway, _) = case.task("order").await;
     assert_eq!(TaskState::Underway, underway.state);
     assert_eq!(None, refusal(&case).await);
+}
+
+#[tokio::test]
+async fn a_confirmed_dispatch_proposal_sends_its_arguments_and_nothing_once_its_operation_changed()
+{
+    if !admitted(
+        "a_confirmed_dispatch_proposal_sends_its_arguments_and_nothing_once_its_operation_changed",
+    ) {
+        return;
+    }
+    Box::pin(confirmed()).await;
+}
+
+/// The body of the confirming case.
+async fn confirmed() {
+    let case = Box::pin(case()).await;
+    let peer = crate::https_stub::start(0).await;
+    let endpoint = format!("{}/orders/order", peer.base);
+    configure_at(&case, &endpoint).await;
+    declare(&case, &endpoint, "logistics").await;
+    approve(&case, "order", SIGNATURE).await;
+    let (channel, cache, _key) = lab_channel(&case, &peer).await;
+    cache.refresh().await;
+    let external = ExternalRequests::new(channel, Arc::clone(&cache));
+    let (task, _, _) = case.task("order").await;
+    let pool = case.stores.application.pool();
+    let prepared = dispatch::prepare(pool, task, Some(&case.subject))
+        .await
+        .unwrap();
+    let frozen = ParameterValue {
+        name: "ward".to_owned(),
+        r#type: "String".to_owned(),
+        value: json!("4B"),
+    };
+    let now = "2026-12-11T09:31:00+00:00[UTC]".parse().unwrap();
+    dispatch_due::propose(
+        pool,
+        &prepared,
+        &CallInputs {
+            arguments: Arguments {
+                parameters: vec![frozen],
+                basis: BTreeSet::from(["ward".to_owned()]),
+            },
+            origin: Origin::Patient,
+        },
+        &now,
+        case.recording(),
+    )
+    .await
+    .unwrap();
+    let proposal: String = sqlx::query_scalar("SELECT proposal_id FROM proposal")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let confirm = async || {
+        external
+            .confirm(
+                (&case.stores.application, &case.adapter),
+                Deciding {
+                    proposal: &proposal,
+                    decider: Decider::Performer,
+                    actor: &nurse().actor,
+                    reason: None,
+                    now: &now,
+                },
+                &nurse(),
+                case.recording(),
+            )
+            .await
+    };
+
+    assert!(matches!(
+        confirm().await,
+        Err(ExternalError::Refused(DispatchRefusal::ClassChanged))
+    ));
+    assert!(
+        peer.posted().iter().all(|post| post.path == "/token"),
+        "a refused confirmation sends nothing"
+    );
+    let state: String = sqlx::query_scalar("SELECT proposal_state FROM proposal")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!("pending", state);
+
+    approve(&case, "logistics", SIGNATURE).await;
+    confirm().await.unwrap();
+    let request = peer
+        .posted()
+        .into_iter()
+        .find(|post| post.path == "/orders/order")
+        .unwrap();
+    assert_eq!(json!({"ward": "4B"}), request.body["arguments"]);
+    let (_, underway, _) = case.task("order").await;
+    assert_eq!(TaskState::Underway, underway.state);
 }

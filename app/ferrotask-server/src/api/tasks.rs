@@ -363,12 +363,7 @@ async fn start_external(
     at: &Iso8601DateTime,
     key: Option<&SubjectKey>,
 ) -> Result<Applied, ApiError> {
-    let external = api.external.as_deref().ok_or_else(|| {
-        ApiError::new(
-            proc::UNAVAILABLE,
-            "no external system is configured to dispatch to",
-        )
-    })?;
+    let external = api.external_requests()?;
     let now = at
         .value
         .parse::<jiff::Timestamp>()
@@ -393,7 +388,7 @@ async fn start_external(
             },
         )
         .await
-        .map_err(|error| external::refused(&error))
+        .map_err(external::refused)
 }
 
 /// The `201` answer of the event at `sequence` of the execution's history,

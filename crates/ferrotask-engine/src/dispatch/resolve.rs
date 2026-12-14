@@ -7,6 +7,7 @@
 
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::call::Call;
+use openehr_proc::draft::proc_2_0::definition::confirmation_policy::ConfirmationPolicy;
 use openehr_proc::draft::proc_2_0::definition::dispatch_task::DispatchTask;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 
@@ -129,6 +130,10 @@ fn target(
             };
             Ok(Target::SystemRequest {
                 call: Box::new(call.clone()),
+                confirmation: request
+                    .confirmation
+                    .clone()
+                    .unwrap_or(ConfirmationPolicy::Required),
             })
         }
     }

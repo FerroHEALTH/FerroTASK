@@ -1,0 +1,200 @@
+{
+  "rule": "E30",
+  "title": "PROC 2.0.0 draft, Conformance E30, DISPATCH_TASK and PROPOSAL: a pending dispatch proposal whose operation the policy now refuses is withdrawn with the coded refusal and nothing is sent; once the operation is approved again a new proposal holds the arguments evaluated then, and confirming it sends exactly those",
+  "runner": "store",
+  "definition": {
+    "document": {
+      "_type": "WORK_PLAN",
+      "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.potassium.v1.0.0"
+      },
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Potassium"
+      },
+      "original_language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "en"
+      },
+      "context": [
+        {
+          "_type": "LOCAL_VARIABLE",
+          "name": "potassium",
+          "type": "Real",
+          "patient_derived": true
+        }
+      ],
+      "plans": [
+        {
+          "_type": "TASK_PLAN",
+          "id": "p1",
+          "archetype_node_id": "id2",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "plan"
+          },
+          "body": {
+            "_type": "TASK_GROUP",
+            "id": "body",
+            "archetype_node_id": "id3",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "body"
+            },
+            "members": [
+              {
+                "_type": "SYSTEM_REQUEST_TASK",
+                "id": "order",
+                "archetype_node_id": "id4",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "order"
+                },
+                "blocking": true,
+                "call": {
+                  "_type": "SYSTEM_CALL",
+                  "service": {
+                    "_type": "DV_URI",
+                    "value": "https://lab.example/orders"
+                  },
+                  "operation": "order",
+                  "input_map": [
+                    {
+                      "_type": "PARAMETER_MAPPING",
+                      "parameter": "potassium",
+                      "expression": {
+                        "_type": "CONTEXT_EXPRESSION",
+                        "expression": "$potassium",
+                        "type": "Real"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "action": "set",
+      "variable": "potassium",
+      "value": 5.9,
+      "at": "2027-01-04T12:05:00Z",
+      "expect": {
+        "tasks": [
+          [
+            "order",
+            1,
+            "available"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "dispatch",
+      "item": "order",
+      "at": "2027-01-04T12:06:00Z",
+      "expect": {
+        "outcome": "proposed",
+        "proposals": [
+          [
+            "dispatch",
+            "pending"
+          ]
+        ],
+        "sent": []
+      }
+    },
+    {
+      "action": "dispatch",
+      "item": "order",
+      "current": "order",
+      "at": "2027-01-04T12:07:00Z",
+      "expect": {
+        "outcome": "operation_class_changed",
+        "tasks": [
+          [
+            "order",
+            1,
+            "available"
+          ]
+        ],
+        "proposals": [
+          [
+            "dispatch",
+            "withdrawn"
+          ]
+        ],
+        "sent": []
+      }
+    },
+    {
+      "action": "set",
+      "variable": "potassium",
+      "value": 6.4,
+      "at": "2027-01-04T12:08:00Z",
+      "expect": {
+        "proposals": [
+          [
+            "dispatch",
+            "withdrawn"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "dispatch",
+      "item": "order",
+      "at": "2027-01-04T12:09:00Z",
+      "expect": {
+        "outcome": "proposed",
+        "proposals": [
+          [
+            "dispatch",
+            "withdrawn"
+          ],
+          [
+            "dispatch",
+            "pending"
+          ]
+        ],
+        "sent": []
+      }
+    },
+    {
+      "action": "confirm_move",
+      "kind": "dispatch",
+      "at": "2027-01-04T12:10:00Z",
+      "expect": {
+        "outcome": "accepted",
+        "tasks": [
+          [
+            "order",
+            1,
+            "underway"
+          ]
+        ],
+        "proposals": [
+          [
+            "dispatch",
+            "withdrawn"
+          ],
+          [
+            "dispatch",
+            "confirmed"
+          ]
+        ],
+        "sent": [
+          {
+            "potassium": 6.4
+          }
+        ]
+      }
+    }
+  ]
+}

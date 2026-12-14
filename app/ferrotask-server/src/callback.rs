@@ -401,7 +401,7 @@ fn declared(
     if notification.outcome != CallbackOutcome::Completed {
         return Err(OutputRefusal::NotCompleted.into());
     }
-    let Target::SystemRequest { call } = prepared.dispatchable.target() else {
+    let Target::SystemRequest { call, .. } = prepared.dispatchable.target() else {
         return Err(OutputRefusal::NoCall.into());
     };
     systems

@@ -25,6 +25,7 @@ use jiff::{Timestamp, ZonedDateTime};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_base::v1_3::foundation_types::time::iso8601_duration::Iso8601Duration;
+use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
 use openehr_proc::draft::proc_2_0::definition::confirmation_policy::ConfirmationPolicy;
 use openehr_proc::draft::proc_2_0::definition::exit_outcome::ExitOutcome;
 use openehr_proc::draft::proc_2_0::definition::timeout_outcome::TimeoutOutcome;
@@ -94,6 +95,7 @@ fn stamp(sequence: i64, now: &ZonedDateTime) -> Stamp<'_> {
 fn candidate(kind: ProposalKind, transition: Option<TaskTransition>) -> Candidate {
     let branch_id = (kind == ProposalKind::Choice).then(|| "b2".to_owned());
     let priority = (kind == ProposalKind::Priority).then(stat);
+    let arguments = (kind == ProposalKind::Dispatch).then(Vec::new);
     Candidate {
         uid: id("7d1e0f3a-8c52-4b8e-9a7d-1f2e3c4b5a60"),
         work_plan_execution: id("2a6b9c1d-3e4f-4a5b-8c7d-9e0f1a2b3c4d"),
@@ -103,6 +105,7 @@ fn candidate(kind: ProposalKind, transition: Option<TaskTransition>) -> Candidat
         transition,
         branch_id,
         priority,
+        arguments,
         basis: vec!["systolic_pressure".to_owned()],
     }
 }
