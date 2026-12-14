@@ -210,27 +210,20 @@ fn only_a_task_with_a_patient_derived_priority_is_grantable() {
         Origin::Patient,
         priority::origin(&plan(), &expression("$ward_priority")).unwrap()
     );
-    assert!(priority::grantable(
-        &prioritised("$screen_priority"),
-        &[],
-        "cultures"
-    ));
+    let patient = prioritised("$screen_priority");
+    let grantable = priority::grantable(&patient, &[]);
+    assert_eq!(
+        vec!["cultures"],
+        grantable.iter().copied().collect::<Vec<_>>(),
+        "a group has no priority, and only a plan item is named"
+    );
+    assert!(!grantable.contains("body") && !grantable.contains("absent"));
     for workflow_or_constant in ["$ward_priority", "[openehr::urgent]"] {
+        let plan = prioritised(workflow_or_constant);
         assert!(
-            !priority::grantable(&prioritised(workflow_or_constant), &[], "cultures"),
+            priority::grantable(&plan, &[]).is_empty(),
             "{workflow_or_constant}"
         );
     }
-    assert!(
-        !priority::grantable(&plan(), &[], "cultures"),
-        "no priority"
-    );
-    assert!(
-        !priority::grantable(&prioritised("$screen_priority"), &[], "body"),
-        "a group has no priority"
-    );
-    assert!(
-        !priority::grantable(&prioritised("$screen_priority"), &[], "absent"),
-        "no such item"
-    );
+    assert!(priority::grantable(&plan(), &[]).is_empty(), "no priority");
 }
