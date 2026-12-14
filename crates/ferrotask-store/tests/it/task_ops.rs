@@ -24,6 +24,10 @@ use crate::executor::{
 };
 use crate::support::{admitted, login_as, migrated};
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn coded(code: &str) -> DvCodedText {
     serde_json::from_value(json!({
         "_type": "DV_CODED_TEXT",

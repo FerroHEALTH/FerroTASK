@@ -385,8 +385,7 @@ fn declared(body: &[u8]) -> String {
     serde_json::from_slice::<Declared>(body)
         .ok()
         .and_then(|declared| declared.definition_id)
-        .map(|id| id.value)
-        .unwrap_or_default()
+        .map_or_default(|id| id.value)
 }
 
 /// Whether a load is a dry run: `dry_run=true`, the one parameter `POST

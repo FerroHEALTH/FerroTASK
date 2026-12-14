@@ -169,8 +169,8 @@ async fn fleet(
     let ring = keyring(stores);
     let mut ids = Vec::with_capacity(count);
     for _ in 0..count {
-        let id = Uuid::new_v4();
-        let ehr = Uuid::new_v4().to_string();
+        let id = Uuid::now_v7();
+        let ehr = Uuid::now_v7().to_string();
         let key = subject::key_for(stores.application.pool(), &ehr, &lookup(), &kek())
             .await
             .unwrap();

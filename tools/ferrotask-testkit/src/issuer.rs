@@ -86,6 +86,10 @@ impl TestIssuer {
     /// # Errors
     ///
     /// Returns [`IssuerError::Sign`] when the signature fails.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test issuer writes its claim sets and metadata as the JSON documents the CDR reads"
+    )]
     pub fn person_token(
         &self,
         subject: &str,
@@ -114,6 +118,10 @@ impl TestIssuer {
     /// # Errors
     ///
     /// Returns [`IssuerError::Sign`] when the signature fails.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test issuer writes its claim sets and metadata as the JSON documents the CDR reads"
+    )]
     pub fn token(
         &self,
         client: &str,
@@ -165,6 +173,10 @@ provider = {{ issuer = "urn:ferrotask:e2e:provider", id = "provider-1" }}
 
     /// Returns the files the CDR reads this issuer from, each with its path
     /// in the container: the public key set and the metadata.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test issuer writes its claim sets and metadata as the JSON documents the CDR reads"
+    )]
     #[must_use]
     pub fn files(&self) -> Vec<(String, Vec<u8>)> {
         let metadata = serde_json::json!({

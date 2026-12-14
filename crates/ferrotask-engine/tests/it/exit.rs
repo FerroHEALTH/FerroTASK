@@ -34,10 +34,18 @@ fn at(text: &str) -> ZonedDateTime {
     text.parse::<Timestamp>().unwrap().in_tz("UTC").unwrap()
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn person() -> PartyProxy {
     serde_json::from_value(json!({"_type": "PARTY_SELF"})).unwrap()
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn spec(interrupting: bool, outcome: &str, hold: Option<&str>) -> ExitSpec {
     let mut spec = json!({
         "_type": "EXIT_SPEC",
@@ -94,6 +102,10 @@ fn group() -> GroupExecution {
     }
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn plan() -> TaskPlanExecution {
     serde_json::from_value(json!({
         "_type": "TASK_PLAN_EXECUTION",

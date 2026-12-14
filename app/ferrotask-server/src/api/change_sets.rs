@@ -372,7 +372,7 @@ pub async fn post(
         })
         .collect();
     let members = applying(&readied, &records, &creations, &choosers, rights)?;
-    let set_id = Uuid::new_v4();
+    let set_id = ferrotask_store::seal::random_id().map_err(|error| ApiError::store(&error))?;
     change_set::apply(
         api.store.pool(),
         api.service.cdr(),

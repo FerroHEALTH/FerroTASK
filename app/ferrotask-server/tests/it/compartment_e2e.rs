@@ -54,7 +54,7 @@ async fn compartment() {
             .send()
     };
     let own = case.ehr_id.as_str();
-    let other = uuid::Uuid::new_v4().to_string();
+    let other = uuid::Uuid::now_v7().to_string();
     let records = [
         format!("/work_plan_execution/{execution}"),
         format!("/work_plan_execution/{execution}/history"),
@@ -117,20 +117,17 @@ async fn worklist_holds_to_the_compartment(case: &Case, task: &str, own: &str, o
             let (status, body) = answer(response).await;
             assert_eq!(StatusCode::OK, status, "{body}");
             // NOTE: PROC 2.0.0 draft, WORKLIST_RESULT class: `entries` is 0..1, so a page with no entry leaves it out.
-            let tasks: Vec<String> = body["entries"]
-                .as_array()
-                .map(|entries| {
-                    entries
-                        .iter()
-                        .map(|entry| {
-                            entry["task_execution"]["value"]
-                                .as_str()
-                                .unwrap()
-                                .to_owned()
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
+            let tasks: Vec<String> = body["entries"].as_array().map_or_default(|entries| {
+                entries
+                    .iter()
+                    .map(|entry| {
+                        entry["task_execution"]["value"]
+                            .as_str()
+                            .unwrap()
+                            .to_owned()
+                    })
+                    .collect()
+            });
             (total, tasks)
         }
     };

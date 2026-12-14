@@ -27,6 +27,10 @@ fn age_at(clock: &dyn Clock) -> i64 {
 /// Writes the two clocks and the age the pinned one computes to the file the
 /// parent names, or checks they resolve when run on its own.
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the parent test names the probe's output file through the child process's environment"
+)]
 fn child_probe_writes_the_clocks() {
     let pinned = CaseClock::from_sidecar(PINNED).unwrap();
     let unpinned = CaseClock::fallback();

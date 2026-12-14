@@ -204,7 +204,8 @@ pub(super) async fn prepare(
         key,
         encounter: body.encounter.map(|encounter| *encounter),
         based_on: body.based_on,
-        execution_id: Uuid::new_v4(),
+        execution_id: ferrotask_store::seal::random_id()
+            .map_err(|error| ApiError::store(&error))?,
     })
 }
 

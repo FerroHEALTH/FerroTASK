@@ -123,6 +123,10 @@ pub(crate) async fn definition(store: &Store) -> [u8; 32] {
 /// A work plan execution `execution` in `status`, of an individual with
 /// [`EHR`] when `individual`, else of a group.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn work_plan(execution: Uuid, status: &str, individual: bool) -> WorkPlanExecution {
     let mut record = json!({
         "_type": "WORK_PLAN_EXECUTION",
@@ -144,6 +148,10 @@ pub(crate) fn work_plan(execution: Uuid, status: &str, individual: bool) -> Work
 
 /// The task plan execution `plan` of plan `p1` in `execution`, in `status`.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn task_plan(plan: Uuid, execution: Uuid, status: &str) -> TaskPlanExecution {
     serde_json::from_value(json!({
         "_type": "TASK_PLAN_EXECUTION",
@@ -159,6 +167,10 @@ pub(crate) fn task_plan(plan: Uuid, execution: Uuid, status: &str) -> TaskPlanEx
 /// The task execution `task` of item `t1` in the plan execution `plan`, in
 /// `state`, with a patient focus when `focused`.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn task(task: Uuid, plan: Uuid, state: &str, focused: bool) -> ItemExecution {
     let mut record = json!({
         "_type": "TASK_EXECUTION",
@@ -176,6 +188,10 @@ pub(crate) fn task(task: Uuid, plan: Uuid, state: &str, focused: bool) -> ItemEx
 }
 
 /// The event that creates `record`, the engine's own act at [`TIME`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn creation<R: ferrotask_engine::history::delta::Record>(record: &R) -> ExecutionEvent {
     ferrotask_engine::history::created(
         ferrotask_engine::history::Header::at(

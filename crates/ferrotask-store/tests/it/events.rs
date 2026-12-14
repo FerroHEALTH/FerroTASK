@@ -41,6 +41,10 @@ pub(crate) fn event(class: &str, sequence: i64, fields: &serde_json::Value) -> E
 }
 
 /// A task execution's move by `verb` into `to`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn moved(sequence: i64, item: Uuid, verb: &str, to: &str) -> ExecutionEvent {
     event(
         "TASK_TRANSITION_EVENT",
@@ -54,6 +58,10 @@ pub(crate) fn moved(sequence: i64, item: Uuid, verb: &str, to: &str) -> Executio
 
 /// A status change of the execution `target` into `to`, naming the
 /// execution that replaces it when given.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn status(
     sequence: i64,
     target: Uuid,
@@ -73,6 +81,10 @@ pub(crate) fn status(
 
 /// The creation of the work plan execution `target` for the EHR `ehr`,
 /// in place of `replaces` when given; it names the subject.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn created(
     sequence: i64,
     target: Uuid,
@@ -102,6 +114,10 @@ pub(crate) fn created(
 
 /// A set of the context value of `variable`, read from no entry, never
 /// holding the value.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 pub(crate) fn context(sequence: i64, variable: &str) -> ExecutionEvent {
     event(
         "RECORD_EVENT",

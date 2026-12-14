@@ -40,7 +40,7 @@ use ferrotask_server::scheduler::{
 };
 use ferrotask_store::executor;
 use ferrotask_store::scope::{self, NewScope, ScopeKind};
-use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
+use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, random_id};
 use ferrotask_store::sink::Sink;
 use ferrotask_store::sink::file::FileSink;
 use ferrotask_store::store::{Store, migrate};
@@ -121,6 +121,9 @@ pub(crate) enum CoreBenchError {
     #[error("the settings did not seed")]
     Settings(#[from] ferrotask_server::settings::migrate::MigrateError),
     /// A run key was not generated.
+    #[error("an id was not drawn")]
+    Mint(#[from] ferrotask_store::seal::SealError),
+
     #[error("a run key was not generated")]
     Generate(#[from] ferrohealth_openpgp_pq::error::Error),
     /// A run key did not unlock as the server reads it.
@@ -334,6 +337,10 @@ fn service(sink: &Path) -> Result<Service, CoreBenchError> {
 /// The work plan each burst execution runs: one task whose timeout
 /// abandons it a minute after it is reached, which ends the plan and the
 /// execution, the engine's moves a fired timer makes in production.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the benchmark's fixtures are canonical JSON"
+)]
 fn burst_plan() -> Result<WorkPlan, CoreBenchError> {
     Ok(serde_json::from_value(serde_json::json!({
         "_type": "WORK_PLAN",
@@ -447,8 +454,8 @@ async fn seeding(owner: &Store, application: &Store) -> Result<Seeding, CoreBenc
 
 /// Creates and activates one execution of the burst plan at `at`.
 async fn seed_one(seeding: &Seeding, at: &str) -> Result<Uuid, CoreBenchError> {
-    let id = Uuid::new_v4();
-    let ehr = Uuid::new_v4().to_string();
+    let id = random_id()?;
+    let ehr = random_id()?.to_string();
     let key = subject::key_for(
         seeding.application.pool(),
         &ehr,
@@ -729,7 +736,7 @@ async fn leave(store: &Store, arms: usize, samples: usize) -> Result<Leave, Core
             &NewScope {
                 execution_id: instance,
                 kind: ScopeKind::TaskPlan,
-                record: Uuid::new_v4(),
+                record: random_id()?,
                 branch: None,
                 enclosing,
             },

@@ -81,6 +81,10 @@ async fn an_absent_placeholder_renders_the_not_available_term() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_suggestion_has_its_own_version_5_uuid_and_no_actions() {
     let module = loaded(&variant(|module| {
         module["cards"][0]["suggestions"] = serde_json::json!([{
@@ -117,6 +121,10 @@ fn the_rendering_language_falls_back_to_the_original_language() {
 // NOTE: CDS 3.0.0 draft master02, Auto-applied actions: a module never declares a system
 // action, so a card that carries one is refused at load (docs/architecture.md section 11.2).
 #[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn a_card_that_would_need_system_actions_is_refused_at_load() {
     crate::fixture::assert_refused(
         &variant(|module| {

@@ -23,6 +23,7 @@
 //! governs this: our own design.
 
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
@@ -31,6 +32,7 @@ use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_proc::draft::proc_2_0::history::record_event::RecordEvent;
 use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
+use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -57,13 +59,20 @@ type MemberRow = (
 );
 
 /// The coded outcome `erased`.
-fn erased() -> Result<DvCodedText, ErasureError> {
-    Ok(serde_json::from_value(serde_json::json!({
-        "_type": "DV_CODED_TEXT", "value": ERASED,
-        "defining_code": {"_type": "CODE_PHRASE",
-            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"},
-            "code_string": ERASED}
-    }))?)
+fn erased() -> DvCodedText {
+    DvCodedText {
+        value: ERASED.to_owned(),
+        hyperlink: None,
+        formatting: None,
+        mappings: None,
+        language: None,
+        encoding: None,
+        defining_code: CodePhrase {
+            terminology_id: TerminologyId::new("local", ""),
+            code_string: ERASED.to_owned(),
+            preferred_term: None,
+        },
+    }
 }
 
 /// Ends the erased subject's members of group executions inside
@@ -87,7 +96,7 @@ pub(super) async fn end(connection: &mut PgConnection) -> Result<usize, ErasureE
     .fetch_one(&mut *connection)
     .await?;
     let time = Iso8601DateTime { value: time };
-    let reason = erased()?;
+    let reason = erased();
     let mut ended = 0;
     for (id, execution_id, plan_execution, is_group, item_id, number, parent, retry_of, state) in
         rows
@@ -222,7 +231,7 @@ fn tombstone(
     let (kind, business_status) = if is_group {
         ("GROUP_EXECUTION", None)
     } else {
-        ("TASK_EXECUTION", Some(erased()?))
+        ("TASK_EXECUTION", Some(erased()))
     };
     let text = serde_json::to_string(&Tombstone {
         kind,

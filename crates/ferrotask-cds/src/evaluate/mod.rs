@@ -192,8 +192,7 @@ pub(crate) async fn evaluate_reading<T: TerminologyServer + Sync>(
                     .all(|input| input.draft_index.is_none());
             let placeholders = outcome
                 .as_mut()
-                .map(|outcome| std::mem::take(&mut outcome.placeholders))
-                .unwrap_or_default();
+                .map_or_default(|outcome| std::mem::take(&mut outcome.placeholders));
             let result = build(
                 module, admitted, engine, outcome, collected, messages, &used, &answers,
             );
@@ -635,8 +634,7 @@ fn build(
     for question in used {
         let version = answers
             .get(question)
-            .map(|answer| answer.version.clone())
-            .unwrap_or_default();
+            .map_or_default(|answer| answer.version.clone());
         *terminology
             .entry((question.reference().to_owned(), version))
             .or_default() += 1;

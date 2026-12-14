@@ -45,6 +45,10 @@ const SIGNATURE: &str = "order(ward: String) -> ()";
 
 /// Records an approval of the work plan confirming `order` with `class`
 /// and `signature`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn approve(case: &Case, class: &str, signature: &str) {
     let operation = "https://lab.example/orders/order";
     sqlx::query(
@@ -63,6 +67,10 @@ async fn approve(case: &Case, class: &str, signature: &str) {
 
 /// Declares the laboratory's `order` at `endpoint` with its ward input and
 /// `class`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn declare(case: &Case, endpoint: &str, class: &str) {
     operations(
         &case.stores,
@@ -114,6 +122,10 @@ async fn a_logistics_call_on_workflow_facts_is_sent_with_its_arguments_and_its_c
 }
 
 /// The body of the sending case.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn sent() {
     let case = Box::pin(case()).await;
     let peer = crate::https_stub::start(0).await;
@@ -277,6 +289,10 @@ async fn a_confirmed_dispatch_proposal_sends_its_arguments_and_nothing_once_its_
 }
 
 /// The body of the confirming case.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn confirmed() {
     let case = Box::pin(case()).await;
     let peer = crate::https_stub::start(0).await;

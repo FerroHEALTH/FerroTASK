@@ -196,14 +196,11 @@ fn its_signature_fits_the_worked_plans_decision_call() {
         let (_, ty) = variable(&plan, mapping["variable"].as_str().expect("a variable"));
         assert_eq!(output.r#type, ty, "the variable's type is the output's");
     }
-    let bound: Vec<&str> = call["input_map"]
-        .as_array()
-        .map(|map| {
-            map.iter()
-                .filter_map(|mapping| mapping["parameter"].as_str())
-                .collect()
-        })
-        .unwrap_or_default();
+    let bound: Vec<&str> = call["input_map"].as_array().map_or_default(|map| {
+        map.iter()
+            .filter_map(|mapping| mapping["parameter"].as_str())
+            .collect()
+    });
     for input in signature.inputs.unwrap_or_default() {
         assert!(
             input.min == 0

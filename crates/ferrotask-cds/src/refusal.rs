@@ -279,10 +279,7 @@ pub struct LoadError {
 }
 
 fn first(refusals: &[Refusal]) -> String {
-    refusals
-        .first()
-        .map(ToString::to_string)
-        .unwrap_or_default()
+    refusals.first().map_or_default(ToString::to_string)
 }
 
 impl LoadError {
