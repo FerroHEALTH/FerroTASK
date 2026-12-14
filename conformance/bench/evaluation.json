@@ -1,0 +1,32 @@
+{
+  "benchmark": "evaluation",
+  "module": "org.example::cha2ds2_vasc.v1.0.0-rc.1",
+  "evaluations": 3000,
+  "ehrs": 100,
+  "cases": [
+    {
+      "name": "female_76_af_hypertension",
+      "kept": true
+    },
+    {
+      "name": "male_day_before_65th_birthday",
+      "kept": false
+    },
+    {
+      "name": "male_on_65th_birthday",
+      "kept": false
+    }
+  ],
+  "every_result_kept": {
+    "kept": 3000,
+    "rows": 3000,
+    "body_bytes": 8382000,
+    "history_bytes": 9789440
+  },
+  "kept_by_the_rule": {
+    "kept": 1000,
+    "rows": 1000,
+    "body_bytes": 3128000,
+    "history_bytes": 4366336
+  }
+}

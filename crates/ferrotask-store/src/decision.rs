@@ -343,7 +343,7 @@ impl std::fmt::Debug for Act {
 }
 
 /// Returns every unattended act sealed under `subject`, in the order they
-/// were recorded (CDS 3.0.0 draft master14, rule C11).
+/// were recorded (CDS 3.0.0 draft master14, "Resources").
 ///
 /// # Errors
 ///

@@ -39,9 +39,7 @@ const MODULE: &str = "org.example::sepsis_screen.v1.2.0";
 /// The stubbed service: it keeps every request and answers as told.
 struct Service {
     answer: Result<Evaluated, ()>,
-    result: Option<EvaluationResult>,
     requests: Mutex<Vec<EvaluationRequest>>,
-    reads: Mutex<usize>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -51,28 +49,22 @@ struct Down;
 impl Service {
     fn answering(result: EvaluationResult) -> Self {
         Self {
-            answer: Ok(Evaluated::Created(result.uid.clone())),
-            result: Some(result),
+            answer: Ok(Evaluated::Answered(Box::new(result))),
             requests: Mutex::default(),
-            reads: Mutex::default(),
         }
     }
 
     fn refusing(code: &str) -> Self {
         Self {
             answer: Ok(Evaluated::Refused(code.to_owned())),
-            result: None,
             requests: Mutex::default(),
-            reads: Mutex::default(),
         }
     }
 
     fn down() -> Self {
         Self {
             answer: Err(()),
-            result: None,
             requests: Mutex::default(),
-            reads: Mutex::default(),
         }
     }
 }
@@ -86,14 +78,6 @@ impl DecisionService for Service {
     ) -> impl Future<Output = Result<Evaluated, Down>> + Send {
         self.requests.lock().unwrap().push(request.clone());
         std::future::ready(self.answer.clone().map_err(|()| Down))
-    }
-
-    fn get_result(
-        &self,
-        _uid: &HierObjectId,
-    ) -> impl Future<Output = Result<EvaluationResult, Down>> + Send {
-        *self.reads.lock().unwrap() += 1;
-        std::future::ready(self.result.clone().ok_or(Down))
     }
 }
 
@@ -284,10 +268,9 @@ async fn a_completed_result_finishes_the_task_and_maps_its_outputs() {
         service.requests.lock().unwrap().len(),
         "one request per call"
     );
-    assert_eq!(
-        1,
-        *service.reads.lock().unwrap(),
-        "read once with get_result"
+    assert!(
+        decided.result.is_some(),
+        "the answer carries the result itself"
     );
     assert_eq!(
         Some((TaskTransition::Finish, TaskState::Completed)),
@@ -401,7 +384,7 @@ async fn a_refused_request_fails_the_task_with_the_refusal_and_keeps_no_uid() {
     assert_eq!(Some("R-NOT-CLINICAL"), decided.refused.as_deref());
     assert!(decided.bindings.is_empty(), "no result, so no uid to keep");
     assert_eq!((None, None), decision_event(&decided.events));
-    assert_eq!(0, *service.reads.lock().unwrap(), "no result to read");
+    assert!(decided.result.is_none(), "no result was answered");
 }
 
 #[tokio::test]
