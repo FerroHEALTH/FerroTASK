@@ -1127,7 +1127,7 @@
       "post": {
         "operationId": "approve",
         "summary": "Record an approval, an A2b grant or a grant withdrawal",
-        "description": "A row of the artefact's approval records, by its _type: APPROVAL confirms the classes of the draft artefact; AUTOMATION_GRANT (the governance profile's class without what the service assigns: outputs, reason, risk_reference, basis) enables an A2b grant on the approved module for the score outputs it names; GRANT_WITHDRAWAL (grant, reason) withdraws a grant in force under If-Match on the grant row's tag. Each answers 201 with the row's Location: an approval as /approval/{n}, a grant or withdrawal as /approval/grant-{n}.",
+        "description": "A row of the artefact's approval records, by its _type: APPROVAL confirms the classes of the draft artefact; AUTOMATION_GRANT (the governance profile's class without what the service assigns: outputs or tasks, reason, risk_reference, basis) enables an A2b grant on the approved module for the score outputs it names, or on the approved work plan definition for the patient-derived priority of the tasks it names; GRANT_WITHDRAWAL (grant, reason) withdraws a grant in force under If-Match on the grant row's tag. Each answers 201 with the row's Location: an approval as /approval/{n}, a grant or withdrawal as /approval/grant-{n}.",
         "tags": [
           "approvals"
         ],

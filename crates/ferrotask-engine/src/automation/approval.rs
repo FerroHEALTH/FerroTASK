@@ -236,6 +236,12 @@ pub struct GrantRequest {
     pub key: ProgramKey,
     /// The A2b actions the grant covers.
     pub actions: BTreeSet<A2bAction>,
+    /// For `priority`, the plan items whose priority the grant covers.
+    pub tasks: BTreeSet<String>,
+    /// The plan items of the approved work plan definition whose priority
+    /// is patient-derived ([`crate::priority::grantable`]); empty for a
+    /// module.
+    pub patient_priorities: BTreeSet<String>,
     /// The approver's token subject.
     pub approver: String,
     /// Whether the approver holds the customer's clinical-approver role.
@@ -289,6 +295,13 @@ pub enum GrantProblem {
     /// The grant covers an action the approved artefact cannot produce.
     #[error("the artefact produces no {0:?} action")]
     NotProduced(A2bAction),
+    /// A `priority` grant names no task, or another grant names one.
+    #[error("a priority grant names its tasks, and only a priority grant names tasks")]
+    TasksAndPriority,
+    /// A named task's priority is not patient-derived, so the grant would
+    /// authorise nothing there.
+    #[error("the priority of task {0} is not patient-derived")]
+    NotPatientPriority(String),
     /// The approver gives no reason.
     #[error("the grant records no reason")]
     NoReason,
@@ -324,6 +337,7 @@ pub struct GrantRefused {
 pub struct Grant {
     key: ProgramKey,
     actions: BTreeSet<A2bAction>,
+    tasks: BTreeSet<String>,
     approver: String,
     basis: Basis,
 }
@@ -380,9 +394,18 @@ impl Grant {
         if request.actions.is_empty() {
             problems.push(GrantProblem::NoAction);
         }
-        let produced = approved.report.a2b();
+        let mut produced = approved.report.a2b();
+        if !request.patient_priorities.is_empty() {
+            produced.insert(A2bAction::Priority);
+        }
         for action in request.actions.difference(&produced) {
             problems.push(GrantProblem::NotProduced(*action));
+        }
+        if request.actions.contains(&A2bAction::Priority) == request.tasks.is_empty() {
+            problems.push(GrantProblem::TasksAndPriority);
+        }
+        for task in request.tasks.difference(&request.patient_priorities) {
+            problems.push(GrantProblem::NotPatientPriority(task.clone()));
         }
         if recorded(Some(&request.reason)).is_none() {
             problems.push(GrantProblem::NoReason);
@@ -416,6 +439,7 @@ impl Grant {
                     },
                     key: request.key,
                     actions: request.actions,
+                    tasks: request.tasks,
                     approver: request.approver,
                 })
             }
@@ -433,6 +457,12 @@ impl Grant {
     #[must_use]
     pub fn actions(&self) -> &BTreeSet<A2bAction> {
         &self.actions
+    }
+
+    /// Returns the plan items whose priority the grant covers.
+    #[must_use]
+    pub fn tasks(&self) -> &BTreeSet<String> {
+        &self.tasks
     }
 
     /// Returns the approver's token subject.

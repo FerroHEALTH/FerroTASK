@@ -94,6 +94,8 @@ mod outage_e2e;
 #[cfg(test)]
 mod plan_e2e;
 #[cfg(test)]
+mod plan_grant_e2e;
+#[cfg(test)]
 mod poll_scope;
 #[cfg(test)]
 mod post_quantum;

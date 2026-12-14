@@ -191,3 +191,46 @@ fn a_priority_of_another_type_is_refused() {
         Err(priority::PriorityError::NotACode { .. })
     ));
 }
+
+/// [`plan`] whose task `cultures` takes `priority`.
+fn prioritised(priority: &str) -> WorkPlan {
+    let mut plan = serde_json::to_value(plan()).unwrap();
+    plan["plans"][0]["body"]["members"][0]["priority"] =
+        json!({"_type": "CONTEXT_EXPRESSION", "expression": priority});
+    serde_json::from_value(plan).unwrap()
+}
+
+#[test]
+fn only_a_task_with_a_patient_derived_priority_is_grantable() {
+    assert_eq!(
+        Origin::Patient,
+        priority::origin(&plan(), &expression("$screen_priority")).unwrap()
+    );
+    assert_ne!(
+        Origin::Patient,
+        priority::origin(&plan(), &expression("$ward_priority")).unwrap()
+    );
+    assert!(priority::grantable(
+        &prioritised("$screen_priority"),
+        &[],
+        "cultures"
+    ));
+    for workflow_or_constant in ["$ward_priority", "[openehr::urgent]"] {
+        assert!(
+            !priority::grantable(&prioritised(workflow_or_constant), &[], "cultures"),
+            "{workflow_or_constant}"
+        );
+    }
+    assert!(
+        !priority::grantable(&plan(), &[], "cultures"),
+        "no priority"
+    );
+    assert!(
+        !priority::grantable(&prioritised("$screen_priority"), &[], "body"),
+        "a group has no priority"
+    );
+    assert!(
+        !priority::grantable(&prioritised("$screen_priority"), &[], "absent"),
+        "no such item"
+    );
+}
