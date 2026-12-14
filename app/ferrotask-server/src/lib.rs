@@ -223,9 +223,9 @@ async fn erasure_replay(settings: Settings) -> Result<ExitCode, Failure> {
         ..
     } = settings;
     let (key, sink) = journal_parts(keys.journal, journal_settings.sink)?;
-    let (store, lane) = privacy_lane(stores.privacy.as_ref(), key, sink).await?;
+    let (store, lane) = journal::privacy_lane(stores.privacy.as_ref(), key, sink).await?;
     let ran = async {
-        let policy = passed(&store, &lane, "replay").await?;
+        let policy = journal::passed(&store, &lane, "replay").await?;
         let journal = Journal {
             signer: lane.signer(),
             view: lane.view(),
@@ -602,36 +602,6 @@ fn journal_parts(
     Ok((key, sink))
 }
 
-/// The privacy store and the journal lane its privacy role signs through.
-async fn privacy_lane(
-    options: Option<&ferrotask_store::transport::StoreOptions>,
-    key: config::keys::JournalKey,
-    sink: ferrotask_store::sink::Sink,
-) -> Result<(ferrotask_store::store::Store, Arc<journal::Lane>), Failure> {
-    let store = connect(options, "store.privacy_url").await?;
-    let lane = journal::Lane::new(
-        store.clone(),
-        sink,
-        Arc::new(key.into_role(ferrotask_store::journal::SigningRole::Privacy)),
-    );
-    Ok((store, lane))
-}
-
-/// Publishes what `lane` owes before the privacy `job` writes, and returns
-/// the store's segment policy.
-async fn passed(
-    store: &ferrotask_store::store::Store,
-    lane: &journal::Lane,
-    job: &str,
-) -> Result<ferrotask_store::journal::publish::SegmentPolicy, Failure> {
-    let policy = store_policy(store).await?;
-    lane.pass(policy).await.map_err(|error| {
-        Failure::from(error)
-            .with_context(format!("the journal sink or the store refuses the {job}"))
-    })?;
-    Ok(policy)
-}
-
 /// Reads the segment policy of the settings in `store`.
 async fn store_policy(
     store: &ferrotask_store::store::Store,
@@ -898,9 +868,9 @@ async fn erasure_run(
     let place = audit::step::reserve(job.log()).await.map_err(|error| {
         Failure::from(error).with_context("the erasure's access record has no place")
     })?;
-    let (store, lane) = privacy_lane(stores.privacy.as_ref(), key, sink).await?;
+    let (store, lane) = journal::privacy_lane(stores.privacy.as_ref(), key, sink).await?;
     let ran = async {
-        let policy = passed(&store, &lane, "erasure").await?;
+        let policy = journal::passed(&store, &lane, "erasure").await?;
         let journal = Journal {
             signer: lane.signer(),
             view: lane.view(),

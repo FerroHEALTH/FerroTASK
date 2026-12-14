@@ -37,7 +37,8 @@ use crate::audit::step::{self, Step};
 use crate::config::Settings;
 use crate::config::credentials::PrivacyCdr;
 use crate::config::error::Error;
-use crate::{cdr, connect, journal_parts, passed, privacy_lane, settings};
+use crate::journal::{passed, privacy_lane};
+use crate::{cdr, connect, journal_parts, settings};
 
 /// The event kind of the history record of a confirmed candidate.
 pub const CONFIRMED_EVENT: &str = "candidate_confirmed";
