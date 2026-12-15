@@ -36,7 +36,7 @@ fn refused(group: Group, json: &str) -> Vec<String> {
 #[test]
 fn every_default_validates_and_is_safe() {
     for value in GroupValue::all(&Groups::default()) {
-        let json = value.to_raw().unwrap();
+        let json = serde_json::value::to_raw_value(&value).unwrap();
         assert_eq!(
             value,
             parse(value.group(), json.get(), &CONTEXT).unwrap(),

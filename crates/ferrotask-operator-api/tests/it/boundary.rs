@@ -4,8 +4,9 @@
 /// The crate's manifest.
 const MANIFEST: &str = include_str!("../../Cargo.toml");
 
-/// The only crates the documents link: their serde form.
-const ALLOWED: [&str; 2] = ["serde", "serde_json"];
+/// The only crates the documents link: their serde form and the path of a
+/// settings field that does not read.
+const ALLOWED: [&str; 3] = ["serde", "serde_json", "serde_path_to_error"];
 
 /// Returns the dependency names of the `[dependencies]` table of `manifest`.
 fn normal_dependencies(manifest: &str) -> Vec<String> {

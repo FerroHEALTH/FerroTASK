@@ -24,6 +24,8 @@ authors.workspace = true
 serde.workspace = true
 # A settings group's value is kept as the JSON the store holds.
 serde_json = { workspace = true, features = ["raw_value"] }
+# The path of a settings field that does not read as its schema.
+serde_path_to_error.workspace = true
 
 [lints]
 workspace = true

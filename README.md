@@ -100,7 +100,7 @@ and decision support to run over them, and for vendors of openEHR worklists and 
 | The record | openEHR ITS-REST 1.1.0 | Reads by stored AQL, learns of changes from the CDR's change feed or an AQL poll, and commits each result as a contribution | built |
 | The worklist | Task Planning 2.0.0 draft | Who may claim, start and finish which task: filtered for each caller, held to the EHRs the caller's own token reads in the CDR, paged by a keyset continuation | built |
 | The operator API | none (FerroHEALTH's own design) | Reads the running work plan executions, their records and their history for an operator, with no patient identifier or clinical value in any answer and an access record of every view; its documents and the runtime settings schemas are the `ferrotask-operator-api` crate | built |
-| The viewer | none (FerroHEALTH's own design) | A server-drawn web viewer of plans, tasks and decision results, built with FerroUI | planned |
+| The operator console | none (FerroHEALTH's own design) | The `ferrotask-console` binary on FerroUI: an operator signs in and reads the work plan executions and their history, proposes, approves, refuses and withdraws settings changes, names the operator role at first start, and sets and lifts halts and releases or discards held commit points, with no patient data on any page; the artefact, deployment, queue, rate and audit pages and the plan definition graph are planned | built |
 
 The REST API is an openEHR ITS-REST binding under `/ferrotask/rest/openehr/v1`:
 49 resources, one address each, and 62 operations, described by its

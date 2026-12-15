@@ -15,5 +15,7 @@
 //! or HTTP crate.
 
 pub mod execution;
+pub mod halt;
 pub mod history;
+pub mod paths;
 pub mod settings;

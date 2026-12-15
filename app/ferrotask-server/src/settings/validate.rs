@@ -17,7 +17,7 @@ use ferrotask_operator_api::settings::schema::{
     Cdr, CdsClient, Groups, Journal, Limits, Locale, Organisation, Retention, Roles, System,
     Systems, THREE_YEARS_DAYS, Terminology,
 };
-use ferrotask_operator_api::settings::{Group, GroupValue};
+use ferrotask_operator_api::settings::{Group, GroupValue, Unread, read, typed};
 
 /// One failing field: its path in the group's value and the rule it
 /// breaks. Never the value.
@@ -60,42 +60,20 @@ pub struct Context<'a> {
 pub fn parse(group: Group, json: &str, context: &Context<'_>) -> Result<GroupValue, Invalid> {
     let value = typed(group, json).map_err(|error| Invalid {
         group,
-        errors: vec![error],
+        errors: vec![error.into()],
     })?;
     validate(&value, context)?;
     Ok(value)
 }
 
-/// Reads `json` as a `T`, naming the path of the first field that does not
-/// read.
-fn read<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, FieldError> {
-    let mut deserializer = serde_json::Deserializer::from_str(json);
-    serde_path_to_error::deserialize(&mut deserializer).map_err(|error| FieldError {
-        path: error.path().to_string(),
-        rule: "the field has the wrong type, is unknown or is missing",
-    })
-}
-
-/// Reads `json` as the typed value of `group`, with no range check.
-///
-/// # Errors
-///
-/// Returns the [`FieldError`] of the first field that does not read.
-pub fn typed(group: Group, json: &str) -> Result<GroupValue, FieldError> {
-    Ok(match group {
-        Group::Terminology => GroupValue::Terminology(read(json)?),
-        Group::DecisionRecord => GroupValue::DecisionRecord(read(json)?),
-        Group::Automation => GroupValue::Automation(read(json)?),
-        Group::Retention => GroupValue::Retention(read(json)?),
-        Group::Journal => GroupValue::Journal(read(json)?),
-        Group::CdsClients => GroupValue::CdsClients(read(json)?),
-        Group::Cdr => GroupValue::Cdr(read(json)?),
-        Group::Systems => GroupValue::Systems(read(json)?),
-        Group::Limits => GroupValue::Limits(read(json)?),
-        Group::Locale => GroupValue::Locale(read(json)?),
-        Group::Roles => GroupValue::Roles(read(json)?),
-        Group::Worklist => GroupValue::Worklist(read(json)?),
-    })
+/// The type error of a field that does not read as its group's schema.
+impl From<Unread> for FieldError {
+    fn from(unread: Unread) -> Self {
+        Self {
+            path: unread.path,
+            rule: "the field has the wrong type, is unknown or is missing",
+        }
+    }
 }
 
 /// Reads `json` as the `retention` group and validates it; the group's
@@ -111,7 +89,7 @@ pub fn retention_value(json: &str) -> Result<Retention, Invalid> {
         group: Group::Retention,
         errors,
     };
-    let value: Retention = read(json).map_err(|error| invalid(vec![error]))?;
+    let value: Retention = read(json).map_err(|error| invalid(vec![error.into()]))?;
     let mut errors = Vec::new();
     retention(&value, &mut |path, rule| {
         errors.push(FieldError { path, rule });

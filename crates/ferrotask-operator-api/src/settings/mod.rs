@@ -10,6 +10,7 @@
 //! (the pinned tz database, cross-references, the CDR declaration) stay in
 //! the server. No specification governs configuration: our own design.
 
+pub mod change;
 pub mod schema;
 
 use std::fmt;
@@ -200,27 +201,78 @@ impl GroupValue {
             Self::Worklist(v) => groups.worklist = v,
         }
     }
+}
 
-    /// Returns the value as the JSON the store keeps.
-    ///
-    /// # Errors
-    ///
-    /// Returns the encoder's error, which a typed value never raises.
-    pub fn to_raw(&self) -> Result<Box<serde_json::value::RawValue>, serde_json::Error> {
-        use serde_json::value::to_raw_value;
+/// A value is written as its group's own JSON, with no tag.
+impl serde::Serialize for GroupValue {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
-            Self::Terminology(v) => to_raw_value(v),
-            Self::DecisionRecord(v) => to_raw_value(v),
-            Self::Automation(v) => to_raw_value(v),
-            Self::Retention(v) => to_raw_value(v),
-            Self::Journal(v) => to_raw_value(v),
-            Self::CdsClients(v) => to_raw_value(v),
-            Self::Cdr(v) => to_raw_value(v),
-            Self::Systems(v) => to_raw_value(v),
-            Self::Limits(v) => to_raw_value(v),
-            Self::Locale(v) => to_raw_value(v),
-            Self::Roles(v) => to_raw_value(v),
-            Self::Worklist(v) => to_raw_value(v),
+            Self::Terminology(v) => v.serialize(serializer),
+            Self::DecisionRecord(v) => v.serialize(serializer),
+            Self::Automation(v) => v.serialize(serializer),
+            Self::Retention(v) => v.serialize(serializer),
+            Self::Journal(v) => v.serialize(serializer),
+            Self::CdsClients(v) => v.serialize(serializer),
+            Self::Cdr(v) => v.serialize(serializer),
+            Self::Systems(v) => v.serialize(serializer),
+            Self::Limits(v) => v.serialize(serializer),
+            Self::Locale(v) => v.serialize(serializer),
+            Self::Roles(v) => v.serialize(serializer),
+            Self::Worklist(v) => v.serialize(serializer),
         }
     }
+}
+
+/// A value whose field does not read as its group's schema.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unread {
+    /// The path of the first field that does not read, such as
+    /// `cds_clients[0].iss`.
+    pub path: String,
+}
+
+impl fmt::Display for Unread {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the field {} does not read", self.path)
+    }
+}
+
+impl std::error::Error for Unread {}
+
+/// Reads `json` as `T`, naming the path of the first field that does not
+/// read.
+///
+/// # Errors
+///
+/// Returns [`Unread`] with the path of the first field that has the wrong
+/// type, is unknown or is missing.
+pub fn read<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, Unread> {
+    let mut deserializer = serde_json::Deserializer::from_str(json);
+    serde_path_to_error::deserialize(&mut deserializer).map_err(|error| Unread {
+        path: error.path().to_string(),
+    })
+}
+
+/// Reads `json` as the typed value of `group`, with no range or
+/// cross-reference check, which need the server's state.
+///
+/// # Errors
+///
+/// Returns [`Unread`] with the path of the first field that has the wrong
+/// type, is unknown or is missing.
+pub fn typed(group: Group, json: &str) -> Result<GroupValue, Unread> {
+    Ok(match group {
+        Group::Terminology => GroupValue::Terminology(read(json)?),
+        Group::DecisionRecord => GroupValue::DecisionRecord(read(json)?),
+        Group::Automation => GroupValue::Automation(read(json)?),
+        Group::Retention => GroupValue::Retention(read(json)?),
+        Group::Journal => GroupValue::Journal(read(json)?),
+        Group::CdsClients => GroupValue::CdsClients(read(json)?),
+        Group::Cdr => GroupValue::Cdr(read(json)?),
+        Group::Systems => GroupValue::Systems(read(json)?),
+        Group::Limits => GroupValue::Limits(read(json)?),
+        Group::Locale => GroupValue::Locale(read(json)?),
+        Group::Roles => GroupValue::Roles(read(json)?),
+        Group::Worklist => GroupValue::Worklist(read(json)?),
+    })
 }
