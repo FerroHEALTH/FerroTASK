@@ -20,6 +20,9 @@ authors.workspace = true
 [dependencies]
 # The PROC 2.0.0 loader whose expression port the engine answers.
 ferrotask-tp = { path = "../ferrotask-tp", version = "0.0.0" }
+# The `systems` setting's operation signatures a `SYSTEM_CALL` is checked
+# against.
+ferrotask-operator-api = { path = "../ferrotask-operator-api", version = "0.0.0" }
 ferrobridge-fhirpath.workspace = true
 hex.workspace = true
 jiff = { workspace = true, features = ["serde"] }

@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 use ferrotask_engine::system_call::{
-    BuiltIn, Operation, Parameter, SignatureFault, SystemCatalogue, Target, check,
+    BuiltIn, Operation, SignatureFault, SystemCatalogue, Target, check,
 };
+use ferrotask_operator_api::settings::schema::Parameter;
 use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 
 /// A risk calculator's one operation: three required inputs, an optional

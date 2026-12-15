@@ -18,7 +18,7 @@ use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
 use sqlx::PgConnection;
 
 use crate::declaration::CdrDeclaration;
-use crate::settings::schema::Automation;
+use ferrotask_operator_api::settings::schema::Automation;
 
 /// A check that could not be read; its transaction commits nothing.
 #[derive(Debug, thiserror::Error)]

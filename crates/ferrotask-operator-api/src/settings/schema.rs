@@ -9,11 +9,6 @@
 //! `Default` is its safe default. No specification governs this: our own
 //! design.
 
-use ferrotask_engine::automation::load;
-use ferrotask_engine::system_call::{self, Parameter};
-use ferrotask_store::history::ArtefactKind;
-use ferrotask_store::retention::TableGroup;
-use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 use serde::{Deserialize, Serialize};
 
 /// `terminology`: the FHIR terminology server every CDS terminology
@@ -106,6 +101,39 @@ pub struct RetentionPeriod {
     pub days: u32,
 }
 
+/// The table group a retention period may name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TableGroup {
+    /// The history's events other than decision records.
+    History,
+    /// The decision records of section 8.4, value snapshots included, and
+    /// the contests and outcomes that join them.
+    DecisionRecord,
+}
+
+/// The kind of artefact an event belongs to (section 8.1), as the history
+/// and the `retention` setting name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArtefactKind {
+    /// A CDS 3.0.0 decision module.
+    Cds,
+    /// A Task Planning plan.
+    Tp,
+}
+
+impl ArtefactKind {
+    /// Returns the kind as the history names it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Cds => "cds",
+            Self::Tp => "tp",
+        }
+    }
+}
+
 /// `journal`: how often the publisher runs and a new sink segment opens
 /// (section 8.5).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -146,21 +174,11 @@ pub struct CdsClient {
     /// The card language, a BCP 47 tag.
     #[serde(default)]
     pub language: Option<String>,
-    /// The algorithms the client's JWT may be signed with, a subset of
-    /// [`crate::smart::cds::ALGORITHMS`]; all of those when absent (owner
-    /// decision 17, sections 11.2 and 26.4).
+    /// The JWS `alg` names the client's JWT may be signed with, a narrowing
+    /// of the server's default list, which the server checks; that whole
+    /// list when absent (owner decision 17, sections 11.2 and 26.4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub algorithms: Option<Vec<ferrohealth_smart::jws::algorithm::Algorithm>>,
-}
-
-impl CdsClient {
-    /// Returns the algorithms the client's JWT may be signed with.
-    #[must_use]
-    pub fn algorithms(&self) -> Vec<ferrohealth_smart::jws::algorithm::Algorithm> {
-        self.algorithms
-            .clone()
-            .unwrap_or_else(|| crate::smart::cds::ALGORITHMS.to_vec())
-    }
+    pub algorithms: Option<Vec<String>>,
 }
 
 /// `cdr`: the CDR the engine reads and commits to (sections 9.3, 9.5,
@@ -254,25 +272,6 @@ impl Systems {
     }
 }
 
-impl load::Systems for Systems {
-    fn operation(&self, service: &str, operation: &str) -> Option<load::Operation> {
-        let operation = self
-            .service(service)?
-            .operations
-            .iter()
-            .find(|declared| declared.name == operation)?;
-        Some(load::Operation {
-            class: operation.action_class()?,
-            signature: operation.rendered_signature(),
-        })
-    }
-
-    fn endpoint(&self, organisation: &load::Organisation) -> bool {
-        self.organisation(&organisation.namespace, &organisation.id)
-            .is_some()
-    }
-}
-
 /// One external system a `SYSTEM_REQUEST_TASK`'s `SYSTEM_CALL` reaches.
 ///
 /// A `SYSTEM_CALL` names its service and operation (PROC 2.0.0 draft,
@@ -309,13 +308,6 @@ pub struct Operation {
 }
 
 impl Operation {
-    /// Returns the action class, or `None` for a name outside the closed
-    /// list.
-    #[must_use]
-    pub fn action_class(&self) -> Option<ActionClass> {
-        ActionClass::try_from(self.class.as_str()).ok()
-    }
-
     /// Returns the signature as one line, `name(input: Type, …) ->
     /// (output: Type, …)` with `?` after an optional input's name, which an
     /// approval records and a dispatch compares (section 7.6).
@@ -338,17 +330,22 @@ impl Operation {
             list(&self.outputs)
         )
     }
+}
 
-    /// Returns the operation's signature as a `SYSTEM_CALL` is checked
-    /// against it.
-    #[must_use]
-    pub fn signature(&self) -> system_call::Operation {
-        system_call::Operation {
-            name: self.name.clone(),
-            parameters: self.parameters.clone(),
-            outputs: self.outputs.clone(),
-        }
-    }
+/// One input or output of an operation's signature.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Parameter {
+    /// The parameter's name in the system's API.
+    pub name: String,
+    /// The parameter's type, a BMM type name such as `String` or
+    /// `List<DV_CODED_TEXT>`, the type vocabulary of the PROC 2.0.0 draft's
+    /// expressions.
+    pub r#type: String,
+    /// Whether a call may leave the input out; every input is required
+    /// unless the system says otherwise. An output is never required.
+    #[serde(default)]
+    pub optional: bool,
 }
 
 /// One organisation an `EXTERNAL_REQUEST_TASK` posts to, keyed by the

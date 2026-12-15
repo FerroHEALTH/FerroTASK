@@ -1,0 +1,174 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What the operator API answers about work plan executions
+//! (`docs/architecture.md` section 12).
+//!
+//! Each record carries its definition, the uids that link the records, its
+//! `status` or `state`, `execution_number`, `iteration`, `chosen_branch`,
+//! `added_items`, `priority` and times, under the PROC 2.0.0 draft's
+//! attribute names ("Execution records"). `subject`, `ehr_id`, `encounter`,
+//! `based_on`, `focus`, `owner`, `performer`, `business_status`, `entries`,
+//! `reported_entries`, `decision_result` and every `CONTEXT_VALUE` have no
+//! member here (GDPR Art 5(1)(c) and 25(2)). A uid is the record's own
+//! FerroTASK uid, and an instant is the draft's ISO 8601 text.
+
+use serde::{Deserialize, Serialize};
+
+/// One page of the work plan executions the operator lists, oldest first.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExecutionPage {
+    /// The executions of the page.
+    pub executions: Vec<ExecutionSummary>,
+    /// The opaque place the next page starts after, absent on the last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continuation: Option<String>,
+}
+
+/// One work plan execution of a listing.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExecutionSummary {
+    /// The execution's uid.
+    pub uid: String,
+    /// The `DEFINITION_ID` it runs.
+    pub definition: String,
+    /// Its `status`.
+    pub status: String,
+    /// When it was created.
+    pub created_time: String,
+}
+
+/// One `WORK_PLAN_EXECUTION` with the records of its task plans and items.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkPlanExecution {
+    /// The execution's uid.
+    pub uid: String,
+    /// The `DEFINITION_ID` it runs.
+    pub definition: String,
+    /// The execution it replaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
+    /// The execution that replaced it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaced_by: Option<String>,
+    /// Its `status`.
+    pub status: String,
+    /// When it was created.
+    pub created_time: String,
+    /// When it was activated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activation_time: Option<String>,
+    /// The origin of its timeline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeline_origin: Option<String>,
+    /// When it ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub termination_time: Option<String>,
+    /// Its task plan executions, in plan and execution number order.
+    pub plans: Vec<TaskPlanExecution>,
+    /// Its group and task executions, in plan execution, item and execution
+    /// number order.
+    pub items: Vec<ItemExecution>,
+}
+
+/// One `TASK_PLAN_EXECUTION`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskPlanExecution {
+    /// The record's uid.
+    pub uid: String,
+    /// The work plan execution it belongs to.
+    pub work_plan_execution: String,
+    /// The task plan it executes.
+    pub plan_id: String,
+    /// Its execution number.
+    pub execution_number: i32,
+    /// The sub-plan or hand-off task execution that started it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_by: Option<String>,
+    /// Its `status`.
+    pub status: String,
+    /// When it started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_time: Option<String>,
+    /// When it ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_time: Option<String>,
+}
+
+/// Whether an item execution is a `GROUP_EXECUTION` or a `TASK_EXECUTION`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ItemKind {
+    /// A `GROUP_EXECUTION`.
+    GroupExecution,
+    /// A `TASK_EXECUTION`.
+    TaskExecution,
+}
+
+/// One `GROUP_EXECUTION` or `TASK_EXECUTION`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ItemExecution {
+    /// Which of the two it is.
+    pub kind: ItemKind,
+    /// The record's uid.
+    pub uid: String,
+    /// The task plan execution it sits in.
+    pub plan_execution: String,
+    /// The plan item it executes.
+    pub item_id: String,
+    /// Its execution number.
+    pub execution_number: i32,
+    /// Its iteration of a repeat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iteration: Option<i32>,
+    /// The group execution it sits under.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// The item execution it retries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_of: Option<String>,
+    /// The work plan execution a hand-off task started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_execution: Option<String>,
+    /// Its `state`.
+    pub state: String,
+    /// When it became available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub available_time: Option<String>,
+    /// The earliest instant it may start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earliest_start: Option<String>,
+    /// When it is due.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_time: Option<String>,
+    /// When it started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_time: Option<String>,
+    /// When it ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_time: Option<String>,
+    /// A task's `priority`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<Code>,
+    /// A choice group's chosen branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen_branch: Option<String>,
+    /// The discretionary items added to a group.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added_items: Vec<String>,
+}
+
+/// A code in a terminology, such as a task's priority.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Code {
+    /// The terminology's id.
+    pub terminology: String,
+    /// The code.
+    pub code: String,
+}

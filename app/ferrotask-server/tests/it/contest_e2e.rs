@@ -10,11 +10,11 @@
 use std::sync::Arc;
 
 use ehds_logging::record::Outcome as Logged;
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_server::contest::{Contests, Refusal};
 use ferrotask_server::settings::rights::{Person, Role};
 use ferrotask_store::contest::{Outcome, Output};
 use ferrotask_store::decision::{self, NewRecord};
-use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::subject;
 use uuid::Uuid;

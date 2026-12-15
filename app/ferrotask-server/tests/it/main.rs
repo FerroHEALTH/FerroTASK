@@ -96,6 +96,8 @@ mod limits;
 #[cfg(test)]
 mod module_trust;
 #[cfg(test)]
+mod operator;
+#[cfg(test)]
 mod outage_e2e;
 #[cfg(test)]
 mod plan_e2e;

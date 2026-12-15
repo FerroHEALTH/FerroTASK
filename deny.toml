@@ -83,6 +83,8 @@ exceptions = [
   { allow = ["BUSL-1.1"], crate = "ferrotask-cds" },
   # The CDS Hooks wire types (docs/architecture.md section 15).
   { allow = ["BUSL-1.1"], crate = "ferrotask-cds-hooks" },
+  # The operator documents and settings schemas (docs/architecture.md section 15).
+  { allow = ["BUSL-1.1"], crate = "ferrotask-operator-api" },
   # FerroEHR's ADL2 engine, which loads, validates and compiles the
   # templates of PROC 2.0.0 definitions.
   { allow = ["BUSL-1.1"], crate = "openehr-adl" },

@@ -533,7 +533,12 @@ fn rest_api(parts: &RestApi<'_>) -> Router {
     } else {
         api
     };
-    Router::new().nest(crate::api::BASE, crate::api::routes().router(api))
+    Router::new()
+        .nest(crate::api::BASE, crate::api::routes().router(api.clone()))
+        .nest(
+            crate::api::operator::BASE,
+            crate::api::operator::routes().router(api),
+        )
 }
 
 /// The services the settings and halt routes take their steps through,
@@ -575,6 +580,10 @@ fn operations(
             Arc::clone(parts.lane),
             access.clone(),
         ),
+        viewing: crate::api::operator::Viewing {
+            log: access.clone(),
+            origin: parts.acting.public_url.map(str::to_owned),
+        },
     }
 }
 

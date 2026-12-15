@@ -13,19 +13,31 @@ use std::collections::BTreeSet;
 use serde_json::Value;
 
 use super::error::{BASE, Kind, proc};
-use super::operations;
-use crate::smart::table::{Place, place};
+use super::{Operation, operations};
+use crate::smart::table::{Place, Surface, place};
 
-/// The document as committed beside the crate.
+/// The REST API's document as committed beside the crate.
 fn document() -> Value {
     serde_json::from_str(include_str!("../../openapi.json")).unwrap()
+}
+
+/// Each API with its document and the operations it serves.
+fn surfaces() -> [(Surface, Value, Vec<Operation>); 2] {
+    [
+        (Surface::Rest, document(), operations()),
+        (
+            Surface::Operator,
+            serde_json::from_str(include_str!("../../openapi-operator.json")).unwrap(),
+            super::operator::routes().operations(),
+        ),
+    ]
 }
 
 /// The SMART on openEHR scopes that grant a route for every resource to a
 /// user, one per family its rule names, by the access table's rule of its
 /// method and template.
-fn scopes(path: &str, method: &str) -> Vec<String> {
-    let route = format!("{}{path}", super::BASE);
+fn scopes(surface: Surface, path: &str, method: &str) -> Vec<String> {
+    let route = format!("{}{path}", surface.base());
     let method = http::Method::from_bytes(method.to_ascii_uppercase().as_bytes()).unwrap();
     let Place::Rule(rule) = place(&method, Some(&route), &route) else {
         panic!("{method} {path} is named by no rule of the access table");
@@ -34,19 +46,27 @@ fn scopes(path: &str, method: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_document_is_openapi_3_1_under_the_base() {
-    let document = document();
-    assert!(
-        document["openapi"].as_str().unwrap().starts_with("3.1."),
-        "{}",
-        document["openapi"]
-    );
-    assert_eq!(super::BASE, document["servers"][0]["url"]);
+fn each_document_is_openapi_3_1_under_its_base() {
+    for (surface, document, _) in surfaces() {
+        assert!(
+            document["openapi"].as_str().unwrap().starts_with("3.1."),
+            "{}",
+            document["openapi"]
+        );
+        assert_eq!(surface.base(), document["servers"][0]["url"]);
+    }
 }
 
 #[test]
 fn every_route_is_in_the_document_and_every_operation_is_a_route() {
-    let document = document();
+    for (surface, document, served) in surfaces() {
+        routes_described(surface, &document, served);
+    }
+}
+
+/// Holds the operations `served` under `surface` equal to those `document`
+/// describes.
+fn routes_described(surface: Surface, document: &Value, served: Vec<Operation>) {
     let described: BTreeSet<(String, String, String)> = document["paths"]
         .as_object()
         .unwrap()
@@ -64,7 +84,7 @@ fn every_route_is_in_the_document_and_every_operation_is_a_route() {
                 })
         })
         .collect();
-    let served: BTreeSet<(String, String, String)> = operations()
+    let served: BTreeSet<(String, String, String)> = served
         .into_iter()
         .map(|operation| {
             (
@@ -74,12 +94,19 @@ fn every_route_is_in_the_document_and_every_operation_is_a_route() {
             )
         })
         .collect();
-    assert_eq!(served, described);
+    assert_eq!(served, described, "{surface:?}");
 }
 
 #[test]
 fn every_operation_needs_the_scope_of_its_rule() {
-    let document = document();
+    for (surface, document, served) in surfaces() {
+        scopes_described(surface, &document, served);
+    }
+}
+
+/// Holds each operation of `served` under `surface` to the scope its rule
+/// names in `document`.
+fn scopes_described(surface: Surface, document: &Value, served: Vec<Operation>) {
     let declared: BTreeSet<&str> =
         document["components"]["securitySchemes"]["smart"]["flows"]["authorizationCode"]["scopes"]
             .as_object()
@@ -87,9 +114,9 @@ fn every_operation_needs_the_scope_of_its_rule() {
             .keys()
             .map(String::as_str)
             .collect();
-    for operation in operations() {
+    for operation in served {
         let described = &document["paths"][operation.path][operation.method];
-        let expected = scopes(operation.path, operation.method);
+        let expected = scopes(surface, operation.path, operation.method);
         let security: Vec<_> = expected
             .iter()
             .map(|scope| serde_json::json!({ "smart": [scope] }))
@@ -244,13 +271,17 @@ impl<'de> serde::Deserializer<'de> for Fields<'_> {
     }
 }
 
+/// The fields the `Deserialize` impl of the struct `T` names.
+fn fields<T: serde::de::DeserializeOwned>() -> BTreeSet<&'static str> {
+    let named = std::cell::Cell::new(&[][..]);
+    let recorded = T::deserialize(Fields(&named)).is_err();
+    assert!(recorded, "the capture reads no value");
+    named.get().iter().copied().collect()
+}
+
 #[test]
 fn the_callback_body_schema_has_exactly_the_members_the_body_reads() {
-    let named = std::cell::Cell::new(&[][..]);
-    let recorded =
-        <crate::callback::Body as serde::Deserialize>::deserialize(Fields(&named)).is_err();
-    assert!(recorded, "the capture reads no value");
-    let read: BTreeSet<&str> = named.get().iter().copied().collect();
+    let read = fields::<crate::callback::Body>();
     let document = document();
     let schema = &document["components"]["schemas"]["CallbackBody"];
     let described: BTreeSet<&str> = schema["properties"]
@@ -266,4 +297,61 @@ fn the_callback_body_schema_has_exactly_the_members_the_body_reads() {
         document["paths"]["/callback_notification"]["post"]["requestBody"]["content"]["application/json"]
             ["schema"]["$ref"]
     );
+}
+
+#[test]
+fn each_operator_document_schema_has_exactly_the_members_its_type_writes() {
+    use ferrotask_operator_api::{execution, history};
+    let [_, (_, document, _)] = surfaces();
+    let schemas = &document["components"]["schemas"];
+    for (name, written) in [
+        ("ExecutionPage", fields::<execution::ExecutionPage>()),
+        ("ExecutionSummary", fields::<execution::ExecutionSummary>()),
+        (
+            "WorkPlanExecution",
+            fields::<execution::WorkPlanExecution>(),
+        ),
+        (
+            "TaskPlanExecution",
+            fields::<execution::TaskPlanExecution>(),
+        ),
+        ("ItemExecution", fields::<execution::ItemExecution>()),
+        ("Code", fields::<execution::Code>()),
+        ("HistoryPage", fields::<history::HistoryPage>()),
+        ("HistoryEvent", fields::<history::HistoryEvent>()),
+    ] {
+        let described: BTreeSet<&str> = schemas[name]["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(written, described, "{name}");
+        assert_eq!(
+            Value::Bool(false),
+            schemas[name]["additionalProperties"],
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn every_operator_refusal_is_a_problem() {
+    let [_, (_, document, served)] = surfaces();
+    let responses = document["components"]["responses"].as_object().unwrap();
+    for (name, response) in responses {
+        assert_eq!(
+            "#/components/schemas/Problem",
+            response["content"]["application/problem+json"]["schema"]["$ref"],
+            "{name}"
+        );
+    }
+    for operation in served {
+        let described = &document["paths"][operation.path][operation.method]["responses"];
+        for status in ["401", "403", "503"] {
+            let reference = described[status]["$ref"].as_str().unwrap();
+            let name = reference.trim_start_matches("#/components/responses/");
+            assert!(responses.contains_key(name), "{reference}");
+        }
+    }
 }

@@ -270,7 +270,9 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
 
 /// The current settings of the store the configuration names, read as the
 /// application role.
-async fn stored_settings(loaded: &Loaded<Config>) -> Result<settings::schema::Groups, Failure> {
+async fn stored_settings(
+    loaded: &Loaded<Config>,
+) -> Result<ferrotask_operator_api::settings::schema::Groups, Failure> {
     let resolved = loaded
         .settings()
         .resolve()

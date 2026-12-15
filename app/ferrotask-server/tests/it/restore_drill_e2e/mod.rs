@@ -48,6 +48,7 @@ use ferrotask_engine::cdr::{CdrPort as _, EhrId, EngineAudit, Template, Template
 use ferrotask_engine::change::FeedDomain;
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::phase::{Create, Supplied};
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_server::change::ChangeLane;
 use ferrotask_server::commit::{Committer, Ended, Intent};
 use ferrotask_server::config::keys::{JournalKey, journal_user_id};
@@ -66,7 +67,6 @@ use ferrotask_store::erasure_replay::erasure_replay;
 use ferrotask_store::executor;
 use ferrotask_store::feed::{self, Erasures};
 use ferrotask_store::halt::Scope;
-use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::journal::SigningRole;
 use ferrotask_store::journal::check::Finding;
 use ferrotask_store::journal::publish::{Outcome as Published, SegmentPolicy};

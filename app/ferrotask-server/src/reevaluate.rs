@@ -31,8 +31,8 @@ use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cds::evaluate::Evaluation;
 use ferrotask_cds::service::emits;
 use ferrotask_engine::cdr::EhrId;
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::decision::{self, NewRecord};
-use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::reevaluation::{self, Mark};
 use ferrotask_store::seal::{Kek, SubjectKey};
 use ferrotask_store::store::Store;
@@ -51,8 +51,8 @@ use crate::hooks::catalog::{Deployed, StoreCatalog};
 use crate::hooks::evaluate::{Ask, evaluate};
 use crate::hooks::terminology::Terminologies;
 use crate::score::{Prepared, Scores, Scoring};
-use crate::settings::schema::Locale;
 use crate::settings::snapshot::SettingsCache;
+use ferrotask_operator_api::settings::schema::Locale;
 
 /// The most marks one drain takes, so a backlog never starves the tick.
 pub const MARKS_PER_DRAIN: i64 = 16;

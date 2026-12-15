@@ -6,11 +6,11 @@
 //! erasure (docs/architecture.md section 8.4).
 
 use ferrotask_engine::execution::{Act, Ending};
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::decision::{self, DecisionError, NewRecord};
 use ferrotask_store::erasure::{self, Erasure};
 use ferrotask_store::execution::{self, Change};
 use ferrotask_store::executor::{self};
-use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::privacy::Journal;
 use ferrotask_store::retention::purge;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};

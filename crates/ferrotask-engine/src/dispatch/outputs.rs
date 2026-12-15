@@ -23,7 +23,7 @@ use super::Values;
 use crate::condition::context::{PlanContext, PlanContextError};
 use crate::condition::values::{ContextValues, ValueError};
 use crate::history::{self, EventRefusal, Header, Pending};
-use crate::system_call::Parameter;
+use ferrotask_operator_api::settings::schema::Parameter;
 
 /// Outputs a callback cannot bind; nothing is set.
 #[derive(Debug, thiserror::Error)]

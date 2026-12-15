@@ -28,10 +28,10 @@ use ferrotask_store::store::Store;
 use tokio::sync::Notify;
 
 use crate::scheduler::TICK;
-use crate::settings::schema::{Groups, Journal};
 use crate::settings::snapshot::SettingsCache;
 use crate::wake::{REST, Wake};
 use ferrohealth_server::run::Failure;
+use ferrotask_operator_api::settings::schema::{Groups, Journal};
 
 /// One journal pass that failed.
 #[derive(Debug, thiserror::Error)]

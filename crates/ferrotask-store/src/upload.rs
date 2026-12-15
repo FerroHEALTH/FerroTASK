@@ -24,8 +24,8 @@ use serde_json::value::RawValue;
 use sha2::{Digest as _, Sha256};
 use sqlx::{PgConnection, Postgres, Transaction};
 
-use crate::history::ArtefactKind;
 use crate::journal::{Appended, EntryType, JournalError, JournalSigner, SinkView, append};
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 
 /// The ADL release a template is defined in, which names the route the CDR
 /// serves it under.

@@ -37,7 +37,7 @@ use ferrotask_engine::dispatch::outputs::OutputError;
 use ferrotask_engine::dispatch::{Target, Values};
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::patient;
-use ferrotask_engine::system_call::Parameter;
+use ferrotask_operator_api::settings::schema::Parameter;
 use ferrotask_store::dispatch::{self, CalledBack, Calling, DispatchError, OpenDispatch, Sender};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
@@ -53,10 +53,10 @@ use uuid::Uuid;
 
 use crate::api::error::{ApiError, Code, proc};
 use crate::scheduler::DATA_CATEGORY;
-use crate::settings::schema::Systems;
 use crate::settings::snapshot::SettingsCache;
 use crate::smart::guard::Acting;
 use crate::task::{self, Output, TaskError};
+use ferrotask_operator_api::settings::schema::Systems;
 
 /// The route of the callback endpoint, below `{base}`.
 pub const ROUTE: &str = "/ferrotask/rest/openehr/v1/callback_notification";

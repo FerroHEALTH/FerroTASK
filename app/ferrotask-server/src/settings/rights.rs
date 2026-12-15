@@ -9,8 +9,9 @@
 
 use std::collections::BTreeSet;
 
-use crate::settings::GroupValue;
-use crate::settings::schema::{CdsClient, Systems};
+use crate::smart::cds::algorithms;
+use ferrotask_operator_api::settings::GroupValue;
+use ferrotask_operator_api::settings::schema::{CdsClient, Systems};
 
 /// A role the resource server reads from a person's token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -207,10 +208,9 @@ fn clients(old: &[CdsClient], new: &[CdsClient]) -> Class {
                 && (client.jwks_uri.is_none() || client.jwks_uri == before.jwks_uri)
                 && client.clock_tolerance_seconds <= before.clock_tolerance_seconds
                 && client.language == before.language
-                && client
-                    .algorithms()
+                && algorithms(client)
                     .iter()
-                    .all(|algorithm| before.algorithms().contains(algorithm))
+                    .all(|algorithm| algorithms(before).contains(algorithm))
         })
     });
     if narrowed {
@@ -222,7 +222,7 @@ fn clients(old: &[CdsClient], new: &[CdsClient]) -> Class {
                 && before.jku == after.jku
                 && before.jwks_uri == after.jwks_uri
                 && before.clock_tolerance_seconds == after.clock_tolerance_seconds
-                && before.algorithms() == after.algorithms()
+                && algorithms(before) == algorithms(after)
         });
     if languages_only {
         Class::Operational
@@ -246,8 +246,10 @@ fn removes_only(old: &Systems, new: &Systems) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{Class, Person, Role, classify};
-    use crate::settings::GroupValue;
-    use crate::settings::schema::{Automation, CdsClient, Locale, Organisation, Systems};
+    use ferrotask_operator_api::settings::GroupValue;
+    use ferrotask_operator_api::settings::schema::{
+        Automation, CdsClient, Locale, Organisation, Systems,
+    };
 
     fn admin(subject: &str) -> Person {
         Person::new(subject, [Role::Administrator])
@@ -375,7 +377,7 @@ mod tests {
         use ferrohealth_smart::jws::algorithm::Algorithm;
         let all = client("https://a.example", None);
         let mut post_quantum = all.clone();
-        post_quantum.algorithms = Some(vec![Algorithm::MlDsa65]);
+        post_quantum.algorithms = Some(vec![Algorithm::MlDsa65.name().to_owned()]);
         assert_eq!(
             Class::SafeDirection,
             classify(

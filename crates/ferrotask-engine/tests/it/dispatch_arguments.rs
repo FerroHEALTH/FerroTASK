@@ -15,7 +15,7 @@ use ferrotask_engine::dispatch::Values;
 use ferrotask_engine::dispatch::arguments::{ArgumentError, evaluate};
 use ferrotask_engine::dispatch::outputs::{OutputError, bind};
 use ferrotask_engine::history::{Attribution, Header};
-use ferrotask_engine::system_call::Parameter;
+use ferrotask_operator_api::settings::schema::Parameter;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;

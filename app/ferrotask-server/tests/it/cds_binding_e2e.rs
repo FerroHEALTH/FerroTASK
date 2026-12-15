@@ -73,6 +73,10 @@ pub(crate) fn operations(
             Arc::clone(&lane),
             None,
         ),
+        viewing: ferrotask_server::api::operator::Viewing {
+            log: log.clone(),
+            origin: Some(String::from("https://ferrotask.example")),
+        },
     }
 }
 

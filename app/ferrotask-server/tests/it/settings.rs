@@ -12,13 +12,13 @@ use ferrohealth_openpgp_pq::certificate::encode_all;
 use ferrohealth_openpgp_pq::encoding::Encoding;
 use ferrohealth_openpgp_pq::key::Key;
 use ferrotask_engine::system_call::{SignatureFault, check};
+use ferrotask_operator_api::settings::schema::Groups;
+use ferrotask_operator_api::settings::{Group, GroupValue};
 use ferrotask_server::config::Config;
 use ferrotask_server::config::error::Error;
 use ferrotask_server::config::keys::{CertificatesError, journal_certificates, journal_user_id};
 use ferrotask_server::settings::document::{DocumentError, read};
-use ferrotask_server::settings::schema::Groups;
 use ferrotask_server::settings::validate::{Context, Invalid, catalogue, parse};
-use ferrotask_server::settings::{Group, GroupValue};
 use ferrotask_store::journal::SigningRole;
 
 use crate::support::file;
@@ -76,7 +76,7 @@ fn every_default_validates_and_is_safe() {
         "no zone and no language"
     );
     assert_eq!(
-        ferrotask_server::settings::schema::Roles::default(),
+        ferrotask_operator_api::settings::schema::Roles::default(),
         defaults.roles,
         "no role claim"
     );

@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The one access table: every route of the REST API with the SMART on
-//! openEHR family and permission it needs and the roles beside it.
+//! The one access table: every route of the REST API and the operator API
+//! with the SMART on openEHR family and permission it needs and the roles
+//! beside it.
 //!
 //! The scopes are SMART on openEHR's (`master08 §Resource Scopes`,
 //! `<compartment>/<resource>.<permissions>`), with the resource families the
@@ -24,6 +25,7 @@ use http::Method;
 
 use crate::api::BASE as API;
 use crate::api::error::Terminology;
+use crate::api::operator::BASE as OPERATOR;
 
 /// Who, beside the scope, a route admits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +39,8 @@ pub enum Roles {
     /// An administrator, a clinical approver or the privacy officer, each
     /// of whom proposes or approves a settings class (section 25.11).
     SettingsStaff,
+    /// An operator (section 12, the operator API's instance reads).
+    Operator,
 }
 
 /// A resource family of the drafts' binding chapters.
@@ -152,9 +156,31 @@ pub enum Resource {
     Every,
 }
 
-/// One route of the REST API and what it needs.
+/// The API a route is served under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Surface {
+    /// The REST API, the drafts' binding under [`API`].
+    Rest,
+    /// The operator API of section 12 under [`OPERATOR`], outside the binding.
+    Operator,
+}
+
+impl Surface {
+    /// Returns the base path the surface's routes are mounted under.
+    #[must_use]
+    pub const fn base(self) -> &'static str {
+        match self {
+            Self::Rest => API,
+            Self::Operator => OPERATOR,
+        }
+    }
+}
+
+/// One route of the REST API or the operator API and what it needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rule {
+    /// The API the route is served under.
+    pub surface: Surface,
     /// The method.
     pub method: Method,
     /// The route template below the binding's base.
@@ -225,6 +251,7 @@ const fn rule(
     resource: Resource,
 ) -> Rule {
     Rule {
+        surface: Surface::Rest,
         method,
         route,
         family,
@@ -240,6 +267,7 @@ const fn rule(
 /// (`module-`) and is checked by its handler once it is read.
 const fn artefact(method: Method, route: &'static str, permission: Permission) -> Rule {
     Rule {
+        surface: Surface::Rest,
         method,
         route,
         family: Family::Plan,
@@ -259,6 +287,7 @@ const fn admin(
     roles: Roles,
 ) -> Rule {
     Rule {
+        surface: Surface::Rest,
         method,
         route,
         family: Family::Admin,
@@ -269,7 +298,23 @@ const fn admin(
     }
 }
 
-/// Every route of the REST API with what it needs (sections 11.1 and 11.5).
+/// Returns the rule of the operator API's read `route`, below [`OPERATOR`]:
+/// `admin-operator.r` and the operator role (sections 11.5 and 12).
+const fn operator(route: &'static str) -> Rule {
+    Rule {
+        surface: Surface::Operator,
+        method: Method::GET,
+        route,
+        family: Family::Admin,
+        permission: Permission::Read,
+        resource: Resource::Area("operator"),
+        roles: Roles::Operator,
+        also: None,
+    }
+}
+
+/// Every route of the REST API and the operator API with what it needs
+/// (sections 11.1, 11.5 and 12).
 pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
     use Family::{Evaluation, Execution, Plan, Task};
     use Permission::{Create, Delete, Read, Search, Update};
@@ -583,27 +628,35 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             "subscription",
             Roles::Scoped,
         ),
+        operator("/work_plan_execution"),
+        operator("/work_plan_execution/{uid}"),
+        operator("/work_plan_execution/{uid}/history"),
     ]
 });
 
 /// What a request under `{base}` is to the guard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
-    /// Outside the REST API: the health routes and CDS Hooks, which the
-    /// bearer guard does not hold.
+    /// Outside the REST API and the operator API: the health routes and CDS
+    /// Hooks, which the bearer guard does not hold.
     Outside,
     /// The route of `rule`.
     Rule(&'static Rule),
-    /// Under the binding's base and named by no rule, which fails closed.
+    /// Under the base of either API and named by no rule, which fails
+    /// closed.
     Unknown,
 }
 
-/// The path of `relative`, a path below `{base}`, below the binding's
-/// base; `None` outside it.
+/// The API `relative`, a path below `{base}`, is under, and its path below
+/// that API's base; `None` outside both.
 #[must_use]
-pub fn below_api(relative: &str) -> Option<&str> {
-    let rest = relative.strip_prefix(API)?;
-    (rest.is_empty() || rest.starts_with('/')).then_some(rest)
+pub fn below_api(relative: &str) -> Option<(Surface, &str)> {
+    [Surface::Rest, Surface::Operator]
+        .into_iter()
+        .find_map(|surface| {
+            let rest = relative.strip_prefix(surface.base())?;
+            (rest.is_empty() || rest.starts_with('/')).then_some((surface, rest))
+        })
 }
 
 /// Returns what `method` on `template`, a matched route template below
@@ -613,7 +666,7 @@ pub fn place(method: &Method, template: Option<&str>, relative: &str) -> Place {
     if below_api(relative).is_none() {
         return Place::Outside;
     }
-    let Some(route) = template.and_then(below_api) else {
+    let Some((surface, route)) = template.and_then(below_api) else {
         return Place::Unknown;
     };
     let method = if method == Method::HEAD {
@@ -623,13 +676,13 @@ pub fn place(method: &Method, template: Option<&str>, relative: &str) -> Place {
     };
     RULES
         .iter()
-        .find(|rule| rule.route == route && rule.method == method)
+        .find(|rule| rule.surface == surface && rule.route == route && rule.method == method)
         .map_or(Place::Unknown, Place::Rule)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{API, FAMILIES, Family, Place, RULES, Resource, place};
+    use super::{API, FAMILIES, Family, OPERATOR, Place, RULES, Resource, Roles, Surface, place};
     use http::Method;
 
     #[test]
@@ -695,10 +748,45 @@ mod tests {
     }
 
     #[test]
+    fn an_operator_route_needs_admin_operator_read_and_the_operator_role() {
+        let route = format!("{OPERATOR}/work_plan_execution/{{uid}}");
+        let Place::Rule(rule) = place(&Method::GET, Some(&route), &route) else {
+            panic!("an operator route has its rule");
+        };
+        assert_eq!(Roles::Operator, rule.roles);
+        assert_eq!("user/admin-operator.r", rule.example_scope());
+        let rest = format!("{API}/work_plan_execution/{{uid}}");
+        let Place::Rule(rest) = place(&Method::GET, Some(&rest), &rest) else {
+            panic!("the REST route keeps its own rule");
+        };
+        assert_eq!(Family::Execution, rest.family);
+        for rule in RULES
+            .iter()
+            .filter(|rule| rule.surface == Surface::Operator)
+        {
+            assert_eq!(
+                (Method::GET, Roles::Operator),
+                (rule.method.clone(), rule.roles)
+            );
+            assert_eq!(Resource::Area("operator"), rule.resource, "{}", rule.route);
+        }
+        let unknown = format!("{OPERATOR}/unlisted");
+        assert_eq!(
+            Place::Unknown,
+            place(&Method::GET, Some(&unknown), &unknown)
+        );
+        assert_eq!(
+            Place::Unknown,
+            place(&Method::DELETE, Some(&route), &route),
+            "an operator route only reads"
+        );
+    }
+
+    #[test]
     fn every_rule_is_unique() {
         let unique: std::collections::BTreeSet<_> = RULES
             .iter()
-            .map(|rule| (rule.route, rule.method.as_str()))
+            .map(|rule| (rule.surface.base(), rule.route, rule.method.as_str()))
             .collect();
         assert_eq!(unique.len(), RULES.len());
     }

@@ -9,13 +9,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrotask_engine::expression::types::parse_type;
-use ferrotask_engine::system_call::{BuiltIn, Parameter, SystemCatalogue};
+use ferrotask_engine::system_call::{BuiltIn, SystemCatalogue};
+use ferrotask_operator_api::settings::schema::Parameter;
+use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 
-use crate::settings::schema::{
-    Cdr, CdsClient, Groups, Journal, Limits, Locale, Operation, Organisation, Retention, Roles,
-    System, Systems, THREE_YEARS_DAYS, Terminology,
+use ferrotask_operator_api::settings::schema::{
+    Cdr, CdsClient, Groups, Journal, Limits, Locale, Organisation, Retention, Roles, System,
+    Systems, THREE_YEARS_DAYS, Terminology,
 };
-use crate::settings::{Group, GroupValue};
+use ferrotask_operator_api::settings::{Group, GroupValue};
 
 /// One failing field: its path in the group's value and the rule it
 /// breaks. Never the value.
@@ -226,7 +228,11 @@ pub fn catalogue(value: &Systems) -> SystemCatalogue {
         .map(|system| {
             (
                 system.name.as_str(),
-                system.operations.iter().map(Operation::signature).collect(),
+                system
+                    .operations
+                    .iter()
+                    .map(ferrotask_engine::system_call::Operation::from)
+                    .collect(),
             )
         })
         .collect();
@@ -334,7 +340,10 @@ fn cds_clients(value: &[CdsClient], fail: &mut impl FnMut(String, &'static str))
                 fail(format!("[{index}].algorithms"), "at least one algorithm");
             }
             for (k, algorithm) in algorithms.iter().enumerate() {
-                if !crate::smart::cds::ALGORITHMS.contains(algorithm) {
+                if !crate::smart::cds::ALGORITHMS
+                    .iter()
+                    .any(|known| known.name() == algorithm)
+                {
                     // NOTE: owner decision 17 (section 26.4): an operator may narrow the default list, never widen it.
                     fail(
                         format!("[{index}].algorithms[{k}]"),
@@ -477,7 +486,7 @@ fn operations(system: &System, at: &str, fail: &mut impl FnMut(String, &'static 
         if !is_https(&operation.endpoint) {
             fail(format!("{at}.endpoint"), "an https URL");
         }
-        if operation.action_class().is_none() {
+        if ActionClass::try_from(operation.class.as_str()).is_err() {
             fail(
                 format!("{at}.class"),
                 "an action class of docs/architecture.md section 10.1",

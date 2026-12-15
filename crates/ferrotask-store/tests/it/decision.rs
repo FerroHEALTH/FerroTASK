@@ -5,10 +5,11 @@
 //! 8.5): one sealed row in a chain of its own, opened only under the
 //! subject's key.
 
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::decision::{DecisionError, NewRecord, open, read, write};
 use ferrotask_store::erasure;
 use ferrotask_store::history::BODY_COLUMN;
-use ferrotask_store::history::{self, ArtefactKind, DECISION_RECORD};
+use ferrotask_store::history::{self, DECISION_RECORD};
 use ferrotask_store::privacy::Journal;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
 use ferrotask_store::store::Store;

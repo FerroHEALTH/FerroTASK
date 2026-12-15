@@ -32,9 +32,9 @@ use ferrotask_engine::automation::approval::{
 use ferrotask_engine::automation::class::A2bAction;
 use ferrotask_engine::automation::load::{Handling, LoadReport};
 use ferrotask_engine::governance::{Art9Ground, Art22Ground};
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::approval::{self, Enabling, GrantRow, Withdrawal};
 use ferrotask_store::artefact::ApprovalState;
-use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::library::{self, StoredArtefact};
 use ferrotask_store::page::Window;
 use ferrotask_store::timing;

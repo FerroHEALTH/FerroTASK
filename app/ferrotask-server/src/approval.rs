@@ -22,7 +22,7 @@ use ferrotask_engine::automation::load::{
     ArtefactDecl, Dispatch, DispatchDecl, Organisation, OutputDecl,
 };
 use ferrotask_engine::automation::trigger::{Attendance, Firing, Trigger};
-use ferrotask_store::history::ArtefactKind;
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;

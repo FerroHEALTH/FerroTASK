@@ -32,10 +32,10 @@ use http::{Extensions, HeaderValue, Method, Uri};
 
 use crate::api::error::{ApiError, Code, Terminology, cds, proc};
 use crate::settings::rights::{Person, Role};
-use crate::settings::schema::Roles as RoleClaims;
 use crate::settings::snapshot::SettingsCache;
 use crate::smart::Smart;
 use crate::smart::table::{self, Place, Resource, Roles, Rule};
+use ferrotask_operator_api::settings::schema::Roles as RoleClaims;
 
 /// The detail of a request that carries no valid access token.
 pub const UNAUTHENTICATED: &str = "the request carries no valid access token for this server";
@@ -133,6 +133,7 @@ impl RoleMap {
                 Role::ClinicalApprover,
                 Role::PrivacyOfficer,
             ],
+            Roles::Operator => &[Role::Operator],
         };
         let either = roles
             .iter()
@@ -295,8 +296,8 @@ async fn enter(State(entry): State<Entry>, mut request: Request, next: Next) -> 
 /// entry from `roles`, then the scope table under `base`, the base path
 /// every route is mounted under.
 ///
-/// Every route of `router` under the binding's base is held; any other
-/// route passes untouched.
+/// Every route of `router` under the REST API's or the operator API's base
+/// is held; any other route passes untouched.
 pub fn guard<S: Clone + Send + Sync + 'static>(
     router: axum::Router<S>,
     smart: &Smart,

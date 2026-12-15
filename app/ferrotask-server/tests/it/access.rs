@@ -151,3 +151,36 @@ pub(crate) fn written(record: &AccessRecord) -> String {
         .into_bytes();
     String::from_utf8(bytes.expose_secret().to_vec()).unwrap()
 }
+
+/// A sink that reserves a place and then loses every record stored in it.
+#[derive(Debug, Default)]
+pub(crate) struct Lost;
+
+#[derive(Debug)]
+struct Vanishing;
+
+#[async_trait::async_trait]
+impl Reservation for Vanishing {
+    async fn store(self: Box<Self>, _record: AccessRecord) -> Result<(), SinkError> {
+        Err(SinkError("the record was lost".into()))
+    }
+}
+
+#[async_trait::async_trait]
+impl AccessSink for Lost {
+    async fn store(&self, _record: AccessRecord) -> Result<(), SinkError> {
+        Err(SinkError("the record was lost".into()))
+    }
+
+    async fn reserve(&self) -> Result<Box<dyn Reservation>, SinkError> {
+        Ok(Box::new(Vanishing))
+    }
+}
+
+/// Returns a log whose sink reserves a place and loses the record.
+pub(crate) fn lost() -> AccessLog {
+    AccessLog::new(
+        Arc::new(Lost),
+        CategoryMap::declare(&[], &BTreeMap::new(), &BTreeMap::new()).unwrap(),
+    )
+}

@@ -1,0 +1,920 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "FerroTASK operator API",
+    "version": "v1",
+    "description": "The operator console's reads of the running instances under /ferrotask/operator/v1, outside the drafts' REST binding (docs/architecture.md sections 11.1 and 12). Each answer carries the attributes section 12 keeps and no patient identifier, clinical value or context value. Every route needs user/admin-operator.r and the operator role, with the operator's own token, and every view writes an access record before it answers (section 11.5); a view whose record cannot be stored answers 503 and shows nothing. Every refusal is RFC 9457 problem details whose codes extension member names its openehr_proc codes. The settings, halts, held commit points and change requests keep their one address in the REST API.",
+    "license": {
+      "name": "BUSL-1.1",
+      "identifier": "BUSL-1.1"
+    }
+  },
+  "servers": [
+    {
+      "url": "/ferrotask/operator/v1"
+    }
+  ],
+  "paths": {
+    "/work_plan_execution": {
+      "get": {
+        "operationId": "list_executions",
+        "summary": "List work plan executions",
+        "description": "One page of the work plan executions, oldest first. An execution whose subject was erased is left out.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-operator.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "An EXECUTION_STATUS to list; repeat it for more than one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fetch",
+            "in": "query",
+            "required": false,
+            "description": "The most executions, 1 to 200, 50 when absent.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "continuation",
+            "in": "query",
+            "required": false,
+            "description": "The continuation of the previous page.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/work_plan_execution/{uid}": {
+      "get": {
+        "operationId": "get_execution",
+        "summary": "Read a work plan execution",
+        "description": "The work plan execution with its task plan and item executions.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-operator.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The work plan execution's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "200": {
+            "description": "The execution.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPlanExecution"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/work_plan_execution/{uid}/history": {
+      "get": {
+        "operationId": "read_history",
+        "summary": "Read a work plan execution's history",
+        "description": "The execution's events in sequence order; an event of an erased subject keeps its sequence and class.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-operator.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The work plan execution's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "The first event.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "fetch",
+            "in": "query",
+            "required": false,
+            "description": "The most events.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "200": {
+            "description": "The events.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "smart": {
+        "type": "oauth2",
+        "description": "SMART App Launch 2.2.0 access tokens carrying the SMART on openEHR scope user/admin-operator.r, held by a person in the operator role (docs/architecture.md section 11.5).",
+        "flows": {
+          "authorizationCode": {
+            "authorizationUrl": "https://authorization.example/authorize",
+            "tokenUrl": "https://authorization.example/token",
+            "scopes": {
+              "user/admin-operator.r": "Read the running instances as the operator console shows them."
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "The body, a header or a path parameter is not what the route reads, or a change carries no If-Match. Codes: P-REQUEST, P-IF-MATCH.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The access token does not permit the request, or the caller is no configured system; the caller may not cause the move, decide the proposal or acknowledge the hold, post the notification, or correct records. Codes: P-FORBIDDEN, P-CAUSE, P-DECIDER, P-FROM, P-RIGHT.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The record does not exist or the caller may not read it; for a callback, no open dispatch of the caller has the correlation id. Codes: P-NOT-FOUND, P-CORRELATION.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Unauthenticated": {
+        "description": "The request carries no valid access token. Codes: P-UNAUTHENTICATED.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Unavailable": {
+        "description": "The store could not be read or written, or the access token could not be checked. Codes: P-UNAVAILABLE.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "description": "RFC 9457 problem details. The type is one of FerroTASK's problem types under https://ferrotask.eu/problems/, chosen by the status: each branch of oneOf documents one type by its URI, its fixed title and its status (RFC 9457 section 4). The extension member codes names each code of the openehr_proc or openehr_cds terminology the refusal carries.",
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "codes": {
+            "type": "array",
+            "description": "The refusal's codes, each of the openehr_proc or openehr_cds terminology.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "terminology": {
+                  "enum": [
+                    "openehr_proc",
+                    "openehr_cds"
+                  ]
+                },
+                "code": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "terminology",
+                "code"
+              ]
+            }
+          },
+          "violations": {
+            "type": "array",
+            "description": "Each rule and JSON pointer the request breaks, or the change set member at fault.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "upstream_status": {
+            "type": "integer",
+            "description": "The status the CDR or its authorization server answered a failed call with."
+          },
+          "refusal_class": {
+            "type": "string",
+            "description": "The class of the CDR's refusal."
+          },
+          "cdr_request_id": {
+            "type": "string",
+            "description": "The X-Request-Id the failed CDR call was sent with."
+          },
+          "restore_point": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The point-in-time restore a lost record was lost in."
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "codes"
+        ],
+        "oneOf": [
+          {
+            "title": "invalid-request",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/invalid-request"
+              },
+              "title": {
+                "const": "The request is not what this route reads"
+              },
+              "status": {
+                "const": 400
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "unauthenticated",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/unauthenticated"
+              },
+              "title": {
+                "const": "The request needs a valid access token"
+              },
+              "status": {
+                "const": 401
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "forbidden",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/forbidden"
+              },
+              "title": {
+                "const": "The caller may not perform this operation"
+              },
+              "status": {
+                "const": 403
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "not-found",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/not-found"
+              },
+              "title": {
+                "const": "The record does not exist or may not be read"
+              },
+              "status": {
+                "const": 404
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "conflict",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/conflict"
+              },
+              "title": {
+                "const": "The operation is refused in the record's current state"
+              },
+              "status": {
+                "const": 409
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "lost-in-restore",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/lost-in-restore"
+              },
+              "title": {
+                "const": "The record was lost in a point-in-time restore"
+              },
+              "status": {
+                "const": 410
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "version-conflict",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/version-conflict"
+              },
+              "title": {
+                "const": "The entity tag If-Match names is not the current one"
+              },
+              "status": {
+                "const": 412
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "unprocessable",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/unprocessable"
+              },
+              "title": {
+                "const": "The operation refuses what the request carries"
+              },
+              "status": {
+                "const": 422
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "failed",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/failed"
+              },
+              "title": {
+                "const": "The operation failed in the service"
+              },
+              "status": {
+                "const": 500
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "cdr-failed",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/cdr-failed"
+              },
+              "title": {
+                "const": "The CDR refused or failed a call the operation needs"
+              },
+              "status": {
+                "const": 502
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "unavailable",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/unavailable"
+              },
+              "title": {
+                "const": "The service cannot answer now"
+              },
+              "status": {
+                "const": 503
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          }
+        ]
+      },
+      "ExecutionPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "executions"
+        ],
+        "properties": {
+          "executions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExecutionSummary"
+            }
+          },
+          "continuation": {
+            "type": "string",
+            "description": "The opaque place the next page starts after, absent on the last."
+          }
+        }
+      },
+      "ExecutionSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "uid",
+          "definition",
+          "status",
+          "created_time"
+        ],
+        "properties": {
+          "uid": {
+            "type": "string",
+            "description": "The execution's uid."
+          },
+          "definition": {
+            "type": "string",
+            "description": "The DEFINITION_ID it runs."
+          },
+          "status": {
+            "type": "string",
+            "description": "Its EXECUTION_STATUS."
+          },
+          "created_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was created."
+          }
+        }
+      },
+      "WorkPlanExecution": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "uid",
+          "definition",
+          "status",
+          "created_time",
+          "plans",
+          "items"
+        ],
+        "properties": {
+          "uid": {
+            "type": "string",
+            "description": "The execution's uid."
+          },
+          "definition": {
+            "type": "string",
+            "description": "The DEFINITION_ID it runs."
+          },
+          "replaces": {
+            "type": "string",
+            "description": "The execution it replaces."
+          },
+          "replaced_by": {
+            "type": "string",
+            "description": "The execution that replaced it."
+          },
+          "status": {
+            "type": "string",
+            "description": "Its EXECUTION_STATUS."
+          },
+          "created_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was created."
+          },
+          "activation_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was activated."
+          },
+          "timeline_origin": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The origin of its timeline."
+          },
+          "termination_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it ended."
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskPlanExecution"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemExecution"
+            }
+          }
+        }
+      },
+      "TaskPlanExecution": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "uid",
+          "work_plan_execution",
+          "plan_id",
+          "execution_number",
+          "status"
+        ],
+        "properties": {
+          "uid": {
+            "type": "string",
+            "description": "The record's uid."
+          },
+          "work_plan_execution": {
+            "type": "string",
+            "description": "The work plan execution it belongs to."
+          },
+          "plan_id": {
+            "type": "string",
+            "description": "The task plan it executes."
+          },
+          "execution_number": {
+            "type": "integer",
+            "description": "Its execution number."
+          },
+          "started_by": {
+            "type": "string",
+            "description": "The task execution that started it."
+          },
+          "status": {
+            "type": "string",
+            "description": "Its EXECUTION_STATUS."
+          },
+          "start_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it started."
+          },
+          "end_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it ended."
+          }
+        }
+      },
+      "ItemExecution": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "uid",
+          "plan_execution",
+          "item_id",
+          "execution_number",
+          "state"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "GROUP_EXECUTION",
+              "TASK_EXECUTION"
+            ],
+            "description": "Which of the two it is."
+          },
+          "uid": {
+            "type": "string",
+            "description": "The record's uid."
+          },
+          "plan_execution": {
+            "type": "string",
+            "description": "The task plan execution it sits in."
+          },
+          "item_id": {
+            "type": "string",
+            "description": "The plan item it executes."
+          },
+          "execution_number": {
+            "type": "integer",
+            "description": "Its execution number."
+          },
+          "iteration": {
+            "type": "integer",
+            "description": "Its iteration of a repeat."
+          },
+          "parent": {
+            "type": "string",
+            "description": "The group execution it sits under."
+          },
+          "retry_of": {
+            "type": "string",
+            "description": "The item execution it retries."
+          },
+          "started_execution": {
+            "type": "string",
+            "description": "The work plan execution a hand-off task started."
+          },
+          "state": {
+            "type": "string",
+            "description": "Its TASK_STATE."
+          },
+          "available_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it became available."
+          },
+          "earliest_start": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The earliest instant it may start."
+          },
+          "due_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it is due."
+          },
+          "start_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it started."
+          },
+          "end_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it ended."
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Code"
+          },
+          "chosen_branch": {
+            "type": "string",
+            "description": "A choice group's chosen branch."
+          },
+          "added_items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The discretionary items added to a group."
+          }
+        }
+      },
+      "Code": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "terminology",
+          "code"
+        ],
+        "properties": {
+          "terminology": {
+            "type": "string",
+            "description": "The terminology's id."
+          },
+          "code": {
+            "type": "string",
+            "description": "The code."
+          }
+        }
+      },
+      "HistoryPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryEvent"
+            }
+          }
+        }
+      },
+      "HistoryEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sequence",
+          "class"
+        ],
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "description": "The event's sequence."
+          },
+          "class": {
+            "enum": [
+              "RECORD_EVENT",
+              "TASK_TRANSITION_EVENT",
+              "ALLOCATION_EVENT",
+              "DISPATCH_EVENT",
+              "DECISION_EVENT",
+              "OCCURRENCE_EVENT"
+            ],
+            "description": "Its class."
+          },
+          "verb": {
+            "type": "string",
+            "description": "Its transition, or its allocation, dispatch or occurrence kind."
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it took effect in the engine."
+          },
+          "target": {
+            "type": "string",
+            "description": "The uid of the record it created or changed."
+          },
+          "state": {
+            "type": "string",
+            "description": "The state or status it moved the record to."
+          },
+          "source": {
+            "type": "string",
+            "description": "Its EVENT_SOURCE."
+          },
+          "erased": {
+            "type": "boolean",
+            "description": "Whether its subject was erased, present only when true."
+          }
+        }
+      }
+    }
+  }
+}

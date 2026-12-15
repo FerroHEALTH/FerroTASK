@@ -2046,6 +2046,7 @@ dependencies = [
  "ferrotask-cdr",
  "ferrotask-cds",
  "ferrotask-engine",
+ "ferrotask-operator-api",
  "ferrotask-server",
  "ferrotask-store",
  "ferrotask-testkit",
@@ -2162,6 +2163,7 @@ name = "ferrotask-engine"
 version = "0.0.0"
 dependencies = [
  "ferrobridge-fhirpath",
+ "ferrotask-operator-api",
  "ferrotask-testkit",
  "ferrotask-tp",
  "hex",
@@ -2180,6 +2182,14 @@ dependencies = [
  "sha2 0.11.3",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "ferrotask-operator-api"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2205,6 +2215,7 @@ dependencies = [
  "ferrotask-cds",
  "ferrotask-cds-hooks",
  "ferrotask-engine",
+ "ferrotask-operator-api",
  "ferrotask-server",
  "ferrotask-store",
  "ferrotask-testkit",
@@ -2256,6 +2267,7 @@ dependencies = [
  "ferrohealth-secret",
  "ferrohealth-server",
  "ferrotask-engine",
+ "ferrotask-operator-api",
  "ferrotask-testkit",
  "ferrotask-tp",
  "hex",

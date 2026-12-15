@@ -8,10 +8,10 @@
 
 use serde::Deserialize;
 
-use crate::settings::SCHEMA_VERSION;
-use crate::settings::schema::Groups;
 use crate::settings::snapshot::Snapshot;
 use crate::settings::validate::{Context, Invalid, validate_all};
+use ferrotask_operator_api::settings::SCHEMA_VERSION;
+use ferrotask_operator_api::settings::schema::Groups;
 
 /// A settings document as written: its schema version and every group
 /// under `settings`, a missing group at its default.

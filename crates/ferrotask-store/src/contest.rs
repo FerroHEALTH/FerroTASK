@@ -23,12 +23,11 @@ use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::history::{
-    self, ArtefactKind, BODY_COLUMN, Body, DECISION_RECORD, HistoryError, Record,
-};
+use crate::history::{self, BODY_COLUMN, Body, DECISION_RECORD, HistoryError, Record};
 use crate::journal::{Appended, EntryType, JournalError, JournalSigner, SinkView, append};
 use crate::seal::{self, Kek, SEAL_ALGORITHM, SealError, SubjectKey};
 use crate::subject::{SubjectError, key_by_id};
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 
 /// The history event kind of a contest on a decision record's chain.
 pub const CONTEST_EVENT: &str = "contest";
