@@ -7,10 +7,12 @@
 //! commits, and the transaction that records an outcome holds the lease.
 //! No specification governs this: our own design.
 
+use jiff::{RoundMode, SignedDuration, TimestampRound, Unit};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::{ClaimRow, Claimed, CommitPointError, claimed};
+use crate::clock;
 use crate::halt::Halts;
 
 /// A lease on a claimed point: who holds it and until when, in
@@ -47,13 +49,18 @@ pub async fn claim(
 ) -> Result<(Vec<Claimed>, i64), CommitPointError> {
     let halted: Vec<Vec<u8>> = halts.artefacts.iter().map(|hash| hash.to_vec()).collect();
     let micros = i64::try_from(lease.as_micros()).map_err(|_overflow| CommitPointError::Delay)?;
-    let until: i64 = sqlx::query_scalar(
-        "SELECT (extract(epoch FROM date_trunc('milliseconds', clock_timestamp() \
-           + make_interval(secs => $1::double precision / 1e6))) * 1000000)::bigint",
-    )
-    .bind(micros)
-    .fetch_one(&mut *tx)
-    .await?;
+    let until = clock::now(&mut *tx)
+        .await?
+        .checked_add(SignedDuration::from_micros(micros))
+        .and_then(|until| {
+            until.round(
+                TimestampRound::new()
+                    .smallest(Unit::Millisecond)
+                    .mode(RoundMode::Trunc),
+            )
+        })
+        .map_err(|_range| CommitPointError::Delay)?
+        .as_microsecond();
     let rows: Vec<ClaimRow> = sqlx::query_as(
         "UPDATE commit_point SET claimed_by = $1, \
            claimed_until = timestamptz 'epoch' + $2 * interval '1 microsecond' \

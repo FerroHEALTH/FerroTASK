@@ -14,6 +14,7 @@ use ferrohealth_openpgp_pq::key::Key;
 use ferrotask_server::config::keys::{AnchorKey, JournalKey};
 use ferrotask_store::anchor;
 use ferrotask_store::chain::{self, Link};
+use ferrotask_store::clock;
 use ferrotask_store::journal::SinkView;
 use ferrotask_store::retention;
 use ferrotask_store::seal::random_id;
@@ -88,11 +89,7 @@ pub(crate) async fn checkpoint(
 /// Writes one chain of `records` rows, every row recorded [`AGE_DAYS`] ago,
 /// as the owner, with the store's own chain hash.
 async fn expired_chain(owner: &Store, instance: Uuid, records: usize) -> Result<(), BenchError> {
-    let now: i64 = sqlx::query_scalar(
-        "SELECT (extract(epoch FROM date_trunc('microseconds', clock_timestamp())) * 1000000)::bigint",
-    )
-    .fetch_one(owner.pool())
-    .await?;
+    let now = clock::now(owner.pool()).await?.as_microsecond();
     let recorded = now - AGE_DAYS * 86_400_000_000;
     let mut prev: Option<[u8; 32]> = None;
     let mut seq: i64 = chain::ORIGIN;

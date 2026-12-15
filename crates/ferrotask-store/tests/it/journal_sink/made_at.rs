@@ -115,12 +115,8 @@ struct Typed {
 
 /// Returns the database clock, in microseconds.
 async fn database_clock(store: &Store) -> MadeAt {
-    let micros: i64 =
-        sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
-            .fetch_one(store.pool())
-            .await
-            .unwrap();
-    MadeAt::from_microsecond(micros).unwrap()
+    let now = ferrotask_store::clock::now(store.pool()).await.unwrap();
+    MadeAt::from_microsecond(now.as_microsecond()).unwrap()
 }
 
 #[tokio::test]

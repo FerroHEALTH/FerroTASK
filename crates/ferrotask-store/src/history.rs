@@ -23,6 +23,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::chain::{self, ChainError, HASH_LEN, HashAlgorithm, Link, ORIGIN, Start, StoredLink};
+use crate::clock;
 use crate::seal::{SEAL_ALGORITHM, SealError, SubjectKey};
 
 /// The first key of the two-key advisory lock each instance's appends take;
@@ -283,11 +284,7 @@ async fn insert(
     prev_hash: Option<[u8; HASH_LEN]>,
     record: &Record,
 ) -> Result<Head, HistoryError> {
-    let recorded_at_micros: i64 = sqlx::query_scalar(
-        "SELECT (extract(epoch FROM date_trunc('microseconds', clock_timestamp())) * 1000000)::bigint",
-    )
-    .fetch_one(&mut *tx)
-    .await?;
+    let recorded_at_micros = clock::now(&mut *tx).await?.as_microsecond();
     let (key_id, seal_algorithm, body) = match &record.body {
         Body::Clear(bytes) => (None, None, bytes.as_slice()),
         Body::Sealed {

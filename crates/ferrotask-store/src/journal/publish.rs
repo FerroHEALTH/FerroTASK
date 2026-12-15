@@ -16,6 +16,7 @@
 use jiff::Timestamp;
 use sqlx::PgPool;
 
+use crate::clock;
 use crate::journal::{EntryType, Frame, JournalError, SinkHead, hash32};
 use crate::sink::record::{JournalRecord, Record, SegmentRecord};
 use crate::sink::{SINK_LOCK, Sink, SinkError};
@@ -262,12 +263,7 @@ async fn place(
         })
         .await?;
     } else if sink.segments().await?.is_empty() {
-        let opened_at: i64 = sqlx::query_scalar(
-            "SELECT (extract(epoch FROM date_trunc('microseconds', clock_timestamp())) * 1000000)::bigint",
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        let opened_at = Timestamp::from_microsecond(opened_at).map_err(PublishError::Date)?;
+        let opened_at = clock::now(&mut *tx).await?;
         sink.open_segment(SegmentRecord {
             opened_at,
             retain_until: policy.retain_until(opened_at)?,

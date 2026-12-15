@@ -38,6 +38,7 @@ use ferrotask_engine::dispatch::{Target, Values};
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::patient;
 use ferrotask_operator_api::settings::schema::Parameter;
+use ferrotask_store::clock;
 use ferrotask_store::dispatch::{self, CalledBack, Calling, DispatchError, OpenDispatch, Sender};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
@@ -325,12 +326,7 @@ impl<C: CdrPort<Error = CdrError> + Sync> Callbacks<C> {
     /// The database clock's instant, the one clock of an engine move
     /// (section 25.4).
     async fn now(&self) -> Result<Timestamp, Refusal> {
-        let micros: i64 =
-            sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
-                .fetch_one(self.store.pool())
-                .await
-                .map_err(failed)?;
-        Timestamp::from_microsecond(micros).map_err(|error| Refusal::Failed(Box::new(error)))
+        clock::now(self.store.pool()).await.map_err(failed)
     }
 
     /// Checks the output `flat` of `prepared` and builds its commit point.

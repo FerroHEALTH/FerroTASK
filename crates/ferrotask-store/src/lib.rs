@@ -12,7 +12,7 @@
 //! four database roles (application, signer, retention and privacy) with
 //! their grants, and the row-level policies that hold the retention role to
 //! anchored segments of the history. [`chain`] is the history's hash
-//! chain, [`history`] appends to it and verifies it, and [`transition`]
+//! chain, [`history`] appends to it and verifies it, [`clock`] reads the database clock, and [`transition`]
 //! applies a task transition and its history record in one transaction.
 //! [`moves`] keeps the proposals and holds of engine moves that wait for a
 //! person, each step with its history records in the caller's transaction.
@@ -62,6 +62,7 @@ pub mod audit;
 pub mod chain;
 pub mod change_set;
 pub mod choice;
+pub mod clock;
 pub mod codes;
 pub mod commit;
 pub mod contest;

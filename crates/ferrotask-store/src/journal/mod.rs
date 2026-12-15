@@ -35,6 +35,7 @@ use std::sync::Mutex;
 use sha2::{Digest as _, Sha256};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
+use crate::clock;
 use crate::journal::made_at::MadeAt;
 use crate::sink::record::HeadRecord;
 
@@ -561,11 +562,8 @@ pub(crate) async fn write(
     identity: ClusterIdentity,
     entry: &serde_json::value::RawValue,
 ) -> Result<[u8; 32], JournalError> {
-    let micros: i64 =
-        sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
-            .fetch_one(&mut *tx)
-            .await?;
-    let made_at = MadeAt::from_microsecond(micros).ok_or_else(|| {
+    let now = clock::now(&mut *tx).await?;
+    let made_at = MadeAt::from_microsecond(now.as_microsecond()).ok_or_else(|| {
         JournalError::Store(sqlx::Error::Decode(
             "the database clock is out of range".into(),
         ))

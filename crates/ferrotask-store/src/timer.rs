@@ -23,9 +23,10 @@
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use serde_json::value::RawValue;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::clock::NOW_MICROS;
 use crate::halt::{self, HaltError};
 use crate::scope::{ScopeId, SubscriptionId, TimerId, is_left_scope_refusal};
 use crate::unit::Kept;
@@ -168,8 +169,9 @@ pub struct Next {
 /// [`TimerError::Instant`] for an instant out of range.
 pub async fn next(pool: &PgPool) -> Result<Next, TimerError> {
     type Row = (Option<i64>, Option<i64>, bool, bool, bool, i64);
-    let (due, stale, erased, reevaluation, reread, now): Row = sqlx::query_as(
-        "SELECT (extract(epoch FROM least( \
+    let (due, stale, erased, reevaluation, reread, now): Row =
+        sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT (extract(epoch FROM least( \
            (SELECT t.due_at FROM timer t \
             WHERE t.fired_at IS NULL AND t.claimed_at IS NULL AND t.disarmed_at IS NULL \
               AND NOT EXISTS (SELECT 1 FROM work_plan_execution p \
@@ -182,11 +184,11 @@ pub async fn next(pool: &PgPool) -> Result<Next, TimerError> {
          EXISTS (SELECT 1 FROM erased_member), \
          EXISTS (SELECT 1 FROM reevaluation), \
          EXISTS (SELECT 1 FROM watch_reread), \
-         (extract(epoch FROM clock_timestamp()) * 1000000)::bigint",
-    )
-    .fetch_one(pool)
-    .await
-    .map_err(TimerError::Store)?;
+         {NOW_MICROS}"
+        )))
+        .fetch_one(pool)
+        .await
+        .map_err(TimerError::Store)?;
     let instant = |micros| Timestamp::from_microsecond(micros).map_err(TimerError::Instant);
     Ok(Next {
         due: due.map(instant).transpose()?,
