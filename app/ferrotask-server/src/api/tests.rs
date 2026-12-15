@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
-use super::error::proc;
+use super::error::{BASE, Kind, proc};
 use super::{Operation, operations};
 use crate::smart::table::{Place, Surface, place};
 
@@ -169,6 +169,41 @@ fn every_refusal_is_a_problem_and_every_code_is_documented() {
             }
         }
     }
+}
+
+#[test]
+fn the_problem_schema_documents_every_problem_type_by_uri_title_and_status() {
+    let document = document();
+    let documented: Vec<(String, String, u64)> =
+        document["components"]["schemas"]["Problem"]["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|branch| {
+                assert_eq!(
+                    serde_json::json!(["type", "title", "status"]),
+                    branch["required"],
+                    "{branch}"
+                );
+                let properties = &branch["properties"];
+                (
+                    properties["type"]["const"].as_str().unwrap().to_owned(),
+                    properties["title"]["const"].as_str().unwrap().to_owned(),
+                    properties["status"]["const"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+    let defined: Vec<(String, String, u64)> = Kind::ALL
+        .into_iter()
+        .map(|kind| {
+            (
+                format!("{BASE}{}", kind.slug()),
+                kind.title().to_owned(),
+                u64::from(kind.status().as_u16()),
+            )
+        })
+        .collect();
+    assert_eq!(defined, documented);
 }
 
 #[test]
