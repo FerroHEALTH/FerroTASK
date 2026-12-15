@@ -152,8 +152,8 @@ artifact attestations and reusable workflows to achieve SLSA v1 Build Level
 | `milestone` | in `release.yml` | closes the milestone once every leg succeeded |
 
 `scan-and-tag` and `finalize-release` run only after the vulnerability
-record, so a refused release is neither published nor tagged. The operator
-console's image joins the lane with its own leg, the performance gate
+record, so a refused release is neither published nor tagged. The console's
+image joins the lane with its own leg (#90), the performance gate
 before the draft, and a crates.io leg with the first published crate.
 Verify what a release published:
 

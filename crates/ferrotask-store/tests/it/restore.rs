@@ -13,9 +13,8 @@ use ferrotask_store::decision::lost_in_restore;
 use ferrotask_store::done::{self, Recovered};
 use ferrotask_store::feed::{ChangeSink, FeedError};
 use ferrotask_store::journal::check::{self as journal_check, Restore};
-use ferrotask_store::journal::{
-    EnteredBy, JournalError, SinkView, enter_safe_mode, lift_safe_mode, safe_mode,
-};
+use ferrotask_store::journal::safe_mode::{EnteredBy, enter_safe_mode, lift_safe_mode, safe_mode};
+use ferrotask_store::journal::{JournalError, SinkView};
 use ferrotask_store::poll;
 use ferrotask_store::recovery::{self, Rearmed};
 use ferrotask_store::restore::{

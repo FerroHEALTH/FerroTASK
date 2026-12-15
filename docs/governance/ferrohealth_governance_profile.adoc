@@ -104,7 +104,7 @@ These codes are the coded reasons of `TASK_EXECUTION.dispatch_refusal` (PROC, `D
 
 == Deployments
 
-A decision module or a work plan definition is used through a deployment, one class for both. A module's deployment states its parameter values, its automation ceiling, the triggers it serves, its default card language and the EHDS data category its results are retained as; the implementation's ceiling and trigger binding of CDS are the deployment's. A work plan's deployment states its parameter values and the data category. The engine refuses a member that does not apply to the kind of definition deployed. A deployment is versioned as an ITS-REST `COMPOSITION` is: its first version by `POST /deployment`, a new version by `PUT /deployment/{versioned_object_uid}` under `If-Match` with the preceding `version_uid`, and a `DELETE` of the latest `version_uid` withdraws it. A deployment names a definition only while an approval is in force for it and no halt holds it (`docs/architecture.md` sections 6.8 and 25.10). A deprecated module keeps its existing deployments until the deployer withdraws them and takes no new one.
+A decision module or a work plan definition is used through a deployment, one class for both. A module's deployment states its parameter values, its automation ceiling, the triggers it serves, its default card language and the EHDS data category its results are retained as; the implementation's ceiling and trigger binding of CDS are the deployment's. A work plan's deployment states its parameter values and the data category. The engine refuses a member that does not apply to the kind of definition deployed. A deployment is versioned as an ITS-REST `COMPOSITION` is: its first version by `POST /deployment`, a new version by `PUT /deployment/{deployment_id}` under `If-Match` with the latest version, and a `DELETE` under `If-Match` with the latest version withdraws it. A deployment names a definition only while an approval is in force for it and no halt holds it (`docs/architecture.md` sections 6.8 and 25.10). A deprecated module keeps its existing deployments until the deployer withdraws them and takes no new one.
 
 These load refusals apply when a deployment is written:
 
@@ -226,23 +226,35 @@ h|Attribute h|Type h|Card. h|Meaning
 
 == Routes and codes
 
-FerroTASK serves these routes beside the CDS REST binding, under the same base URL and the same header, error and authorisation rules (CDS, "REST binding (ITS)"):
+FerroTASK serves these routes beside the PROC and CDS REST bindings, under the same base URL and the same header, error and authorisation rules (CDS, "REST binding (ITS)"). The `admin-` routes take the scope of their area and the roles `docs/architecture.md` section 11.5 names:
 
 [cols="3,2,3,2",options="header"]
 |===
 |Method and path |Operation |Body |Success
 
-|`POST /definition/{module_id}/approval` with `_type` `AUTOMATION_GRANT` |grant |`AUTOMATION_GRANT` without what the service assigns, its `outputs` each a `score` output of the module; on a work plan definition, `tasks` in place of `outputs`, each a plan item whose priority is patient-derived |`201`, `Location: /definition/{module_id}/approval/grant-{n}`
-|`POST /definition/{module_id}/approval` with `_type` `GRANT_WITHDRAWAL` |withdraw |`{"grant": "grant-{n}", "reason": …}`; IM on the grant's row |`201`, `Location: /definition/{module_id}/approval/grant-{m}`
-|`GET /definition/{module_id}/approval`, `GET .../approval/grant-{n}` |list and read the approval records, the grants and withdrawals among them |none |`200`
-|`POST /deployment` |deploy |`DEPLOYMENT` |`201`, `Location: /deployment/{version_uid}`
-|`PUT /deployment/{versioned_object_uid}` |redeploy |`DEPLOYMENT`; IM with the preceding version |`200` or `204`
-|`GET /deployment/{uid_based_id}` |read |none |`200`
-|`GET /deployment/{versioned_object_uid}/history` |history |none |`200`
-|`DELETE /deployment/{version_uid}` |withdraw |none |`204`
+|`POST /definition/{definition_id}/approval` with `_type` `APPROVAL` |approve |`outputs` (each output's confirmed class), `operations` (each called operation's `service`, `operation` and `class`), `reason`, `risk_reference` |`201`, `Location: /definition/{definition_id}/approval/{n}`
+|`POST /definition/{definition_id}/approval` with `_type` `AUTOMATION_GRANT` |grant |`AUTOMATION_GRANT` without what the service assigns, its `outputs` each a `score` output of the module; on a work plan definition, `tasks` in place of `outputs`, each a plan item whose priority is patient-derived |`201`, `Location: /definition/{definition_id}/approval/grant-{n}`
+|`POST /definition/{definition_id}/approval` with `_type` `GRANT_WITHDRAWAL` |withdraw |`{"grant": "grant-{n}", "reason": …}`; IM on the grant's row |`201`, `Location: /definition/{definition_id}/approval/grant-{m}`
+|`GET /definition/{definition_id}/approval`, `GET .../approval/{row}` |list and read the approval records, the grants, withdrawals and retirements among them |none |`200`
+|`POST /definition/{definition_id}/retirement` |retire an approved artefact; every grant on it stops and it stays readable |`reason`, `risk_reference` |`201`, `Location: /definition/{definition_id}/approval/{n}`
+|`GET /definition/{definition_id}?view=load_report` |the automation policy's load report |none |`200`
+|`POST /deployment` |deploy |`DEPLOYMENT` |`201`, `Location: /deployment/{deployment_id}`
+|`PUT /deployment/{deployment_id}` |redeploy |`DEPLOYMENT`; IM with the latest version |`200` or `204`
+|`GET /deployment/{deployment_id}` |read the latest version |none |`200`
+|`GET /deployment/{deployment_id}/history` |history |none |`200`
+|`DELETE /deployment/{deployment_id}` |withdraw |none; IM with the latest version |`204`
 |`GET /deployment` |discovery |none |`200`, `List<DECISION_SERVICE_DESCRIPTOR>`
 |`POST /unattended_act/{uid}/contest` |contest an act |`CONTEST` |`201`
 |`POST /unattended_act/{uid}/contest/{cid}/review` |review a contest |`CONTEST_REVIEW`; IM |`201`
+|`GET /setting`, `GET /setting/{group}` |list the settings groups and read one, its settings version in its tag |none |`200`
+|`POST /change_request` |propose a setting's new value or a user mapping |`{"group": …, "value": …}`; IM on a setting group's tag |`200` when a change in the safe direction takes effect at once, else `201`, `Location: /change_request/{id}`
+|`GET /change_request`, `GET /change_request/{id}` |list the open change requests and read one |none |`200`
+|`POST /change_request/{id}/decision` |approve or refuse, by a person other than the proposer |`{"state": "approved" \| "refused"}`; IM |`200`
+|`DELETE /change_request/{id}` |withdraw, by the proposer |none; IM |`204`
+|`GET /halt`, `GET /halt/{id}` |list the halts in force with the commit points they hold, and read one |none |`200`
+|`POST /halt` |halt one artefact, or every artefact |`{"definition": …, "reason": …}`, `definition` absent for the global halt |`201`, `Location: /halt/{id}`
+|`DELETE /halt/{id}` |release a halt, or lift safe mode as `/halt/safe_mode` |none; IM, the reason in `openehr-audit-details` |`204`
+|`POST /held_commit/{commit_id}/decision` |release a held commit point or discard it |`{"outcome": "release" \| "discard", "reason": …}` |`200`
 |===
 
 The engine assigns a grant's `uid`, `approver` (the caller) and `approved`; withdrawing a grant sets `withdrawn` and keeps it, so a grant is reached under its module's `module-` scope, whose `u` permission covers approval, grant, withdrawal and deployment and whose `d` permission covers withdrawing a deployment. An `evaluation-` scope's `u` permission covers a contest and its review.

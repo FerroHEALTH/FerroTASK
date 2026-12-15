@@ -1,0 +1,424 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! `ferrotask-bench perf-arm`: one arm of the performance gate (#871), the
+//! FerroTASK half of `ferrohealth-perf ab`.
+//!
+//! The arm starts the testkit's PostgreSQL over verified TLS and its
+//! reference CDR, authenticated and over mutual TLS, trusting the testkit's
+//! issuer, with the service identity granted the change feed. It hosts the
+//! authorization server's token endpoint, which issues the service
+//! identity's bound tokens and exchanges a person's token for the CDR
+//! (RFC 8693). It migrates the store with this tree's code, seeds the
+//! runtime settings, the `cdr` group naming that CDR, and the reference
+//! load of [`Options::executions`] active executions of one approved work
+//! plan, writes the configuration with its service identity, onward
+//! exchange and access record lane, and starts `ferrotask serve` from
+//! `--binary` on `--port`. It then writes the values file of
+//! `ferrohealth-perf gate` at `--values`: the server's process id and URL,
+//! the database URL the tool counts transactions on, the plan's per-arm
+//! values, and the command that stops the arm. It stops the server and the
+//! containers on `SIGTERM` or `SIGINT`.
+//!
+//! Each execution holds one task a nurse performs, the role the token's
+//! `USER` claim maps to. The executions are named alike in every arm, and
+//! the arm writes each one's task, in that order, to `tasks.jsonl` in the
+//! directory its `ARM_DIR` value names, so the plan's `task` variable
+//! moves the same task in both arms. No specification governs the gate: our own design.
+
+use std::io::{Read as _, Write as _};
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ferrohealth_secret::secret_url::SecretUrl;
+use ferrotask_operator_api::settings::Group;
+use ferrotask_server::journal::Lane;
+use ferrotask_store::executor;
+use ferrotask_store::journal::{JournalSigner, SigningRole};
+use ferrotask_store::sink::Sink;
+use ferrotask_store::sink::file::FileSink;
+use ferrotask_store::store::{Store, migrate};
+use ferrotask_store::subject;
+use ferrotask_store::transport::StoreOptions;
+use ferrotask_testkit::containers::postgres;
+use ferrotask_testkit::issuer::{AUDIENCE, ISSUER, TestIssuer};
+
+mod audit;
+mod identity;
+mod seed;
+
+/// The service identity's client id and the change feed reader it is
+/// granted.
+const SERVICE: &str = "ferrotask";
+
+/// The scope the onward exchange asks for, the `cdr` setting's ceiling.
+const CEILING: &str = "user/composition-*.r";
+
+/// The authentication assurance of the person's login.
+const ACR: &str = "http://eidas.europa.eu/LoA/substantial";
+
+/// The key-encryption key and the lookup key, as the configuration names
+/// them; throwaway values of a throwaway database.
+const KEK: (&str, [u8; 32]) = ("perf-kek", [0x4b; 32]);
+const LOOKUP: (&str, [u8; 32]) = ("perf-lookup", [0x6c; 32]);
+
+/// The executions seeded at once, each on a connection of its own.
+const WORKERS: u32 = 16;
+
+/// The EHRs the executions are spread over, each seeded on the CDR, whose
+/// readability every request of the caller asks.
+const EHRS: usize = 200;
+
+/// One arm of the gate.
+#[derive(Debug, clap::Args)]
+pub(crate) struct Options {
+    /// The `ferrotask` binary the arm serves.
+    #[arg(long)]
+    binary: PathBuf,
+    /// The arm's work directory: its keys, configuration and logs.
+    #[arg(long)]
+    dir: PathBuf,
+    /// The values file `ferrohealth-perf gate` reads the arm from
+    /// (`FERROHEALTH_PERF_VALUES`).
+    #[arg(long)]
+    values: PathBuf,
+    /// The loopback port the server listens on.
+    #[arg(long)]
+    port: u16,
+    /// The active executions seeded: the reference load.
+    #[arg(long, default_value_t = 50_000)]
+    executions: usize,
+}
+
+/// Why the arm did not start.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ArmError {
+    /// The testkit could not start the database.
+    #[error("the database did not start")]
+    Harness(#[from] ferrotask_testkit::containers::HarnessError),
+    /// A store URL did not read.
+    #[error("a store URL did not read")]
+    Transport(#[from] ferrotask_store::transport::TransportError),
+    /// The store refused a connection, the migration or a statement.
+    #[error("the store refused the arm")]
+    Store(#[from] ferrotask_store::store::StoreError),
+    /// A seeding statement failed.
+    #[error("a seeding statement failed")]
+    Sql(#[from] sqlx::Error),
+    /// The executions could not be seeded.
+    #[error("an execution was not seeded")]
+    Executor(#[from] executor::ExecutorError),
+    /// A subject key could not be made.
+    #[error("a subject key was not made")]
+    Subject(#[from] subject::SubjectError),
+    /// A key could not be made or read.
+    #[error("a key was not made")]
+    Seal(#[from] ferrotask_store::seal::SealError),
+    /// The journal key could not be made or encoded.
+    #[error("the journal key was not made")]
+    Journal(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// The settings were not seeded.
+    #[error("the settings were not seeded")]
+    Settings(#[from] ferrotask_server::settings::migrate::MigrateError),
+    /// The token key could not be made or used.
+    #[error("the token key was not made")]
+    Token(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// A file of the arm could not be written.
+    #[error("a file of the arm was not written")]
+    Io(#[from] std::io::Error),
+    /// A value did not read.
+    #[error("a value did not read")]
+    Json(#[from] serde_json::Error),
+    /// The server did not answer ready.
+    #[error("the server did not answer ready within {0:?}; see server.log")]
+    NotReady(Duration),
+    /// The seeding left other than one available task per execution.
+    #[error("{available} available tasks for {seeded} seeded executions")]
+    Tasks {
+        /// The executions seeded.
+        seeded: usize,
+        /// The available tasks found.
+        available: usize,
+    },
+}
+
+/// The configuration of the arm's server, its token endpoint at
+/// `authority` and its audit record repository at `repository`.
+fn config(dir: &Path, port: u16, store_url: &str, (authority, repository): (&str, &str)) -> String {
+    let hex = |bytes: &[u8; 32]| hex::encode(bytes);
+    let path = |name: &str| dir.join(name).display().to_string();
+    format!(
+        r#"profile = "development"
+
+[server]
+listen = "127.0.0.1:{port}"
+
+[store]
+url = "{store_url}"
+
+[keys]
+journal_file = {journal:?}
+journal_certificates_file = {certificates:?}
+
+[[keys.lookup]]
+id = "{lookup_id}"
+secret = "{lookup}"
+
+[keys.kek]
+id = "{kek_id}"
+secret = "{kek}"
+
+[credentials.service_cdr.oauth]
+token_endpoint = "{authority}/token"
+client_id = "{SERVICE}"
+client_auth = "private_key_jwt"
+private_key_file = {client_key:?}
+
+[credentials.service_cdr.tls]
+trust_roots_file = {cdr_ca:?}
+client_identity_file = {client_identity:?}
+
+[credentials.onward]
+issuer = "{ISSUER}"
+token_endpoint = "{authority}/token"
+audiences = ["{AUDIENCE}"]
+
+[credentials.onward.profile]
+max_onward_lifetime = "10min"
+
+[auth]
+public_url = "http://127.0.0.1:{port}"
+
+[auth.issuer.perf]
+issuer = "{ISSUER}"
+jwks_file = {jwks:?}
+
+[audit]
+spool_dir = {spool:?}
+cleartext = true
+
+[audit.endpoint]
+url = "{repository}/fhir"
+
+[journal.sink]
+kind = "file"
+directory = {sink:?}
+"#,
+        journal = path("journal-key.asc"),
+        certificates = path("journal-certificates.asc"),
+        lookup_id = LOOKUP.0,
+        lookup = hex(&LOOKUP.1),
+        kek_id = KEK.0,
+        kek = hex(&KEK.1),
+        jwks = path("jwks.json"),
+        sink = path("journal"),
+        client_key = path("service-key.pem"),
+        cdr_ca = path("cdr-ca.pem"),
+        client_identity = path("cdr-client.pem"),
+        spool = path("audit"),
+    )
+}
+
+/// Waits until `GET /health/readiness` on `port` answers 200.
+fn ready(port: u16, bound: Duration) -> Result<(), ArmError> {
+    let deadline = Instant::now() + bound;
+    while Instant::now() < deadline {
+        if let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)) {
+            let mut answer = String::new();
+            let asked = write!(
+                stream,
+                "GET /health/readiness HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+            )
+            .and_then(|()| stream.read_to_string(&mut answer));
+            if asked.is_ok() && answer.starts_with("HTTP/1.1 200") {
+                return Ok(());
+            }
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    Err(ArmError::NotReady(bound))
+}
+
+/// Starts `binary serve` under the arm's configuration, its output to
+/// `server.log`.
+fn serve(binary: &Path, dir: &Path) -> Result<Child, ArmError> {
+    let log = std::fs::File::create(dir.join("server.log"))?;
+    Ok(Command::new(binary)
+        .arg("--config")
+        .arg(dir.join("ferrotask.toml"))
+        .arg("serve")
+        .env("FERROTASK__USAGE_REPORT__ENABLED", "false")
+        .env_remove("RUST_LOG")
+        .stdout(log.try_clone()?)
+        .stderr(log)
+        .stdin(Stdio::null())
+        .spawn()?)
+}
+
+/// Writes `values` to the values file `path` at once, one `KEY=VALUE` a
+/// line, so the gate never reads half of it (`ferrohealth-perf gate`, the
+/// values file).
+fn publish(path: &Path, values: &[(&str, String)]) -> Result<(), ArmError> {
+    let text = values.iter().fold(String::new(), |text, (name, value)| {
+        text + name + "=" + value + "\n"
+    });
+    let written = path.with_extension("tmp");
+    std::fs::write(&written, text)?;
+    std::fs::rename(written, path)?;
+    Ok(())
+}
+
+/// Starts the arm's PostgreSQL, migrates it and makes the application's
+/// login role; returns the database, the owner's and the application's
+/// stores, and the application's URL, its root in `dir`.
+async fn store(
+    dir: &Path,
+) -> Result<
+    (
+        ferrotask_testkit::containers::Postgres,
+        Store,
+        Store,
+        String,
+    ),
+    ArmError,
+> {
+    let database = postgres().await?;
+    std::fs::write(dir.join("ca.pem"), database.ca())?;
+    let ca = dir.join("ca.pem").display().to_string();
+    let owner_options = StoreOptions::from_url("store.owner_url", &SecretUrl::new(database.url()))?
+        .with_root_certificate(database.ca().as_bytes().to_vec());
+    migrate(&owner_options).await?;
+    let owner = Store::connect(&owner_options, 2).await?;
+    sqlx::raw_sql("CREATE ROLE task_app LOGIN PASSWORD 'task_app' IN ROLE ferrotask_application")
+        .execute(owner.pool())
+        .await?;
+    let url = database.url();
+    let (_, rest) = url
+        .split_once('@')
+        .ok_or_else(|| ArmError::Token("the database URL names no host".into()))?;
+    let application_url = format!("postgres://task_app:task_app@{rest}&sslrootcert={ca}");
+    let application_options =
+        StoreOptions::from_url("store.url", &SecretUrl::new(application_url.clone()))?;
+    let application = Store::connect(&application_options, WORKERS).await?;
+    Ok((database, owner, application, application_url))
+}
+
+/// Prepares and serves one arm until a stop signal.
+///
+/// # Errors
+///
+/// Returns [`ArmError`] when a step of the preparation fails.
+pub(crate) async fn run(options: &Options) -> Result<bool, ArmError> {
+    let dir = std::path::absolute(&options.dir)?;
+    std::fs::create_dir_all(dir.join("journal"))?;
+    let (database, owner, application, application_url) = store(&dir).await?;
+    let ca = dir.join("ca.pem").display().to_string();
+    let signer: Arc<dyn JournalSigner> =
+        Arc::new(identity::journal(&dir)?.into_role(SigningRole::Application));
+    let lane = Lane::new(
+        owner.clone(),
+        Sink::File(FileSink::new(dir.join("journal"))),
+        Arc::clone(&signer),
+    );
+    ferrotask_server::settings::migrate::run(&owner, &lane).await?;
+    let issuer = Arc::new(TestIssuer::new().map_err(|error| ArmError::Token(Box::new(error)))?);
+    let (reference, authority, ehrs) = identity::identity(&dir, &issuer).await?;
+    seed::settings(
+        &application,
+        Lane::new(
+            application.clone(),
+            Sink::File(FileSink::new(dir.join("journal"))),
+            signer,
+        ),
+        &[
+            (
+                Group::Cdr,
+                format!(
+                    r#"{{"base_url":{},"change_feed_reader":"{SERVICE}","scope_ceiling":["{CEILING}"]}}"#,
+                    serde_json::to_string(reference.base_url())?
+                ),
+            ),
+            (
+                Group::Roles,
+                r#"{"performers":[{"claim":"USER","terminology":"local","code":"nurse"}]}"#
+                    .to_owned(),
+            ),
+        ],
+    )
+    .await?;
+    seed::seed(&application, &owner, options.executions, &ehrs).await?;
+    drop(application);
+    let tasks = dir.join("tasks.jsonl");
+    seed::tasks(&owner, options.executions, &tasks).await?;
+    drop(owner);
+    for (file, bytes) in issuer.files() {
+        if file.ends_with("jwks.json") {
+            std::fs::write(dir.join("jwks.json"), bytes)?;
+        }
+    }
+    std::fs::write(
+        dir.join("ferrotask.toml"),
+        config(
+            &dir,
+            options.port,
+            &application_url,
+            (&authority, &audit::repository().await?),
+        ),
+    )?;
+    let mut server = serve(&options.binary, &dir)?;
+    if let Err(error) = ready(options.port, Duration::from_secs(60)) {
+        server.kill()?;
+        return Err(error);
+    }
+    publish(
+        &options.values,
+        &[
+            ("PID", server.id().to_string()),
+            ("URL", format!("http://127.0.0.1:{}", options.port)),
+            (
+                "DATABASE_URL",
+                format!("{}&sslrootcert={ca}", database.url()),
+            ),
+            (
+                "VAR",
+                format!(
+                    "TOKEN={}",
+                    identity::token(&issuer, options.port, Duration::from_hours(4))?
+                ),
+            ),
+            ("VAR", format!("ARM_DIR={}", dir.display())),
+            ("STOP", format!("kill -TERM {}", std::process::id())),
+        ],
+    )?;
+    println!("perf-arm: ready on port {}", options.port);
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    tokio::select! {
+        _ = terminate.recv() => {}
+        _ = tokio::signal::ctrl_c() => {}
+    }
+    server.kill()?;
+    server.wait()?;
+    drop((authority, reference, database));
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::config;
+
+    #[test]
+    fn the_server_reads_the_arms_configuration() {
+        let text = config(
+            std::path::Path::new("/arm"),
+            18080,
+            "postgres://task_app:task_app@localhost:5432/ferrotask?sslmode=verify-full",
+            ("https://127.0.0.1:9443", "http://127.0.0.1:9444"),
+        );
+        ferrotask_server::config::Config::from_sources(Some(&text), &BTreeMap::new()).unwrap();
+    }
+}
