@@ -478,7 +478,7 @@ fn is_module(body: &[u8]) -> bool {
 /// A definition is checked against the definition rules and stored with the
 /// ADL 1.4 templates it names, with its journal entry. With `dry_run=true`
 /// a definition is only validated (`validate_definition`), a module
-/// likewise (`validate_module`, [`super::modules::validate`]), and nothing
+/// likewise (`validate_module`, in `super::modules`), and nothing
 /// is stored.
 ///
 /// # Errors
