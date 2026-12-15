@@ -236,5 +236,6 @@ Every learning is a tracked file here with an index line below
   deployment itself once a release is ready (owner, standing)
 - [FerroTASK state 2026-12-15](ferrotask-state-2026-12-15.md): v0.0.5 tagged
   with a draft release and an open milestone, the v0.0.6 timing call, the
-  builder (#1036), the v0.0.6 review gate (#84) and the measured performance
+  builder as its own app (#1036), the v0.0.6 review follow-ups across repos,
+  the pgp 0.22 wait and the measured performance
   budgets
