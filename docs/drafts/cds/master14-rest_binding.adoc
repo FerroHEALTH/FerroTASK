@@ -21,6 +21,7 @@ Each resource has one address, and no path carries an EHR: a record names its pa
 |Method and path |Operation |Body |Success
 
 |`POST /definition` |load a module |the module |`201`, `Location: /definition/{module_id}`; `200` when the same content is loaded
+|`POST /definition?dry_run=true` |`validate_module`, the dry run of the load: nothing is stored |the module |`200`, `VALIDATION_REPORT`
 |`GET /definition` |list modules |none |`200`
 |`GET /definition/{module_id}` |read |none |`200`
 |`PUT /definition/{module_id}/lifecycle_state` |move the lifecycle |the state; IM |`200` or `204`
@@ -57,7 +58,7 @@ An `EVALUATION_REQUEST` posted to `/evaluation` names the EHR it evaluates for i
 |A record the caller may not read SHALL be answered `404`, never `403`.
 
 |C5
-|A refusal SHALL be RFC 9457 problem details, `application/problem+json`. Its extension member `codes` SHALL hold one object per code the refusal carries, with `terminology` `openehr_cds` and `code` a code as <<_reason_codes>> defines it, and `violations`, when present, one string per failure naming its code and its JSON pointer. `detail` SHALL NOT carry a clinical value, an identifier or a token. A load refusal answers `422` with every `L-` code and its JSON pointer, a request refusal `422` with its `R-` code, and `R-RESULT-UNKNOWN` `404`.
+|A refusal SHALL be RFC 9457 problem details, `application/problem+json`. Its extension member `codes` SHALL hold one object per code the refusal carries, with `terminology` `openehr_cds` and `code` a code as <<_reason_codes>> defines it, and `violations`, when present, one string per failure naming its code and its JSON pointer. `detail` SHALL NOT carry a clinical value, an identifier or a token. A load refusal answers `422` with every `L-` code and its JSON pointer, a dry run of the load answers its failing checks in the `VALIDATION_REPORT` with `200` and no refusal, a request refusal `422` with its `R-` code, and `R-RESULT-UNKNOWN` `404`.
 
 |C6
 |Card text SHALL be rendered in the language `Accept-Language` names when the module carries it, then the implementation's default language, then the module's original language.
@@ -103,7 +104,7 @@ An engine that offers this binding SHALL authorise it by SMART on openEHR (the `
 |===
 |Type |Pattern over |`c` |`r` |`u` |`d` |`s`
 
-|`module-` |`MODULE_ID` |load |read, data requirements |lifecycle state |retire |list
+|`module-` |`MODULE_ID` |load, the dry run of the load |read, data requirements |lifecycle state |retire |list
 |`evaluation-` |the module evaluated |evaluate, feedback |result, decision record, unattended acts | | |list
 |===
 
