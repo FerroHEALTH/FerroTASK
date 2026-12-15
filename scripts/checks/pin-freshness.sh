@@ -5,9 +5,9 @@
 # governs this: our own design, after FerroBRIDGE's and FerroPIX's lanes of
 # the same name). Dependabot's `github-actions` ecosystem reads `uses:`
 # references; it does not read a version handed to an installer as an input,
-# or the tag of an image named in a `run:` block. The master copy of this file
-# lives in FerroHEALTH/FerroSYS; FerroAUDIT vendors it verbatim, pinned in its
-# docs/VERSIONS.md (scripts/checks/family-scripts.sh).
+# or the tag of an image named in a `run:` block. Adapted from FerroSYS's copy
+# of the same name, with each expansion of a possibly empty array guarded for
+# bash 3.2 under `set -u` (scripts/checks/bash-compat.sh).
 #
 #   scripts/checks/pin-freshness.sh --tools
 #   scripts/checks/pin-freshness.sh --file REPORT [--dry-run]
@@ -139,7 +139,7 @@ tools_check() {
       UNREADABLE*) unreadable=1 ;;
       *) ;;
     esac
-  done < <(install_action_pins "${scanned[@]}")
+  done < <(install_action_pins ${scanned[@]+"${scanned[@]}"})
   while IFS=$'\t' read -r image repo; do
     [[ -n "$image" ]] || continue
     while read -r tag; do
@@ -155,7 +155,7 @@ tools_check() {
         printf 'STALE      %s: pinned %s, newest upstream release %s (https://github.com/%s/releases/tag/%s)\n' "$image" "$tag" "$newest" "$repo" "$newest"
         stale=1
       fi
-    done < <(image_tags "$image" "${scanned[@]}")
+    done < <(image_tags "$image" ${scanned[@]+"${scanned[@]}"})
   done <<< "$WATCHED_IMAGES"
 }
 

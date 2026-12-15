@@ -109,11 +109,10 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
   pinned in `docs/VERSIONS.md`) and `forwarders.sh` (`tools/forwarders`).
 
 - `.github/workflows/pin-freshness.yml`: weekly, on dispatch and on a pull
-  request that changes it, `scripts/checks/pin-freshness.sh` (vendored from
-  FerroSYS, pinned in `docs/VERSIONS.md`) reads every tool
-  `taiki-e/install-action` installs against the newest version the pinned
-  action's manifest lists, and every family script against its master's
-  newest commit. Each pin behind gets one issue, filed through
+  request that changes it, `scripts/checks/pin-freshness.sh` (adapted from
+  FerroSYS's) reads every tool `taiki-e/install-action` installs against
+  the newest version the pinned action's manifest lists, and every family
+  script against its master's newest commit. Each pin behind gets one issue, filed through
   `scripts/gh/fields.sh new` and rewritten while the pin stays behind; a
   pull request runs the filing as a dry run. It fails only when a manifest
   or a release could not be read.

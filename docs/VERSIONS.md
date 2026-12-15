@@ -239,4 +239,3 @@ its pin.
 |---|---|---|
 | `scripts/checks/badge-logos/` | `FerroHEALTH/FerroSMART` | commit `0203d3fa8ac33fca5d1e3874550cfd2d22480ae1`, sha256 `2043758345e2057796c3b91ee351fa6aa57d6712fbe6b0c1927e0802a85cf919` |
 | `scripts/checks/family-scripts.sh` | `FerroHEALTH/FerroSYS` | commit `99904d7ee58189b9ebe5125e692ceb75fc64eb26`, sha256 `8afedc093f3d50f1c1a63b3f9bf00d90b9da3d2b6034014ce39200ebc160cae2` |
-| `scripts/checks/pin-freshness.sh` | `FerroHEALTH/FerroSYS` | commit `0546e7cce6a7448ccf051c33f702b9f3809c175c`, sha256 `90652cd420960deb8d496b8ec789ac612e5e4c2285853dbf60cb9b68e63604a7` |

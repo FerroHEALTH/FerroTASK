@@ -102,6 +102,8 @@ classify() {
     scripts/checks/duplication-baseline.txt | scripts/checks/file-length.sh) echo inert ;;
     scripts/checks/file-length-allow.txt | scripts/checks/forwarders.sh) echo inert ;;
     scripts/checks/forwarders.count | scripts/checks/forwarders-baseline.txt) echo inert ;;
+    scripts/checks/crate-version-guard.sh | scripts/checks/semver.sh) echo inert ;;
+    scripts/checks/family-scripts.sh | scripts/checks/pin-freshness.sh) echo inert ;;
     # The GHCR mirror helper, run by mirror-images.yml and the image-registry
     # guard, which no cargo result reads.
     scripts/mirror/*) echo inert ;;

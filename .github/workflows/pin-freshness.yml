@@ -2,8 +2,7 @@
 # SPDX-License-Identifier: BUSL-1.1
 
 # The freshness of the CI tool pins (no specification governs this: our own
-# design, FerroSYS's lane of the same name, running the family script
-# docs/VERSIONS.md pins).
+# design, after FerroSYS's lane of the same name).
 #
 # scripts/checks/pin-freshness.sh --tools reads every tool
 # taiki-e/install-action installs against the newest version the manifest of
