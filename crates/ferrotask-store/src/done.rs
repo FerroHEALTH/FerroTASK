@@ -22,12 +22,13 @@ use ferrotask_engine::history::{self, Attribution, EventRefusal, Header, Move};
 use ferrotask_engine::lifecycle::{Cause, Commits, Item, Task, WorkedBy};
 use sqlx::PgPool;
 
+use crate::clock;
 use crate::execution::Stored;
 use crate::seal::Kek;
 use crate::subject::{self, SubjectError};
 use crate::transition::{self, Recording, Step, TransitionError};
+use jiff::ZonedDateTime;
 use jiff::tz::TimeZone;
-use jiff::{Timestamp, ZonedDateTime};
 use openehr_base::v1_3::base_types::identification::lexical::IdError;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
@@ -53,9 +54,6 @@ pub enum DoneError {
     /// The subject key of an execution could not be opened.
     #[error(transparent)]
     Subject(#[from] SubjectError),
-    /// The database clock read no instant.
-    #[error("the database clock read no instant")]
-    Clock,
     /// A completion was not recorded.
     #[error("a recovered completion was not recorded")]
     Transition(#[source] TransitionError<DecideError>),
@@ -159,14 +157,8 @@ pub async fn record(
             service: None,
             keyring: None,
         };
-        let micros: i64 =
-            sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
-                .fetch_one(pool)
-                .await?;
         // NOTE: docs/architecture.md section 25.4: the event's time is the database clock's, as the scheduler's is.
-        let now = Timestamp::from_microsecond(micros)
-            .map_err(|_range| DoneError::Clock)?
-            .to_zoned_datetime(TimeZone::UTC);
+        let now = clock::now(pool).await?.to_zoned_datetime(TimeZone::UTC);
         transition::apply(pool, item_execution, row_version, recording, |stored| {
             completed(stored, commit, &now)
         })

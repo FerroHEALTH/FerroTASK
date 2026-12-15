@@ -11,6 +11,8 @@
 use jiff::Timestamp;
 use sqlx::PgPool;
 
+use crate::clock::NOW_MICROS;
+
 /// The commit lane's channel: a commit point that waits, retimed or
 /// released, a halt and safe mode.
 pub const COMMIT: &str = "ferrotask_commit";
@@ -102,7 +104,7 @@ pub async fn delivery(pool: &PgPool) -> Result<Next, NextError> {
 async fn next(pool: &PgPool, earliest: &'static str) -> Result<Next, NextError> {
     let (at, now): (Option<i64>, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT (extract(epoch FROM ({earliest})) * 1000000)::bigint, \
-         (extract(epoch FROM clock_timestamp()) * 1000000)::bigint"
+         {NOW_MICROS}"
     )))
     .fetch_one(pool)
     .await?;

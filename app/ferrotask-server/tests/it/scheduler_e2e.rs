@@ -157,12 +157,7 @@ async fn each_tick_runs_the_journal_check() {
 
 /// The database clock.
 async fn database_now(store: &Store) -> Timestamp {
-    let micros: i64 =
-        sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
-            .fetch_one(store.pool())
-            .await
-            .unwrap();
-    Timestamp::from_microsecond(micros).unwrap()
+    ferrotask_store::clock::now(store.pool()).await.unwrap()
 }
 
 /// When the timers of `execution` fired, in due order; `None` for one
