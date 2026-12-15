@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ferrotask_engine::cdr::EhrId;
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_server::halt::HaltService;
 use ferrotask_server::journal::Lane;
 use ferrotask_server::recovery::replay_window;
@@ -24,7 +25,6 @@ use ferrotask_store::approval::{Approval, Enabling, Withdrawal, approve, enable,
 use ferrotask_store::artefact::{ApprovalState, state, withdrawn};
 use ferrotask_store::contest::{self, Contesting, Outcome, Output, Reviewing};
 use ferrotask_store::decision::{self, NewRecord};
-use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::journal::replay::Replayed;
 use ferrotask_store::store::Store;
 use ferrotask_store::subject;

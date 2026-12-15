@@ -45,7 +45,7 @@ use uuid::Uuid;
 use crate::authority::{Authority, Unmet};
 use crate::commit::{Composed, Scored};
 use crate::hooks::catalog::Deployed;
-use crate::settings::schema::Locale;
+use ferrotask_operator_api::settings::schema::Locale;
 
 /// The commit point name of an unattended score.
 pub const POINT: &str = "score";

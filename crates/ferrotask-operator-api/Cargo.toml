@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The operator documents and the runtime settings schemas as serde types,
+# shared by the server and the operator console (docs/architecture.md
+# sections 12, 15 and 25.11). It links no runtime, database or HTTP crate,
+# which its `boundary` test holds, and holds its crates.io name at 0.0.0
+# until its first publish.
+[package]
+name = "ferrotask-operator-api"
+version = "0.0.0"
+description = "The FerroTASK operator documents and runtime settings schemas as serde types, shared by the server and the operator console."
+readme = false
+keywords = ["openehr", "task-planning", "workflow", "operator"]
+categories = ["data-structures"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde.workspace = true
+# A settings group's value is kept as the JSON the store holds.
+serde_json = { workspace = true, features = ["raw_value"] }
+
+[lints]
+workspace = true

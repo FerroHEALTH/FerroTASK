@@ -21,8 +21,8 @@ use std::sync::Arc;
 use ferrotask_store::store::{Schema, Store};
 
 use crate::change::{AssuranceRefusal, FeedGaps, NarrowedScope, Refused};
-use crate::settings::SCHEMA_VERSION;
 use crate::settings::snapshot::SettingsCache;
+use ferrotask_operator_api::settings::SCHEMA_VERSION;
 
 /// The name the indicator answers under in the readiness document.
 pub const NAME: &str = "store";

@@ -27,8 +27,8 @@ use serde_json::value::RawValue;
 use crate::api::binding::{self, Created, Page, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::{Principal, Shared};
-use crate::settings::Group;
 use crate::settings::service::{Committed, Refusal, SettingsService};
+use ferrotask_operator_api::settings::Group;
 
 /// The refusal that answers a refused settings step.
 fn refusal(refused: Refusal) -> ApiError {

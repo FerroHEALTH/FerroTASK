@@ -77,6 +77,8 @@ serde_path_to_error.workspace = true
 sqlx.workspace = true
 url.workspace = true
 ferrotask-store = { path = "../../crates/ferrotask-store" }
+# The runtime settings schemas and the operator documents the console reads.
+ferrotask-operator-api = { path = "../../crates/ferrotask-operator-api" }
 # `erasure reconcile`: the CDR's existence check under the privacy role's own
 # client credentials token, a private_key_jwt grant (docs/architecture.md
 # section 8.5), over the CDR's verified TLS.

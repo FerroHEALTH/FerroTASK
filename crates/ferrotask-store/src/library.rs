@@ -25,8 +25,8 @@ use serde::de::DeserializeOwned;
 use sqlx::PgConnection;
 
 use crate::artefact::{ApprovalState, ArtefactError, state};
-use crate::history::ArtefactKind;
 use crate::page::Window;
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 
 /// An artefact as its upload stored it, with its approval state.
 #[derive(Clone, PartialEq, Eq)]

@@ -16,20 +16,6 @@
 
 use sqlx::PgPool;
 
-/// The table group a retention period may name.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize, serde::Serialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum TableGroup {
-    /// The history's events other than decision records.
-    History,
-    /// The decision records of section 8.4, value snapshots included: the
-    /// rows of event kind [`DECISION_RECORD`](crate::history::DECISION_RECORD),
-    /// and the contests and outcomes that join them.
-    DecisionRecord,
-}
-
 /// Deletes the history rows past their retention that the retention role's
 /// policy admits, pass after pass until a pass deletes nothing, and returns
 /// how many went.

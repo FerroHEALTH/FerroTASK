@@ -43,6 +43,7 @@ pub mod halts;
 pub mod listing;
 pub mod modules;
 pub mod onward;
+pub mod operator;
 pub mod proposal_ops;
 pub mod records;
 pub mod settings;
@@ -221,6 +222,8 @@ pub struct Operations {
     pub contests: crate::contest::Contests,
     /// The user mappings.
     pub mappings: crate::user_mapping::UserMappings,
+    /// What an operator view's access record is written through.
+    pub viewing: operator::Viewing,
 }
 
 impl std::fmt::Debug for Api {

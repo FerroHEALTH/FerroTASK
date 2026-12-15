@@ -25,26 +25,11 @@ use openehr_rm::v1_2::data_types::uri::dv_uri::DvUri;
 use serde_json::value::RawValue;
 
 use crate::expression::type_conforms;
+use ferrotask_operator_api::settings::schema::Parameter;
 
 /// The name of the built-in system that runs a `QUERY_CALL` as a stored AQL
 /// query on the CDR (`docs/architecture.md` section 7.6).
 pub const CDR_AQL: &str = "cdr.aql";
-
-/// One input or output of an operation's signature.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Parameter {
-    /// The parameter's name in the system's API.
-    pub name: String,
-    /// The parameter's type, a BMM type name such as `String` or
-    /// `List<DV_CODED_TEXT>`, the type vocabulary of the PROC 2.0.0 draft's
-    /// expressions.
-    pub r#type: String,
-    /// Whether a call may leave the input out; every input is required
-    /// unless the system says otherwise. An output is never required.
-    #[serde(default)]
-    pub optional: bool,
-}
 
 /// One operation a configured system publishes, with its signature.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -58,6 +43,16 @@ pub struct Operation {
     /// The operation's outputs, each name once.
     #[serde(default)]
     pub outputs: Vec<Parameter>,
+}
+
+impl From<&ferrotask_operator_api::settings::schema::Operation> for Operation {
+    fn from(declared: &ferrotask_operator_api::settings::schema::Operation) -> Self {
+        Self {
+            name: declared.name.clone(),
+            parameters: declared.parameters.clone(),
+            outputs: declared.outputs.clone(),
+        }
+    }
 }
 
 /// The built-in systems, whose calls are checked by the built-in itself.

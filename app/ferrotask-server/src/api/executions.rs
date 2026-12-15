@@ -37,7 +37,6 @@ use ferrotask_engine::phase::Supplied;
 use ferrotask_store::control;
 use ferrotask_store::execution::{self, Stored};
 use ferrotask_store::executor::{self};
-use ferrotask_store::history::{self};
 use ferrotask_store::library;
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::subject;
@@ -198,7 +197,7 @@ async fn definition(
         .map_err(|error| ApiError::store(&error))?;
     let stored = library::by_declared_id(
         &mut conn,
-        Some(history::ArtefactKind::Tp),
+        Some(ferrotask_operator_api::settings::schema::ArtefactKind::Tp),
         &definition.value,
     )
     .await

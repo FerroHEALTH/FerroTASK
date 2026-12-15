@@ -34,7 +34,7 @@ use axum::response::Response;
 use ferrotask_engine::automation::load::classify;
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_engine::expression::proc::ProcExpressions;
-use ferrotask_store::history::ArtefactKind;
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::library::{self, StoredArtefact, by_declared_id, lock_declared_id};
 use ferrotask_store::lifecycle;
 use ferrotask_store::upload::{TemplateFormat, Upload, UploadedTemplate, upload};

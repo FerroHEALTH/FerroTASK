@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use ferrotask_cds::service::Results;
 use ferrotask_engine::governance::TriggerBinding;
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::decision::{self, DecisionError, NewRecord};
-use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::seal::{Kek, LookupKeys};
 use ferrotask_store::subject::{SubjectError, key_for};
 use ferrotask_tp::canonical::{NotCanonicalisable, jcs_data};

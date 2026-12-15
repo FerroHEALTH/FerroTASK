@@ -1,0 +1,216 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The operator API over the store (`docs/architecture.md` section 12): an
+//! operator lists, reads and follows the history of a running execution
+//! sealed under its patient's key, sees no patient identifier, and every
+//! view stores its access record naming the EHR, or answers nothing.
+
+use super::*;
+
+use ferrotask_operator_api::settings::Group;
+use ferrotask_operator_api::settings::schema::Roles;
+use ferrotask_server::api::operator;
+
+/// The CDR base URL the case's `cdr` setting names.
+const CDR: &str = "https://cdr.example.org/rest/openehr/v1/";
+
+/// The operator API over the case's stores, behind the guard, each view
+/// recorded in `log`; its base URL, its server and the token of an
+/// operator.
+async fn operator_api(
+    case: &Case,
+    log: &AccessLog,
+) -> (
+    String,
+    tokio::task::JoinHandle<()>,
+    String,
+    tempfile::TempDir,
+) {
+    let api = api_as(
+        &case.stores,
+        case.service.clone(),
+        (adapter(&case.cdr), Keyring::default()),
+        log,
+        Person::new(NURSE, []),
+        Vec::new(),
+    )
+    .await;
+    let key = crate::smart::ml_dsa("operator-key");
+    let routes = Router::new().nest(operator::BASE, operator::routes().router(api));
+    let (app, claims, keys) = crate::smart::guarded(routes, &[&key], "", "");
+    claims.set(Roles {
+        operator: Some(String::from("ward-operator")),
+        ..Roles::default()
+    });
+    let token = crate::smart::token(
+        &key,
+        "operator-1",
+        "user/admin-operator.r",
+        &["ward-operator"],
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!(
+        "http://{}{}",
+        listener.local_addr().unwrap(),
+        operator::BASE
+    );
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (base, server, token, keys)
+}
+
+/// A running execution of the case's EHR, its uid.
+async fn running(case: &Case) -> String {
+    let plan = work_plan("1.0.0", "Operator note");
+    let (_, loaded) = case.post("/definition", &plan).await;
+    let hash = loaded["content_hash"].as_str().unwrap().to_owned();
+    approve(&case.stores, &hash).await;
+    let (status, created) = case.create(&definition_id("1.0.0"), json!({})).await;
+    assert_eq!(StatusCode::CREATED, status, "{created}");
+    let execution = created["uid"].as_str().unwrap().to_owned();
+    let tag = case.tag(&format!("/work_plan_execution/{execution}")).await;
+    let (status, activated) = case.activate(&execution, &tag).await;
+    assert!(status.is_success(), "{activated}");
+    crate::hooks_e2e::set(
+        &case.stores,
+        Group::Cdr,
+        &format!(r#"{{"base_url":"{CDR}"}}"#),
+    )
+    .await;
+    execution
+}
+
+/// The status and body of an operator `GET` of `path` with `token`.
+async fn read(case: &Case, base: &str, path: &str, token: &str) -> (StatusCode, Value, String) {
+    let response = case
+        .client
+        .get(format!("{base}{path}"))
+        .bearer_auth(token)
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let text = response.text().await.unwrap();
+    let body = serde_json::from_str(&text).unwrap_or(Value::Null);
+    (status, body, text)
+}
+
+#[tokio::test]
+async fn an_operator_reads_a_running_execution_without_its_patient_and_each_view_is_recorded() {
+    const CASE: &str =
+        "an_operator_reads_a_running_execution_without_its_patient_and_each_view_is_recorded";
+    if !admitted(CASE) {
+        return;
+    }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(viewed())).await;
+}
+
+async fn viewed() {
+    let case = Box::pin(case()).await;
+    let execution = running(&case).await;
+    let (log, records) = crate::access::memory();
+    let (base, _server, token, _keys) = operator_api(&case, &log).await;
+    for (path, operation) in [
+        (
+            String::from("/work_plan_execution?status=active"),
+            "list_executions",
+        ),
+        (format!("/work_plan_execution/{execution}"), "get_execution"),
+        (
+            format!("/work_plan_execution/{execution}/history"),
+            "read_history",
+        ),
+    ] {
+        let before = records.records().len();
+        let (status, body, text) = read(&case, &base, &path, &token).await;
+        assert_eq!(StatusCode::OK, status, "{path}: {text}");
+        for patient in [&case.ehr_id, &case.subject_id, &case.namespace] {
+            assert!(
+                !text.contains(patient.as_str()),
+                "{path} names the patient: {text}"
+            );
+        }
+        assert!(!text.contains("\"subject\""), "{path}: {text}");
+        let stored = records.records();
+        assert_eq!(before + 1, stored.len(), "{path} stores one record");
+        let record = stored.last().unwrap();
+        assert_eq!(operation, record.request.operation);
+        assert_eq!("operator-1", record.accessor.subject);
+        assert_eq!(
+            vec![(CDR.to_owned(), case.ehr_id.clone())],
+            record
+                .subject
+                .ehrs
+                .iter()
+                .map(|ehr| (ehr.endpoint.clone(), ehr.ehr_id.clone()))
+                .collect::<Vec<_>>(),
+            "{path}"
+        );
+        assert!(body.is_object(), "{path}");
+    }
+    let (_, listed, _) = read(&case, &base, "/work_plan_execution", &token).await;
+    assert!(
+        listed["executions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["uid"] == execution.as_str()),
+        "{listed}"
+    );
+    let (_, read_one, _) = read(
+        &case,
+        &base,
+        &format!("/work_plan_execution/{execution}"),
+        &token,
+    )
+    .await;
+    assert_eq!("active", read_one["status"]);
+    assert!(
+        !read_one["items"].as_array().unwrap().is_empty(),
+        "{read_one}"
+    );
+    let (_, history, _) = read(
+        &case,
+        &base,
+        &format!("/work_plan_execution/{execution}/history"),
+        &token,
+    )
+    .await;
+    assert!(
+        history["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|event| event.get("actor").is_none() && event.get("change").is_none()),
+        "{history}"
+    );
+}
+
+#[tokio::test]
+async fn an_operator_view_whose_access_record_cannot_be_stored_shows_nothing() {
+    const CASE: &str = "an_operator_view_whose_access_record_cannot_be_stored_shows_nothing";
+    if !admitted(CASE) {
+        return;
+    }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(unrecorded())).await;
+}
+
+async fn unrecorded() {
+    let case = Box::pin(case()).await;
+    let execution = running(&case).await;
+    for log in [crate::access::full(), crate::access::lost()] {
+        let (base, _server, token, _keys) = operator_api(&case, &log).await;
+        for path in [
+            String::from("/work_plan_execution"),
+            format!("/work_plan_execution/{execution}"),
+            format!("/work_plan_execution/{execution}/history"),
+        ] {
+            let (status, body, text) = read(&case, &base, &path, &token).await;
+            assert_eq!(StatusCode::SERVICE_UNAVAILABLE, status, "{path}: {text}");
+            assert_eq!("P-UNAVAILABLE", code(&body), "{path}");
+            assert!(!text.contains("\"status\":\"active\""), "{path}: {text}");
+        }
+    }
+}

@@ -55,8 +55,8 @@ use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::settings::schema::PerformerRole;
 use crate::worklist::reads::Readable;
+use ferrotask_operator_api::settings::schema::PerformerRole;
 
 pub mod reads;
 
@@ -583,7 +583,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::roles;
-    use crate::settings::schema::PerformerRole;
+    use ferrotask_operator_api::settings::schema::PerformerRole;
 
     fn mapped(claim: &str, code: &str) -> PerformerRole {
         PerformerRole {

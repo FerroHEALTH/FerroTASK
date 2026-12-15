@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use ferrohealth_health::registry::Outcome;
 use ferrotask_cdr::adapter::{Config, client_tls};
+use ferrotask_operator_api::settings::schema::Groups;
 use ferrotask_server::cdr::base_url;
 use ferrotask_server::indicator::{CDR_UNKNOWN, CDR_UNSET, cdr_outcome};
-use ferrotask_server::settings::schema::Groups;
 use ferrotask_server::settings::snapshot::Snapshot;
 use openehr_its::rest::client::RetryPolicy;
 

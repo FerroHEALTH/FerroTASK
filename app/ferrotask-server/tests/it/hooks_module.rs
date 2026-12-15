@@ -21,7 +21,7 @@ use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::set::ModuleSet;
 use ferrotask_cds::trust::{Keyring, MlDsa, TrustedKey};
-use ferrotask_store::history::ArtefactKind;
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::upload::{TemplateFormat, Upload, UploadedTemplate, upload};
 use ferrotask_testkit::seed::{NOTE_ARCHETYPE, NOTE_TEXT_PATH, TEMPLATE_ID};
 use ferrotask_tp::canonical::{DigestAlgorithm, artefact_bytes};

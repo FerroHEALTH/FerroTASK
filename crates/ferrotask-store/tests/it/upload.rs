@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use ferrotask_store::history::ArtefactKind;
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::journal::enter_safe_mode;
 use ferrotask_store::journal::publish::{Outcome, publish};
 use ferrotask_store::journal::replay::{Refusal, Replayed, replay};

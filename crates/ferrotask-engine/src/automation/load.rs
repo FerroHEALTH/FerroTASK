@@ -68,6 +68,27 @@ pub trait Systems {
     fn endpoint(&self, organisation: &Organisation) -> bool;
 }
 
+impl Systems for ferrotask_operator_api::settings::schema::Systems {
+    fn operation(&self, service: &str, operation: &str) -> Option<Operation> {
+        let operation = self
+            .service(service)?
+            .operations
+            .iter()
+            .find(|declared| declared.name == operation)?;
+        // NOTE: docs/architecture.md section 25.11: a stored operation's class was checked on write, and one outside the closed list declares nothing.
+        let class = ActionClass::try_from(operation.class.as_str()).ok()?;
+        Some(Operation {
+            class,
+            signature: operation.rendered_signature(),
+        })
+    }
+
+    fn endpoint(&self, organisation: &Organisation) -> bool {
+        self.organisation(&organisation.namespace, &organisation.id)
+            .is_some()
+    }
+}
+
 /// One output of a decision module.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutputDecl {

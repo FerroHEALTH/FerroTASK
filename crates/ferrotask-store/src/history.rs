@@ -16,6 +16,7 @@
 //! No specification governs the row and its chain: our own design.
 
 use ferrotask_engine::history::{self, Pending};
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_proc::draft::proc_2_0::history::history_segment::HistorySegment;
 use sqlx::{PgConnection, PgPool};
@@ -34,30 +35,6 @@ pub const SEGMENT_EVENTS: i64 = 10_000;
 
 /// The column a sealed history body is sealed for.
 pub const BODY_COLUMN: &str = "history.body";
-
-/// The kind of artefact an event belongs to (section 8.1), as the history
-/// and the `retention` setting name it.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize, serde::Serialize,
-)]
-#[serde(rename_all = "lowercase")]
-pub enum ArtefactKind {
-    /// A CDS 3.0.0 decision module.
-    Cds,
-    /// A Task Planning plan.
-    Tp,
-}
-
-impl ArtefactKind {
-    /// Returns the kind as the history names it.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Cds => "cds",
-            Self::Tp => "tp",
-        }
-    }
-}
 
 /// The event kind of a decision record's row (section 8.4), the one kind of
 /// the `decision_record` table group.

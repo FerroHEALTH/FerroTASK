@@ -20,7 +20,8 @@ use serde_json::value::RawValue;
 
 use crate::journal::{Lane, LaneError, Pass, policy};
 use crate::settings::snapshot::from_rows;
-use crate::settings::{Group, Refused, SCHEMA_VERSION, judge};
+use crate::settings::{Refused, judge};
+use ferrotask_operator_api::settings::{Group, SCHEMA_VERSION};
 
 /// One step of a group's stored value from one schema version to the next.
 #[derive(Debug, Clone, Copy)]

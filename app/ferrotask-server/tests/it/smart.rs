@@ -18,9 +18,9 @@ use ferrohealth_smart::client::assertion::{AssertionKey, jwk_set};
 use ferrohealth_smart::jws::algorithm::Algorithm;
 use ferrohealth_smart::resource::cds_hooks::{CdsRefusal, Endpoint};
 use ferrohealth_smart::sender::replay::MemoryReplayStore;
+use ferrotask_operator_api::settings::schema::{CdsClient, Roles};
 use ferrotask_server::config::Config;
 use ferrotask_server::settings::rights::Role;
-use ferrotask_server::settings::schema::{CdsClient, Roles};
 use ferrotask_server::smart::Smart;
 use ferrotask_server::smart::cds::{CdsCheck, CdsTrust, Clients};
 use ferrotask_server::smart::guard::{Acting, Roster, guard};
@@ -78,7 +78,7 @@ pub(crate) fn token(key: &AssertionKey, subject: &str, scope: &str, roles: &[&st
 pub(crate) struct Claims(Mutex<Roles>);
 
 impl Claims {
-    fn set(&self, roles: Roles) {
+    pub(crate) fn set(&self, roles: Roles) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = roles;
     }
 }
@@ -166,9 +166,15 @@ async fn whoami(acting: Acting) -> String {
     format!("{} {}", person.subject(), roles.join(","))
 }
 
-/// Serves the guarded API, trusting `keys` as the issuer's key set, with
-/// `extra` TOML under `[auth]` and the base path `base`.
-async fn serve(keys: &[&AssertionKey], extra: &str, base: &str) -> Api {
+/// Returns `api` behind the guard, trusting `keys` as the issuer's key set,
+/// with `extra` TOML under `[auth]` and the base path `base`, the role
+/// claims the case sets and the directory holding the key set.
+pub(crate) fn guarded(
+    api: Router,
+    keys: &[&AssertionKey],
+    extra: &str,
+    base: &str,
+) -> (Router, Arc<Claims>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let jwks = dir.path().join("jwks.json");
     std::fs::File::create(&jwks)
@@ -183,6 +189,13 @@ async fn serve(keys: &[&AssertionKey], extra: &str, base: &str) -> Api {
     let config = Config::from_sources(Some(&text), &BTreeMap::new()).unwrap();
     let smart = Smart::new(&config.auth.resolve().unwrap()).unwrap();
     let claims = Arc::new(Claims::default());
+    let roles: Arc<dyn Roster> = Arc::<Claims>::clone(&claims);
+    (guard(api, &smart, roles, base), claims, dir)
+}
+
+/// Serves the guarded API, trusting `keys` as the issuer's key set, with
+/// `extra` TOML under `[auth]` and the base path `base`.
+async fn serve(keys: &[&AssertionKey], extra: &str, base: &str) -> Api {
     let api = Router::new()
         .route(
             "/ferrotask/rest/openehr/v1/work_plan_execution",
@@ -192,9 +205,16 @@ async fn serve(keys: &[&AssertionKey], extra: &str, base: &str) -> Api {
         .route("/ferrotask/rest/openehr/v1/unattended_act", get(whoami))
         .route("/ferrotask/rest/openehr/v1/setting/{group}", get(whoami))
         .route("/ferrotask/rest/openehr/v1/unlisted", get(whoami))
+        .route(
+            "/ferrotask/rest/openehr/v1/held_commit/{commit_id}/decision",
+            post(whoami),
+        )
+        .route(
+            "/ferrotask/operator/v1/work_plan_execution/{uid}",
+            get(whoami),
+        )
         .route("/health/live", get(|| async { "live" }));
-    let roles: Arc<dyn Roster> = Arc::<Claims>::clone(&claims);
-    let api = guard(api, &smart, roles, base);
+    let (api, claims, dir) = guarded(api, keys, extra, base);
     let app = if base.is_empty() {
         api
     } else {
@@ -635,4 +655,105 @@ fn the_deployment_page_lists_every_rule_the_table_enforces() {
         );
         assert!(page.contains(&row), "docs/deployment.md lists {row}");
     }
+}
+
+/// An operator instance view, by a uid invented for the case.
+const INSTANCE: &str =
+    "/ferrotask/operator/v1/work_plan_execution/0b5a6f1e-7c2d-4e8a-9f10-3c4d5e6f7a8b";
+
+#[tokio::test]
+async fn an_operator_instance_view_needs_admin_operator_read_and_the_operator_role() {
+    let key = ml_dsa("pq-1");
+    let api = serve(&[&key], "", "").await;
+    api.claims.set(Roles {
+        operator: Some(String::from("ward-operator")),
+        ..Roles::default()
+    });
+    let operator = token(
+        &key,
+        "operator-1",
+        "user/admin-operator.r",
+        &["ward-operator"],
+    );
+    let response = api.get(INSTANCE, Some(&operator)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.text().await.unwrap(), "operator-1 operator");
+    for (scope, roles, why) in [
+        (
+            "user/admin-operator.r",
+            &[][..],
+            "the scope without the operator role",
+        ),
+        (
+            "user/admin-operator.r",
+            &["ferrotask-admin"][..],
+            "an administrator is no operator",
+        ),
+        (
+            "user/execution-*.r",
+            &["ward-operator"][..],
+            "the REST read scope reads no operator view",
+        ),
+        (
+            "user/admin-halt.cruds",
+            &["ward-operator"][..],
+            "another area grants nothing",
+        ),
+        (
+            "user/admin-operator.s",
+            &["ward-operator"][..],
+            "a search grant reads no instance",
+        ),
+    ] {
+        let refused = token(&key, "operator-1", scope, roles);
+        assert_eq!(
+            api.get(INSTANCE, Some(&refused)).await.status(),
+            StatusCode::FORBIDDEN,
+            "{why}"
+        );
+    }
+    assert_eq!(
+        api.get(INSTANCE, None).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn an_operator_takes_no_halt_held_commit_or_settings_step() {
+    let key = ml_dsa("pq-1");
+    let api = serve(&[&key], "", "").await;
+    api.claims.set(Roles {
+        operator: Some(String::from("ward-operator")),
+        ..Roles::default()
+    });
+    let steps = "user/admin-operator.r user/admin-halt.cruds user/admin-setting.rs";
+    let operator = token(&key, "operator-1", steps, &["ward-operator"]);
+    for (post, route) in [
+        (true, "/ferrotask/rest/openehr/v1/halt"),
+        (
+            true,
+            "/ferrotask/rest/openehr/v1/held_commit/0b5a6f1e-7c2d-4e8a-9f10-3c4d5e6f7a8b/decision",
+        ),
+        (false, "/ferrotask/rest/openehr/v1/setting/limits"),
+    ] {
+        let response = if post {
+            api.post(route, Some(&operator)).await
+        } else {
+            api.get(route, Some(&operator)).await
+        };
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{route}");
+    }
+    let admin = token(
+        &key,
+        "admin-1",
+        "user/admin-operator.r",
+        &["ferrotask-admin"],
+    );
+    assert_eq!(
+        api.post("/ferrotask/rest/openehr/v1/halt", Some(&admin))
+            .await
+            .status(),
+        StatusCode::FORBIDDEN,
+        "the operator scope takes no halt step"
+    );
 }

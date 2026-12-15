@@ -34,7 +34,8 @@ use crate::declaration::CdrDeclaration;
 use crate::journal::Lane;
 use crate::settings::rights::{Class, Person, classify};
 use crate::settings::validate::{Context, FieldError, Invalid, parse, typed};
-use crate::settings::{Group, GroupValue, Refused, SCHEMA_VERSION, judge};
+use crate::settings::{Refused, judge};
+use ferrotask_operator_api::settings::{Group, GroupValue, SCHEMA_VERSION};
 
 /// What a committed step did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

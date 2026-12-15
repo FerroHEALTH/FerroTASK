@@ -8,13 +8,14 @@
 //! survive a restore through the journal replay. Each case says it skipped
 //! and returns at once without `FERROTASK_E2E=1`.
 
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::contest::{
     self, CONTEST_EVENT, ContestError, Contested, Contesting, OUTCOME_EVENT, Outcome, Output,
     Reviewing,
 };
 use ferrotask_store::decision::{self, NewRecord};
 use ferrotask_store::erasure;
-use ferrotask_store::history::{self, ArtefactKind};
+use ferrotask_store::history::{self};
 use ferrotask_store::journal::enter_safe_mode;
 use ferrotask_store::journal::publish::{Outcome as Published, publish};
 use ferrotask_store::journal::replay::{Replayed, replay};

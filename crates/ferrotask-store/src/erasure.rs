@@ -29,7 +29,8 @@ use openehr_proc::draft::proc_2_0::history::record_event::RecordEvent;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::history::{self, ArtefactKind, Body, EventTarget, HistoryError, Record};
+use crate::history::{self, Body, EventTarget, HistoryError, Record};
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 
 mod members;
 pub mod settle;

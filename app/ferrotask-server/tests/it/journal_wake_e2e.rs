@@ -11,7 +11,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ferrotask_server::settings::Group;
+use ferrotask_operator_api::settings::Group;
 use ferrotask_server::settings::snapshot::SettingsCache;
 
 use crate::hooks_e2e::set;

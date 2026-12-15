@@ -21,9 +21,9 @@ use sqlx::postgres::PgListener;
 use tokio::sync::watch;
 
 use crate::indicator::SNAPSHOT_NOTICE;
-use crate::settings::schema::Groups;
 use crate::settings::validate::FieldError;
-use crate::settings::{Group, GroupValue, SCHEMA_VERSION};
+use ferrotask_operator_api::settings::schema::Groups;
+use ferrotask_operator_api::settings::{Group, GroupValue, SCHEMA_VERSION};
 
 /// The settings one request reads.
 #[derive(Debug, Clone, PartialEq, Eq)]

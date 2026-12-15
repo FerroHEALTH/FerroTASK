@@ -17,7 +17,7 @@ use ferrohealth_smart::jws::compact::{Header, encode};
 use ferrohealth_smart::jws::key::{PrivateKey, SigningKey};
 use ferrohealth_smart::resource::cds_hooks::{CdsRefusal, Endpoint};
 use ferrohealth_smart::sender::replay::MemoryReplayStore;
-use ferrotask_server::settings::schema::CdsClient;
+use ferrotask_operator_api::settings::schema::CdsClient;
 use ferrotask_server::smart::cds::{CdsCheck, CdsTrust, Clients};
 use http::StatusCode;
 use wiremock::matchers::{method, path};
@@ -129,7 +129,11 @@ fn trusted(jku: &str, algorithms: Option<Vec<Algorithm>>) -> CdsClient {
         jwks_uri: None,
         clock_tolerance_seconds: 30,
         language: None,
-        algorithms,
+        algorithms: algorithms.map(|list| {
+            list.iter()
+                .map(|algorithm| algorithm.name().to_owned())
+                .collect()
+        }),
     }
 }
 

@@ -19,6 +19,7 @@ mod access;
 mod governance;
 mod journeys;
 mod operations;
+mod operator;
 
 use std::sync::Arc;
 
@@ -444,6 +445,25 @@ pub(crate) async fn serve_as(
     nurse: Person,
     roles: Vec<Value>,
 ) -> (String, tokio::task::JoinHandle<()>) {
+    let api = api_as(stores, service, (cdr, trust), log, nurse, roles).await;
+    let app = Router::new().nest(BASE, routes().router(api));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (base, server)
+}
+
+/// The API [`serve_as`] serves, for `nurse`, each access recorded in `log`.
+pub(crate) async fn api_as(
+    stores: &Stores,
+    service: Service,
+    (cdr, trust): (ItsRestCdr, Keyring),
+    log: &AccessLog,
+    nurse: Person,
+    roles: Vec<Value>,
+) -> Api {
     let recorder = Recorder::new(
         log.clone(),
         ferrotask_server::audit::step::operator(&nurse, None),
@@ -454,7 +474,7 @@ pub(crate) async fn serve_as(
     cache.refresh().await;
     let kek = Arc::new(Kek::new("kek-a", &[0x4b; 32]).unwrap());
     let operations = crate::cds_binding_e2e::operations(stores, &lane, (&service, &kek), log);
-    let api = Api::new(
+    Api::new(
         Arc::new(Fixed(Principal {
             person: nurse,
             actor: PartyProxy::PartySelf(PartySelf { external_ref: None }),
@@ -483,14 +503,7 @@ pub(crate) async fn serve_as(
     )
     .with_operations(operations)
     .with_module_trust(trust)
-    .with_subscriptions();
-    let app = Router::new().nest(BASE, routes().router(api));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
-    (base, server)
+    .with_subscriptions()
 }
 
 pub(crate) async fn case() -> Case {

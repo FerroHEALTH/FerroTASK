@@ -23,6 +23,9 @@ aes-gcm.workspace = true
 ferrotask-engine = { path = "../ferrotask-engine" }
 # The PROC draft's patient-derived rule a choice proposal's basis reads.
 ferrotask-tp = { path = "../ferrotask-tp" }
+# The artefact kinds and table groups the history and the `retention`
+# setting name.
+ferrotask-operator-api = { path = "../ferrotask-operator-api" }
 base64.workspace = true
 ferrohealth-config.workspace = true
 ferrohealth-openpgp-pq.workspace = true

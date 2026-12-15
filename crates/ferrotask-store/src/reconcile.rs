@@ -24,9 +24,10 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::erasure::ERASURE_CATEGORY;
-use crate::history::{self, ArtefactKind, Body, HistoryError, Record};
+use crate::history::{self, Body, HistoryError, Record};
 use crate::seal::{Kek, SealError};
 use crate::subject::EHR_ID_COLUMN;
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 
 /// The event kind of the record that the reconciliation unwrapped a key.
 pub const UNWRAP_EVENT: &str = "subject_key_unwrapped";

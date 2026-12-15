@@ -28,8 +28,8 @@ use http::{HeaderValue, Method};
 
 use crate::api::BASE as API;
 use crate::api::error::{ApiError, cds};
-use crate::settings::schema::Limits;
 use crate::settings::snapshot::SettingsCache;
+use ferrotask_operator_api::settings::schema::Limits;
 
 /// The seconds a caller over its bound waits before it tries again.
 pub const RETRY_AFTER_SECONDS: u32 = 1;
@@ -168,7 +168,7 @@ fn is_evaluation(method: &Method, path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{Bounds, Busy, Client, Limiter, is_evaluation};
-    use crate::settings::schema::Limits;
+    use ferrotask_operator_api::settings::schema::Limits;
     use http::Method;
     use std::sync::{Arc, Mutex, PoisonError};
 

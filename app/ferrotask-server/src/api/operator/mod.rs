@@ -1,0 +1,425 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The operator API under [`BASE`] (`docs/architecture.md` section 12),
+//! outside the drafts' binding (section 11.1).
+//!
+//! It reads the running instances as the documents of
+//! [`ferrotask_operator_api`], each instance opened with the keys the
+//! server holds and projected onto the attributes section 12 keeps. Every
+//! route needs `admin-operator.r` and the operator role (section 11.5),
+//! and every view writes its access record before it answers. The
+//! settings, halts, held commit points and change requests keep their one
+//! address in the REST API. `openapi-operator.json` beside the crate
+//! describes the routes, and the `api` tests hold the two equal.
+
+pub mod project;
+pub mod record;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use axum::extract::{Path, RawQuery};
+use axum::response::Response;
+use ferrotask_operator_api::execution::ExecutionPage;
+use ferrotask_operator_api::history::HistoryPage;
+use ferrotask_store::execution::{self, ListPlace};
+use ferrotask_store::history::{self, Slice};
+use ferrotask_store::seal::SubjectKey;
+use ferrotask_store::subject;
+use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
+use uuid::Uuid;
+
+use crate::api::binding::{self, Page};
+use crate::api::error::{ApiError, proc};
+use crate::api::{Api, Routes, Shared, not_found, uid};
+use crate::audit::AccessLog;
+use crate::smart::guard::Acting;
+use record::{View, Viewed};
+
+/// The base path every operator route is mounted under.
+pub const BASE: &str = "/ferrotask/operator/v1";
+
+/// The most executions one listing page names.
+pub const MAX_FETCH: usize = 200;
+
+/// What a view's access record is written through and names.
+#[derive(Debug, Clone)]
+pub struct Viewing {
+    /// The access record lane.
+    pub log: AccessLog,
+    /// `[auth] public_url`, FerroTASK as the record's origin; without it no
+    /// view is answered.
+    pub origin: Option<String>,
+}
+
+/// The routes of the operator API.
+#[must_use]
+pub fn routes() -> Routes {
+    Routes {
+        router: axum::Router::new(),
+        operations: Vec::new(),
+    }
+    .route(
+        &http::Method::GET,
+        "/work_plan_execution",
+        "list_executions",
+        list,
+    )
+    .route(
+        &http::Method::GET,
+        "/work_plan_execution/{uid}",
+        "get_execution",
+        get,
+    )
+    .route(
+        &http::Method::GET,
+        "/work_plan_execution/{uid}/history",
+        "read_history",
+        read_history,
+    )
+}
+
+impl Api {
+    /// Returns the access record lane and the view of `operation` on
+    /// `resource` by the person `acting`.
+    fn view<'a>(
+        &'a self,
+        acting: &'a Acting,
+        operation: &'static str,
+        resource: Option<&'a str>,
+    ) -> Result<(&'a AccessLog, View<'a>), ApiError> {
+        let viewing = &self.operations()?.viewing;
+        let origin = viewing.origin.as_deref().ok_or_else(|| {
+            ApiError::new(
+                proc::UNAVAILABLE,
+                "auth.public_url is not set, so no access record can name FerroTASK as its origin",
+            )
+        })?;
+        Ok((
+            &viewing.log,
+            View {
+                operator: acting.person(),
+                operation,
+                resource,
+                origin,
+                cdr: self
+                    .cache
+                    .current()
+                    .ok()
+                    .and_then(|snapshot| crate::cdr::base_url(&snapshot))
+                    .map(String::from),
+            },
+        ))
+    }
+
+    /// Opens every subject key of `key_ids` an erasure left, by key id, and
+    /// returns them with the EHR each belongs to.
+    async fn held_keys(&self, key_ids: &[Uuid]) -> Result<Held, ApiError> {
+        let mut held = Held::default();
+        for (key, ehr) in subject::with_ehrs(self.store.pool(), key_ids, &self.kek)
+            .await
+            .map_err(|error| ApiError::store(&error))?
+        {
+            held.ehrs.insert(key.key_id(), ehr);
+            held.keys.insert(key.key_id(), key);
+        }
+        Ok(held)
+    }
+}
+
+/// The subject keys the server holds for a view, and the EHR of each, by
+/// key id.
+#[derive(Debug, Default)]
+struct Held {
+    keys: BTreeMap<Uuid, SubjectKey>,
+    ehrs: BTreeMap<Uuid, String>,
+}
+
+impl Held {
+    /// Returns the key `key_id` names, noting its EHR in `ehrs`; `None` for a
+    /// key an erasure destroyed.
+    fn open(&self, key_id: Uuid, ehrs: &mut BTreeSet<String>) -> Option<&SubjectKey> {
+        let key = self.keys.get(&key_id)?;
+        if let Some(ehr) = self.ehrs.get(&key_id) {
+            ehrs.insert(ehr.clone());
+        }
+        Some(key)
+    }
+}
+
+/// What a listing asks for.
+#[derive(Debug)]
+struct Listing {
+    /// The statuses listed, every status when `None`.
+    statuses: Option<Vec<String>>,
+    /// The most executions.
+    fetch: usize,
+    /// The place the page starts after.
+    after: Option<ListPlace>,
+}
+
+/// Reads the listing parameters of `query`.
+fn listing(query: Option<&str>) -> Result<Listing, ApiError> {
+    let (mut statuses, mut fetch, mut after) = (None::<Vec<String>>, binding::DEFAULT_FETCH, None);
+    for (name, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
+        match name.as_ref() {
+            "status" => {
+                let status = ExecutionStatus::try_from(value.as_ref()).map_err(|_unknown| {
+                    ApiError::new(proc::REQUEST, "status names no EXECUTION_STATUS")
+                })?;
+                statuses
+                    .get_or_insert_default()
+                    .push(status.as_str().to_owned());
+            }
+            "fetch" => {
+                fetch = value
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|fetch| (1..=MAX_FETCH).contains(fetch))
+                    .ok_or_else(|| {
+                        ApiError::new(proc::REQUEST, "fetch is an integer from 1 to 200")
+                    })?;
+            }
+            "continuation" => after = Some(continuation(&value)?),
+            _ => {
+                return Err(ApiError::new(
+                    proc::REQUEST,
+                    format!("list_executions takes no parameter {name}"),
+                ));
+            }
+        }
+    }
+    Ok(Listing {
+        statuses,
+        fetch,
+        after,
+    })
+}
+
+/// Reads the continuation `text`, `{micros}_{uuid}`.
+fn continuation(text: &str) -> Result<ListPlace, ApiError> {
+    let refused = || ApiError::new(proc::REQUEST, "the continuation is none this API gave");
+    let (micros, id) = text.split_once('_').ok_or_else(refused)?;
+    Ok(ListPlace {
+        created_at_micros: micros.parse().map_err(|_not_a_number| refused())?,
+        execution_id: Uuid::try_parse(id).map_err(|_not_uuid| refused())?,
+    })
+}
+
+/// `list_executions`: one page of the work plan executions, oldest first,
+/// of the statuses `status` names, at most `fetch`, after `continuation`.
+///
+/// An execution whose subject was erased is left out.
+///
+/// # Errors
+///
+/// [`proc::REQUEST`] for parameters that do not read, and
+/// [`proc::UNAVAILABLE`] when the store or the access record fails.
+pub async fn list(
+    api: Shared,
+    acting: Acting,
+    RawQuery(query): RawQuery,
+) -> Result<Response, ApiError> {
+    let Listing {
+        statuses,
+        fetch,
+        after,
+    } = listing(query.as_deref())?;
+    let (log, view) = api.view(&acting, "list_executions", None)?;
+    let page = record::viewed(log, view, async {
+        let mut conn = api
+            .store
+            .pool()
+            .acquire()
+            .await
+            .map_err(|error| ApiError::store(&error))?;
+        let rows = execution::listed(&mut conn, statuses.as_deref(), after, fetch)
+            .await
+            .map_err(|error| ApiError::store(&error))?;
+        drop(conn);
+        let key_ids: Vec<Uuid> = rows.iter().filter_map(|row| row.key_id).collect();
+        let keys = api.held_keys(&key_ids).await?;
+        let full = rows.len() == fetch;
+        let next = rows.last().map(|row| row.place);
+        let (mut executions, mut ehrs) = (Vec::with_capacity(rows.len()), BTreeSet::new());
+        for row in rows {
+            let key = match row.key_id {
+                // NOTE: docs/architecture.md section 8.5: an erased subject's instance has no key, so it reads as absent.
+                Some(key_id) => match keys.open(key_id, &mut ehrs) {
+                    Some(key) => Some(key),
+                    None => continue,
+                },
+                None => None,
+            };
+            let record = row
+                .open(key)
+                .map_err(|error| ApiError::store(&error))?
+                .record;
+            if let Some(ehr) = &record.ehr_id {
+                ehrs.insert(ehr.value().to_owned());
+            }
+            executions.push(project::summary(&record));
+        }
+        let delivered = executions.len();
+        Ok(Viewed {
+            document: ExecutionPage {
+                executions,
+                continuation: next
+                    .filter(|_| full)
+                    .map(|place| format!("{}_{}", place.created_at_micros, place.execution_id)),
+            },
+            ehrs,
+            delivered,
+        })
+    })
+    .await?;
+    Ok(binding::read(&page, None))
+}
+
+/// `get_execution`: the work plan execution with its task plan and item
+/// executions.
+///
+/// # Errors
+///
+/// [`proc::NOT_FOUND`] for no such execution or one whose subject was
+/// erased, and [`proc::UNAVAILABLE`] when the store or the access record
+/// fails.
+pub async fn get(
+    api: Shared,
+    acting: Acting,
+    Path(text): Path<String>,
+) -> Result<Response, ApiError> {
+    let execution_id = uid(&text)?;
+    let (log, view) = api.view(&acting, "get_execution", Some(&text))?;
+    let document = record::viewed(log, view, async {
+        let mut conn = api
+            .store
+            .pool()
+            .acquire()
+            .await
+            .map_err(|error| ApiError::store(&error))?;
+        let (own, items) = execution::sealed::sealing_keys(&mut conn, execution_id)
+            .await
+            .map_err(|error| match error {
+                execution::ExecutionError::Unknown => not_found(),
+                error => ApiError::store(&error),
+            })?;
+        let key_ids: Vec<Uuid> = own.into_iter().chain(items).collect();
+        let held = api.held_keys(&key_ids).await?;
+        let mut ehrs = BTreeSet::new();
+        let key = match own {
+            Some(key_id) => Some(held.open(key_id, &mut ehrs).ok_or_else(not_found)?),
+            None => None,
+        };
+        let stored = execution::work_plan(&mut conn, execution_id, key)
+            .await
+            .map_err(|error| ApiError::store(&error))?;
+        let plans = execution::plans(&mut conn, execution_id)
+            .await
+            .map_err(|error| ApiError::store(&error))?;
+        let items = execution::sealed::items_opened(&mut conn, execution_id, &held.keys)
+            .await
+            .map_err(|error| ApiError::store(&error))?;
+        ehrs.extend(held.ehrs.into_values());
+        if let Some(ehr) = &stored.record.ehr_id {
+            ehrs.insert(ehr.value().to_owned());
+        }
+        Ok(Viewed {
+            document: project::execution(
+                &stored.record,
+                plans.iter().map(|plan| &plan.record),
+                items.iter().map(|item| &item.record),
+            ),
+            ehrs,
+            delivered: 1 + plans.len() + items.len(),
+        })
+    })
+    .await?;
+    Ok(binding::read(&document, None))
+}
+
+/// `read_history`: the execution's events in sequence order, paged by
+/// `offset` and `fetch`, an erased subject's event as its placeholder.
+///
+/// # Errors
+///
+/// [`proc::REQUEST`] for paging that does not read, [`proc::NOT_FOUND`]
+/// for no such execution, and [`proc::UNAVAILABLE`] when the store or the
+/// access record fails.
+pub async fn read_history(
+    api: Shared,
+    acting: Acting,
+    Path(text): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Result<Response, ApiError> {
+    let execution_id = uid(&text)?;
+    let page = Page::of(query.as_deref())?;
+    let (log, view) = api.view(&acting, "read_history", Some(&text))?;
+    let document = record::viewed(log, view, async {
+        let mut conn = api
+            .store
+            .pool()
+            .acquire()
+            .await
+            .map_err(|error| ApiError::store(&error))?;
+        execution::sealed::sealing_keys(&mut conn, execution_id)
+            .await
+            .map_err(|error| match error {
+                execution::ExecutionError::Unknown => not_found(),
+                error => ApiError::store(&error),
+            })?;
+        drop(conn);
+        let key_ids = history::key_ids(api.store.pool(), execution_id)
+            .await
+            .map_err(|error| ApiError::store(&error))?;
+        let held = api.held_keys(&key_ids).await?;
+        let rows = history::slice(
+            api.store.pool(),
+            &Slice::page(
+                execution_id,
+                (i64::MIN, i64::MAX),
+                &key_ids,
+                (page.offset, Some(page.fetch)),
+            ),
+        )
+        .await
+        .map_err(|error| ApiError::store(&error))?;
+        let (mut events, mut ehrs) = (Vec::with_capacity(rows.len()), BTreeSet::new());
+        for row in rows {
+            let class = project::class(&row.event_kind).ok_or_else(|| {
+                ApiError::new(proc::UNAVAILABLE, "a history row is no execution event")
+            })?;
+            let body = match (row.key_id, &row.seal_algorithm) {
+                (Some(key_id), Some(algorithm)) => {
+                    let Some(key) = held.open(key_id, &mut ehrs) else {
+                        events.push(project::erased(class, row.seq));
+                        continue;
+                    };
+                    key.open(history::BODY_COLUMN, algorithm, &row.body)
+                        .map_err(|error| ApiError::store(&error))?
+                }
+                (Some(_), None) => {
+                    return Err(ApiError::new(
+                        proc::UNAVAILABLE,
+                        "a sealed history row names no seal algorithm",
+                    ));
+                }
+                (None, _) => zeroize::Zeroizing::new(row.body),
+            };
+            let event = history::decode(&row.event_kind, &body)
+                .map_err(|error| ApiError::store(&error))?
+                .ok_or_else(|| {
+                    ApiError::new(proc::UNAVAILABLE, "a history row is no execution event")
+                })?;
+            events.push(project::event(&event, row.seq));
+        }
+        let delivered = events.len();
+        Ok(Viewed {
+            document: HistoryPage { events },
+            ehrs,
+            delivered,
+        })
+    })
+    .await?;
+    Ok(binding::read(&document, None))
+}

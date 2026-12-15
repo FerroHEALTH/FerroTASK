@@ -17,7 +17,7 @@ use ferrotask_store::settings::{SettingsError, current_in};
 use ferrotask_store::store::Store;
 
 use crate::settings::validate::{Invalid, retention_value};
-use crate::settings::{Group, SCHEMA_VERSION};
+use ferrotask_operator_api::settings::{Group, SCHEMA_VERSION};
 
 /// What one run did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
