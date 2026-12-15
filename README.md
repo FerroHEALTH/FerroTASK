@@ -100,7 +100,7 @@ and decision support to run over them, and for vendors of openEHR worklists and 
 | The record | openEHR ITS-REST 1.1.0 | Reads by stored AQL, learns of changes from the CDR's change feed or an AQL poll, and commits each result as a contribution | built |
 | The worklist | Task Planning 2.0.0 draft | Who may claim, start and finish which task: filtered for each caller, held to the EHRs the caller's own token reads in the CDR, paged by a keyset continuation | built |
 | The operator API | none (FerroHEALTH's own design) | Reads the running work plan executions, their records and their history for an operator, with an access record of every instance view, and the deployments, the work queues, the acceptance and override counts per decision module and the audit of operator actions, with no patient identifier or clinical value in any answer; its documents, the artefact answers of the REST API and the runtime settings schemas are the `ferrotask-operator-api` crate | built |
-| The console | none (FerroHEALTH's own design) | The `ferrotask-console` binary on FerroUI, in two areas. Operations: an operator signs in and reads the work plan executions and their history, proposes, approves, refuses and withdraws settings changes, names the operator role at first start, and sets and lifts halts and releases or discards held commit points, reads the artefacts with their approvals, grants and load report, the deployments with the automation policy, the work queues with the scheduler, the acceptance and override rates and the audit of operator actions, with no patient data on any page. Planned: the definitions area, where an author opens the console by SMART standalone or EHR launch and writes, validates and saves work plans, task definitions and decision modules, and the plan definition graph | built |
+| The console | none (FerroHEALTH's own design) | The `ferrotask-console` binary on FerroUI, in two areas, with no patient data on any page. Definitions: an operator signs in and reads the artefacts with their approvals, grants and load report. Operations: the work plan executions and their history, settings changes proposed, approved, refused and withdrawn, the operator role named at first start, halts set and lifted, held commit points released or discarded, the deployments with the automation policy, the work queues with the scheduler, the acceptance and override rates and the audit of operator actions. Planned: authoring in the definitions area, where an author opens the console by SMART standalone or EHR launch (#1063) and writes, validates and saves work plans, task definitions and decision modules (#1036), and the plan definition graph (#88) | built |
 
 The REST API is an openEHR ITS-REST binding under `/ferrotask/rest/openehr/v1`:
 49 resources, one address each, and 62 operations, described by its
@@ -183,7 +183,7 @@ functions.
 
 ## Crates
 
-None published yet. The workspace crates hold their crates.io names at 0.0.0;
+None published yet. The workspace crates carry version 0.0.0 until their first publish;
 any library FerroTASK publishes is listed here with its crates.io and docs.rs badges.
 
 ## Part of FerroHEALTH
