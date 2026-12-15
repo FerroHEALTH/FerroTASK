@@ -437,7 +437,8 @@ async fn token() -> Json<Value> {
 async fn ehr(State(seen): State<Seen>) -> http::StatusCode {
     let open: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM pg_stat_activity \
-         WHERE usename = 'task_app' AND xact_start IS NOT NULL AND pid <> pg_backend_pid()",
+         WHERE datname = current_database() AND usename = 'task_app' \
+         AND xact_start IS NOT NULL AND pid <> pg_backend_pid()",
     )
     .fetch_one(seen.owner.pool())
     .await

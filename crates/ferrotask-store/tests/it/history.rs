@@ -64,7 +64,8 @@ pub(crate) async fn waiting_on_the_row(owner: &Store, count: i64) {
     loop {
         let waiting: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM pg_stat_activity \
-             WHERE usename = 'ferrotask_application_login' AND wait_event_type = 'Lock'",
+             WHERE datname = current_database() AND usename = 'ferrotask_application_login' \
+             AND wait_event_type = 'Lock'",
         )
         .fetch_one(owner.pool())
         .await
