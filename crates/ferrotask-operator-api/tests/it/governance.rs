@@ -107,6 +107,7 @@ fn actions() -> ActionPage {
             sequence: 7,
             entry_type: "setting".to_owned(),
             signing_role: "application".to_owned(),
+            made_at: "2026-03-01T07:00:00.000000Z".to_owned(),
             actor: Some("approver-1".to_owned()),
             step: Some("approved".to_owned()),
             artefact: Some("ab".repeat(32)),
@@ -281,4 +282,18 @@ fn an_approval_record_names_its_class_in_its_type() {
     assert_eq!("GRANT_WITHDRAWAL", written[2]["_type"]);
     assert_eq!(Value::Null, written[1]["withdraws"]);
     assert_eq!("grant-1", written[2]["withdraws"]);
+}
+
+#[test]
+fn an_operator_action_names_when_its_change_was_made_and_is_refused_without_it() {
+    let mut written = serde_json::to_value(actions()).unwrap();
+    assert_eq!(
+        "2026-03-01T07:00:00.000000Z",
+        written["actions"][0]["made_at"]
+    );
+    written["actions"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("made_at");
+    assert!(serde_json::from_value::<ActionPage>(written).is_err());
 }

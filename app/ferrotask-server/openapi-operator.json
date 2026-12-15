@@ -1404,7 +1404,8 @@
         "required": [
           "sequence",
           "type",
-          "signing_role"
+          "signing_role",
+          "made_at"
         ],
         "properties": {
           "sequence": {
@@ -1422,6 +1423,11 @@
               "signer"
             ],
             "description": "The role whose key signed it."
+          },
+          "made_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When its change was made, as the signed entry names it, in UTC with six fractional digits."
           },
           "actor": {
             "type": "string",

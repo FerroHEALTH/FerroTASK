@@ -4,9 +4,10 @@
 //! The journal's entries as the operator console's audit of operator
 //! actions (`docs/architecture.md` sections 8.5, 11.5 and 12).
 //!
-//! An entry is read through a fixed set of member names: the person who
-//! took the step, the settings step, and the artefact, deployment, settings
-//! group or halt switch it touched. Every other member, a reason, a subject
+//! An entry is read through the time of its change in its signed frame and
+//! a fixed set of member names: the person who took the step, the
+//! settings step, and the artefact, deployment, settings group or halt
+//! switch it touched. Every other member, a reason, a subject
 //! key, a decision record, a sealed body or a settings value among them, is
 //! never read. No specification governs this: our own design.
 
@@ -14,6 +15,7 @@ use ferrotask_operator_api::governance::{ActionPage, OperatorAction};
 use sqlx::PgPool;
 
 use crate::journal::Frame;
+use crate::journal::made_at::MadeAt;
 use crate::page::Window;
 
 /// A journal entry that could not be read as an operator action.
@@ -54,8 +56,9 @@ struct Named {
 }
 
 impl Named {
-    /// The action of the entry `sequence`, signed by `signing_role`.
-    fn action(self, sequence: i64, signing_role: String) -> OperatorAction {
+    /// The action of the entry `sequence`, signed by `signing_role` with its
+    /// change made at `made_at`.
+    fn action(self, sequence: i64, signing_role: String, made_at: MadeAt) -> OperatorAction {
         // NOTE: no specification governs this: our own design; the deciding person is named before the proposer or the writer.
         let actor = [
             self.approver,
@@ -77,6 +80,7 @@ impl Named {
             sequence,
             entry_type: self.kind,
             signing_role,
+            made_at: made_at.to_string(),
             actor,
             step: self.step,
             artefact: self.artefact.or(self.artefact_hash).or(self.content_hash),
@@ -108,7 +112,7 @@ pub async fn actions(pool: &PgPool, window: Window) -> Result<ActionPage, Action
             let frame: Frame<'_> = serde_json::from_slice(&frame).map_err(ActionsError::Entry)?;
             let named: Named =
                 serde_json::from_str(frame.entry.get()).map_err(ActionsError::Entry)?;
-            Ok(named.action(seq, signing_role))
+            Ok(named.action(seq, signing_role, frame.made_at))
         })
         .collect::<Result<Vec<_>, ActionsError>>()?;
     Ok(ActionPage { actions })
@@ -116,12 +120,14 @@ pub async fn actions(pool: &PgPool, window: Window) -> Result<ActionPage, Action
 
 #[cfg(test)]
 mod tests {
-    use super::Named;
+    use super::{MadeAt, Named};
 
     fn action(entry: &str) -> ferrotask_operator_api::governance::OperatorAction {
-        serde_json::from_str::<Named>(entry)
-            .unwrap()
-            .action(3, "application".to_owned())
+        serde_json::from_str::<Named>(entry).unwrap().action(
+            3,
+            "application".to_owned(),
+            MadeAt::from_microsecond(1_765_324_800_000_000).unwrap(),
+        )
     }
 
     #[test]
@@ -134,6 +140,7 @@ mod tests {
         );
         let written = serde_json::to_string(&shown).unwrap();
         assert_eq!(Some("privacy-officer-1"), shown.actor.as_deref());
+        assert_eq!("2025-12-10T00:00:00.000000Z", shown.made_at);
         for kept_out in ["5b0c7a1e", "6c1d8b2f", "7d2e9c3a", "c2VhbGVk", "local|demo"] {
             assert!(!written.contains(kept_out), "{kept_out} stays out");
         }

@@ -8,6 +8,7 @@
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::deployment::{DeploymentId, NewVersion, listed, lock, write};
 use ferrotask_store::journal::SinkView;
+use ferrotask_store::journal::made_at::MadeAt;
 use ferrotask_store::page::Window;
 use ferrotask_store::store::Store;
 use ferrotask_store::{audit, hook, queue};
@@ -165,6 +166,12 @@ async fn the_journal_reads_newest_first_as_operator_actions() {
         shown
     );
     assert!(page.actions[0].sequence > page.actions[1].sequence);
+    let made: Vec<MadeAt> = page
+        .actions
+        .iter()
+        .map(|action| action.made_at.parse().unwrap())
+        .collect();
+    assert!(made[0] >= made[1], "the newer change was made no earlier");
     let older = audit::actions(application.pool(), Window::new(1, 1))
         .await
         .unwrap();

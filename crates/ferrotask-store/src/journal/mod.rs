@@ -9,8 +9,9 @@
 //! from one transaction-level advisory lock taken before `journal_head` is
 //! read, so sequence numbers are gap-free and journal order is commit
 //! order. The entry is framed with its sequence, the previous entry's hash,
-//! the cluster identity and the signing role, signed with the acting role's
-//! journal key, and hashed with SHA-256. Each entry type is accepted only
+//! the cluster identity, the signing role and the database clock's time of
+//! the change ([`made_at::MadeAt`]), signed with the acting role's journal key, and
+//! hashed with SHA-256. Each entry type is accepted only
 //! under the key of the role allowed to write it ([`EntryType::role`]).
 //!
 //! [`publish`] appends the committed rows to the out-of-store sink in
@@ -24,6 +25,7 @@
 pub mod check;
 mod entry_type;
 pub mod fork;
+pub mod made_at;
 pub mod publish;
 pub mod replay;
 pub mod segment;
@@ -33,6 +35,7 @@ use std::sync::Mutex;
 use sha2::{Digest as _, Sha256};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
+use crate::journal::made_at::MadeAt;
 use crate::sink::record::HeadRecord;
 
 /// The advisory lock that allocates journal sequence numbers.
@@ -324,6 +327,7 @@ pub(crate) struct Frame<'a> {
     pub(crate) cluster_system_identifier: i64,
     pub(crate) cluster_timeline: i64,
     pub(crate) signing_role: String,
+    pub(crate) made_at: MadeAt,
     #[serde(borrow)]
     pub(crate) entry: &'a serde_json::value::RawValue,
 }
@@ -548,8 +552,8 @@ pub(crate) async fn above(
     })
 }
 
-/// Frames, signs, hashes and inserts the outbox row at `slot`, and returns
-/// its entry hash.
+/// Frames `entry` with the database clock's time, signs, hashes and inserts
+/// the outbox row at `slot`, and returns its entry hash.
 pub(crate) async fn write(
     tx: &mut PgConnection,
     signer: &dyn JournalSigner,
@@ -557,12 +561,22 @@ pub(crate) async fn write(
     identity: ClusterIdentity,
     entry: &serde_json::value::RawValue,
 ) -> Result<[u8; 32], JournalError> {
+    let micros: i64 =
+        sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
+            .fetch_one(&mut *tx)
+            .await?;
+    let made_at = MadeAt::from_microsecond(micros).ok_or_else(|| {
+        JournalError::Store(sqlx::Error::Decode(
+            "the database clock is out of range".into(),
+        ))
+    })?;
     let frame = serde_json::to_vec(&Frame {
         seq: slot.seq,
         prev_hash: slot.prev.map(hex::encode),
         cluster_system_identifier: identity.system_identifier,
         cluster_timeline: identity.timeline,
         signing_role: signer.role().name().to_owned(),
+        made_at,
         entry,
     })
     .map_err(JournalError::Frame)?;

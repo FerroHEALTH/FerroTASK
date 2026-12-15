@@ -1173,7 +1173,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `halt` | the per-artefact and global halt switches of section 25.10, with who set them, when and why | append only; the current state is the latest row |
 | `safe_mode` | the safe mode of section 25.1: entered or lifted, the journal sequence of the entry that did it, for an entry the replay window (the store's `journal_head` and the sink's highest sequence when it was entered) and what entered it (a replica's check, a restore epoch or a fork record), who lifted it and when | append only; the current state is the latest row, and only a lift entry ends it |
 | `journal_head` | one row: the sequence number and hash of the newest journal entry the store has committed with its hash algorithm (8.5, 26), and the store's cluster identity at that commit | updated in the same transaction as each control-plane change |
-| `journal_outbox` | one row per control-plane journal entry (8.5): the gap-free sequence number, the previous entry's hash, the cluster identity, the entry signed by the acting role with the signing key's fingerprint, the signature's algorithm id and the hash algorithm (section 26), when the publisher appended it to the sink, and the superseded mark: the id of the fork record of the `journal resolve-fork` that superseded it, empty for a live row. A live row is unique by sequence and a superseded row by (sequence, fork record id), so a superseded row and the sink's entry replayed at the same sequence (8.5) are two rows, a second fork can supersede a row at a sequence that already holds a superseded row, and at most one row per sequence is live | insert by the role making the change, in the change's own transaction; the published mark set only by a publisher: the server's, or the one a CLI runs before it exits (8.5); the superseded mark set only by the signer's `journal resolve-fork` (8.5) |
+| `journal_outbox` | one row per control-plane journal entry (8.5): the gap-free sequence number, the previous entry's hash, the cluster identity, the entry with the time of its change (8.5), signed by the acting role, with the signing key's fingerprint, the signature's algorithm id and the hash algorithm (section 26), when the publisher appended it to the sink, and the superseded mark: the id of the fork record of the `journal resolve-fork` that superseded it, empty for a live row. A live row is unique by sequence and a superseded row by (sequence, fork record id), so a superseded row and the sink's entry replayed at the same sequence (8.5) are two rows, a second fork can supersede a row at a sequence that already holds a superseded row, and at most one row per sequence is live | insert by the role making the change, in the change's own transaction; the published mark set only by a publisher: the server's, or the one a CLI runs before it exits (8.5); the superseded mark set only by the signer's `journal resolve-fork` (8.5) |
 | `journal_refused` | each sink entry of a safe mode's replay window that the replay refused (25.1): the safe mode it belongs to, the sequence, the entry hash and the reason (a signature under another role's key or of another algorithm, a broken chain, an entry type its role may not write, a frame that does not read, an artefact upload whose OPT the CDR now serves with another hash, which names the artefact); the restore report lists them, and the window is replayed once every sequence in it holds a live outbox row or a refusal | insert only, by the application role's replay |
 | `commit_point` | the intent and outcome of each engine commit (section 9.4), one row per commit key, belonging to a work plan execution or, for an unattended score, to its decision record, with the act's `UNATTENDED_ACT_RECORD` sealed under the EHR's key: the EHR and the composition sealed under the EHR's key, the committed version sealed the same way, its state (`intent`, `committed`, `commit pending`, `held`, `discarded`), the attempts made and, for the last failed one, the CDR status, the typed refusal class and the request id, never the CDR's error body | sections 9.4, 25.8 and 25.10 |
 | `worklist_item` | the worklist index of section 7.7: the uid of the open task execution or pending proposal it offers and which of the two, its role, state and priority | rebuilt from runtime state; the priority is the task execution record's own |
@@ -1504,37 +1504,37 @@ every table, and takes the application journal key for the settings
 entries it commits (section 25.11). It holds append and read access to the
 sink, and no delete, for the publisher it runs before it exits.
 
-The signer reads `history` because it builds each anchor and each checkpoint
-from the chain rows, and because the row-level policy checks its inserts
-against them. It reads `approval`, `automation_grant`, `deployment`,
-`halt`, `setting` and `user_mapping` because the state checkpoint restates
-every row of them in force, and it writes none of them. The application, privacy and signer roles read and update
+The signer reads `history` because it builds each anchor and each
+checkpoint from the chain rows, and because the row-level policy checks
+its inserts against them. It reads `approval`, `automation_grant`,
+`deployment`, `halt`, `setting` and `user_mapping` because the state
+checkpoint restates every row of them in force, and it writes none of
+them. The application, privacy and signer roles read and update
 `journal_head`, insert into `journal_outbox`, read `safe_mode` and execute
 `pg_control_system()` because each commits journal entries and runs the
 check below; none reads another role's tables for it. Each reads the
 outbox, sets its published mark and appends to the sink because each runs
-the publisher below. The signer inserts
-into `safe_mode` because a restore epoch and a fork record enter safe mode
-(below), and sets the superseded mark because it resolves a fork. The retention role reads `history_anchor` because its delete
-policy tests each row against an anchor.
+the publisher below. The signer inserts into `safe_mode` because a restore
+epoch and a fork record enter safe mode (below), and sets the superseded
+mark because it resolves a fork. The retention role reads `history_anchor`
+because its delete policy tests each row against an anchor.
 
-**Segments and signed anchors.** History is deleted in whole segments only.
-A segment is, for one instance, the contiguous run of its oldest rows whose
-events are all past their retention period. For a work plan execution it
-ends where a closed `HISTORY_SEGMENT` ends, and only once the execution has
-ended: the PROC 2.0.0 draft's rule 2 deletes a terminated execution's
-history as a prefix of whole segments, and the signer's insert policy
-holds it to that. The signer writes one
-`history_anchor` row per segment before it goes. The row holds the
-instance, the range of sequence numbers, the chain hash of the last row in
-the range (the chain head at the cut) and the time. It also holds an
-OpenPGP v6 signature over those fields by the deployment's anchor key, the
-composite ML-DSA-65+Ed25519 of RFC 9980 (algorithm ID 30) through
-`ferrohealth-openpgp-pq`, with that key's fingerprint and the signature's
-algorithm id (section 26). Every other signature of this section, on a
-checkpoint, a restore epoch, a lost-instance record, a journal entry or a
-fork record, is made the same way.
-
+**Segments and signed anchors.** History is deleted in whole segments
+only. A segment is, for one instance, the contiguous run of its oldest
+rows whose events are all past their retention period. For a work plan
+execution it ends where a closed `HISTORY_SEGMENT` ends, and only once the
+execution has ended: the PROC 2.0.0 draft's rule 2 deletes a terminated
+execution's history as a prefix of whole segments, and the signer's insert
+policy holds it to that. The signer writes one `history_anchor` row per
+segment before it goes. The row holds the instance, the range of sequence
+numbers, the chain hash of the last row in the range (the chain head at
+the cut) and the time. It also holds an OpenPGP v6 signature over those
+fields by the deployment's anchor key, the composite ML-DSA-65+Ed25519 of
+RFC 9980 (algorithm ID 30) through `ferrohealth-openpgp-pq`, with that
+key's fingerprint and the signature's algorithm id (section 26). Every
+other signature of this section, on a checkpoint, a restore epoch, a
+lost-instance record, a journal entry or a fork record, is made the same
+way.
 A row-level security policy, written by the migrations, limits the
 retention role's `DELETE` to rows that meet three conditions:
 
@@ -1570,14 +1570,13 @@ run publishes it first. FerroTASK's own design.
 The destination is a configured append-only sink outside the store: a file
 on a file system that enforces append-only (for example `chattr +a` on
 Linux), or an object store with object lock in compliance mode, written in
-segments that expire with the sink's retention (below). The audit
-lane of section 11.5 is no checkpoint sink: `ehds-logging` writes access
-records and nothing else. A verifier checks the latest published root
-against the stored leaves, and each leaf against the chain row at its
-sequence number. Rows deleted from the newest end of a chain then fail the
-leaf check, and a changed leaf list fails the root. Rows newer than the
-latest checkpoint are covered at the next one, so the interval is the
-detection window.
+segments that expire with the sink's retention (below). The audit lane of
+section 11.5 is no checkpoint sink: `ehds-logging` writes access records
+and nothing else. A verifier checks the latest published root against the
+stored leaves, and each leaf against the chain row at its sequence number.
+Rows deleted from the newest end of a chain then fail the leaf check, and
+a changed leaf list fails the root. Rows newer than the latest checkpoint
+are covered at the next one, so the interval is the detection window.
 
 **The control-plane journal.** The same sink holds a journal of every
 control-plane change (8.1). Each entry type is accepted only under the
@@ -1614,18 +1613,23 @@ EHR's key (below), so an erasure shreds it in the journal too.
 
 **The outbox.** Every control-plane change, in every role and on every
 replica, is one PostgreSQL transaction that writes the row change, a
-`journal_outbox` row and the new `journal_head`. The outbox row carries the
-next sequence number, the previous entry's hash, the store's cluster
-identity and the entry, signed with the acting role's own journal key
-inside that role's process before the commit. The sequence comes from one
-transaction-level advisory lock (`pg_advisory_xact_lock`), taken before the
-transaction reads `journal_head`. That lock is the sequence allocator and
-nothing else, and the commit releases it. Sequence numbers are therefore
-gap-free, and journal order is commit order. A transaction that fails
-leaves no row and no entry, and a failed outbox write refuses the change.
-The cluster identity is the `system_identifier` of `pg_control_system()`
-and the timeline of the current WAL file
-(`pg_split_walfile_name(pg_walfile_name(pg_current_wal_lsn()))`).
+`journal_outbox` row and the new `journal_head`. The outbox row carries
+the next sequence number, the previous entry's hash, the store's cluster
+identity, the time the change was made and the entry, signed together with
+the acting role's own journal key inside that role's process before the
+commit. The sequence comes from one transaction-level advisory lock
+(`pg_advisory_xact_lock`), taken before the transaction reads
+`journal_head`. That lock is the sequence allocator and nothing else, and
+the commit releases it. Sequence numbers are therefore gap-free, and
+journal order is commit order. A transaction that fails leaves no row and
+no entry, and a failed outbox write refuses the change. The cluster
+identity is the `system_identifier` of `pg_control_system()` and the
+timeline of the current WAL file
+(`pg_split_walfile_name(pg_walfile_name(pg_current_wal_lsn()))`). The time
+is the database clock's (section 25.4) in one form, RFC 3339 in UTC with
+six fractional digits (`made_at`), signed with the entry, as EHDS Annex II
+§3.2(d) and GDPR Art 5(2) ask; a replay and `verify` refuse an entry
+without it, and the operator audit (section 12) shows it.
 
 **The publisher.** Every server replica runs a publisher. It takes a
 second advisory lock, the sink lock, so one replica appends at a time. It
@@ -1637,10 +1641,8 @@ on its replica, on each outbox row any replica or job writes (the
 pass failed, and once a minute at rest. The sink therefore holds only
 committed changes, and while a server runs and the sink can be written it
 lags the store by the notification's delay, at most a minute when a
-notification is lost. Before
-each append the publisher compares the row with the sink entry at the
-row's own sequence:
-
+notification is lost. Before each append the publisher compares the row
+with the sink entry at the row's own sequence:
 - no entry at that sequence: the normal case. The publisher appends the
   row when the sink's entry one sequence below has the hash the row names
   as its previous; when it does not, the row is a fork (below);
@@ -1841,11 +1843,10 @@ journal entry commits through the outbox like any other. Run before the
 server, the entry enters safe mode as the server's would, with the same
 allocation and replay window, so the server starts in safe mode even after
 a snapshot that kept the cluster identity and left nothing behind the
-sink. It reads the published-head sink, which is why
-the signer holds read access to it, and finds two heads there: the last
-checkpoint at or before the restore point, and the newest published head of
-any kind. It then writes and publishes a signed `restore_epoch` with these
-fields:
+sink. It reads the published-head sink, which is why the signer holds read
+access to it, and finds two heads there: the last checkpoint at or before
+the restore point, and the newest published head of any kind. It then
+writes and publishes a signed `restore_epoch` with these fields:
 
 - the restore point, the newest instant the restored store holds (a
   history row, a signed head, a safe mode or a setting), so the lost
@@ -1884,24 +1885,23 @@ them back.
 
 **Pseudonymised subject identifiers under a separate key.** Every
 identifier that resolves to the subject (8.1) is stored encrypted under
-that EHR's own key from `subject_key` (AES-256-GCM, a fresh 256-bit key per
-EHR on first use, each sealed value naming its algorithm, section 26). The
-key row is found by an HMAC of the EHR id under the lookup key, a
-deployment secret, and records that lookup key's id. Before it
-creates a row, the application role opens a short transaction of its
-own, before the evaluation's CDR calls. In it the role takes the
-subject-key lock in shared mode (`pg_advisory_xact_lock_shared`), reads
-the current lookup key id from the `lookup_key` row, and takes a
-per-subject advisory lock keyed by the first 64 bits of the EHR id's HMAC
-under that key. It then searches under every retained lookup key, so one
-EHR never gets two rows across key versions, and two evaluations of one
-new EHR on two replicas create one row. A lookup-key rotation takes the
-subject-key lock in exclusive mode (section 25.9), so the current key
-never changes under an insert; a replica that does not hold the named key
-refuses with a typed error. Two EHRs whose lock keys collide only wait for
-each other. FerroTASK's own design. The row also holds
-the EHR id encrypted under its own key. Every other row names the key by
-its random key id.
+that EHR's own key from `subject_key` (AES-256-GCM, a fresh 256-bit key
+per EHR on first use, each sealed value naming its algorithm, section 26).
+The key row is found by an HMAC of the EHR id under the lookup key, a
+deployment secret, and records that lookup key's id. Before it creates a
+row, the application role opens a short transaction of its own, before the
+evaluation's CDR calls. In it the role takes the subject-key lock in
+shared mode (`pg_advisory_xact_lock_shared`), reads the current lookup key
+id from the `lookup_key` row, and takes a per-subject advisory lock keyed
+by the first 64 bits of the EHR id's HMAC under that key. It then searches
+under every retained lookup key, so one EHR never gets two rows across key
+versions, and two evaluations of one new EHR on two replicas create one
+row. A lookup-key rotation takes the subject-key lock in exclusive mode
+(section 25.9), so the current key never changes under an insert; a
+replica that does not hold the named key refuses with a typed error. Two
+EHRs whose lock keys collide only wait for each other. FerroTASK's own
+design. The row also holds the EHR id encrypted under its own key. Every
+other row names the key by its random key id.
 
 The per-EHR keys are stored wrapped under a key-encryption key that is
 never in the database or its backups. FerroTASK takes it through

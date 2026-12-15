@@ -161,6 +161,9 @@ async fn commit(
     Ok(appended)
 }
 
+/// The time every hand-made record's change was made.
+const MADE_AT: &str = r#""made_at":"2025-12-10T00:00:00.000000Z","#;
+
 /// A sink record at `seq` chained to `prev`, signed by `key` while its
 /// frame names `claimed` as its role.
 fn record(
@@ -170,8 +173,21 @@ fn record(
     prev: Option<[u8; 32]>,
     entry: &RawValue,
 ) -> JournalRecord {
+    timed_record(key, claimed, seq, prev, MADE_AT, entry)
+}
+
+/// A sink record as [`record`] makes it, whose frame names `made_at`, a
+/// `made_at` member with its trailing comma or nothing.
+fn timed_record(
+    key: &RoleKey,
+    claimed: &str,
+    seq: i64,
+    prev: Option<[u8; 32]>,
+    made_at: &str,
+    entry: &RawValue,
+) -> JournalRecord {
     let frame = format!(
-        r#"{{"seq":{seq},"prev_hash":{},"cluster_system_identifier":7,"cluster_timeline":1,"signing_role":"{claimed}","entry":{}}}"#,
+        r#"{{"seq":{seq},"prev_hash":{},"cluster_system_identifier":7,"cluster_timeline":1,"signing_role":"{claimed}",{made_at}"entry":{}}}"#,
         prev.map_or("null".to_owned(), |hash| format!("\"{}\"", hex::encode(hash))),
         entry.get()
     )
@@ -217,6 +233,7 @@ async fn replayed(pool: &sqlx::PgPool, sink: &Sink) -> Result<Report, ReplayErro
 }
 
 mod forks;
+mod made_at;
 mod publisher;
 mod replay;
 mod restore_check;

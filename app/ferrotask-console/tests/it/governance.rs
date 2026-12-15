@@ -141,6 +141,7 @@ fn operator_fixtures() -> (DeploymentPage, QueueReport, RatePage, ActionPage) {
             sequence: 11,
             entry_type: String::from("halt"),
             signing_role: String::from("application"),
+            made_at: String::from("2026-03-01T07:00:00.000000Z"),
             actor: Some(String::from("synthetic-operator-subject")),
             step: None,
             artefact: None,
@@ -316,7 +317,7 @@ async fn the_rates_page_draws_each_rate_as_a_whole_percent() {
 }
 
 #[tokio::test]
-async fn the_audit_page_draws_each_action_and_what_it_touched() {
+async fn the_audit_page_draws_each_action_its_time_and_what_it_touched() {
     let console = Console::start().await;
     mount_governance(&console).await;
     let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
@@ -324,6 +325,10 @@ async fn the_audit_page_draws_each_action_and_what_it_touched() {
     assert_eq!(StatusCode::OK, response.status());
     assert!(body.contains("synthetic-operator-subject"));
     assert!(body.contains("halt global"));
+    assert!(
+        body.contains("2026-03-01T07:00:00.000000Z"),
+        "the time of the action's change is drawn"
+    );
 }
 
 #[tokio::test]
