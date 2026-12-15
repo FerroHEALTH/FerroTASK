@@ -18,7 +18,9 @@
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::seal::{INDEX_ALGORITHM, Kek, LookupKeys, SEAL_ALGORITHM, SealError, SubjectKey};
+use crate::seal::{
+    INDEX_ALGORITHM, Kek, LookupKeys, SEAL_ALGORITHM, SealError, SubjectKey, WRAP_ALGORITHM,
+};
 
 /// The advisory lock every `subject_key` insert takes in shared mode and a
 /// lookup-key rotation in exclusive mode.
@@ -141,7 +143,7 @@ pub async fn key_for(
         sqlx::query(
             "INSERT INTO subject_key (key_id, ehr_index, ehr_index_algorithm, lookup_key_id, \
              ehr_id_sealed, seal_algorithm, wrapped_key, wrap_algorithm, kek_id) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $6, $8)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(key.key_id())
         .bind(index.as_slice())
@@ -150,6 +152,7 @@ pub async fn key_for(
         .bind(key.seal(EHR_ID_COLUMN, ehr_id.as_bytes())?)
         .bind(SEAL_ALGORITHM)
         .bind(kek.wrap(&key)?)
+        .bind(WRAP_ALGORITHM)
         .bind(kek.id())
         .execute(&mut *tx)
         .await?;

@@ -9,19 +9,22 @@
 //! nonce, the ciphertext and the 16-byte tag. The additional data binds a
 //! sealed value to its key id and to the column it belongs in, so a value
 //! moved to another row or column does not open. A per-EHR key is stored
-//! wrapped the same way under the key-encryption key, which is never in the
-//! database. The `subject_key` row is found by an HMAC-SHA-256 of the EHR
-//! id under a lookup key. Every key is 256 bits, a shorter one is refused,
-//! and key material is zeroed when it is dropped. Every key, key id and
-//! nonce comes from the operating system's random source, and a failure of
-//! that source is an error. AES-256 is Category 5 and
-//! HMAC-SHA-256 with a 256-bit key Category 1 or above (NIST IR 8547
+//! wrapped under the key-encryption key, which is never in the database,
+//! through `ferrohealth-secret`'s `KeyWrap`: AES-256 key wrap with padding
+//! (RFC 5649) over the key id followed by the key, so a wrapped key moved
+//! to another row does not unwrap. The `subject_key` row is found by an
+//! HMAC-SHA-256 of the EHR id under a lookup key. Every key is 256 bits, a
+//! shorter one is refused, and key material is zeroed when it is dropped.
+//! Every key, key id and nonce comes from the operating system's random
+//! source, and a failure of that source is an error. AES-256 is Category 5
+//! and HMAC-SHA-256 with a 256-bit key Category 1 or above (NIST IR 8547
 //! section 4.1.3), so these stay post-quantum safe. No specification
 //! governs this: our own design.
 
 use aes_gcm::aead::common::getrandom;
 use aes_gcm::aead::{Aead as _, Generate as _, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
+use ferrohealth_secret::key_wrap::{DataKey, KeyWrap as _, KeyWrapError, LocalKeyWrap, Wrapped};
 use hmac::{Hmac, KeyInit, Mac as _};
 use sha2::Sha256;
 use uuid::Uuid;
@@ -30,8 +33,16 @@ use zeroize::Zeroizing;
 /// The length of every key: 256 bits.
 pub const KEY_BYTES: usize = 32;
 
-/// The algorithm id of a sealed value and of a wrapped key.
+/// The algorithm id of a sealed value.
 pub const SEAL_ALGORITHM: &str = "aes-256-gcm";
+
+/// The algorithm id of a wrapped key: AES-256 key wrap with padding
+/// (RFC 5649, NIST SP 800-38F KWP).
+pub const WRAP_ALGORITHM: &str = "aes-256-kwp";
+
+/// The one version of a key-encryption key: a rotation is a new key id
+/// (`docs/architecture.md` section 25.9).
+const KEK_VERSION: u32 = 1;
 
 /// The algorithm id of an EHR index and of a keyed worklist index.
 pub const INDEX_ALGORITHM: &str = "hmac-sha-256";
@@ -90,6 +101,9 @@ pub enum SealError {
     /// AES-GCM refused to seal.
     #[error("a value could not be sealed")]
     Seal,
+    /// The key-encryption key refused to wrap or unwrap a key.
+    #[error("the key-encryption key refused")]
+    Wrap(#[source] KeyWrapError),
     /// The operating system's random source failed, so no key, key id or
     /// nonce could be drawn.
     #[error("the operating system's random source failed")]
@@ -150,9 +164,9 @@ fn open_with(key: &KeyBytes, aad: &[u8], stored: &[u8]) -> Result<Zeroizing<Vec<
         .map_err(|_does_not_open| SealError::Open)
 }
 
-/// Checks that a row names [`SEAL_ALGORITHM`].
-fn seal_algorithm(found: &str) -> Result<(), SealError> {
-    if found == SEAL_ALGORITHM {
+/// Checks that a row names the algorithm `expected`.
+fn check_algorithm(expected: &str, found: &str) -> Result<(), SealError> {
+    if found == expected {
         Ok(())
     } else {
         Err(SealError::Algorithm {
@@ -424,20 +438,22 @@ impl SubjectKey {
         algorithm: &str,
         stored: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, SealError> {
-        seal_algorithm(algorithm)?;
+        check_algorithm(SEAL_ALGORITHM, algorithm)?;
         with_aad(self.key_id, column.into(), |aad| {
             open_with(&self.key, aad, stored)
         })
     }
 }
 
-/// The additional data of a wrapped key: its key id and the column.
-const WRAPPED_COLUMN: &str = "subject_key.wrapped_key";
+/// The length of a subject key's id at the head of its wrapped plaintext.
+const KEY_ID_BYTES: usize = 16;
 
-/// A key-encryption key, held outside the store and its backups.
+/// A key-encryption key, held outside the store and its backups, which
+/// wraps the subject keys through `ferrohealth-secret`'s [`LocalKeyWrap`].
 pub struct Kek {
     id: String,
     key: KeyBytes,
+    wrap: LocalKeyWrap,
 }
 
 impl std::fmt::Debug for Kek {
@@ -486,7 +502,10 @@ impl Kek {
     pub fn new(id: impl Into<String>, bytes: &[u8]) -> Result<Self, SealError> {
         let id = id.into();
         let key = key_bytes(&id, bytes)?;
-        Ok(Self { id, key })
+        let wrap = LocalKeyWrap::new(id.clone())
+            .with_version(KEK_VERSION, key.as_slice())
+            .map_err(SealError::Wrap)?;
+        Ok(Self { id, key, wrap })
     }
 
     /// Returns the key's id, which every wrapped key names.
@@ -495,16 +514,22 @@ impl Kek {
         &self.id
     }
 
-    /// Wraps `subject` under this key.
+    /// Wraps `subject` under this key, as [`WRAP_ALGORITHM`] over its key id
+    /// followed by the key.
     ///
     /// # Errors
     ///
-    /// Returns [`SealError::Seal`] when AES-GCM refuses and
-    /// [`SealError::Random`] when no nonce can be drawn.
+    /// Returns [`SealError::Wrap`] when the key wrap refuses.
     pub fn wrap(&self, subject: &SubjectKey) -> Result<Vec<u8>, SealError> {
-        with_aad(subject.key_id, Column::new(WRAPPED_COLUMN), |aad| {
-            seal_with(&self.key, aad, subject.key.as_slice())
-        })
+        // NOTE: RFC 5649 section 4.1 takes no additional data, so the key id is wrapped with the key.
+        let mut plaintext = Vec::with_capacity(KEY_ID_BYTES + KEY_BYTES);
+        plaintext.extend_from_slice(subject.key_id.as_bytes());
+        plaintext.extend_from_slice(subject.key.as_slice());
+        let wrapped = self
+            .wrap
+            .wrap(&DataKey::new(plaintext))
+            .map_err(SealError::Wrap)?;
+        Ok(wrapped.bytes)
     }
 
     /// Unwraps the key of `key_id` from `wrapped`, whose row names
@@ -512,21 +537,37 @@ impl Kek {
     ///
     /// # Errors
     ///
-    /// Returns [`SealError::Algorithm`] for another algorithm and
-    /// [`SealError::Open`] for a wrapped key that does not open.
+    /// Returns [`SealError::Algorithm`] for another algorithm,
+    /// [`SealError::Open`] for a wrapped key that fails its integrity check
+    /// or names another key id, and [`SealError::Wrap`] when the key wrap
+    /// refuses otherwise.
     pub fn unwrap_key(
         &self,
         key_id: Uuid,
         algorithm: &str,
         wrapped: &[u8],
     ) -> Result<SubjectKey, SealError> {
-        seal_algorithm(algorithm)?;
-        let opened = with_aad(key_id, Column::new(WRAPPED_COLUMN), |aad| {
-            open_with(&self.key, aad, wrapped)
-        })?;
+        check_algorithm(WRAP_ALGORITHM, algorithm)?;
+        let opened = self
+            .wrap
+            .unwrap(&Wrapped {
+                key_id: self.id.clone(),
+                version: KEK_VERSION,
+                bytes: wrapped.to_vec(),
+            })
+            .map_err(|refused| match refused {
+                KeyWrapError::Unwrap { .. } => SealError::Open,
+                other => SealError::Wrap(other),
+            })?;
+        let Some((wrapped_id, key)) = opened.expose().split_at_checked(KEY_ID_BYTES) else {
+            return Err(SealError::Open);
+        };
+        if wrapped_id != key_id.as_bytes() {
+            return Err(SealError::Open);
+        }
         Ok(SubjectKey {
             key_id,
-            key: key_bytes(&key_id.to_string(), &opened)?,
+            key: key_bytes(&key_id.to_string(), key)?,
             worklist: self.worklist_key(),
         })
     }
@@ -749,7 +790,7 @@ mod tests {
         let wrapped = kek.wrap(&subject).unwrap();
         let sealed = subject.seal("subject_key.ehr_id_sealed", b"ehr-2").unwrap();
         let unwrapped = kek
-            .unwrap_key(subject.key_id(), "aes-256-gcm", &wrapped)
+            .unwrap_key(subject.key_id(), "aes-256-kwp", &wrapped)
             .unwrap();
         assert_eq!(
             b"ehr-2".as_slice(),
@@ -760,27 +801,36 @@ mod tests {
         );
         let other = test_kek().generate_key().unwrap();
         assert!(matches!(
-            kek.unwrap_key(other.key_id(), "aes-256-gcm", &wrapped),
+            kek.unwrap_key(other.key_id(), "aes-256-kwp", &wrapped),
             Err(SealError::Open)
         ));
         assert!(matches!(
             Kek::new("kek-2", &[8; 32]).unwrap().unwrap_key(
                 subject.key_id(),
-                "aes-256-gcm",
+                "aes-256-kwp",
                 &wrapped
             ),
             Err(SealError::Open)
         ));
     }
 
-    // The value and the wrapped key were written by the aes-gcm 0.10.3 build.
-    #[test]
-    fn a_value_and_a_key_sealed_by_the_aes_gcm_0_10_build_still_open() {
-        let subject = SubjectKey {
+    /// The wrapped form of [`known_subject`] under the key `[7; 32]`.
+    const PINNED_WRAP: &str = "bbf4e740ae983e5d44e293d53b886ed3d898a7871b06a8f7f9316efa1857ff2d\
+                               521cad5a8db20426bebfc68a251137d2270e983aa196ebb9";
+
+    /// The subject key both known-answer cases hold.
+    fn known_subject() -> SubjectKey {
+        SubjectKey {
             key_id: Uuid::from_bytes([0x22; 16]),
             key: zeroize::Zeroizing::new([0x11; 32]),
             worklist: zeroize::Zeroizing::new([0x33; 32]),
-        };
+        }
+    }
+
+    // The value was written by the aes-gcm 0.10.3 build.
+    #[test]
+    fn a_value_sealed_by_the_aes_gcm_0_10_build_still_opens() {
+        let subject = known_subject();
         let sealed =
             hex::decode("235fc98c2aebc11f310d3f138ef9811677a1c11942f6b1bb984082cd16c4af32edef88")
                 .unwrap();
@@ -791,16 +841,45 @@ mod tests {
                 .unwrap()
                 .as_slice()
         );
-        let wrapped = hex::decode(
-            "db77261bf44c5016977f7a969b8aef7b9c6996321f563bd0075c3521fd1885b9\
-             a4873aa917768966adcc35514f279fe79e2567655031bb3d28e9fd96",
-        )
-        .unwrap();
-        let unwrapped = Kek::new("kek-1", &[7; 32])
-            .unwrap()
-            .unwrap_key(subject.key_id(), "aes-256-gcm", &wrapped)
+    }
+
+    // RFC 5649 key wrap is deterministic, so the stored form of one key under
+    // one key-encryption key is fixed.
+    #[test]
+    fn a_wrapped_key_has_its_pinned_rfc_5649_form_and_unwraps_from_it() {
+        let subject = known_subject();
+        let kek = Kek::new("kek-1", &[7; 32]).unwrap();
+        let wrapped = kek.wrap(&subject).unwrap();
+        assert_eq!(hex::decode(PINNED_WRAP).unwrap(), wrapped);
+        let unwrapped = kek
+            .unwrap_key(subject.key_id(), "aes-256-kwp", &wrapped)
             .unwrap();
         assert_eq!([0x11; 32], *unwrapped.key);
+    }
+
+    #[test]
+    fn a_key_wrapped_under_one_key_encryption_key_does_not_unwrap_under_another() {
+        let subject = known_subject();
+        let wrapped = Kek::new("kek-1", &[7; 32]).unwrap().wrap(&subject).unwrap();
+        assert!(matches!(
+            Kek::new("kek-1", &[8; 32]).unwrap().unwrap_key(
+                subject.key_id(),
+                "aes-256-kwp",
+                &wrapped
+            ),
+            Err(SealError::Open)
+        ));
+    }
+
+    #[test]
+    fn a_wrapped_key_under_another_algorithm_id_is_refused() {
+        let subject = known_subject();
+        let kek = Kek::new("kek-1", &[7; 32]).unwrap();
+        let wrapped = kek.wrap(&subject).unwrap();
+        assert!(matches!(
+            kek.unwrap_key(subject.key_id(), "aes-256-gcm", &wrapped),
+            Err(SealError::Algorithm { .. })
+        ));
     }
 
     #[test]
