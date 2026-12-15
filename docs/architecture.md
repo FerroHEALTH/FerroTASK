@@ -123,7 +123,7 @@ fixtures with no server (section 9.1).
 |---|---|---|
 | Task Planning 2.0.0, FerroHEALTH draft (`docs/drafts/proc/`) | FerroHEALTH draft, written because PROC Release-1.7.0 is RETIRED and its development line PAUSED (SPECPROC-56) | the design FerroTASK executes, sections 4, 5 and 7 |
 | Decision Language (DL), PROC | PAUSED; execution model "TBD" | not implemented; the Task Planning draft leaves it out and calls CDS decision modules, section 5.3 |
-| TP Visual Modelling Language (TP-VML), PROC | PAUSED | read as iconography for the console's plan graph, no interchange format |
+| TP Visual Modelling Language (TP-VML), PROC | PAUSED | not adopted by the draft; iconography the console's plan graph takes only once the draft adopts it (Q12), no interchange format |
 | Expression Language (EL), LANG development | DEVELOPMENT | the language of TP conditions, parsed by the EL parser of the family's `openehr-lang` crate, section 5.1 |
 | CDS 3.0.0, FerroHEALTH draft (`docs/drafts/cds/`) | FerroHEALTH draft | decision modules, their data requirements and their evaluation, sections 5, 6 and 9 |
 | GDL2, CDS Release 2.0.1 | STABLE | not implemented; decision modules follow the CDS 3.0.0 draft (owner decision of 2026-12-10) |
@@ -2891,9 +2891,12 @@ The extension member `codes` names each `openehr_proc` or `openehr_cds`
 code as `{terminology, code}`, `violations` each rule and JSON pointer, a
 CDR failure `upstream_status`, `refusal_class` and `cdr_request_id` (never
 its body, section 9.1), and a record lost in a restore `restore_point`; a
-`detail` names no clinical value, identifier or token. The statuses are
-ITS-REST's: `400`, `404` (absent or unreadable), `409` (refused by the
-state), `412`, `422`, `502` (a CDR failure) and `503`.
+`detail` names no clinical value, identifier or token. The types, each
+with one fixed title (RFC 9457 §4), are `invalid-request` `400`,
+`unauthenticated` `401`, `forbidden` `403`, `not-found` `404` (absent or
+unreadable), `conflict` `409` (refused by the state), `lost-in-restore`
+`410`, `version-conflict` `412`, `unprocessable` `422`, `failed` `500`,
+`cdr-failed` `502` and `unavailable` `503`.
 
 **The resources.** Each draft's chapter holds the full table; in short:
 
@@ -2916,11 +2919,8 @@ state), `412`, `422`, `502` (a CDR failure) and `503`.
 
 Outside the binding stay CDS Hooks 2.0.1 under `{base}/cds-services` with
 its own paths, shapes and JWT rules (11.2), the SMART and OAuth 2.0
-discovery and token exchange, and the health routes and the operator API,
-which carry no clinical data. The operator API, which the console reads,
-returns no EHR id, no clinical value and no CDR or terminology error body;
-a failed call appears there as the upstream status, the typed refusal
-class and the request id only (sections 9.1 and 12).
+discovery and token exchange, and the health routes and the operator API
+of section 12, which carry no clinical data and refuse as above.
 
 ### 11.2 CDS Hooks 2.0.1
 
@@ -3374,7 +3374,8 @@ draft's closed list: `plan-<definitionId>`, `execution-<definitionId>` and
 `task-<definitionId>` (PROC), `module-<moduleId>` and
 `evaluation-<moduleId>` (CDS), and `admin-<area>` for the governance
 records with no clinical data (`setting`, `user_mapping`, `halt`,
-`safe_mode`, `subscription`, `change_request`). A pattern such as
+`safe_mode`, `subscription`, `change_request`) and the operator API's reads
+(`operator`, section 12). A pattern such as
 `org.example::*` matches as a `<templateId>` does. `ferrohealth-smart`
 parses and enforces them as product families
 (`openehr::smart_scopes::Extension`), registered once in
@@ -3442,62 +3443,80 @@ the record is built: FerroTASK's own design, in FerroBRIDGE's shape.
 ## 12. The operator console
 
 `app/ferrotask-console` is its own binary and image, a client of the operator
-API only, drawn on its server with FerroUI (`ferrohealth-ui`, pinned exactly),
-in the console discipline of FerroBRIDGE's console:
+API only, built as FerroUI's consumer guide (`docs/consoles.md` at the tag of
+the `ferrohealth-ui` pin) says a console builds:
 
-- each request read once, and the page its path names drawn whole from
-  FerroUI components;
-- forms posting to their own page;
-- no WebAssembly, no npm, no authored script or inline style;
-- the CSP `script-src 'self'; style-src 'self'`;
-- sign-in through `ferrohealth-session`.
+- each request read once and its page drawn whole from FerroUI components,
+  with no script, component or icon of its own (a missing part is FerroUI's);
+- a form that changes state answers `303 See Other` with a flash; one that
+  changes nothing, such as a refused settings change, answers its own post
+  with the page, the posted fields and the failing field paths;
+- an instance listing posts its page, size and sort, keeping them out of the
+  URL (FerroUI's console rules, §0);
+- no WebAssembly, no npm, and the CSP `default-src 'self'; script-src 'self';
+  style-src 'self'`;
+- a boundary test that holds `ferrotask-operator-api` as the one workspace
+  crate it links.
 
-A missing component is a FerroUI issue, with no local copy. A boundary test
-holds which workspace crates it links. The console is planned for v0.0.6
-(section 18).
+The console authors no definition: the plan builder does, its own SMART app
+with its own client registration, planned for v0.0.7 (#1036).
+
+**Sign-in and the token.** The operator signs in through `ferrohealth-session`
+by the code flow with PKCE, which SMART App Launch 2.2.0 asks of every app,
+as a confidential client with a client secret. That is SMART's MAY: the
+pinned crate offers no `private_key_jwt` for the asymmetric authentication
+SMART says such a client "SHOULD use" (FerroHEALTH/FerroSMART#1253). The
+console has no identity of its own at FerroTASK and calls the operator API
+with the operator's access token, audience `[auth] public_url`. An instance
+route needs `admin-operator.r` and the operator role; a settings, halt or
+held-commit page needs the scope and role 11.5, 25.10 and 25.11 give that
+step, and shows no instance data. At first start only the bootstrap
+administrator maps to a role (25.11), and names the operator role.
 
 **It shows no patient's identity and no clinical data.** No patient name,
 identifier, EHR id or clinical value appears on any page, and the console
-has no way to resolve an instance to a patient. What it shows about running
-instances is still personal data. An instance id with its plan, task states
-and history is pseudonymised data about one person, which "should be
-considered to be information on an identifiable natural person" (GDPR
-Recital 26). The controller can attribute it with information held
-elsewhere (the CDR's `workflow_id`, FerroTASK's encrypted link of section
-8.5). The console therefore treats it as personal data: each page is open
-only to the operator role the deployment names, and every view of an
-instance writes an operator audit record. It shows:
+cannot resolve an instance to a patient. What it shows is still personal
+data with no direct identifier (GDPR Recital 26), attributable through the
+CDR's `workflow_id` or FerroTASK's encrypted link (8.5), and data concerning
+health (Art 4(15)), since plan state reveals the care given; operators'
+access needs the controller's Art 9(2) ground. Instance pages are open to
+the operator role only, and every view of an instance writes the access
+record of 11.5, failing closed, as EHDS Annex II §3.2 asks of "every access
+event" by "other individuals": the operator, the patient summary category,
+the time, FerroTASK as origin and the instance's EHR, which the server holds
+and the console never receives. The console shows:
 
 - artefacts with their state, hash, author, approver and grants, and the load
   report of each;
 - deployments and the automation policy in force, including the deployment
   switch;
-- the plan definition graph, drawn with TP-VML's iconography where its
-  palette's terms allow (open question Q12);
-- running executions by their uid, with their plan, group and task
-  execution records, task states, timers and the history;
-- queues, commit points in the `commit pending` and `held` states
-  (sections 25.8 and 25.10) with the CDR status, the typed refusal class
-  and the request id only, timers overdue and scheduler health. The console
-  never shows a CDR or terminology error body, which FerroTASK discards
-  once mapped (section 9.1), and the operator follows the request id in the
-  CDR's own logs;
+- the plan definition graph, from FerroUI components over the draft's
+  definition model (plans joined by sub-plan and hand-off `target_plan`,
+  their groups, choice branches, discretionary items and task definitions,
+  each item's `repeat` and `exit`) with an execution's states over it;
+  TP-VML iconography waits until the draft adopts it (Q12);
+- running executions by their uid, each execution record with its
+  definition, the uids that link the records, its `status` or `state`,
+  `execution_number`, `iteration`, `chosen_branch`, `added_items`,
+  `priority` and times; `subject`, `ehr_id`, `encounter`, `based_on`,
+  `focus`, `owner`, `performer`, `business_status`, `entries`,
+  `reported_entries`, `decision_result` and every `CONTEXT_VALUE` stay out
+  (GDPR Art 5(1)(c), 25(2)). The history shows each event's sequence, verb,
+  time, states and the actor's kind and role, never the person or a payload;
+- queues, commit points in the `commit pending` and `held` states (25.8,
+  25.10) with the CDR status, the typed refusal class and the request id
+  only, never an error body (9.1), timers overdue and scheduler health;
 - acceptance and override rates per artefact (section 10.5);
 - the halt switches of section 25.10;
 - the runtime settings of section 25.11, each group with its version and
-  whether it still holds its default, with the forms that propose,
-  approve, refuse and withdraw a change;
+  whether it holds its default, with the forms that propose, approve,
+  refuse and withdraw a change;
 - the audit of operator actions.
 
-The console offers no action that opens the patient behind an instance. A
-support case that needs the patient goes through the customer's EHR or CDR,
-where the person handling it searches under their own access control and
-that system's logging, for example by the instance id in a committed entry's
-`workflow_id`.
-
-Ground: owner decision 8 (2026-12-09), worded as what the console holds:
-no direct identifier and no clinical value, with the pseudonymised instance
-data handled as personal data. The EHDS reading is in section 13.3.
+A support case that needs the patient goes through the customer's EHR or
+CDR, under that system's access control and logging, for example by the
+instance id in a committed entry's `workflow_id`. Ground: owner decision 8
+(2026-12-09); the EHDS reading is in section 13.3.
 
 ## 13. The regulatory frame
 
@@ -3520,10 +3539,12 @@ draft wording of the research pass, for a regulatory professional to review
 > classifying and validating them under Regulation (EU) 2017/745 where they
 > have a medical purpose.
 
-Every README, book page, release note and talk keeps to it. The words FerroTASK
-uses for its outputs are "rule output", "card" and "worklist item", never
-"alert", "warning" or "recommendation" as its own words, and never "decision
-support", "patient safety" or "improves outcomes".
+Its operator console is intended for running the service, never for
+patient care (section 12). Every README, book page, release note and talk
+keeps to it. The words FerroTASK uses for its outputs are "rule output",
+"card" and "worklist item", never "alert", "warning" or "recommendation" as
+its own words, and never "decision support", "patient safety" or "improves
+outcomes".
 
 ### 13.2 MDR
 
@@ -3552,43 +3573,31 @@ healthcare providers in patient care (Art 2(2)(k)). Plan state and rule
 outputs can themselves be category (a) data: Annex I lists "Medical alerts"
 and "Plan of care" among patient summary contents, and Recital 25 applies the
 rules to individual entries processed apart from the summary. **Design:**
-clinicians see FerroTASK's outputs in their own EPD, and the console is built
-to fall outside Art 2(2)(k) on its intended-purpose limb. The definition
-covers software that lets priority-category data be "viewed" and that is
-"intended by the manufacturer to be used by healthcare providers when
-providing patient care or by patients when accessing their electronic health
-data". The console is intended for operators running the service, and its
-intended purpose (13.1) and documentation say so. That is the ground FerroTASK
-rests on. The "viewed" limb does not carry it alone: the task states of a plan
-are pseudonymised plan-of-care data even with no identifier beside them. What
-the design adds is that nobody can use the console for patient care. It shows
-no direct identifier, no clinical value and no CDR or terminology error body.
-It has no way to resolve an instance to a patient (section 12), so nobody
-can use it to see a known patient's plan of care. A support case that needs
-the patient goes through the customer's EHR or CDR. The instance data is still
-personal data under the GDPR (Recital 26) and is handled as such (section 12).
-The engine API's exposure under "intermediated", which the Regulation does not
-define, remains (owner call OC2).
+clinicians see FerroTASK's outputs in their own EPD. The console is built to
+fall outside Art 2(2)(k) on its intended-purpose limb, "when providing
+patient care": the deploying organisation is itself a healthcare provider
+(Art 2(1)(b), Directive 2011/24/EU Art 3(g)), and the console is intended
+for running the service, never for patient care (13.1). The "viewed" limb
+does not carry it alone, since task states are plan-of-care data with no
+identifier beside them. The design makes the purpose hold: the console shows
+no direct identifier, clinical value or error body and cannot resolve an
+instance to a patient (section 12). The engine API's exposure under
+"intermediated", which the Regulation does not define, remains (owner call
+OC2).
 
 Art 25(2) bears on that question: "This Chapter shall not apply to general
-purpose software used in a healthcare environment." Chapter III holds the
-EHR system obligations (the harmonised components, self-certification).
-Recital 38 names "general-purpose middleware" among the software that
-"should not be considered to be an EHR system, even when used in a
-healthcare setting". Recital 38 also says EHR systems are those
-"specifically intended by the manufacturer to be used for processing one or
-more specific categories of electronic health data". FerroTASK's intended
-purpose (13.1) is a general-purpose workflow and rule engine with no
-clinical content, which supports reading it as general-purpose software
-under Art 25(2). Against that reading, FerroTASK is built for openEHR
-health data and its outputs can be category (a) data, so a reader may find
-it intended for health data in the Recital 38 sense. The research pass
-gives the Art 25(2) reading weight without settling it; it is part of OC2.
-The fallback keeps the engine able to adopt the
-family's two harmonised components without redesign. One `ehds-logging`
-record per access is already built in (section 11.5). An export of the
-outputs FerroTASK holds in the European exchange format through `eehrxf`
-would follow.
+purpose software used in a healthcare environment", Chapter III holding the
+EHR system obligations. Recital 38 names "general-purpose middleware" among
+software that "should not be considered to be an EHR system, even when used
+in a healthcare setting", and calls EHR systems those "specifically intended
+by the manufacturer to be used for processing one or more specific
+categories of electronic health data". FerroTASK's intended purpose (13.1),
+a general-purpose engine with no clinical content, supports the Art 25(2)
+reading; against it, FerroTASK is built for openEHR health data and its
+outputs can be category (a) data. The research pass leaves it open (OC2).
+The fallback keeps the engine able to adopt the family's two harmonised
+components without redesign: one `ehds-logging` record per access is built
+in (11.5), and an `eehrxf` export in the European format would follow.
 
 ### 13.4 AI Act
 
@@ -3621,9 +3630,9 @@ is proposed; none is planned.
 
   The measures themselves are the controller's.
 - **Art 4(5) and Recital 26:** subject identifiers are pseudonymised under
-  per-EHR keys wrapped by a key held outside the store (section 8.5), and
-  the console's instance data is handled as the pseudonymised personal data
-  it is (section 12).
+  per-EHR keys wrapped by a key held outside the store (section 8.5); the
+  console's instance data, which the CDR's `workflow_id` links, is handled
+  as health data with no direct identifier (section 12).
 - **Art 25:** FerroTASK reads only the paths an artefact binds, keeps no
   clinical value in its store by default, and logs no clinical payload.
 - **Art 15(1)(h):** the explanation endpoint (section 11.4).
@@ -4207,7 +4216,7 @@ flowchart LR
 | Entity tags | a strong `ETag` on every record a client changes under `If-Match`, compared by the strong comparison | RFC 9110 §13.1.1 and §8.8.3.2; ITS-REST's weak `ETag` never matches under them (11.1, #760): FerroTASK's own decision |
 | CDS Hooks answers | `200` with an empty card list only for a completed evaluation with nothing fired; `503` with or without `Retry-After`, `401`, `403` or `500` for every failure, logged, a CDR `401` or `403` answered `403`; no `412`, since FerroTASK reads no FHIR; no `systemActions`; p99 400 ms at the service with the exchanged token cached in memory | CDS Hooks 2.0.1 (empty cards, 4xx and 5xx, "on the order of 500 ms"); `reliability.md` (11.2) |
 | Art 8 | every user-facing CDR read on a token issued for the user; background reads under FerroTASK's service identity, which must be bound by every restriction on the EHR whoever it names; A2b unavailable unless the CDR declares that (the capability `ferroehr-restriction-binds-system` in its SMART discovery document), read once the CDR is reached and re-checked periodically; worklist items re-checked under the user's token at list time; an A2b output only with every bound input present; a CDR `404` for the EHR read as absent inputs | EHDS Art 8; FerroEHR `access_eval/directive.rs` binds a system caller's reads by every restriction and `smart/discovery.rs` declares it (11.3, 9.1) |
-| Console | FerroUI, server-drawn; no direct identifier, no clinical value, no CDR or terminology error body (status, typed class and request id only) and no instance-to-patient resolution; its pseudonymised instance data role-gated and every view logged | owner decision 8; GDPR Recital 26; EHDS Art 2(2)(k) (12, 13.3) |
+| Console | FerroUI, server-drawn; no direct identifier, no clinical value, no CDR or terminology error body (status, typed class and request id only) and no instance-to-patient resolution; its instance data, health data with no direct identifier, open to the operator role only and every view recorded as an access | owner decision 8; GDPR Recital 26, Art 4(15), 9; EHDS Art 2(2)(k), Annex II §3.2 (12, 13.3) |
 | Examples | vendored verbatim, kept out of the binary; FerroTASK's own conformance cases per rule of the drafts' Conformance chapters | owner decision 7 (14) |
 
 ## 20. Open questions
@@ -4889,7 +4898,6 @@ names every change.
 | `cds_clients` | runtime | each trusted client: its `iss`, its `jku` allow-list or the `jwks_uri` of the key set it handed over, the clock tolerance, its card language and the `algorithms` its JWT may use, a narrowing of the default list (11.2, 25.5, 26.4); the user mapping stays its own control-plane table (11.3) |
 | `cdr` | runtime | the ITS-REST base URL, the `subject_namespace`, the scope ceiling of the token exchange, the lifetime of a CDS Hooks user assertion (60 s by default, at most 300 s), the interval at which the declared capability is read again, the AQL poll interval with its bound on queries in flight, and the change feed reader, none by default (9.3, 9.5, 11.3) |
 | `systems` | runtime | the endpoint of each organisation an `EXTERNAL_REQUEST_TASK` posts to, and the systems a `SYSTEM_REQUEST_TASK`'s `SYSTEM_CALL` reaches, each with every operation FerroTASK may call: its endpoint, its signature and its one action class; every one of them may send callbacks, each as the OAuth 2.0 client its `client_id` names (7.6, 10.1, 11.1) |
-
 | `limits` | runtime | the evaluation concurrency per CDS client and per API client (25.6); the HTTP request limits stay under `[server]` |
 | `locale` | runtime | the deployment's default card and worklist language (25.5), its IANA time zone (25.3) and its ISO 3166-1 alpha-2 territory, which an unattended score's composition names (9.4) |
 | `roles` | runtime | the role claims that name the clinical approver, the privacy officer, the operator, the reviewing role, the assigner (the right to assign and reassign a task, 7.7) and the record corrector (the right to correct records, 7.3), the author identity table of 10.2, and the `performers` list that maps a role claim to a `PERFORMER_SPEC` role code (7.7); the administrator claim is bootstrap |
@@ -4910,37 +4918,30 @@ CDR URL applies to the next call, and a call in flight finishes against
 the old one. A time zone change applies to timers created after it, since
 each timer keeps the rule and zone it came from (25.3).
 
-**Validation before storage.** Each group has a typed schema in the server
-crate, versioned by the settings schema version, with every field typed
-and every unknown field refused. A write names the group, the settings
-version it replaces (`If-Match`) and the new value. The server checks
-types, ranges and cross-references, such as an IANA zone in the pinned tz
-database, a BCP 47 language tag, an `https` URL, a retention period at or
-above the floor, a terminology id spelled once, a role claim no two roles
-share, and the CDR declaration of section 11.3 before `unattended_clinical`
-turns on. It refuses an invalid value with `422` and every failing field
-path before anything is stored, and answers `412` to an `If-Match` that
-names an older version. A valid write commits the row, its outbox entry
-and its access record in one transaction. Approving a pending proposal
-validates it again against the settings current at that moment.
-`ferrotask artefact check` reads the settings from the store it is pointed
-at, or from a settings document in the same schema for an offline check:
-a JSON object with `schema_version` and every group under `settings`, a
-missing group at its default. It takes the OPTs the artefact's paths
-resolve against as files (`--template`, once per template, each keyed by
-the `template_id` it states), so it reads no CDR, prints the load report
-and exits 1 when an artefact or the settings document is refused. It
-loads the artefact files in the order given into one set, so a file may
-depend on one before it: a PROC 2.0.0 `WORK_PLAN` or `TASK_DEFINITION`
-through `ferrotask-tp`, each refusal printed with its rule (D1 to D9) and
-JSON pointer, and a CDS 3.0.0 `DECISION_MODULE` through `ferrotask-cds`'s
-module set, against the OPT files as served templates and with the keys
-`--trust NAMESPACE=FILE` names as the keys the deployment trusts, each an
-ML-DSA public key in a JSON Web Key of key type `AKP` (RFC 9964), so a
-`published` module's signature is checked offline; each refusal is printed
-with its load code. A definition's
-decision calls resolve against the modules loaded before it. FerroTASK's
-own design.
+**Validation before storage.** Each group has a typed schema in
+`ferrotask-operator-api`, which the console compiles against too, versioned
+by the settings schema version, with every field typed and every unknown
+field refused; the checks that need the server's state stay in it. A write
+names the group, the settings version it replaces (`If-Match`) and the new
+value. The server checks types, ranges and cross-references, such as an IANA
+zone in the pinned tz database, a BCP 47 language tag, an `https` URL, a
+retention period at or above the floor, a terminology id spelled once, a
+role claim no two roles share, and the CDR declaration of section 11.3
+before `unattended_clinical` turns on. It refuses an invalid value with
+`422` and every failing field path before anything is stored, and answers
+`412` to an `If-Match` that names an older version. A valid write commits
+the row, its outbox entry and its access record in one transaction.
+Approving a pending proposal validates it again against the settings current
+at that moment. `ferrotask artefact check` runs the same loaders offline
+against a settings document in this schema (`schema_version` and every
+group under `settings`, a missing group at its default) or the settings of
+the store it is pointed at, with the OPTs as files and the trusted ML-DSA
+keys as JSON Web Keys of key type `AKP` (RFC 9964), so it reads no CDR and
+checks a `published` module's signature. It loads the files in the order
+given into one set, so a definition's decision calls resolve against the
+modules before it, prints each refusal with its rule (D1 to D9) or load
+code and JSON pointer, and exits 1 on a refusal (`--help` names the flags).
+FerroTASK's own design.
 
 **Schema changes are migrations from v0.1.0 on.** Until then a group's
 schema changes in place and a database is recreated, as the store's schema
