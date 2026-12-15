@@ -1,1 +1,0 @@
-- `ferrohealth-server` 0.17.0 and `ferrohealth-usage-report` 0.10.0. Responses are compressed at level 3 by default, set by the new `[server] compression_level` (1 to 9), where 0.16 coded gzip at 6 and Brotli at 4. A product's own problem body keeps every member it wrote.
