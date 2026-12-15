@@ -64,3 +64,5 @@ Owner, 2026-12-09, on the FerroTASK regulatory study:
 - AES-256-GCM, HMAC-SHA-256 with 256-bit keys and SHA-256 stay (NIST IR 8547 §4.1.3), and every signature, digest, chain hash and sealed value names its algorithm, so a later change needs no data migration.
 
 **How to apply:** never add an Ed25519-only, RSA or ECDSA signature of FerroTASK's own, a TLS library other than rustls over aws-lc-rs, or a FerroTASK cryptography crate; a family crate that lacks a post-quantum piece gets an issue on its repository. Related: [[no-half-solutions]].
+
+**Spec drafts (owner, 2026-12-13):** the PROC 2.0.0 and CDS 3.0.0 drafts split into three layers: a core model openEHR could adopt, an optional service/REST binding, and a separate FerroHEALTH governance profile (grants, deployments, contests, EHDS categories, product error codes). They carry openEHR's own specification licences, as RM and AM do: CC BY-ND 3.0 for the text and CC BY-SA 3.0 for the computable artefacts (BMM, schemas), not BUSL. Normative draft edits land in their own spec PRs, never inside a feature PR.

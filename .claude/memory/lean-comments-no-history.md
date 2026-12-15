@@ -31,6 +31,13 @@ PRs fill the shared CI runners and delay the work that matters (owner
 2026-11-23: "do not create these docs reductions in the other repos, only in
 FerroEHR"). Other repos apply the rule to the code they change.
 
+**Docs too (owner, 2026-12-12):** READMEs, CLAUDE.md, architecture and
+every other doc describe only the current state. Superseded or old
+information is deleted, never recorded: no "replaces", "no longer",
+"previously", "superseded by", reversed-decision notes or migration history.
+A decision states what holds and its ground. "That will only add to more
+clutter and confusion."
+
 **How to apply:** every worker brief carries the rule; review every diff's
 comments for history and length; a ceiling or budget constant gets at most
 its reason in one line (the issue number), never its measurement trail. A

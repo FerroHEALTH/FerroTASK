@@ -180,7 +180,8 @@ Every learning is a tracked file here with an index line below
   issue), 16 (a small bootstrap TOML file, every operational setting a
   runtime setting in the store) plus no fork
   before the TP licence outcome, the architecture review gate, reuse of
-  family crates and post-quantum safe from the start (17)
+  family crates, post-quantum safe from the start (17) and the three-layer
+  spec drafts under openEHR's licences (2026-12-13)
 - [FerroUI in scope for components](ferroui-in-scope-for-components.md):
   Workers may change FerroUI to add or improve components a product needs;
   FerroUI is no longer excluded for that
@@ -224,3 +225,16 @@ Every learning is a tracked file here with an index line below
   and CDS specifications keep no migration path and no compatibility with
   PROC 1.7.0 or GDL2 2.0.1; FerroTASK is the first real implementation
   (owner 2026-12-10)
+- [Check before replacing a worker](check-before-replacing-a-worker.md): a
+  resumed worker may still act after a "finished" notification; look for its
+  PRs, commits and worktree, and stop it first, before starting a replacement
+- [Close superseded PRs](close-superseded-prs.md): the orchestrator closes a PR
+  whose work another merged PR delivered, with a "Delivered by #N" comment
+  (owner 2026-12-13, every family repo)
+- [Publish dispatch approved](publish-dispatch-approved.md): the orchestrator
+  dispatches publish-crates and publish-chart and approves the crates.io
+  deployment itself once a release is ready (owner, standing)
+- [FerroTASK state 2026-12-15](ferrotask-state-2026-12-15.md): v0.0.5 tagged
+  with a draft release and an open milestone, the v0.0.6 timing call, the
+  builder (#1036), the v0.0.6 review gate (#84) and the measured performance
+  budgets

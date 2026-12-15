@@ -14,4 +14,6 @@ FerroBRIDGE (v0.0.30), FerroFED (v0.0.22) and FerroPIX (v0.0.45) are still on th
 
 **How to apply:** file and milestone new work in the active v0.0.x milestone; create the next v0.0.(x+1) when the active one is cut; v0.1.0 (and FerroTERM's v0.5.0, FerroSMART's ferrosmart-v0.9.0) hold the docs rewrite and what the stable release needs, nothing urgent. See [[active-milestone-only]].
 
+Owner 2026-12-14, repeated: "nothing is stable yet", so work goes to the next v0.0.x milestone (FerroBRIDGE v0.0.37 and so on), never to v0.1.0 as a placeholder for blocked or later work. On that day the orchestrator moved open issues out of v0.1.0 and v0.2.0 into FerroBRIDGE v0.0.37, FerroFED v0.0.27 and FerroTASK v0.0.7. FerroPIX's v0.2.0 performance programme stayed where it is, because the owner put it there on purpose.
+
 FerroPIX (owner 2026-11-26): v0.0.46 is the next v0.0.x milestone for ready work; v0.1.0 holds the documentation rewrite (#826); v0.2.0 holds the large performance programme (#752, #712). Upstream reports stay without a milestone.
