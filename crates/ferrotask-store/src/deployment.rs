@@ -15,12 +15,14 @@
 
 use std::fmt;
 
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 use serde_json::value::RawValue;
 use sqlx::{PgConnection, Postgres, Transaction};
 
 use crate::artefact::{ArtefactError, Use, admit};
 use crate::halt::{HaltError, in_force};
 use crate::journal::{JournalError, JournalSigner, SinkView, append};
+use crate::page::Window;
 
 /// The id of a deployment, a UUID the store makes for its first version.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -99,6 +101,9 @@ pub enum DeploymentError {
     /// The artefact's approval could not be read.
     #[error("the artefact's approval could not be read")]
     Artefact(#[source] ArtefactError),
+    /// A deployed artefact's kind is none this build reads.
+    #[error("a deployed artefact's kind is none this build reads")]
+    Kind,
     /// The deployment id names no deployment.
     #[error("no deployment {0} exists")]
     UnknownDeployment(DeploymentId),
@@ -430,4 +435,65 @@ pub async fn revisions(
             set_at,
         })
         .collect())
+}
+
+/// One deployment at its latest version, as a listing names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    /// The deployment id.
+    pub deployment: DeploymentId,
+    /// The kind of the artefact it binds.
+    pub kind: ArtefactKind,
+    /// The complete identifier of that artefact.
+    pub declared_id: String,
+    /// The latest version.
+    pub current: Current,
+}
+
+/// Returns the deployments `window` selects, each at its latest version, by
+/// deployment id.
+///
+/// # Errors
+///
+/// Returns [`DeploymentError::Kind`] for an artefact kind this build does
+/// not read and [`DeploymentError::Store`] when the read fails.
+pub async fn listed(
+    conn: &mut PgConnection,
+    window: Window,
+) -> Result<Vec<Listed>, DeploymentError> {
+    type Row = (String, String, String, i32, Vec<u8>, String, String, String);
+    let rows: Vec<Row> = window
+        .bind(sqlx::query_as(
+            "SELECT d.deployment_id::text, a.kind, a.declared_id, d.version, d.artefact_hash, \
+             d.settings::text, d.set_by, \
+             to_char(d.set_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
+             FROM (SELECT DISTINCT ON (deployment_id) * FROM deployment \
+                   ORDER BY deployment_id, version DESC) d \
+             JOIN artefact a ON a.content_hash = d.artefact_hash \
+             ORDER BY d.deployment_id OFFSET $1 LIMIT $2",
+        ))
+        .fetch_all(&mut *conn)
+        .await?;
+    rows.into_iter()
+        .map(
+            |(deployment, kind, declared_id, version, artefact_hash, settings, set_by, set_at)| {
+                Ok(Listed {
+                    deployment: DeploymentId::new(deployment),
+                    kind: match kind.as_str() {
+                        "tp" => ArtefactKind::Tp,
+                        "cds" => ArtefactKind::Cds,
+                        _ => return Err(DeploymentError::Kind),
+                    },
+                    declared_id,
+                    current: Current {
+                        version,
+                        artefact_hash,
+                        settings,
+                        set_by,
+                        set_at,
+                    },
+                })
+            },
+        )
+        .collect()
 }

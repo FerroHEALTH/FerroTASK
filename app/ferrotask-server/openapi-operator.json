@@ -3,7 +3,7 @@
   "info": {
     "title": "FerroTASK operator API",
     "version": "v1",
-    "description": "The operator console's reads of the running instances under /ferrotask/operator/v1, outside the drafts' REST binding (docs/architecture.md sections 11.1 and 12). Each answer carries the attributes section 12 keeps and no patient identifier, clinical value or context value. Every route needs user/admin-operator.r and the operator role, with the operator's own token, and every view writes an access record before it answers (section 11.5); a view whose record cannot be stored answers 503 and shows nothing. Every refusal is RFC 9457 problem details whose codes extension member names its openehr_proc codes. The settings, halts, held commit points and change requests keep their one address in the REST API.",
+    "description": "The operator console's reads under /ferrotask/operator/v1, outside the drafts' REST binding (docs/architecture.md sections 11.1 and 12): the running instances, the deployments, the work queues, the acceptance and override counts per artefact and the operator actions. Each answer carries the attributes section 12 keeps and no patient identifier, clinical value, context value or error body. Every route needs user/admin-operator.r and the operator role, with the operator's own token. Every view of an instance writes an access record before it answers (section 11.5); a view whose record cannot be stored answers 503 and shows nothing. The reads tagged governance show no instance and write no access record. Every refusal is RFC 9457 problem details whose codes extension member names its openehr_proc codes. The settings, halts, held commit points, change requests and artefacts keep their one address in the REST API.",
     "license": {
       "name": "BUSL-1.1",
       "identifier": "BUSL-1.1"
@@ -212,6 +212,208 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HistoryPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/deployment": {
+      "get": {
+        "operationId": "list_deployments",
+        "summary": "List deployments",
+        "description": "One page of the deployments by deployment id, each at its latest version with the automation ceiling in force; its parameters and trigger bindings stay at GET /deployment/{deployment_id} of the REST API.",
+        "tags": [
+          "governance"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-operator.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "The first deployments.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "fetch",
+            "in": "query",
+            "required": false,
+            "description": "The most deployments.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/queue": {
+      "get": {
+        "operationId": "read_queues",
+        "summary": "Read the work queues",
+        "description": "The depth of every work queue and the scheduler's state, counted by the database clock at one instant.",
+        "tags": [
+          "governance"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-operator.r"
+            ]
+          }
+        ],
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The reading.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/acceptance_rate": {
+      "get": {
+        "operationId": "read_rates",
+        "summary": "Read the acceptance and override counts",
+        "description": "The cards each decision module issued and how many drew an accepted or an overridden CDS Hooks feedback item (section 10.5).",
+        "tags": [
+          "governance"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-operator.r"
+            ]
+          }
+        ],
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The counts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatePage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/operator_action": {
+      "get": {
+        "operationId": "list_operator_actions",
+        "summary": "List the operator actions",
+        "description": "One page of the signed control-plane journal's live entries, newest first, each with the person who took the step and what it touched; never its reason, a subject key or a sealed body.",
+        "tags": [
+          "governance"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-operator.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "The first entries.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "fetch",
+            "in": "query",
+            "required": false,
+            "description": "The most entries.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionPage"
                 }
               }
             }
@@ -912,6 +1114,338 @@
           "erased": {
             "type": "boolean",
             "description": "Whether its subject was erased, present only when true."
+          }
+        }
+      },
+      "DeploymentPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "deployments"
+        ],
+        "properties": {
+          "deployments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeploymentSummary"
+            },
+            "description": "The deployments of the page."
+          }
+        }
+      },
+      "DeploymentSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "uid",
+          "version",
+          "definition",
+          "kind",
+          "content_hash",
+          "data_category",
+          "deployed_by",
+          "deployed_time"
+        ],
+        "properties": {
+          "uid": {
+            "type": "string",
+            "description": "The deployment id."
+          },
+          "version": {
+            "type": "integer",
+            "description": "Its latest version."
+          },
+          "definition": {
+            "type": "string",
+            "description": "The complete identifier of the definition it deploys."
+          },
+          "kind": {
+            "enum": [
+              "cds",
+              "tp"
+            ],
+            "description": "A decision module or a work plan definition."
+          },
+          "content_hash": {
+            "type": "string",
+            "description": "The deployed artefact's content hash."
+          },
+          "automation_ceiling": {
+            "type": "string",
+            "description": "For a module, the deployment's AUTOMATION_CEILING in force, proposal when it names none."
+          },
+          "data_category": {
+            "type": "string",
+            "description": "The data category its results are retained as, terminology_id|code_string."
+          },
+          "deployed_by": {
+            "type": "string",
+            "description": "The subject of the person who wrote the version."
+          },
+          "deployed_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the version was written."
+          }
+        }
+      },
+      "QueueReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "measured_at",
+          "commit_points",
+          "dispatch",
+          "deliveries",
+          "journal",
+          "scheduler"
+        ],
+        "properties": {
+          "measured_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The database clock's instant of the reading."
+          },
+          "commit_points": {
+            "$ref": "#/components/schemas/CommitQueue"
+          },
+          "dispatch": {
+            "$ref": "#/components/schemas/DispatchQueue"
+          },
+          "deliveries": {
+            "$ref": "#/components/schemas/DeliveryQueue"
+          },
+          "journal": {
+            "$ref": "#/components/schemas/JournalQueue"
+          },
+          "scheduler": {
+            "$ref": "#/components/schemas/SchedulerState"
+          }
+        }
+      },
+      "CommitQueue": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "intent",
+          "commit_pending",
+          "held"
+        ],
+        "properties": {
+          "intent": {
+            "type": "integer",
+            "description": "Points in intent."
+          },
+          "commit_pending": {
+            "type": "integer",
+            "description": "Points in commit pending."
+          },
+          "held": {
+            "type": "integer",
+            "description": "Points held by a halt."
+          },
+          "next_attempt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The earliest next attempt of a point in intent or commit pending."
+          }
+        }
+      },
+      "DispatchQueue": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "due",
+          "held",
+          "open",
+          "cancellations_owed"
+        ],
+        "properties": {
+          "due": {
+            "type": "integer",
+            "description": "Available tasks the dispatch lane has still to decide."
+          },
+          "held": {
+            "type": "integer",
+            "description": "Available tasks held until the settings or a context value change."
+          },
+          "open": {
+            "type": "integer",
+            "description": "Dispatches sent and not yet closed."
+          },
+          "cancellations_owed": {
+            "type": "integer",
+            "description": "Cancellations owed to a dispatch's target."
+          }
+        }
+      },
+      "DeliveryQueue": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "failing"
+        ],
+        "properties": {
+          "failing": {
+            "type": "integer",
+            "description": "Event deliveries whose last attempt failed."
+          }
+        }
+      },
+      "JournalQueue": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "unpublished"
+        ],
+        "properties": {
+          "unpublished": {
+            "type": "integer",
+            "description": "Live journal entries the sink has not yet taken."
+          }
+        }
+      },
+      "SchedulerState": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "armed",
+          "overdue",
+          "firing"
+        ],
+        "properties": {
+          "armed": {
+            "type": "integer",
+            "description": "Armed timers not yet due."
+          },
+          "overdue": {
+            "type": "integer",
+            "description": "Timers due and not yet claimed."
+          },
+          "oldest_overdue": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The due instant of the oldest overdue timer."
+          },
+          "firing": {
+            "type": "integer",
+            "description": "Timers claimed and not yet fired."
+          }
+        }
+      },
+      "RatePage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "artefacts"
+        ],
+        "properties": {
+          "artefacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtefactRate"
+            },
+            "description": "One entry per decision module that issued a card."
+          }
+        }
+      },
+      "ArtefactRate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "definition",
+          "content_hash",
+          "cards",
+          "accepted",
+          "overridden"
+        ],
+        "properties": {
+          "definition": {
+            "type": "string",
+            "description": "The module's complete identifier."
+          },
+          "content_hash": {
+            "type": "string",
+            "description": "Its content hash."
+          },
+          "cards": {
+            "type": "integer",
+            "description": "The cards it issued."
+          },
+          "accepted": {
+            "type": "integer",
+            "description": "The cards with an accepted feedback item."
+          },
+          "overridden": {
+            "type": "integer",
+            "description": "The cards with an overridden feedback item."
+          }
+        }
+      },
+      "ActionPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorAction"
+            },
+            "description": "The actions of the page."
+          }
+        }
+      },
+      "OperatorAction": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sequence",
+          "type",
+          "signing_role"
+        ],
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "description": "The entry's journal sequence."
+          },
+          "type": {
+            "type": "string",
+            "description": "The entry type."
+          },
+          "signing_role": {
+            "enum": [
+              "application",
+              "privacy",
+              "signer"
+            ],
+            "description": "The role whose key signed it."
+          },
+          "actor": {
+            "type": "string",
+            "description": "The subject of the person who took the step."
+          },
+          "step": {
+            "type": "string",
+            "description": "The state a settings step moved its row to."
+          },
+          "artefact": {
+            "type": "string",
+            "description": "The content hash of the artefact it touched."
+          },
+          "deployment": {
+            "type": "string",
+            "description": "The deployment it wrote."
+          },
+          "group": {
+            "type": "string",
+            "description": "The settings group it changed."
+          },
+          "scope": {
+            "type": "string",
+            "description": "The halt switch it set or released."
           }
         }
       }

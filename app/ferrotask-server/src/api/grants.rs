@@ -32,6 +32,7 @@ use ferrotask_engine::automation::approval::{
 use ferrotask_engine::automation::class::A2bAction;
 use ferrotask_engine::automation::load::{Handling, LoadReport};
 use ferrotask_engine::governance::{Art9Ground, Art22Ground};
+use ferrotask_operator_api::artefact::ApprovalRecord;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::approval::{self, Enabling, GrantRow, Withdrawal};
 use ferrotask_store::artefact::ApprovalState;
@@ -100,59 +101,37 @@ pub(crate) fn row_id(text: &str) -> Option<i64> {
     text.strip_prefix(ROW)?.parse().ok()
 }
 
-/// A grant row as the API describes it.
-#[derive(Debug, Serialize)]
-pub(crate) struct Described {
-    #[serde(rename = "_type")]
-    kind: &'static str,
-    uid: String,
-    #[serde(skip)]
-    pub(crate) at_micros: i64,
-    artefact: String,
-    state: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    withdraws: Option<String>,
-    outputs: Vec<String>,
-    tasks: Vec<String>,
-    approver: String,
-    at: String,
-    reason: String,
-    risk_reference: String,
-    art22: String,
-    art9: String,
-    measures_reference: String,
-    assessment_reference: String,
-    templates: Vec<String>,
-}
-
-impl Described {
-    fn of(row: GrantRow) -> Result<Self, ApiError> {
-        let at = jiff::Timestamp::from_microsecond(row.at_micros)
-            .map_err(|error| ApiError::store(&error))?;
-        Ok(Self {
-            kind: if row.withdraws.is_some() {
-                "GRANT_WITHDRAWAL"
-            } else {
-                "AUTOMATION_GRANT"
-            },
-            uid: format!("{ROW}{}", row.id),
-            at_micros: row.at_micros,
-            artefact: hex::encode(row.artefact),
-            state: row.state,
-            withdraws: row.withdraws.map(|grant| format!("{ROW}{grant}")),
-            outputs: row.outputs,
-            tasks: row.tasks,
-            approver: row.approver,
-            at: at.to_string(),
-            reason: row.reason,
-            risk_reference: row.risk_reference,
-            art22: row.art22_ground,
-            art9: row.art9_ground,
-            measures_reference: row.measures_reference,
-            assessment_reference: row.dpia_reference,
-            templates: row.templates.iter().map(hex::encode).collect(),
-        })
-    }
+/// The grant or withdrawal row `row` as an approval record.
+///
+/// # Errors
+///
+/// [`proc::UNAVAILABLE`] for a stored time that does not read.
+fn grant_record(row: GrantRow) -> Result<ApprovalRecord, ApiError> {
+    let at = jiff::Timestamp::from_microsecond(row.at_micros)
+        .map_err(|error| ApiError::store(&error))?;
+    let withdrawal = row.withdraws.is_some();
+    let grant = ferrotask_operator_api::artefact::Grant {
+        uid: format!("{ROW}{}", row.id),
+        artefact: hex::encode(row.artefact),
+        state: row.state,
+        withdraws: row.withdraws.map(|grant| format!("{ROW}{grant}")),
+        outputs: row.outputs,
+        tasks: row.tasks,
+        approver: row.approver,
+        at: at.to_string(),
+        reason: row.reason,
+        risk_reference: row.risk_reference,
+        art22: row.art22_ground,
+        art9: row.art9_ground,
+        measures_reference: row.measures_reference,
+        assessment_reference: row.dpia_reference,
+        templates: row.templates.iter().map(hex::encode).collect(),
+    };
+    Ok(if withdrawal {
+        ApprovalRecord::Withdrawal(grant)
+    } else {
+        ApprovalRecord::Grant(grant)
+    })
 }
 
 /// The grant `body` asks for on the artefact `hash`, enabled by the
@@ -321,13 +300,12 @@ fn grant_tag(row: &GrantRow) -> Tag {
 /// `Location` among the approval rows.
 fn created(id: &str, row: GrantRow, headers: &HeaderMap) -> Result<Response, ApiError> {
     let tag = grant_tag(&row);
-    let described = Described::of(row)?;
+    let uid = format!("{ROW}{}", row.id);
+    let described = grant_record(row)?;
     Ok(Created {
-        location: format!("/definition/{id}/approval/{}", described.uid),
+        location: format!("/definition/{id}/approval/{uid}"),
         tag: Some(tag),
-        identifier: Identifier {
-            uid: described.uid.clone(),
-        },
+        identifier: Identifier { uid },
         representation: described,
     }
     .answer(Prefer::of(headers)))
@@ -477,12 +455,16 @@ pub(crate) async fn withdraw(
     created(id, withdrawn, headers)
 }
 
-/// Every grant and withdrawal row of the artefact `hash`, newest first.
+/// Every grant and withdrawal row of the artefact `hash`, newest first,
+/// each with when it was written, in microseconds since the Unix epoch.
 ///
 /// # Errors
 ///
 /// [`proc::UNAVAILABLE`] when they cannot be read.
-pub(crate) async fn rows(api: &Shared, hash: &[u8; 32]) -> Result<Vec<Described>, ApiError> {
+pub(crate) async fn rows(
+    api: &Shared,
+    hash: &[u8; 32],
+) -> Result<Vec<(i64, ApprovalRecord)>, ApiError> {
     let mut conn = api
         .store
         .pool()
@@ -493,7 +475,7 @@ pub(crate) async fn rows(api: &Shared, hash: &[u8; 32]) -> Result<Vec<Described>
         .await
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
-        .map(Described::of)
+        .map(|row| Ok((row.at_micros, grant_record(row)?)))
         .collect()
 }
 
@@ -516,5 +498,5 @@ pub(crate) async fn row(
         .map_err(|error| ApiError::store(&error))?;
     let row = grant_row(&mut conn, hash, grant_id).await?;
     let tag = grant_tag(&row);
-    Ok(binding::read(&Described::of(row)?, Some(&tag)))
+    Ok(binding::read(&grant_record(row)?, Some(&tag)))
 }

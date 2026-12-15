@@ -4,9 +4,12 @@
 //! The operator API over the store (`docs/architecture.md` section 12): an
 //! operator lists, reads and follows the history of a running execution
 //! sealed under its patient's key, sees no patient identifier, and every
-//! view stores its access record naming the EHR, or answers nothing.
+//! view stores its access record naming the EHR, or answers nothing. The
+//! governance views name no patient and store no access record.
 
 use super::*;
+
+use std::collections::BTreeMap;
 
 use ferrotask_operator_api::settings::Group;
 use ferrotask_operator_api::settings::schema::Roles;
@@ -213,4 +216,54 @@ async fn unrecorded() {
             assert!(!text.contains("\"status\":\"active\""), "{path}: {text}");
         }
     }
+}
+
+#[tokio::test]
+async fn an_operator_reads_the_governance_views_without_a_patient_or_an_access_record() {
+    const CASE: &str =
+        "an_operator_reads_the_governance_views_without_a_patient_or_an_access_record";
+    if !admitted(CASE) {
+        return;
+    }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(governance())).await;
+}
+
+async fn governance() {
+    let case = Box::pin(case()).await;
+    running(&case).await;
+    let (log, records) = crate::access::memory();
+    let (base, _server, token, _keys) = operator_api(&case, &log).await;
+    let mut answers = BTreeMap::new();
+    for path in [
+        "/deployment",
+        "/queue",
+        "/acceptance_rate",
+        "/operator_action",
+    ] {
+        let (status, body, text) = read(&case, &base, path, &token).await;
+        assert_eq!(StatusCode::OK, status, "{path}: {text}");
+        for patient in [&case.ehr_id, &case.subject_id, &case.namespace] {
+            assert!(
+                !text.contains(patient.as_str()),
+                "{path} names the patient: {text}"
+            );
+        }
+        answers.insert(path, body);
+    }
+    assert!(
+        records.records().is_empty(),
+        "a view that shows no instance stores no access record"
+    );
+    assert!(answers["/deployment"]["deployments"].is_array());
+    assert!(answers["/queue"]["scheduler"]["armed"].is_i64());
+    assert!(answers["/acceptance_rate"]["artefacts"].is_array());
+    assert!(
+        answers["/operator_action"]["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|action| action["type"] == "artefact_upload"),
+        "{}",
+        answers["/operator_action"]
+    );
 }

@@ -213,6 +213,10 @@ async fn serve(keys: &[&AssertionKey], extra: &str, base: &str) -> Api {
             "/ferrotask/operator/v1/work_plan_execution/{uid}",
             get(whoami),
         )
+        .route("/ferrotask/operator/v1/deployment", get(whoami))
+        .route("/ferrotask/operator/v1/queue", get(whoami))
+        .route("/ferrotask/operator/v1/acceptance_rate", get(whoami))
+        .route("/ferrotask/operator/v1/operator_action", get(whoami))
         .route("/health/live", get(|| async { "live" }));
     let (api, claims, dir) = guarded(api, keys, extra, base);
     let app = if base.is_empty() {
@@ -716,6 +720,74 @@ async fn an_operator_instance_view_needs_admin_operator_read_and_the_operator_ro
         api.get(INSTANCE, None).await.status(),
         StatusCode::UNAUTHORIZED
     );
+}
+
+/// The operator reads that show no instance.
+const GOVERNANCE: [&str; 4] = [
+    "/ferrotask/operator/v1/deployment",
+    "/ferrotask/operator/v1/queue",
+    "/ferrotask/operator/v1/acceptance_rate",
+    "/ferrotask/operator/v1/operator_action",
+];
+
+#[tokio::test]
+async fn each_governance_read_needs_admin_operator_read_and_the_operator_role() {
+    let key = ml_dsa("pq-1");
+    let api = serve(&[&key], "", "").await;
+    api.claims.set(Roles {
+        operator: Some(String::from("ward-operator")),
+        ..Roles::default()
+    });
+    let operator = token(
+        &key,
+        "operator-1",
+        "user/admin-operator.r",
+        &["ward-operator"],
+    );
+    for route in GOVERNANCE {
+        let response = api.get(route, Some(&operator)).await;
+        assert_eq!(response.status(), StatusCode::OK, "{route}");
+        assert_eq!(response.text().await.unwrap(), "operator-1 operator");
+        for (scope, roles, why) in [
+            (
+                "user/admin-operator.r",
+                &[][..],
+                "the scope without the operator role",
+            ),
+            (
+                "user/admin-operator.r",
+                &["ferrotask-admin"][..],
+                "an administrator is no operator",
+            ),
+            (
+                "user/plan-*.rs user/module-*.rs user/evaluation-*.rs",
+                &["ward-operator"][..],
+                "the REST artefact and evaluation scopes read no operator view",
+            ),
+            (
+                "user/admin-setting.rs user/admin-halt.cruds",
+                &["ward-operator"][..],
+                "another area grants nothing",
+            ),
+            (
+                "user/admin-operator.s",
+                &["ward-operator"][..],
+                "a search grant reads nothing",
+            ),
+        ] {
+            let refused = token(&key, "operator-1", scope, roles);
+            assert_eq!(
+                api.get(route, Some(&refused)).await.status(),
+                StatusCode::FORBIDDEN,
+                "{route}: {why}"
+            );
+        }
+        assert_eq!(
+            api.get(route, None).await.status(),
+            StatusCode::UNAUTHORIZED,
+            "{route}"
+        );
+    }
 }
 
 #[tokio::test]

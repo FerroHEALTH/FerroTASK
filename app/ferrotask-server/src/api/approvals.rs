@@ -27,6 +27,7 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use ferrotask_engine::automation::approval::{ApprovalRefused, Confirmation, approve as policy};
 use ferrotask_engine::automation::load::{Handling, LoadReport};
+use ferrotask_operator_api::artefact::{ApprovalRecord, Handled};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::approval::{self, Approval, ApprovalRow};
 use ferrotask_store::artefact::{self, ArtefactError, Retirement};
@@ -164,54 +165,19 @@ enum Posted {
     Withdrawal(crate::api::grants::Withdraw),
 }
 
-/// One of an artefact's approval records: an approval or retirement row,
-/// or a grant or withdrawal row.
-#[derive(Debug, Serialize)]
-#[serde(untagged)]
-enum Record {
-    Approval(Described),
-    Grant(crate::api::grants::Described),
-}
-
-impl Record {
-    /// When the row was written, in microseconds since the Unix epoch.
-    fn at(&self) -> i64 {
-        match self {
-            Self::Approval(described) => described.at_micros,
-            Self::Grant(described) => described.at_micros,
-        }
-    }
-}
-
-/// An approval row as the API describes it.
-#[derive(Debug, Serialize)]
-pub(crate) struct Described {
-    #[serde(rename = "_type")]
-    kind: &'static str,
-    uid: String,
-    #[serde(skip)]
-    at_micros: i64,
-    artefact: String,
-    state: String,
-    approver: String,
-    role: String,
-    at: String,
-    reason: String,
-    risk_reference: String,
-    action_classes: BTreeMap<String, String>,
-    templates: Vec<String>,
-}
-
-impl Described {
-    fn of(row: ApprovalRow) -> Result<Self, ApiError> {
-        let at = jiff::Timestamp::from_microsecond(row.at_micros)
-            .map_err(|error| ApiError::store(&error))?;
-        let action_classes =
-            serde_json::from_str(&row.action_classes).map_err(|error| ApiError::store(&error))?;
-        Ok(Self {
-            kind: "APPROVAL",
+/// The approval or retirement row `row` as an approval record.
+///
+/// # Errors
+///
+/// [`proc::UNAVAILABLE`] for a stored time or class map that does not read.
+pub(crate) fn approval_record(row: ApprovalRow) -> Result<ApprovalRecord, ApiError> {
+    let at = jiff::Timestamp::from_microsecond(row.at_micros)
+        .map_err(|error| ApiError::store(&error))?;
+    let action_classes =
+        serde_json::from_str(&row.action_classes).map_err(|error| ApiError::store(&error))?;
+    Ok(ApprovalRecord::Approval(
+        ferrotask_operator_api::artefact::Approval {
             uid: row.id.to_string(),
-            at_micros: row.at_micros,
             artefact: hex::encode(row.artefact),
             state: row.state,
             approver: row.approver,
@@ -221,80 +187,59 @@ impl Described {
             risk_reference: row.risk_reference,
             action_classes,
             templates: row.templates.iter().map(hex::encode).collect(),
-        })
-    }
+        },
+    ))
 }
 
-/// One element of a load report.
-#[derive(Debug, Serialize)]
-pub(crate) struct Reported {
-    path: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    output: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    class: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    operation: Option<String>,
-    handling: &'static str,
-}
-
-/// How a report names a handling.
-const fn handling(handling: Handling) -> &'static str {
+/// How a load report names a handling.
+const fn handling(handling: Handling) -> ferrotask_operator_api::artefact::Handling {
     match handling {
-        Handling::Attended => "attended",
-        Handling::Manual => "manual",
-        Handling::Logistics => "logistics",
-        Handling::Proposal => "proposal",
-        Handling::Grantable(_) => "grantable",
+        Handling::Attended => ferrotask_operator_api::artefact::Handling::Attended,
+        Handling::Manual => ferrotask_operator_api::artefact::Handling::Manual,
+        Handling::Logistics => ferrotask_operator_api::artefact::Handling::Logistics,
+        Handling::Proposal => ferrotask_operator_api::artefact::Handling::Proposal,
+        Handling::Grantable(_) => ferrotask_operator_api::artefact::Handling::Grantable,
     }
 }
 
-/// A load report as the API answers it: every output and dispatch with how
-/// it is handled, and the A2b actions a grant may cover.
-#[derive(Debug, Serialize)]
-pub(crate) struct Report {
-    outputs: Vec<Reported>,
-    dispatches: Vec<Reported>,
-    a2b: Vec<String>,
-}
-
-impl From<&LoadReport> for Report {
-    fn from(report: &LoadReport) -> Self {
-        Self {
-            outputs: report
-                .outputs
-                .iter()
-                .map(|output| Reported {
-                    path: output.path.clone(),
-                    output: Some(output.id.clone()),
-                    class: Some(output.class.as_str().to_owned()),
-                    operation: None,
-                    handling: handling(output.handling),
-                })
-                .collect(),
-            dispatches: report
-                .dispatches
-                .iter()
-                .map(|dispatch| Reported {
-                    path: dispatch.path.clone(),
-                    output: None,
-                    class: dispatch
-                        .operation
-                        .as_ref()
-                        .map(|(_, _, declared)| declared.class.as_str().to_owned()),
-                    operation: dispatch
-                        .operation
-                        .as_ref()
-                        .map(|(service, operation, _)| format!("{service}/{operation}")),
-                    handling: handling(dispatch.handling),
-                })
-                .collect(),
-            a2b: report
-                .a2b()
-                .into_iter()
-                .map(|action| action.name().to_owned())
-                .collect(),
-        }
+/// The policy's load `report` as the API answers it: every output and
+/// dispatch with how it is handled, and the A2b actions a grant may cover.
+pub(crate) fn load_report(report: &LoadReport) -> ferrotask_operator_api::artefact::LoadReport {
+    ferrotask_operator_api::artefact::LoadReport {
+        outputs: report
+            .outputs
+            .iter()
+            .map(|output| Handled {
+                path: output.path.clone(),
+                output: Some(output.id.clone()),
+                class: Some(output.class.as_str().to_owned()),
+                operation: None,
+                handling: handling(output.handling),
+            })
+            .collect(),
+        dispatches: report
+            .dispatches
+            .iter()
+            .map(|dispatch| Handled {
+                path: dispatch.path.clone(),
+                output: None,
+                class: dispatch
+                    .operation
+                    .as_ref()
+                    .map(|(_, _, declared)| declared.class.as_str().to_owned()),
+                operation: dispatch
+                    .operation
+                    .as_ref()
+                    .map(|(service, operation, _)| format!("{service}/{operation}")),
+                handling: handling(dispatch.handling),
+            })
+            .collect(),
+        a2b: report
+            .a2b()
+            .into_iter()
+            .map(|action| action.name().to_owned())
+            .collect(),
+        refusals: Vec::new(),
     }
 }
 
@@ -320,8 +265,8 @@ pub(crate) fn policy_refusal(refused: &ApprovalRefused) -> ApiError {
 #[derive(Debug, Serialize)]
 struct Approved {
     #[serde(flatten)]
-    approval: Described,
-    report: Report,
+    approval: ApprovalRecord,
+    report: ferrotask_operator_api::artefact::LoadReport,
 }
 
 /// The body of a created row under `Prefer: return=identifier`.
@@ -459,8 +404,8 @@ pub async fn approve(
         &id,
         &row,
         Approved {
-            approval: Described::of(row.clone())?,
-            report: Report::from(&approved.report),
+            approval: approval_record(row.clone())?,
+            report: load_report(&approved.report),
         },
         &headers,
     );
@@ -526,7 +471,7 @@ pub async fn retire(
         .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the retirement did not store"))?;
     tx.commit().await.map_err(|error| ApiError::store(&error))?;
     api.lane.committed();
-    let described = Described::of(row.clone())?;
+    let described = approval_record(row.clone())?;
     Ok(created(&id, &row, described, &headers))
 }
 
@@ -548,15 +493,11 @@ pub async fn list(
     let mut records = rows(&api, &hash)
         .await?
         .into_iter()
-        .map(|row| Described::of(row).map(Record::Approval))
-        .collect::<Result<Vec<_>, _>>()?;
-    records.extend(
-        crate::api::grants::rows(&api, &hash)
-            .await?
-            .into_iter()
-            .map(Record::Grant),
-    );
-    records.sort_by_key(|record| std::cmp::Reverse(record.at()));
+        .map(|row| Ok((row.at_micros, approval_record(row)?)))
+        .collect::<Result<Vec<_>, ApiError>>()?;
+    records.extend(crate::api::grants::rows(&api, &hash).await?);
+    records.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+    let records: Vec<ApprovalRecord> = records.into_iter().map(|(_, record)| record).collect();
     Ok(binding::read(&page.apply(records), None))
 }
 
@@ -598,5 +539,5 @@ pub async fn get(
         .find(|approval| approval.id == row)
         .ok_or_else(|| ApiError::new(proc::NOT_FOUND, "no such approval row"))?;
     let tag = Tag::new(found.id, &found.state);
-    Ok(binding::read(&Described::of(found)?, Some(&tag)))
+    Ok(binding::read(&approval_record(found)?, Some(&tag)))
 }
