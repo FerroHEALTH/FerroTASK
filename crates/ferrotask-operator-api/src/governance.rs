@@ -182,6 +182,9 @@ pub struct OperatorAction {
     pub entry_type: String,
     /// The role whose key signed it: `application`, `privacy` or `signer`.
     pub signing_role: String,
+    /// When its change was made, as the signed entry names it: RFC 3339 in
+    /// UTC with six fractional digits.
+    pub made_at: String,
     /// The subject of the person who took the step; absent for a step the
     /// server took.
     #[serde(default, skip_serializing_if = "Option::is_none")]

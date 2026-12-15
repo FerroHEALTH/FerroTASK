@@ -6,7 +6,8 @@
 //! the safe mode in effect records.
 //!
 //! Each entry is verified first: its frame hashes to its entry hash, it
-//! names its sequence and chains to the entry below, and its signature is
+//! names its sequence and the time of its change, chains to the entry
+//! below, and its signature is
 //! an RFC 9980 ML-DSA-65+Ed25519 signature under the journal key of the
 //! one role that may write its type. A refused entry is recorded in
 //! `journal_refused` and applies nothing. An accepted entry is written
@@ -20,6 +21,7 @@ use serde_json::value::RawValue;
 use sha2::{Digest as _, Sha256};
 use sqlx::{PgConnection, PgPool};
 
+use crate::journal::made_at::MadeAt;
 use crate::journal::{
     Appended, ClusterIdentity, EntryType, Frame, HASH_ALGORITHM, JournalError, SIGNATURE_ALGORITHM,
     SigningRole, advance, head, safe_mode,
@@ -63,8 +65,9 @@ impl Keyring {
 /// Why a sink entry was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
-    /// The frame does not read, does not hash to its entry hash, names
-    /// another sequence or an unknown role or type.
+    /// The frame does not read, names no time of its change in its one
+    /// form, does not hash to its entry hash, names another sequence or an
+    /// unknown role or type.
     Frame,
     /// The entry does not name the hash of the entry below.
     Chain,
@@ -104,6 +107,8 @@ pub struct Verified {
     pub kind: EntryType,
     /// Its cluster identity.
     pub identity: ClusterIdentity,
+    /// The time its change was made.
+    pub made_at: MadeAt,
     /// The entry object.
     pub entry: Box<RawValue>,
 }
@@ -178,6 +183,7 @@ pub fn verify(record: &JournalRecord, below: Below, keys: &Keyring) -> Result<Ve
             system_identifier: frame.cluster_system_identifier,
             timeline: frame.cluster_timeline,
         },
+        made_at: frame.made_at,
         entry: frame.entry.to_owned(),
     })
 }

@@ -266,4 +266,15 @@ async fn governance() {
         "{}",
         answers["/operator_action"]
     );
+    assert!(
+        answers["/operator_action"]["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|action| action["made_at"]
+                .as_str()
+                .is_some_and(|made_at| made_at.ends_with('Z'))),
+        "every action names when its change was made: {}",
+        answers["/operator_action"]
+    );
 }
