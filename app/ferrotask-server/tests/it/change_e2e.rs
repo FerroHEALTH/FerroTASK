@@ -281,7 +281,7 @@ async fn after_a_restore_the_reader_scans_then_acknowledges_only_above_the_floor
         .execute(stores.owner.pool())
         .await
         .unwrap();
-    ferrotask_store::journal::enter_safe_mode(
+    ferrotask_store::journal::safe_mode::enter_safe_mode(
         pool,
         stores.lane(&stores.application).signer(),
         None,
@@ -345,7 +345,7 @@ async fn after_a_restore_a_cdr_that_serves_only_after_its_cursor_is_found_unposi
         .execute(stores.owner.pool())
         .await
         .unwrap();
-    ferrotask_store::journal::enter_safe_mode(
+    ferrotask_store::journal::safe_mode::enter_safe_mode(
         pool,
         stores.lane(&stores.application).signer(),
         None,

@@ -1642,15 +1642,14 @@ with the sink entry at the row's own sequence:
   lost the mark, so the publisher marks the row and appends nothing;
 - a different entry at that sequence: a fork (below).
 
-A store restored to a point between a commit and its mark, or a standby
-that lags by the mark, therefore holds rows the sink already has; the
-publisher marks them one by one and moves on, so a restore that loses
-published marks never wedges it. An entry that enters safe mode is
-allocated above the sink's highest and names that entry's hash as its
-previous, so it appends once the rows below it are marked. A replayed
-change (section 25.1) is applied under its original sequence and its row
-written already marked; it never writes a new journal entry, so the sink
-holds each change once.
+A store restored to a point between a commit and its mark, or a standby that
+lags by the mark, therefore holds rows the sink already has; the publisher
+marks them one by one and moves on, so a restore that loses published marks
+never wedges it. An entry that enters safe mode is allocated above the
+sink's highest and names that entry's hash as its previous, so it appends
+once the rows below it are marked. A replayed change (section 25.1) is
+applied under its original sequence and its row written already marked; it
+never writes a new journal entry, so the sink holds each change once.
 
 Every CLI that writes a control-plane change (`restore-anchor`,
 `restore-anchor --lost-instances`, `journal resolve-fork` and the segment
@@ -1898,14 +1897,15 @@ The per-EHR keys are stored wrapped under a key-encryption key that is
 never in the database or its backups. FerroTASK takes it through
 `ferrohealth-secret`, as a `_file` secret or an environment value, so the
 additional information that attributes the data "is kept separately", as
-GDPR Art 4(5) requires. FerroTASK wraps each key with AES-256-GCM in
-`ferrotask_store::seal`; wrapping through `ferrohealth-secret`'s `KeyWrap`
-(RFC 5649) is #1070 (section 24.5). Reading the database, or a backup of
-it, gives ciphertext and wrapped keys only. The hash chain is computed over
-the stored ciphertext. A sealed value is the 12-byte nonce, the ciphertext
-and the 16-byte tag, and its additional data is the key id and the
-`table.column` the value belongs in, so a value moved to another row or
-column does not open; a wrapped key is bound to its key id the same way.
+GDPR Art 4(5) requires. Wrapping goes through that crate's `KeyWrap`
+trait, whose `LocalKeyWrap` adapter FerroTASK uses: AES-256 key wrap with
+padding (RFC 5649), id `aes-256-kwp`, over the key id followed by the key,
+so a wrapped key moved to another row does not unwrap. Reading the
+database, or a backup of it, gives ciphertext and wrapped keys only. The
+hash chain is computed over the stored ciphertext. A sealed value is the
+12-byte nonce, the ciphertext and the 16-byte tag, and its additional data
+is the key id and the `table.column` the value belongs in, so a value moved
+to another row or column does not open.
 The key-encryption key and the lookup keys are written as 64 hexadecimal
 digits. The explanation view and the decision record route (section 11.4)
 decrypt with the EHR's key under the caller's access.
@@ -4378,7 +4378,7 @@ crate already does. Versions are pinned in `docs/VERSIONS.md`.
 | Crate | Home | What FerroTASK takes |
 |---|---|---|
 | `ferrohealth-config` | FerroSYS | the bootstrap file of section 25.11: file, environment, `--set`, `deny_unknown_fields` |
-| `ferrohealth-secret` | FerroSYS | `_file` and environment secrets and secret strings for the store, CDR and terminology credentials, the HMAC keys of section 8.4, the lookup key, the anchor signing key, the three journal keys and the key-encryption key of section 8.5, and the user-assertion signing key of section 11.3 (its `KeyWrap`, section 24.5) |
+| `ferrohealth-secret` | FerroSYS | `_file` and environment secrets and secret strings for the store, CDR and terminology credentials, the HMAC keys of section 8.4, the lookup key, the anchor signing key, the three journal keys and the key-encryption key of section 8.5, and the user-assertion signing key of section 11.3; behind its `key-wrap` feature, `key_wrap::LocalKeyWrap` wraps the per-EHR keys under the key-encryption key (section 8.5) |
 | `ferrohealth-telemetry` | FerroSYS | the console and request log that carries the route template and never a body |
 | `ferrohealth-health` | FerroSYS | the health indicator registry and lifecycle (store, CDR, terminology, scheduler) |
 | `ferrohealth-server` | FerroSYS | the HTTP stack, TLS listener, bounded drain, `serve`, `config check` and `healthcheck`, the per-caller `caller_concurrency` and `caller_rate` (section 25.6), with TLS 1.3 alone and X25519MLKEM768 first on the listener and in the provider every other rustls client takes (section 26) |
@@ -4456,13 +4456,13 @@ no FerroTASK copy stands in for it. FerroTASK takes these features:
   every granted reader and the `42d` default feed retention (section 9.3);
   and `GET /admin/ehr-existence` (section 8.5).
 
-`ferrohealth-secret` ships the `KeyWrap` trait with a local RFC 5649
-adapter and no KMS adapter (FerroSYS #622). FerroTASK wraps per-EHR keys
-with AES-256-GCM in `ferrotask_store::seal`; its move to `KeyWrap` is #1070.
-Three gaps in FerroSMART's `ferrohealth-session` are open, and the console
-waits on each (section 12): `private_key_jwt`
-(FerroHEALTH/FerroSMART#1253), the JWS `Algorithm` type usable from a
-serde-only crate (#1254), and SMART standalone and EHR launch (#1255).
+`ferrohealth-secret`'s `KeyWrap` (FerroSYS #622) wraps the per-EHR keys
+through its `LocalKeyWrap` adapter, over the key-encryption key of section
+8.5; a KMS adapter would implement the same trait. Three gaps in
+FerroSMART's `ferrohealth-session` are open, and the console waits on each
+(section 12): `private_key_jwt` (FerroHEALTH/FerroSMART#1253), the JWS
+`Algorithm` type usable from a serde-only crate (#1254), and SMART
+standalone and EHR launch (#1255).
 
 ## 25. Operations
 
@@ -4782,18 +4782,19 @@ key of section 8.5, and the client keys of `[credentials]`, the service
 identity's of which also signs the user assertions of section 11.3. The
 anchor and journal keys are RFC 9980 ML-DSA-65+Ed25519 Transferable Secret
 Keys, the user-assertion and client-assertion keys ML-DSA-65 keys, and every
-HMAC, lookup and key-encryption key 256 bits (section 26). Wrapping through
-`ferrohealth-secret`'s `KeyWrap` is #1070 (section 24.5). Rotating the
-key-encryption key rewraps every per-EHR key in one transaction, and the old
-key is destroyed once the oldest backup that needs it expires. Rotating the
-lookup key is one job, `ferrotask keys rotate-lookup`: holding the
-subject-key lock in exclusive mode (section 8.5), so no new `subject_key`
-row is inserted meanwhile, it sets the `lookup_key` row to the new key's id,
-then decrypts each `subject_key` row's EHR id and re-indexes the row under
-the new key with its key id. New rows take the new key from that commit on
-every replica, and erasure searches under every retained lookup key
-throughout. The old lookup key is retired only after the job completes, and
-then stays until the oldest backup indexed under it expires.
+HMAC, lookup and key-encryption key 256 bits (section 26). The
+key-encryption key wraps through `ferrohealth-secret`'s `KeyWrap` (section
+8.5). Rotating it, under a new key id, rewraps every per-EHR key in one
+transaction, and the old key is destroyed once the oldest backup that needs
+it expires. Rotating the lookup key is one job,
+`ferrotask keys rotate-lookup`: holding the subject-key lock in exclusive
+mode (section 8.5), so no new `subject_key` row is inserted meanwhile, it
+sets the `lookup_key` row to the new key's id, then decrypts each
+`subject_key` row's EHR id and re-indexes the row under the new key with its
+key id. New rows take the new key from that commit on every replica, and
+erasure searches under every retained lookup key throughout. The old lookup
+key is retired only after the job completes, and then stays until the oldest
+backup indexed under it expires.
 
 ### 25.10 Running plans and new versions
 
@@ -5174,7 +5175,7 @@ ML-DSA narrows the list to the three ML-DSA parameter sets.
 
 | Use | Primitive | Why it stays |
 |---|---|---|
-| per-EHR keys sealing every subject identifier, value snapshots and contest statements (8.5) | AES-256-GCM, a fresh 256-bit key per EHR, wrapped under the 256-bit key-encryption key | AES-256 is Category 5 (IR 8547 §4.1.3, Table 6) |
+| per-EHR keys sealing every subject identifier, value snapshots and contest statements (8.5) | AES-256-GCM, a fresh 256-bit key per EHR, wrapped under the 256-bit key-encryption key by AES-256 key wrap with padding (RFC 5649) through `ferrohealth-secret`'s `KeyWrap` | AES-256 is Category 5 (IR 8547 §4.1.3, Table 6) |
 | the subject-key index and its advisory lock (8.5) | HMAC-SHA-256 with 256-bit keys | an approved keyed hash with at least 128 bits of classical security meets Category 1 or above (IR 8547 §4.1.3); a 256-bit key and SHA-256's Category 5 preimage strength (Table 8) leave about 128 bits against a quantum key search |
 | history chains, Merkle roots, content hashes of artefacts and OPTs, journal entry hashes | SHA-256 | Category 2 for collisions and 5 for preimages (IR 8547 Table 8) |
 
@@ -5199,7 +5200,7 @@ and rewrites nothing:
 - the subject-key index carries `hmac-sha-256` beside the lookup key id
   (sections 8.5 and 25.9);
 - each history row and each checkpoint names its hash algorithm, `sha-256`;
-- each sealed value and wrapped key names `aes-256-gcm` beside its key id.
+- each sealed value names `aes-256-gcm` and each wrapped key `aes-256-kwp` beside its key id.
 
 A rotation (section 25.9) adds a key, which may be of a new algorithm; the
 retired key and its algorithm stay for verification only. A verifier

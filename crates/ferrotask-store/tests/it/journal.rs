@@ -6,8 +6,9 @@
 //! check that enters safe mode.
 
 use ferrohealth_openpgp_pq::signature::read_all;
+use ferrotask_store::journal::safe_mode::enter_safe_mode;
 use ferrotask_store::journal::{
-    ClusterIdentity, JournalError, JournalSigner as _, SinkView, append, enter_safe_mode,
+    ClusterIdentity, JournalError, JournalSigner as _, SinkView, append,
 };
 use ferrotask_store::store::Store;
 use serde_json::value::RawValue;

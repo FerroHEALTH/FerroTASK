@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use ferrotask_store::journal::enter_safe_mode;
+use ferrotask_store::journal::safe_mode::enter_safe_mode;
 use ferrotask_store::store::Store;
 use ferrotask_store::wake;
 use sqlx::postgres::PgListener;

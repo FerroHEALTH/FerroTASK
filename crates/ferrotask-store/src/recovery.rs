@@ -21,7 +21,9 @@ use jiff::Timestamp;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::journal::{JournalError, SafeMode, safe_mode};
+use crate::journal::JournalError;
+
+use crate::journal::safe_mode::{SafeMode, safe_mode};
 use crate::keys::Keys;
 use crate::rearm::{self, Held, RearmError};
 use crate::seal::Kek;
@@ -352,7 +354,7 @@ pub async fn report(pool: &PgPool) -> Result<Option<Report>, RecoveryError> {
         }
         None => false,
     };
-    let replayed = crate::journal::replayed(&mut connection, mode).await?;
+    let replayed = crate::journal::safe_mode::replayed(&mut connection, mode).await?;
     let refused = sqlx::query_as::<_, (i64, String)>(
         "SELECT seq, reason FROM journal_refused WHERE safe_mode_id = $1 ORDER BY seq",
     )

@@ -18,7 +18,8 @@
 use std::sync::Arc;
 
 use ferrotask_store::halt::{Change, HaltError, Halts, Scope, in_force, set};
-use ferrotask_store::journal::{JournalError, lift_safe_mode};
+use ferrotask_store::journal::JournalError;
+use ferrotask_store::journal::safe_mode::lift_safe_mode;
 use ferrotask_store::store::Store;
 
 use ehds_logging::record::Outcome;

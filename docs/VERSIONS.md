@@ -194,7 +194,7 @@ dependency line that names a crate of this table with another version. `ferrohea
 | `openehr-proc` | `0.19.0` | FerroEHR |
 | `openehr-cds` | `0.19.0` | FerroEHR |
 | `ferrohealth-config` | `0.5.3` | FerroSYS |
-| `ferrohealth-secret` | `0.2.2` | FerroSYS |
+| `ferrohealth-secret` | `0.2.3` | FerroSYS |
 | `ferrohealth-telemetry` | `0.6.5` | FerroSYS |
 | `ferrohealth-health` | `0.1.1` | FerroSYS |
 | `ferrohealth-server` | `0.17.0` | FerroSYS |

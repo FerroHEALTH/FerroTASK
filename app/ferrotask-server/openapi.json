@@ -1555,7 +1555,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "$ref": "#/components/responses/Conflict"
+            "$ref": "#/components/responses/DeploymentConflict"
           },
           "502": {
             "$ref": "#/components/responses/CdrFailed"
@@ -1779,7 +1779,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "$ref": "#/components/responses/Conflict"
+            "$ref": "#/components/responses/DeploymentConflict"
           },
           "412": {
             "$ref": "#/components/responses/Stale"
@@ -5612,7 +5612,7 @@
         }
       },
       "CdsConflict": {
-        "description": "A route of the CDS binding: the record's state refuses the change, such as an act contested already or a contest reviewed already. Codes: P-STATE.",
+        "description": "A route of the CDS binding: the record's state refuses the change, such as an act contested already or a contest reviewed already. Codes: B-STATE.",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -5633,6 +5633,16 @@
       },
       "CdsCardRefused": {
         "description": "A route of the CDS binding: the feedback names a card the result did not emit, or a suggestion the card does not carry. Codes: B-CARD.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "DeploymentConflict": {
+        "description": "No definition is loaded under the identifier or its requirements do not compile, the definition may not be deployed (no approval in force, a retirement or a halt), or the deployment changed since it was read. A work plan that may not be deployed answers P-NOT-DEPLOYABLE, a decision module B-NOT-DEPLOYABLE (the FerroHEALTH governance profile, Routes and codes). Codes: P-DEFINITION, P-NOT-DEPLOYABLE, B-NOT-DEPLOYABLE.",
         "content": {
           "application/problem+json": {
             "schema": {

@@ -18,7 +18,9 @@ use axum::body::Bytes;
 use axum::extract::Path;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
+use ferrotask_cdr::error::CdrError;
 use ferrotask_engine::governance::Deployment;
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::deployment::{self, DeploymentError, DeploymentId};
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use serde::Serialize;
@@ -26,8 +28,9 @@ use serde::Serialize;
 use ferrotask_cdr::commit::compose::SYSTEM_ID;
 use openehr_rm::v1_2::common::generic::revision_history::RevisionHistory;
 
+use crate::api::approvals::loaded;
 use crate::api::binding::{self, Created, Prefer, Return, Tag};
-use crate::api::error::{ApiError, Terminology, proc};
+use crate::api::error::{ApiError, Terminology, cds, proc};
 use crate::api::{Principal, Shared};
 use crate::deploy::{Definition, DefinitionError, DeployError, Deployer};
 
@@ -88,7 +91,7 @@ async fn run(
     existing: Option<(&DeploymentId, i32)>,
 ) -> Result<Deployed, ApiError> {
     let deployer = Deployer::new(api.store.clone(), std::sync::Arc::clone(&api.lane));
-    let (written, _hash) = deployer
+    let outcome = deployer
         .deploy_definition(
             &principal.cdr,
             &api.module_trust,
@@ -98,39 +101,56 @@ async fn run(
                 set_by: principal.person.subject(),
             },
         )
-        .await
-        .map_err(|error| match error {
-            DefinitionError::NotLoaded => ApiError::new(
-                proc::DEFINITION,
-                "no definition is loaded under the identifier",
-            ),
-            DefinitionError::NotApproved => {
-                ApiError::new(proc::NOT_DEPLOYABLE, "the definition is not approved")
-            }
-            DefinitionError::Unstored => ApiError::new(
-                proc::NOT_DEPLOYABLE,
-                "an OPT the approval names is not stored",
-            ),
-            DefinitionError::Definition(why) => ApiError::new(proc::DEFINITION, why),
-            DefinitionError::Refused(refusals) => ApiError::checks(
-                Terminology::Cds,
-                "the deployment fails one or more load checks",
-                refusals,
-            ),
-            DefinitionError::Deploy(DeployError::Unready(unready)) => {
-                ApiError::new(proc::NOT_DEPLOYABLE, unready.to_string())
-            }
-            DefinitionError::Deploy(DeployError::Unregistered(unregistered)) => {
-                ApiError::new(proc::DEFINITION, unregistered.to_string())
-            }
-            DefinitionError::Deploy(DeployError::Register { source, .. }) => ApiError::cdr(&source),
-            DefinitionError::Deploy(DeployError::Store(DeploymentError::Stale { .. })) => {
-                ApiError::new(proc::STALE, "the deployment changed since it was read")
-            }
-            DefinitionError::Deploy(DeployError::Store(error)) => ApiError::store(&error),
-            DefinitionError::Store(error) => ApiError::store(&*error),
-        })?;
+        .await;
+    let (written, _hash) = match outcome {
+        Ok(made) => made,
+        Err(error) => {
+            let kind = loaded(api, &body.definition)
+                .await?
+                .map(|stored| stored.kind);
+            return Err(refusal(error, kind));
+        }
+    };
     latest(api, &written.deployment).await
+}
+
+/// The refusal that answers a failed deployment of an artefact of `kind`.
+fn refusal(error: DefinitionError<CdrError>, kind: Option<ArtefactKind>) -> ApiError {
+    // NOTE: FerroHEALTH governance profile, "Routes and codes": a module that may not be deployed answers B-NOT-DEPLOYABLE.
+    let not_deployable = match kind {
+        Some(ArtefactKind::Cds) => cds::NOT_DEPLOYABLE,
+        Some(ArtefactKind::Tp) | None => proc::NOT_DEPLOYABLE,
+    };
+    match error {
+        DefinitionError::NotLoaded => ApiError::new(
+            proc::DEFINITION,
+            "no definition is loaded under the identifier",
+        ),
+        DefinitionError::NotApproved => {
+            ApiError::new(not_deployable, "the definition is not approved")
+        }
+        DefinitionError::Unstored => {
+            ApiError::new(not_deployable, "an OPT the approval names is not stored")
+        }
+        DefinitionError::Definition(why) => ApiError::new(proc::DEFINITION, why),
+        DefinitionError::Refused(refusals) => ApiError::checks(
+            Terminology::Cds,
+            "the deployment fails one or more load checks",
+            refusals,
+        ),
+        DefinitionError::Deploy(DeployError::Unready(unready)) => {
+            ApiError::new(not_deployable, unready.to_string())
+        }
+        DefinitionError::Deploy(DeployError::Unregistered(unregistered)) => {
+            ApiError::new(proc::DEFINITION, unregistered.to_string())
+        }
+        DefinitionError::Deploy(DeployError::Register { source, .. }) => ApiError::cdr(&source),
+        DefinitionError::Deploy(DeployError::Store(DeploymentError::Stale { .. })) => {
+            ApiError::new(proc::STALE, "the deployment changed since it was read")
+        }
+        DefinitionError::Deploy(DeployError::Store(error)) => ApiError::store(&error),
+        DefinitionError::Store(error) => ApiError::store(&*error),
+    }
 }
 
 /// The answer for `deployed`, `201` for a new deployment and `200` or
@@ -158,8 +178,9 @@ fn answer(deployed: Deployed, status: StatusCode, prefer: Prefer) -> Response {
 /// [`proc::REQUEST`] for a body that does not read, [`proc::DEFINITION`]
 /// for no such definition, one that does not load or whose requirements do
 /// not compile, the CDS load codes for a deployment failing a load check,
-/// [`proc::NOT_DEPLOYABLE`] when it may not be deployed, [`proc::CDR`]
-/// when a registration fails, and [`proc::UNAVAILABLE`].
+/// [`proc::NOT_DEPLOYABLE`] when a work plan may not be deployed and
+/// [`cds::NOT_DEPLOYABLE`] when a module may not, [`proc::CDR`] when a
+/// registration fails, and [`proc::UNAVAILABLE`].
 pub async fn deploy(
     api: Shared,
     principal: Principal,
@@ -301,5 +322,61 @@ impl crate::api::Routes {
                 "get_deployment_history",
                 revision_history,
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrotask_cdr::error::CdrError;
+    use ferrotask_operator_api::settings::schema::ArtefactKind;
+    use ferrotask_store::deployment::Unready;
+    use http::StatusCode;
+
+    use super::refusal;
+    use crate::deploy::{DefinitionError, DeployError};
+
+    /// The code and status of the refusal of `error` for an artefact of
+    /// `kind`.
+    fn refused(error: DefinitionError<CdrError>, kind: ArtefactKind) -> (String, StatusCode) {
+        let refused = refusal(error, Some(kind));
+        (refused.codes()[0].code().to_owned(), refused.status())
+    }
+
+    // NOTE: FerroHEALTH governance profile, "Routes and codes": a module with no approval in force may not be deployed.
+    #[test]
+    fn a_module_with_no_approval_answers_b_not_deployable() {
+        assert_eq!(
+            ("B-NOT-DEPLOYABLE".to_owned(), StatusCode::CONFLICT),
+            refused(DefinitionError::NotApproved, ArtefactKind::Cds)
+        );
+    }
+
+    #[test]
+    fn a_halted_module_answers_b_not_deployable() {
+        for unready in [Unready::Halted, Unready::HaltedGlobally] {
+            assert_eq!(
+                ("B-NOT-DEPLOYABLE".to_owned(), StatusCode::CONFLICT),
+                refused(
+                    DefinitionError::Deploy(DeployError::Unready(unready)),
+                    ArtefactKind::Cds
+                ),
+                "{unready}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_work_plan_that_may_not_be_deployed_keeps_p_not_deployable() {
+        assert_eq!(
+            ("P-NOT-DEPLOYABLE".to_owned(), StatusCode::CONFLICT),
+            refused(DefinitionError::NotApproved, ArtefactKind::Tp)
+        );
+        assert_eq!(
+            ("P-NOT-DEPLOYABLE".to_owned(), StatusCode::CONFLICT),
+            refused(
+                DefinitionError::Deploy(DeployError::Unready(Unready::Halted)),
+                ArtefactKind::Tp
+            )
+        );
     }
 }
