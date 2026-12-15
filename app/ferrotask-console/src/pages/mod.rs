@@ -1,0 +1,359 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The console's pages and the posts that act on them.
+//!
+//! Each handler reads its request once, calls the FerroTASK server, and
+//! draws its page whole from FerroUI's components. A post that changes
+//! state answers `303 See Other` to its page, whose `done` query names the
+//! outcome the page draws as a toast; a refused change answers its own post
+//! with the page, the posted fields and the failing field paths (FerroUI
+//! `docs/consoles.md`, "How a console builds"). A refusal is drawn in the
+//! console's own words: no page draws the server's error body. No
+//! specification governs the console's pages: our own design.
+
+use axum::response::{IntoResponse as _, Redirect, Response};
+use ferrohealth_ui::html::Html;
+use ferrohealth_ui::i18n::{Locale, Message};
+use ferrohealth_ui::icon::Glyph;
+use ferrohealth_ui::table::model::{Noun, OpenWindow, Paging};
+use ferrohealth_ui::table::pager::{Listing, PostTo, post_open_pager};
+use ferrohealth_ui::tone::Tone;
+use ferrohealth_ui::view::button::{Variant, label};
+use ferrohealth_ui::view::error_page::{ErrorPage, Status, Way, error_page};
+use ferrohealth_ui::view::session::sign_in_address;
+use ferrohealth_ui::view::toast::Flash;
+use http::StatusCode;
+
+use crate::app::{Drawn, framed_page};
+use crate::client::CallError;
+use crate::locale::messages::Msg;
+use crate::locale::{catalog, tr};
+use crate::paths::{INSTANCES, UNRENEWED};
+use crate::server::visit::{Guest, Visit};
+
+pub mod artefacts;
+pub mod halts;
+pub mod instances;
+pub mod operations;
+pub mod preferences;
+pub mod settings;
+pub mod sign_in;
+
+/// The outcome of a post, which its redirect names in `done` and the next
+/// page draws as a toast.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Done {
+    /// A change in the safe direction took effect.
+    Applied,
+    /// A change request waits for its approver.
+    Proposed,
+    /// A change request was approved.
+    Approved,
+    /// A change request was refused.
+    Refused,
+    /// A change request was withdrawn.
+    Withdrawn,
+    /// The value changed since the page was drawn.
+    Stale,
+    /// A halt was set.
+    Halted,
+    /// A halt was lifted.
+    Lifted,
+    /// A held commit point was released.
+    Released,
+    /// A held commit point was discarded.
+    Discarded,
+    /// The CDR already held a commit point, so it is recorded as committed.
+    Committed,
+}
+
+impl Done {
+    /// Every outcome, with the key its redirect names it by.
+    const ALL: [(Self, &'static str); 11] = [
+        (Self::Applied, "applied"),
+        (Self::Proposed, "proposed"),
+        (Self::Approved, "approved"),
+        (Self::Refused, "refused"),
+        (Self::Withdrawn, "withdrawn"),
+        (Self::Stale, "stale"),
+        (Self::Halted, "halted"),
+        (Self::Lifted, "lifted"),
+        (Self::Released, "released"),
+        (Self::Discarded, "discarded"),
+        (Self::Committed, "committed"),
+    ];
+
+    /// The key the redirect names the outcome by.
+    fn key(self) -> &'static str {
+        Self::ALL
+            .iter()
+            .find(|(done, _)| *done == self)
+            .map_or("", |(_, key)| key)
+    }
+
+    /// The outcome the key `key` names.
+    fn named(key: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .find(|(_, named)| *named == key)
+            .map(|(done, _)| *done)
+    }
+
+    /// The toast of the outcome in `guest`'s locale.
+    fn flash(self, guest: &Guest) -> Flash {
+        let (tone, msg) = match self {
+            Self::Applied => (Tone::Ok, Msg::DoneApplied),
+            Self::Proposed => (Tone::Ok, Msg::DoneProposed),
+            Self::Approved => (Tone::Ok, Msg::DoneApproved),
+            Self::Refused => (Tone::Ok, Msg::DoneRefused),
+            Self::Withdrawn => (Tone::Ok, Msg::DoneWithdrawn),
+            Self::Stale => (Tone::Warn, Msg::DoneStale),
+            Self::Halted => (Tone::Ok, Msg::DoneHalted),
+            Self::Lifted => (Tone::Ok, Msg::DoneLifted),
+            Self::Released => (Tone::Ok, Msg::DoneReleased),
+            Self::Discarded => (Tone::Ok, Msg::DoneDiscarded),
+            Self::Committed => (Tone::Info, Msg::DoneCommitted),
+        };
+        Flash::new(tone, tr(&guest.locale, msg))
+    }
+}
+
+/// The `303 See Other` to `page` naming the outcome `done`.
+#[must_use]
+pub fn done(page: &str, done: Done) -> Response {
+    Redirect::to(&format!("{page}?done={}", done.key())).into_response()
+}
+
+/// The toast of the outcome the request's `done` names, if it names one.
+#[must_use]
+pub fn flash(guest: &Guest) -> Option<Flash> {
+    guest
+        .query_value("done")
+        .and_then(|key| Done::named(&key))
+        .map(|done| done.flash(guest))
+}
+
+/// Answers a call that brought back no document, in the console's own
+/// words.
+///
+/// A token the server no longer takes leads to the sign-in, a refusal of
+/// the operator's scope or role is the forbidden page, and the server's
+/// body is never drawn.
+#[must_use]
+pub fn refused(visit: &Visit, error: &CallError) -> Response {
+    let locale = visit.locale();
+    let status = error.status();
+    if status == Some(StatusCode::UNAUTHORIZED) {
+        return Redirect::to(&sign_in_address(UNRENEWED, visit.path())).into_response();
+    }
+    let (page, answered, title, body) = match status {
+        Some(StatusCode::FORBIDDEN) => (
+            Status::Forbidden,
+            StatusCode::FORBIDDEN,
+            Msg::ForbiddenTitle,
+            Msg::ForbiddenBody,
+        ),
+        Some(StatusCode::NOT_FOUND) => (
+            Status::NotFound,
+            StatusCode::NOT_FOUND,
+            Msg::NotFoundTitle,
+            Msg::NotFoundBody,
+        ),
+        Some(StatusCode::SERVICE_UNAVAILABLE) => (
+            Status::Fault,
+            StatusCode::BAD_GATEWAY,
+            Msg::UnavailableTitle,
+            Msg::UnavailableBody,
+        ),
+        Some(_) => (
+            Status::BadRequest,
+            StatusCode::BAD_GATEWAY,
+            Msg::RefusedTitle,
+            Msg::RefusedBody,
+        ),
+        None => (
+            Status::Fault,
+            StatusCode::BAD_GATEWAY,
+            Msg::UnreachableTitle,
+            Msg::UnreachableBody,
+        ),
+    };
+    let hint = status.map(|status| {
+        Html::text(crate::locale::tr_with(
+            locale,
+            Msg::RefusedStatus,
+            &[("status", status.as_u16().to_string().into())],
+        ))
+    });
+    error_shell(visit, (page, answered), (title, body), hint)
+}
+
+/// Draws the FerroUI error page `page` titled `title` with `body` and
+/// `hint` in the shell, answered with `answered`, its one way leading back
+/// to the instances.
+fn error_shell(
+    visit: &Visit,
+    (page, answered): (Status, StatusCode),
+    (title, body): (Msg, Msg),
+    hint: Option<Html>,
+) -> Response {
+    let locale = visit.locale();
+    let title = tr(locale, title);
+    let drawn = error_page(
+        locale,
+        ErrorPage {
+            status: page,
+            title: title.clone(),
+            body: Html::text(tr(locale, body)),
+            hint,
+            ways: vec![Way {
+                label: tr(locale, Msg::BackToInstances),
+                href: String::from(INSTANCES),
+                glyph: Some(Glyph::ARROW_LEFT),
+            }],
+            detail: None,
+        },
+    );
+    framed_page(visit, Drawn::new(title, drawn).with_status(answered))
+}
+
+/// Answers an address no page names: the not-found page in the shell for a
+/// signed-in operator, the sign-in for anyone else.
+pub async fn not_found(visit: Result<Visit, Response>) -> Response {
+    let visit = match visit {
+        Ok(visit) => visit,
+        Err(away) => return away,
+    };
+    error_shell(
+        &visit,
+        (Status::NotFound, StatusCode::NOT_FOUND),
+        (Msg::NotFoundTitle, Msg::NoSuchPage),
+        None,
+    )
+}
+
+/// Answers a change's outcome on `page`: its flash when it took, the stale
+/// flash when the server's tag moved since the page was drawn, and the
+/// refusal page otherwise.
+#[must_use]
+pub fn outcome(visit: &Visit, page: &str, result: Result<Done, CallError>) -> Response {
+    match result {
+        Ok(outcome) => done(page, outcome),
+        Err(CallError::Refused { status, .. }) if status == StatusCode::PRECONDITION_FAILED => {
+            done(page, Done::Stale)
+        }
+        Err(error) => refused(visit, &error),
+    }
+}
+
+/// What a pager over a listing paged by offset posts: the page asked for
+/// and the rows a page shows, the first page when none.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct Paged {
+    /// The page asked for.
+    page: Option<String>,
+    /// The rows a page shows.
+    size: Option<String>,
+}
+
+impl Paged {
+    /// The paging the post names, with the offset of its first row.
+    #[must_use]
+    pub fn window(&self) -> (Paging, u32) {
+        let paging = Paging::read(self.page.as_deref(), self.size.as_deref());
+        let offset = paging.page.saturating_sub(1).saturating_mul(paging.size);
+        (paging, offset)
+    }
+}
+
+/// The open-ended pager of a listing paged by offset that holds `held`
+/// rows, named `label`, counting its rows as `noun`, its forms named `id`
+/// and posting to `action`.
+#[must_use]
+pub fn offset_pager(
+    locale: &Locale,
+    (paging, held): (Paging, usize),
+    (listing, noun): (Msg, Msg),
+    (id, action): (&str, &str),
+) -> Html {
+    let held = u32::try_from(held).unwrap_or(u32::MAX);
+    let noun = Noun::new(Message::new(catalog(), noun.id()));
+    post_open_pager(
+        locale,
+        Listing::new(tr(locale, listing)).noun(noun),
+        OpenWindow::of(paging, held),
+        PostTo {
+            id,
+            action,
+            fields: &[],
+        },
+    )
+}
+
+/// A hidden form field `name` holding `value`.
+#[must_use]
+pub fn hidden(name: &str, value: &str) -> Html {
+    Html::raw(format!(
+        "<input type=\"hidden\" name=\"{}\" value=\"{}\">",
+        Html::text(name),
+        Html::text(value)
+    ))
+}
+
+/// A submit button of `variant` showing `words`, named `name` with `value`
+/// when the form asks which button was pressed.
+#[must_use]
+pub fn submit(variant: Variant, words: &str, named: Option<(&str, &str)>) -> Html {
+    let named = named.map_or_else(String::new, |(name, value)| {
+        format!(
+            " name=\"{}\" value=\"{}\"",
+            Html::text(name),
+            Html::text(value)
+        )
+    });
+    Html::raw(format!(
+        "<button type=\"submit\" class=\"{}\"{named}>{}</button>",
+        variant.class(),
+        label(None, words)
+    ))
+}
+
+/// A `POST` form to `action` holding `body`.
+#[must_use]
+pub fn form(action: &str, body: Html) -> Html {
+    let body = String::from(body);
+    Html::raw(format!(
+        "<form method=\"post\" action=\"{}\" class=\"{}\">{body}</form>",
+        Html::text(action),
+        ferrohealth_ui::view::form::FORM
+    ))
+}
+
+/// A one-line text input `id`, named `name`, holding `value`.
+#[must_use]
+pub fn text_input(id: &str, name: &str, value: &str, required: bool) -> Html {
+    let required = if required { " required" } else { "" };
+    Html::raw(format!(
+        "<input id=\"{}\" name=\"{}\" type=\"text\" class=\"{}\" value=\"{}\"{required}>",
+        Html::text(id),
+        Html::text(name),
+        ferrohealth_ui::view::form::INPUT,
+        Html::text(value)
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Done;
+
+    #[test]
+    fn every_outcome_is_named_by_its_own_key() {
+        for (done, key) in Done::ALL {
+            assert_eq!(Some(done), Done::named(key));
+            assert_eq!(key, done.key());
+        }
+        assert_eq!(None, Done::named("unknown"));
+    }
+}

@@ -1,0 +1,68 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The operator console of docs/architecture.md section 12: every page drawn
+# on the server from FerroUI's components, a client of the operator API and
+# of the REST API's settings and halt routes with the operator's own token.
+# It links ferrotask-operator-api alone among the workspace crates, which its
+# `boundary` test holds.
+[package]
+name = "ferrotask-console"
+description = "The FerroTASK operator console: every page drawn on the server with FerroUI, over the operator API, with no patient data."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "ferrotask-console"
+path = "src/main.rs"
+
+[dependencies]
+# The documents the console reads and writes, as the server writes them.
+ferrotask-operator-api = { path = "../../crates/ferrotask-operator-api" }
+# The pages are FerroUI's components drawn on the server, and FerroUI's
+# router serves its stylesheet, its themes and its script modules (FerroUI
+# `docs/consoles.md`, "How a console builds").
+ferrohealth-ui.workspace = true
+fluent-templates.workspace = true
+# The sign-in by the code flow with PKCE and the session it keeps.
+ferrohealth-session = { workspace = true, features = ["axum"] }
+ferrohealth-smart = { workspace = true, features = ["oidc", "server-tls"] }
+# The configuration, the subcommands, the probe, the drain, the browser
+# security headers and the same-origin check the family shares.
+ferrohealth-config.workspace = true
+ferrohealth-health = { workspace = true, features = ["registry"] }
+ferrohealth-server = { workspace = true, features = ["console"] }
+ferrohealth-telemetry.workspace = true
+axum.workspace = true
+clap.workspace = true
+http.workspace = true
+# The calls to the FerroTASK server.
+reqwest = { workspace = true, features = ["rustls", "json"] }
+secrecy.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+# FerroUI's assets are served brotli- or gzip-compressed.
+tower-http = { workspace = true, features = ["compression-br", "compression-gzip"] }
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+jiff.workspace = true
+rcgen = { workspace = true, features = ["aws_lc_rs_unstable"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "test-util"] }
+tower.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

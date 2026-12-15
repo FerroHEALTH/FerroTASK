@@ -33,8 +33,9 @@ use crate::audit::step::{self, SettingStep, Step};
 use crate::declaration::CdrDeclaration;
 use crate::journal::Lane;
 use crate::settings::rights::{Class, Person, classify};
-use crate::settings::validate::{Context, FieldError, Invalid, parse, typed};
+use crate::settings::validate::{Context, FieldError, Invalid, parse};
 use crate::settings::{Refused, judge};
+use ferrotask_operator_api::settings::typed;
 use ferrotask_operator_api::settings::{Group, GroupValue, SCHEMA_VERSION};
 
 /// What a committed step did.
@@ -347,7 +348,7 @@ impl SettingsService {
         if !class.may_propose(person) {
             return Err(Refusal::Forbidden(class));
         }
-        let raw = value.to_raw()?;
+        let raw = serde_json::value::to_raw_value(&value)?;
         let at_once = class.at_once();
         let (state, approver, step) = if at_once {
             (State::Approved, Some(person.subject()), "approved")
@@ -521,5 +522,8 @@ fn stored(group: Group, row: &Row) -> Result<GroupValue, Refusal> {
             version: row.schema_version,
         });
     }
-    typed(group, &row.value).map_err(|field| Refusal::Unreadable { group, field })
+    typed(group, &row.value).map_err(|unread| Refusal::Unreadable {
+        group,
+        field: unread.into(),
+    })
 }

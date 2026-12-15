@@ -347,7 +347,12 @@ async fn seed(store: &Store, lane: &Lane, report: &mut Report) -> Result<(), Mig
     }
     let values = missing
         .iter()
-        .map(|group| Ok((*group, group.default_value().to_raw()?)))
+        .map(|group| {
+            Ok((
+                *group,
+                serde_json::value::to_raw_value(&group.default_value())?,
+            ))
+        })
         .collect::<Result<Vec<_>, serde_json::Error>>()?;
     let entry = serde_json::value::to_raw_value(&SeedEntry {
         kind: "settings_seed",

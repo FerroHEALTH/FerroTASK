@@ -121,8 +121,11 @@ pub fn from_rows(rows: &[Row]) -> Result<Snapshot, Unavailable> {
                 version: row.schema_version,
             });
         }
-        crate::settings::validate::typed(group, &row.value)
-            .map_err(|field| Unavailable::Unreadable { group, field })?
+        ferrotask_operator_api::settings::typed(group, &row.value)
+            .map_err(|unread| Unavailable::Unreadable {
+                group,
+                field: unread.into(),
+            })?
             .apply(&mut groups);
         version = version.max(row.id);
     }

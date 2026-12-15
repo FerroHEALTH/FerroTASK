@@ -21,7 +21,7 @@ use axum::extract::{Path, RawQuery};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use ferrotask_store::settings::{self as stored, Row, State};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::value::RawValue;
 
 use crate::api::binding::{self, Created, Page, Prefer, Tag};
@@ -29,6 +29,9 @@ use crate::api::error::{ApiError, proc};
 use crate::api::{Principal, Shared};
 use crate::settings::service::{Committed, Refusal, SettingsService};
 use ferrotask_operator_api::settings::Group;
+use ferrotask_operator_api::settings::change::{
+    ChangeKind, Current, Decided, Decision, Outcome, Proposal, SettingChange,
+};
 
 /// The refusal that answers a refused settings step.
 fn refusal(refused: Refusal) -> ApiError {
@@ -65,23 +68,13 @@ fn group(name: &str) -> Result<Group, ApiError> {
 }
 
 /// A group's current value with its settings version.
-#[derive(Debug, Serialize)]
-struct Current {
-    group: String,
-    version: i64,
-    schema_version: i32,
-    value: Box<RawValue>,
-}
-
-impl Current {
-    fn of(row: Row) -> Result<Self, ApiError> {
-        Ok(Self {
-            group: row.group,
-            version: row.id,
-            schema_version: row.schema_version,
-            value: RawValue::from_string(row.value).map_err(|error| ApiError::store(&error))?,
-        })
-    }
+fn current_of(row: Row) -> Result<Current, ApiError> {
+    Ok(Current {
+        group: row.group,
+        version: row.id,
+        schema_version: row.schema_version,
+        value: RawValue::from_string(row.value).map_err(|error| ApiError::store(&error))?,
+    })
 }
 
 /// `GET /setting`: every group's current value with its settings version,
@@ -101,7 +94,7 @@ pub async fn list(
         .await
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
-        .map(Current::of)
+        .map(current_of)
         .collect::<Result<Vec<_>, _>>()?;
     Ok(binding::read(&page.apply(groups), None))
 }
@@ -139,45 +132,25 @@ pub async fn get(
     let group = group(&name)?;
     let row = current(&api, group).await?;
     let tag = Tag::new(group.name(), row.id);
-    Ok(binding::read(&Current::of(row)?, Some(&tag)))
+    Ok(binding::read(&current_of(row)?, Some(&tag)))
 }
 
 /// A change request: an open proposal of a group's new value.
-#[derive(Debug, Serialize)]
-struct ChangeRequest {
-    uid: i64,
-    kind: &'static str,
-    group: String,
-    replaces: Option<i64>,
-    proposer: String,
-    value: Box<RawValue>,
-}
-
-impl ChangeRequest {
-    fn of(row: Row) -> Result<Self, ApiError> {
-        Ok(Self {
-            uid: row.id,
-            kind: "setting",
-            group: row.group,
-            replaces: row.replaces,
-            proposer: row.proposer,
-            value: RawValue::from_string(row.value).map_err(|error| ApiError::store(&error))?,
-        })
-    }
+fn change_of(row: Row) -> Result<SettingChange, ApiError> {
+    Ok(SettingChange {
+        uid: row.id,
+        kind: ChangeKind::Setting,
+        group: row.group,
+        replaces: row.replaces,
+        proposer: row.proposer,
+        value: RawValue::from_string(row.value).map_err(|error| ApiError::store(&error))?,
+    })
 }
 
 /// The body of a created change request under `Prefer: return=identifier`.
 #[derive(Debug, Serialize)]
 struct Identifier {
     uid: i64,
-}
-
-/// A change request's body: the group it changes and its new value.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Proposed {
-    group: String,
-    value: Box<RawValue>,
 }
 
 /// `POST /change_request`: proposes a group's new value, or for the group
@@ -201,7 +174,7 @@ pub async fn propose(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
-    let proposed: Proposed = binding::json(&body)?;
+    let proposed: Proposal = binding::json(&body)?;
     if proposed.group == USER_MAPPING {
         return crate::api::user_mappings::propose(&api, &principal, &headers, &proposed.value)
             .await;
@@ -216,7 +189,7 @@ pub async fn propose(
     let Committed::Proposed { proposal } = committed else {
         let now = current(&api, group).await?;
         let tag = Tag::new(group.name(), now.id);
-        return Ok(binding::read(&Current::of(now)?, Some(&tag)));
+        return Ok(binding::read(&current_of(now)?, Some(&tag)));
     };
     let request = pending(&api, proposal).await?;
     Ok(Created {
@@ -229,14 +202,14 @@ pub async fn propose(
 }
 
 /// The open change request `id`.
-async fn pending(api: &Shared, id: i64) -> Result<ChangeRequest, ApiError> {
+async fn pending(api: &Shared, id: i64) -> Result<SettingChange, ApiError> {
     let row = stored::pending(api.store.pool())
         .await
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
         .find(|row| row.id == id && row.state == State::Proposed)
         .ok_or_else(|| ApiError::new(proc::NOT_FOUND, "no open change request has this id"))?;
-    ChangeRequest::of(row)
+    change_of(row)
 }
 
 /// `GET /change_request`: the change requests waiting for their approver,
@@ -258,7 +231,7 @@ pub async fn requests(
         .into_iter()
         .filter(|row| row.state == State::Proposed)
         .map(|row| {
-            ChangeRequest::of(row).and_then(|request| {
+            change_of(row).and_then(|request| {
                 serde_json::to_value(request).map_err(|error| ApiError::store(&error))
             })
         })
@@ -311,29 +284,6 @@ pub async fn request(
     };
     let request = pending(&api, id).await?;
     Ok(binding::read(&request, Some(&Tag::new(id, "proposed"))))
-}
-
-/// A decision on a change request.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Decision {
-    state: Decided,
-}
-
-/// The decided state.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Decided {
-    Approved,
-    Refused,
-}
-
-/// What a decision came to.
-#[derive(Debug, Serialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
-enum Outcome {
-    Approved { version: i64 },
-    Refused,
 }
 
 /// `POST /change_request/{id}/decision`: approves the open change request,
