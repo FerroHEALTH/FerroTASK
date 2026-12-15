@@ -199,6 +199,7 @@ each route for every resource:
 | `POST` | `/deployment` | `user/plan-*.u` | the record or body | any caller the scope admits |
 | `GET` | `/deployment/{deployment_id}` | `user/plan-*.r` | the record or body | any caller the scope admits |
 | `PUT` | `/deployment/{deployment_id}` | `user/plan-*.u` | the record or body | any caller the scope admits |
+| `DELETE` | `/deployment/{deployment_id}` | `user/plan-*.d` | the record: `plan-` for a work plan, `module-` for a decision module | any caller the scope admits |
 | `GET` | `/deployment/{deployment_id}/history` | `user/plan-*.r` | the record or body | any caller the scope admits |
 | `POST` | `/work_plan_execution` | `user/execution-*.c` | the record or body | any caller the scope admits |
 | `GET` | `/work_plan_execution/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |

@@ -58,6 +58,7 @@ async fn deploy(
             artefact_hash: hash,
             settings: &settings,
             set_by,
+            withdrawn: false,
         },
         signer().as_ref(),
         SinkView {

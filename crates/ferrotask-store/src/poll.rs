@@ -203,10 +203,11 @@ async fn newest_epoch(tx: &mut PgConnection) -> Result<Option<(i64, i64)>, FeedE
 pub async fn watched_templates(pool: &PgPool) -> Result<BTreeSet<String>, FeedError> {
     let templates: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT t.template_id FROM \
-         (SELECT DISTINCT ON (deployment_id) artefact_hash FROM deployment \
+         (SELECT DISTINCT ON (deployment_id) artefact_hash, withdrawn FROM deployment \
           ORDER BY deployment_id, version DESC) d \
          JOIN compiled_program p ON p.artefact_hash = d.artefact_hash \
-         JOIN template t ON t.content_hash = ANY (p.template_hashes)",
+         JOIN template t ON t.content_hash = ANY (p.template_hashes) \
+         WHERE NOT d.withdrawn",
     )
     .fetch_all(pool)
     .await?;

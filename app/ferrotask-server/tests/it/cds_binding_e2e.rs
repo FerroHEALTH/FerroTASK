@@ -81,7 +81,7 @@ pub(crate) fn operations(
 }
 
 /// The note template as the case's CDR serves it.
-async fn served(case: &Case) -> Vec<u8> {
+pub(crate) async fn served(case: &Case) -> Vec<u8> {
     match adapter(&case.cdr)
         .template(&TemplateId::Adl14(TEMPLATE_ID.to_owned()))
         .await
@@ -133,7 +133,7 @@ async fn deployed(case: &Case) -> (String, String) {
 }
 
 /// An `EVALUATION_REQUEST` of `module` for `ehr`.
-fn request(module: &str, ehr: &str) -> Value {
+pub(crate) fn request(module: &str, ehr: &str) -> Value {
     json!({
         "_type": "EVALUATION_REQUEST",
         "module": {"_type": "MODULE_ID", "value": module},

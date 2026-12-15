@@ -198,6 +198,9 @@ CREATE TABLE deployment (
   settings jsonb NOT NULL CHECK (jsonb_typeof(settings) = 'object'),
   set_by text NOT NULL CHECK (set_by <> ''),
   set_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  -- A withdrawn version ends the deployment: it serves nothing and takes no
+  -- further version.
+  withdrawn boolean NOT NULL DEFAULT false,
   journal_entry bytea NOT NULL CHECK (octet_length(journal_entry) = 32),
   PRIMARY KEY (deployment_id, version)
 );
