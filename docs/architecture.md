@@ -3502,7 +3502,7 @@ and the console never receives. The console shows:
   `focus`, `owner`, `performer`, `business_status`, `entries`,
   `reported_entries`, `decision_result` and every `CONTEXT_VALUE` stay out
   (GDPR Art 5(1)(c), 25(2)). The history shows each event's sequence, verb,
-  time, states and the actor's kind and role, never the person or a payload;
+  time, states and its `source` kind, never the actor or a payload;
 - queues, commit points in the `commit pending` and `held` states (25.8,
   25.10) with the CDR status, the typed refusal class and the request id
   only, never an error body (9.1), timers overdue and scheduler health;
