@@ -1,0 +1,298 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The artefact pages of `docs/architecture.md` section 12.
+//!
+//! Each artefact shows its approval state, hash and authors, and one
+//! artefact its approvals, grants and load report (sections 10.2 and
+//! 10.3), read at their REST addresses with the operator's token, whose
+//! `plan-` and `module-` grant decides what is listed.
+//!
+//! An approval's or a grant's free-text reason is not drawn: a reason is
+//! written by a person and may name anything. No specification governs the
+//! console's pages: our own design.
+
+use axum::extract::{Form, Path};
+use axum::response::Response;
+use ferrohealth_ui::html::Html;
+use ferrohealth_ui::i18n::Locale;
+use ferrohealth_ui::table::view::{Body, Column, DataTable, Shape, cell, data_table, title_cell};
+use ferrohealth_ui::tone::Tone;
+use ferrohealth_ui::view::action::ActionGroup;
+use ferrohealth_ui::view::layout::{Gap, stack_at};
+use ferrohealth_ui::view::notice::{Announce, notice_text};
+use ferrohealth_ui::view::refusal::{Issue, Severity, issue_list};
+use ferrohealth_ui::view::state::{Mark, state};
+use ferrohealth_ui::view::surface::{Crumb, Header, card, or_none, page_heading};
+use ferrotask_operator_api::artefact::{
+    ApprovalRecord, ApprovalState, Artefact, Handled, Handling, LoadReport,
+};
+use ferrotask_operator_api::settings::schema::ArtefactKind;
+
+use crate::app::{Drawn, framed_page};
+use crate::locale::messages::Msg;
+use crate::locale::tr;
+use crate::pages::{Paged, offset_pager, refused};
+use crate::paths::ARTEFACTS;
+use crate::server::visit::Visit;
+
+/// The words of an artefact kind.
+#[must_use]
+pub fn kind_name(kind: ArtefactKind) -> Msg {
+    match kind {
+        ArtefactKind::Tp => Msg::KindPlan,
+        ArtefactKind::Cds => Msg::KindModule,
+    }
+}
+
+/// The mark and the words of an approval state.
+fn approval_state(locale: &Locale, approval: ApprovalState) -> Html {
+    let (mark, words) = match approval {
+        ApprovalState::Draft => (Mark::Neutral, Msg::StateDraft),
+        ApprovalState::Approved => (Mark::Ok, Msg::StateApproved),
+        ApprovalState::Retired => (Mark::Off, Msg::StateRetired),
+    };
+    state(mark, tr(locale, words), None)
+}
+
+/// `GET` and `POST /artefacts`: the page of the artefacts the pager names.
+pub async fn list(visit: Visit, Form(asked): Form<Paged>) -> Response {
+    let locale = visit.locale();
+    let (paging, offset) = asked.window();
+    let artefacts = match visit
+        .state()
+        .ferrotask()
+        .artefacts(&visit.token, offset, paging.size)
+        .await
+    {
+        Ok(artefacts) => artefacts,
+        Err(error) => return refused(&visit, &error),
+    };
+    let columns = [
+        Column::text("declared", tr(locale, Msg::ColumnDeclaredId)),
+        Column::text("kind", tr(locale, Msg::ColumnKind)),
+        Column::text("version", tr(locale, Msg::ColumnVersionLabel)),
+        Column::text("state", tr(locale, Msg::ColumnState)),
+        Column::text("hash", tr(locale, Msg::ColumnContentHash)),
+        Column::text("authors", tr(locale, Msg::ColumnAuthors)),
+        Column::text("uploaded", tr(locale, Msg::ColumnUploaded)),
+    ];
+    let caption = tr(locale, Msg::Artefacts);
+    let body = if artefacts.is_empty() {
+        Body::Empty(Html::text(tr(locale, Msg::NoArtefacts)))
+    } else {
+        Body::Rows(Html::join(
+            artefacts
+                .iter()
+                .map(|artefact| artefact_row(locale, &columns, artefact)),
+        ))
+    };
+    let pager = offset_pager(
+        locale,
+        (paging, artefacts.len()),
+        (Msg::ArtefactsPager, Msg::NounArtefacts),
+        ("artefacts", ARTEFACTS),
+    );
+    let heading = page_heading(
+        locale,
+        Header {
+            title: caption.clone().into(),
+            subtitle: Some(tr(locale, Msg::ArtefactsLead).into()),
+            ..Header::default()
+        },
+        ActionGroup::default(),
+    );
+    let table = data_table(DataTable::new(&caption, &columns, body).with_shape(Shape::Wide));
+    let content = stack_at(Gap::Loose, heading.then(table).then(pager));
+    framed_page(
+        &visit,
+        Drawn::new(caption, content).with_flash(crate::pages::flash(&visit.guest)),
+    )
+}
+
+/// The row of one artefact.
+fn artefact_row(locale: &Locale, columns: &[Column; 7], artefact: &Artefact) -> Html {
+    let [_, kind, version, approval, hash, authors, uploaded] = columns;
+    Html::raw(format!(
+        "<tr>{}{}{}{}{}{}{}</tr>",
+        title_cell(
+            None,
+            Some(&crate::paths::artefact(&artefact.declared_id)),
+            Html::text(&artefact.declared_id),
+            None
+        ),
+        cell(kind, Html::text(tr(locale, kind_name(artefact.kind)))),
+        cell(version, Html::text(&artefact.version_label)),
+        cell(approval, approval_state(locale, artefact.approval_state)),
+        cell(hash, Html::text(&artefact.content_hash)),
+        cell(authors, or_none(locale, artefact.authors.join(", "))),
+        cell(uploaded, Html::text(&artefact.uploaded_at)),
+    ))
+}
+
+/// `GET /artefacts/{id}`: one artefact's approval records and its load
+/// report.
+pub async fn artefact(visit: Visit, Path(id): Path<String>) -> Response {
+    let locale = visit.locale();
+    let client = visit.state().ferrotask();
+    let records = match client.approvals(&visit.token, &id).await {
+        Ok(records) => records,
+        Err(error) => return refused(&visit, &error),
+    };
+    let report = match client.load_report(&visit.token, &id).await {
+        Ok(report) => report,
+        Err(error) => return refused(&visit, &error),
+    };
+    let heading = page_heading(
+        locale,
+        Header {
+            title: id.clone().into(),
+            subtitle: Some(tr(locale, Msg::ArtefactLead).into()),
+            crumbs: vec![Crumb::new(tr(locale, Msg::Artefacts), ARTEFACTS)],
+            ..Header::default()
+        },
+        ActionGroup::default(),
+    );
+    let content = stack_at(
+        Gap::Loose,
+        heading
+            .then(records_table(locale, &records))
+            .then(report_view(locale, &report)),
+    );
+    framed_page(&visit, Drawn::new(id, content))
+}
+
+/// The approval, grant and withdrawal records, oldest first.
+fn records_table(locale: &Locale, records: &[ApprovalRecord]) -> Html {
+    let columns = [
+        Column::text("record", tr(locale, Msg::ColumnRecord)),
+        Column::text("state", tr(locale, Msg::ColumnState)),
+        Column::text("approver", tr(locale, Msg::ColumnApprover)),
+        Column::text("role", tr(locale, Msg::ColumnRole)),
+        Column::text("covers", tr(locale, Msg::ColumnCovers)),
+        Column::text("at", tr(locale, Msg::ColumnTime)),
+    ];
+    let [_, state_column, approver, role, covers, at] = &columns;
+    let rows = records.iter().map(|record| {
+        let (words, state_word, who, role_word, covered, when) = match record {
+            ApprovalRecord::Approval(approval) => (
+                Msg::RecordApproval,
+                &approval.state,
+                &approval.approver,
+                approval.role.clone(),
+                approval.templates.len().to_string(),
+                &approval.at,
+            ),
+            ApprovalRecord::Grant(grant) => (
+                Msg::RecordGrant,
+                &grant.state,
+                &grant.approver,
+                String::new(),
+                grant
+                    .outputs
+                    .iter()
+                    .chain(&grant.tasks)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                &grant.at,
+            ),
+            ApprovalRecord::Withdrawal(grant) => (
+                Msg::RecordWithdrawal,
+                &grant.state,
+                &grant.approver,
+                String::new(),
+                grant.withdraws.clone().unwrap_or_default(),
+                &grant.at,
+            ),
+        };
+        Html::raw(format!(
+            "<tr>{}{}{}{}{}{}</tr>",
+            title_cell(None, None, Html::text(tr(locale, words)), None),
+            cell(state_column, Html::text(state_word)),
+            cell(approver, Html::text(who)),
+            cell(role, or_none(locale, role_word)),
+            cell(covers, or_none(locale, covered)),
+            cell(at, Html::text(when)),
+        ))
+    });
+    let body = if records.is_empty() {
+        Body::Empty(Html::text(tr(locale, Msg::NoRecords)))
+    } else {
+        Body::Rows(Html::join(rows))
+    };
+    let caption = tr(locale, Msg::ApprovalRecords);
+    data_table(DataTable::new(&caption, &columns, body).with_shape(Shape::Wide))
+}
+
+/// The words of a handling (section 10.3).
+fn handling_name(handling: Handling) -> Msg {
+    match handling {
+        Handling::Attended => Msg::HandlingAttended,
+        Handling::Manual => Msg::HandlingManual,
+        Handling::Logistics => Msg::HandlingLogistics,
+        Handling::Proposal => Msg::HandlingProposal,
+        Handling::Grantable => Msg::HandlingGrantable,
+    }
+}
+
+/// The load report: every output and dispatch with its handling, the A2b
+/// actions a grant may cover, or every element the policy refuses.
+fn report_view(locale: &Locale, report: &LoadReport) -> Html {
+    if !report.refusals.is_empty() {
+        let issues: Vec<Issue> = report
+            .refusals
+            .iter()
+            .map(|refusal| Issue::new(Severity::Error, tr(locale, Msg::FieldRefused)).text(refusal))
+            .collect();
+        return card(
+            tr(locale, Msg::LoadReport),
+            notice_text(Tone::Bad, Announce::Status, tr(locale, Msg::LoadRefused))
+                .then(issue_list(locale, &issues)),
+        );
+    }
+    let columns = [
+        Column::text("path", tr(locale, Msg::ColumnPath)),
+        Column::text("element", tr(locale, Msg::ColumnElement)),
+        Column::text("class", tr(locale, Msg::ColumnActionClass)),
+        Column::text("handling", tr(locale, Msg::ColumnHandling)),
+    ];
+    let [_, element, class, handling] = &columns;
+    let row = |handled: &Handled| {
+        Html::raw(format!(
+            "<tr>{}{}{}{}</tr>",
+            title_cell(None, None, Html::text(&handled.path), None),
+            cell(
+                element,
+                or_none(
+                    locale,
+                    handled
+                        .output
+                        .clone()
+                        .or_else(|| handled.operation.clone())
+                        .unwrap_or_default()
+                )
+            ),
+            cell(
+                class,
+                or_none(locale, handled.class.clone().unwrap_or_default())
+            ),
+            cell(
+                handling,
+                Html::text(tr(locale, handling_name(handled.handling)))
+            ),
+        ))
+    };
+    let handled: Vec<&Handled> = report.outputs.iter().chain(&report.dispatches).collect();
+    let body = if handled.is_empty() {
+        Body::Empty(Html::text(tr(locale, Msg::NoHandled)))
+    } else {
+        Body::Rows(Html::join(handled.into_iter().map(row)))
+    };
+    let caption = tr(locale, Msg::LoadReport);
+    let a2b = card(
+        tr(locale, Msg::GrantableActions),
+        or_none(locale, report.a2b.join(", ")),
+    );
+    data_table(DataTable::new(&caption, &columns, body).with_shape(Shape::Wide)).then(a2b)
+}

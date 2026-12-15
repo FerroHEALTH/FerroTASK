@@ -23,10 +23,13 @@ use axum::body::Bytes;
 use axum::extract::{Path, RawQuery};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use ferrotask_operator_api::halt::{
+    Halts, HeldCommit, PointDecided, PointDecision, PointOutcome, SetHalt,
+};
 use ferrotask_store::commit;
 use ferrotask_store::halt::Scope;
 use ferrotask_store::library;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use uuid::Uuid;
 
 use crate::api::binding::{self, Created, Page, Prefer, Tag};
@@ -133,7 +136,7 @@ async fn in_force(api: &Shared) -> Result<InForce, ApiError> {
 }
 
 /// The halts in force.
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 struct InForce {
     global: bool,
     safe_mode: bool,
@@ -156,14 +159,6 @@ struct Halt<'a> {
     uid: &'a str,
 }
 
-/// The halts in force with the commit points they hold.
-#[derive(Debug, Serialize)]
-struct Halts {
-    #[serde(flatten)]
-    in_force: InForce,
-    held_commits: Vec<Held>,
-}
-
 /// `GET /halt`: the global switch, safe mode and every halted artefact by
 /// its identifier, with every commit point a halt holds, the points paged
 /// by `offset` and `fetch`.
@@ -182,8 +177,8 @@ pub async fn list(
         .await
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
-        .map(|point| Held {
-            commit_id: point.commit_id,
+        .map(|point| HeldCommit {
+            commit_id: point.commit_id.to_string(),
             artefact: hex::encode(point.artefact_hash),
             template_id: point.template_id,
             cdr_status: point.cdr_status,
@@ -191,8 +186,11 @@ pub async fn list(
             request_id: point.request_id,
         })
         .collect();
+    let in_force = in_force(&api).await?;
     let halts = Halts {
-        in_force: in_force(&api).await?,
+        global: in_force.global,
+        safe_mode: in_force.safe_mode,
+        artefacts: in_force.artefacts,
         held_commits,
     };
     Ok(binding::read(&halts, None))
@@ -215,14 +213,6 @@ pub async fn get(
         &Halt { uid: &id },
         Some(&Tag::new(&id, "on")),
     ))
-}
-
-/// A halt to set: the artefact it names, none for the global halt, and why.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SetHalt {
-    definition: Option<String>,
-    reason: String,
 }
 
 /// `POST /halt`: sets the halt the body names, `201` with its `Location`.
@@ -294,46 +284,6 @@ pub async fn release(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// A held commit point as the operator sees it: no EHR id and no
-/// composition.
-#[derive(Debug, Serialize)]
-struct Held {
-    commit_id: Uuid,
-    artefact: String,
-    template_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    cdr_status: Option<i16>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    refusal_class: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    request_id: Option<String>,
-}
-
-/// A decision on a held commit point.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PointDecision {
-    outcome: PointOutcome,
-    reason: String,
-}
-
-/// What a held point is decided to.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum PointOutcome {
-    Release,
-    Discard,
-}
-
-/// What a decision on a held point came to.
-#[derive(Debug, Serialize)]
-#[serde(tag = "outcome", rename_all = "snake_case")]
-enum Decided {
-    Released,
-    Discarded,
-    Committed,
-}
-
 /// `POST /held_commit/{commit_id}/decision`: releases or discards a point.
 ///
 /// A released point is committed by the commit lane after reconciling it by
@@ -362,13 +312,13 @@ pub async fn decide(
         PointOutcome::Release => points
             .release(&principal.person, id, &decision.reason)
             .await
-            .map(|_seq| Decided::Released),
+            .map(|_seq| PointDecided::Released),
         PointOutcome::Discard => points
             .discard(&principal.person, id, &decision.reason)
             .await
             .map(|discarded| match discarded {
-                Discarded::Discarded(_seq) => Decided::Discarded,
-                Discarded::Committed(_version) => Decided::Committed,
+                Discarded::Discarded(_seq) => PointDecided::Discarded,
+                Discarded::Committed(_version) => PointDecided::Committed,
             }),
     }
     .map_err(decision_refusal)?;

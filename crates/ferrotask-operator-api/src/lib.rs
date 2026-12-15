@@ -19,5 +19,7 @@
 pub mod artefact;
 pub mod execution;
 pub mod governance;
+pub mod halt;
 pub mod history;
+pub mod paths;
 pub mod settings;

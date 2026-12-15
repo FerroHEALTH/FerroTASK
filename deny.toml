@@ -104,6 +104,12 @@ exceptions = [
   { allow = ["BUSL-1.1"], crate = "ferrohealth-smart" },
   # The server, never published (docs/architecture.md section 15).
   { allow = ["BUSL-1.1"], crate = "ferrotask-server" },
+  # The operator console, never published (docs/architecture.md section 12).
+  { allow = ["BUSL-1.1"], crate = "ferrotask-console" },
+  # FerroUI's console components and FerroSYS's sign-in sessions, which the
+  # console is built on (docs/architecture.md section 24).
+  { allow = ["BUSL-1.1"], crate = "ferrohealth-ui" },
+  { allow = ["BUSL-1.1"], crate = "ferrohealth-session" },
   # FerroAUDIT's access record and its BALP AuditEvent, spooled and sent to
   # the audit record repository (docs/architecture.md section 11.5).
   { allow = ["BUSL-1.1"], crate = "ehds-logging" },

@@ -39,7 +39,7 @@ use crate::smart::guard::Acting;
 use record::{View, Viewed};
 
 /// The base path every operator route is mounted under.
-pub const BASE: &str = "/ferrotask/operator/v1";
+pub const BASE: &str = ferrotask_operator_api::paths::OPERATOR;
 
 /// The most executions one listing page names.
 pub const MAX_FETCH: usize = 200;

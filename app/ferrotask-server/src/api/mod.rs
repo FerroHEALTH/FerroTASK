@@ -96,7 +96,7 @@ use crate::settings::snapshot::SettingsCache;
 
 /// The path every route of the REST API is mounted under, below `{base}`,
 /// as FerroEHR serves ITS-REST under `/ferroehr/rest/openehr/v1`.
-pub const BASE: &str = "/ferrotask/rest/openehr/v1";
+pub const BASE: &str = ferrotask_operator_api::paths::REST;
 
 /// The data category an API operation's events follow.
 pub const DATA_CATEGORY: &str = "default";
