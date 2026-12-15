@@ -79,5 +79,9 @@ jobs:
       arm: scripts/perf/arm.sh
       build: cd "$FERROHEALTH_PERF_DIR" && cargo build --release --locked -p ferrotask-server -p ferrotask-bench
       base-ref: ${{ inputs.base }}
-      contract: scripts/perf/arm.sh
+      # The base writes the plan's task file from the first commit carrying
+      # the arm's seed module.
+      contract: |
+        scripts/perf/arm.sh
+        tools/ferrotask-bench/src/perf_arm/seed.rs
       timeout-minutes: 150
