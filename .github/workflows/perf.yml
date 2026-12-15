@@ -73,7 +73,7 @@ jobs:
     name: perf gate (A/B)
     permissions:
       contents: read
-    uses: FerroHEALTH/FerroSYS/.github/workflows/perf-gate.yml@504a64782cb03e7b94e055bd7a53d8f19df1a461 # main
+    uses: FerroHEALTH/FerroSYS/.github/workflows/perf-gate.yml@504a64782cb03e7b94e055bd7a53d8f19df1a461 # FerroSYS#672, untagged
     with:
       perf-version: 0.33.1
       arm: scripts/perf/arm.sh
