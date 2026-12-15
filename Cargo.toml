@@ -114,7 +114,7 @@ dhat = "0.3.3"
 # section 26), pinned exactly, with the rPGP line its public API names.
 # Verified against crates.io on 2026-12-09.
 ferrohealth-openpgp-pq = { version = "=0.1.0", default-features = false }
-pgp = { version = "0.21.1", default-features = false }
+pgp = { version = "0.22.0", default-features = false }
 # The suites' classical v6 Ed25519 keys and signatures, which the journal
 # replay and every anchor key, certificate and signature refuse, made with the random source rPGP's key generation takes.
 # Verified against crates.io on 2026-12-10.
