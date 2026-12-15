@@ -11,7 +11,7 @@ use ferrotask_server::halt::{HaltService, Refusal};
 use ferrotask_server::settings::rights::{Person, Role};
 use ferrotask_store::halt::Scope;
 use ferrotask_store::journal::SinkHead;
-use ferrotask_store::journal::enter_safe_mode;
+use ferrotask_store::journal::safe_mode::enter_safe_mode;
 
 use crate::settings_e2e::{admin, admitted, seeded};
 
