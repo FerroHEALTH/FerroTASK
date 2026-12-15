@@ -24,7 +24,12 @@ settle_secs = 11
 # pair (perf run 49319494902); at 6 each the runner keeps the schedule.
 rate = 6.0
 warmup_secs = 10
-duration_secs = 60
+# The A/B steadiness check composes four half-window intervals per group: at
+# 60 s a half held 60 samples, the p50 ratio came out 0.51 to 2.09 wide and
+# the p95 open above, so no pair could be judged (Release run 49431343039).
+# The width falls with the square root of the samples, so 480 s, 480 a half,
+# brings the widest of them inside 0.8 to 1.25 and closes p95 and p99 (#1032).
+duration_secs = 480
 
 [tolerance]
 latency = 0.25
