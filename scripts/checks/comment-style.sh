@@ -134,7 +134,7 @@ for f in ${files[@]+"${files[@]}"}; do
   # The emitter writes its banner as the FIRST line of every generated file, so
   # the skip anchors there. Matching the marker anywhere would let a
   # hand-written file exempt itself by merely mentioning it in prose.
-  head -n 1 "$f" 2>/dev/null | grep -q '^// @generated' && continue
+  grep -q '^// @generated' < <(head -n 1 "$f" 2>/dev/null) && continue
   out="$(awk -v NOTE_MAX="$NOTE_MAX" -v RUN_MAX="$RUN_MAX" '
     function flush_note() {
       if (note_len > NOTE_MAX)

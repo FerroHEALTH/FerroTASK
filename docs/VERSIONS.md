@@ -41,12 +41,13 @@ commit digest in each workflow and moved by Dependabot.
 |---|---|---|
 | actionlint | `1.7.12` | `.github/workflows/ci.yml` |
 | actionlint image | `ghcr.io/ferrohealth/ferrotask-mirror/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667` | `.github/workflows/ci.yml` |
-| shellcheck | `0.11.0` | `.github/workflows/ci.yml` |
+| shellcheck | `0.12.0` | `.github/workflows/ci.yml` |
 | zizmor | `1.33.1` | `.github/workflows/ci.yml` |
 | cargo-nextest | `0.9.152` | `.github/workflows/ci.yml`, `.github/workflows/sonar.yml` |
-| cargo-deny | `0.22.2` | `.github/workflows/ci.yml` |
-| cargo-llvm-cov | `0.9.2` | `.github/workflows/sonar.yml` |
+| cargo-deny | `0.22.3` | `.github/workflows/ci.yml` |
+| cargo-llvm-cov | `0.9.4` | `.github/workflows/sonar.yml` |
 | cargo-fuzz | `0.13.2` | `.github/workflows/fuzz.yml` |
+| cargo-semver-checks | `0.52.0` | read by `scripts/checks/semver.sh --pin` for the `guards` job of `.github/workflows/ci.yml` |
 
 The clone detector of `scripts/checks/duplication.sh` (#818) also runs on a
 developer machine, so its pins live here and the guard reads them from this
@@ -220,3 +221,22 @@ schema whose digest differs.
 | Item | Pin | Fetched by |
 |---|---|---|
 | FerroPULSE report envelope v2 | `FerroHEALTH/FerroPULSE` at `798d724fb71b4fb874e39072f6d7b9432b3155ea`, schema sha256 `df975be68676ee6c4373bf21d2825207dafdcec59e2c41c280a7c6a504501446` | `scripts/vendor/ferropulse-schemas.sh` |
+
+## Family scripts
+
+Scripts another FerroHEALTH repository owns, vendored here verbatim
+(FerroHEALTH/FerroSYS#584). A row pins a copy to its master: the repository
+that holds the master at the same path, the master commit, and the sha256 of
+the file there; a path ending in `/` pins every file of that directory
+through one digest. CI runs `scripts/checks/family-scripts.sh --check`,
+which fails when a copy's sha256 differs from its pin, and
+`scripts/checks/pin-freshness.sh` reports a pin behind its master's newest
+commit as stale. Never fix a copy in place: fix the master, then run
+`scripts/checks/family-scripts.sh` to re-vendor every pinned copy and move
+its pin.
+
+| Script | Master | Pin |
+|---|---|---|
+| `scripts/checks/badge-logos/` | `FerroHEALTH/FerroSMART` | commit `0203d3fa8ac33fca5d1e3874550cfd2d22480ae1`, sha256 `2043758345e2057796c3b91ee351fa6aa57d6712fbe6b0c1927e0802a85cf919` |
+| `scripts/checks/family-scripts.sh` | `FerroHEALTH/FerroSYS` | commit `99904d7ee58189b9ebe5125e692ceb75fc64eb26`, sha256 `8afedc093f3d50f1c1a63b3f9bf00d90b9da3d2b6034014ce39200ebc160cae2` |
+| `scripts/checks/pin-freshness.sh` | `FerroHEALTH/FerroSYS` | commit `0546e7cce6a7448ccf051c33f702b9f3809c175c`, sha256 `90652cd420960deb8d496b8ec789ac612e5e4c2285853dbf60cb9b68e63604a7` |
