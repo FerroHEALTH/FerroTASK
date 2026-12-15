@@ -10,8 +10,7 @@ written to its CDS 3.0.0 draft (`docs/drafts/`). Both read the patient's
 data by archetype and template path, so FerroTASK reads from and commits to
 an openEHR CDR over ITS-REST 1.1.0 and holds no clinical record of its own.
 It reaches every other product, and every other product reaches it, only
-over a published protocol (`.claude/memory/family-architecture.md`). A
-server-drawn viewer on FerroUI is planned.
+over a published protocol (`.claude/memory/family-architecture.md`).
 
 FerroTASK in prose, `ferrotask` in identifiers. Its site is `ferrotask.eu`.
 
@@ -44,7 +43,7 @@ The build order is the milestones (`docs/architecture.md` section 18); each
 The Cargo workspace (`docs/architecture.md` section 15) has the family's
 `[workspace.lints]` and `[profile.release]` in the root `Cargo.toml`, the
 toolchain of `docs/VERSIONS.md`, `clippy.toml` with the banned APIs and
-`deny.toml`. The library crates hold their crates.io names at 0.0.0.
+`deny.toml`. The library crates carry version 0.0.0 until their first publish.
 
 - `crates/ferrotask-engine`: the engine core, no I/O (its `boundary` test
   holds it to no runtime, database or HTTP crate). The clock and CDR ports,
@@ -53,7 +52,7 @@ toolchain of `docs/VERSIONS.md`, `clippy.toml` with the banned APIs and
   exits, proposals and holds, the decision call, the history model and the
   change lane's port.
 - `crates/ferrotask-tp`: the Task Planning 2.0.0 definitions on
-  `openehr-proc`'s draft model: the reader, the rules D1 to D9, both kinds'
+  `openehr-proc`'s draft model: the reader, the rules D1 to D10, both kinds'
   RFC 8785 canonical form, the library and the ADL2 templates through
   `openehr-adl`. Its `conformance` test holds `conformance/tp-cases/`.
 - `crates/ferrotask-cds`: the CDS 3.0.0 decision modules, no I/O: the reader,
@@ -62,6 +61,7 @@ toolchain of `docs/VERSIONS.md`, `clippy.toml` with the banned APIs and
   cases. Its `conformance` test holds `conformance/cds-cases/` to its pass
   list; its `allocations` test holds an evaluation under a ceiling.
 - `crates/ferrotask-cds-hooks`: the CDS Hooks 2.0.1 wire types.
+- `crates/ferrotask-operator-api`: the operator and settings documents as serde types.
 - `crates/ferrotask-cdr`: the CDR port's ITS-REST 1.1.0 adapter over
   `openehr-its`'s generated client: the service identity, the onward token
   exchange for a person, the typed error and the reference CDR's change
@@ -83,14 +83,15 @@ toolchain of `docs/VERSIONS.md`, `clippy.toml` with the banned APIs and
   `config check`, `healthcheck`, `artefact check`, `retention run`, `verify`, and
   the journal, anchor, restore, erasure and key commands
   (`ferrotask --help`).
+- `app/ferrotask-console`: the console on FerroUI, definitions and operations (section 12).
 - `tools/ferrotask-testkit`: test support, a path-only dev-dependency: the
   containers behind `FERROTASK_E2E=1` (PostgreSQL and the reference CDR, or
   EHRbase under `FERROTASK_E2E_CDR=ehrbase`), clock sidecars and the
   fixture CDR adapter.
 - `tools/ferrotask-bench`: the benchmarks behind the performance badges,
   run by the `bench-*.yml` workflows into `conformance/bench/`.
-- `tools/ferrotask-draft-bmm`: generates the drafts' P_BMM schemas from
-  their class tables and checks them for drift.
+- `tools/ferrotask-draft-bmm` generates the drafts' P_BMM schemas from their
+  class tables; `tools/forwarders` scans for forwarders (`forwarders.sh`).
 - `docs/`: `architecture.md`, `deployment.md` (the CDR grants, the scope per
   route and EHRbase compatibility), `backup-and-restore.md`, `release.md`,
   `post-market.md`, `post-quantum.md` (rendered from
@@ -214,10 +215,9 @@ BY-ND 3.0 (text) and CC BY-SA 3.0 (schemas, examples) instead. Vendored specific
   `worker-discipline`.
 - Agents: `spec-researcher`, `implementer`. Skills: `/spec-lookup`,
   `/next-task`, `/phase-done`, `/phase-status`.
-- Hooks: `no_attribution_guard.sh`, `block_dangerous.sh`,
-  `worker_discipline.sh`, `protect_generated.sh`,
-  `conflict_markers_guard.sh`, `docs_style.sh`, `session_start_issues.sh`
-  and `rust_fmt_clippy.sh`.
+- Hooks: `no_attribution_guard.sh`, `block_dangerous.sh`, `worker_discipline.sh`,
+  `protect_generated.sh`, `conflict_markers_guard.sh`, `docs_style.sh`,
+  `session_start_issues.sh` and `rust_fmt_clippy.sh`.
 - Memory: `.claude/memory/MEMORY.md` is the index.
 
 ## Sibling projects
@@ -233,7 +233,7 @@ history freely, and change them only in their own checkout and pull request
 - **FerroBRIDGE**, **FerroFED**, **FerroPIX** and **FerroTERM**: the other
   products; FerroPIX and FerroBRIDGE are the models for this repository.
 - **FerroSYS**, **FerroAUDIT** and **FerroUI** (`../FerroUI`): the shared
-  crates for system plumbing, audit and the viewer's components.
+  crates for system plumbing, audit and the console's components.
 - **FerroHEALTH** (`../FerroHEALTH`): the family site and book.
 
 ## References
