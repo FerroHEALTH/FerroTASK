@@ -24,27 +24,37 @@ use crate::settings_e2e::{admitted, deviates_on_ehrbase};
 use ferrotask_testkit::timed::timed_enabled;
 
 /// The CDR port the lane calls, held back `delay` at each call, and for
-/// each call the count of the application role's sessions that had a
-/// transaction open when it was made.
+/// each call the count of the application role's transactions that were
+/// open both when it was made and when its hold ended.
 #[derive(Clone)]
 struct Watched {
     port: ItsRestCdr,
     owner: ferrotask_store::store::Store,
     delay: Duration,
-    open: Arc<std::sync::Mutex<Vec<i64>>>,
+    open: Arc<std::sync::Mutex<Vec<usize>>>,
 }
 
 impl Watched {
-    async fn watch(&self) {
-        let open: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM pg_stat_activity \
-             WHERE usename = 'task_app' AND xact_start IS NOT NULL",
+    /// The application role's open transactions on the case's own
+    /// database, each as its backend and the instant it began.
+    async fn transactions(&self) -> Vec<(i32, String)> {
+        sqlx::query_as(
+            "SELECT pid, xact_start::text FROM pg_stat_activity \
+             WHERE datname = current_database() AND usename = 'task_app' \
+             AND xact_start IS NOT NULL",
         )
-        .fetch_one(self.owner.pool())
+        .fetch_all(self.owner.pool())
         .await
-        .unwrap();
-        self.open.lock().unwrap().push(open);
+        .unwrap()
+    }
+
+    // NOTE: no specification governs this: our own design; a sibling attempt's short claim or record runs beside a call, so only a transaction spanning the hold is the caller's.
+    async fn watch(&self) {
+        let before = self.transactions().await;
         tokio::time::sleep(self.delay).await;
+        let after = self.transactions().await;
+        let spanning = before.iter().filter(|one| after.contains(one)).count();
+        self.open.lock().unwrap().push(spanning);
     }
 }
 
@@ -155,7 +165,7 @@ async fn no_transaction_is_open_while_the_lane_calls_the_cdr() {
             assert!(!open.is_empty(), "the lane called the CDR");
             assert!(
                 open.iter().all(|count| *count == 0),
-                "no transaction of the application role was open during a CDR call: {open:?}"
+                "no transaction of the application role spanned a CDR call: {open:?}"
             );
         },
     )
