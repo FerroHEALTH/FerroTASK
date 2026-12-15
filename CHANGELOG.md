@@ -14,6 +14,8 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [0.0.5] - 2026-12-15
 
+The REST API and the CDS binding. FerroTASK now serves the PROC 2.0.0 and CDS 3.0.0 drafts over an openEHR ITS-REST binding as a SMART App Launch resource server, and is a CDS Hooks 2.0.1 CDS Service. It adds the dispatch channel to external systems, event subscriptions, the runtime settings and approvals on the API, the access record lane, and the A2b re-evaluation of deployed modules. Its lanes rest until their work falls due, and the performance gate holds each change to the previous release's load.
+
 ### Added
 
 - Each API client and each CDS client is held to the evaluations in flight
