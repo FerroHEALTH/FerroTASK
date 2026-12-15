@@ -469,6 +469,7 @@ async fn contested(case: &Case, (officer, reviewer): (&str, &str), uid: &str) {
     )
     .await;
     assert_eq!(StatusCode::CONFLICT, status, "contested once: {again}");
+    assert_eq!("B-STATE", code(&again), "{again}");
     let review = format!("{at}/contest/{cid}/review");
     let outcome = json!({
         "_type": "CONTEST_REVIEW",
@@ -485,15 +486,18 @@ async fn contested(case: &Case, (officer, reviewer): (&str, &str), uid: &str) {
     )
     .await;
     assert_eq!(StatusCode::BAD_REQUEST, status, "{missing}");
-    let (status, _, outcome_recorded) = send(
-        case,
-        reviewer,
-        (Method::POST, &review),
-        (tag.as_deref(), None),
-        Some(&outcome),
-    )
-    .await;
-    assert_eq!(StatusCode::CREATED, status, "{outcome_recorded}");
+    for (expected, refusal) in [(StatusCode::CREATED, ""), (StatusCode::CONFLICT, "B-STATE")] {
+        let (status, _, answer) = send(
+            case,
+            reviewer,
+            (Method::POST, &review),
+            (tag.as_deref(), None),
+            Some(&outcome),
+        )
+        .await;
+        assert_eq!(expected, status, "reviewed once: {answer}");
+        assert_eq!(refusal, code(&answer), "{answer}");
+    }
 }
 
 #[tokio::test]
