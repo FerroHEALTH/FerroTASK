@@ -12,11 +12,12 @@
 //! never read. No specification governs this: our own design.
 
 use ferrotask_operator_api::governance::{ActionPage, OperatorAction};
+use ferrotask_operator_api::sort::{ActionKey, Sort};
 use sqlx::PgPool;
 
 use crate::journal::Frame;
 use crate::journal::made_at::MadeAt;
-use crate::page::Window;
+use crate::page::{self, Window};
 
 /// A journal entry that could not be read as an operator action.
 #[derive(Debug, thiserror::Error)]
@@ -91,19 +92,31 @@ impl Named {
     }
 }
 
-/// Returns the live journal entries `window` selects, newest first, each
-/// as an operator action.
+/// Returns the live journal entries `window` selects, in the order `sort`
+/// names, each as an operator action.
+///
+/// The order walks `journal_outbox_live` by sequence, or
+/// `journal_outbox_live_by_role` by signing role and then sequence.
 ///
 /// # Errors
 ///
 /// Returns [`ActionsError::Entry`] for a stored entry that does not read
 /// and [`ActionsError::Store`] when the read fails.
-pub async fn actions(pool: &PgPool, window: Window) -> Result<ActionPage, ActionsError> {
+pub async fn actions(
+    pool: &PgPool,
+    sort: Sort<ActionKey>,
+    window: Window,
+) -> Result<ActionPage, ActionsError> {
+    let direction = page::keyword(sort.direction);
+    let lead = match sort.key {
+        ActionKey::Sequence => String::new(),
+        ActionKey::SigningRole => format!("signing_role {direction}, "),
+    };
     let rows: Vec<(i64, String, Vec<u8>)> = window
-        .bind(sqlx::query_as(
+        .bind(sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT seq, signing_role, entry FROM journal_outbox WHERE superseded_by IS NULL \
-             ORDER BY seq DESC OFFSET $1 LIMIT $2",
-        ))
+             ORDER BY {lead}seq {direction} OFFSET $1 LIMIT $2",
+        ))))
         .fetch_all(pool)
         .await?;
     let actions = rows

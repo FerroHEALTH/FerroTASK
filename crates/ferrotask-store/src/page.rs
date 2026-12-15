@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The rows of a listing a read returns, applied in SQL as `OFFSET` and
-//! `LIMIT`, so a listing reads no row past its page. No specification
-//! governs the read: our own design.
+//! `LIMIT`, so a listing reads no row past its page, and the SQL of a
+//! sort's direction. No specification governs the read: our own design.
 
+use ferrotask_operator_api::sort::Direction;
 use sqlx::postgres::{PgArguments, Postgres};
 use sqlx::query::QueryAs;
 
@@ -54,6 +55,25 @@ impl Window {
         query: QueryAs<'_, Postgres, O, PgArguments>,
     ) -> QueryAs<'_, Postgres, O, PgArguments> {
         query.bind(self.offset).bind(self.limit)
+    }
+}
+
+/// The `ORDER BY` keyword of `direction`.
+#[must_use]
+pub const fn keyword(direction: Direction) -> &'static str {
+    match direction {
+        Direction::Ascending => "ASC",
+        Direction::Descending => "DESC",
+    }
+}
+
+/// The row comparison that holds of a row a listing in `direction` reaches
+/// after a place, for a keyset continuation.
+#[must_use]
+pub const fn beyond(direction: Direction) -> &'static str {
+    match direction {
+        Direction::Ascending => ">",
+        Direction::Descending => "<",
     }
 }
 

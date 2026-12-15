@@ -16,13 +16,14 @@
 use std::fmt;
 
 use ferrotask_operator_api::settings::schema::ArtefactKind;
+use ferrotask_operator_api::sort::{DeploymentKey, Sort};
 use serde_json::value::RawValue;
 use sqlx::{PgConnection, Postgres, Transaction};
 
 use crate::artefact::{ArtefactError, Use, admit};
 use crate::halt::{HaltError, in_force};
 use crate::journal::{JournalError, JournalSigner, SinkView, append};
-use crate::page::Window;
+use crate::page::{self, Window};
 
 /// The id of a deployment, a UUID the store makes for its first version.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -450,8 +451,12 @@ pub struct Listed {
     pub current: Current,
 }
 
-/// Returns the deployments `window` selects, each at its latest version, by
-/// deployment id.
+/// Returns the deployments `window` selects, each at its latest version, in
+/// the order `sort` names, the deployment id last.
+///
+/// The order is over the latest versions the statement chooses, so no
+/// index holds it; the deployments are one row for each artefact an
+/// operator deploys.
 ///
 /// # Errors
 ///
@@ -459,19 +464,26 @@ pub struct Listed {
 /// not read and [`DeploymentError::Store`] when the read fails.
 pub async fn listed(
     conn: &mut PgConnection,
+    sort: Sort<DeploymentKey>,
     window: Window,
 ) -> Result<Vec<Listed>, DeploymentError> {
     type Row = (String, String, String, i32, Vec<u8>, String, String, String);
+    let direction = page::keyword(sort.direction);
+    let lead = match sort.key {
+        DeploymentKey::Deployment => String::new(),
+        DeploymentKey::Definition => format!("a.declared_id {direction}, "),
+        DeploymentKey::Time => format!("d.set_at {direction}, "),
+    };
     let rows: Vec<Row> = window
-        .bind(sqlx::query_as(
+        .bind(sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT d.deployment_id::text, a.kind, a.declared_id, d.version, d.artefact_hash, \
              d.settings::text, d.set_by, \
              to_char(d.set_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
              FROM (SELECT DISTINCT ON (deployment_id) * FROM deployment \
                    ORDER BY deployment_id, version DESC) d \
              JOIN artefact a ON a.content_hash = d.artefact_hash \
-             ORDER BY d.deployment_id OFFSET $1 LIMIT $2",
-        ))
+             ORDER BY {lead}d.deployment_id {direction} OFFSET $1 LIMIT $2",
+        ))))
         .fetch_all(&mut *conn)
         .await?;
     rows.into_iter()

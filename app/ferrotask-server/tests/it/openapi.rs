@@ -12,6 +12,9 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
+use ferrotask_operator_api::sort::{
+    self, ActionKey, DeploymentKey, Direction, ExecutionKey, Key, RateKey,
+};
 use ferrotask_server::api::error::{BASE, Kind, proc};
 use ferrotask_server::api::{Operation, operations};
 use ferrotask_server::smart::table::{Place, Surface, place};
@@ -368,5 +371,48 @@ fn every_operator_refusal_is_a_problem() {
             let name = reference.trim_start_matches("#/components/responses/");
             assert!(responses.contains_key(name), "{reference}");
         }
+    }
+}
+
+/// The keys `K` sorts by, as the query parameter names them.
+fn keys<K: Key>() -> Vec<&'static str> {
+    K::ALL.iter().map(|key| key.as_str()).collect()
+}
+
+#[test]
+fn each_operator_list_names_the_keys_it_sorts_by_and_both_directions() {
+    let document: Value =
+        serde_json::from_str(include_str!("../../openapi-operator.json")).unwrap();
+    for (path, expected) in [
+        ("/work_plan_execution", keys::<ExecutionKey>()),
+        ("/deployment", keys::<DeploymentKey>()),
+        ("/acceptance_rate", keys::<RateKey>()),
+        ("/operator_action", keys::<ActionKey>()),
+    ] {
+        let parameters = document["paths"][path]["get"]["parameters"]
+            .as_array()
+            .unwrap();
+        let named = |name: &str| -> Vec<String> {
+            let parameter = parameters
+                .iter()
+                .find(|parameter| parameter["name"] == name && parameter["in"] == "query")
+                .unwrap_or_else(|| panic!("{path} names no {name} parameter"));
+            parameter["schema"]["enum"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|value| value.as_str().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(expected, named(sort::SORT), "{path}");
+        assert_eq!(
+            Direction::ALL.map(Direction::as_str).to_vec(),
+            named(sort::ORDER),
+            "{path}"
+        );
+        assert!(
+            document["paths"][path]["get"]["responses"]["400"].is_object(),
+            "{path} documents the refusal of a sort"
+        );
     }
 }
