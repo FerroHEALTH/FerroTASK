@@ -124,6 +124,7 @@
                 "TRIGGER_KIND",
                 "UNATTENDED_ACT_RECORD",
                 "UNKNOWN_REASON",
+                "VALIDATION_REPORT",
                 "VALUE_STATE"
             ]
         },
@@ -2506,6 +2507,21 @@
                         "_type": "P_BMM_CONTAINER_TYPE",
                         "container_type": "List",
                         "type": "DATA_REQUIREMENT_READOUT"
+                    }
+                },
+                "validate_module": {
+                    "name": "validate_module",
+                    "documentation": "Every load refusal of the module in its JSON form, loading nothing.",
+                    "parameters": {
+                        "module": {
+                            "_type": "P_BMM_SINGLE_FUNCTION_PARAMETER",
+                            "name": "module",
+                            "type": "String"
+                        }
+                    },
+                    "result": {
+                        "_type": "P_BMM_SIMPLE_TYPE",
+                        "type": "VALIDATION_REPORT"
                     }
                 }
             }
@@ -4996,6 +5012,51 @@
                 "uncertain_selection",
                 "uncertain_currency"
             ]
+        },
+        "VALIDATION_REPORT": {
+            "name": "VALIDATION_REPORT",
+            "documentation": "The answer of `validate_module`; empty when the module would load.",
+            "properties": {
+                "refusals": {
+                    "_type": "P_BMM_CONTAINER_PROPERTY",
+                    "name": "refusals",
+                    "documentation": "Each failing check, its load refusal code in the terminology `openehr_cds`.",
+                    "type_def": {
+                        "container_type": "List",
+                        "type": "DV_CODED_TEXT"
+                    },
+                    "cardinality": {
+                        "lower": 1,
+                        "upper_unbounded": true
+                    }
+                },
+                "pointers": {
+                    "_type": "P_BMM_CONTAINER_PROPERTY",
+                    "name": "pointers",
+                    "documentation": "The JSON pointer (RFC 6901) of the member each failing check concerns, in the order of `refusals`.",
+                    "type_def": {
+                        "container_type": "List",
+                        "type": "String"
+                    },
+                    "cardinality": {
+                        "lower": 1,
+                        "upper_unbounded": true
+                    }
+                },
+                "messages": {
+                    "_type": "P_BMM_CONTAINER_PROPERTY",
+                    "name": "messages",
+                    "documentation": "What breaks the check, for each failing check in the order of `refusals`.",
+                    "type_def": {
+                        "container_type": "List",
+                        "type": "String"
+                    },
+                    "cardinality": {
+                        "lower": 1,
+                        "upper_unbounded": true
+                    }
+                }
+            }
         },
         "VALUE_BINDING": {
             "name": "VALUE_BINDING",

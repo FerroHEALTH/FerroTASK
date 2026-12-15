@@ -28,9 +28,9 @@ use serde_json::value::RawValue;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::journal::{
-    Appended, EntryType, JournalError, JournalSigner, SinkView, append, replayed, safe_mode,
-};
+use crate::journal::{Appended, EntryType, JournalError, JournalSigner, SinkView, append};
+
+use crate::journal::safe_mode::{replayed, safe_mode};
 use crate::seal::LookupKeys;
 
 /// The origin an erasure request from a feed event carries.

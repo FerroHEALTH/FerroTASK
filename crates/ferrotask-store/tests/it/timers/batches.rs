@@ -143,7 +143,7 @@ async fn a_batch_in_safe_mode_fires_nothing() {
     let id = instance(&owner).await;
     let (_, task_plan) = plan_scopes(&pool, id).await;
     arm_committed(&pool, id, task_plan, noon() - minutes(1), "due").await;
-    ferrotask_store::journal::enter_safe_mode(&pool, support::signer().as_ref(), None)
+    ferrotask_store::journal::safe_mode::enter_safe_mode(&pool, support::signer().as_ref(), None)
         .await
         .unwrap()
         .expect("the store was not in safe mode");

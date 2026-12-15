@@ -16,9 +16,9 @@ use std::collections::BTreeSet;
 use serde_json::value::RawValue;
 use sqlx::{PgConnection, Postgres, Transaction};
 
-use crate::journal::{
-    Appended, EntryType, JournalError, JournalSigner, SinkView, append, safe_mode,
-};
+use crate::journal::{Appended, EntryType, JournalError, JournalSigner, SinkView, append};
+
+use crate::journal::safe_mode::safe_mode;
 
 /// What a halt switch covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

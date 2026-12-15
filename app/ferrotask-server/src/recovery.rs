@@ -34,8 +34,9 @@ use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::commit::lost::{self, LostError};
 use ferrotask_store::done::Done;
 use ferrotask_store::feed::FeedError;
+use ferrotask_store::journal::JournalError;
 use ferrotask_store::journal::replay::{self, Keyring, ReplayError};
-use ferrotask_store::journal::{JournalError, replayed};
+use ferrotask_store::journal::safe_mode::replayed;
 use ferrotask_store::recovery::{self, Rearmed, RecoveryError, Report};
 use ferrotask_store::seal::Kek;
 use ferrotask_store::sink::Sink;
@@ -497,7 +498,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use ferrotask_cdr::commit::lost;
-    use ferrotask_store::journal::{EnteredBy, SafeMode};
+    use ferrotask_store::journal::safe_mode::{EnteredBy, SafeMode};
     use ferrotask_store::recovery::{Rearmed, Report};
 
     use super::{lines, scopes};

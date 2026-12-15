@@ -17,10 +17,10 @@ use ferrotask_store::journal::check::{Finding, Restore, check};
 use ferrotask_store::journal::fork::resolve_fork;
 use ferrotask_store::journal::publish::{Outcome, SegmentPolicy, publish};
 use ferrotask_store::journal::replay::{Keyring, Refusal, ReplayError, Replayed, Report, replay};
+use ferrotask_store::journal::safe_mode::{enter_safe_mode, lift_safe_mode};
 use ferrotask_store::journal::segment::{ChainError, anchor, verify_chain};
 use ferrotask_store::journal::{
     Appended, JournalError, JournalSigner, SigningRole, SinkHead, SinkView, append,
-    enter_safe_mode, lift_safe_mode,
 };
 use ferrotask_store::settings::current;
 use ferrotask_store::sink::Sink;
