@@ -3481,9 +3481,9 @@ and approver of 10.2 reads. The console writes `development` and
 `release_candidate` versions; a `published` one carries the signed
 `authentication` the draft's D9 asks for, signed outside the console
 (#1062). The server's dry run (`POST /definition?dry_run=true`, 11.1)
-validates a plan, each refusal's rule or load code drawn on the field its
-JSON pointer names (a module's is #1061); `POST /definition` saves
-it, and a separate person approves or grants it where 10.2 says so.
+validates a plan or a module, each refusal's rule or `L-` code drawn on
+the field its JSON pointer names; `POST /definition` saves it, and a
+separate person approves or grants it where 10.2 says so.
 Deploying stays in operations.
 
 **Operations: no patient's identity and no clinical data.** No patient
