@@ -1,1 +1,0 @@
-- The quickstart header of `compose.yaml` makes the journal keys and their certificates with the released server image, the tag its services pull, and the release plan refuses a header that names another release.

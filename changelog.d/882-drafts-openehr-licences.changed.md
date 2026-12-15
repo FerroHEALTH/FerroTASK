@@ -1,1 +1,0 @@
-- The two specification drafts under `docs/drafts/` take the licences of the openEHR specifications: CC BY-ND 3.0 for the text and CC BY-SA 3.0 for the schemas and examples, so the openEHR community can adopt them; the rest of FerroTASK stays under BUSL-1.1 (#882).

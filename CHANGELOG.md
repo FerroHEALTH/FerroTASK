@@ -12,6 +12,771 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-15
+
+### Added
+
+- Each API client and each CDS client is held to the evaluations in flight
+  the `limits` runtime setting allows it, read at each call so a lowered
+  bound applies to the next evaluation. An evaluation over the bound, a
+  `POST` to `/evaluation` or `/decision_trigger`,
+  answers `503` with `Retry-After: 1` and the code `B-UNAVAILABLE`. The AQL change poll of every replica together keeps under
+  the `cdr` setting's `poll_in_flight`, now at most 64: each query takes one
+  of the deployment's slots, and a round that finds them all held waits for
+  the next (#145).
+- The CDS Hooks user mapping and FerroTASK's signed user assertion. An administrator proposes a mapping from a trusted CDS client's `iss` and `context.userId` to a CDR subject. It takes effect only when a second administrator, who is not the proposer, approves it, and one administrator retires it at once. Each step is a journal entry. A CDS Hooks user is acted for on the CDR by a `user-assertion+jwt` FerroTASK signs with its `[credentials.service_cdr]` ML-DSA-65 client key. The assertion carries the `cds_client` claim and lives for the `cdr` runtime setting's new `assertion_lifetime_seconds` (60 s by default, at most 300 s), and it is exchanged under RFC 8693 with no actor token. A missing or unmapped user, or an exchange the authorization server refuses, answers `403`, and an authorization server outage `503` with `Retry-After`. An approved or retired mapping drops the tokens held for the subject it named (#154).
+- The controller's privacy officer records a data subject's contest of an
+  A2b score under GDPR Art 22(3), with the statement sealed under the EHR's
+  key on the decision record's history. Each contest waits on the reviewing
+  role's worklist until the reviewer upholds it or records the superseding
+  entry. Contests and outcomes survive a restore through the journal
+  replay (#164).
+- Every runtime settings proposal, approval, refusal and withdrawal, taken
+  or refused, writes one access record through the access record lane,
+  naming the person, their roles, the settings group, the proposal and the
+  step and no setting value; a step whose record has no place is refused
+  before it commits (#297).
+- The dispatch channel to external systems. A system task's dispatch, and
+  its cancellation, is posted to the endpoint the `systems` runtime setting
+  gives its operation or organisation, as a `DISPATCH_REQUEST` or a
+  `DISPATCH_CANCELLATION`, through the client a new `[[credentials.systems]]`
+  entry configures with the family's endpoint table (origin `url`, TLS,
+  OAuth 2.0 client credentials and retry). An endpoint outside that origin is
+  refused. A cancellation that a timeout, an exit or the end of an execution
+  records is owed on the dispatch and delivered by its own lane, retried
+  until its system answers `2xx`, with the last failure recorded (#738).
+- A deployed A2b module with a `score` output is evaluated again for an EHR
+  on new inputs under the service identity: a change or poll that touches
+  one of its data requirements, or a new task execution of the EHR, leaves a
+  durable mark in the new `reevaluation` table, and each scheduler tick
+  evaluates the marked modules, records each refusal code with the result
+  and keeps the result as the subject's decision record. A score is held
+  while an input was read absent, unknown or from a draft (`A-INPUTS`) (#744).
+- The store applies `bulk_transition` and `bulk_assign` to a list of task
+  executions, each under the row version its caller read, all or none. A
+  list holding a task that commits to an EHR, a stale member, or a task
+  named twice changes nothing, and the refusal names the member. The REST
+  routes over them come with the worklist route group (#749).
+- Choice groups are chosen at run time: a `condition` or `value` choice
+  evaluates its guards over the values in its scope when it is reached and
+  when a value it reads changes, a `performer` choice waits as `available`
+  for `choose_branch`, and only the chosen branch's body is reached. A
+  choice whose guards read patient-derived data is proposed unless the group's
+  `confirmation` is `none`, and the store's `confirm_move` and `reject_move`
+  apply or reject it. `choose_branch` chooses under the group's scope row
+  version, and an override that `override` admits before the chosen body
+  has started cancels the body reached for the overridden branch (#753).
+- The REST API follows the HTTP rules of the drafts' chapters "REST
+  binding (ITS)". A record answers a strong `ETag`, `"<uid>::<row
+  version>"`; a change names it in `If-Match`, compared by RFC 9110's
+  strong comparison, and is refused `400` without one and `412` with the
+  current tag for a stale one. A lifecycle move is a `POST` of its event,
+  answered `201` with the event's `Location` in the execution's history.
+  `Prefer: return=minimal`, `identifier` or `representation` chooses the
+  body of a creation, `Location` is sent only on `201`, lists take `offset`
+  and `fetch`, and a `committer` in `openehr-audit-details` is refused.
+  Every refusal carries its code of the `openehr_proc` or `openehr_cds`
+  terminology, and the SMART guard places each path in the scope group of the class it
+  addresses (#758).
+- The REST API is a SMART App Launch 2.2.0 resource server through `ferrohealth-smart`. Every request under `/ferrotask/rest/openehr/v1` needs an access token of an `[auth.issuer.<name>]` authorization server, verified with ML-DSA alone unless `[auth] post_quantum_only = false`, and the SMART on openEHR scope its route needs; the user mapping, settings and halt routes also need the role the record names, read from the token's role claims through `[auth] administrator_claim` and the `roles` runtime setting at each request. A refusal carries ITS-REST's error body and the bearer challenge. A CDS client's JWT is checked against the client of the `cds_clients` runtime setting its `iss` names, which now takes a `jwks_uri`, and each `jti` is accepted once across replicas. `[auth] public_url` names FerroTASK's public base URL (#76).
+- The approvals, A2b grants and artefact lifecycle on the REST API, as
+  records about an artefact under its path. `POST
+  /definition/{id}/approval` approves a draft artefact with the action
+  classes the clinical approver confirms, `POST .../retirement` retires it
+  and keeps it readable, and `GET .../approval` lists the rows. An
+  `AUTOMATION_GRANT` posted to the same rows enables an A2b grant on a
+  module for the `score` outputs it names, and a `GRANT_WITHDRAWAL` under
+  `If-Match` withdraws one, each a row `grant-{n}`. `POST /definition` loads a decision module by
+  every CDS 3.0.0 load check, a published one only under the deployment's
+  `[[keys.module_trust]]` keys, `GET /definition` lists the artefacts,
+  `GET /definition/{id}?view=load_report` reads the automation policy's report, and `PUT
+  .../lifecycle_state` moves a definition or a module under `If-Match`. A
+  refusal of the automation policy answers `P-POLICY` (#761).
+- The runtime settings and the halts on the REST API. `GET /setting` and
+  `GET /setting/{group}` read the groups, the settings version in the
+  entity tag; `POST /change_request` naming the group, under `If-Match`
+  applies an operational or safe change at once and makes any other a
+  change request that `GET /change_request` lists, a second person
+  decides with `POST /change_request/{id}/decision` and its proposer
+  withdraws with `DELETE`. `POST /halt` sets the global halt or an
+  artefact's, `DELETE /halt/{id}` releases it with its reason in
+  `openehr-audit-details`, `GET /halt` lists what a halt held and `POST
+  /held_commit/{commit_id}/decision` releases or discards it,
+  and `GET` and `DELETE /halt/safe_mode` read and lift safe mode. Each needs
+  its `admin-` scope and the role of its group (#762).
+- The REST API's execution, task, group, proposal, hold, worklist and
+  change set routes on the ITS-REST binding under
+  `/ferrotask/rest/openehr/v1`. A work plan execution takes every status
+  move of the draft's table as a `POST` of `UPDATE_EXECUTION_STATUS`
+  (`activate`, `suspend_execution`, `resume_execution`, `cancel_execution`,
+  `abandon_execution`, `mark_execution_in_error` for a caller with the
+  record corrector role), a `PUT` that changes `based_on`, `encounter` and
+  `timeline_origin`, a replacement by `POST` with `replaces` under
+  `If-Match` on the old execution, and a notification. A task execution
+  takes an allocation, a retry by `POST /task_execution` with `retry_of`,
+  and a `PATCH` of its priority or business status, a `null` priority
+  clearing a clinician's pin. A group execution is read and takes a
+  discretionary item; a choice group takes `branch_choice`; a proposal is
+  read and decided; a hold is read and acknowledged, with an optional
+  comment. `GET /work_plan_execution` is the one execution search, with
+  the filter's members and `ehr_id` as parameters, answering
+  `list_executions` or, with `view=population`, `query_population`;
+  `query_worklist` takes `GET` with parameters and `POST` of the filter,
+  each with `offset` and `fetch`; `read_history` takes `from_sequence`,
+  `to_sequence` and `segment`, and a task plan execution is read by uid. `POST /change_set` applies
+  `create_execution` for several subjects, `bulk_transition` and
+  `bulk_assign` all or none and keeps the set at `/change_set/{uid}`, each
+  member sealed under its execution's subject key and removed by an
+  erasure. Each refusal carries the draft's code (`P-REQUIRED`,
+  `P-OWNER`, `P-NOT-OPEN`, `P-MAX`, `P-RETRY`, `P-CONCEPT`, `P-CAUSE`,
+  `P-DECIDER`, `P-FROM`, `P-RIGHT`, `P-PERFORMER`, `P-COORDINATION`,
+  `P-OFFERED` and the rest) (#763).
+- The CDS binding gains these routes: (#764)
+  - `POST /evaluation` evaluates a deployed module for the EHR its request names, under the caller's CDR access. It answers `201` with the result's `Location`, or `422` with the request's `R-` code.
+  - `GET /evaluation/{uid}` reads a result, and answers `404` with `R-RESULT-UNKNOWN` for an unknown or unreadable result.
+  - `GET /definition/{module_id}?view=data_requirement` returns each compiled query and its window at an instant.
+  - `GET /unattended_act?ehr_id=` and `GET /unattended_act/{uid}` read an EHR's unattended acts.
+  - `POST /unattended_act/{uid}/contest` lets a privacy officer contest an act. `POST …/contest/{cid}/review` gives a reviewer's outcome under `If-Match`.
+- User mappings are the settings group `user_mapping`, listed at `GET /setting/user_mapping` and proposed at `POST /change_request`. A second administrator approves a proposal through `/change_request/{uid}`, beside the settings' change requests (#764).
+- Every evaluation result's `uid` is a UUIDv7 (#764).
+- The decision service of the CDS binding: `POST /decision_trigger`
+  evaluates, for the EHR `openehr-ehr-id` names, every deployment whose `TRIGGER_BINDING` matches a
+  `DECISION_TRIGGER` and answers a `DECISION_TRIGGER_RESULT`,
+  `GET /deployment` lists one `DECISION_SERVICE_DESCRIPTOR` per
+  deployment that binds a trigger, and
+  `POST /decision_record/{uid}/feedback` records a `CARD_FEEDBACK` on
+  the result, refusing a card the result did not emit with `B-CARD`. An
+  `EVALUATION_REQUEST` carries the compositions being edited in
+  `context.draft_compositions`, canonical or FLAT under
+  `openehr-template-id`: each joins the retrieve in place of the version it
+  edits, its rows name it by `INPUT_RECORD.draft_index`, a draft of another
+  EHR or not valid against its template is refused with `R-DRAFT`, and a
+  result that read one is no basis of an unattended act (`A-INPUTS`). The
+  request's `requested_by` is the caller. A deployment of a decision module
+  names its `triggers` and its card `language` in its settings in place of
+  `hooks` (#765).
+- The engine and store paths of the PROC 2.0.0 draft's `suspend_execution`,
+  `resume_execution`, `mark_execution_in_error`, `notify`,
+  `set_business_status`, `set_priority` and `acknowledge_hold`, of
+  `create_execution` for several subjects at once, and of `retry` and
+  `add_discretionary_item` under the row version their caller read, with a
+  discretionary item's `applicability` evaluated. No timer of a suspended
+  execution fires and no task of it is enabled until it resumes. The `roles`
+  runtime setting names the `assigner` and `record_corrector` claims, the
+  draft's rights to assign and reassign tasks and to correct records (#769).
+- The REST API, an openEHR ITS-REST binding of the PROC 2.0.0 and CDS
+  3.0.0 drafts under `/ferrotask/rest/openehr/v1` (each draft's chapter
+  "REST binding (ITS)"), described by its OpenAPI 3.1 document
+  (`app/ferrotask-server/openapi.json`), which a test holds equal to the
+  routes the router serves. `POST /definition` loads a PROC 2.0.0
+  definition checked against the draft's definition rules, with each ADL
+  1.4 template it names fetched from the CDR, its dry run `POST
+  /definition?dry_run=true` answers its `VALIDATION_REPORT` and `GET /definition/{definition_id}`
+  reads one by its complete identifier. `POST /deployment` deploys an
+  approved work plan with its stored queries, `PUT
+  /deployment/{deployment_id}` writes its next version under `If-Match`, and
+  `GET` reads the latest. `POST /work_plan_execution` creates an execution
+  for the EHR `openehr-ehr-id` names, or for the group subject its body
+  names, `POST /work_plan_execution/{uid}/status` with
+  `{"to_status": "active"}` activates it, and `GET /work_plan_execution/{uid}`,
+  `.../history` and `.../history/{sequence}` read it. `GET
+  /task_execution/{uid}` reads a task and `POST
+  /task_execution/{uid}/transition` moves it with an `UPDATE_TASK_TRANSITION`.
+  A record of a patient whose EHR the caller does not read answers `404` (#77).
+- A present A2b `score` output of a re-evaluation is committed unattended
+  under the service identity. It is committed only when every run-time
+  check passes: the grant, the halts, both ceilings, the switch, the CDR's
+  declaration, its value and every input read present. FerroTASK writes the
+  value into the node its `OUTPUT_TARGET` names. The commit point is keyed
+  to the decision record, with the module in `guideline_id`, and it
+  re-checks the composition's entries by action class and RM class. Once
+  the CDR holds the composition, the decision record carries the act's
+  `UNATTENDED_ACT_RECORD` naming the committed version. A value that fails a
+  check is recorded with the result as its refusal code. The `locale`
+  setting gains `territory`, which the composition names (#772).
+- An event choice group (`CHOICE_GROUP` of `choice_kind` `event`, PROC
+  2.0.0 draft) arms each branch's event in that branch's scope when it is
+  reached: a timer event as a timer, a notification or item event as the
+  item's other events wait. The first event to occur chooses its branch,
+  and choosing leaves the other branches' scopes, which disarms their
+  events (#774).
+- A running execution evaluates each task's `start.preconditions`, each
+  `EXIT_SPEC.condition` and each `STATE_TRIGGER` among the start and exit
+  events, when the item is reached and whenever a variable a condition reads
+  changes (PROC 2.0.0 draft, "Availability", `EXIT_SPEC`, `STATE_TRIGGER`).
+  Only `True` satisfies a condition. A false or unknown precondition keeps
+  the task `planned`, and one over data that is not recorded raises a
+  `data_absent` proposal. A `becomes_true` trigger occurs only when its
+  condition changes to `True`. An enable, an exit or a trigger derived from
+  patient data with `confirmation` `required` is proposed. `confirm_move`
+  applies the proposal as the person's act and `reject_move` leaves it, and
+  a proposal whose basis is gone or whose target ended is withdrawn (#775).
+- The store keeps an artefact's approval, its A2b grants and their
+  withdrawal, and a Task Planning definition's lifecycle move, each one
+  transaction with its signed journal entry that the journal replay applies
+  again. An approval covers the OPTs the upload compiled against and
+  refuses the uploader; a withdrawn grant no longer acts, and every A2b
+  priority set under it reverts with the cause `withdrawal`. A
+  definition's decision calls resolve against the stored decision modules (#778).
+- FerroTASK is a CDS Hooks 2.0.1 CDS Service. `GET /cds-services` lists one service per hook a deployment of an approved decision module binds, and `POST /cds-services/{id}` answers a hook call with the module's cards. A deployment of a decision module states its hooks, each with a service id, title and description, its parameter values and the data category of its decision records. The client's JWT is checked first, its algorithms narrowed per client by the `cds_clients` setting's new `algorithms` list. The call's user is acted for on the CDR under the exchanged token, and `context.patientId` is resolved in the `cdr` setting's `subject_namespace`. Each card is rendered by the CDS 3.0.0 draft's table in the client's language, then the `locale` default, then the module's original language. Its detail placeholders are rendered and its Markdown escaped, and it carries no `systemActions` and no suggestion actions. The result is kept as the sealed decision record of its `uid`, with every card and suggestion UUID the call issued, the client's `iss`, the hook instance and the mapped user. Every CDR call's access record names the CDS client and the hook instance. A call answers `200` only for a completed evaluation. It answers `503` with `Retry-After` for an outage, `503` with none for a halt, `401` for a client JWT check, `403` for a user who cannot be acted for or a CDR that refuses the exchanged token, and `500` otherwise (#78).
+- `[[keys.module_trust]]` names each key a `published` decision module's signature verifies under, by signer namespace, as `artefact check --trust` does (#78).
+- The `ferrotask-cds-hooks` crate holds the CDS Hooks 2.0.1 discovery, request, response, card and feedback types, with the hook context's FHIR R4 resources as `fhir-types` resources (#78).
+- Event subscriptions on the REST API (PROC 2.0.0 draft, `subscribe`).
+  `POST /subscription` takes a `SUBSCRIPTION` with its filter and `https`
+  endpoint, `GET /subscription/{uid}` reads it, and `DELETE` ends it
+  under `If-Match` and keeps it. A subscription needs
+  `admin-subscription` and the subscriber's `execution-` read scope for
+  every definition its filter can match. Each matching event recorded
+  after the subscription is made reaches the endpoint as one
+  `EVENT_DELIVERY` per execution, in sequence order, retried until a
+  `2xx` answer. The new `[credentials.outbound] trust_roots_file` names
+  the roots the endpoint's certificate is verified against; without it
+  no subscription is taken (#788).
+- CDS Hooks Feedback at `POST /cds-services/{id}/feedback`. An item is recorded only for a card FerroTASK issued to the calling client through that service, naming only suggestions the card carried; any other item is refused and logged, and the call answers `400` naming how many were refused. A recorded item joins the card's decision record, sealed into its chain with the user's comment. Each action of an accepted suggestion is offered once on the worklist of the clinician the card was issued to, and a repeated acceptance offers nothing twice. Feedback commits nothing and activates nothing. The acceptance and override rates per artefact count each card once per outcome (#79).
+- `query_worklist` of the PROC 2.0.0 draft under the caller's own access
+  (`ferrotask_server::worklist`): every execution with an open task is located
+  before a record opens, the CDR is asked under the caller's token whether it
+  reads each EHR, once per EHR per query with 8 probes in flight, and only
+  those records are opened, so a hidden task changes no count,
+  page or order. Tasks are offered by ownership or by a `PERFORMER_SPEC` role
+  the caller holds through the new `performers` list of the `roles` runtime
+  setting, held to the `WORKLIST_FILTER` and ordered by priority, due time,
+  available time and uid (rule W1). A pending proposal resting on patient data
+  is offered only once its basis reads the same under the caller's token (#80).
+- A claim on a task still `available` lapses after the `claim_lapse_minutes`
+  of the new `worklist` runtime setting (480 by default): a timer in the task's
+  scope clears the owner, recorded as `released` with `source` `system` (#80).
+- `ferrotask-bench probe` measures the worklist's access probe against the
+  seeded reference CDR (#80).
+- Every refusal of the REST API and the CDS Service names the server's
+  request id as its problem's `instance`, a `urn:uuid:` URI, as the stack's
+  own refusals do, through `ferrohealth-server` 0.16.6. The per-client
+  evaluation bound counts its evaluations through that crate's
+  `caller_concurrency`, with the bounds still read from the `limits`
+  setting at each call (#808).
+- `GET /decision_record/{uid}` explains one decision record by
+  reference under the caller's access (GDPR Art 15(1)(h) and Art 22). It
+  answers the module and its digest, the engine, the instant, each input by
+  composition version, entry position and digest, each requirement's state
+  and exclusions counted by reason, the rule and table outcomes, the outputs
+  by name and state, and the actions and cards, with no value. A record of
+  an EHR the caller does not read answers `404` (`B-NOT-FOUND`), and an id
+  from a restore's lost window answers `410` (`B-LOST-IN-RESTORE`) with the
+  restore point (#81).
+- An external scheduling system reports an appointment to an execution
+  through `POST /work_plan_execution/{uid}/notification` with the kind
+  `appointment_set`, `appointment_moved` or `appointment_cancelled` and an
+  `appointment` member (its `OBJECT_REF`, `start` and `end`). The
+  `APPOINTMENT_EVENT`s that name the appointment arm at its point, move with
+  it and are disarmed when it is cancelled. A timer already claimed or fired
+  is left as it is, and an item reached later arms at the reported point (#815).
+- The access record lane: every access to patient data through FerroTASK,
+  attended or unattended, writes one Regulation (EU) 2025/327 Annex II 3.2
+  access record through `ehds-logging`, sent as an IHE BALP `AuditEvent` to
+  the deployment's audit record repository over the ITI-20 ATX: FHIR Feed
+  through `ihe-atna`. The new `[audit]` bootstrap section names the
+  repository, the spool and the category map. Each CDR call that reaches
+  patient data, each halt, release and lift of safe mode, and each erasure
+  run and decision is recorded; an access whose record has no place in the
+  spool is refused before it reaches the CDR, and a CDR identity is
+  refused without `[audit]` (#82).
+- `POST /callback_notification` takes a `CALLBACK_NOTIFICATION` from a configured
+  system or organisation, authenticated by its OAuth 2.0 client, matches it to
+  its task execution by `correlation_id` alone (PROC 2.0.0 draft, rule E11)
+  and accepts it only from the system or organisation the dispatch went to;
+  any other callback gets the same `404` and is recorded nowhere. A callback
+  moves the task as the draft's table gives, joins its entries to
+  `reported_entries`, and with `completed` may carry a system task's output,
+  which becomes the task's commit point in the same transaction. Each
+  dispatch is recorded with its correlation id and its target, and closes
+  when its task ends by any move (#83).
+- The dispatch lane. Each `SYSTEM_REQUEST_TASK` that becomes `available` is
+  marked by the store, and the engine dispatches a `logistics` operation that
+  no patient data starts by itself, under the service identity, with its
+  `input_map` evaluated over the execution's context values and sent as the
+  `DISPATCH_REQUEST`'s `arguments`. An operation the `systems` setting no
+  longer declares, or whose class or signature differs from what the approval
+  confirmed, holds the task `available` with the refusal on its mark until
+  the settings change. An approval records the signature of each operation it
+  confirms (#850).
+- An external request is dispatched inside its performer's request. A
+  performer's `commence` of a blocking `EXTERNAL_REQUEST_TASK`, or `complete`
+  of a non-blocking one, posts its `DISPATCH_REQUEST` to the recipient
+  organisation's endpoint under that organisation's `[[credentials.systems]]`
+  client and records the move as the performer's. An organisation the
+  `systems` setting no longer configures holds the task with `P-STATE`, and a
+  post that fails fails the task and answers `P-UNAVAILABLE` with the
+  upstream status (#851).
+- A system request's completing callback may carry `outputs`, its outputs by
+  name, which the call's `output_map` binds to its context variables; an
+  output the operation does not declare, or one its variable cannot hold, is
+  refused with `P-PARAMETER` (#851).
+- The store rebuilds every record of a work plan execution, its proposals
+  and holds among them, from the history at any sequence number through one
+  engine fold (`ferrotask_store::rebuild::rebuilt`,
+  `ferrotask_engine::history::read::Rebuilt`), opening the rows sealed under
+  a patient's key and passing over those an erasure shredded. The TP
+  conformance corpus now checks rule H1 after every step of four scripted
+  runs (#852).
+- The re-read lane and the worklist's re-check read a watched variable
+  whose `QUERY_CALL` maps inputs. The engine evaluates the call's
+  `input_map` over the values the variable's scope reads, through the same
+  evaluation a system call's arguments take, and binds each value as the
+  query's parameter. Before this, such a variable was refused and its
+  re-reads stayed pending (#868).
+- A system request task whose arguments read a patient-derived variable is a `dispatch` proposal with its evaluated arguments frozen, and `confirm_move` sends exactly those arguments as the confirming person's move (PROC 2.0.0 draft, rule E30) (#905).
+- Every proposal records in `results` the uid of each `EVALUATION_RESULT` its basis variables were set from, read from the `result_variable` of the decision call that binds them (PROC 2.0.0 draft, `PROPOSAL`). A choice proposal's `basis` names the variables its guards read (#962).
+- A clinical approver grants a work plan definition's patient-derived task
+  priorities through its approval rows: a `POST` of an `AUTOMATION_GRANT`
+  to `/definition/{id}/approval` naming `tasks` in place of `outputs`
+  covers the action `priority` on each task whose priority reads a
+  patient-derived variable. With the `[automation] unattended_clinical`
+  switch on, such a priority then applies with the grant recorded as its
+  event's `authorisation`, where it was a proposal before. A task whose
+  priority is a constant, a workflow fact or a library expression is
+  refused with `P-POLICY`, and a grant on a plan that names outputs with
+  `P-REQUEST`. A grant row now shows its `tasks` (#964).
+
+### Changed
+
+- The commit, recovery, dispatch and subscription delivery lanes of `ferrotask serve` no longer run a transaction every 2 seconds at rest. Each sleeps until its next work falls due, at most a minute, and the store wakes it through its own channel (`ferrotask_commit`, `ferrotask_recovery`, `ferrotask_dispatch`, `ferrotask_delivery`) when a row change gives it work, so the server at rest with every lane running stays under 5 transactions a second (#1000).
+- `ferrotask serve` at rest runs about 3 transactions a second against the store instead of about 9. The scheduler sleeps until its next due instant, read in one statement, and the store wakes it through the `ferrotask_due` channel when a row change gives it new work. The settings follow by notification alone, and the journal check reads in one transaction (#1000).
+- The request id FerroTASK sends with each CDR call is a version 7 UUID, and
+  creating an execution or a change set answers `503` when the operating
+  system's random source fails, where the request failed with a panic (#1002).
+- FerroTASK builds with Rust 1.100.1 and declares Rust 1.99 as its minimum
+  supported version; it was 1.98. `ferrotask config check` exits with the
+  code the shared configuration check returns (#1003).
+- FerroTASK builds on `ferrohealth-smart` 0.44.0, which shares
+  `ferrohealth-server` 0.17 with it, so the build holds one copy of the
+  server crate (#1012).
+- The workspace moves to the `openehr-*` crates 0.18.0 (#1020).
+- The journal publisher runs on each outbox entry any replica or job
+  writes, by a database notification, where it ran every 2 seconds; a
+  failed pass is tried again after the `journal` setting's
+  `publish_interval`, and a pass runs once a minute at rest. A server at
+  rest runs fewer PostgreSQL transactions (#1025).
+- The scheduler ticks again at once while a re-read or re-evaluation drain
+  takes a full batch, where it waited 2 seconds between batches, so the
+  marks a start finds drain in one burst (#1025).
+- A CDS Hooks call is the decision service's evaluation of a trigger of kind
+  `cds_hook`, its `hookInstance` the request id, and CDS Hooks discovery lists
+  one service per `TRIGGER_BINDING` of that kind, titled by the module's
+  concept and described by its purpose in the deployment's language (#766).
+- A decision module's title is the `title` entry of its description's
+  `other_details` in the rendering language, which `GET /deployment`
+  and CDS Hooks discovery list, and the concept of its identifier when it
+  carries none. The CDS 3.0.0 draft gives `DEPLOYMENT` a `data_category`, an
+  EHDS Art 14(1) category, and `CARD_FEEDBACK` a `comment` (#766).
+- The REST API takes SMART on openEHR scopes in place of the
+  `__ferrotask.<group>.read` and `.write` pairs. Each route needs a scope
+  `<compartment>/<family>-<id>.<permissions>` of the drafts' families
+  `plan-`, `execution-`, `task-`, `module-`, `evaluation-` and `admin-`,
+  whose id pattern is matched against the definition or module the route
+  names or the record it touches, so `user/task-org.example::*.u` moves only
+  the tasks of `org.example` definitions. A `patient/` scope counts only for
+  the issuer `[credentials.onward]` exchanges at the CDR, and then only on a
+  record of its `ehrId`; a bare `system/execution-*` or `system/task-*`
+  counts only for a client the `systems` setting names. A token without the
+  scope a record needs answers `403` (`P-FORBIDDEN` or `B-FORBIDDEN`).
+  `ferrohealth-smart` moves to 0.43.0 with its `openehr` feature (#767).
+- Every refusal of the REST API, the SMART guard, the evaluation limits,
+  the token exchange and the callback endpoint is RFC 9457 problem details
+  (`application/problem+json`), as FerroEHR answers. The `type` is one of
+  FerroTASK's problem types under `https://ferrotask.eu/problems/`, chosen
+  by the status; the extension member `codes` names each `openehr_proc` or
+  `openehr_cds` code, `violations` each rule and JSON pointer, and a CDR
+  failure adds `upstream_status`, `refusal_class` and `cdr_request_id` (#800).
+- `[credentials.privacy_cdr]` and `[credentials.service_cdr]` are now two
+  FerroHEALTH family tables each: `oauth`, `ferrohealth-smart`'s client
+  credentials table (`issuer` or `token_endpoint`, `client_id`,
+  `client_auth = "private_key_jwt"`, `private_key_file`, `kid`), and `tls`,
+  the family's outbound TLS table (`trust_roots_file`,
+  `client_identity_file` with the certificate chain and key in one PEM).
+  `assertion_key_file`, `assertion_key_id`, `cdr_trust_roots_file`,
+  `client_certificate_file` and `client_key_file` are removed. FerroTASK
+  still refuses a classical assertion key, a client secret, a scope, a
+  hand-set `certificate_bound` and a TLS minimum below 1.3 (#806).
+- A work plan definition is parsed once per content hash per process: the
+  store and the routes read an execution's definition through one cache, and
+  read its canonical bytes only the first time they meet its hash (#811).
+- A task transition, a timer firing and every other store operation read the
+  execution's records once per transaction and keep them as each step writes,
+  so a transition runs the same number of SQL statements whatever the number
+  of tasks in its execution: a `commence` at 64 tasks drops from 438
+  statements to 24, and from 68 ms to 3 ms at p50 on the local bench (#811).
+- Ending, suspending, resuming and correcting an execution, and re-deriving
+  its timers at start, read the execution through the same unit of work as a
+  transition, and the execution's state reads before activation, when it has
+  no timeline yet. A transition runs one statement fewer (#811).
+- `query_worklist` reads sets: the keys of the tasks the caller sees by role
+  or ownership in one statement, the subject keys in one, and the filter,
+  the draft's order, the count and the page in one, opening only the page's
+  records and re-checking only the page's proposals. A call runs the same
+  statements whatever the number of executions; at 2,160 executions it
+  drops from 21,602 statements to a handful. Each task execution's row
+  keeps the columns the worklist reads, among them an HMAC of its owner
+  under a key derived from the key-encryption key, and an index on the
+  task state serves the read (#812).
+- `serve`'s scheduler starts the next tick at once while a tick stops at
+  its limit of 256 timers, and waits for the next 2-second tick only once
+  the due timers and holds are drained. A timer's effect makes no CDR call
+  while its claim's transaction is open: a call it has no answer for
+  defers the timer, the scheduler makes the call after the commit and
+  claims the timer again. The subject keys of a batch open in one
+  statement (#813).
+- A write route finds the event its operation recorded among the history rows
+  after the operation's start, read by sequence and event kind in SQL, and
+  `read_history`, a history segment and one event read only the rows they
+  answer with, paged in SQL, so none of them reads and unseals the whole
+  history of a long-running execution (#816).
+- A write route answers with the `Location` of the event its own store
+  operation recorded, which the operation returns, instead of reading the
+  history before and after it (#816).
+- The commit lane claims its points by lease in a short transaction, calls
+  the CDR with no transaction open and records each outcome in a
+  transaction that holds the lease, attempting up to the `cdr` setting's new
+  `commit_in_flight` (8 by default, at most 64) points side by side per
+  replica. A replica that dies mid-call leaves its points to the next claim
+  once the two-minute lease ends; exactly-once still rests on the commit
+  key the CDR is asked for before every write (#817).
+- The REST API reads `CREATE_WORK_PLAN_EXECUTION`, `PARAMETER_VALUE`,
+  `UPDATE_EXECUTION_STATUS`, `UPDATE_NOTIFICATION`, `UPDATE_BRANCH_CHOICE`,
+  `UPDATE_PROPOSAL_DECISION` and `CHANGE_SET` with its members through the
+  classes `openehr-proc` 0.15.0 generates from the PROC 2.0.0 draft, and
+  answers `EXECUTION_TREE` and `WORKLIST_RESULT` through them. Each body may
+  carry its `_type`. A change set with no member is refused `400` with
+  `P-REQUEST`, since the class reads a non-empty list, and one naming its
+  `uid`, `actor`, `time` or a member's `result` is refused `422`. A
+  replacement takes no coded reason, as the draft gives it none (#825).
+- The listings of the REST binding page in SQL: approvals, grants, held
+  commit points and definitions read only the rows of their page. A listing
+  without `fetch` answers at most 50 rows, as the OpenAPI document states;
+  the executions and the population keep their page after the caller's CDR
+  has decided which rows the caller reads (#826).
+- The object-lock journal sink reaches its object store through the
+  family's outbound TLS table, `[journal.sink.tls]` (`trust_roots_file`,
+  `trust_roots_without_revocation_file`, `client_identity_file`), built by
+  `ferrohealth-smart`'s `ServerTls` over the family provider: TLS 1.3 with
+  X25519MLKEM768 first, the platform's roots beside the table's, and the
+  endpoint's chain checked for revocation before the first publish.
+  `[journal.sink] ca_file` is removed, and a TLS minimum below 1.3 is
+  refused (#828).
+- The `systems` runtime setting is an object of `services` and
+  `organisations`. A service names the OAuth 2.0 `client_id` its callbacks
+  come from and every operation FerroTASK may call on it, each with its
+  `endpoint`, its signature and exactly one action class of section 10.1
+  (`worklist_priority` excepted); an organisation an `EXTERNAL_REQUEST_TASK`
+  posts to is keyed by its `PARTY_REF` namespace and id, with its `endpoint`
+  and `client_id`. The settings validation refuses an operation with no class
+  or another class, a URL that is not `https`, and a `client_id` two senders
+  share. The old list of systems with one endpoint each is refused (#83).
+- `POST /task_execution/{uid}/transition` reads the generated
+  `UPDATE_TASK_TRANSITION`: its `composition` is a canonical `COMPOSITION`,
+  with `_type`, or a FLAT document of the template `openehr-template-id`
+  names, either checked against the task's template before the commit.
+  `POST .../allocation` reads the generated `UPDATE_ALLOCATION`: an
+  assignment states the new owner's roles in `owner_roles`, which replaces
+  `roles`, is matched against the task's `PERFORMER_SPEC` and is recorded
+  in the `ALLOCATION_EVENT` (#873).
+- Breaking: a definition's load report and a module's data requirements are
+  views of the definition, `GET /definition/{id}?view=load_report` and
+  `?view=data_requirement&instant=…&time_zone=…`, and `GET /halt` lists the
+  held commit points with the halts. `/definition/{id}/load_report`,
+  `/definition/{id}/data_requirement` and `GET /held_commit` are gone (#880).
+- Breaking: the decision service's discovery is `GET /deployment`, one
+  `DECISION_SERVICE_DESCRIPTOR` per deployment that binds a trigger;
+  `GET /decision_service` is gone (#880).
+- Breaking: every resource of the REST API has one address, and no path
+  carries `/ehr/{ehr_id}`. A record names its patient in its own `ehr_id`,
+  a list takes `?ehr_id=`, and a `patient/` token reads only its launch
+  EHR's records, by address or by list. `POST /work_plan_execution` creates
+  an individual subject's execution for the EHR `openehr-ehr-id` names;
+  `GET /work_plan_execution` is the one execution search, answering
+  `query_population` under `view=population`; a task's priority and
+  business status change by a `PATCH` of the task execution; a history
+  segment is read through `read_history`'s `segment`; a deployment's
+  versions are at `/deployment/{id}/history`; card feedback is posted to
+  `/decision_record/{uid}/feedback`; and safe mode is the halt
+  `/halt/safe_mode`. An evaluation or a trigger for an EHR the caller does
+  not read answers `404` with `B-NOT-FOUND` (#880).
+- Breaking: every change to a settings group or a user mapping is proposed
+  at `POST /change_request` with `{"group": …, "value": …}`. The user
+  mappings are the settings group `user_mapping`, read at `GET
+  /setting/user_mapping`; `/setting/{group}/change_request`, `/user_mapping`
+  and `/user_mapping/change_request` are gone (#880).
+- Breaking: work plan and task definitions and decision modules share one
+  tree, `/definition/{definition_id}`. `POST /definition` loads either, its
+  kind read from the content's `_type`; `GET /definition` lists both; and
+  one set of read, load report, approval, retirement and lifecycle routes
+  serves both, each checked in the `plan-` or `module-` family by the
+  artefact's kind. One identifier holds one artefact of either kind. A
+  module's lifecycle state moves as a definition's does (#880).
+- Breaking: `validate_definition` is the dry run of the load, `POST
+  /definition?dry_run=true`, which answers the `VALIDATION_REPORT` and
+  stores nothing; `POST /definition/validation` is gone (#880).
+- Execution records kept in the clear are stored as `json` instead of
+  `jsonb`, so they read back in the order they were written and decode
+  straight to their type, without first being read into a JSON tree. With
+  fewer copies on the way, activating 64 parallel tasks makes 33,993
+  allocations instead of 50,453, and a commence plus a finish of one of
+  them 3,041 instead of 4,336. An HTTP transition answers from the task it
+  wrote, running 27 statements instead of 31. A canonical composition is
+  committed without being copied, and settings and journal entries are
+  written without a string round trip (#881).
+- A worklist page's offerings share their work plan definition and task
+  definitions instead of copying them: a page of 20 tasks of a 64-task
+  plan makes 1,086 allocations instead of 1,754 (1,885 before execution
+  records were stored as `json`) (#881).
+- The two specification drafts under `docs/drafts/` take the licences of the openEHR specifications: CC BY-ND 3.0 for the text and CC BY-SA 3.0 for the schemas and examples, so the openEHR community can adopt them; the rest of FerroTASK stays under BUSL-1.1 (#882).
+- A task transition through the REST API reads the task and the state of
+  its execution once: the store's unit starts from the route's read, so a
+  `commence` at 16 or at 64 tasks runs 31 statements in place of 37, held
+  by the `http_transition` count gate (#885).
+- Activating an execution and moving its tasks no longer copy the work plan
+  or the execution's records to walk or scan them, and a write in a
+  transaction no longer copies the records it leaves alone: activating 64
+  parallel tasks makes 42,708 allocations instead of 148,018, and a task
+  transition in such an execution about 1,900 instead of 4,900 (#886).
+- Task Planning definitions a work plan refines are parsed once per content
+  per process, as work plans are, and both are found by the artefact's
+  content hash, so a state read fetches a definition's canonical bytes only
+  the first time: a task transition at 64 tasks allocates 803 KB instead of
+  945 KB. The store now refuses an artefact whose content hash is not the
+  SHA-256 of its canonical bytes (`artefact_content_hash`) (#887).
+- `read_history` answers each event with the JSON its history row stores,
+  with no decode and no re-encode, and an opened event's plaintext stays in
+  its zeroizing buffer until it is written. A task's transition through
+  the REST API reads the task once per request, and the groups a task's
+  patient is resolved through are read with no task row decoded (#888).
+- An evaluation makes about a fifth fewer allocations: a request with no
+  FLAT composition is read once straight to its typed form, the entries of
+  a retrieved composition are moved out of its JSON instead of copied, a
+  quantity or a reference is read from its JSON without a copy, and the
+  duration steps of a difference are built without writing and reading
+  text. `ferrotask-bench evaluation` reports the allocations, bytes and time
+  of one evaluation of each example module (#889).
+- The timers of one claimed batch read each execution's state once: a
+  timer starts from the state an earlier timer of its batch left, and a
+  rolled-back timer forgets it. A batch of eight timeouts on one execution
+  runs 251 statements instead of 279 (#890).
+- The commit lane sends each composition to the CDR as the canonical JSON
+  its commit point stores, with no decode, clone or re-encode, on the
+  `openehr-*` crates 0.19.0, whose `contribution_create` takes pre-encoded
+  version data. An attempt on a 1.4 KB composition makes 25 allocations
+  instead of 83 (#891).
+- Sealing and opening a record build its additional data on the stack:
+  a seal now makes 2 allocations instead of 4 and an open 1 instead of 3.
+  The additional data's bytes are unchanged, so every stored record still
+  opens (#893).
+- The CDS 3.0.0 draft is a core a community can adopt, an optional REST binding and FerroHEALTH's governance profile (`docs/governance/ferrohealth_governance_profile.adoc`), which now holds grants, deployments, contests and the product codes; the draft gains a compiled time predicate, a `record` flag with a decision record that names its result, the trigger as an evaluation request, and approvals of a published module's digest, and loses the `worklist_priority` act (#895).
+- Decision modules are read on the restructured CDS 3.0.0 draft model of
+  `openehr-cds` 0.17.0: the lifecycle state is the description's
+  `lifecycle_state`, one of the five states, and a `published` module
+  carries an approval of its own digest beside its signature; the intended
+  use sits on the module, module pins are artefact pins of kind `module`,
+  an output's target is `target_template_id` and `target_path`, and the
+  values of inputs, parameters and outputs are canonical JSON. A module's
+  tests are its `test_cases`, each naming the outputs an authorisation
+  covers in `authorised_outputs` (#896).
+- The evaluation service keeps a result only when its request sets `record`,
+  when it emits a card or an action, or when an output of it is committed or
+  proposed without a person, and `POST /evaluation` answers any other result
+  `200` with no `Location` (CDS 3.0.0 draft master10, "Kept results and
+  decision records"). A plan's decision call with a `result_variable` sets
+  `record` (#897).
+- `GET /decision_record/{uid}` answers the result's `DECISION_RECORD`: its
+  result, subject and module, the card feedback by either transport and its
+  unattended acts. The value-free explanation is
+  `GET /evaluation/{uid}?view=explanation`, the result without its
+  parameters, supplied inputs, output values and anchor times (#897).
+- A CDS Hooks feedback item is recorded as the `CARD_FEEDBACK` it reads as,
+  so a decision record holds the feedback of both transports in one form (#897).
+- A data requirement with a window or a currency compiles the CDS draft's
+  time predicate into its stored query, on the anchor's text and below
+  `CONTAINS EVENT v` for rows per event, and each evaluation fills its two
+  literals at the evaluation's instant. The CDR returns only the
+  compositions whose anchor can lie in the window and is not stale, so a
+  subject with a reading every 15 minutes, its time constrained to a full
+  date by the template, is no longer read in full for a six-hour window (#898).
+- The Task Planning 2.0.0 draft is a core, an optional REST binding and the FerroHEALTH governance profile; its history records every change of a record as a partial record in one generic event, with verb events only for transitions, allocations, dispatches and decisions; a task's priority is the plan's own expression; a published definition carries an approval of its digest; and an author writes far less, with defaults for every obvious member and an authoring guide (#901).
+- The Task Planning loader reads the restructured PROC 2.0.0 draft model.
+  It derives which variables are patient-derived, refuses `null` and `[]`
+  in a definition, and holds rule D9: a `published` definition loads only
+  with the digest of its canonical form, a signature and an approval, and a
+  definition in `rejected` does not load. A definition is stored as its
+  canonical form with its `authentication` beside it, and
+  `create_execution` refuses a published definition with no approval of its
+  digest with `P-NOT-APPROVED`. The RFC 8785 canonical form and its digests
+  move from `ferrotask-cds` to `ferrotask_tp::canonical`, which both
+  artefact kinds read (#902).
+- A task's priority is the plan's own expression: `TASK.priority`, else its
+  task definition's, an expression of type `Terminology_code` that the
+  engine evaluates when the task is created and again whenever a variable it
+  reads changes. A value that reads a patient-derived variable applies
+  without a person only under a grant on the work plan definition that names
+  the task, with the A2b switch on, and the event names the grant as its
+  `authorisation`; otherwise it is a `PROPOSAL` of kind `priority`. A
+  priority set with `PATCH /task_execution/{uid}` is pinned, and a `null`
+  priority clears the pin so the expression applies again (#904).
+- A dispatch the engine does not send keeps its task `available` with a coded reason in `dispatch_refusal`, shown on the worklist entry. A call of a class other than `logistics` on workflow facts is refused as `needs_person`, and arguments that do not evaluate as `arguments_unevaluable`, retried when a context value changes. An external request start whose organisation is no longer configured is refused with nothing held (#905).
+- The worklist decides what a caller sees in the store and opens no subject
+  key to decide it: tasks by role and ownership, a `patient/` token held to
+  its EHR's subject keys through the EHR's blind lookup index, and a task
+  whose key an erasure destroyed left out. The CDR is no longer asked per
+  EHR which ones the caller's token reads. A page walks a new index in the
+  draft's order and stops at its last task, and only the subject keys and
+  records of the page's tasks are opened. The answer carries no total unless
+  `count=true` asks for one, named in the `openehr-total-count` header, which
+  reads every task the caller sees. A worklist call runs 3 statements, down
+  from 5 (#917).
+- `POST` and `PUT /deployment` take the governance profile's `DEPLOYMENT` as
+  the body and deploy a decision module or a work plan by its `definition`
+  through one path: a module's data requirements register as stored queries
+  the way a plan's watched requirements do, a member that does not apply to
+  the kind of definition is refused with `L-DEPLOYMENT-MEMBER`, and a module
+  deployment's parameters, ceiling and new deployment of a deprecated module
+  are checked at deploy time. A deployment reads back as `uid`, `version`,
+  `content_hash` and the `DEPLOYMENT` with `deployed_by` and `deployed_time`
+  (#934).
+- Breaking: an A2b grant names the `score` outputs it covers (the
+  governance profile's `AUTOMATION_GRANT.outputs`), and the score check
+  acts only under a grant that names the output it commits. Grants and
+  their withdrawals are rows of `/definition/{id}/approval`: a `POST` with
+  `_type` `AUTOMATION_GRANT` or `GRANT_WITHDRAWAL`, each read at
+  `.../approval/grant-{n}`; an approval's body names `_type` `APPROVAL`.
+  `/definition/{id}/automation_grant` and its rows are gone (#936).
+- The worklist pages by an opaque continuation in place of `offset`: each
+  page names in the `openehr-continuation` header the place after the last
+  task it considered, and the next request passes it as `continuation`. A
+  page walks the order index from that place, so page 10 costs what page 1
+  does, and a task that leaves or joins the list before the place no longer
+  shifts the next page. A worklist request with `offset` is refused (#946).
+- A deployment no longer takes `assignment_rules` or `confirming_role`,
+  which nothing read, and refuses any member the governance profile's
+  `DEPLOYMENT` does not declare. Retention keys a deployment's data category
+  by its whole code, `terminology_id|code_string`, so one code in two
+  terminologies is two categories (#971).
+- `ferrohealth-server` 0.17.0 and `ferrohealth-usage-report` 0.10.0. Responses are compressed at level 3 by default, set by the new `[server] compression_level` (1 to 9), where 0.16 coded gzip at 6 and Brotli at 4. A product's own problem body keeps every member it wrote (#996).
+
+### Removed
+
+- The `terminology.server.fhir_version` runtime setting is gone. It admitted
+  only `R4`, the release FerroTASK always speaks to the terminology server,
+  so a settings document now names the server by `url` alone and a
+  document that still carries `fhir_version` is refused as an unknown
+  member (#823).
+- `POST /decision_trigger` and the `DECISION_TRIGGER` body. A request to
+  `POST /evaluation` that names no module and carries a `context.trigger`
+  evaluates every deployment the trigger binds and answers `200` with one
+  `EVALUATION_ANSWER` per deployment (#896).
+- Committing a `score` output is the one act a decision module makes
+  without a person (CDS 3.0.0 draft master03). The action classes
+  `worklist_priority` and `task_cancel` are outside the closed list, so a
+  module or a `systems` operation that names one is refused, and a grant
+  covers `score` alone. A contest's outcome is `upheld` or `superseded`, and
+  `PATCH /task_execution/{uid}` takes a priority code, no `null` (#899).
+
+### Fixed
+
+- A listing, a change set and a history page ask the CDR about each
+  distinct EHR once, at most 8 at a time, where they asked about every
+  record's EHR one call after another; a page of 20 executions no longer
+  makes 20 sequential CDR calls (#1018).
+- `GET /work_plan_execution` reads a page from the store a slice at a
+  time over an index on the listing order, with each execution's record
+  in the same statement, and stops once the page is full. It used to read
+  every execution and open each record in a statement of its own before it
+  paged. The offset, the order and the refusals are unchanged (#1023).
+- After a restore, the journal replay writes again each user mapping
+  proposal, approval and retirement of the lost window. Before, the replay
+  refused the window at the first one (#696).
+- A commit whose composition names a professional as its composer by an
+  identifier keeps that identifier and the composer's relationship on the
+  version the CDR stores. FerroTASK takes the `openehr-*` crates at 0.14.1,
+  whose FLAT form of a composition carried neither before (#713).
+- Activation evaluates the definition's `WORK_PLAN.timeline_origin` over
+  the execution's context values and arms every relative timer against it,
+  in place of the activation time. A date and time with no offset is placed
+  in the execution's zone, an origin set by `update_execution` before
+  activation is kept, and an origin that is unknown, of another type or no
+  instant refuses the activation. A context variable of a BASE date, time,
+  date and time or duration type now takes its value as its ISO 8601 text (#727).
+- A task execution starts with the `priority` of its task, else of the task
+  definition the task refines, and its creation event carries it, so the
+  worklist orders the task by that priority. Before, every task execution
+  started with no priority (#741).
+- The A2b run-time checks read a module's automation ceiling from its
+  `intended_use`, where CDS 3.0.0 draft master03 places it, so a deployed
+  module's `worklist_priority` act no longer fails on its canonical bytes (#744).
+- `replace_execution` accepts a newer version of the running execution's
+  definition: the store compared the complete identifiers, version
+  included, so it refused every real replacement (#769).
+- The commit lane now re-runs an unattended score's run-time checks before
+  each write: the grant, retirement, halts, both ceilings, the switch and the
+  CDR's declaration. A score whose authorisation ended after its intent is
+  held with the refusal class `unauthorised`. It is never written, and its
+  act record joins no decision record (#799).
+- `serve`'s scheduler ends each hold whose `hold_until` has passed with its
+  `hold_expired` event and applies the hold's outcome to the held task, as
+  the PROC 2.0.0 draft's `HOLD` ends by expiry. A global halt, the halt of
+  the execution's artefact, safe mode and a suspended execution hold a hold
+  as they hold a timer, and replicas end each hold once (#814).
+- The quickstart header of `compose.yaml` makes the journal keys and their certificates with the released server image, the tag its services pull, and the release plan refuses a header that names another release (#831).
+- A group execution seals each record that names a patient under that
+  patient's own key. Before, a timer or an act that reached a task focused
+  on a patient failed as unsealed. An erasure ends the erased patient's
+  members of a group execution as tombstones in the clear, the rest of the
+  group runs on, and `read_history` returns the patient's events as
+  `erased` placeholders while the chain still verifies (#848).
+- A pending trigger proposal is withdrawn once no state trigger of its item holds. Before, it stayed pending after its condition stopped holding (#853).
+- Marking a required task in error while its group is open creates a new execution of it in `planned`, recorded by the engine. Before, none was created (#854).
+- A change of a watched archetype now reads the variable again. Reaching an
+  item arms a watch for each requirement of an `on_change` variable its
+  waiting conditions read, and each scheduler tick reads the due variables
+  again through their populating call under the service identity,
+  re-evaluating only the conditions that read them. Before, no watch was
+  armed and no re-read was taken (#855).
+- A published decision module uploaded through `POST` on the CDS definitions
+  route keeps its `authentication`: the store holds it beside the canonical
+  form, the content hash stays the SHA-256 of the canonical form, and the
+  hooks catalog, the next upload and the module's read verify and return the
+  module with its signature, so the catalog serves the module's hooks under
+  its trusted key (#911).
+- The OpenAPI document describes the body of `POST /callback_notification`
+  as the server reads it: a `CallbackBody` whose `notification` is the
+  `CALLBACK_NOTIFICATION`, with the optional `output` FLAT document and the
+  optional `outputs` a system call's `output_map` binds (#914).
+- The CDS 3.0.0 draft schema's `RM_ENTRY_CLASS` enumeration lists the five
+  entry classes its table gives, `OBSERVATION`, `EVALUATION`, `INSTRUCTION`,
+  `ACTION` and `ADMIN_ENTRY`; it was empty. The draft schema generator now
+  reads a class-name item and refuses an enumeration row it cannot read or
+  a table that lists no item (#918).
+- A worklist task of an EHR the caller's own token does not read in the CDR
+  is never shown (EHDS Art 8). The CDR is asked once per distinct EHR on the
+  page per request, and each answer is kept in memory for 60 seconds per
+  token subject and EHR. A page short of readable tasks is refilled from the
+  next slice, at most 5, then answers short; the `openehr-continuation`
+  header names where the next page continues. The `count=true` total is an
+  upper bound that no CDR restriction lowers (#930).
+- A template's `C_DATE` or `C_DATE_TIME` pattern is read without regard to
+  case, so the time predicate's lower literal is written to the day for a
+  pattern spelled `yyyy-mm-ddTHH:MM:SS`, as the reference CDR spells it (#935).
+- The retrieve reads every row of a data requirement's query. The query is
+  ordered by the composition's version uid and read in pages of 1,000 rows
+  until a short page, so a CDR that serves at most a page of an unbounded
+  query, 10,000 rows on the reference CDR, no longer cuts a subject's
+  history short. The re-read of a watched requirement pages the same way (#940).
+- The lost-window reconciliation after a restore and the commit key lookup
+  read every page of their queries in a fixed order, and a `QUERY_CALL`
+  whose stored query selects a whole page of rows (1,000) is refused, so
+  no CDR read takes a partial result for the whole (#951).
+- A work plan or task definition that sets `confirmation = none` on a move
+  derived from patient data is refused when it loads, with rule D10 and the
+  member's JSON pointer: a start, exit, choice, state trigger or dispatch
+  whose condition, guards or arguments read a patient-derived variable
+  always waits for a person (#989).
+
 ## [0.0.4] - 2026-12-12
 
 The PROC 2.0.0 and CDS 3.0.0 engine on FerroHEALTH's drafts. A deployed plan now runs: execution records in the history, timing and events, repeats and exits, the watch index over the CDR's change feed, restore and recovery, and the CDR identity and commit path that writes each commit point under its key.

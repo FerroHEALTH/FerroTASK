@@ -18,11 +18,11 @@
 #   printf 'postgresql://ferrotask:%s@postgres:5432/ferrotask?%s' \
 #     "$(cat secrets/ferrotask-password)" "$root" > secrets/ferrotask-url
 #   for role in application privacy signer; do
-#     docker run --rm "ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.4}" keys journal-key \
+#     docker run --rm "ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.5}" keys journal-key \
 #       --role "$role" > "secrets/ferrotask-$role-journal-key"
 #   done
 #   cat secrets/ferrotask-{application,privacy,signer}-journal-key \
-#     | docker run --rm -i "ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.4}" keys journal-certificates \
+#     | docker run --rm -i "ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.5}" keys journal-certificates \
 #     > secrets/ferrotask-journal-certificates
 #   docker compose up --wait
 #   curl http://localhost:8080/health/readiness
@@ -183,7 +183,7 @@ services:
 
   # Applies the store's migrations as the owner, then exits.
   migrate:
-    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.4}
+    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.5}
     command: ["migrate"]
     depends_on:
       postgres:
@@ -232,7 +232,7 @@ services:
       - no-new-privileges:true
 
   ferrotask:
-    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.4}
+    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.5}
     restart: unless-stopped
     depends_on:
       grant:

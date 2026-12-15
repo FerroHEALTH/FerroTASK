@@ -1,1 +1,0 @@
-- A system request task whose arguments read a patient-derived variable is a `dispatch` proposal with its evaluated arguments frozen, and `confirm_move` sends exactly those arguments as the confirming person's move (PROC 2.0.0 draft, rule E30).

@@ -1,1 +1,0 @@
-- Every proposal records in `results` the uid of each `EVALUATION_RESULT` its basis variables were set from, read from the `result_variable` of the decision call that binds them (PROC 2.0.0 draft, `PROPOSAL`). A choice proposal's `basis` names the variables its guards read.
