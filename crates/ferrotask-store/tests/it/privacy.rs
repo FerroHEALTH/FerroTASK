@@ -8,7 +8,9 @@
 //! `erasure replay` taken in safe mode only once the replay is complete;
 //! and `erasure replay` re-applying the window's erasures after a restore.
 
-use ferrotask_store::journal::{JournalError, SinkHead, SinkView, enter_safe_mode};
+use ferrotask_store::journal::{JournalError, SinkHead, SinkView};
+
+use ferrotask_store::journal::safe_mode::enter_safe_mode;
 use ferrotask_store::privacy::{
     Decision, Journal, Origin, PrivacyError, decide, replay_complete, request,
 };

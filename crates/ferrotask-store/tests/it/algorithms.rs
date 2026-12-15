@@ -217,7 +217,7 @@ const ALGORITHM_COLUMNS: [(&str, &str, &str); 17] = [
     ("journal_outbox", "hash_algorithm", "sha-256"),
     ("journal_head", "hash_algorithm", "sha-256"),
     ("subject_key", "ehr_index_algorithm", "hmac-sha-256"),
-    ("subject_key", "wrap_algorithm", "aes-256-gcm"),
+    ("subject_key", "wrap_algorithm", "aes-256-kwp"),
     ("subject_key", "seal_algorithm", "aes-256-gcm"),
     ("work_plan_execution", "seal_algorithm", "aes-256-gcm"),
     ("item_execution", "seal_algorithm", "aes-256-gcm"),
@@ -310,7 +310,7 @@ async fn a_chain_or_a_seal_under_an_unknown_algorithm_is_refused() {
     };
     refused_by(
         &owner,
-        &subject("hmac-sha-1", "aes-256-gcm", "aes-256-gcm"),
+        &subject("hmac-sha-1", "aes-256-kwp", "aes-256-gcm"),
         "subject_key_ehr_index_algorithm",
     )
     .await;
@@ -322,13 +322,19 @@ async fn a_chain_or_a_seal_under_an_unknown_algorithm_is_refused() {
     .await;
     refused_by(
         &owner,
-        &subject("hmac-sha-256", "aes-256-gcm", "chacha20-poly1305"),
+        &subject("hmac-sha-256", "aes-256-gcm", "aes-256-gcm"),
+        "subject_key_wrap_algorithm",
+    )
+    .await;
+    refused_by(
+        &owner,
+        &subject("hmac-sha-256", "aes-256-kwp", "chacha20-poly1305"),
         "subject_key_seal_algorithm",
     )
     .await;
     run(
         &owner,
-        subject("hmac-sha-256", "aes-256-gcm", "aes-256-gcm"),
+        subject("hmac-sha-256", "aes-256-kwp", "aes-256-gcm"),
     )
     .await
     .unwrap();

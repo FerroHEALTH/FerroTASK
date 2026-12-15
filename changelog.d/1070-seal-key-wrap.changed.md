@@ -1,0 +1,1 @@
+- The store wraps each per-EHR key through `ferrohealth-secret` 0.2.3's `KeyWrap` with AES-256 key wrap with padding (RFC 5649), over the key id followed by the key, and `subject_key.wrap_algorithm` names `aes-256-kwp`. A wrapped key in the earlier AES-256-GCM form no longer unwraps, so a store made before this change is recreated, as every store before v0.1.0 is.

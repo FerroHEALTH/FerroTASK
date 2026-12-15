@@ -20,7 +20,8 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::erasure::{self, Erasure, ErasureError};
-use crate::journal::{Frame, JournalError, SafeMode, replayed, safe_mode};
+use crate::journal::safe_mode::{SafeMode, replayed, safe_mode};
+use crate::journal::{Frame, JournalError};
 use crate::privacy::{Journal, PrivacyError, replay_complete};
 
 /// An erasure replay that failed.

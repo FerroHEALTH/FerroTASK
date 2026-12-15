@@ -1952,10 +1952,12 @@ version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4d48edde6f326fdfd77b06e8938fe7ca28ae11a9924fb25f54c6e36206f27217"
 dependencies = [
+ "aws-lc-rs",
  "secrecy",
  "serde",
  "thiserror",
  "url",
+ "zeroize",
 ]
 
 [[package]]

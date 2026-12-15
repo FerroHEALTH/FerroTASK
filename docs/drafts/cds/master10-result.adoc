@@ -35,11 +35,12 @@ GuidanceResponse's `data-requested` and `data-required` collapse into `data_requ
 == The evaluation service
 
 [[cds-evaluation-service]]
-An engine offers three operations, defined by the interface class `DECISION_SERVICE`. This specification fixes what each takes and returns; <<_rest_binding_its>> binds them to HTTP in the style of openEHR ITS-REST.
+An engine offers four operations, defined by the interface class `DECISION_SERVICE`. This specification fixes what each takes and returns; <<_rest_binding_its>> binds them to HTTP in the style of openEHR ITS-REST.
 
 * `evaluate(request: EVALUATION_REQUEST): List<EVALUATION_ANSWER>` admits the request by the checks of <<_request_refusals>> and runs the evaluation. A request that names its `module` evaluates that module and gets one answer. A request that names no module and carries a `context.trigger` evaluates each module the implementation binds to that trigger, and gets one answer per module in the order of the binding; which modules a trigger evaluates is the implementation's configuration. An answer holds the result, or the refusal code of a request that was refused and created no result.
 * `get_result(uid: HIER_OBJECT_ID): EVALUATION_RESULT` returns a kept result by its `uid` to a caller allowed to read the subject's EHR. An unknown `uid`, or one the caller may not read, is refused with `R-RESULT-UNKNOWN`, the same code for both so the refusal reveals nothing.
 * `data_requirements(module: MODULE_ID, instant: Iso8601_date_time, time_zone: String): List<DATA_REQUIREMENT_READOUT>` returns, for every data requirement in the module's import closure, its compiled query and its window bounds at that instant.
+* `validate_module(module: String): VALIDATION_REPORT` is the dry run of the load: it runs on the module in its JSON form (<<_serialisation>>) every check of <<_load_refusals>> the load runs, and loads and stores nothing. It is never refused for the module's content: it answers each failing check with its `L-` code, the JSON pointer of the member the check concerns and what breaks the check, and an empty report for a module that would load. Whether other content is loaded under the module's identifier is no load check, so the report does not name it. Ground: an author learns every refusal of a module before loading it, as the Task Planning draft's `validate_definition` tells the author of a definition. FerroHEALTH's own design.
 
 *Kept results and decision records.* An engine keeps a result, with a `DECISION_RECORD` that names it, when the request sets `record`, when the result emits a card or an action, or when an output of it is acted on without a person. It keeps them for as long as its retention of decision records allows, and at least as long as any caller that holds the result's `uid` needs it. Any other result MAY be discarded once answered. A caller that keeps a result's `uid`, such as a task plan's `DECISION_CALL` with a `result_variable`, sets `record`. Ground: a plan that re-reads a value on every change of the record, or an application that asks on every chart open, would otherwise make storage grow with the count of evaluations, while only a result someone acted on or refers to needs keeping. FerroHEALTH's own design.
 
@@ -373,6 +374,7 @@ h|Attribute h|Type h|Card. h|Meaning
 |`evaluate` (request: `EVALUATION_REQUEST`) |`List<EVALUATION_ANSWER>` |1..1 |Evaluate, and answer per module evaluated.
 |`get_result` (uid: `HIER_OBJECT_ID`) |`EVALUATION_RESULT` |1..1 |The result with that `uid`.
 |`data_requirements` (module: `MODULE_ID`, instant: `Iso8601_date_time`, time_zone: `String`) |`List<DATA_REQUIREMENT_READOUT>` |1..1 |The compiled queries and window bounds of the module's import closure.
+|`validate_module` (module: `String`) |`VALIDATION_REPORT` |1..1 |Every load refusal of the module in its JSON form, loading nothing.
 |===
 
 === EVALUATION_ANSWER class
@@ -401,6 +403,18 @@ h|Attribute h|Type h|Card. h|Meaning
 |`query` |`String` |1..1 |The compiled AQL, with `$ehr_id` as its parameter.
 |`window_lower` |`Iso8601_date_time` |0..1 |The window's lower bound at the instant asked.
 |`window_upper` |`Iso8601_date_time` |0..1 |The window's upper bound at the instant asked.
+|===
+
+=== VALIDATION_REPORT class
+
+[cols="2,3,1,5"]
+|===
+4+h|*VALIDATION_REPORT*
+4+|The answer of `validate_module`; empty when the module would load.
+h|Attribute h|Type h|Card. h|Meaning
+|`refusals` |`List<DV_CODED_TEXT>` |0..1 |Each failing check, its load refusal code in the terminology `openehr_cds` (<<_reason_codes>>).
+|`pointers` |`List<String>` |0..1 |The JSON pointer (RFC 6901) of the member each failing check concerns, in the order of `refusals`.
+|`messages` |`List<String>` |0..1 |What breaks the check, for each failing check in the order of `refusals`.
 |===
 
 === UNATTENDED_ACT_RECORD class

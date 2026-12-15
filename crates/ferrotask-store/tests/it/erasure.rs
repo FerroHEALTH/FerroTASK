@@ -147,7 +147,7 @@ async fn a_subject_key_is_made_once_and_holds_no_identifier_or_key_in_clear() {
     assert_eq!(
         (
             "hmac-sha-256".to_owned(),
-            "aes-256-gcm".to_owned(),
+            "aes-256-kwp".to_owned(),
             "aes-256-gcm".to_owned(),
             "lookup-a".to_owned()
         ),
@@ -189,9 +189,9 @@ async fn a_subject_key_is_made_once_and_holds_no_identifier_or_key_in_clear() {
             .await
             .unwrap();
     assert_eq!(
-        12 + 32 + 16,
+        16 + 32 + 8,
         wrapped.len(),
-        "the nonce, the wrapped key and the tag"
+        "the key id, the key and the RFC 5649 integrity check"
     );
     assert!(matches!(
         Kek::new("kek-1", &[0x4c; 32])

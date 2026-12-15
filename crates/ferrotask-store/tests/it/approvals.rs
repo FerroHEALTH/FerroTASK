@@ -12,9 +12,9 @@ use ferrotask_store::approval::{
     Approval, Enabling, Withdrawal, approvals, approve, enable, grants, templates, withdraw,
 };
 use ferrotask_store::artefact::{ApprovalState, ArtefactError, grant, state, withdrawn};
-use ferrotask_store::journal::enter_safe_mode;
 use ferrotask_store::journal::publish::{Outcome, publish};
 use ferrotask_store::journal::replay::{Replayed, replay};
+use ferrotask_store::journal::safe_mode::enter_safe_mode;
 use ferrotask_store::lifecycle::{self, Move, moved};
 use ferrotask_store::page::Window;
 use ferrotask_store::store::Store;
