@@ -4382,7 +4382,7 @@ crate already does. Versions are pinned in `docs/VERSIONS.md`.
 | `ferrohealth-telemetry` | FerroSYS | the console and request log that carries the route template and never a body |
 | `ferrohealth-health` | FerroSYS | the health indicator registry and lifecycle (store, CDR, terminology, scheduler) |
 | `ferrohealth-server` | FerroSYS | the HTTP stack, TLS listener, bounded drain, `serve`, `config check` and `healthcheck`, with TLS 1.3 alone and X25519MLKEM768 first on the listener and in the provider every other rustls client takes (section 26) |
-| `ferrohealth-openpgp-pq` | FerroSYS | the RFC 9980 ML-DSA-65+Ed25519 (algorithm ID 30) keys, certificates and detached signatures of the anchors, checkpoints, restore epochs, lost-instance records, journal entries and fork records of section 8.5, pinned exactly (section 26; the move to its rPGP 0.22 release is #1071) |
+| `ferrohealth-openpgp-pq` | FerroSYS | the RFC 9980 ML-DSA-65+Ed25519 (algorithm ID 30) keys, certificates and detached signatures of the anchors, checkpoints, restore epochs, lost-instance records, journal entries and fork records of section 8.5, pinned exactly with the rPGP (`pgp`) release its public API names (section 26) |
 | `ferrohealth-usage-report` | FerroSYS | the FerroPULSE usage report |
 | `ferrohealth-perf` | FerroSYS | the perf gate against the previous release (section 16) |
 | `ferrohealth-smart` | FerroSMART | the SMART App Launch 2.2.0 resource server and its JWS verification, the CDS Hooks client profile `resource::cds_hooks` of section 11.2 (section 24.5), the RFC 7523 client assertion (`client::assertion`) FerroTASK authenticates with, and the RFC 8693 onward exchange of sections 9.5 and 11.3 |
