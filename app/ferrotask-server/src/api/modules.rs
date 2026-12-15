@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The load of a decision module through `POST /definition`, the CDS 3.0.0
-//! draft's `load_module`.
+//! draft's load, and its dry run `validate_module` through
+//! `POST /definition?dry_run=true`.
 //!
 //! A decision module loads by every load check of the draft (master13)
 //! against the OPTs it pins, beside the stored definitions and modules, each
@@ -16,7 +17,7 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::load::LoadContext;
-use ferrotask_cds::set::{LoadFailure, ModuleSet};
+use ferrotask_cds::set::{LoadFailure, LoadedModule, ModuleSet};
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
@@ -27,7 +28,9 @@ use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 
 use crate::api::approvals::family;
 use crate::api::binding;
-use crate::api::definitions::{Loading, store, stored, version_label};
+use crate::api::definitions::{
+    Finding, Loading, Stored, ValidationReport, store, stored, version_label,
+};
 use crate::api::error::{ApiError, Terminology, cds, proc};
 use crate::api::{Principal, Shared};
 
@@ -71,16 +74,18 @@ fn loaded_set(modules: &[StoredModule], context: &LoadContext<'_>) -> Result<Mod
     Ok(set)
 }
 
-/// Loads the decision module `body` by every load check of the CDS 3.0.0
-/// draft (master13) against the OPTs it pins, fetched from the CDR acting
-/// for `principal`, beside the stored definitions and modules, with the
-/// deployment's trusted `keyring`.
-async fn load_module(
-    api: &Shared,
-    principal: &Principal,
-    body: &[u8],
-    keyring: &Keyring,
-) -> Result<Loading, ApiError> {
+/// What the load checks of a module run beside: the stored definitions
+/// and modules, and the OPTs the module pins, fetched from the CDR.
+struct Beside {
+    definitions: Stored,
+    modules: Vec<StoredModule>,
+    templates: Vec<(String, Vec<u8>)>,
+    artefacts: Artefacts,
+}
+
+/// Reads the stored definitions and modules, and fetches each OPT `body`
+/// pins from the CDR acting for `principal`.
+async fn beside(api: &Shared, principal: &Principal, body: &[u8]) -> Result<Beside, ApiError> {
     let mut conn = api
         .store
         .pool()
@@ -117,16 +122,46 @@ async fn load_module(
         )
         .in_cds()
     })?;
+    Ok(Beside {
+        definitions,
+        modules,
+        templates,
+        artefacts,
+    })
+}
+
+/// Runs every load check of the CDS 3.0.0 draft (master13) on the module
+/// `body` beside `beside`, with the deployment's trusted `keyring`; the
+/// outcome of the checks, or the error that kept them from running.
+fn checked(
+    beside: &Beside,
+    body: &[u8],
+    keyring: &Keyring,
+) -> Result<Result<Arc<LoadedModule>, LoadFailure>, ApiError> {
     let context = LoadContext {
         keyring,
-        artefacts: &artefacts,
-        definitions: &definitions,
+        artefacts: &beside.artefacts,
+        definitions: &beside.definitions,
     };
-    let mut set = loaded_set(&modules, &context)?;
+    let mut set = loaded_set(&beside.modules, &context)?;
     let text = std::str::from_utf8(body).map_err(|_not_text| {
         ApiError::new(proc::REQUEST, "the module is no UTF-8 text").in_cds()
     })?;
-    let loaded = set.load(text, &context).map_err(|failure| match failure {
+    Ok(set.load(text, &context))
+}
+
+/// Loads the decision module `body` by every load check of the CDS 3.0.0
+/// draft (master13) against the OPTs it pins, fetched from the CDR acting
+/// for `principal`, beside the stored definitions and modules, with the
+/// deployment's trusted `keyring`.
+async fn load_module(
+    api: &Shared,
+    principal: &Principal,
+    body: &[u8],
+    keyring: &Keyring,
+) -> Result<Loading, ApiError> {
+    let beside = beside(api, principal, body).await?;
+    let loaded = checked(&beside, body, keyring)?.map_err(|failure| match failure {
         LoadFailure::Refused(error) => ApiError::checks(
             Terminology::Cds,
             "the decision module fails one or more load checks",
@@ -166,7 +201,7 @@ async fn load_module(
         canonical: loaded.canonical().to_vec(),
         authentication: loaded.authentication().map(<[u8]>::to_vec),
         authors: authors.into_iter().collect(),
-        templates,
+        templates: beside.templates,
     })
 }
 
@@ -195,4 +230,65 @@ pub(super) async fn load(
     store(api, principal, loading, headers)
         .await
         .map_err(ApiError::in_cds)
+}
+
+/// The `id` `body` declares, read loosely so a module that fails a load
+/// check still names the resource it is checked for; empty when it
+/// declares none, which only a grant on every module covers.
+fn declared(body: &[u8]) -> String {
+    #[derive(serde::Deserialize)]
+    struct Declared {
+        id: Option<Id>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Id {
+        value: String,
+    }
+    // NOTE: CDS 3.0.0 draft master10, "The evaluation service": validate_module is never refused for the module's content, so a body that does not read names no module.
+    serde_json::from_slice::<Declared>(body)
+        .ok()
+        .and_then(|declared| declared.id)
+        .map_or_default(|id| id.value)
+}
+
+/// `POST /definition?dry_run=true` of a decision module, the CDS 3.0.0
+/// draft's `validate_module`: every load check runs as [`load`] runs it,
+/// and the answer is the `VALIDATION_REPORT` of every failing check, empty
+/// when the module would load. Nothing is stored or journalled.
+///
+/// # Errors
+///
+/// [`cds::FORBIDDEN`] when the grant does not cover the module,
+/// [`cds::REQUEST`] for a body that is no UTF-8 text, [`cds::CDR`] when a
+/// template cannot be fetched, and [`cds::UNAVAILABLE`].
+pub(super) async fn validate(
+    api: &Shared,
+    principal: &Principal,
+    body: &[u8],
+) -> Result<Response, ApiError> {
+    principal.authorise_as(family(ArtefactKind::Cds), &declared(body))?;
+    let keyring = Arc::clone(&api.module_trust);
+    let beside = beside(api, principal, body)
+        .await
+        .map_err(ApiError::in_cds)?;
+    let findings: Vec<Finding> = match checked(&beside, body, &keyring).map_err(ApiError::in_cds)? {
+        Err(LoadFailure::Refused(error)) => error.refusals().iter().map(Finding::from).collect(),
+        // NOTE: CDS 3.0.0 draft master10, "The evaluation service": other content under the identifier is no load check, so the report does not name it.
+        Ok(_) | Err(LoadFailure::Conflict { .. }) => Vec::new(),
+    };
+    Ok(binding::read(
+        &ValidationReport::of(Terminology::Cds, &findings),
+        None,
+    ))
+}
+
+impl From<&ferrotask_cds::refusal::Refusal> for Finding {
+    fn from(refusal: &ferrotask_cds::refusal::Refusal) -> Self {
+        Self {
+            rule: refusal.code.to_string(),
+            invariant: None,
+            path: refusal.pointer.clone(),
+            reason: refusal.detail.clone(),
+        }
+    }
 }

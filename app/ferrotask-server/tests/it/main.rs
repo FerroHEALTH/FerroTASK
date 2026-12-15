@@ -95,6 +95,8 @@ mod lane_wake_e2e;
 #[cfg(test)]
 mod limits;
 #[cfg(test)]
+mod module_dry_run_e2e;
+#[cfg(test)]
 mod module_trust;
 #[cfg(test)]
 mod openapi;

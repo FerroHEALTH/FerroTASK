@@ -827,7 +827,7 @@
       "post": {
         "operationId": "load_definition",
         "summary": "Load a definition or a decision module",
-        "description": "Loads a work plan or task definition (the PROC 2.0.0 draft's load_definition) or a decision module (the CDS 3.0.0 draft's load), its kind read from the content's _type (DECISION_MODULE for a module). A definition is checked against the definition rules, a module against every load check of the CDS draft. 201 with Location /definition/{definition_id}; 200 when the same content is loaded. With dry_run=true it is the PROC draft's validate_definition: nothing is stored, and the answer is the VALIDATION_REPORT.",
+        "description": "Loads a work plan or task definition (the PROC 2.0.0 draft's load_definition) or a decision module (the CDS 3.0.0 draft's load), its kind read from the content's _type (DECISION_MODULE for a module). A definition is checked against the definition rules, a module against every load check of the CDS draft. 201 with Location /definition/{definition_id}; 200 when the same content is loaded. With dry_run=true it is the PROC draft's validate_definition of a definition or the CDS draft's validate_module of a module: nothing is stored or journalled, and the answer is the VALIDATION_REPORT.",
         "tags": [
           "artefacts"
         ],
@@ -848,7 +848,7 @@
             "name": "dry_run",
             "in": "query",
             "required": false,
-            "description": "true: the PROC 2.0.0 draft's validate_definition of a work plan or task definition; 200 with its VALIDATION_REPORT, empty when it would load, and nothing stored.",
+            "description": "true: the PROC 2.0.0 draft's validate_definition of a work plan or task definition, or the CDS 3.0.0 draft's validate_module of a decision module; 200 with its VALIDATION_REPORT, empty when it would load, and nothing stored.",
             "schema": {
               "type": "boolean"
             }
@@ -6325,7 +6325,7 @@
       },
       "ValidationReport": {
         "type": "object",
-        "description": "The binding's VALIDATION_REPORT: each refusal coded by its definition rule, with its JSON pointer and what breaks it at the same position.",
+        "description": "The drafts' VALIDATION_REPORT: each refusal coded by its definition rule (openehr_proc) or load refusal code (openehr_cds, an L- code), with its JSON pointer and what breaks it at the same position.",
         "properties": {
           "refusals": {
             "type": "array",
