@@ -6,10 +6,11 @@
 Every learning is a tracked file here with an index line below
 ([[memory-lives-in-repo]]).
 
-- [Product scope](product-scope.md): What FerroTASK is (openEHR Task Planning
-  and GDL2 over an openEHR CDR, with a viewer), that it is in its design phase
-  with docs/architecture.md as the research output, and the RETIRED and PAUSED
-  status and CC BY-ND 3.0 licence of the Task Planning specifications
+- [Product scope](product-scope.md): What FerroTASK is (FerroHEALTH's PROC
+  2.0.0 and CDS 3.0.0 drafts over an openEHR CDR, with its console), that it
+  is released on the 0.0.x line with docs/architecture.md as the record, and
+  the RETIRED and PAUSED status and CC BY-ND 3.0 licence of the openEHR Task
+  Planning specifications
 - [Family architecture](family-architecture.md): The FerroHEALTH family is
   separate servers that talk only over published protocols, plus shared crates
   for cross-cutting work; no product hand-writes what another product or a
@@ -19,8 +20,9 @@ Every learning is a tracked file here with an index line below
   confirm foundational decisions before scaffolding)
 - [Licence: BUSL 1.1](license-busl.md): FerroTASK is under the Business Source
   License 1.1 on the FerroHEALTH terms, Cadasto B.V. the Licensor, Apache 2.0
-  the Change License four years after each version; every first-party file
-  carries the SPDX header
+  the Change License four years after each version; the family's published
+  library crates are MIT OR Apache-2.0 since 2026-12-12, a decision that does
+  not name FerroTASK's crates; every first-party file carries the SPDX header
 - [Sibling projects](sibling-projects.md): The other FerroHEALTH repositories
   sit beside this checkout and are read-only prior art from here; a change one
   of them needs is made in its own checkout, branch and pull request, under
@@ -234,8 +236,8 @@ Every learning is a tracked file here with an index line below
 - [Publish dispatch approved](publish-dispatch-approved.md): the orchestrator
   dispatches publish-crates and publish-chart and approves the crates.io
   deployment itself once a release is ready (owner, standing)
-- [FerroTASK state 2026-12-15](ferrotask-state-2026-12-15.md): v0.0.5 tagged
-  with a draft release and an open milestone, the v0.0.6 timing call, the
-  builder as its own app (#1036), the v0.0.6 review follow-ups across repos,
-  the pgp 0.22 wait and the measured performance
-  budgets
+- [FerroTASK state 2026-12-15](ferrotask-state-2026-12-15.md): v0.0.5
+  released and its milestone closed, one console with a definitions area and
+  an operations area (#1036), publication signed outside FerroTASK (#1062),
+  the v0.0.6 and v0.0.7 split, the rPGP move (#1071), FerroUI 0.6.12, the
+  owner's overnight hand-over and the measured performance budgets
