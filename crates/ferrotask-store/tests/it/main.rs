@@ -76,6 +76,8 @@ mod migrate;
 #[cfg(test)]
 mod moves;
 #[cfg(test)]
+mod operator_reads;
+#[cfg(test)]
 mod populate;
 #[cfg(test)]
 #[cfg(test)]

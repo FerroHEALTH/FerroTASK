@@ -631,6 +631,10 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         operator("/work_plan_execution"),
         operator("/work_plan_execution/{uid}"),
         operator("/work_plan_execution/{uid}/history"),
+        operator("/deployment"),
+        operator("/queue"),
+        operator("/acceptance_rate"),
+        operator("/operator_action"),
     ]
 });
 

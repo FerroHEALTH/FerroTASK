@@ -301,7 +301,7 @@ fn the_callback_body_schema_has_exactly_the_members_the_body_reads() {
 
 #[test]
 fn each_operator_document_schema_has_exactly_the_members_its_type_writes() {
-    use ferrotask_operator_api::{execution, history};
+    use ferrotask_operator_api::{execution, governance, history};
     let [_, (_, document, _)] = surfaces();
     let schemas = &document["components"]["schemas"];
     for (name, written) in [
@@ -319,6 +319,21 @@ fn each_operator_document_schema_has_exactly_the_members_its_type_writes() {
         ("Code", fields::<execution::Code>()),
         ("HistoryPage", fields::<history::HistoryPage>()),
         ("HistoryEvent", fields::<history::HistoryEvent>()),
+        ("DeploymentPage", fields::<governance::DeploymentPage>()),
+        (
+            "DeploymentSummary",
+            fields::<governance::DeploymentSummary>(),
+        ),
+        ("QueueReport", fields::<governance::QueueReport>()),
+        ("CommitQueue", fields::<governance::CommitQueue>()),
+        ("DispatchQueue", fields::<governance::DispatchQueue>()),
+        ("DeliveryQueue", fields::<governance::DeliveryQueue>()),
+        ("JournalQueue", fields::<governance::JournalQueue>()),
+        ("SchedulerState", fields::<governance::SchedulerState>()),
+        ("RatePage", fields::<governance::RatePage>()),
+        ("ArtefactRate", fields::<governance::ArtefactRate>()),
+        ("ActionPage", fields::<governance::ActionPage>()),
+        ("OperatorAction", fields::<governance::OperatorAction>()),
     ] {
         let described: BTreeSet<&str> = schemas[name]["properties"]
             .as_object()

@@ -34,6 +34,7 @@ use axum::response::Response;
 use ferrotask_engine::automation::load::classify;
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_engine::expression::proc::ProcExpressions;
+use ferrotask_operator_api::artefact::{ApprovalState, Artefact, LoadReport};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::library::{self, StoredArtefact, by_declared_id, lock_declared_id};
 use ferrotask_store::lifecycle;
@@ -48,7 +49,7 @@ use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde::Serialize;
 use sqlx::PgConnection;
 
-use crate::api::approvals::{Report, artefact, family, holding, refusal};
+use crate::api::approvals::{artefact, family, holding, load_report, refusal};
 use crate::api::binding::{self, Created, Page, Prefer, Return, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::{Principal, Shared};
@@ -128,43 +129,30 @@ impl ValidationReport {
     }
 }
 
-/// An artefact as the API describes it.
-#[derive(Debug, Serialize)]
-struct Described {
-    content_hash: String,
-    kind: ArtefactKind,
-    declared_id: String,
-    version_label: String,
-    authors: Vec<String>,
-    approval_state: &'static str,
-    uploaded_at: String,
-}
-
-impl Described {
-    fn of(stored: &StoredArtefact) -> Result<Self, ApiError> {
-        let uploaded_at = jiff::Timestamp::from_microsecond(stored.uploaded_at_micros)
-            .map_err(|error| ApiError::store(&error))?;
-        Ok(Self {
-            content_hash: hex::encode(stored.content_hash),
-            kind: stored.kind,
-            declared_id: stored.declared_id.clone(),
-            version_label: stored.version_label.clone(),
-            authors: stored.authors.clone(),
-            approval_state: match stored.state {
-                ferrotask_store::artefact::ApprovalState::Draft => "draft",
-                ferrotask_store::artefact::ApprovalState::Approved => "approved",
-                ferrotask_store::artefact::ApprovalState::Retired => "retired",
-            },
-            uploaded_at: uploaded_at.to_string(),
-        })
-    }
+/// The artefact `stored` as the API describes it, without its content.
+fn described(stored: &StoredArtefact) -> Result<Artefact, ApiError> {
+    let uploaded_at = jiff::Timestamp::from_microsecond(stored.uploaded_at_micros)
+        .map_err(|error| ApiError::store(&error))?;
+    Ok(Artefact {
+        content_hash: hex::encode(stored.content_hash),
+        kind: stored.kind,
+        declared_id: stored.declared_id.clone(),
+        version_label: stored.version_label.clone(),
+        authors: stored.authors.clone(),
+        approval_state: match stored.state {
+            ferrotask_store::artefact::ApprovalState::Draft => ApprovalState::Draft,
+            ferrotask_store::artefact::ApprovalState::Approved => ApprovalState::Approved,
+            ferrotask_store::artefact::ApprovalState::Retired => ApprovalState::Retired,
+        },
+        uploaded_at: uploaded_at.to_string(),
+    })
 }
 
 /// An artefact with its definition.
 #[derive(Debug, Serialize)]
 struct Read {
     #[serde(flatten)]
-    described: Described,
+    described: Artefact,
     definition: Box<serde_json::value::RawValue>,
 }
 
@@ -685,7 +673,7 @@ fn represented(stored: &StoredArtefact) -> Result<Read, ApiError> {
     )
     .map_err(|error| ApiError::store(&error))?;
     Ok(Read {
-        described: Described::of(stored)?,
+        described: described(stored)?,
         definition,
     })
 }
@@ -802,19 +790,9 @@ pub async fn list(
                 .authorise_as(family(stored.kind), &stored.declared_id)
                 .is_ok()
         })
-        .map(Described::of)
+        .map(described)
         .collect::<Result<Vec<_>, _>>()?;
     Ok(binding::read(&artefacts, None))
-}
-
-/// A load report: how the automation policy handles every output and
-/// dispatch under the current `systems` setting, or every element it
-/// refuses.
-#[derive(Debug, Serialize)]
-struct LoadAnswer {
-    #[serde(flatten, skip_serializing_if = "Option::is_none")]
-    report: Option<Report>,
-    refusals: Vec<String>,
 }
 
 /// `GET /definition/{id}?view=load_report`: the automation policy's load
@@ -824,12 +802,11 @@ fn report(api: &Shared, stored: &StoredArtefact) -> Result<Response, ApiError> {
         .map_err(|error| ApiError::store(&error))?;
     let settings = api.settings()?;
     let answer = match classify(&decl, &settings.groups().systems) {
-        Ok(report) => LoadAnswer {
-            report: Some(Report::from(&report)),
-            refusals: Vec::new(),
-        },
-        Err(refused) => LoadAnswer {
-            report: None,
+        Ok(report) => load_report(&report),
+        Err(refused) => LoadReport {
+            outputs: Vec::new(),
+            dispatches: Vec::new(),
+            a2b: Vec::new(),
             refusals: refused
                 .refusals
                 .iter()
