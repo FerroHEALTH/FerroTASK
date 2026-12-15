@@ -28,9 +28,9 @@ use crate::anchor::{
     SIGNER_LOCK, leaves_root,
 };
 use crate::journal::publish::{PublishError, Published, SegmentPolicy, publish};
+use crate::journal::safe_mode::{EnteredBy, Window};
 use crate::journal::{
-    self, EnteredBy, EntryType, JournalError, JournalSigner, SigningRole, SinkHead, SinkView,
-    Window,
+    self, EntryType, JournalError, JournalSigner, SigningRole, SinkHead, SinkView,
 };
 use crate::merkle;
 use crate::sink::record::{HeadKind, HeadRecord};
@@ -593,7 +593,7 @@ pub async fn restore_anchor(
     let signature = anchor_key
         .sign(&frame.bytes().map_err(AnchorError::Frame)?)
         .map_err(AnchorError::Sign)?;
-    let mode = journal::safe_mode(&mut tx).await?;
+    let mode = journal::safe_mode::safe_mode(&mut tx).await?;
     let window = mode.is_none().then(|| Window::of(&head, sink_highest));
     let entry = serde_json::value::to_raw_value(&EpochEntry {
         kind: EntryType::RestoreEpoch.name(),
@@ -612,7 +612,7 @@ pub async fn restore_anchor(
         };
         journal::append(&mut tx, journal_key, &entry, view).await?
     } else {
-        journal::enter(
+        journal::safe_mode::enter(
             &mut tx,
             journal_key,
             &head,
@@ -699,7 +699,7 @@ pub async fn lost_instances(
     let records = sink.records().await.map_err(RestoreError::Sink)?;
     let sink_highest = highest(&records);
     let (mut tx, _head) = begin(pool).await?;
-    let mode = journal::safe_mode(&mut tx)
+    let mode = journal::safe_mode::safe_mode(&mut tx)
         .await?
         .ok_or(RestoreError::NotInSafeMode)?;
     let epoch: Option<i64> = sqlx::query_scalar(

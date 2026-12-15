@@ -20,7 +20,8 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::anchor::Leaf;
-use crate::journal::{ClusterIdentity, JournalError, SafeMode, SinkHead, read_head, safe_mode};
+use crate::journal::safe_mode::{SafeMode, safe_mode};
+use crate::journal::{ClusterIdentity, JournalError, SinkHead, read_head};
 use crate::sink::record::{HeadKind, HeadRecord};
 
 /// What a restore looks like to the check.

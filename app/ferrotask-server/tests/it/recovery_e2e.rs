@@ -12,8 +12,8 @@
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::commit::lost;
 use ferrotask_server::recovery::{find_done, find_lost, lines};
-use ferrotask_store::journal::enter_safe_mode;
 use ferrotask_store::journal::publish::SegmentPolicy;
+use ferrotask_store::journal::safe_mode::enter_safe_mode;
 use ferrotask_store::seal::Kek;
 use ferrotask_store::sink::Sink;
 use ferrotask_store::sink::file::FileSink;

@@ -10,7 +10,8 @@
 use ferrotask_store::halt::{Change, HaltError, Halts, Scope, in_force, set};
 use ferrotask_store::journal::publish::{Outcome, publish};
 use ferrotask_store::journal::replay::{Replayed, replay};
-use ferrotask_store::journal::{JournalError, SinkView, enter_safe_mode};
+use ferrotask_store::journal::safe_mode::enter_safe_mode;
+use ferrotask_store::journal::{JournalError, SinkView};
 use ferrotask_store::store::Store;
 
 use crate::journal_sink::{POLICY, UNREAD, application, highest, keyring, sink};

@@ -22,9 +22,10 @@ use sha2::{Digest as _, Sha256};
 use sqlx::{PgConnection, PgPool};
 
 use crate::journal::made_at::MadeAt;
+use crate::journal::safe_mode::safe_mode;
 use crate::journal::{
     Appended, ClusterIdentity, EntryType, Frame, HASH_ALGORITHM, JournalError, SIGNATURE_ALGORITHM,
-    SigningRole, advance, head, safe_mode,
+    SigningRole, advance, head,
 };
 use crate::sink::record::JournalRecord;
 use crate::sink::{Sink, SinkError};

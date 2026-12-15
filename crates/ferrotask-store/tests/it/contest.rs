@@ -16,9 +16,9 @@ use ferrotask_store::contest::{
 use ferrotask_store::decision::{self, NewRecord};
 use ferrotask_store::erasure;
 use ferrotask_store::history::{self};
-use ferrotask_store::journal::enter_safe_mode;
 use ferrotask_store::journal::publish::{Outcome as Published, publish};
 use ferrotask_store::journal::replay::{Replayed, replay};
+use ferrotask_store::journal::safe_mode::enter_safe_mode;
 use ferrotask_store::privacy::Journal;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
 use ferrotask_store::store::Store;
