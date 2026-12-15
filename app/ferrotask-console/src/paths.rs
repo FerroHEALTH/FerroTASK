@@ -46,6 +46,24 @@ pub const HALT_LIFT: &str = "/halts/lift";
 /// The form that releases or discards a held commit point.
 pub const HELD_DECISION: &str = "/halts/held";
 
+/// The artefacts with their approval state.
+pub const ARTEFACTS: &str = "/artefacts";
+
+/// One artefact with its approval records and its load report.
+pub const ARTEFACT: &str = "/artefacts/{id}";
+
+/// The deployments and the automation policy in force.
+pub const DEPLOYMENTS: &str = "/deployments";
+
+/// The work queues and the scheduler's health.
+pub const QUEUES: &str = "/queues";
+
+/// The acceptance and override rates per artefact.
+pub const RATES: &str = "/rates";
+
+/// The audit of operator actions.
+pub const AUDIT: &str = "/audit";
+
 /// The sign-in page.
 pub const SIGN_IN: &str = "/sign-in";
 
@@ -90,6 +108,12 @@ pub fn instance(uid: &str) -> String {
 #[must_use]
 pub fn history(uid: &str) -> String {
     format!("/instances/{}/history", segment(uid))
+}
+
+/// The address of the artefact loaded under `id`.
+#[must_use]
+pub fn artefact(id: &str) -> String {
+    format!("/artefacts/{}", segment(id))
 }
 
 /// The address of the settings group `group`.

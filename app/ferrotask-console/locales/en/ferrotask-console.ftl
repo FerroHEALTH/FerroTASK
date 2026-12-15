@@ -391,3 +391,216 @@ sessions-full = The console holds as many sessions as it allows. Try again later
 session-unreadable = The session could not be read. Sign in again.
 # A session that ended.
 session-gone = Your session ended.
+
+# The group of the pages that review what was done.
+nav-review = Review
+
+# The artefacts page.
+artefacts = Artefacts
+# The line under the artefacts page's title.
+artefacts-lead = The work plan definitions and decision modules your grant covers, in upload order.
+# The accessible name of the artefacts pager.
+artefacts-pager = Artefacts pages
+# The rows of the artefacts listing.
+noun-artefacts = { $count ->
+    [one] artefact
+   *[other] artefacts
+}
+    .empty = No artefacts
+    .opening = Artefacts
+# No artefact.
+no-artefacts = No artefact is loaded on this page.
+# The column of a declared id.
+column-declared-id = Declared id
+# The column of a version label.
+column-version-label = Version label
+# The column of a content hash.
+column-content-hash = Content hash
+# The column of authors.
+column-authors = Authors
+# The column of an upload time.
+column-uploaded = Uploaded
+# A Task Planning plan.
+kind-plan = Work plan
+# A decision module.
+kind-module = Decision module
+# An artefact not yet approved.
+state-draft = Draft
+# An approved artefact.
+state-approved = Approved
+# A retired artefact.
+state-retired = Retired
+# The line under an artefact's title.
+artefact-lead = The artefact's approvals, grants and load report. A reason a person wrote is not shown.
+# The table of approval records.
+approval-records = Approvals and grants
+# No approval record.
+no-records = The artefact has no approval or grant.
+# The column of a record's type.
+column-record = Record
+# The column of an approver.
+column-approver = Approver
+# The column of a role.
+column-role = Role
+# The column of what a record covers.
+column-covers = Covers
+# An approval or retirement record.
+record-approval = Approval
+# An automation grant.
+record-grant = Automation grant
+# The withdrawal of a grant.
+record-withdrawal = Grant withdrawal
+# The load report.
+load-report = Load report
+# A load report that refuses the artefact.
+load-refused = The automation policy refuses these elements of the artefact.
+# The column of a JSON pointer.
+column-path = Path
+# The column of an output or an operation.
+column-element = Output or operation
+# The column of an action class.
+column-action-class = Action class
+# The column of a handling.
+column-handling = Handling
+# No output or dispatch.
+no-handled = The artefact has no output or dispatch.
+# The actions a grant may cover.
+grantable-actions = Actions a grant may cover
+# Attended handling.
+handling-attended = Attended
+# Manual handling.
+handling-manual = Manual
+# Logistics handling.
+handling-logistics = Logistics
+# Proposal handling.
+handling-proposal = Proposal
+# Grantable handling.
+handling-grantable = Grantable
+
+# The deployments page.
+deployments = Deployments
+# The line under the deployments page's title.
+deployments-lead = Every deployment at its latest version, with the automation ceiling in force.
+# The accessible name of the deployments pager.
+deployments-pager = Deployments pages
+# The rows of the deployments listing.
+noun-deployments = { $count ->
+    [one] deployment
+   *[other] deployments
+}
+    .empty = No deployments
+    .opening = Deployments
+# No deployment.
+no-deployments = No deployment is on this page.
+# The column of a deployment id.
+column-deployment = Deployment
+# The column of an automation ceiling.
+column-ceiling = Automation ceiling
+# The column of a data category.
+column-data-category = Data category
+# The column of who deployed.
+column-deployed-by = Deployed by
+# The card of the automation policy.
+automation-policy = Automation policy
+# The deployment switch.
+unattended-clinical = Unattended clinical actions under a grant
+# A switch that is on.
+switch-on = On
+# A switch that is off.
+switch-off = Off
+# The link to a setting's page.
+show-setting = Show the setting
+# A policy the operator's token may not read.
+policy-forbidden = Your token does not carry the scope that reads the automation setting.
+
+# The queues page.
+queues = Queues
+# The line under the queues page's title.
+queues-lead = The work queues and the scheduler, measured at { $value }.
+# The card of the commit points.
+commit-points = Commit points
+# Commit points in intent.
+commit-intent = Not yet committed
+# Commit points in commit pending.
+commit-pending = Commit pending
+# Held commit points.
+commit-held = Held by a halt
+# The next commit attempt.
+next-attempt = Next attempt
+# The link to the held points.
+show-held = Show the held commit points
+# The card of the dispatch lane.
+dispatch-lane = Dispatch lane
+# Dispatches due.
+dispatch-due = Due
+# Dispatches held.
+dispatch-held = Held
+# Dispatches open.
+dispatch-open = Open
+# Cancellations owed.
+cancellations-owed = Cancellations owed
+# The card of the outbound work.
+outbound = Deliveries and journal
+# Failing deliveries.
+deliveries-failing = Deliveries failing
+# Unpublished journal entries.
+journal-unpublished = Journal entries not yet published
+# The card of the scheduler.
+scheduler = Scheduler
+# Armed timers.
+timers-armed = Timers armed
+# Overdue timers.
+timers-overdue = Timers overdue
+# The oldest overdue timer.
+oldest-overdue = Oldest overdue
+# Timers firing.
+timers-firing = Timers firing
+
+# The rates page.
+rates = Rates
+# The line under the rates page's title.
+rates-lead = The cards each decision module issued and how many were accepted or overridden. A rate near 100 % asks for review.
+# No rate.
+no-rates = No decision module has issued a card.
+# The column of cards.
+column-cards = Cards
+# The column of accepted cards.
+column-accepted = Accepted
+# The column of overridden cards.
+column-overridden = Overridden
+# A count with its rate.
+rate-of = { $count } ({ $value } %)
+
+# The audit page.
+audit = Audit
+# The line under the audit page's title.
+audit-lead = The operator actions the signed journal records, newest first.
+# The accessible name of the audit pager.
+audit-pager = Audit pages
+# The rows of the audit listing.
+noun-actions = { $count ->
+    [one] action
+   *[other] actions
+}
+    .empty = No actions
+    .opening = Actions
+# No action.
+no-actions = No operator action is on this page.
+# The column of an entry type.
+column-entry-type = Type
+# The column of a signing role.
+column-signing-role = Signed as
+# The column of an actor.
+column-actor = Actor
+# The column of a step.
+column-step = Step
+# The column of what an action touched.
+column-touched = Touched
+# An artefact an action touched.
+touched-artefact = artefact { $value }
+# A deployment an action touched.
+touched-deployment = deployment { $value }
+# A settings group an action touched.
+touched-group = settings group { $value }
+# A halt an action touched.
+touched-halt = halt { $value }

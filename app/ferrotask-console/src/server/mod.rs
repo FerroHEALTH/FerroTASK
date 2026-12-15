@@ -44,7 +44,7 @@ use crate::client::{ClientError, Ferrotask};
 use crate::config::settings::Settings;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
-use crate::pages::{halts, instances, preferences, settings};
+use crate::pages::{artefacts, halts, instances, operations, preferences, settings};
 use crate::paths;
 
 pub mod session;
@@ -218,6 +218,15 @@ pub fn router(state: ConsoleState) -> axum::Router {
         .route(paths::HALT_SET, post(halts::set))
         .route(paths::HALT_LIFT, post(halts::lift))
         .route(paths::HELD_DECISION, post(halts::decide))
+        .route(paths::ARTEFACTS, get(artefacts::list).post(artefacts::list))
+        .route(paths::ARTEFACT, get(artefacts::artefact))
+        .route(
+            paths::DEPLOYMENTS,
+            get(operations::deployments).post(operations::deployments),
+        )
+        .route(paths::QUEUES, get(operations::queues))
+        .route(paths::RATES, get(operations::rates))
+        .route(paths::AUDIT, get(operations::audit).post(operations::audit))
         .route(paths::SIGN_IN, get(crate::pages::sign_in::page))
         .route("/sign-in/{state}", get(crate::pages::sign_in::page))
         .route(paths::PREFERENCES, get(preferences::page))

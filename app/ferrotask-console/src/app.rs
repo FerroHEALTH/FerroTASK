@@ -13,7 +13,7 @@
 //! footer and the session watch. No specification governs the console's
 //! pages: our own design.
 
-use axum::response::{Html as Page, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::icon::Glyph;
 use ferrohealth_ui::serve::Assets;
@@ -30,7 +30,8 @@ use http::StatusCode;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
 use crate::paths::{
-    EXPIRED, FAVICON, HALTS, INSTANCES, MARK_DARK, MARK_LIGHT, PREFERENCE, PREFERENCES, SETTINGS,
+    ARTEFACTS, AUDIT, DEPLOYMENTS, EXPIRED, FAVICON, HALTS, INSTANCES, MARK_DARK, MARK_LIGHT,
+    PREFERENCE, PREFERENCES, QUEUES, RATES, SETTINGS,
 };
 use crate::server::visit::{Guest, Visit};
 
@@ -40,8 +41,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The id of the navigation, which the drawer button opens.
 const SIDEBAR_ID: &str = "sidebar";
 
-// TODO(#87): FerroUI 0.6.11 has no FerroTASK brand theme, so the pages take
-// FerroTERM's teal, the nearest to the Emerald of `assets/brand/`.
+// TODO(#1052): FerroUI has no FerroTASK theme yet, so the pages take FerroTERM's teal.
 /// The brand theme the document links.
 const BRAND: Brand = Brand::Term;
 
@@ -116,7 +116,7 @@ fn whole(guest: &Guest, title: &str, body: Html) -> Html {
 
 /// The answer of `body` with `status`, a document no cache keeps.
 fn answer(status: StatusCode, body: &Html) -> Response {
-    (status, Page(String::from(body.as_str()))).into_response()
+    (status, axum::response::Html(String::from(body.as_str()))).into_response()
 }
 
 /// The page `drawn` for a reader with no session, in FerroUI's centred
@@ -142,26 +142,32 @@ fn navigation(visit: &Visit) -> Vec<Group> {
         exact,
         count: None,
     };
-    // TODO(#1046): the artefact, deployment, queue, rate and audit pages join
-    // these groups once the operator API serves their reads.
     vec![
         Group {
             id: "nav-run",
             title: tr(locale, Msg::NavRun).into(),
             entries: vec![
                 entry(INSTANCES, Msg::Instances, Glyph::ACTIVITY, false),
+                entry(QUEUES, Msg::Queues, Glyph::INBOX, false),
                 entry(HALTS, Msg::Halts, Glyph::SHIELD_OFF, false),
             ],
         },
         Group {
             id: "nav-configure",
             title: tr(locale, Msg::NavConfigure).into(),
-            entries: vec![entry(
-                SETTINGS,
-                Msg::Settings,
-                Glyph::SLIDERS_HORIZONTAL,
-                false,
-            )],
+            entries: vec![
+                entry(ARTEFACTS, Msg::Artefacts, Glyph::FILE_CODE, false),
+                entry(DEPLOYMENTS, Msg::Deployments, Glyph::LAYERS, false),
+                entry(SETTINGS, Msg::Settings, Glyph::SLIDERS_HORIZONTAL, false),
+            ],
+        },
+        Group {
+            id: "nav-review",
+            title: tr(locale, Msg::NavReview).into(),
+            entries: vec![
+                entry(RATES, Msg::Rates, Glyph::CHART_LINE, false),
+                entry(AUDIT, Msg::Audit, Glyph::SCROLL_TEXT, false),
+            ],
         },
     ]
 }

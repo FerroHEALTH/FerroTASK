@@ -14,7 +14,10 @@
 
 use axum::response::{IntoResponse as _, Redirect, Response};
 use ferrohealth_ui::html::Html;
+use ferrohealth_ui::i18n::{Locale, Message};
 use ferrohealth_ui::icon::Glyph;
+use ferrohealth_ui::table::model::{Noun, OpenWindow, Paging};
+use ferrohealth_ui::table::pager::{Listing, PostTo, post_open_pager};
 use ferrohealth_ui::tone::Tone;
 use ferrohealth_ui::view::button::{Variant, label};
 use ferrohealth_ui::view::error_page::{ErrorPage, Status, Way, error_page};
@@ -25,12 +28,14 @@ use http::StatusCode;
 use crate::app::{Drawn, framed_page};
 use crate::client::CallError;
 use crate::locale::messages::Msg;
-use crate::locale::tr;
+use crate::locale::{catalog, tr};
 use crate::paths::{INSTANCES, UNRENEWED};
 use crate::server::visit::{Guest, Visit};
 
+pub mod artefacts;
 pub mod halts;
 pub mod instances;
+pub mod operations;
 pub mod preferences;
 pub mod settings;
 pub mod sign_in;
@@ -240,6 +245,51 @@ pub fn outcome(visit: &Visit, page: &str, result: Result<Done, CallError>) -> Re
         }
         Err(error) => refused(visit, &error),
     }
+}
+
+/// What a pager over a listing paged by offset posts: the page asked for
+/// and the rows a page shows, the first page when none.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct Paged {
+    /// The page asked for.
+    page: Option<String>,
+    /// The rows a page shows.
+    size: Option<String>,
+}
+
+impl Paged {
+    /// The paging the post names, with the offset of its first row.
+    #[must_use]
+    pub fn window(&self) -> (Paging, u32) {
+        let paging = Paging::read(self.page.as_deref(), self.size.as_deref());
+        let offset = paging.page.saturating_sub(1).saturating_mul(paging.size);
+        (paging, offset)
+    }
+}
+
+/// The open-ended pager of a listing paged by offset that holds `held`
+/// rows, named `label`, counting its rows as `noun`, its forms named `id`
+/// and posting to `action`.
+#[must_use]
+pub fn offset_pager(
+    locale: &Locale,
+    (paging, held): (Paging, usize),
+    (listing, noun): (Msg, Msg),
+    (id, action): (&str, &str),
+) -> Html {
+    let held = u32::try_from(held).unwrap_or(u32::MAX);
+    let noun = Noun::new(Message::new(catalog(), noun.id()));
+    post_open_pager(
+        locale,
+        Listing::new(tr(locale, listing)).noun(noun),
+        OpenWindow::of(paging, held),
+        PostTo {
+            id,
+            action,
+            fields: &[],
+        },
+    )
 }
 
 /// A hidden form field `name` holding `value`.

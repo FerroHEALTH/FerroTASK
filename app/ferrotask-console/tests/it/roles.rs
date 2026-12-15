@@ -66,6 +66,16 @@ async fn the_halt_pages_are_refused_without_the_steps_role() {
 }
 
 #[tokio::test]
+async fn the_governance_pages_are_refused_without_the_operator_role() {
+    for page in crate::governance::pages() {
+        let (status, _, body) = refused_page(&page, 403).await;
+        assert_eq!(StatusCode::FORBIDDEN, status, "{page} is refused");
+        assert!(body.contains("You may not see this page"), "{page}");
+        assert_no_error_body(&body);
+    }
+}
+
+#[tokio::test]
 async fn a_token_the_server_no_longer_takes_leads_to_the_sign_in() {
     let (status, location, _) = refused_page("/", 401).await;
     assert_eq!(StatusCode::SEE_OTHER, status);
@@ -75,15 +85,19 @@ async fn a_token_the_server_no_longer_takes_leads_to_the_sign_in() {
 #[tokio::test]
 async fn no_page_draws_an_error_body_for_any_refusal() {
     for status in [400_u16, 404, 409, 412, 422, 500, 503] {
-        for page in [
+        let pages = [
             "/",
             "/instances/5b0e1c7a-0000-4000-8000-00000000a001",
             "/instances/5b0e1c7a-0000-4000-8000-00000000a001/history",
             "/settings",
             "/settings/retention",
             "/halts",
-        ] {
-            let (answered, _, body) = refused_page(page, status).await;
+        ]
+        .map(String::from)
+        .into_iter()
+        .chain(crate::governance::pages());
+        for page in pages {
+            let (answered, _, body) = refused_page(&page, status).await;
             assert!(
                 answered.is_client_error() || answered.is_server_error(),
                 "{page} answers {answered} for {status}"

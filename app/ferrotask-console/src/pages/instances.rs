@@ -34,8 +34,8 @@ use ferrotask_operator_api::history::{EventClass, HistoryEvent};
 use crate::app::{Drawn, framed_page};
 use crate::locale::messages::Msg;
 use crate::locale::{catalog, tr, tr_with};
-use crate::pages::{form, refused, submit};
-use crate::paths::{INSTANCES, history as history_path, instance};
+use crate::pages::{Paged, form, offset_pager, refused, submit};
+use crate::paths::{INSTANCES, instance};
 use crate::server::visit::Visit;
 
 /// The statuses a work plan execution takes, by which the listing filters.
@@ -279,7 +279,7 @@ pub async fn execution(visit: Visit, Path(uid): Path<String>) -> Response {
         ActionGroup::default(),
     );
     let history = link_button(
-        history_path(&execution.uid),
+        crate::paths::history(&execution.uid),
         Variant::Secondary,
         None,
         tr(locale, Msg::ShowHistory),
@@ -495,27 +495,12 @@ fn item_row(locale: &Locale, columns: &[Column; 10], item: &ItemExecution) -> Ht
     ))
 }
 
-/// What the history's pager posts: the page and the size.
-#[derive(Debug, Default, serde::Deserialize)]
-#[serde(default)]
-pub struct HistoryPaged {
-    /// The page asked for.
-    page: Option<String>,
-    /// The rows a page shows.
-    size: Option<String>,
-}
-
 /// `GET` and `POST /instances/{uid}/history`: the page and the size the
 /// pager names, the first page of the execution's events when none.
-pub async fn history(
-    visit: Visit,
-    Path(uid): Path<String>,
-    Form(asked): Form<HistoryPaged>,
-) -> Response {
+pub async fn history(visit: Visit, Path(uid): Path<String>, Form(asked): Form<Paged>) -> Response {
     let (visit, uid) = (&visit, uid.as_str());
     let locale = visit.locale();
-    let paging = Paging::read(asked.page.as_deref(), asked.size.as_deref());
-    let offset = paging.page.saturating_sub(1).saturating_mul(paging.size);
+    let (paging, offset) = asked.window();
     let events = match visit
         .state()
         .ferrotask()
@@ -544,21 +529,11 @@ pub async fn history(
                 .map(|event| event_row(locale, &columns, event)),
         ))
     };
-    let held = u32::try_from(events.len()).unwrap_or(u32::MAX);
-    let action = history_path(uid);
-    let noun = Noun::new(ferrohealth_ui::i18n::Message::new(
-        catalog(),
-        Msg::NounEvents.id(),
-    ));
-    let pager = post_open_pager(
+    let pager = offset_pager(
         locale,
-        Listing::new(tr(locale, Msg::HistoryPager)).noun(noun),
-        OpenWindow::of(paging, held),
-        PostTo {
-            id: "history",
-            action: &action,
-            fields: &[],
-        },
+        (paging, events.len()),
+        (Msg::HistoryPager, Msg::NounEvents),
+        ("history", &crate::paths::history(uid)),
     );
     let heading = page_heading(
         locale,

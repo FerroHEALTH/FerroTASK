@@ -36,13 +36,17 @@ async fn no_page_shows_a_patient_or_a_way_to_one() {
     let console = Console::start().await;
     mount_reads(&console).await;
     mount_halts(&console).await;
+    crate::governance::mount_governance(&console).await;
     let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
-    for page in [
+    let pages = [
         String::from("/"),
         format!("/instances/{EXECUTION}"),
         format!("/instances/{EXECUTION}/history"),
         String::from("/halts"),
-    ] {
+    ]
+    .into_iter()
+    .chain(crate::governance::pages());
+    for page in pages {
         let (response, body) = console.get(&page, &cookie).await;
         assert_eq!(StatusCode::OK, response.status(), "{page}");
         assert_no_patient(&page, &body);

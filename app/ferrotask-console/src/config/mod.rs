@@ -35,7 +35,7 @@ pub mod settings;
 use std::collections::BTreeMap;
 
 use ferrohealth_config::loader::{Loaded, Loader};
-use ferrohealth_config::units::Duration as Span;
+use ferrohealth_config::units::Duration;
 use ferrohealth_server::cli::ConfigArgs;
 use ferrohealth_server::section::TlsSection;
 use ferrohealth_session::config::{OidcSection, SessionSection};
@@ -139,14 +139,14 @@ pub struct Ferrotask {
     /// and the operator API.
     pub base_url: String,
     /// How long one call to the server may take.
-    pub timeout: Span,
+    pub timeout: Duration,
 }
 
 impl Default for Ferrotask {
     fn default() -> Self {
         Self {
             base_url: String::from("http://127.0.0.1:8080/"),
-            timeout: Span::from_secs(30),
+            timeout: Duration::from_secs(30),
         }
     }
 }

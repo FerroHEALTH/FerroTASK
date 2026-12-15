@@ -15,7 +15,9 @@
 use std::fmt;
 use std::time::Duration;
 
+use ferrotask_operator_api::artefact::{ApprovalRecord, Artefact, LoadReport};
 use ferrotask_operator_api::execution::{ExecutionPage, WorkPlanExecution};
+use ferrotask_operator_api::governance::{ActionPage, DeploymentPage, QueueReport, RatePage};
 use ferrotask_operator_api::halt::{Halts, PointDecided, PointDecision, SetHalt};
 use ferrotask_operator_api::history::HistoryPage;
 use ferrotask_operator_api::paths::{OPERATOR, REST};
@@ -218,10 +220,121 @@ impl Ferrotask {
         fetch: u32,
     ) -> Result<HistoryPage, CallError> {
         let route = format!(
-            "{OPERATOR}/work_plan_execution/{}/history?offset={offset}&fetch={}",
+            "{OPERATOR}/work_plan_execution/{}/history?{}",
             crate::paths::segment(uid),
-            fetch.clamp(1, MAX_FETCH)
+            window(offset, fetch)
         );
+        self.read(token, &route).await
+    }
+
+    /// `list_definitions`: the artefacts the operator's grant covers, in
+    /// upload order, `fetch` of them from `offset`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`CallError`] of a call that brought back no list.
+    pub async fn artefacts(
+        &self,
+        token: &AccessToken,
+        offset: u32,
+        fetch: u32,
+    ) -> Result<Vec<Artefact>, CallError> {
+        self.read(
+            token,
+            &format!("{REST}/definition?{}", window(offset, fetch)),
+        )
+        .await
+    }
+
+    /// `GET /definition/{id}/approval`: the approval and grant records of
+    /// the artefact loaded under `id`, the first page of them.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`CallError`] of a call that brought back no records.
+    pub async fn approvals(
+        &self,
+        token: &AccessToken,
+        id: &str,
+    ) -> Result<Vec<ApprovalRecord>, CallError> {
+        let route = format!(
+            "{REST}/definition/{}/approval?fetch={MAX_FETCH}",
+            crate::paths::segment(id)
+        );
+        self.read(token, &route).await
+    }
+
+    /// `GET /definition/{id}?view=load_report`: the automation policy's
+    /// load report of the artefact loaded under `id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`CallError`] of a call that brought back no report.
+    pub async fn load_report(
+        &self,
+        token: &AccessToken,
+        id: &str,
+    ) -> Result<LoadReport, CallError> {
+        let route = format!(
+            "{REST}/definition/{}?view=load_report",
+            crate::paths::segment(id)
+        );
+        self.read(token, &route).await
+    }
+
+    /// `list_deployments`: the deployments by deployment id, each at its
+    /// latest version, `fetch` of them from `offset`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`CallError`] of a call that brought back no page.
+    pub async fn deployments(
+        &self,
+        token: &AccessToken,
+        offset: u32,
+        fetch: u32,
+    ) -> Result<DeploymentPage, CallError> {
+        self.read(
+            token,
+            &format!("{OPERATOR}/deployment?{}", window(offset, fetch)),
+        )
+        .await
+    }
+
+    /// `read_queues`: the depth of every work queue and the scheduler's
+    /// state.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`CallError`] of a call that brought back no report.
+    pub async fn queues(&self, token: &AccessToken) -> Result<QueueReport, CallError> {
+        self.read(token, &format!("{OPERATOR}/queue")).await
+    }
+
+    /// `read_rates`: the cards each decision module issued and the feedback
+    /// they drew.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`CallError`] of a call that brought back no rates.
+    pub async fn rates(&self, token: &AccessToken) -> Result<RatePage, CallError> {
+        self.read(token, &format!("{OPERATOR}/acceptance_rate"))
+            .await
+    }
+
+    /// `list_operator_actions`: the operator actions, newest first, `fetch`
+    /// of them from `offset`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`CallError`] of a call that brought back no page.
+    pub async fn actions(
+        &self,
+        token: &AccessToken,
+        offset: u32,
+        fetch: u32,
+    ) -> Result<ActionPage, CallError> {
+        let route = format!("{OPERATOR}/operator_action?{}", window(offset, fetch));
         self.read(token, &route).await
     }
 
@@ -497,6 +610,12 @@ impl Ferrotask {
         }
         text.map(|text| (status, text)).ok_or(CallError::Unreadable)
     }
+}
+
+/// The paging query of a listing paged by offset: `fetch` rows from
+/// `offset`, `fetch` held to the server's bound.
+fn window(offset: u32, fetch: u32) -> String {
+    format!("offset={offset}&fetch={}", fetch.clamp(1, MAX_FETCH))
 }
 
 /// The strong entity tag `"{id}::{version}"` the server names a version by.
