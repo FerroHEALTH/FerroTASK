@@ -11,9 +11,13 @@
 //! operator document carries only the attributes section 12 lists: no
 //! subject, EHR id, encounter, owner, performer, entry, decision result,
 //! context value or error body (GDPR Art 5(1)(c) and 25(2)), so no document
-//! resolves an instance to a patient. The crate links no runtime, database
-//! or HTTP crate.
+//! resolves an instance to a patient. [`governance`] holds the operator
+//! API's reads that show no instance, and [`artefact`] what the REST API
+//! answers about an artefact, which the console reads at that address. The
+//! crate links no runtime, database or HTTP crate.
 
+pub mod artefact;
 pub mod execution;
+pub mod governance;
 pub mod history;
 pub mod settings;

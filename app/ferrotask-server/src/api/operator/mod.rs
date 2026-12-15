@@ -8,11 +8,13 @@
 //! [`ferrotask_operator_api`], each instance opened with the keys the
 //! server holds and projected onto the attributes section 12 keeps. Every
 //! route needs `admin-operator.r` and the operator role (section 11.5),
-//! and every view writes its access record before it answers. The
-//! settings, halts, held commit points and change requests keep their one
-//! address in the REST API. `openapi-operator.json` beside the crate
-//! describes the routes, and the `api` tests hold the two equal.
+//! and every view of an instance writes its access record before it
+//! answers; [`governance`] holds the reads that show no instance. The
+//! settings, halts, held commit points, change requests and artefacts keep
+//! their one address in the REST API. `openapi-operator.json` beside the
+//! crate describes the routes, and the `api` tests hold the two equal.
 
+pub mod governance;
 pub mod project;
 pub mod record;
 
@@ -76,6 +78,30 @@ pub fn routes() -> Routes {
         "/work_plan_execution/{uid}/history",
         "read_history",
         read_history,
+    )
+    .route(
+        &http::Method::GET,
+        "/deployment",
+        "list_deployments",
+        governance::list_deployments,
+    )
+    .route(
+        &http::Method::GET,
+        "/queue",
+        "read_queues",
+        governance::read_queues,
+    )
+    .route(
+        &http::Method::GET,
+        "/acceptance_rate",
+        "read_rates",
+        governance::read_rates,
+    )
+    .route(
+        &http::Method::GET,
+        "/operator_action",
+        "list_operator_actions",
+        governance::list_operator_actions,
     )
 }
 

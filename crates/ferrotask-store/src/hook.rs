@@ -12,6 +12,7 @@
 //! identifier, and the retention purge removes them with their decision
 //! record. No specification governs this: our own design.
 
+use ferrotask_operator_api::governance::{ArtefactRate, RatePage};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -367,4 +368,38 @@ pub async fn offers(pool: &PgPool, cdr_subject: &str) -> Result<Vec<Offer>, sqlx
             },
         )
         .collect())
+}
+
+/// Returns, per decision module, the cards its hook calls issued and how
+/// many drew an `accepted` or an `overridden` feedback item, by complete
+/// identifier and content hash (`docs/architecture.md` section 10.5).
+///
+/// # Errors
+///
+/// Returns the store's error when the read fails.
+pub async fn rates(pool: &PgPool) -> Result<RatePage, sqlx::Error> {
+    let rows: Vec<(String, Vec<u8>, i64, i64, i64)> = sqlx::query_as(
+        "SELECT a.declared_id, a.content_hash, count(DISTINCT c.card_uuid), \
+         count(DISTINCT c.card_uuid) FILTER (WHERE f.outcome = 'accepted'), \
+         count(DISTINCT c.card_uuid) FILTER (WHERE f.outcome = 'overridden') \
+         FROM hook_card c JOIN artefact a ON a.content_hash = c.artefact_hash \
+         LEFT JOIN hook_feedback f ON f.card_uuid = c.card_uuid \
+         GROUP BY a.declared_id, a.content_hash ORDER BY a.declared_id, a.content_hash",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(RatePage {
+        artefacts: rows
+            .into_iter()
+            .map(
+                |(definition, hash, cards, accepted, overridden)| ArtefactRate {
+                    definition,
+                    content_hash: hex::encode(hash),
+                    cards,
+                    accepted,
+                    overridden,
+                },
+            )
+            .collect(),
+    })
 }

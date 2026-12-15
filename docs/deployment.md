@@ -251,24 +251,32 @@ each route for every resource:
 | `GET` | `/subscription/{uid}` | `user/admin-subscription.r` | the area `subscription` | any caller the scope admits |
 | `DELETE` | `/subscription/{uid}` | `user/admin-subscription.d` | the area `subscription` | any caller the scope admits |
 
-The operator API under `{base}/ferrotask/operator/v1` reads the running
-instances for the operator console (`docs/architecture.md` section 12), and
-its OpenAPI document is `app/ferrotask-server/openapi-operator.json`. Each
-route needs `admin-operator.r` and the operator role, with the operator's own
-token. Its answers carry no patient identifier, clinical value or
-context value, and every view writes an access record naming the operator,
+The operator API under `{base}/ferrotask/operator/v1` serves the operator
+console (`docs/architecture.md` section 12), and its OpenAPI document is
+`app/ferrotask-server/openapi-operator.json`. Each route needs
+`admin-operator.r` and the operator role, with the operator's own token. Its
+answers carry no patient identifier, clinical value, context value or CDR
+error body. The deployments, the work queues with the scheduler's state, the
+acceptance and override counts per decision module and the operator actions
+of the signed journal show no instance and write no access record. Every
+view of an instance writes an access record naming the operator,
 the patient summary category and each EHR it showed, at the CDR the `cdr`
 runtime setting names, with FerroTASK at `[auth] public_url` as the origin.
 Without `[auth] public_url`, or when the record cannot be stored, the view
-answers `503` and shows nothing. The settings, halts, held commit points and
-change requests stay at their one address in the REST API above, under
-their own scopes and roles.
+answers `503` and shows nothing. The settings (the `automation` group holds
+the deployment switch), halts, held commit points, change requests and
+artefacts with their approvals, grants and load reports stay at their one
+address in the REST API above, under their own scopes and roles.
 
 | Method | Route | Scope | Resource | Who, beside the scope |
 |---|---|---|---|---|
 | `GET` | `/work_plan_execution` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/work_plan_execution/{uid}` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/work_plan_execution/{uid}/history` | `user/admin-operator.r` | the area `operator` | an operator |
+| `GET` | `/deployment` | `user/admin-operator.r` | the area `operator` | an operator |
+| `GET` | `/queue` | `user/admin-operator.r` | the area `operator` | an operator |
+| `GET` | `/acceptance_rate` | `user/admin-operator.r` | the area `operator` | an operator |
+| `GET` | `/operator_action` | `user/admin-operator.r` | the area `operator` | an operator |
 
 The roles come from the token's `roles`, `groups` or `entitlements` claim
 (RFC 9068 §2.2.3.1). `[auth] administrator_claim` names the administrator's

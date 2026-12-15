@@ -44,7 +44,9 @@
 //! after a restore, and [`verify`] checks the chains, the anchors and the published
 //! heads against each other. [`allocation`] writes a claim, release,
 //! assignment or lapse with the timer that lapses an inactive claim, and
-//! [`worklist`] reads the open tasks the worklist offers.
+//! [`worklist`] reads the open tasks the worklist offers. [`queue`]
+//! counts the work queues the operator console shows, and [`audit`] reads
+//! the journal's entries as its audit of operator actions.
 //!
 //! No specification governs the store: our own design.
 
@@ -56,6 +58,7 @@ pub mod appointment;
 pub mod approval;
 pub mod arming;
 pub mod artefact;
+pub mod audit;
 pub mod chain;
 pub mod change_set;
 pub mod choice;
@@ -87,6 +90,7 @@ pub mod page;
 pub mod poll;
 pub mod populate;
 pub mod privacy;
+pub mod queue;
 pub mod rearm;
 pub mod rebuild;
 pub mod reconcile;
