@@ -25,9 +25,13 @@ use testcontainers::{ContainerAsync, GenericImage, ImageExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::{AbortHandle, JoinHandle};
 
+use crate::containers::runtime::start;
+use crate::containers::tls_postgres::{
+    TLS_HBA, postgres_health_check, tls_entrypoint_with, tls_postgres_request,
+};
 use crate::containers::{
-    HarnessError, POSTGRES_DB, POSTGRES_PORT, POSTGRES_ROLE, PinnedImage, TLS_HBA, container_error,
-    postgres_health_check, start, store_postgres, tls_entrypoint_with, tls_postgres_request,
+    HarnessError, POSTGRES_DB, POSTGRES_PORT, POSTGRES_ROLE, PinnedImage, container_error,
+    store_postgres,
 };
 use crate::tls::TlsMaterial;
 

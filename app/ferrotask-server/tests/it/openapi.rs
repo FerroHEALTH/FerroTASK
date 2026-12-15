@@ -12,9 +12,9 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
-use super::error::{BASE, Kind, proc};
-use super::{Operation, operations};
-use crate::smart::table::{Place, Surface, place};
+use ferrotask_server::api::error::{BASE, Kind, proc};
+use ferrotask_server::api::{Operation, operations};
+use ferrotask_server::smart::table::{Place, Surface, place};
 
 /// The REST API's document as committed beside the crate.
 fn document() -> Value {
@@ -28,7 +28,7 @@ fn surfaces() -> [(Surface, Value, Vec<Operation>); 2] {
         (
             Surface::Operator,
             serde_json::from_str(include_str!("../../openapi-operator.json")).unwrap(),
-            super::operator::routes().operations(),
+            ferrotask_server::api::operator::routes().operations(),
         ),
     ]
 }
@@ -281,7 +281,7 @@ fn fields<T: serde::de::DeserializeOwned>() -> BTreeSet<&'static str> {
 
 #[test]
 fn the_callback_body_schema_has_exactly_the_members_the_body_reads() {
-    let read = fields::<crate::callback::Body>();
+    let read = fields::<ferrotask_server::callback::Body>();
     let document = document();
     let schema = &document["components"]["schemas"]["CallbackBody"];
     let described: BTreeSet<&str> = schema["properties"]

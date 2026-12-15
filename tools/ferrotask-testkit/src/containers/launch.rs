@@ -4,11 +4,13 @@
 //! The start of a CDR container, the reference CDR or EHRbase, with its
 //! database beside it.
 
+use super::runtime::start;
+use super::tls_postgres::tls_postgres_request;
 use super::{
     CDR, CDR_API_PATH, CDR_DATABASE_CA, CDR_DATABASE_ROLE, CDR_EXTENSIONS_PATH, CDR_GRANTS_ALLOWED,
     CDR_PORT, CDR_POSTGRES, Cdr, CdrKind, CdrOptions, EHRBASE, EHRBASE_API_PATH, EHRBASE_DATABASE,
     EHRBASE_DATABASE_CA, EHRBASE_DATABASE_ROLE, EHRBASE_POSTGRES, HarnessError, POSTGRES_PORT,
-    SEQUENCE, await_readiness, container_error, start, tls_postgres_request,
+    SEQUENCE, await_readiness, container_error,
 };
 use crate::tls::TlsMaterial;
 use std::sync::atomic::Ordering;
@@ -226,4 +228,73 @@ pub(super) fn cdr_request(
         .with_env_var("FERROEHR__USAGE_REPORT__ENABLED", "false")
         .with_env_var("FERROEHR__AUTHZ__GRANTS__ALLOWED", CDR_GRANTS_ALLOWED)
         .with_env_var("FERROEHR__API__ADMIN", options.admin.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{cdr_request, ehrbase_request};
+    use crate::containers::{CDR, CdrOptions, EHRBASE};
+    use crate::tls::TlsMaterial;
+    use testcontainers::Image;
+
+    fn env(
+        request: &testcontainers::ContainerRequest<testcontainers::GenericImage>,
+        name: &str,
+    ) -> Option<String> {
+        request
+            .env_vars()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+    }
+
+    #[test]
+    fn the_cdr_verifies_its_database_and_sends_no_usage_report() {
+        let material = TlsMaterial::generate(&["db"]).unwrap();
+        let request = cdr_request("db", "net", &material, CdrOptions::default());
+        assert_eq!(
+            format!("{}@{}", CDR.tag, CDR.digest),
+            request.image().tag(),
+            "the request must resolve the image by digest"
+        );
+        let url = env(&request, "FERROEHR__DATABASE__URL").unwrap();
+        assert!(
+            url.contains("sslmode=verify-full&sslrootcert="),
+            "the CDR verifies its database, got {url}"
+        );
+        assert_eq!(
+            Some("false".to_owned()),
+            env(&request, "FERROEHR__USAGE_REPORT__ENABLED"),
+            "a test CDR must not send a usage report"
+        );
+        assert_eq!(
+            Some("read_change_feed,commit_composition,query_system_wide".to_owned()),
+            env(&request, "FERROEHR__AUTHZ__GRANTS__ALLOWED"),
+            "the party store may grant a reader the change feed, and a system client its \
+         commits and its stored queries"
+        );
+        assert_eq!(
+            Some("false".to_owned()),
+            env(&request, "FERROEHR__API__ADMIN"),
+            "the admin group is off unless a case asks for it"
+        );
+        let admin = cdr_request("db", "net", &material, CdrOptions { admin: true });
+        assert_eq!(Some("true".to_owned()), env(&admin, "FERROEHR__API__ADMIN"));
+    }
+
+    #[test]
+    fn ehrbase_verifies_its_database_and_runs_without_authentication() {
+        let material = TlsMaterial::generate(&["db"]).unwrap();
+        let request = ehrbase_request("db", "net", &material);
+        assert_eq!(
+            format!("{}@{}", EHRBASE.tag, EHRBASE.digest),
+            request.image().tag(),
+            "the request must resolve the image by digest"
+        );
+        let url = env(&request, "DB_URL").unwrap();
+        assert!(
+            url.starts_with("jdbc:postgresql://db:5432/ehrbase?sslmode=verify-full&sslrootcert="),
+            "EHRbase verifies its database, got {url}"
+        );
+        assert_eq!(Some("NONE".to_owned()), env(&request, "SECURITY_AUTHTYPE"));
+    }
 }
