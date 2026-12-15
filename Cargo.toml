@@ -70,11 +70,11 @@ tempfile = "3.27.0"
 # The FHIR R4 resources CDS Hooks 2.0.1 carries in hook context
 # (docs/architecture.md section 24.4), at the version ferrobridge-term links.
 # Verified against crates.io on 2026-12-12.
-fhir-types = { version = "0.9.1", default-features = false, features = ["r4-resources"] }
+fhir-types = { version = "0.10.0", default-features = false, features = ["r4-resources"] }
 # FerroBRIDGE's FHIR terminology client, the terminology port's adapter
 # (docs/architecture.md section 24.4), FHIR R4 only, at the pin of
 # docs/VERSIONS.md. Verified against crates.io on 2026-12-09.
-ferrobridge-term = { version = "0.35.1", default-features = false, features = ["client", "r4"] }
+ferrobridge-term = { version = "0.36.1", default-features = false, features = ["client", "r4"] }
 # The terminology adapter's suite stubs the FHIR terminology server, and
 # names its base URL. Verified against crates.io on 2026-12-09.
 url = "2.5.9"
@@ -197,8 +197,8 @@ openehr-term = "0.19.0"
 # `ehds-logging` builds the Annex II 3.2 record and writes it as a BALP
 # `AuditEvent` (`balp`), and `ihe-atna` spools it and sends it over the
 # ITI-20 ATX: FHIR Feed (`feed`). Verified against crates.io on 2026-12-12.
-ehds-logging = { version = "0.48.1", default-features = false }
-ihe-atna = { version = "0.48.1", default-features = false }
+ehds-logging = { version = "0.49.0", default-features = false }
+ihe-atna = { version = "0.49.0", default-features = false }
 
 # The reliability bar (no specification governs it: our own design), the
 # FerroHEALTH family's lint set as FerroSMART carries it.
