@@ -92,6 +92,7 @@ pub async fn list(visit: Visit, Form(asked): Form<Paged>) -> Response {
         (paging, artefacts.len()),
         (Msg::ArtefactsPager, Msg::NounArtefacts),
         ("artefacts", ARTEFACTS),
+        &[],
     );
     let heading = page_heading(
         locale,

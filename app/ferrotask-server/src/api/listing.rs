@@ -20,6 +20,7 @@ use ferrotask_engine::lifecycle;
 use ferrotask_engine::perform;
 use ferrotask_engine::phase;
 use ferrotask_engine::worklist;
+use ferrotask_operator_api::sort::{ExecutionKey, Key as _};
 use ferrotask_store::execution;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
@@ -204,9 +205,15 @@ impl Api {
                 .acquire()
                 .await
                 .map_err(|error| ApiError::store(&error))?;
-            let slice = execution::listed(&mut conn, statuses.as_deref(), from, needed)
-                .await
-                .map_err(|error| ApiError::store(&error))?;
+            let slice = execution::listing::listed(
+                &mut conn,
+                statuses.as_deref(),
+                ExecutionKey::DEFAULT,
+                from,
+                needed,
+            )
+            .await
+            .map_err(|error| ApiError::store(&error))?;
             drop(conn);
             let full = slice.len() == needed;
             from = slice.last().map(|row| row.place);

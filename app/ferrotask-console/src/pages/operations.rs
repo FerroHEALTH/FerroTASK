@@ -16,6 +16,8 @@ use axum::extract::Form;
 use axum::response::Response;
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
+use ferrohealth_ui::query::SIZE_KEY;
+use ferrohealth_ui::table::model::Paging;
 use ferrohealth_ui::table::view::{Body, Column, DataTable, Shape, cell, data_table, title_cell};
 use ferrohealth_ui::tone::Tone;
 use ferrohealth_ui::view::action::ActionGroup;
@@ -28,6 +30,7 @@ use ferrotask_operator_api::governance::{
     ArtefactRate, DeploymentSummary, OperatorAction, QueueReport,
 };
 use ferrotask_operator_api::settings::{Group, GroupValue, typed};
+use ferrotask_operator_api::sort::{ActionKey, DeploymentKey, RateKey};
 use http::StatusCode;
 
 use crate::app::{Drawn, framed_page};
@@ -36,7 +39,7 @@ use crate::locale::messages::Msg;
 use crate::locale::tr;
 use crate::pages::artefacts::kind_name;
 use crate::pages::{Paged, offset_pager, refused};
-use crate::paths::{AUDIT, DEPLOYMENTS, HALTS};
+use crate::paths::{AUDIT, DEPLOYMENTS, HALTS, RATES};
 use crate::server::visit::Visit;
 
 /// The page heading titled `title` with the line `lead` under it.
@@ -52,6 +55,12 @@ fn heading(locale: &Locale, title: Msg, lead: String) -> Html {
     )
 }
 
+/// The posted field that keeps the page size `paging` names when a
+/// sortable header posts a new order.
+fn size(paging: Paging) -> [(String, String); 1] {
+    [(String::from(SIZE_KEY), paging.size.to_string())]
+}
+
 /// A count as text.
 fn count(value: i64) -> Html {
     Html::text(value.to_string())
@@ -64,12 +73,17 @@ fn concern(value: i64) -> Html {
 }
 
 /// `GET` and `POST /deployments`: the page of the deployments the pager
-/// names, with the automation policy in force.
+/// names in the order the sortable headers post, with the automation
+/// policy in force.
 pub async fn deployments(visit: Visit, Form(asked): Form<Paged>) -> Response {
     let locale = visit.locale();
     let (paging, offset) = asked.window();
+    let sorted = asked.sorted::<DeploymentKey>();
     let client = visit.state().ferrotask();
-    let page = match client.deployments(&visit.token, offset, paging.size).await {
+    let page = match client
+        .deployments(&visit.token, sorted.asked, offset, paging.size)
+        .await
+    {
         Ok(page) => page,
         Err(error) => return refused(&visit, &error),
     };
@@ -85,14 +99,14 @@ pub async fn deployments(visit: Visit, Form(asked): Form<Paged>) -> Response {
         Err(error) => return refused(&visit, &error),
     };
     let columns = [
-        Column::text("deployment", tr(locale, Msg::ColumnDeployment)),
+        Column::text("deployment", tr(locale, Msg::ColumnDeployment)).sortable(),
         Column::text("version", tr(locale, Msg::ColumnVersion)),
-        Column::text("definition", tr(locale, Msg::ColumnDefinition)),
+        Column::text("definition", tr(locale, Msg::ColumnDefinition)).sortable(),
         Column::text("kind", tr(locale, Msg::ColumnKind)),
         Column::text("ceiling", tr(locale, Msg::ColumnCeiling)),
         Column::text("category", tr(locale, Msg::ColumnDataCategory)),
         Column::text("by", tr(locale, Msg::ColumnDeployedBy)),
-        Column::text("time", tr(locale, Msg::ColumnTime)),
+        Column::text("time", tr(locale, Msg::ColumnTime)).sortable(),
     ];
     let caption = tr(locale, Msg::Deployments);
     let rows = page
@@ -109,13 +123,16 @@ pub async fn deployments(visit: Visit, Form(asked): Form<Paged>) -> Response {
         (paging, page.deployments.len()),
         (Msg::DeploymentsPager, Msg::NounDeployments),
         ("deployments", DEPLOYMENTS),
+        &sorted.fields,
     );
     let content = stack_at(
         Gap::Loose,
         heading(locale, Msg::Deployments, tr(locale, Msg::DeploymentsLead))
             .then(card(tr(locale, Msg::AutomationPolicy), policy))
             .then(data_table(
-                DataTable::new(&caption, &columns, body).with_shape(Shape::Wide),
+                DataTable::new(&caption, &columns, body)
+                    .with_shape(Shape::Wide)
+                    .with_sorting(sorted.sorting(DEPLOYMENTS, &size(paging))),
             ))
             .then(pager),
     );
@@ -252,19 +269,26 @@ fn queue_cards(locale: &Locale, report: &QueueReport) -> Html {
         .then(scheduler_card)
 }
 
-/// `GET /rates`: the acceptance and override rates per decision module.
-pub async fn rates(visit: Visit) -> Response {
+/// `GET` and `POST /rates`: the acceptance and override rates per decision
+/// module, in the order the sortable headers post.
+pub async fn rates(visit: Visit, Form(asked): Form<Paged>) -> Response {
     let locale = visit.locale();
-    let page = match visit.state().ferrotask().rates(&visit.token).await {
+    let sorted = asked.sorted::<RateKey>();
+    let page = match visit
+        .state()
+        .ferrotask()
+        .rates(&visit.token, sorted.asked)
+        .await
+    {
         Ok(page) => page,
         Err(error) => return refused(&visit, &error),
     };
     let columns = [
-        Column::text("definition", tr(locale, Msg::ColumnDefinition)),
+        Column::text("definition", tr(locale, Msg::ColumnDefinition)).sortable(),
         Column::text("hash", tr(locale, Msg::ColumnContentHash)),
-        Column::text("cards", tr(locale, Msg::ColumnCards)),
-        Column::text("accepted", tr(locale, Msg::ColumnAccepted)),
-        Column::text("overridden", tr(locale, Msg::ColumnOverridden)),
+        Column::text("cards", tr(locale, Msg::ColumnCards)).sortable(),
+        Column::text("accepted", tr(locale, Msg::ColumnAccepted)).sortable(),
+        Column::text("overridden", tr(locale, Msg::ColumnOverridden)).sortable(),
     ];
     let caption = tr(locale, Msg::Rates);
     let body = if page.artefacts.is_empty() {
@@ -279,7 +303,9 @@ pub async fn rates(visit: Visit) -> Response {
     let content = stack_at(
         Gap::Loose,
         heading(locale, Msg::Rates, tr(locale, Msg::RatesLead)).then(data_table(
-            DataTable::new(&caption, &columns, body).with_shape(Shape::Wide),
+            DataTable::new(&caption, &columns, body)
+                .with_shape(Shape::Wide)
+                .with_sorting(sorted.sorting(RATES, &[])),
         )),
     );
     framed_page(&visit, Drawn::new(caption, content))
@@ -333,24 +359,25 @@ fn rate_row(locale: &Locale, columns: &[Column; 5], artefact: &ArtefactRate) -> 
 }
 
 /// `GET` and `POST /audit`: the page of the operator actions the pager
-/// names, newest first.
+/// names, newest first unless the sortable headers post another order.
 pub async fn audit(visit: Visit, Form(asked): Form<Paged>) -> Response {
     let locale = visit.locale();
     let (paging, offset) = asked.window();
+    let sorted = asked.sorted::<ActionKey>();
     let page = match visit
         .state()
         .ferrotask()
-        .actions(&visit.token, offset, paging.size)
+        .actions(&visit.token, sorted.asked, offset, paging.size)
         .await
     {
         Ok(page) => page,
         Err(error) => return refused(&visit, &error),
     };
     let columns = [
-        Column::text("sequence", tr(locale, Msg::ColumnSequence)),
+        Column::text("sequence", tr(locale, Msg::ColumnSequence)).sortable(),
         Column::text("time", tr(locale, Msg::ColumnTime)),
         Column::text("type", tr(locale, Msg::ColumnEntryType)),
-        Column::text("signing", tr(locale, Msg::ColumnSigningRole)),
+        Column::text("signing_role", tr(locale, Msg::ColumnSigningRole)).sortable(),
         Column::text("actor", tr(locale, Msg::ColumnActor)),
         Column::text("step", tr(locale, Msg::ColumnStep)),
         Column::text("touched", tr(locale, Msg::ColumnTouched)),
@@ -370,12 +397,15 @@ pub async fn audit(visit: Visit, Form(asked): Form<Paged>) -> Response {
         (paging, page.actions.len()),
         (Msg::AuditPager, Msg::NounActions),
         ("audit", AUDIT),
+        &sorted.fields,
     );
     let content = stack_at(
         Gap::Loose,
         heading(locale, Msg::Audit, tr(locale, Msg::AuditLead))
             .then(data_table(
-                DataTable::new(&caption, &columns, body).with_shape(Shape::Wide),
+                DataTable::new(&caption, &columns, body)
+                    .with_shape(Shape::Wide)
+                    .with_sorting(sorted.sorting(AUDIT, &size(paging))),
             ))
             .then(pager),
     );

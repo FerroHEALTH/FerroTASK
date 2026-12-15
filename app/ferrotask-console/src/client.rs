@@ -24,6 +24,7 @@ use ferrotask_operator_api::paths::{OPERATOR, REST};
 use ferrotask_operator_api::settings::change::{
     ChangeKind, Current, Decided, Decision, Kinded, Outcome, Proposal, SettingChange,
 };
+use ferrotask_operator_api::sort::{ActionKey, DeploymentKey, ExecutionKey, Key, RateKey, Sort};
 use http::{HeaderMap, HeaderValue, Method, StatusCode};
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::Serialize;
@@ -160,9 +161,9 @@ impl Ferrotask {
         &self.base
     }
 
-    /// `list_executions`: one page of running executions, oldest first, of
-    /// the statuses `statuses` names (every status when empty), at most
-    /// `fetch`, after `continuation`.
+    /// `list_executions`: one page of running executions in the order `sort`
+    /// names, of the statuses `statuses` names (every status when empty), at
+    /// most `fetch`, after `continuation`.
     ///
     /// # Errors
     ///
@@ -171,6 +172,7 @@ impl Ferrotask {
         &self,
         token: &AccessToken,
         statuses: &[&str],
+        sort: Sort<ExecutionKey>,
         fetch: u32,
         continuation: Option<&str>,
     ) -> Result<ExecutionPage, CallError> {
@@ -179,6 +181,7 @@ impl Ferrotask {
             for status in statuses {
                 query.append_pair("status", status);
             }
+            query.extend_pairs(sort.pairs());
             query.append_pair("fetch", &fetch.clamp(1, MAX_FETCH).to_string());
             if let Some(continuation) = continuation {
                 query.append_pair("continuation", continuation);
@@ -282,8 +285,8 @@ impl Ferrotask {
         self.read(token, &route).await
     }
 
-    /// `list_deployments`: the deployments by deployment id, each at its
-    /// latest version, `fetch` of them from `offset`.
+    /// `list_deployments`: the deployments in the order `sort` names, each at
+    /// its latest version, `fetch` of them from `offset`.
     ///
     /// # Errors
     ///
@@ -291,14 +294,16 @@ impl Ferrotask {
     pub async fn deployments(
         &self,
         token: &AccessToken,
+        sort: Sort<DeploymentKey>,
         offset: u32,
         fetch: u32,
     ) -> Result<DeploymentPage, CallError> {
-        self.read(
-            token,
-            &format!("{OPERATOR}/deployment?{}", window(offset, fetch)),
-        )
-        .await
+        let route = format!(
+            "{OPERATOR}/deployment?{}&{}",
+            sorted(sort),
+            window(offset, fetch)
+        );
+        self.read(token, &route).await
     }
 
     /// `read_queues`: the depth of every work queue and the scheduler's
@@ -312,18 +317,22 @@ impl Ferrotask {
     }
 
     /// `read_rates`: the cards each decision module issued and the feedback
-    /// they drew.
+    /// they drew, in the order `sort` names.
     ///
     /// # Errors
     ///
     /// Returns the [`CallError`] of a call that brought back no rates.
-    pub async fn rates(&self, token: &AccessToken) -> Result<RatePage, CallError> {
-        self.read(token, &format!("{OPERATOR}/acceptance_rate"))
-            .await
+    pub async fn rates(
+        &self,
+        token: &AccessToken,
+        sort: Sort<RateKey>,
+    ) -> Result<RatePage, CallError> {
+        let route = format!("{OPERATOR}/acceptance_rate?{}", sorted(sort));
+        self.read(token, &route).await
     }
 
-    /// `list_operator_actions`: the operator actions, newest first, `fetch`
-    /// of them from `offset`.
+    /// `list_operator_actions`: the operator actions in the order `sort`
+    /// names, `fetch` of them from `offset`.
     ///
     /// # Errors
     ///
@@ -331,10 +340,15 @@ impl Ferrotask {
     pub async fn actions(
         &self,
         token: &AccessToken,
+        sort: Sort<ActionKey>,
         offset: u32,
         fetch: u32,
     ) -> Result<ActionPage, CallError> {
-        let route = format!("{OPERATOR}/operator_action?{}", window(offset, fetch));
+        let route = format!(
+            "{OPERATOR}/operator_action?{}&{}",
+            sorted(sort),
+            window(offset, fetch)
+        );
         self.read(token, &route).await
     }
 
@@ -616,6 +630,13 @@ impl Ferrotask {
 /// `offset`, `fetch` held to the server's bound.
 fn window(offset: u32, fetch: u32) -> String {
     format!("offset={offset}&fetch={}", fetch.clamp(1, MAX_FETCH))
+}
+
+/// The query parameters that name `sort`.
+fn sorted<K: Key>(sort: Sort<K>) -> String {
+    url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(sort.pairs())
+        .finish()
 }
 
 /// The strong entity tag `"{id}::{version}"` the server names a version by.
