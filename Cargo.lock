@@ -1670,9 +1670,9 @@ dependencies = [
 
 [[package]]
 name = "ehds-logging"
-version = "0.48.3"
+version = "0.49.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c09dd96b6372c1da878a2dd5d51fb30b43e53df3bcf9876caebf6a7c588bc7ce"
+checksum = "a0140636f8cd8339c4ed693e8820e16df269f71ddb5b5108a58efc84e4e7802a"
 dependencies = [
  "async-trait",
  "ihe-atna",
@@ -1811,9 +1811,9 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "ferrobridge-fhirpath"
-version = "0.12.1"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6b01c4f6aa3bac79f2f3f53a7bfb86014f99f9260b3fd33504d3d976f7ddbb2"
+checksum = "4bac931f8546a7a102f6c03bfdf21d6a98f7f124a388fbc1a5109d5722f1bca4"
 dependencies = [
  "base64 0.23.1",
  "chumsky",
@@ -1831,9 +1831,9 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-term"
-version = "0.35.1"
+version = "0.37.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d794f8a6122369cef848f79df73494d1c5420b5d18f0e98c5625d8f21c529fd3"
+checksum = "2fc70448ea3d762cd66be4f05bb069dd95b2447d4c60713427c28bc149e61be7"
 dependencies = [
  "async-trait",
  "backon",
@@ -1887,9 +1887,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-secret"
-version = "0.2.2"
+version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "19300614da2ee96deb154c40ff231a1d8296147e8194f7ab5472e21245095d87"
+checksum = "4d48edde6f326fdfd77b06e8938fe7ca28ae11a9924fb25f54c6e36206f27217"
 dependencies = [
  "secrecy",
  "serde",
@@ -2359,9 +2359,9 @@ dependencies = [
 
 [[package]]
 name = "fhir-types"
-version = "0.9.1"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b74bae5f88c274ff3b377004b1cf57c4342488e50bbb3c3124df2c16d21a1ae"
+checksum = "f8995d47ed047a7f8b68fa0632a17a54bf3ce292d0c811e50d255d1428a465b6"
 dependencies = [
  "quick-xml",
  "regex",
@@ -3115,9 +3115,9 @@ dependencies = [
 
 [[package]]
 name = "ihe-atna"
-version = "0.48.3"
+version = "0.49.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "18fd17054bcd2fe2c9d7c2802c39f0c02b32e6a0ce6ff924ba927d2bd90fc47c"
+checksum = "b207f3be4a099c866600db358cf95cde8f5e99d2aa895cef00cdd1447fc7d82f"
 dependencies = [
  "async-trait",
  "base64 0.23.1",

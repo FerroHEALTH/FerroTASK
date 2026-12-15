@@ -206,11 +206,11 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `ferrohealth-smart` | `0.44.0` | FerroSMART |
 | `ferrohealth-session` | `0.39.0` | FerroSMART |
 | `ferrohealth-ui` | `=0.6.11` | FerroUI |
-| `ehds-logging` | `0.48.1` | FerroAUDIT |
-| `ihe-atna` | `0.48.1` | FerroAUDIT |
-| `fhir-types` | `0.9.1` | FerroBRIDGE |
-| `ferrobridge-term` | `0.35.1` | FerroBRIDGE |
-| `ferrobridge-fhirpath` | `0.12.1` | FerroBRIDGE |
+| `ehds-logging` | `0.49.0` | FerroAUDIT |
+| `ihe-atna` | `0.49.0` | FerroAUDIT |
+| `fhir-types` | `0.10.0` | FerroBRIDGE |
+| `ferrobridge-term` | `0.37.0` | FerroBRIDGE |
+| `ferrobridge-fhirpath` | `0.13.0` | FerroBRIDGE |
 
 ## Contracts
 
