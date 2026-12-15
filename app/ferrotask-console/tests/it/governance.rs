@@ -141,6 +141,7 @@ fn operator_fixtures() -> (DeploymentPage, QueueReport, RatePage, ActionPage) {
             sequence: 11,
             entry_type: String::from("halt"),
             signing_role: String::from("application"),
+            made_at: String::from("2026-03-01T07:00:00.000000Z"),
             actor: Some(String::from("synthetic-operator-subject")),
             step: None,
             artefact: None,
