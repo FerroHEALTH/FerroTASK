@@ -175,12 +175,10 @@ value of a Pin cell against each file the row's "Repeated in" cell names.
 
 ## Family crates
 
-The published crates of `docs/architecture.md` section 24, each at its
-newest release on crates.io on 2026-12-09, the day the row was added. A
-crate is pinned here before the issue that adds it as a dependency, and that
-issue moves the row to the release of its day. Once the root `Cargo.toml`
-exists, `scripts/checks/versions.sh` fails a dependency line that names a
-crate of this table with another version. `ferrohealth-ui` and `ferrohealth-openpgp-pq` are pinned exactly.
+The published crates of `docs/architecture.md` section 24. A crate is pinned
+here before the issue that adds it as a dependency, and that issue moves the
+row to the newest release of its day. `scripts/checks/versions.sh` fails a
+dependency line that names a crate of this table with another version. `ferrohealth-ui` and `ferrohealth-openpgp-pq` are pinned exactly.
 
 | Crate | Pin | Home |
 |---|---|---|
@@ -196,7 +194,7 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `openehr-proc` | `0.19.0` | FerroEHR |
 | `openehr-cds` | `0.19.0` | FerroEHR |
 | `ferrohealth-config` | `0.5.3` | FerroSYS |
-| `ferrohealth-secret` | `0.2.2` | FerroSYS |
+| `ferrohealth-secret` | `0.2.3` | FerroSYS |
 | `ferrohealth-telemetry` | `0.6.5` | FerroSYS |
 | `ferrohealth-health` | `0.1.1` | FerroSYS |
 | `ferrohealth-server` | `0.17.0` | FerroSYS |

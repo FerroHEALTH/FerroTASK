@@ -690,11 +690,10 @@ grant.
 **Proposals and holds.** `ferrotask_engine::moves` holds both records over
 the generated `PROPOSAL` and `HOLD`, by the draft's class rules.
 `confirm_move` and `reject_move` are refused for a caller who is not a
-performer of the target. A
-confirmation is refused when the table no longer admits the move in the
-target's state. Each step returns the `RECORD_EVENT` of its change, and
-`ferrotask_store::moves` writes the record and its history records in the
-caller's transaction. Every proposal, of any kind, is made through one
+performer of the target. A confirmation is refused when the table no longer
+admits the move in the target's state. Each step returns the `RECORD_EVENT`
+of its change, and `ferrotask_store::moves` writes the record and its
+history records in the caller's transaction. Every proposal, of any kind, is made through one
 store path, which names in `basis` the patient-derived variables the move
 reads and in `results` the `uid` of each `EVALUATION_RESULT` they were set
 from: the value of the `result_variable` of the decision call that binds
@@ -1212,7 +1211,7 @@ and decision records per artefact kind (`cds` or `tp`) and per data category
 the artefact's data requirements read. That granularity follows EHDS Annex II
 3.4, which asks the harmonised components of an EHR system that store health
 data to "support different retention periods and access rights that take into
-account the origins and categories of electronic health data".  FerroTASK is
+account the origins and categories of electronic health data". FerroTASK is
 not declared an EHR system (section 13.3), so this is a design choice that
 keeps it able to meet that requirement. **Decision:** the default period for
 history and decision records is three years from the event, and the default
@@ -1220,7 +1219,7 @@ floor is the same three years. The settings validation refuses a shorter
 period unless the deployment lowers the floor (the `floor` of the `retention`
 runtime setting, section 25.11). Lowering it needs the reference of the
 controller's Art 5(1)(e) assessment that calls for it, which the setting row
-holds and the change's access record names.  A longer period needs nothing. No
+holds and the change's access record names. A longer period needs nothing. No
 law sets a period for these records, so the default period and the default
 floor are FerroTASK's own design under GDPR Art 5(1)(e). The three years
 borrow the period EHDS Art 9(2) sets for the access information a natural
@@ -1230,7 +1229,7 @@ itself governs only that access information. The access records of section
 11.5 keep `ehds-logging`'s own retention, which applies the Art 9(2) floor. A
 deployment that files decision records with the medical record sets the period
 its own law asks for, for example the Dutch WGBO period (Burgerlijk Wetboek
-Art 7:454(3)).  A history row's period is the longest of every `retention`
+Art 7:454(3)). A history row's period is the longest of every `retention`
 entry whose set table group (`history` or `decision_record`), artefact kind
 and data category all match the row, or the default period when none matches.
 The store's `history_expired` reads the approved setting each time the purge
@@ -1265,10 +1264,10 @@ events, admitted by the history model, in one transaction. The store folds
 each target's events with `ferrotask_engine::history::apply`, the fold a
 reader rebuilds every record with (`ferrotask_engine::history::read::Rebuilt`,
 at any sequence number, through `ferrotask_store::rebuild`), and refuses a
-write whose fold disagrees with
-what it stores: a record created whose fold is not the record, a record
-changed that lacks an attribute its events set or keeps one they cleared,
-or an event naming a record the write does not hold (rule H1).
+write whose fold disagrees with what it stores: a record created whose fold
+is not the record, a record changed that lacks an attribute its events set
+or keeps one they cleared, or an event naming a record the write does not
+hold (rule H1).
 
 ### 8.3 Durable timers
 
@@ -1281,12 +1280,11 @@ in the item (`start/<n>`, `exit/<n>`, `timeout`), and the
 known (section 7.5), and a repeat's next iteration as the repeat's
 schedule gives it. Several server replicas share the store, and each scheduler loop
 claims due timers with `SELECT ... FOR UPDATE SKIP LOCKED`, in batches of up
-to 64 per transaction. The timer's
-effect (the transition, the evaluation, the history record, any commit-point
-intent) and its `fired_at` mark are written in the same transaction as the
-claim; when one effect of a batch fails, the batch is fired again with each
-timer under a savepoint of its own, so the failing timer stays unclaimed and
-the others fire. A timer therefore takes effect exactly once, whichever replica claims
+to 64 per transaction. The timer's effect (the transition, the evaluation,
+the history record, any commit-point intent) and its `fired_at` mark are
+written in the same transaction as the claim; when one effect of a batch
+fails, the batch is fired again with each timer under a savepoint of its
+own, so the failing timer stays unclaimed and the others fire. A timer therefore takes effect exactly once, whichever replica claims
 it, and a replica that dies mid-transaction leaves the timer unclaimed for the next loop.
 No CDR call runs while a claim's transaction is open: an effect reads the CDR through the answers fetched before (`scheduler::answers`), and a call it has no answer for defers the timer, which rolls its effect back to its savepoint and releases its claim at the commit; the scheduler then makes the calls with no transaction open and claims the timer again. The subject keys of a batch are opened in one statement. A tick fires at most 256 timers, in up to four batches side by side, and ends the holds whose `hold_until` passed; while a tick stops at that limit, `run` starts the next at once, and it waits for the next tick only once a tick drains. FerroTASK's own design. After a restart, overdue timers fire in due order with their
 original due instant in the history. The clock is a port (`jiff`), so tests
@@ -1376,10 +1374,9 @@ shorter chain that still verifies, so the chain heads are also published
 outside the store (8.5), and a chain whose head falls behind its last
 published head is detected. A point-in-time restore is the one legitimate
 way a chain falls behind or forks, and verification accepts it only at a
-signed restore epoch (8.5). The
-history holds no clinical value in the clear: only ids and references, with
-every subject identifier pseudonymised and every decision record sealed
-under its EHR's key (8.5).
+signed restore epoch (8.5). The history holds no clinical value in the
+clear: only ids and references, with every subject identifier pseudonymised
+and every decision record sealed under its EHR's key (8.5).
 
 A work plan execution's chain is the PROC 2.0.0 draft's history ("History
 model"): each row is one `EXECUTION_EVENT` of the generated
@@ -1628,8 +1625,9 @@ timeline of the current WAL file
 (`pg_split_walfile_name(pg_walfile_name(pg_current_wal_lsn()))`). The time
 is the database clock's (section 25.4) in one form, RFC 3339 in UTC with
 six fractional digits (`made_at`), signed with the entry, as EHDS Annex II
-§3.2(d) and GDPR Art 5(2) ask; a replay and `verify` refuse an entry
-without it, and the operator audit (section 12) shows it.
+§3.2(d) and GDPR Art 5(2) ask (one time form for every signed record is
+#1075); a replay and `verify` refuse an entry without it, and the
+operator audit (section 12) shows it.
 
 **The publisher.** Every server replica runs a publisher. It takes a
 second advisory lock, the sink lock, so one replica appends at a time. It
@@ -1907,14 +1905,15 @@ The per-EHR keys are stored wrapped under a key-encryption key that is
 never in the database or its backups. FerroTASK takes it through
 `ferrohealth-secret`, as a `_file` secret or an environment value, so the
 additional information that attributes the data "is kept separately", as
-GDPR Art 4(5) requires. `ferrohealth-secret` has no KMS support today.
-Holding the key in a KMS and wrapping there is FerroSYS #622, and FerroTASK
-takes it when it ships (section 24.5). Reading the database, or a backup of
-it, gives ciphertext and wrapped keys only. The hash chain is computed over
-the stored ciphertext. A sealed value is the 12-byte nonce, the ciphertext
-and the 16-byte tag, and its additional data is the key id and the
-`table.column` the value belongs in, so a value moved to another row or
-column does not open; a wrapped key is bound to its key id the same way.
+GDPR Art 4(5) requires. Wrapping goes through that crate's `KeyWrap`
+trait, whose `LocalKeyWrap` adapter FerroTASK uses: AES-256 key wrap with
+padding (RFC 5649), id `aes-256-kwp`, over the key id followed by the key,
+so a wrapped key moved to another row does not unwrap. Reading the
+database, or a backup of it, gives ciphertext and wrapped keys only. The
+hash chain is computed over the stored ciphertext. A sealed value is the
+12-byte nonce, the ciphertext and the 16-byte tag, and its additional data
+is the key id and the `table.column` the value belongs in, so a value moved
+to another row or column does not open.
 The key-encryption key and the lookup keys are written as 64 hexadecimal
 digits. The explanation view and the decision record route (section 11.4)
 decrypt with the EHR's key under the caller's access.
@@ -2052,10 +2051,9 @@ updates or deletes a committed entry (the never-list, section 10.4).
 together with it could still decrypt. An erasure is therefore complete in
 FerroTASK's store when the oldest backup that holds the wrapped key
 expires. The backup horizon is recorded in the `retention` runtime setting
-(section 25.11) and defaults to 35 days, so
-by default that is 35 days after the run. A restore within that horizon
-replays the erasures made after the restore point before the server leaves
-safe mode (section 25.1). For a CDR `erase` event parked in
+(section 25.11) and defaults to 35 days, so by default that is 35 days
+after the run. A restore within that horizon replays the erasures made after
+the restore point before the server leaves safe mode (section 25.1). For a CDR `erase` event parked in
 `erase_event_pending` during a sink outage, that holds only on a CDR with a
 positioned feed, as "What a restore can lose" above and section 25.1 say.
 
@@ -2190,10 +2188,9 @@ design.
 **What the feed needs on the CDR.** The feed reader reads under FerroTASK's
 service identity. On the reference CDR that identity's `AGENT`, which the
 CDR finds by its issuer and client id, holds a `read_change_feed` grant
-naming the reader, and `[authz.grants] allowed`
-admits `read_change_feed`. Both feed routes
-(`/extensions/v1/admin/outbox/{reader}` and its `ack`) need the scope
-`__ferroehr.outbox`, which the product scope does not reach. With
+naming the reader, and `[authz.grants] allowed` admits `read_change_feed`.
+Both feed routes (`/extensions/v1/admin/outbox/{reader}` and its `ack`) need
+the scope `__ferroehr.outbox`, which the product scope does not reach. With
 `[authz.rbac]` on, the identity also needs the CDR's admin role, as every
 `/admin` route does (FerroEHR book, `beyond-core/outbox-feed.md`).
 FerroTASK reads and acknowledges both feed domains, since a reader that
@@ -2775,10 +2772,10 @@ person with its automation refusal code (CDS master10, master13), and every
 transition writes its history event. CDS Hooks feedback (accepted,
 overridden, the override reason and the accepted suggestions) joins the
 record of the card it answers by the card's and suggestions' version 5
-UUIDs (CDS master09). The console
-shows acceptance and override rates per artefact. A rate near 100 % is the
-rubber-stamping signal the EDPB-endorsed guidelines on automated
-decision-making (WP251rev.01) warn about, for the customer to review.
+UUIDs (CDS master09). The console shows acceptance and override rates per
+artefact. A rate near 100 % is the rubber-stamping signal the EDPB-endorsed
+guidelines on automated decision-making (WP251rev.01) warn about, for the
+customer to review.
 
 ## 11. The API surface
 
@@ -2806,10 +2803,10 @@ routes beyond them are the governance profile's. The API is served under
 `/ferroehr/rest/openehr/v1` and as ITS-REST's own server URL ends in `/v1`.
 A platform lists it in its SMART configuration `services` map under
 `org.openehr.proc` and `org.openehr.cds` (SMART on openEHR, Services), and
-`OPTIONS` on the base answers the ITS-REST System API conformance manifest.
-It is JSON, openEHR canonical JSON over the drafts' classes, described by
-an OpenAPI 3.1 document that a unit test holds equal to the router. The
-binding follows ITS-REST Release-1.1.0's own precedents:
+`OPTIONS` on the base answers the ITS-REST System API conformance manifest
+(#1069). It is JSON, openEHR canonical JSON over the drafts' classes,
+described by an OpenAPI 3.1 document that a unit test holds equal to the
+router. The binding follows ITS-REST Release-1.1.0's own precedents:
 
 - **Paths name classes.** Every segment is a draft class, attribute or
   collection name in lower-case snake case, singular, as ITS-REST names RM
@@ -2836,10 +2833,12 @@ binding follows ITS-REST Release-1.1.0's own precedents:
   `priority`, `null` clearing a pin, or `business_status`); a definition's
   `lifecycle_state` is a sub-resource replaced by `PUT`.
 - **An end kept for audit is a `DELETE`** that records the end and keeps
-  the record (an approval retired, a grant withdrawn, a halt released, a
-  subscription ended), after ITS-REST's rule that the direct methods on a
-  change-controlled resource "MUST internally be executed using the
-  'native' way" (Overview, openehr-version and openehr-audit-details).
+  the record (a halt released, safe mode lifted, a subscription ended, a
+  change request withdrawn), after ITS-REST's rule that the direct methods
+  on a change-controlled resource "MUST internally be executed using the
+  'native' way" (Overview, openehr-version and openehr-audit-details). An
+  artefact's retirement and a grant's withdrawal are rows of its approval
+  record, so each is a `POST` (`.../retirement`, `.../approval`).
 - **A new record related by a draft attribute is a `POST` to its
   collection** with that attribute: a retry is `POST /task_execution` with
   `retry_of`, a replacement `POST /work_plan_execution` with `replaces`.
@@ -2895,7 +2894,7 @@ unreadable), `conflict` `409` (refused by the state), `lost-in-restore`
 
 | Resource | Routes |
 |---|---|
-| Definitions | one tree, `/definition/{id}`, for work plan and task definitions and decision modules, each route checked in the `plan-` or `module-` family by the artefact's kind: `POST /definition` loads either, its kind read from the content's `_type` (the PROC draft's `load_definition`, the CDS load of section 6.8), one identifier holding one artefact of either kind, `POST /definition?dry_run=true` validates a definition without storing, `GET /definition` lists both, `GET /definition/{id}` reads with its content hash and lifecycle state in its tag, and with `view=load_report` the automation policy's report, and `PUT .../lifecycle_state` moves either under `If-Match` |
+| Definitions | one tree, `/definition/{id}`, for work plan and task definitions and decision modules, each route checked in the `plan-` or `module-` family by the artefact's kind: `POST /definition` loads either, its kind read from the content's `_type` (the PROC draft's `load_definition`, the CDS load of section 6.8), one identifier holding one artefact of either kind, `POST /definition?dry_run=true` validates a work plan or task definition without storing (the PROC draft's `validate_definition`; a decision module's dry run is #1061), `GET /definition` lists both, `GET /definition/{id}` reads with its content hash and lifecycle state in its tag, and with `view=load_report` the automation policy's report, and `PUT .../lifecycle_state` moves either under `If-Match` |
 | Approvals and grants | records about an artefact, under its path so its family's scope covers them: `POST /definition/{id}/approval` of a row by its `_type`: an `APPROVAL` with the confirmed action classes, an `AUTOMATION_GRANT` on a module naming the `score` outputs it covers, and a `GRANT_WITHDRAWAL` naming a grant under `If-Match`, which keeps the grant and its withdrawal; `GET .../approval` lists every row and `.../approval/{row}` reads one (a grant's row is `grant-{n}`), and `POST .../retirement` with its reason and risk reference retires the artefact (section 25.10) and keeps it readable; each a separate person from the uploader, the authors and the deployer where section 10.2 says so |
 | Deployments | `POST /deployment`, `GET` and `PUT /deployment/{deployment_id}`, `GET .../history` and `DELETE /deployment/{version_uid}`, which withdraws it, versioned as an ITS-REST `COMPOSITION` (the governance profile, `docs/governance/ferrohealth_governance_profile.adoc`, "Deployments"; section 8.1) |
 | Work plan executions | `POST /work_plan_execution` (an individual subject's EHR in `openehr-ehr-id`, or a group subject), `GET` and `PUT` by uid, `POST .../status` for `activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution` and `mark_execution_in_error`, `POST .../notification`, `GET .../history` (by sequence or history segment) and `.../history/{sequence}`, `GET /work_plan_execution` the one search, by the `POPULATION_FILTER` members and `ehr_id`, answering `query_population` under `view=population`, and `GET /task_plan_execution/{uid}` (sections 7.2, 7.5, 7.8 and 8.4) |
@@ -2950,11 +2949,10 @@ cards; discovery is a view of the deployments' `TRIGGER_BINDING`s.
   summary term's text (under 140 characters, checked at load), `detail` the
   detail text with its placeholders rendered and Markdown escaped,
   `indicator`, `source` from the card's `source_label` and `source_url`,
-  `suggestions` with
-  their own version 5 UUIDs, `selectionBehavior`, `overrideReasons` from
-  their code references and `links`. A suggestion carries no `actions`
-  unless the deployment renders its openEHR draft as a FHIR resource
-  through a mapping outside the draft; FerroTASK acts on an accepted
+  `suggestions` with their own version 5 UUIDs, `selectionBehavior`,
+  `overrideReasons` from their code references and `links`. A suggestion
+  carries no `actions` unless the deployment renders its openEHR draft as a
+  FHIR resource through a mapping outside the draft; FerroTASK acts on an accepted
   suggestion's actions as proposals a person completes (section 10.1).
 - **No `systemActions`.** The draft's rendering never produces them, since
   CDS Hooks 2.0.1 defines them as "Actions that the CDS Service proposes to
@@ -2963,9 +2961,8 @@ cards; discovery is a view of the deployments' `TRIGGER_BINDING`s.
   accepts.
 - **`source.label`.** It is the source's term text in the rendering
   language (master09, `CARD_DEFINITION.source_label`), which every card
-  carries, so the
-  module's author names the source of the content and FerroTASK never
-  names itself as the source.
+  carries, so the module's author names the source of the content and
+  FerroTASK never names itself as the source.
 - **Language.** CDS Hooks 2.0.1 carries no locale in a request. The card
   text comes from the module's term texts, which the CDS draft requires in
   the original language and every language the module claims (`L-TERM-TEXT`),
@@ -3355,9 +3352,8 @@ through `ihe-atna` to the deployment's audit record repository, as
 FerroBRIDGE's audit lane does. The same record carries
 the content of a logged event NEN 7513:2024 §5 asks for (who, which patient,
 what action, when, from where). NEN 7513 is a sold standard that FerroTASK
-holds no copy of, so the clause reference comes from the research pass's
-reading and is checked against a licensed copy before the access record
-lane ships. Request logs carry the route template and no body.
+holds no copy of, so the clause reference is unverified against a licensed
+copy (#733). Request logs carry the route template and no body.
 
 **Scopes.** The binding is authorised by SMART on openEHR (the
 `docs/smart_app_launch/` draft of `openEHR/specifications-ITS-REST`, which
@@ -3366,8 +3362,8 @@ grammar, with the resource types each draft's binding chapter adds to the
 draft's closed list: `plan-<definitionId>`, `execution-<definitionId>` and
 `task-<definitionId>` (PROC), `module-<moduleId>` and `evaluation-<moduleId>`
 (CDS), and `admin-<area>` for the governance records with no clinical data
-(`setting`, `user_mapping`, `halt`, `safe_mode`, `subscription`,
-`change_request`) and the operator API's reads (`operator`, section 12). A
+(`setting`, `change_request`, `halt`, `subscription`) and the operator
+API's reads (`operator`, section 12). A
 pattern such as `org.example::*` matches as a `<templateId>` does.
 `ferrohealth-smart` parses and enforces them as product families
 (`openehr::smart_scopes::Extension`), registered once in `smart::table`, the
@@ -3385,17 +3381,20 @@ only for a client the `systems` runtime setting names. A scope with a type
 FerroTASK does not register grants nothing, and a route the table does not
 name is refused. The platform's SMART configuration advertises
 `openehr-proc-permission-v1` and `openehr-cds-permission-v1`. FerroTASK's own
-design. Three groups also need a role beside the scope: the user mapping an
-administrator (11.3), the settings an administrator, a clinical approver or
-the privacy officer (25.11), and the halts an administrator or a clinical
-approver (25.10). The roles are read from the token's RFC 9068 §2.2.3.1 claims
-and mapped through the bootstrap administrator claim and the `roles` runtime
-setting as each request read them at entry, so a role set at run time applies
-from the next request. The services check the finer rules (a second
-administrator, a proposer who never approves). A token that verifies with no
+design. These groups also need a role beside the scope: the settings and
+change requests an administrator, a clinical approver or the privacy
+officer, a user mapping's request an administrator (11.3, 25.11), the
+halts and held commit points an administrator or a clinical approver
+(25.10), the operator API an operator (12), a contest the privacy officer
+and its review the reviewing role (10.2). The roles are read from the
+token's RFC 9068 §2.2.3.1 claims and mapped through the bootstrap
+administrator claim and the `roles` runtime setting as each request read
+them at entry, so a role set at run time applies from the next request. The
+services check the finer rules (a second administrator, a proposer who
+never approves). A token that verifies with no
 scope for the route answers `403`, no valid token `401` with the bearer
 challenge, and an issuer's key set that cannot be read `503`, each naming no
-claim.  With no issuer configured the API admits no caller. Each issuer's key
+claim. With no issuer configured the API admits no caller. Each issuer's key
 set is read when its first token arrives, so start never waits on the
 authorisation server. With `post_quantum_only` off, an issuer's default
 algorithm list keeps the ML-DSA parameter sets beside the classical ones.
@@ -3433,7 +3432,7 @@ the record is built: FerroTASK's own design, in FerroBRIDGE's shape.
 
 ## 12. The console
 
-`app/ferrotask-console` is its own binary and image with two areas:
+`app/ferrotask-console` is its own binary and image (#90) with two areas:
 **definitions**, where an author writes and reads work plans, task
 definitions and decision modules, and **operations**, where an operator
 runs the service. It is a client of FerroTASK's APIs only, built as
@@ -3450,36 +3449,42 @@ FerroUI's consumer guide (`docs/consoles.md` at the tag of the
 - no WebAssembly, no npm, and the CSP `default-src 'self'; script-src 'self';
   style-src 'self'`;
 - a boundary test that holds `ferrotask-operator-api` as the one workspace
-  crate it links: a definition travels as the draft's JSON, which the
-  server validates.
+  crate it links; the forms and the graph take the draft models from the
+  published `openehr-proc` and `openehr-cds`, outside the workspace, and a
+  definition travels as the draft's JSON, which the server validates.
 
 **Sign-in and the token.** The console is a SMART App Launch 2.2.0 app: a
-person signs in through `ferrohealth-session` by the code flow with PKCE,
-by standalone launch or by EHR launch from an EHR or portal that supports
-SMART, and the console asks for no patient context and no `patient/` scope.
-It is a confidential client with a client secret, SMART's MAY, since the
-pinned crate offers no `private_key_jwt` for the asymmetric authentication
-SMART says it "SHOULD use" (FerroHEALTH/FerroSMART#1253). It has no
-identity of its own at FerroTASK and calls it with the person's access
-token, audience `[auth] public_url`. An instance page needs
-`admin-operator.r` and the operator role; a settings, halt or held-commit
-page the scope and role 11.5, 25.10 and 25.11 give that step; a definitions
-page the `plan-` or `module-` scope of the artefact's kind (11.5). Only
-instance pages show instance data. At first start only the bootstrap
-administrator maps to a role (25.11), and names the operator role.
+person signs in through `ferrohealth-session` by the code flow with PKCE, by
+standalone launch or by EHR launch from an EHR or portal that supports SMART
+(#1063), and the console asks for no patient context and no `patient/`
+scope. It is a confidential client with a client secret, SMART's MAY; the
+asymmetric `private_key_jwt` SMART says it "SHOULD use" is #1064
+(FerroHEALTH/FerroSMART#1253). It has no identity of its own at FerroTASK
+and calls it with the person's access token, audience `[auth] public_url`.
+An instance page needs `admin-operator.r` and the operator role; a settings,
+halt or held-commit page the scope and role 11.5, 25.10 and 25.11 give that
+step; a definitions page the `plan-` or `module-` scope of the artefact's
+kind (11.5). Only instance pages show instance data. At first start only the
+bootstrap administrator maps to a role (25.11), and names the operator role.
 
 **Definitions.** The area shows no patient data and no execution, and
 writes no access record. It shows artefacts with their state, hash,
 author, approver and grants and the load report of each, and the plan
-definition graph, drawn from FerroUI components over the draft's definition
-model (plans joined by sub-plan and hand-off `target_plan`, their groups,
-choice branches, discretionary items and task definitions, each item's
-`repeat` and `exit`); TP-VML iconography waits until the draft adopts it
-(Q12). An author writes a definition, or a new version of one, in forms
-over the same model. The server's dry run (`POST /definition?dry_run=true`,
-11.1) validates it, each refusal's rule or load code drawn on the field its
-JSON pointer names; `POST /definition` saves it, `PUT .../lifecycle_state`
-moves it, and a separate person approves or grants it where 10.2 says so.
+definition graph (#88), drawn from FerroUI components over the draft's
+definition model (plans joined by sub-plan and hand-off `target_plan`,
+their groups, choice branches, discretionary items and task definitions,
+each item's `repeat` and `exit`); TP-VML iconography waits until the draft
+adopts it (Q12). An author writes a definition, or a new version of one
+under its own identifier, in forms over the same model (#1036). The form
+fills `description.original_author` from the signed-in person and adds
+each later editor to `other_contributors`, which the separation of author
+and approver of 10.2 reads. The console writes `development` and
+`release_candidate` versions; a `published` one carries the signed
+`authentication` the draft's D9 asks for, signed outside the console
+(#1062). The server's dry run (`POST /definition?dry_run=true`, 11.1)
+validates a plan, each refusal's rule or load code drawn on the field its
+JSON pointer names (a module's is #1061); `POST /definition` saves
+it, and a separate person approves or grants it where 10.2 says so.
 Deploying stays in operations.
 
 **Operations: no patient's identity and no clinical data.** No patient
@@ -3495,7 +3500,7 @@ summary category, the time, FerroTASK as origin and the instance's EHR,
 which the server holds and the console never receives. The area shows:
 
 - deployments and the automation policy in force, with its switch;
-- running executions by their uid, each with the plan graph and its states,
+- running executions by uid, each with its states over the plan graph (#88),
   each execution record with its definition, the uids that link the
   records, its `status` or `state`, `execution_number`, `iteration`,
   `chosen_branch`, `added_items`, `priority` and times; `subject`,
@@ -3504,9 +3509,10 @@ which the server holds and the console never receives. The area shows:
   every `CONTEXT_VALUE` stay out (GDPR Art 5(1)(c), 25(2)). The history
   shows each event's sequence, verb, time, states and `source` kind, never
   the actor or a payload;
-- queues, commit points in the `commit pending` and `held` states (25.8,
-  25.10) with the CDR status, the typed refusal class and the request id
-  only, never an error body (9.1), timers overdue and scheduler health;
+- queues: the count of commit points in each state, each `held` point
+  (25.10) with the CDR status, the typed refusal class and the request id
+  only, never an error body (9.1), the `commit pending` points listed the
+  same way (25.8, #1066), timers overdue and scheduler health;
 - acceptance and override rates per artefact (10.5), the halt switches
   (25.10) and the audit of operator actions;
 - the runtime settings of 25.11, each group's version and whether it holds
@@ -3523,9 +3529,8 @@ reading is in 13.3.
 ### 13.1 Intended purpose
 
 Owner decision 1 (2026-12-09): FerroTASK is a generic engine; Cadasto ships no
-clinical content and makes no medical claim. The intended purpose, in the
-draft wording of the research pass, for a regulatory professional to review
-(owner call OC1):
+clinical content and makes no medical claim. The intended purpose, in draft
+wording for a regulatory professional to review (owner call OC1):
 
 > FerroTASK is a general-purpose workflow and rule execution server for
 > openEHR. It executes work plans written to FerroHEALTH's Task Planning
@@ -3595,7 +3600,7 @@ by the manufacturer to be used for processing one or more specific
 categories of electronic health data". FerroTASK's intended purpose (13.1),
 a general-purpose engine with no clinical content, supports the Art 25(2)
 reading; against it, FerroTASK is built for openEHR health data and its
-outputs can be category (a) data. The research pass leaves it open (OC2).
+outputs can be category (a) data. It stays open as owner call OC2.
 The fallback keeps the engine able to adopt the family's two harmonised
 components without redesign: one `ehds-logging` record per access is built
 in (11.5), and an `eehrxf` export in the European format would follow.
@@ -3605,9 +3610,9 @@ in (11.5), and an `eehrxf` export in the European format would follow.
 Owner decision 2 (2026-12-09): FerroTASK contains no AI. Rules are written by
 people and executed deterministically, which AI Act Recital 12 excludes from
 the definition of an AI system ("systems that are based on the rules defined
-solely by natural persons to automatically execute operations"). The research
-pass recorded the opposing reading (the Commission's guidelines C(2025) 5053
-§39 name knowledge-based inference engines and medical expert systems) for the
+solely by natural persons to automatically execute operations"). The
+opposing reading (the Commission's guidelines C(2025) 5053 §39 name
+knowledge-based inference engines and medical expert systems) stays on the
 file. The decision is reopened the day any learned or statistical component
 is proposed; none is planned.
 
@@ -3753,7 +3758,7 @@ the lines it changes, and every hunk applies at the line its header names in
 the text the earlier patches leave, with no offset. Each starts with a header
 naming that issue (`Issue: #<issue>`), and an attribution line: the text is ©
 openEHR Foundation under CC BY-ND 3.0, and the patch is a FerroTASK
-correction, not an openEHR publication.  Where a specification is silent, so
+correction, not an openEHR publication. Where a specification is silent, so
 that the text says nothing and nothing in it disagrees, there is nothing to
 correct, and the issue stands alone with no patch. The code implements the
 patched text exactly: no class, member or refusal of FerroTASK's comes from a
@@ -3764,8 +3769,7 @@ and writes the corrected name only and refuses the published misspelling as
 an unknown member. No alias, dual reading or rename layer is kept around a
 specification mistake (owner decision of 2026-12-09, the family rule that
 keeps no legacy support). A naming mistake is a `typo` with a patch.
-FerroTASK does not send
-these patches upstream for now; the `upstream-report` issues stay the
+FerroTASK sends no patch upstream; the `upstream-report` issues are the
 record.
 
 **Applying them.** `scripts/vendor/apply-patches.sh` applies a corpus's
@@ -3808,7 +3812,7 @@ needs a nightly toolchain. The table is the layout; a row marked planned
 names the milestone that brings it (section 18).
 **Decision:** the reusable library crates are published on crates.io as the
 family publishes its crates, through Trusted Publishing from the release
-lane, each holding its crates.io name at 0.0.0 until its first publish:
+lane, each carrying version 0.0.0 until its first publish:
 `ferrotask-tp`, `ferrotask-engine`, `ferrotask-cds-hooks`
 and `ferrotask-operator-api`. The store, the CDR adapter, the binaries and
 the testkit are not published. FerroTASK's own design, the family's practice.
@@ -3821,9 +3825,9 @@ the testkit are not published. FerroTASK's own design, the family's practice.
 | `crates/ferrotask-store` | the PostgreSQL store (18 or 19): the schema files, artefacts, approvals, grants, deployments, the execution records with their scopes, proposals and holds, transitions, durable timers, the watch index, history and decision records with their hash chain, the journal, commit points, retention, erasure and restore | hand-written |
 | `crates/ferrotask-cdr` | the CDR port's ITS-REST adapter over `openehr-its` `rest-client`, the AQL compilation of bindings into `openehr-query` trees, composition building through `openehr-sdt`, the change-feed reader and the AQL poller, commit points with reconciliation | hand-written |
 | `crates/ferrotask-cds-hooks` | the CDS Hooks 2.0.1 discovery, request, response, card and feedback types | hand-written |
-| `crates/ferrotask-operator-api` | the operator documents and every runtime settings group schema of section 25.11 as serde types, shared by the server and the console, linking serde alone (its `boundary` test) | hand-written |
+| `crates/ferrotask-operator-api` | the operator documents and every runtime settings group schema of section 25.11 as serde types, shared by the server and the console, linking `serde`, `serde_json` and `serde_path_to_error` alone (its `boundary` test) | hand-written |
 | `app/ferrotask-server` | the binary `ferrotask`: `serve`, `config check`, `healthcheck`, `artefact check`, `migrate` (the store schema, then the runtime settings of section 25.11), and the separately credentialled jobs of section 8.5: `retention run` (retention role), `anchor sign`, `restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` (signer role), `verify` and `restore-report`, and `erasure run --ehr <id>`, `erasure run --pending`, `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay` (privacy role), and `keys journal-key`, `keys journal-certificates`, `keys anchor-key` and `keys rotate-lookup`; the REST API, CDS Hooks, the scheduler, the SMART resource server, the audit lane, the terminology port's adapter over `ferrobridge-term`, on the family crates of section 24 | hand-written |
-| `app/ferrotask-console` | the binary `ferrotask-console`, the console of section 12 on FerroUI and `ferrohealth-session`, in two areas: definitions (planned: the artefacts, the plan graph and authoring) and operations: the instance pages, settings with their change requests and the first start, the halts with their held commit points, the artefacts, deployments, queues, rates and the audit, linking `ferrotask-operator-api` alone among the workspace crates (its `boundary` test) | hand-written |
+| `app/ferrotask-console` | the binary `ferrotask-console`, the console of section 12 on FerroUI and `ferrohealth-session`, in two areas: definitions (the artefacts with their approvals, grants and load report; planned: the plan graph, #88, and authoring, #1036) and operations: the instance pages, settings with their change requests and the first start, the halts with their held commit points, deployments, queues, rates and the audit, linking `ferrotask-operator-api` alone among the workspace crates (its `boundary` test), and for the planned pages the draft models of `openehr-proc` and `openehr-cds` | hand-written |
 | `tools/ferrotask-testkit` | the fixture CDR adapter, the fixture terminology adapter, the corpus runners, the clock sidecars, containers (PostgreSQL 19 or 18 and the reference CDR, each image by digest) behind an end-to-end gate, and the seeding of the reference CDR from FerroTASK's own template | test support |
 | `tools/ferrotask-draft-bmm` | generates each draft's P_BMM 2.4 schema from its class and enumeration tables, held by `scripts/checks/draft-bmm.sh` (section 4.1) | tool |
 | `tools/ferrotask-bench` | the benchmarks behind the `bench` badges | tool |
@@ -4145,7 +4149,7 @@ flowchart LR
     B --> C["v0.0.3<br/>execution store, journal"]
     C --> D["v0.0.4<br/>PROC 2.0.0 and CDS 3.0.0<br/>engines, CDR round trip"]
     D --> E["v0.0.5<br/>CDS Hooks and worklist:<br/>REST API, SMART, cards,<br/>feedback, explanations, audit"]
-    E --> F["v0.0.6<br/>console"]
+    E --> F["v0.0.6<br/>console: definitions<br/>and operations"]
     F --> G["v0.1.0<br/>first stable release"]
 ```
 
@@ -4160,8 +4164,8 @@ flowchart LR
   binding with its OpenAPI document, the SMART resource server, CDS Hooks
   discovery, services, cards and feedback, the worklist under the user's
   access, the explanation endpoint, and the `ehds-logging` and ATNA lane.
-- **v0.0.6, the console.** The console of section 12, both areas, with its
-  operator API, journeys and screenshots.
+- **v0.0.6, the console.** The console of section 12 with its definitions
+  and operations areas, the operator API, journeys and screenshots.
 - **v0.1.0, the first stable release.** The documentation, the intended
   purpose and module boundary statement published, the manufacturer pack
   and the DPIA input pack, the perf gate against the previous release, and
@@ -4374,11 +4378,11 @@ crate already does. Versions are pinned in `docs/VERSIONS.md`.
 | Crate | Home | What FerroTASK takes |
 |---|---|---|
 | `ferrohealth-config` | FerroSYS | the bootstrap file of section 25.11: file, environment, `--set`, `deny_unknown_fields` |
-| `ferrohealth-secret` | FerroSYS | `_file` and environment secrets and secret strings for the store, CDR and terminology credentials, the HMAC keys of section 8.4, the lookup key, the anchor signing key, the three journal keys and the key-encryption key of section 8.5, and the user-assertion signing key of section 11.3 (a KMS is FerroSYS #622, section 24.5) |
+| `ferrohealth-secret` | FerroSYS | `_file` and environment secrets and secret strings for the store, CDR and terminology credentials, the HMAC keys of section 8.4, the lookup key, the anchor signing key, the three journal keys and the key-encryption key of section 8.5, and the user-assertion signing key of section 11.3; behind its `key-wrap` feature, `key_wrap::LocalKeyWrap` wraps the per-EHR keys under the key-encryption key (section 8.5) |
 | `ferrohealth-telemetry` | FerroSYS | the console and request log that carries the route template and never a body |
 | `ferrohealth-health` | FerroSYS | the health indicator registry and lifecycle (store, CDR, terminology, scheduler) |
 | `ferrohealth-server` | FerroSYS | the HTTP stack, TLS listener, bounded drain, `serve`, `config check` and `healthcheck`, with TLS 1.3 alone and X25519MLKEM768 first on the listener and in the provider every other rustls client takes (section 26) |
-| `ferrohealth-openpgp-pq` | FerroSYS | the RFC 9980 ML-DSA-65+Ed25519 (algorithm ID 30) keys, certificates and detached signatures of the anchors, checkpoints, restore epochs, lost-instance records, journal entries and fork records of section 8.5, pinned exactly (section 26) |
+| `ferrohealth-openpgp-pq` | FerroSYS | the RFC 9980 ML-DSA-65+Ed25519 (algorithm ID 30) keys, certificates and detached signatures of the anchors, checkpoints, restore epochs, lost-instance records, journal entries and fork records of section 8.5, pinned exactly (section 26; the move to its rPGP 0.22 release is #1071) |
 | `ferrohealth-usage-report` | FerroSYS | the FerroPULSE usage report |
 | `ferrohealth-perf` | FerroSYS | the perf gate against the previous release (section 16) |
 | `ferrohealth-smart` | FerroSMART | the SMART App Launch 2.2.0 resource server and its JWS verification, the CDS Hooks client profile `resource::cds_hooks` of section 11.2 (section 24.5), the RFC 7523 client assertion (`client::assertion`) FerroTASK authenticates with, and the RFC 8693 onward exchange of sections 9.5 and 11.3 |
@@ -4452,10 +4456,9 @@ no FerroTASK copy stands in for it. FerroTASK takes these features:
   every granted reader and the `42d` default feed retention (section 9.3);
   and `GET /admin/ehr-existence` (section 8.5).
 
-One gap is open: holding the key-encryption key in a KMS and wrapping data
-keys there is FerroSYS #622 in `ferrohealth-secret`. Until it ships,
-FerroTASK takes the key-encryption key as a `_file` secret or an
-environment value (section 8.5).
+`ferrohealth-secret`'s `KeyWrap` (FerroSYS #622) wraps the per-EHR keys through
+its `LocalKeyWrap` adapter, over the key-encryption key of section 8.5; a
+KMS adapter would implement the same trait.
 
 ## 25. Operations
 
@@ -4748,7 +4751,7 @@ carries a clinical value, an EHR id or a token.
   interval, if longer), plus up to a tenth of that drawn at random, never
   less than the interval (`Backoff::rounds`, section 9.3).
 - An engine commit point whose `commit_attempts` (5 by default) run out
-  moves to a visible `commit pending` state. The operator console shows it
+  moves to a visible `commit pending` state. The console shows it (#1066)
   with the last CDR status, typed refusal class and request id, never the
   error body (section 9.1). It is never dropped. It is retried every
   `commit_retry_cap_seconds` by the commit lane of `serve`, or at once by
@@ -4777,8 +4780,8 @@ of section 8.5, and the client keys of `[credentials]`, the service
 identity's of which also signs the user assertions of section 11.3.
 The anchor and journal keys are RFC 9980 ML-DSA-65+Ed25519 Transferable
 Secret Keys, the user-assertion and client-assertion keys ML-DSA-65 keys,
-and every HMAC, lookup and key-encryption key 256 bits (section 26). A KMS for the key-encryption key waits on FerroSYS
-#622, which adds one to `ferrohealth-secret`. Rotating the key-encryption key
+and every HMAC, lookup and key-encryption key 256 bits (section 26). The key-encryption key wraps through
+`ferrohealth-secret`'s `KeyWrap` (section 8.5). Rotating it, under a new key id,
 rewraps every per-EHR key in one transaction, and the old key is destroyed
 once the oldest backup that needs it expires. Rotating the lookup key is
 one job, `ferrotask keys rotate-lookup`: holding the subject-key lock in
@@ -4938,7 +4941,7 @@ the store it is pointed at, with the OPTs as files and the trusted ML-DSA
 keys as JSON Web Keys of key type `AKP` (RFC 9964), so it reads no CDR and
 checks a `published` module's signature. It loads the files in the order
 given into one set, so a definition's decision calls resolve against the
-modules before it, prints each refusal with its rule (D1 to D9) or load
+modules before it, prints each refusal with its rule (D1 to D10) or load
 code and JSON pointer, and exits 1 on a refusal (`--help` names the flags).
 FerroTASK's own design.
 
@@ -5147,7 +5150,7 @@ authorisation server signs FerroTASK's tokens with ML-DSA-65 (FerroSMART's
 sign with ML-DSA turns it off, and the access-token row is then not safe
 for that deployment. This is stricter than FerroEHR's default, which leaves
 the setting off for issuers that still sign classically; FerroTASK starts
-with no such issuer. The operator console's sign-in through
+with no such issuer. The console's sign-in through
 `ferrohealth-session` sets its `oidc.algorithms` to the three ML-DSA
 parameter sets by default, the same way; unset, the relying party's own
 list would also take classical ID tokens.
@@ -5172,7 +5175,7 @@ ML-DSA narrows the list to the three ML-DSA parameter sets.
 
 | Use | Primitive | Why it stays |
 |---|---|---|
-| per-EHR keys sealing every subject identifier, value snapshots and contest statements (8.5) | AES-256-GCM, a fresh 256-bit key per EHR, wrapped under the 256-bit key-encryption key | AES-256 is Category 5 (IR 8547 §4.1.3, Table 6) |
+| per-EHR keys sealing every subject identifier, value snapshots and contest statements (8.5) | AES-256-GCM, a fresh 256-bit key per EHR, wrapped under the 256-bit key-encryption key by AES-256 key wrap with padding (RFC 5649) through `ferrohealth-secret`'s `KeyWrap` | AES-256 is Category 5 (IR 8547 §4.1.3, Table 6) |
 | the subject-key index and its advisory lock (8.5) | HMAC-SHA-256 with 256-bit keys | an approved keyed hash with at least 128 bits of classical security meets Category 1 or above (IR 8547 §4.1.3); a 256-bit key and SHA-256's Category 5 preimage strength (Table 8) leave about 128 bits against a quantum key search |
 | history chains, Merkle roots, content hashes of artefacts and OPTs, journal entry hashes | SHA-256 | Category 2 for collisions and 5 for preimages (IR 8547 Table 8) |
 
@@ -5197,7 +5200,7 @@ and rewrites nothing:
 - the subject-key index carries `hmac-sha-256` beside the lookup key id
   (sections 8.5 and 25.9);
 - each history row and each checkpoint names its hash algorithm, `sha-256`;
-- each sealed value and wrapped key names `aes-256-gcm` beside its key id.
+- each sealed value names `aes-256-gcm` and each wrapped key `aes-256-kwp` beside its key id.
 
 A rotation (section 25.9) adds a key, which may be of a new algorithm; the
 retired key and its algorithm stay for verification only. A verifier

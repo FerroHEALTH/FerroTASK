@@ -12,9 +12,9 @@ use std::collections::BTreeMap;
 
 use ferrotask_store::artefact::{ApprovalState, Retirement, retire, state};
 use ferrotask_store::deployment::{NewVersion, lock, write};
-use ferrotask_store::journal::enter_safe_mode;
 use ferrotask_store::journal::publish::{Outcome, publish};
 use ferrotask_store::journal::replay::{Replayed, replay};
+use ferrotask_store::journal::safe_mode::enter_safe_mode;
 use ferrotask_store::store::Store;
 use ferrotask_store::user_mapping::{self, Proposal};
 use serde_json::value::RawValue;

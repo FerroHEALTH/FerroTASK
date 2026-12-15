@@ -32,7 +32,7 @@ CREATE TABLE subject_key (
   ehr_index_algorithm text NOT NULL,
   CONSTRAINT subject_key_ehr_index_algorithm CHECK (ehr_index_algorithm IN ('hmac-sha-256')),
   wrap_algorithm text NOT NULL,
-  CONSTRAINT subject_key_wrap_algorithm CHECK (wrap_algorithm IN ('aes-256-gcm')),
+  CONSTRAINT subject_key_wrap_algorithm CHECK (wrap_algorithm IN ('aes-256-kwp')),
   seal_algorithm text NOT NULL,
   CONSTRAINT subject_key_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm'))
 );

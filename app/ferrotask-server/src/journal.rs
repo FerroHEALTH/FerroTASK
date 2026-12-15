@@ -19,8 +19,9 @@ use std::time::Duration;
 
 use ferrotask_store::journal::check::{Finding, check};
 use ferrotask_store::journal::publish::{Outcome, PublishError, Published, SegmentPolicy, publish};
+use ferrotask_store::journal::safe_mode::enter_safe_mode;
 use ferrotask_store::journal::{
-    JournalError, JournalSigner, SigningRole, SinkHead, SinkView, Watch, enter_safe_mode,
+    JournalError, JournalSigner, SigningRole, SinkHead, SinkView, Watch,
 };
 use ferrotask_store::sink::Sink;
 use ferrotask_store::sink::record::HeadRecord;

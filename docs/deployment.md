@@ -9,7 +9,8 @@ call the API, and what works against a CDR other than the reference CDR,
 FerroEHR. The design behind each point is in
 [`architecture.md`](architecture.md) sections 9 and 11;
 `ferrotask config check` repeats the CDR requirements when
-`[credentials.service_cdr]` is set.
+`[credentials.service_cdr]` is set. The console's deployment (its bootstrap
+file, its SMART client registration and its image) is #1074.
 
 ## The service identity
 

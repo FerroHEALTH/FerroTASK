@@ -17,7 +17,7 @@ This chapter makes every rule of the specification testable. It names the confor
 |Produces conforming modules, moves them through the lifecycle of <<_lifecycle>>, computes digests and signs by <<_digests_and_signatures>>, and publishes a module only when its test cases pass on at least one conforming engine.
 
 |*Core engine*
-|Loads modules with every `L-` check; refuses requests with every `R-` check; evaluates by <<_execution_model>>, <<_expressions_and_types>>, <<_temporal_semantics>>, <<_decision_logic>>, <<_outputs_actions_and_cards>> and <<_the_evaluation_result>>; runs test cases by <<_tests>>; and gives, for every test case of the conformance suite, the expected result.
+|Loads modules with every `L-` check, and answers `validate_module` by the same checks; refuses requests with every `R-` check; evaluates by <<_execution_model>>, <<_expressions_and_types>>, <<_temporal_semantics>>, <<_decision_logic>>, <<_outputs_actions_and_cards>> and <<_the_evaluation_result>>; runs test cases by <<_tests>>; and gives, for every test case of the conformance suite, the expected result.
 
 |*Data engine*
 |A core engine that also compiles data requirements and runs them against an openEHR CDR over ITS-REST by <<_data_requirements_and_the_retrieve>>, and returns the data requirements read-out.
@@ -39,7 +39,7 @@ A clinical deployment needs a core, data and terminology engine. The automation,
 
 == Load refusals
 
-An engine of class *Core engine* SHALL refuse to load a module that fails any check below, report every failing check with its code and the JSON pointer (RFC 6901) of the member it concerns, and load nothing of a refused module. Checks marked "deployment" run again when a deployment sets parameter values.
+An engine of class *Core engine* SHALL refuse to load a module that fails any check below, report every failing check with its code and the JSON pointer (RFC 6901) of the member it concerns, and load nothing of a refused module. `validate_module` (<<_the_evaluation_service>>) runs the same checks, answers every failing check in its `VALIDATION_REPORT` and loads nothing. Checks marked "deployment" run again when a deployment sets parameter values.
 
 [cols="2,5",options="header"]
 |===
