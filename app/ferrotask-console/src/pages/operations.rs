@@ -348,6 +348,7 @@ pub async fn audit(visit: Visit, Form(asked): Form<Paged>) -> Response {
     };
     let columns = [
         Column::text("sequence", tr(locale, Msg::ColumnSequence)),
+        Column::text("time", tr(locale, Msg::ColumnTime)),
         Column::text("type", tr(locale, Msg::ColumnEntryType)),
         Column::text("signing", tr(locale, Msg::ColumnSigningRole)),
         Column::text("actor", tr(locale, Msg::ColumnActor)),
@@ -382,8 +383,8 @@ pub async fn audit(visit: Visit, Form(asked): Form<Paged>) -> Response {
 }
 
 /// The row of one operator action.
-fn action_row(locale: &Locale, columns: &[Column; 6], action: &OperatorAction) -> Html {
-    let [_, entry_type, signing, actor, step, touched] = columns;
+fn action_row(locale: &Locale, columns: &[Column; 7], action: &OperatorAction) -> Html {
+    let [_, time, entry_type, signing, actor, step, touched] = columns;
     let what = [
         (Msg::TouchedArtefact, &action.artefact),
         (Msg::TouchedDeployment, &action.deployment),
@@ -399,8 +400,9 @@ fn action_row(locale: &Locale, columns: &[Column; 6], action: &OperatorAction) -
     .collect::<Vec<_>>()
     .join(", ");
     Html::raw(format!(
-        "<tr>{}{}{}{}{}{}</tr>",
+        "<tr>{}{}{}{}{}{}{}</tr>",
         title_cell(None, None, Html::text(action.sequence.to_string()), None),
+        cell(time, Html::text(&action.made_at)),
         cell(entry_type, Html::text(&action.entry_type)),
         cell(signing, Html::text(&action.signing_role)),
         cell(
