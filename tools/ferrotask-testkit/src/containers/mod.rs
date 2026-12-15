@@ -24,15 +24,17 @@
 
 mod cdr;
 pub mod launch;
+pub(crate) mod runtime;
+pub(crate) mod tls_postgres;
 
 use crate::tls::TlsMaterial;
-use std::fs::{File, TryLockError};
-use std::path::{Path, PathBuf};
+use runtime::start;
+use std::path::PathBuf;
 use std::sync::atomic::AtomicU32;
 use std::time::Duration;
-use testcontainers::core::{ExecCommand, Healthcheck, IntoContainerPort, WaitFor};
-use testcontainers::runners::AsyncRunner;
-use testcontainers::{ContainerAsync, ContainerRequest, GenericImage, ImageExt};
+use testcontainers::core::{IntoContainerPort, WaitFor};
+use testcontainers::{ContainerAsync, GenericImage, ImageExt};
+use tls_postgres::tls_postgres_request;
 
 /// The environment variable that admits the container-backed tests.
 pub const E2E_GATE: &str = "FERROTASK_E2E";
@@ -107,22 +109,6 @@ const READINESS_BUDGET: Duration = Duration::from_secs(180);
 
 /// How long the readiness poll sleeps between two probes.
 const READINESS_INTERVAL: Duration = Duration::from_millis(250);
-
-/// How often a container's own health check runs, and its per-run budget.
-const HEALTH_INTERVAL: Duration = Duration::from_secs(1);
-
-/// How many consecutive health-check failures make a container unhealthy.
-const HEALTH_RETRIES: u32 = 60;
-
-/// The file every harness in every process on the host locks while the
-/// container runtime creates and starts a container.
-const START_LOCK: &str = "ferrotask-testkit-container-start.lock";
-
-/// How long a start waits for [`START_LOCK`] before it gives up.
-const START_LOCK_BUDGET: Duration = Duration::from_secs(120);
-
-/// How long a start sleeps between two attempts at [`START_LOCK`].
-const START_LOCK_INTERVAL: Duration = Duration::from_millis(20);
 
 /// Distinguishes the networks and container names of two harnesses in one
 /// process.
@@ -651,166 +637,6 @@ pub async fn cdr_with(options: CdrOptions) -> Result<Cdr, HarnessError> {
     }
 }
 
-/// The opening of the shell line a TLS-only PostgreSQL starts with.
-///
-/// The server key must belong to the server's own user with mode `0600`
-/// (PostgreSQL 19 documentation, section 18.9), which a file copied into the
-/// container does not, so the line installs the copies before it hands over
-/// to the image's entrypoint ([`TLS_SERVER`]), and [`HYBRID_GROUPS`]
-/// follows it where the server offers a choice of key exchange.
-const TLS_FILES: &str = "set -e; \
-    install -d -o postgres -g postgres -m 700 /run/ferrotask-tls; \
-    install -o postgres -g postgres -m 600 /tls/server.key /run/ferrotask-tls/server.key; \
-    install -o postgres -g postgres -m 644 /tls/server.crt /run/ferrotask-tls/server.crt; ";
-
-/// The `pg_hba.conf` of a TLS-only PostgreSQL, as a `printf` format: it
-/// trusts the container's own loopback, for the health check, and admits
-/// every other client over TLS with a password or not at all (PostgreSQL 19
-/// documentation, section 20.1).
-pub(crate) const TLS_HBA: &str = "local all all trust\\nhost all all 127.0.0.1/32 trust\\nhost all all ::1/128 trust\\nhostssl all all all scram-sha-256\\nhostnossl all all all reject\\n";
-
-/// The image's entrypoint with TLS on and nothing older than TLS 1.3.
-const TLS_SERVER: &str = "exec docker-entrypoint.sh postgres -c ssl=on \
-      -c ssl_min_protocol_version=TLSv1.3 \
-      -c ssl_cert_file=/run/ferrotask-tls/server.crt \
-      -c ssl_key_file=/run/ferrotask-tls/server.key \
-      -c hba_file=/run/ferrotask-tls/pg_hba.conf";
-
-/// The key exchange a PostgreSQL 18 or later offers, the hybrid
-/// X25519MLKEM768 first and X25519 and P-256 for a client without it (RFC
-/// 10024; docs/architecture.md section 26.3), and the statement counter the
-/// perf gate reads (`pg_stat_statements`). EHRbase's PostgreSQL 16 has no
-/// `ssl_groups`, so it keeps its OpenSSL defaults and runs without either.
-const HYBRID_GROUPS: &str = " -c ssl_groups=X25519MLKEM768:X25519:prime256v1 \
-                             -c shared_preload_libraries=pg_stat_statements";
-
-/// Loads `pg_stat_statements`, whose counts the statement gates read.
-const STATEMENTS: &str = " -c shared_preload_libraries=pg_stat_statements";
-
-/// Returns the shell line `image` starts with as a TLS-only PostgreSQL
-/// under `hba`, running `prepare` before the server starts and passing it
-/// the `settings` flags.
-pub(crate) fn tls_entrypoint_with(
-    image: PinnedImage,
-    hba: &str,
-    prepare: &str,
-    settings: &str,
-) -> String {
-    let (groups, statements) = match image {
-        EHRBASE_POSTGRES => ("", ""),
-        POSTGRES | POSTGRES_18 => (HYBRID_GROUPS, STATEMENTS),
-        _ => (HYBRID_GROUPS, ""),
-    };
-    format!(
-        "{TLS_FILES}printf '{hba}' > /run/ferrotask-tls/pg_hba.conf; \
-         chown postgres:postgres /run/ferrotask-tls/pg_hba.conf; {prepare}{TLS_SERVER}{groups}{statements}{settings}"
-    )
-}
-
-/// Returns the request that starts `image` as a TLS-only PostgreSQL with
-/// the server certificate of `material`, healthy once `role` can reach
-/// `database` over TCP.
-pub(crate) fn tls_postgres_request(
-    image: PinnedImage,
-    material: &TlsMaterial,
-    role: &str,
-    database: &str,
-) -> ContainerRequest<GenericImage> {
-    image
-        .image()
-        .with_exposed_port(POSTGRES_PORT.tcp())
-        .with_entrypoint("/bin/sh")
-        .with_health_check(postgres_health_check(role, database))
-        .with_copy_to("/tls/server.key", material.server_key().as_bytes().to_vec())
-        .with_copy_to(
-            "/tls/server.crt",
-            material.server_certificate().as_bytes().to_vec(),
-        )
-        .with_cmd(["-c".to_owned(), tls_entrypoint_with(image, TLS_HBA, "", "")])
-}
-
-/// Starts `request` and returns the container once it meets `ready`.
-///
-/// The container runtime is asked to create and start the container while
-/// this process holds [`START_LOCK`], and the lock is released before the
-/// wait for `ready`, so starts on the host are serialised and readiness
-/// waits run side by side.
-///
-/// # Errors
-///
-/// Returns [`HarnessError::StartLock`] or [`HarnessError::StartLockBusy`]
-/// when the lock cannot be taken, [`HarnessError::Container`] when the
-/// container runtime refuses the container or it turns unhealthy, and
-/// [`HarnessError::NotReady`] when it does not meet `ready` in time.
-pub(crate) async fn start(
-    image: PinnedImage,
-    request: ContainerRequest<GenericImage>,
-    ready: Vec<WaitFor>,
-) -> Result<ContainerAsync<GenericImage>, HarnessError> {
-    // NOTE: no specification governs this: our own design. Podman picks a
-    // published port at create and binds it at start, so two creates in
-    // flight across test processes can be handed the same port.
-    let lock = take_start_lock(&std::env::temp_dir().join(START_LOCK), START_LOCK_BUDGET).await?;
-    let started = request.with_ready_conditions(Vec::new()).start().await;
-    drop(lock);
-    let container = started.map_err(|source| container_error(image, source))?;
-    if !ready.is_empty() {
-        let wait =
-            container.exec(ExecCommand::new(["true"]).with_container_ready_conditions(ready));
-        tokio::time::timeout(READINESS_BUDGET, wait)
-            .await
-            .map_err(|_elapsed| HarnessError::NotReady {
-                url: image.reference(),
-                budget: READINESS_BUDGET,
-            })?
-            .map_err(|source| container_error(image, source))?;
-    }
-    Ok(container)
-}
-
-/// Takes an exclusive lock on the file at `path`, released when the
-/// returned file is dropped or the process exits.
-async fn take_start_lock(path: &Path, budget: Duration) -> Result<File, HarnessError> {
-    let file = File::create(path).map_err(|source| HarnessError::StartLock {
-        path: path.to_owned(),
-        source,
-    })?;
-    let deadline = std::time::Instant::now().checked_add(budget);
-    loop {
-        match file.try_lock() {
-            Ok(()) => return Ok(file),
-            Err(TryLockError::WouldBlock) => {}
-            Err(TryLockError::Error(source)) => {
-                return Err(HarnessError::StartLock {
-                    path: path.to_owned(),
-                    source,
-                });
-            }
-        }
-        if deadline.is_none_or(|deadline| std::time::Instant::now() >= deadline) {
-            return Err(HarnessError::StartLockBusy {
-                path: path.to_owned(),
-                budget,
-            });
-        }
-        tokio::time::sleep(START_LOCK_INTERVAL).await;
-    }
-}
-
-/// Returns the health check that answers when PostgreSQL accepts TCP
-/// connections.
-///
-/// `pg_isready` is PostgreSQL's own readiness utility (PostgreSQL 19
-/// documentation, `pg_isready`), and the host is named because the
-/// entrypoint's initialisation server listens on the Unix socket alone; a
-/// socket probe would answer before the port does.
-pub(crate) fn postgres_health_check(role: &str, database: &str) -> Healthcheck {
-    Healthcheck::cmd(["pg_isready", "-h", "127.0.0.1", "-U", role, "-d", database])
-        .with_interval(HEALTH_INTERVAL)
-        .with_timeout(HEALTH_INTERVAL)
-        .with_retries(HEALTH_RETRIES)
-}
-
 /// Returns a client builder that trusts the authority of `listener` alone
 /// and presents its client certificate.
 fn mutual_tls_client(listener: &TlsMaterial) -> Result<reqwest::ClientBuilder, HarnessError> {
@@ -870,4 +696,33 @@ pub(crate) fn container_error(
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::{CdrKind, HarnessError, POSTGRES, POSTGRES_18, cdr_kind, postgres_release};
+
+    #[test]
+    fn the_store_release_is_18_or_19_and_nothing_else() {
+        assert_eq!(POSTGRES, postgres_release("19").unwrap());
+        assert_eq!(POSTGRES_18, postgres_release("18").unwrap());
+        for refused in ["", "17", "19.0", " 18"] {
+            assert!(
+                matches!(
+                    postgres_release(refused),
+                    Err(HarnessError::PostgresRelease { .. })
+                ),
+                "{refused:?} is refused"
+            );
+        }
+    }
+
+    #[test]
+    fn the_cdr_selection_is_ferroehr_or_ehrbase_and_nothing_else() {
+        assert_eq!(CdrKind::Reference, cdr_kind("ferroehr").unwrap());
+        assert_eq!(CdrKind::Ehrbase, cdr_kind("ehrbase").unwrap());
+        for refused in ["", "EHRbase", "reference", " ehrbase"] {
+            assert!(
+                matches!(cdr_kind(refused), Err(HarnessError::CdrSelection { .. })),
+                "{refused:?} is refused"
+            );
+        }
+    }
+}

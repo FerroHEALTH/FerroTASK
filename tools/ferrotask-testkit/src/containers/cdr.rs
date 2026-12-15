@@ -4,9 +4,10 @@
 //! The reference CDR container: its configuration, its TLS and its reads.
 
 use super::launch::{cdr_request, origin};
+use super::runtime::start;
 use super::{
     CDR, CDR_API_PATH, CDR_EXTENSIONS_PATH, CDR_READER_ISSUER, Cdr, CdrKind, FEED_ATTEMPTS,
-    FEED_INTERVAL, HarnessError, await_readiness, container_error, mutual_tls_client, start,
+    FEED_INTERVAL, HarnessError, await_readiness, container_error, mutual_tls_client,
 };
 use crate::tls::TlsMaterial;
 use testcontainers::core::{CmdWaitFor, ExecCommand};

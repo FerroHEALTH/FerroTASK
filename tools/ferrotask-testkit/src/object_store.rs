@@ -127,7 +127,7 @@ pub async fn object_store() -> Result<ObjectStore, HarnessError> {
             material.server_certificate().as_bytes().to_vec(),
         )
         .with_cmd(["-c", START]);
-    let container = containers::start(OBJECT_STORE, request, Vec::new()).await?;
+    let container = containers::runtime::start(OBJECT_STORE, request, Vec::new()).await?;
     let port = container
         .get_host_port_ipv4(PORT.tcp())
         .await

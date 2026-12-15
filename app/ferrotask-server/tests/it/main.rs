@@ -4,7 +4,8 @@
 //! The server's integration suite: the configuration's refusals, the
 //! anchor key and certificates, the
 //! `ferrotask` binary served, probed and stopped, the runtime settings'
-//! schema and rights, the terminology adapter against a stubbed
+//! schema and rights, the `OpenAPI` documents against the routes served, the
+//! terminology adapter against a stubbed
 //! terminology server, the post-quantum key exchange, the FerroPULSE
 //! installation report against its vendored schema, and, behind
 //! `FERROTASK_E2E=1`, `migrate`, `serve` and the settings against
@@ -95,6 +96,8 @@ mod lane_wake_e2e;
 mod limits;
 #[cfg(test)]
 mod module_trust;
+#[cfg(test)]
+mod openapi;
 #[cfg(test)]
 mod operator;
 #[cfg(test)]

@@ -826,6 +826,3 @@ fn end_refused(refusal: &EndError) -> ApiError {
 
 /// The state every handler reads.
 type Shared = State<Api>;
-
-#[cfg(test)]
-mod tests;
