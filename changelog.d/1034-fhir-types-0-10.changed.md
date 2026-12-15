@@ -1,0 +1,1 @@
+- `fhir-types` 0.10.0, `ferrobridge-term` 0.37.0, `ferrobridge-fhirpath` 0.13.0, `ehds-logging` 0.49.0 and `ihe-atna` 0.49.0, which move together so the build links one `fhir-types`. The terminology adapter's and the audit lane's behaviour is unchanged.
