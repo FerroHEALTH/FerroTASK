@@ -110,7 +110,7 @@ fn started(mut item: serde_json::Value) -> serde_json::Value {
     clippy::disallowed_types,
     reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
 )]
-fn work_plan(plans: Vec<serde_json::Value>) -> WorkPlan {
+pub(crate) fn work_plan(plans: Vec<serde_json::Value>) -> WorkPlan {
     let plans: Vec<serde_json::Value> = plans
         .into_iter()
         .enumerate()
@@ -163,13 +163,13 @@ fn work_plan(plans: Vec<serde_json::Value>) -> WorkPlan {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn plain() -> WorkPlan {
+pub(crate) fn plain() -> WorkPlan {
     work_plan(vec![
         json!({"body": group("body", "sequential", &[task("a"), task("b"), task("c")])}),
     ])
 }
 
-fn volume() -> Supplied {
+pub(crate) fn volume() -> Supplied {
     Supplied {
         name: "target_volume".to_owned(),
         r#type: "Integer".to_owned(),

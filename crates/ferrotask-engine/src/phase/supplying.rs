@@ -13,7 +13,7 @@ use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 
 use crate::execution::Act;
-use crate::history;
+use crate::history::{self, Pending};
 
 /// Checks `supplied` against the definition's parameters and returns the
 /// optional ones left to their `default`.
@@ -77,6 +77,43 @@ pub(super) fn check_supplied(
         }
     }
     Ok(())
+}
+
+/// The parameter values a new execution starts with.
+pub(crate) struct Supply {
+    /// The supplied values, as context values.
+    pub(crate) values: Vec<ContextValue>,
+    /// The event setting each value.
+    pub(crate) events: Vec<Pending>,
+    /// The optional parameters with no value supplied whose `default` the
+    /// caller evaluates.
+    pub(crate) defaults: Vec<String>,
+}
+
+/// Checks the values `supplied` for the new execution `execution` of
+/// `plan` and records each as set by `act`.
+///
+/// # Errors
+///
+/// Returns a [`CreateError`] for a parameter that is unknown, supplied
+/// twice, ill-typed or missing, and for an event the history refuses.
+pub(crate) fn supply(
+    plan: &WorkPlan,
+    execution: &WorkPlanExecution,
+    supplied: &[Supplied],
+    act: &Act<'_>,
+) -> Result<Supply, CreateError> {
+    let defaults = parameters(plan, supplied)?;
+    let values = supplied_values(execution, supplied, act);
+    let events = values
+        .iter()
+        .map(|value| history::value_set(act.header(), value))
+        .collect::<Result<_, _>>()?;
+    Ok(Supply {
+        values,
+        events,
+        defaults,
+    })
 }
 
 /// The parameter values `supplied` as the context values of `execution`,

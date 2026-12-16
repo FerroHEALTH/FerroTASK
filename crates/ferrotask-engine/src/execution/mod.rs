@@ -16,30 +16,33 @@
 //! change"); every event's `sequence` is 0 until the history assigns it.
 //! Every move of a task is checked against [`crate::lifecycle`].
 
+use ending::end_task;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::hold::Hold;
-use openehr_proc::draft::proc_2_0::execution::hold_cause::HoldCause;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
-use openehr_proc::draft::proc_2_0::history::dispatch_kind::DispatchKind;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 
-use crate::history::{self, Attribution, EventRefusal, Header, Moved, Pending, Verb};
+use crate::history::{self, Attribution, EventRefusal, Header, Pending};
 use crate::lifecycle::{
-    self, Cause, Commits, Enclosing, EngineMove, Item, Necessity, Refusal, RetryRefusal, Task,
-    WorkedBy,
+    self, Commits, Enclosing, Item, Necessity, Refusal, RetryRefusal, Task, WorkedBy,
 };
-use crate::moves::hold::{self, ExecutionEnd, Subject};
+use crate::moves::hold::ExecutionEnd;
+use crate::phase::{self, CreateError, Supplied};
+
+mod ending;
 
 /// How the caller of an operation is recorded ("Service model").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -493,100 +496,6 @@ pub(crate) fn status_open(status: &ExecutionStatus) -> Result<bool, String> {
     }
 }
 
-/// Ends one open task into `ended`.
-fn end_task(
-    open: &OpenTask<'_>,
-    ending: &Ending,
-    act: &Act<'_>,
-    ended: &mut Ended,
-    hold_uid: &mut dyn FnMut() -> HierObjectId,
-) -> Result<(), EndError> {
-    let task = open.execution;
-    let refused = |refusal| EndError::Move {
-        task: task.uid.clone(),
-        refusal,
-    };
-    if lifecycle::outcome(&task.state)
-        .map_err(refused)?
-        .is_terminal()
-    {
-        return Err(EndError::NotOpen(task.uid.clone()));
-    }
-    let item = Item::Task(crate::exit::task_facts(open));
-    let started = matches!(task.state, TaskState::Underway | TaskState::Suspended);
-    let (verb, engine) = match (started, open.work) {
-        (false, _) | (true, Work::Decision) => (
-            TaskTransition::Cancel,
-            EngineMove::ExecutionEnded(ending.status()),
-        ),
-        (true, Work::Dispatch) => (TaskTransition::Cancel, EngineMove::CallbackWaitEnded),
-        (true, Work::SubPlan) => (
-            match ending {
-                Ending::Cancel => TaskTransition::Cancel,
-                Ending::Abandon | Ending::Replace(_) => TaskTransition::Abandon,
-            },
-            EngineMove::StartedPlanEnded(ending.status()),
-        ),
-        (true, Work::Person) => {
-            hold(open, ending, act, ended, hold_uid())?;
-            return Ok(());
-        }
-    };
-    let cause = Cause::Engine(engine);
-    let to = lifecycle::transition(item, &task.state, &verb, &cause).map_err(refused)?;
-    if lifecycle::sends_cancellation(&task.state, &cause) {
-        let correlation_id = task
-            .correlation_id
-            .clone()
-            .ok_or_else(|| EndError::NoCorrelation(task.uid.clone()))?;
-        ended.events.push(history::event(
-            act.header(),
-            Verb::Dispatch {
-                correlation_id,
-                kind: DispatchKind::CancelSent,
-                outcome: None,
-            },
-            None,
-        )?);
-    }
-    let mut moved = task.clone();
-    moved.state = to.clone();
-    moved.end_time = Some(Box::new(act.at.clone()));
-    ended
-        .events
-        .push(Moved::checked(verb, to).event(act.header(), task, &moved)?);
-    let task = moved;
-    ended.tasks.push(task);
-    Ok(())
-}
-
-/// Opens the hold on a person's started task, with the event that
-/// creates it.
-fn hold(
-    open: &OpenTask<'_>,
-    ending: &Ending,
-    act: &Act<'_>,
-    ended: &mut Ended,
-    uid: HierObjectId,
-) -> Result<(), EventRefusal> {
-    let hold = hold::record(
-        Subject {
-            uid,
-            work_plan_execution: ended.execution.uid.clone(),
-            task_execution: open.execution.uid.clone(),
-        },
-        HoldCause::ExecutionEnd,
-        ending.hold_outcome(),
-        None,
-        act.at.clone(),
-    );
-    ended
-        .events
-        .push(history::record(act.header(), None, &hold)?.ok_or(EventRefusal::Unchanged)?);
-    ended.holds.push(hold);
-    Ok(())
-}
-
 /// Whether the new definition of a replacement is loaded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Loaded {
@@ -618,7 +527,9 @@ pub struct Replace<'a> {
     /// Its open task executions.
     pub tasks: &'a [OpenTask<'a>],
     /// The newer definition version.
-    pub definition: &'a DefinitionId,
+    pub definition: &'a WorkPlan,
+    /// The parameter values the new execution starts with.
+    pub parameters: &'a [Supplied],
     /// Whether it is loaded.
     pub loaded: Loaded,
     /// Whether it is of the old definition's concept.
@@ -654,6 +565,9 @@ pub enum ReplaceError {
     /// The old execution cannot end.
     #[error(transparent)]
     End(#[from] EndError),
+    /// A parameter value the new definition refuses.
+    #[error("a parameter value is refused")]
+    Parameter(#[source] CreateError),
 }
 
 /// The ended old execution and the new one that replaces it.
@@ -663,8 +577,14 @@ pub struct Replaced {
     pub old: Ended,
     /// The new execution, in `planned` with `replaces` naming the old.
     pub new: WorkPlanExecution,
-    /// The new execution's first event.
-    pub created: Pending,
+    /// The new execution's events: its creation, then the setting of
+    /// each parameter value.
+    pub created: Vec<Pending>,
+    /// The parameter values it starts with.
+    pub values: Vec<ContextValue>,
+    /// The optional parameters with no value supplied whose `default` the
+    /// caller evaluates.
+    pub defaults: Vec<String>,
 }
 
 /// Replaces a running execution with a new one for a newer version of its
@@ -677,8 +597,10 @@ pub struct Replaced {
 /// # Errors
 ///
 /// Returns a [`ReplaceError`] for a definition that is not loaded or not
-/// usable, of another concept, or the same version, and the [`EndError`]
-/// of the old execution's end.
+/// usable, of another concept, or the same version, the
+/// [`ReplaceError::Parameter`] of a parameter value the new definition
+/// refuses as `create_execution` does, and the [`EndError`] of the old
+/// execution's end.
 pub fn replace(
     replace: &Replace<'_>,
     hold_uid: &mut dyn FnMut() -> HierObjectId,
@@ -689,23 +611,16 @@ pub fn replace(
         Loaded::No => return Err(ReplaceError::NotLoaded),
     }
     let old = replace.old;
-    if replace.definition.value == old.definition.value {
+    let definition = &replace.definition.definition_id;
+    if definition.value == old.definition.value {
         return Err(ReplaceError::SameVersion);
     }
     if replace.concept == Concept::Other {
         return Err(ReplaceError::ConceptDiffers);
     }
-    let ended = end(
-        old,
-        replace.plans,
-        replace.tasks,
-        &Ending::Replace(replace.uid.clone()),
-        &replace.act,
-        hold_uid,
-    )?;
     let new = WorkPlanExecution {
         uid: replace.uid.clone(),
-        definition: replace.definition.clone(),
+        definition: definition.clone(),
         manifest: replace.manifest.clone(),
         modules: replace.modules.clone(),
         subject_kind: old.subject_kind.clone(),
@@ -724,12 +639,27 @@ pub fn replace(
         termination_time: None,
         history_head: replace.history_head.clone(),
     };
+    let supply =
+        phase::supplying::supply(replace.definition, &new, replace.parameters, &replace.act)
+            .map_err(ReplaceError::Parameter)?;
+    let ended = end(
+        old,
+        replace.plans,
+        replace.tasks,
+        &Ending::Replace(replace.uid.clone()),
+        &replace.act,
+        hold_uid,
+    )?;
     let created = history::record(replace.act.header(), None, &new)
         .map_err(EndError::from)?
         .ok_or(EndError::Event(EventRefusal::Unchanged))?;
+    let mut created = vec![created];
+    created.extend(supply.events);
     Ok(Replaced {
         old: ended,
         new,
         created,
+        values: supply.values,
+        defaults: supply.defaults,
     })
 }

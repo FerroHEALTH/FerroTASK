@@ -17,13 +17,13 @@
 //! [`crate::execution`] does.
 
 mod reaching;
-mod supplying;
+pub(crate) mod supplying;
 pub mod termination;
 
 use self::reaching::{Reach, Reaching, reach_into};
-use self::supplying::{check_supplied, declared, parameters};
+use self::supplying::{check_supplied, declared};
 use ferrotask_tp::derived::head;
-use supplying::supplied_values;
+use supplying::{supplied_values, supply};
 
 use std::collections::BTreeSet;
 
@@ -207,7 +207,6 @@ pub fn create(create: &Create<'_>, halts: &Halts) -> Result<Created, CreateError
     if (subject_kind == SubjectKind::Individual) != create.ehr_id.is_some() {
         return Err(CreateError::Ehr);
     }
-    let defaults = parameters(plan, create.parameters)?;
     let execution = WorkPlanExecution {
         uid: create.uid.clone(),
         definition: plan.definition_id.clone(),
@@ -229,18 +228,16 @@ pub fn create(create: &Create<'_>, halts: &Halts) -> Result<Created, CreateError
         termination_time: None,
         history_head: create.history_head.clone(),
     };
-    let mut events = vec![
-        history::record(create.act.header(), None, &execution)?.ok_or(EventRefusal::Unchanged)?,
-    ];
-    let values = supplied_values(&execution, create.parameters, &create.act);
-    for value in &values {
-        events.push(history::value_set(create.act.header(), value)?);
-    }
+    let created =
+        history::record(create.act.header(), None, &execution)?.ok_or(EventRefusal::Unchanged)?;
+    let supply = supply(plan, &execution, create.parameters, &create.act)?;
+    let mut events = vec![created];
+    events.extend(supply.events);
     Ok(Created {
         execution,
         events,
-        values,
-        defaults,
+        values: supply.values,
+        defaults: supply.defaults,
     })
 }
 

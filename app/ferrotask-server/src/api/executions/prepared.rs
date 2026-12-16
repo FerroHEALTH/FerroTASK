@@ -24,6 +24,7 @@ use ferrotask_store::transition::Recording;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
+use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
@@ -70,7 +71,8 @@ pub(super) async fn make(
 ) -> Result<Response, ApiError> {
     let (hash, plan) = definition(api, &body.definition).await?;
     if let Some(old) = body.replaces.clone() {
-        return replace(api, principal, headers, &old, (hash, plan), target).await;
+        let given = body.parameters.unwrap_or_default();
+        return replace(api, principal, headers, (&old, given), (hash, plan), target).await;
     }
     let prepared = prepare(api, principal, body, (hash, plan), target).await?;
     let at = api.now().await?;
@@ -265,12 +267,13 @@ pub(crate) async fn prepare_member(
 /// `replace_execution`: the running execution `old`, read at the entity tag
 /// `If-Match` names, is abandoned for a new one of the newer definition
 /// `plan` (PROC 2.0.0 draft, "Running executions and new definition
-/// versions"), made at `target`.
+/// versions"), made at `target` with the parameter values `given` and
+/// those of the new definition's deployment, as a creation takes them.
 pub(super) async fn replace(
     api: &Api,
     principal: &Principal,
     headers: &HeaderMap,
-    old: &HierObjectId,
+    (old, given): (&HierObjectId, Vec<ParameterValue>),
     (hash, plan): ([u8; 32], WorkPlan),
     target: Target,
 ) -> Result<Response, ApiError> {
@@ -288,7 +291,8 @@ pub(super) async fn replace(
             "the replaced execution is no execution of the EHR openehr-ehr-id names",
         ));
     }
-    let (deployed, _deployment) = deployment_of(api, &hash).await?;
+    let (deployed, deployment) = deployment_of(api, &hash).await?;
+    let parameters = parameters(&plan, given, &deployment)?;
     let loaded = usable(&plan);
     let read = |value: &str| {
         ferrotask_tp::id::definition_id(value).map_err(|_unread| {
@@ -312,7 +316,8 @@ pub(super) async fn replace(
         api.store.pool(),
         Replacing {
             execution: old_id,
-            definition: &plan.definition_id,
+            definition: &plan,
+            parameters: &parameters,
             artefact: &hash,
             loaded,
             concept,
