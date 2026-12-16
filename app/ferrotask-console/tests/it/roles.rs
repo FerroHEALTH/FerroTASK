@@ -76,6 +76,16 @@ async fn the_governance_pages_are_refused_without_the_operator_role() {
 }
 
 #[tokio::test]
+async fn the_definitions_pages_are_refused_without_their_plan_or_module_scope() {
+    for page in crate::definitions::pages() {
+        let (status, _, body) = refused_page(&page, 403).await;
+        assert_eq!(StatusCode::FORBIDDEN, status, "{page} is refused");
+        assert!(body.contains("You may not see this page"), "{page}");
+        assert_no_error_body(&body);
+    }
+}
+
+#[tokio::test]
 async fn a_token_the_server_no_longer_takes_leads_to_the_sign_in() {
     let (status, location, _) = refused_page("/", 401).await;
     assert_eq!(StatusCode::SEE_OTHER, status);
@@ -95,7 +105,8 @@ async fn no_page_draws_an_error_body_for_any_refusal() {
         ]
         .map(String::from)
         .into_iter()
-        .chain(crate::governance::pages());
+        .chain(crate::governance::pages())
+        .chain(crate::definitions::pages());
         for page in pages {
             let (answered, _, body) = refused_page(&page, status).await;
             assert!(
@@ -116,10 +127,14 @@ async fn no_page_draws_an_error_body_for_any_refusal() {
 #[tokio::test]
 async fn a_page_is_refused_without_the_scope_its_area_needs() {
     for (area, page, scope) in [
-        ("definitions", "/artefacts", "user/plan-*.r user/module-*.r"),
         (
             "definitions",
-            "/artefacts/synthetic-plan-1",
+            "/definitions",
+            "user/plan-*.r user/module-*.r",
+        ),
+        (
+            "definitions",
+            "/definitions/synthetic-plan-1",
             "user/plan-*.r",
         ),
         ("operations", "/", "user/admin-operator.r"),

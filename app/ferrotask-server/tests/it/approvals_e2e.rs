@@ -163,6 +163,30 @@ async fn through_the_routes() {
         .map(|artefact| artefact["kind"].as_str().unwrap())
         .collect();
     assert_eq!(vec!["cds", "tp"], kinds, "one list of both kinds: {listed}");
+    for (query, expected) in [
+        ("sort=uploaded&order=desc", ["tp", "cds"]),
+        ("sort=kind&order=desc", ["tp", "cds"]),
+        ("sort=kind", ["cds", "tp"]),
+        ("order=desc", ["tp", "cds"]),
+    ] {
+        let (status, listed) = case.get(&format!("/definition?{query}")).await;
+        assert_eq!(StatusCode::OK, status, "{query}: {listed}");
+        let kinds: Vec<&str> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|artefact| artefact["kind"].as_str().unwrap())
+            .collect();
+        assert_eq!(expected.to_vec(), kinds, "{query}: {listed}");
+    }
+    for query in [
+        "sort=approval_state",
+        "order=sideways",
+        "sort=kind&sort=kind",
+    ] {
+        let (status, refused) = case.get(&format!("/definition?{query}")).await;
+        assert_eq!(StatusCode::BAD_REQUEST, status, "{query}: {refused}");
+    }
 
     let (status, report) = case
         .get(&format!("/definition/{MODULE_ID}?view=load_report"))

@@ -1,14 +1,15 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The sort of the operator listings: each sortable header posts its key
-//! and direction, the console asks the operator API for that order, and
-//! the sort travels in posted forms and the call to the API, never in a
-//! browser URL (docs/architecture.md section 12).
+//! The sort of the operator listings and of the definitions area's
+//! artefacts: each sortable header posts its key and direction, the console
+//! asks the API for that order, and the sort travels in posted forms and
+//! the call to the API, never in a browser URL (docs/architecture.md
+//! section 12).
 
-use ferrotask_operator_api::paths::OPERATOR;
+use ferrotask_operator_api::paths::{OPERATOR, REST};
 use ferrotask_operator_api::sort::{
-    ActionKey, DeploymentKey, Direction, ExecutionKey, Key, RateKey, Sort,
+    ActionKey, DefinitionKey, DeploymentKey, Direction, ExecutionKey, Key, RateKey, Sort,
 };
 use http::StatusCode;
 use wiremock::matchers::{method, path, query_param};
@@ -17,44 +18,56 @@ use wiremock::{Mock, ResponseTemplate};
 use crate::governance::mount_governance;
 use crate::support::{Console, FIRST_TOKEN};
 
-/// The console page of a list, the operator API route it reads and the
+/// The console page of a list, the API root and route it reads and the
 /// empty page that route answers.
 struct List {
     page: &'static str,
+    root: &'static str,
     route: &'static str,
     empty: &'static str,
 }
 
 const EXECUTIONS: List = List {
     page: "/",
+    root: OPERATOR,
     route: "/work_plan_execution",
     empty: r#"{"executions":[]}"#,
 };
 
 const DEPLOYMENTS: List = List {
     page: "/deployments",
+    root: OPERATOR,
     route: "/deployment",
     empty: r#"{"deployments":[]}"#,
 };
 
 const RATES: List = List {
     page: "/rates",
+    root: OPERATOR,
     route: "/acceptance_rate",
     empty: r#"{"artefacts":[]}"#,
 };
 
 const AUDIT: List = List {
     page: "/audit",
+    root: OPERATOR,
     route: "/operator_action",
     empty: r#"{"actions":[]}"#,
 };
 
-/// Posts `form` to the page of `list` and returns the page, the operator
-/// API answering only a read in the order `sort` names.
+const DEFINITIONS: List = List {
+    page: "/definitions",
+    root: REST,
+    route: "/definition",
+    empty: "[]",
+};
+
+/// Posts `form` to the page of `list` and returns the page, the API
+/// answering only a read in the order `sort` names.
 async fn posted<K: Key>(list: &List, form: &[(&str, &str)], sort: Sort<K>) -> String {
     let console = Console::start().await;
     Mock::given(method("GET"))
-        .and(path(format!("{OPERATOR}{}", list.route)))
+        .and(path(format!("{}{}", list.root, list.route)))
         .and(query_param("sort", sort.key.as_str()))
         .and(query_param("order", sort.direction.as_str()))
         .respond_with(ResponseTemplate::new(200).set_body_string(list.empty))
@@ -151,6 +164,11 @@ async fn the_rates_page_posts_each_key_in_both_directions() {
 #[tokio::test]
 async fn the_audit_page_posts_each_key_in_both_directions() {
     every_key::<ActionKey>(&AUDIT).await;
+}
+
+#[tokio::test]
+async fn the_definitions_listing_posts_each_key_in_both_directions() {
+    every_key::<DefinitionKey>(&DEFINITIONS).await;
 }
 
 #[tokio::test]

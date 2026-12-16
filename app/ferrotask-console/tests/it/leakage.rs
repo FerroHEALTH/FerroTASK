@@ -37,6 +37,7 @@ async fn no_page_shows_a_patient_or_a_way_to_one() {
     mount_reads(&console).await;
     mount_halts(&console).await;
     crate::governance::mount_governance(&console).await;
+    crate::definitions::mount_definitions(&console, FIRST_TOKEN).await;
     let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
     let pages = [
         String::from("/"),
@@ -45,7 +46,8 @@ async fn no_page_shows_a_patient_or_a_way_to_one() {
         String::from("/halts"),
     ]
     .into_iter()
-    .chain(crate::governance::pages());
+    .chain(crate::governance::pages())
+    .chain(crate::definitions::pages());
     for page in pages {
         let (response, body) = console.get(&page, &cookie).await;
         assert_eq!(StatusCode::OK, response.status(), "{page}");

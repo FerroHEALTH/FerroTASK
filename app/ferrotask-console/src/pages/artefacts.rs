@@ -1,12 +1,16 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The artefact pages of `docs/architecture.md` section 12.
+//! The artefact pages of the definitions area, `docs/architecture.md`
+//! section 12.
 //!
 //! Each artefact shows its approval state, hash and authors, and one
 //! artefact its approvals, grants and load report (sections 10.2 and
-//! 10.3), read at their REST addresses with the operator's token, whose
-//! `plan-` and `module-` grant decides what is listed.
+//! 10.3), read at their REST addresses with the person's token, whose
+//! `plan-` and `module-` grant decides what is listed: an author without
+//! the operator role reaches them. They read no instance and no patient's
+//! data, and call no operator route, so no view writes an access record
+//! (section 11.5).
 //!
 //! An approval's or a grant's free-text reason is not drawn: a reason is
 //! written by a person and may name anything. No specification governs the
@@ -16,6 +20,7 @@ use axum::extract::{Form, Path};
 use axum::response::Response;
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
+use ferrohealth_ui::query::SIZE_KEY;
 use ferrohealth_ui::table::view::{Body, Column, DataTable, Shape, cell, data_table, title_cell};
 use ferrohealth_ui::tone::Tone;
 use ferrohealth_ui::view::action::ActionGroup;
@@ -28,6 +33,7 @@ use ferrotask_operator_api::artefact::{
     ApprovalRecord, ApprovalState, Artefact, Handled, Handling, LoadReport,
 };
 use ferrotask_operator_api::settings::schema::ArtefactKind;
+use ferrotask_operator_api::sort::DefinitionKey;
 
 use crate::app::{Drawn, framed_page};
 use crate::locale::messages::Msg;
@@ -55,27 +61,29 @@ fn approval_state(locale: &Locale, approval: ApprovalState) -> Html {
     state(mark, tr(locale, words), None)
 }
 
-/// `GET` and `POST /artefacts`: the page of the artefacts the pager names.
+/// `GET` and `POST /definitions`: the page of the artefacts the pager
+/// names, in the order the sortable headers post.
 pub async fn list(visit: Visit, Form(asked): Form<Paged>) -> Response {
     let locale = visit.locale();
     let (paging, offset) = asked.window();
+    let sorted = asked.sorted::<DefinitionKey>();
     let artefacts = match visit
         .state()
         .ferrotask()
-        .artefacts(&visit.token, offset, paging.size)
+        .artefacts(&visit.token, sorted.asked, offset, paging.size)
         .await
     {
         Ok(artefacts) => artefacts,
         Err(error) => return refused(&visit, &error),
     };
     let columns = [
-        Column::text("declared", tr(locale, Msg::ColumnDeclaredId)),
-        Column::text("kind", tr(locale, Msg::ColumnKind)),
+        Column::text("definition", tr(locale, Msg::ColumnDeclaredId)).sortable(),
+        Column::text("kind", tr(locale, Msg::ColumnKind)).sortable(),
         Column::text("version", tr(locale, Msg::ColumnVersionLabel)),
         Column::text("state", tr(locale, Msg::ColumnState)),
         Column::text("hash", tr(locale, Msg::ColumnContentHash)),
         Column::text("authors", tr(locale, Msg::ColumnAuthors)),
-        Column::text("uploaded", tr(locale, Msg::ColumnUploaded)),
+        Column::text("uploaded", tr(locale, Msg::ColumnUploaded)).sortable(),
     ];
     let caption = tr(locale, Msg::Artefacts);
     let body = if artefacts.is_empty() {
@@ -92,7 +100,7 @@ pub async fn list(visit: Visit, Form(asked): Form<Paged>) -> Response {
         (paging, artefacts.len()),
         (Msg::ArtefactsPager, Msg::NounArtefacts),
         ("artefacts", ARTEFACTS),
-        &[],
+        &sorted.fields,
     );
     let heading = page_heading(
         locale,
@@ -103,7 +111,12 @@ pub async fn list(visit: Visit, Form(asked): Form<Paged>) -> Response {
         },
         ActionGroup::default(),
     );
-    let table = data_table(DataTable::new(&caption, &columns, body).with_shape(Shape::Wide));
+    let size = [(String::from(SIZE_KEY), paging.size.to_string())];
+    let table = data_table(
+        DataTable::new(&caption, &columns, body)
+            .with_shape(Shape::Wide)
+            .with_sorting(sorted.sorting(ARTEFACTS, &size)),
+    );
     let content = stack_at(Gap::Loose, heading.then(table).then(pager));
     framed_page(
         &visit,
@@ -131,7 +144,7 @@ fn artefact_row(locale: &Locale, columns: &[Column; 7], artefact: &Artefact) -> 
     ))
 }
 
-/// `GET /artefacts/{id}`: one artefact's approval records and its load
+/// `GET /definitions/{id}`: one artefact's approval records and its load
 /// report.
 pub async fn artefact(visit: Visit, Path(id): Path<String>) -> Response {
     let locale = visit.locale();

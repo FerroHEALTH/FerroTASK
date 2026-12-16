@@ -28,9 +28,8 @@ use ferrotask_store::commit::waiting;
 use ferrotask_store::deployment::{self, Listed};
 use ferrotask_store::{audit, hook, queue};
 
-use super::sorted;
 use crate::api::Shared;
-use crate::api::binding::{self, Page};
+use crate::api::binding::{self, Page, sorted};
 use crate::api::error::{ApiError, proc};
 use crate::api::query::Admits;
 use crate::smart::guard::Acting;
