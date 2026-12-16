@@ -86,8 +86,9 @@ Dependabot proposes its bumps.
 | cargo-cyclonedx | `0.5.10` | `.github/workflows/release-build.yml`, `.github/workflows/release-dry-run.yml` |
 | Container base image | `gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5` | `docker/Dockerfile`, `docker/console/Dockerfile` |
 | Quickstart PostgreSQL image | `ghcr.io/ferrohealth/ferrotask-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e`, the GHCR mirror of `postgres:19.0` | `compose.yaml` |
-| Quickstart authorization server image | `ghcr.io/ferrohealth/ferrosmart:0.12.2@sha256:5162f2a301ee919bfd3417d00e9261f79cccdf649f7d79c3d2fca30dcefc464a`, FerroSMART's published image, pulled from the family's own registry as the reference CDR database image is | `compose.yaml` |
-| Quickstart login image | `quay.io/keycloak/keycloak:26.8.2@sha256:3879c623248408de29a5303178b5816c77e8dfef3890c361f8c0bbeaa979ba3b`, the Keycloak release and digest FerroSMART 0.12.2's `compose.keycloak.yaml` pins | `compose.yaml` |
+| Quickstart authorization server image | `ghcr.io/ferrohealth/ferrosmart:0.13.0@sha256:848e5c42ba8134a89cb48c38ebf6d709147173caf4abea5a1331a4839354683b`, FerroSMART's published image, pulled from the family's own registry as the reference CDR database image is | `compose.yaml` |
+| Quickstart login image | `quay.io/keycloak/keycloak:26.8.2@sha256:3879c623248408de29a5303178b5816c77e8dfef3890c361f8c0bbeaa979ba3b`, the Keycloak release and digest FerroSMART 0.13.0's `compose.keycloak.yaml` pins | `compose.yaml` |
+| Quickstart audit record repository image | `ghcr.io/samply/blaze:1.10.0@sha256:4d6e55b357c71886b6e9baed6a8ed5ec1918f6ceee4e4f950659f223e69b92c9`, Blaze's published image from its own registry | `compose.yaml` |
 
 ## Container images (the end-to-end tests)
 

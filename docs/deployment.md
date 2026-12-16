@@ -434,15 +434,18 @@ provenance and SBOM attestations of the server's image
 ([`release.md`](release.md)). It runs as uid 65532, listens on
 `0.0.0.0:3000` and probes itself with `ferrotask-console healthcheck`; set
 its configuration as `FERROTASK_CONSOLE__<SECTION>__<KEY>` variables. The
-quickstart `compose.yaml` runs it beside the server under the `console`
-profile (`docker compose --profile console up --wait`), at
-`http://localhost:3000`, beside FerroSMART 0.12.2 at
-`http://localhost:8081` as the authorization server of both the console
-and the server. The console is registered there as the confidential client
-above, with the scopes above. A person signs in at Keycloak, FerroSMART's
-upstream login at `http://localhost:8180`, as the invented user `operator`,
-whose realm role FerroSMART lets be granted the console's scopes; no user
-holds patient access (the header of `compose.yaml`).
+quickstart `compose.yaml` runs it beside the server under the `family`
+profile (`docker compose --profile family up --wait`), at
+`http://localhost:3000`, beside FerroSMART 0.13.0 at
+`https://localhost:8081` as the authorization server of the console, the
+server and FerroEHR, the CDR. The console is registered there as the
+confidential client above, with the scopes above, and the server as the
+client `ferrotask` of its service identity and token exchange. A person
+signs in at Keycloak, FerroSMART's upstream login at
+`http://localhost:8180`, as the invented user `operator`, whose realm roles
+FerroSMART lets be granted the console's scopes and the server takes as
+its bootstrap administrator; no user holds patient access (the header of
+`compose.yaml`).
 
 ## What each piece of the server runs on
 

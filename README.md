@@ -124,16 +124,16 @@ checkout. Every release attaches it as one self-contained `compose.yaml`:
 curl -fsSLO https://github.com/FerroHEALTH/FerroTASK/releases/latest/download/compose.yaml
 ```
 
-Make the secret files the header of `compose.yaml` lists (the database
-passwords and URLs, and the three journal keys with their certificates),
-then start the server and ask for readiness:
+Make the secret files the header of `compose.yaml` lists (database
+passwords and URLs, journal keys, the key-encryption, lookup and service
+keys), then start the server and Blaze, its audit record repository:
 
 ```sh
 docker compose up --wait
 curl http://localhost:8080/health/readiness
 ```
 
-The `console` profile adds the console on port 3000, FerroSMART on 8081, Keycloak on 8180 and FerroEHR, the reference CDR, over TLS.
+The `family` profile adds the stack the REST API works against: the console on 3000, FerroSMART over TLS on 8081, Keycloak on 8180 and FerroEHR, the reference CDR, over TLS.
 `ferrotask config check` validates a configuration without starting the
 server. The bootstrap file holds what a process needs before it reaches its
 store; every other setting is a runtime setting changed through the API
