@@ -16,8 +16,8 @@ use ferrotask_operator_api::sort::{ActionKey, Sort};
 use sqlx::PgPool;
 
 use crate::journal::Frame;
-use crate::journal::made_at::MadeAt;
 use crate::page::{self, Window};
+use crate::signed_time::SignedTime;
 
 /// A journal entry that could not be read as an operator action.
 #[derive(Debug, thiserror::Error)]
@@ -59,7 +59,7 @@ struct Named {
 impl Named {
     /// The action of the entry `sequence`, signed by `signing_role` with its
     /// change made at `made_at`.
-    fn action(self, sequence: i64, signing_role: String, made_at: MadeAt) -> OperatorAction {
+    fn action(self, sequence: i64, signing_role: String, made_at: SignedTime) -> OperatorAction {
         // NOTE: no specification governs this: our own design; the deciding person is named before the proposer or the writer.
         let actor = [
             self.approver,
@@ -133,13 +133,13 @@ pub async fn actions(
 
 #[cfg(test)]
 mod tests {
-    use super::{MadeAt, Named};
+    use super::{Named, SignedTime};
 
     fn action(entry: &str) -> ferrotask_operator_api::governance::OperatorAction {
         serde_json::from_str::<Named>(entry).unwrap().action(
             3,
             "application".to_owned(),
-            MadeAt::from_microsecond(1_765_324_800_000_000).unwrap(),
+            SignedTime::from_microsecond(1_765_324_800_000_000).unwrap(),
         )
     }
 

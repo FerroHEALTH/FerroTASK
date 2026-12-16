@@ -9,6 +9,7 @@
 use std::io::Write as _;
 
 use ferrohealth_secret::secret::Secret;
+use ferrotask_store::signed_time::SignedTime;
 use ferrotask_store::sink::file::FileSink;
 use ferrotask_store::sink::object_lock::{ObjectLockConfig, ObjectLockSink};
 use ferrotask_store::sink::record::{HeadKind, HeadRecord, JournalRecord, Record, SegmentRecord};
@@ -18,8 +19,8 @@ use jiff::Timestamp;
 
 use crate::support::admitted;
 
-fn at(seconds: i64) -> Timestamp {
-    Timestamp::from_second(seconds).unwrap()
+fn at(seconds: i64) -> SignedTime {
+    SignedTime::try_from(Timestamp::from_second(seconds).unwrap()).unwrap()
 }
 
 /// A segment opened `opened` seconds after a fixed instant in 2096, so an
@@ -274,7 +275,7 @@ async fn an_object_lock_sink_holds_its_segments_locked_in_compliance_mode() {
             "every object is locked in compliance mode"
         );
         assert_eq!(
-            segment(2_000).retain_until,
+            segment(2_000).retain_until.timestamp(),
             lock.retain_until,
             "until its segment's retain-until date"
         );

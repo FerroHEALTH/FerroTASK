@@ -13,11 +13,11 @@
 //! stops at that row. A segment anchor opens a new sink segment. No
 //! specification governs this: our own design.
 
-use jiff::Timestamp;
 use sqlx::PgPool;
 
 use crate::clock;
 use crate::journal::{EntryType, Frame, JournalError, SinkHead, hash32};
+use crate::signed_time::{NotSignedTime, SignedTime};
 use crate::sink::record::{JournalRecord, Record, SegmentRecord};
 use crate::sink::{SINK_LOCK, Sink, SinkError};
 
@@ -39,16 +39,18 @@ impl SegmentPolicy {
     /// # Errors
     ///
     /// Returns [`PublishError::Date`] when the date is out of range.
-    pub fn retain_until(self, opened_at: Timestamp) -> Result<Timestamp, PublishError> {
+    pub fn retain_until(self, opened_at: SignedTime) -> Result<SignedTime, PublishError> {
         let span = jiff::Span::new()
             .try_months(i64::from(self.interval_months))
             .and_then(|span| span.try_days(i64::from(self.period_days)))
             .map_err(PublishError::Date)?;
         let utc = jiff::tz::Offset::UTC;
-        utc.to_datetime(opened_at)
+        let until = utc
+            .to_datetime(opened_at.timestamp())
             .checked_add(span)
             .and_then(|datetime| utc.to_timestamp(datetime))
-            .map_err(PublishError::Date)
+            .map_err(PublishError::Date)?;
+        Ok(SignedTime::try_from(until)?)
     }
 }
 
@@ -68,6 +70,9 @@ pub enum PublishError {
     /// A segment date is out of range.
     #[error("a segment date is out of range")]
     Date(#[source] jiff::Error),
+    /// A segment time is not in the one form of a signed time.
+    #[error("a segment time is not in the one form of a signed time")]
+    Time(#[from] NotSignedTime),
 }
 
 /// How a publisher run ended.
@@ -110,8 +115,8 @@ type Row = (
 /// The fields of a segment anchor the publisher reads.
 #[derive(serde::Deserialize)]
 struct Anchor {
-    opened_at_micros: i64,
-    retain_until_micros: i64,
+    opened_at: SignedTime,
+    retain_until: SignedTime,
 }
 
 /// Runs one publisher pass over `pool` into `sink`, opening a first
@@ -256,14 +261,12 @@ async fn place(
         let anchor: Anchor = serde_json::from_str(frame.entry.get())
             .map_err(|error| PublishError::Journal(JournalError::Frame(error)))?;
         sink.open_segment(SegmentRecord {
-            opened_at: Timestamp::from_microsecond(anchor.opened_at_micros)
-                .map_err(PublishError::Date)?,
-            retain_until: Timestamp::from_microsecond(anchor.retain_until_micros)
-                .map_err(PublishError::Date)?,
+            opened_at: anchor.opened_at,
+            retain_until: anchor.retain_until,
         })
         .await?;
     } else if sink.segments().await?.is_empty() {
-        let opened_at = clock::now(&mut *tx).await?;
+        let opened_at = SignedTime::try_from(clock::now(&mut *tx).await?)?;
         sink.open_segment(SegmentRecord {
             opened_at,
             retain_until: policy.retain_until(opened_at)?,
