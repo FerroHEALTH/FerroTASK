@@ -9,8 +9,8 @@ call the API, and what works against a CDR other than the reference CDR,
 FerroEHR. The design behind each point is in
 [`architecture.md`](architecture.md) sections 9 and 11;
 `ferrotask config check` repeats the CDR requirements when
-`[credentials.service_cdr]` is set. The console's deployment (its bootstrap
-file, its SMART client registration and its image) is #1074.
+`[credentials.service_cdr]` is set. How to deploy the console is in
+[The console](#the-console).
 
 ## The service identity
 
@@ -316,6 +316,67 @@ A load the keys do not admit answers `422` with `L-SIGNATURE-SIGNER` (no
 trusted key of the signer and key id), `L-SIGNATURE-FORM` (no signature of
 its format) or `L-SIGNATURE` (a signature over another digest). The server
 holds no publication key: the publisher signs outside it.
+
+## The console
+
+The console, `ferrotask-console`, is its own binary and a client of the
+server's REST API and operator API only (`docs/architecture.md` section
+12). A person signs in at the deployment's authorization server, and the
+console calls FerroTASK with that person's access token. It has no identity
+of its own at FerroTASK and holds no key of the server's.
+
+**Client registration.** Register the console at the authorization server
+as a confidential client of the authorization code flow with PKCE (`S256`)
+and OpenID Connect. It authenticates at the token endpoint with its client
+secret by `client_secret_basic` (RFC 6749 §2.3.1); `private_key_jwt` is
+#1064. Its one redirect URI is the console's own address followed by
+`/auth/callback`, as `[oidc] redirect_uri` names it, and its post-logout
+redirect URI is the one `[oidc] post_logout_redirect_uri` names, where the
+authorization server supports RP-Initiated Logout. The access token it is
+issued must carry the server's `[auth] public_url` as its audience, which
+is what the server's `[auth.issuer.<name>]` table checks (above).
+
+**Launch.** A person opens the console at its own address. A page that
+needs a session shows `/sign-in`, whose sign-in starts at `/login`, the
+standalone launch an operator bookmarks or a portal links to. EHR launch,
+where an EHR or portal opens the console with `iss` and `launch` (SMART App
+Launch 2.2.0), is #1063: until it lands the console has no launch URL for an
+EHR to register.
+
+**Scopes.** `[oidc] scopes` lists `openid` and the scopes below, and the
+client's registration admits the same. The console asks for no `patient/`
+scope and no `launch/` context scope, and shows no patient's identity
+(`docs/architecture.md` section 12). Each page needs the scopes and the
+role of the routes it calls, from the two tables above:
+
+| Pages | Scopes | Role |
+|---|---|---|
+| instances, deployments, queues, commit points, acceptance rates and the operator audit | `user/admin-operator.r` | an operator |
+| artefacts with their approvals and load reports | `user/plan-*.s` and `user/plan-*.r`, and `user/module-*.s` and `user/module-*.r` for decision modules | any caller the scope admits |
+| settings and change requests | `user/admin-setting.s`, `user/admin-setting.r` and `user/admin-change_request.cruds` | an administrator, a clinical approver or the privacy officer |
+| halts and held commit points | `user/admin-halt.cruds` | an administrator or a clinical approver |
+
+Narrow the `*` of `plan-` and `module-` to the definitions a person
+authors, as the section above describes. At first start only the bootstrap
+administrator maps to a role, and names the operator role in the `roles`
+runtime setting.
+
+**Configuration.** The console reads the file `--config` or
+`FERROTASK_CONSOLE_CONFIG` names, then every `FERROTASK_CONSOLE__<SECTION>__<KEY>`
+variable, then each `--set key=value`. `ferrotask-console config check`
+validates it and `ferrotask-console serve` runs it:
+
+- `[server]`: `listen` (default `127.0.0.1:3000`), `locale`, the fallback
+  language (default `en`), and `[server.tls]` for a TLS listener;
+- `[ferrotask]`: `base_url`, the server's root (default
+  `http://127.0.0.1:8080/`), and `timeout` of one call (default 30 s);
+- `[oidc]`: `issuer`, `client_id`, `client_secret_file`, `redirect_uri`,
+  `post_logout_redirect_uri`, `scopes`, `offline_access`, `[oidc.tls]` and
+  `algorithms`, which defaults to ML-DSA. Without `[oidc]` the console offers
+  no sign-in;
+- `[session]`: the sign-in session lifetimes. Sessions live in the console's
+  memory, so run one replica, and a restart signs everyone out.
+  `secure_cookie` may be off only for a plain-HTTP console on loopback.
 
 ## What each piece of the server runs on
 
