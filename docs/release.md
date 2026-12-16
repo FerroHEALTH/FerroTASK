@@ -183,8 +183,9 @@ output of `scripts/checks/affected.sh`), and its `conclusion` job needs the
 result, so a red rehearsal blocks the merge and a skipped one passes. It
 runs on pull requests and in the merge queue, with the commands of the
 build legs (`scripts/release/build.sh`): the commit being built named as
-`FERROTASK_GIT_SHA`, so every server binary carries the revision its usage
-report names and the packaging refuses one that does not, the four tarballs
+`FERROTASK_GIT_SHA`, so the server carries the revision its usage report
+names, the console the one its `--version` reports, and the packaging
+refuses a binary that does not, the four tarballs
 of each binary with their checksums and both SBOMs, the two two-platform
 images from the staged musl binaries, then the quickstart with its
 `console` profile on the linux/amd64 images against PostgreSQL over
