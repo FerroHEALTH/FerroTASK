@@ -3899,7 +3899,7 @@
         "refusals": {
           "_type": "P_BMM_CONTAINER_PROPERTY",
           "name": "refusals",
-          "documentation": "Each failure, a definition rule by its name.",
+          "documentation": "Each failure, a definition rule by its name, or a signature check of rule D9 by its CDS load code.",
           "type_def": {
             "container_type": "List",
             "type": "DV_CODED_TEXT"

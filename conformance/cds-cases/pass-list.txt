@@ -80,4 +80,6 @@ cases/valid/status-completed.case.json
 cases/valid/status-data-required.case.json
 cases/valid/status-failed.case.json
 cases/valid/status-not-applicable.case.json
-total 80
+pending L-SIGNATURE-FORM: the signature checks of master12 land with FerroTASK #1080
+pending L-SIGNATURE-SIGNER: the signature checks of master12 land with FerroTASK #1080
+total 82

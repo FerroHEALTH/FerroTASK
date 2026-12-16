@@ -40,7 +40,9 @@ A signature is detached and covers the same canonical bytes:
 
 The signature algorithm is the publisher's choice within its format, and which algorithms an engine accepts is its configuration.
 
-An engine SHALL refuse to load a `published` module whose digest does not match its canonical form or none of whose signatures verifies under a key the deployment trusts for the signer's namespace. Which keys a deployment trusts is the deployment's configuration.
+An engine SHALL refuse to load a `published` module whose digest does not match its canonical form or none of whose signatures verifies under a key the deployment trusts for the signer's namespace. Which keys a deployment trusts is the deployment's configuration, and one set of trusted keys serves modules and the Task Planning definitions that call them alike.
+
+A signature verifies when three checks hold, in this order: the deployment trusts a key of the signature's `format` for its `signer` namespace whose fingerprint or `kid` is the signature's `key_id`; the `value` is a signature of its `format` as this section describes it, under an algorithm that key admits; and the signature verifies over the module's canonical bytes under that key. When none of a module's signatures verifies, the engine reports each signature with the code of the first check it fails (<<_load_refusals>>): `L-SIGNATURE-SIGNER`, `L-SIGNATURE-FORM` or `L-SIGNATURE`. A well-formed signature by a trusted key that does not verify was made over other content, and so over another digest. FerroHEALTH's own design.
 
 A digest of an operational template in an `ARTEFACT_PIN` is SHA-256 or SHA3-512 over the bytes the CDR's definition endpoint returns for it (ITS-REST Release-1.1.0, Definition API, template retrieval).
 

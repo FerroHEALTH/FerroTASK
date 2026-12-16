@@ -54,7 +54,9 @@ An engine of class *Core engine* SHALL refuse to load a module that fails any ch
 |`L-LIFECYCLE-TEXT` |the inherited `description.lifecycle_state` is not one of the five lifecycle states of <<_lifecycle>>.
 |`L-PUBLISHED` |a `published` module lacks `authentication` with a signature and an approval whose digest is the module's digest, lacks a test case, or lacks a digest on a module or operational template pin.
 |`L-DIGEST` |`authentication.digest` does not match the canonical form.
-|`L-SIGNATURE` |a `published` module has no signature that verifies under a key the deployment trusts for the signer's namespace.
+|`L-SIGNATURE-SIGNER` |no signature of a `published` module verifies, and a signature names a `signer` namespace and `key_id` for which the deployment trusts no key of its `format` (<<_digests_and_signatures>>); reported at that signature.
+|`L-SIGNATURE-FORM` |no signature of a `published` module verifies, and a signature by a trusted key is no signature of its `format` under an algorithm the key admits; reported at that signature.
+|`L-SIGNATURE` |no signature of a `published` module verifies, and a well-formed signature by a trusted key does not verify over the module's canonical bytes, being made over another digest; reported at that signature.
 |`L-NAME-GRAMMAR` |a name, alias or term code does not match the `name` rule.
 |`L-NAME-DUPLICATE` |a name is not unique where <<_the_module_model>>, a class invariant or the type environment requires it, or one name resolves at two levels of <<_the_type_environment>>.
 |`L-KIND` |the module breaks the invariant of its kind.
