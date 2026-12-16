@@ -137,7 +137,7 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 Shipped with functional changes because: a VEX document describes the binary it ships with, so its corrections go out in the release they describe.
 
-- The OpenVEX judgements of RUSTSEC-2023-0071 (`rsa`), RUSTSEC-2026-0387 (`crypto-bigint`) and RUSTSEC-2026-0620 (`curve25519-dalek`) in `security/vex/rust-advisories.openvex.json` describe each product as built: the `ferrotask` binary and image, `ferrotask-tp` and `ferrotask-engine` link all three through `pgp`. All three are `not_affected` with `vulnerable_code_not_in_execute_path`, because no RSA, ECDSA, ECDH or Ed448 operation over a secret and no Edwards scalar multiplication runs through rPGP in any of them (#1104).
+- The OpenVEX judgements of RUSTSEC-2023-0071 (`rsa`), RUSTSEC-2026-0387 (`crypto-bigint`) and RUSTSEC-2026-0620 (`curve25519-dalek`) in `security/vex/rust-advisories.openvex.json` describe each product as built: the `ferrotask` binary and image link all three through `pgp`, and are `not_affected` with `vulnerable_code_not_in_execute_path`, because no RSA, ECDSA, ECDH or Ed448 operation over a secret and no Edwards scalar multiplication runs through rPGP in them. `ferrotask-tp` and `ferrotask-engine` link none of the three (#1104, #1121).
 
 ## [0.0.5] - 2026-12-15
 
