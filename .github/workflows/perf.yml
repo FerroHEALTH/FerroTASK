@@ -57,7 +57,7 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-nextest@0.9.152
           fallback: none
@@ -73,7 +73,7 @@ jobs:
     name: perf gate (A/B)
     permissions:
       contents: read
-    uses: FerroHEALTH/FerroSYS/.github/workflows/perf-gate.yml@504a64782cb03e7b94e055bd7a53d8f19df1a461 # FerroSYS#672, untagged
+    uses: FerroHEALTH/FerroSYS/.github/workflows/perf-gate.yml@bc292adde4967edc7c8b2dbe02b90100a7e67ceb # ferrohealth-perf-v0.33.1
     with:
       perf-version: 0.33.1
       arm: scripts/perf/arm.sh

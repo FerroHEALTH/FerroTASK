@@ -15,7 +15,7 @@ set -euo pipefail
 
 payload="$(cat)"
 
-if ! printf '%s' "$payload" | grep -qE 'git[[:space:]]+commit'; then
+if ! grep -qE 'git[[:space:]]+commit' <<< "$payload"; then
   exit 0
 fi
 

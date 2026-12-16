@@ -131,7 +131,7 @@ fi
 hand_written() {
   local candidate="$1"
   case "$candidate" in */vendor/*|*/src/templates/*) return 1 ;; *) ;; esac
-  ! head -n1 "$candidate" | grep -q '@generated'
+  ! grep -q '@generated' < <(head -n1 "$candidate")
 }
 
 # The allow-list entry of a path, as "<lines> <tag>", or nothing (bash 3.2 has
