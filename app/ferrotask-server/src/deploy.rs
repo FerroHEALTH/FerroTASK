@@ -31,7 +31,7 @@ use ferrotask_store::store::Store;
 use ferrotask_cds::refusal::LoadCode;
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::change::watch::specs;
-use ferrotask_engine::governance::Deployment;
+use ferrotask_engine::governance::{Deployment, ParameterRefusal};
 use ferrotask_engine::retrieve::templates::Templates;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::artefact::ArtefactError;
@@ -151,6 +151,9 @@ pub enum DefinitionError<E: std::error::Error + 'static> {
     /// The deployment fails load checks, each as its code and detail.
     #[error("the deployment fails one or more load checks")]
     Refused(Vec<(String, String)>),
+    /// A work plan's deployment states a parameter value the plan refuses.
+    #[error(transparent)]
+    Parameter(#[from] ParameterRefusal),
     /// The deployment was not made.
     #[error(transparent)]
     Deploy(#[from] DeployError<E>),
@@ -313,6 +316,9 @@ impl Deployer {
                                 .to_owned(),
                         )
                     })?;
+                deployment
+                    .check_parameters(&plan)
+                    .map_err(DefinitionError::Parameter)?;
                 let watches = watches(&plan, &templates)?;
                 let queries = watches
                     .iter()

@@ -1596,6 +1596,9 @@
           "409": {
             "$ref": "#/components/responses/DeploymentConflict"
           },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
           "502": {
             "$ref": "#/components/responses/CdrFailed"
           },
@@ -1835,6 +1838,9 @@
           },
           "409": {
             "$ref": "#/components/responses/DeploymentConflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
           },
           "412": {
             "$ref": "#/components/responses/Stale"
