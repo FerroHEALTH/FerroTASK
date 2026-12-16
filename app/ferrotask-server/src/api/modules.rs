@@ -10,7 +10,6 @@
 //! stored module loaded from its canonical form with its `authentication`,
 //! and is stored as [`super::definitions`] stores an artefact.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use axum::http::HeaderMap;
@@ -184,25 +183,13 @@ async fn load_module(
         ),
     })?;
     let module = loaded.module();
-    let mut authors = BTreeSet::new();
-    if let Some(description) = module.description.as_deref() {
-        authors.extend(description.original_author.values().cloned());
-        authors.extend(
-            description
-                .other_contributors
-                .as_deref()
-                .unwrap_or_default()
-                .iter()
-                .cloned(),
-        );
-    }
     Ok(Loading {
         kind: ArtefactKind::Cds,
         id: module.id.value.clone(),
         version: version_label(&loaded.id().version),
         canonical: loaded.canonical().to_vec(),
         authentication: loaded.authentication().map(<[u8]>::to_vec),
-        authors: authors.into_iter().collect(),
+        authors: crate::approval::authors(module.description.as_deref()),
         templates: beside.templates,
     })
 }
