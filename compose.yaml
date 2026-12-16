@@ -160,7 +160,7 @@ name: ferrotask
 
 services:
   dev-tls:
-    image: ghcr.io/ferrohealth/ferrotask-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    image: ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     entrypoint: ["sh", "/dev-tls.sh"]
     network_mode: none
     configs:
@@ -182,7 +182,7 @@ services:
   # Hands the journal sink's volume to the image's runtime user, 65532: a
   # fresh named volume mounted where the image has no directory is root's.
   journal-sink:
-    image: ghcr.io/ferrohealth/ferrotask-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    image: ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     entrypoint: ["chown", "65532:65532", "/journal"]
     network_mode: none
     volumes:
@@ -193,7 +193,7 @@ services:
       - no-new-privileges:true
 
   postgres:
-    image: ghcr.io/ferrohealth/ferrotask-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    image: ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     restart: unless-stopped
     command:
       - postgres
@@ -281,7 +281,7 @@ services:
   # Grants the application group role to the login role `serve` uses, as the
   # owner, over the same verified TLS; granting it again changes nothing.
   grant:
-    image: ghcr.io/ferrohealth/ferrotask-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    image: ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     entrypoint: ["sh", "-c"]
     command:
       - psql --no-psqlrc -v ON_ERROR_STOP=1 "$$(cat /run/secrets/ferrotask-owner-url)" -c 'GRANT ferrotask_application TO ferrotask'
@@ -533,7 +533,7 @@ services:
   # PostgreSQL, as the superuser, over the same verified TLS; a second run
   # changes nothing.
   ferrosmart-db:
-    image: ghcr.io/ferrohealth/ferrotask-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    image: ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     profiles: [console]
     entrypoint: ["sh", "-c"]
     command:
