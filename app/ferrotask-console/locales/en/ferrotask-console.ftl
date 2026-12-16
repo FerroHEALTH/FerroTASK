@@ -25,6 +25,8 @@ nav-label = Console
 nav-run = Run
 # The group of the pages of configuration.
 nav-configure = Configure
+# The group of the definitions area's pages.
+nav-definitions = Definitions
 # The operator's name when the provider gave none.
 operator-unnamed = Operator
 # The line under the operator's name in the menu.
@@ -350,6 +352,8 @@ unreachable-title = FerroTASK did not answer
 unreachable-body = The console could not reach FerroTASK, or its answer did not read.
 # The way back to the instances.
 back-to-instances = Back to the instances
+# The way to the definitions area.
+to-definitions = Go to the definitions
 # A request from another origin, refused.
 foreign-request-refused = The console takes this request only from its own pages.
 
@@ -402,7 +406,7 @@ nav-review = Review
 # The artefacts page.
 artefacts = Artefacts
 # The line under the artefacts page's title.
-artefacts-lead = The work plan definitions and decision modules your grant covers, in upload order.
+artefacts-lead = The work plan definitions and decision modules your grant covers, in upload order unless you sort them.
 # The accessible name of the artefacts pager.
 artefacts-pager = Artefacts pages
 # The rows of the artefacts listing.

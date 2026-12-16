@@ -25,7 +25,7 @@ use axum::response::Response;
 use ferrotask_operator_api::execution::ExecutionPage;
 use ferrotask_operator_api::execution::STATUSES;
 use ferrotask_operator_api::history::HistoryPage;
-use ferrotask_operator_api::sort::{self, ExecutionKey, Key, Sort};
+use ferrotask_operator_api::sort::{self, ExecutionKey, Sort};
 use ferrotask_store::execution;
 use ferrotask_store::execution::listing::ListPlace;
 use ferrotask_store::history::{self, Slice};
@@ -256,34 +256,9 @@ fn listing(query: Option<&str>) -> Result<Listing, ApiError> {
     Ok(Listing {
         statuses,
         fetch,
-        sort: sorted(query)?,
+        sort: binding::sorted(query)?,
         after,
     })
-}
-
-/// Reads the sort of `query`, the list's default when it names none.
-///
-/// # Errors
-///
-/// [`proc::REQUEST`] for a key outside the list's set, an order that names
-/// no direction, or either named twice.
-fn sorted<K: Key>(query: Option<&str>) -> Result<Sort<K>, ApiError> {
-    let (mut key, mut order) = (None, None);
-    for (name, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
-        let slot = match name.as_ref() {
-            sort::SORT => &mut key,
-            sort::ORDER => &mut order,
-            _ => continue,
-        };
-        if slot.replace(value).is_some() {
-            return Err(ApiError::new(
-                proc::REQUEST,
-                format!("{name} is named once"),
-            ));
-        }
-    }
-    Sort::read(key.as_deref(), order.as_deref())
-        .map_err(|error| ApiError::new(proc::REQUEST, error.to_string()))
 }
 
 /// Reads the continuation `text`, `{status}_{micros}_{uuid}`, the place
@@ -532,9 +507,8 @@ mod tests {
     use ferrotask_operator_api::sort::{ActionKey, Direction, ExecutionKey, Key as _, Sort};
     use http::StatusCode;
 
-    use super::{
-        GET_EXECUTION, LIST_EXECUTIONS, READ_HISTORY, continuation, governance, listing, sorted,
-    };
+    use super::{GET_EXECUTION, LIST_EXECUTIONS, READ_HISTORY, continuation, governance, listing};
+    use crate::api::binding::sorted;
     use crate::api::query::Admits;
 
     /// Asserts that `route` admits each of its parameters once, and refuses

@@ -31,7 +31,7 @@ use crate::app::{Drawn, framed_page};
 use crate::client::CallError;
 use crate::locale::messages::Msg;
 use crate::locale::{catalog, tr};
-use crate::paths::{INSTANCES, UNRENEWED};
+use crate::paths::{ARTEFACTS, INSTANCES, UNRENEWED};
 use crate::server::visit::{Guest, Visit};
 
 pub mod artefacts;
@@ -193,8 +193,9 @@ pub fn refused(visit: &Visit, error: &CallError) -> Response {
 }
 
 /// Draws the FerroUI error page `page` titled `title` with `body` and
-/// `hint` in the shell, answered with `answered`, its one way leading back
-/// to the instances.
+/// `hint` in the shell, answered with `answered`, its ways leading to the
+/// instances and to the definitions, so an author without the operator role
+/// reaches the area the token serves.
 fn error_shell(
     visit: &Visit,
     (page, answered): (Status, StatusCode),
@@ -210,11 +211,18 @@ fn error_shell(
             title: title.clone(),
             body: Html::text(tr(locale, body)),
             hint,
-            ways: vec![Way {
-                label: tr(locale, Msg::BackToInstances),
-                href: String::from(INSTANCES),
-                glyph: Some(Glyph::ARROW_LEFT),
-            }],
+            ways: vec![
+                Way {
+                    label: tr(locale, Msg::BackToInstances),
+                    href: String::from(INSTANCES),
+                    glyph: Some(Glyph::ARROW_LEFT),
+                },
+                Way {
+                    label: tr(locale, Msg::ToDefinitions),
+                    href: String::from(ARTEFACTS),
+                    glyph: Some(Glyph::FILE_CODE),
+                },
+            ],
             detail: None,
         },
     );

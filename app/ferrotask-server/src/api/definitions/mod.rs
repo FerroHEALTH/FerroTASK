@@ -41,6 +41,7 @@ use axum::response::Response;
 use ferrotask_engine::automation::load::classify;
 use ferrotask_operator_api::artefact::{ApprovalState, Artefact, Described, LoadReport};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
+use ferrotask_operator_api::sort::DefinitionKey;
 use ferrotask_store::library::{self, StoredArtefact, by_declared_id, lock_declared_id};
 use ferrotask_store::lifecycle;
 use ferrotask_store::upload::{TemplateFormat, Upload, UploadedTemplate, upload};
@@ -500,27 +501,28 @@ async fn tagged(
 /// `GET /definition`: `list_definitions` of the definitions and modules.
 ///
 /// Each is listed when the caller's grant covers it in its kind's family,
-/// in upload order and without its content, paged by `offset` and `fetch`
-/// before the grant is applied, so a page carries no artefact the caller
-/// may not list.
+/// in the order `sort` and `order` name, upload order by default, and
+/// without its content, paged by `offset` and `fetch` before the grant is
+/// applied, so a page carries no artefact the caller may not list.
 ///
 /// # Errors
 ///
-/// The request code for paging that does not read, and the unavailable
-/// code when the artefacts cannot be read.
+/// The request code for paging or a sort that does not read, and the
+/// unavailable code when the artefacts cannot be read.
 pub async fn list(
     api: Shared,
     principal: Principal,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
+    let sort = binding::sorted::<DefinitionKey>(query.as_deref())?;
     let mut conn = api
         .store
         .pool()
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let artefacts = library::list(&mut conn, None, page.window())
+    let artefacts = library::list(&mut conn, None, sort, page.window())
         .await
         .map_err(|error| ApiError::store(&error))?
         .iter()

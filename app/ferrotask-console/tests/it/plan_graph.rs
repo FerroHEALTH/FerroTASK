@@ -274,7 +274,7 @@ async fn mount_execution(console: &Console, status: u16, body: String) {
 /// The artefact page of the synthetic work plan.
 async fn artefact_page(console: &Console) -> String {
     let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
-    let address = format!("/artefacts/{}", encoded(WORK_PLAN));
+    let address = format!("/definitions/{}", encoded(WORK_PLAN));
     let (response, body) = console.get(&address, &cookie).await;
     assert_eq!(StatusCode::OK, response.status());
     body
@@ -320,7 +320,7 @@ async fn a_task_links_the_definition_it_refines() {
     assert!(body.contains(&format!("Definition: {TASK_DEFINITION}")));
     let link = encoded(TASK_DEFINITION);
     assert!(
-        body.contains(&format!("/artefacts/{link}")),
+        body.contains(&format!("/definitions/{link}")),
         "the task links its definition's page"
     );
 }

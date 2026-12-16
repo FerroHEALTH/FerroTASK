@@ -18,6 +18,7 @@ use axum::extract::Request;
 use axum::middleware::{self, Next};
 use axum::response::IntoResponse as _;
 use axum::routing::MethodRouter;
+use ferrotask_operator_api::sort;
 
 use crate::api::error::{ApiError, proc};
 
@@ -134,7 +135,7 @@ pub const REST: &[Admits] = &[
     },
     Admits {
         operation: "list_definitions",
-        once: PAGED,
+        once: &["offset", "fetch", sort::SORT, sort::ORDER],
         repeated: &[],
     },
     Admits {
@@ -214,9 +215,11 @@ pub const REST: &[Admits] = &[
 
 #[cfg(test)]
 mod tests {
+    use ferrotask_operator_api::sort::{DefinitionKey, Direction, Key as _, Sort};
     use http::StatusCode;
 
     use super::Admits;
+    use crate::api::binding::sorted;
     use crate::api::error::{cds, proc};
 
     const ROUTE: Admits = Admits {
@@ -326,6 +329,50 @@ mod tests {
             assert!(refused.codes().contains(&code), "{operation}");
             assert!(refused.message().contains("page_size"), "{operation}");
         }
+    }
+
+    // NOTE: no specification governs this: our own design; the artefact list sorts by a key of
+    // its closed set, and the request refuses any other key, direction or repeat with 400.
+    #[test]
+    fn list_definitions_takes_a_sort_from_its_closed_set_and_refuses_any_other() {
+        let admits = Admits::of(super::REST, "list_definitions");
+        for key in DefinitionKey::ALL {
+            for direction in Direction::ALL {
+                let query = format!("sort={}&order={}", key.as_str(), direction.as_str());
+                assert!(admits.check(Some(&query)).is_ok(), "{query}");
+                assert_eq!(
+                    Sort {
+                        key: *key,
+                        direction
+                    },
+                    sorted::<DefinitionKey>(Some(&query)).unwrap(),
+                    "{query}"
+                );
+            }
+        }
+        assert_eq!(
+            DefinitionKey::DEFAULT,
+            sorted::<DefinitionKey>(Some("offset=0&fetch=20")).unwrap()
+        );
+        for query in [
+            "sort=approval_state",
+            "sort=status",
+            "order=sideways",
+            "sort=&order=asc",
+            "sort=kind&sort=definition",
+        ] {
+            let refused = sorted::<DefinitionKey>(Some(query)).unwrap_err();
+            assert_eq!(StatusCode::BAD_REQUEST, refused.status(), "{query}");
+            assert!(refused.codes().contains(&proc::REQUEST), "{query}");
+        }
+        let repeated = admits.check(Some("order=asc&order=desc")).unwrap_err();
+        assert_eq!(StatusCode::BAD_REQUEST, repeated.status());
+        let unknown = admits.check(Some("sort_by=kind")).unwrap_err();
+        assert!(
+            unknown.message().contains("sort_by"),
+            "{}",
+            unknown.message()
+        );
     }
 
     #[test]

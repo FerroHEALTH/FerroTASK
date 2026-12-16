@@ -1,14 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The artefact, deployment, queue, rate and audit pages, each read with
-//! the operator's own token.
+//! The operations area's deployment, queue, rate and audit pages, each
+//! read with the operator's own token.
 
-use std::collections::BTreeMap;
-
-use ferrotask_operator_api::artefact::{
-    Approval, ApprovalRecord, ApprovalState, Artefact, Grant, Handled, Handling, LoadReport,
-};
 use ferrotask_operator_api::governance::{
     ActionPage, ArtefactRate, CommitPointPage, CommitQueue, DeliveryQueue, DeploymentPage,
     DeploymentSummary, DispatchQueue, JournalQueue, OperatorAction, QueueReport, RatePage,
@@ -20,74 +15,12 @@ use http::StatusCode;
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
 
+use crate::definitions::MODULE;
 use crate::support::{Console, FIRST_TOKEN, assert_no_error_body, bearer, problem};
 
-/// The declared id of the synthetic decision module.
-pub(crate) const MODULE: &str = "synthetic.decision_module.v1";
-
-/// The free-text reason of the synthetic approval, which no page shows.
-pub(crate) const REASON: &str = "synthetic approval reason text";
-
 /// The body `document` serializes to.
-fn json(document: &impl serde::Serialize) -> String {
+pub(crate) fn json(document: &impl serde::Serialize) -> String {
     serde_json::to_string(document).expect("the fixture serializes")
-}
-
-/// The synthetic artefact, its approval records and its load report.
-fn artefact_fixtures() -> (Artefact, Vec<ApprovalRecord>, LoadReport) {
-    let artefact = Artefact {
-        content_hash: String::from("ab12"),
-        kind: ArtefactKind::Cds,
-        declared_id: String::from(MODULE),
-        version_label: String::from("1.0.0"),
-        authors: vec![String::from("Synthetic Author")],
-        approval_state: ApprovalState::Approved,
-        uploaded_at: String::from("2026-12-01T09:00:00Z"),
-    };
-    let records = vec![
-        ApprovalRecord::Approval(Approval {
-            uid: String::from("1"),
-            artefact: String::from("ab12"),
-            state: String::from("approved"),
-            approver: String::from("synthetic-approver"),
-            role: String::from("clinical_approver"),
-            at: String::from("2026-12-01T10:00:00Z"),
-            reason: String::from(REASON),
-            risk_reference: String::from("RISK-1"),
-            action_classes: BTreeMap::new(),
-            templates: Vec::new(),
-        }),
-        ApprovalRecord::Grant(Grant {
-            uid: String::from("2"),
-            artefact: String::from("ab12"),
-            state: String::from("granted"),
-            withdraws: None,
-            outputs: vec![String::from("synthetic_output")],
-            tasks: Vec::new(),
-            approver: String::from("synthetic-approver"),
-            at: String::from("2026-12-01T11:00:00Z"),
-            reason: String::from(REASON),
-            risk_reference: String::from("RISK-2"),
-            art22: String::from("synthetic"),
-            art9: String::from("synthetic"),
-            measures_reference: String::from("M-1"),
-            assessment_reference: String::from("A-1"),
-            templates: Vec::new(),
-        }),
-    ];
-    let report = LoadReport {
-        outputs: vec![Handled {
-            path: String::from("/outputs/0"),
-            output: Some(String::from("synthetic_output")),
-            class: Some(String::from("order")),
-            operation: None,
-            handling: Handling::Grantable,
-        }],
-        dispatches: Vec::new(),
-        a2b: vec![String::from("synthetic_output")],
-        refusals: Vec::new(),
-    };
-    (artefact, records, report)
 }
 
 /// The synthetic deployments, queues, rates and operator actions.
@@ -186,18 +119,11 @@ fn waiting_fixture() -> CommitPointPage {
 
 /// Mounts every read of the governance pages.
 pub(crate) async fn mount_governance(console: &Console) {
-    let (artefact, records, report) = artefact_fixtures();
     let (deployments, queues, rates, actions) = operator_fixtures();
     let automation = json(&Automation {
         unattended_clinical: false,
     });
     let bodies = [
-        (format!("{REST}/definition"), json(&vec![artefact])),
-        (
-            format!("{REST}/definition/{MODULE}/approval"),
-            json(&records),
-        ),
-        (format!("{REST}/definition/{MODULE}"), json(&report)),
         (format!("{OPERATOR}/deployment"), json(&deployments)),
         (format!("{OPERATOR}/queue"), json(&queues)),
         (format!("{OPERATOR}/commit_point"), json(&waiting_fixture())),
@@ -221,65 +147,13 @@ pub(crate) async fn mount_governance(console: &Console) {
 }
 
 /// The pages of this module.
-pub(crate) fn pages() -> [String; 6] {
+pub(crate) fn pages() -> [String; 4] {
     [
-        String::from("/artefacts"),
-        format!("/artefacts/{MODULE}"),
         String::from("/deployments"),
         String::from("/queues"),
         String::from("/rates"),
         String::from("/audit"),
     ]
-}
-
-#[tokio::test]
-async fn the_artefacts_page_lists_each_artefact_with_its_state() {
-    let console = Console::start().await;
-    mount_governance(&console).await;
-    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
-    let (response, body) = console.get("/artefacts", &cookie).await;
-    assert_eq!(StatusCode::OK, response.status());
-    assert!(body.contains(MODULE));
-    assert!(body.contains("Approved"));
-    assert!(body.contains(&format!("/artefacts/{MODULE}")));
-}
-
-#[tokio::test]
-async fn an_artefact_draws_its_approvals_grants_and_load_report() {
-    let console = Console::start().await;
-    mount_governance(&console).await;
-    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
-    let (response, body) = console.get(&format!("/artefacts/{MODULE}"), &cookie).await;
-    assert_eq!(StatusCode::OK, response.status());
-    assert!(body.contains("synthetic-approver"), "the approver is drawn");
-    assert!(body.contains("Automation grant"), "the grant is drawn");
-    assert!(body.contains("Grantable"), "the handling is drawn");
-    assert!(
-        !body.contains(REASON),
-        "a reason a person wrote is not drawn"
-    );
-}
-
-#[tokio::test]
-async fn a_refused_load_report_draws_each_refusal() {
-    let console = Console::start().await;
-    Mock::given(method("GET"))
-        .and(path(format!("{REST}/definition/{MODULE}/approval")))
-        .respond_with(ResponseTemplate::new(200).set_body_string("[]"))
-        .mount(&console.ferrotask)
-        .await;
-    Mock::given(method("GET"))
-        .and(path(format!("{REST}/definition/{MODULE}")))
-        .and(query_param("view", "load_report"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(
-            r#"{"outputs":[],"dispatches":[],"a2b":[],"refusals":["/outputs/0 synthetic refusal"]}"#,
-        ))
-        .mount(&console.ferrotask)
-        .await;
-    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
-    let (response, body) = console.get(&format!("/artefacts/{MODULE}"), &cookie).await;
-    assert_eq!(StatusCode::OK, response.status());
-    assert!(body.contains("/outputs/0 synthetic refusal"));
 }
 
 #[tokio::test]

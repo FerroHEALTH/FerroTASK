@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The sort the operator API's lists take (`docs/architecture.md`
-//! section 12).
+//! The sort the operator API's lists and the REST API's artefact list
+//! take (`docs/architecture.md` section 12).
 //!
 //! Each list sorts by one key of its own closed set, named by the query
 //! parameter [`SORT`], in the direction [`ORDER`] names, and refuses a key
 //! or a direction outside them. A list whose request names no sort takes
-//! its [`Key::DEFAULT`]. No specification governs the operator API's
-//! sort: our own design.
+//! its [`Key::DEFAULT`]. No specification governs the sort of either API:
+//! our own design.
 
 use std::fmt;
 
@@ -204,9 +204,21 @@ keys! {
     SigningRole => "signing_role",
 }
 
+keys! {
+    /// The keys `list_definitions` sorts by, in upload order by default.
+    DefinitionKey, default Uploaded Ascending,
+    /// When the artefact was loaded.
+    Uploaded => "uploaded",
+    /// The identifier the artefact declares.
+    Definition => "definition",
+    /// The artefact's kind, a work plan or task definition or a decision
+    /// module.
+    Kind => "kind",
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{ActionKey, Direction, ExecutionKey, Key, Sort, SortError};
+    use super::{ActionKey, DefinitionKey, Direction, ExecutionKey, Key, Sort, SortError};
 
     #[test]
     fn no_sort_is_the_lists_default() {
@@ -244,6 +256,24 @@ mod tests {
         assert_eq!(
             Err(SortError::Order),
             Sort::<ExecutionKey>::read(None, Some("ASC"))
+        );
+    }
+
+    #[test]
+    fn the_artefact_list_sorts_in_upload_order_by_default_and_refuses_any_other_key() {
+        assert_eq!(
+            Ok(Sort {
+                key: DefinitionKey::Uploaded,
+                direction: Direction::Ascending
+            }),
+            Sort::<DefinitionKey>::read(None, None)
+        );
+        for key in DefinitionKey::ALL {
+            assert_eq!(Some(*key), DefinitionKey::named(key.as_str()));
+        }
+        assert_eq!(
+            Err(SortError::Key),
+            Sort::<DefinitionKey>::read(Some("approval_state"), None)
         );
     }
 

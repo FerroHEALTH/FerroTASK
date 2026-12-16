@@ -14,7 +14,7 @@ use http::StatusCode;
 use serde_json::Value;
 
 use ferrotask_operator_api::sort::{
-    self, ActionKey, DeploymentKey, Direction, ExecutionKey, Key, RateKey,
+    self, ActionKey, DefinitionKey, DeploymentKey, Direction, ExecutionKey, Key, RateKey,
 };
 use ferrotask_server::api::error::{BASE, Kind, proc};
 use ferrotask_server::api::{Operation, operations};
@@ -393,32 +393,44 @@ fn each_operator_list_names_the_keys_it_sorts_by_and_both_directions() {
         ("/acceptance_rate", keys::<RateKey>()),
         ("/operator_action", keys::<ActionKey>()),
     ] {
-        let parameters = document["paths"][path]["get"]["parameters"]
-            .as_array()
-            .unwrap();
-        let named = |name: &str| -> Vec<String> {
-            let parameter = parameters
-                .iter()
-                .find(|parameter| parameter["name"] == name && parameter["in"] == "query")
-                .unwrap_or_else(|| panic!("{path} names no {name} parameter"));
-            parameter["schema"]["enum"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|value| value.as_str().unwrap().to_owned())
-                .collect()
-        };
-        assert_eq!(expected, named(sort::SORT), "{path}");
-        assert_eq!(
-            Direction::ALL.map(Direction::as_str).to_vec(),
-            named(sort::ORDER),
-            "{path}"
-        );
-        assert!(
-            document["paths"][path]["get"]["responses"]["400"].is_object(),
-            "{path} documents the refusal of a sort"
-        );
+        names_its_sort(&document, path, &expected);
     }
+}
+
+#[test]
+fn the_artefact_list_names_the_keys_it_sorts_by_and_both_directions() {
+    names_its_sort(&document(), "/definition", &keys::<DefinitionKey>());
+}
+
+/// Holds the `GET` of `path` in `document` to a `sort` parameter that
+/// names `expected`, an `order` that names both directions, and a
+/// documented `400`.
+fn names_its_sort(document: &Value, path: &str, expected: &[&str]) {
+    let parameters = document["paths"][path]["get"]["parameters"]
+        .as_array()
+        .unwrap();
+    let named = |name: &str| -> Vec<String> {
+        let parameter = parameters
+            .iter()
+            .find(|parameter| parameter["name"] == name && parameter["in"] == "query")
+            .unwrap_or_else(|| panic!("{path} names no {name} parameter"));
+        parameter["schema"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(expected, named(sort::SORT), "{path}");
+    assert_eq!(
+        Direction::ALL.map(Direction::as_str).to_vec(),
+        named(sort::ORDER),
+        "{path}"
+    );
+    assert!(
+        document["paths"][path]["get"]["responses"]["400"].is_object(),
+        "{path} documents the refusal of a sort"
+    );
 }
 
 #[test]
