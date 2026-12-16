@@ -376,9 +376,9 @@ of its own at FerroTASK and holds no key of the server's.
 
 **Client registration.** Register the console at the authorization server
 as a confidential client of the authorization code flow with PKCE (`S256`)
-and OpenID Connect. It authenticates at the token endpoint with its client
-secret by `client_secret_basic` (RFC 6749 §2.3.1); `private_key_jwt` is
-#1064. Its one redirect URI is the console's own address followed by
+and OpenID Connect. It authenticates at the token endpoint by
+`private_key_jwt` (RFC 7523), registered with its public key, or with its
+client secret by `client_secret_basic` (RFC 6749 §2.3.1). Its one redirect URI is the console's own address followed by
 `/auth/callback`, as `[oidc] redirect_uri` names it, and its post-logout
 redirect URI is the one `[oidc] post_logout_redirect_uri` names, where the
 authorization server supports RP-Initiated Logout. The access token it is
@@ -419,10 +419,15 @@ validates it and `ferrotask-console serve` runs it:
   language (default `en`), and `[server.tls]` for a TLS listener;
 - `[ferrotask]`: `base_url`, the server's root (default
   `http://127.0.0.1:8080/`), and `timeout` of one call (default 30 s);
-- `[oidc]`: `issuer`, `client_id`, `client_secret_file`, `redirect_uri`,
-  `post_logout_redirect_uri`, `scopes`, `offline_access`, `[oidc.tls]` and
-  `algorithms`, which defaults to ML-DSA. Without `[oidc]` the console offers
-  no sign-in;
+- `[oidc]`: `issuer`, `client_id`, the client authentication,
+  `redirect_uri`, `post_logout_redirect_uri`, `scopes`, `offline_access`,
+  `[oidc.tls]` and `algorithms`, which defaults to ML-DSA. Without `[oidc]`
+  the console offers no sign-in. The console authenticates by
+  `private_key_jwt` when `private_key_file` and `kid` name its key, which
+  SMART App Launch 2.2.0 asks of a confidential client, or by
+  `client_secret_file`, never both; with a key, the authorization server's
+  metadata must list `private_key_jwt` and an algorithm the key signs with,
+  or the console does not start;
 - `[session]`: the sign-in session lifetimes. Sessions live in the console's
   memory, so run one replica, and a restart signs everyone out.
   `secure_cookie` may be off only for a plain-HTTP console on loopback.

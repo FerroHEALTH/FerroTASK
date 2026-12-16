@@ -377,7 +377,7 @@ mod tests {
         use ferrohealth_smart::jws::algorithm::Algorithm;
         let all = client("https://a.example", None);
         let mut post_quantum = all.clone();
-        post_quantum.algorithms = Some(vec![Algorithm::MlDsa65.name().to_owned()]);
+        post_quantum.algorithms = Some(vec![Algorithm::MlDsa65]);
         assert_eq!(
             Class::SafeDirection,
             classify(

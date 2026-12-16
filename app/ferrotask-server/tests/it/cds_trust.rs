@@ -129,11 +129,7 @@ fn trusted(jku: &str, algorithms: Option<Vec<Algorithm>>) -> CdsClient {
         jwks_uri: None,
         clock_tolerance_seconds: 30,
         language: None,
-        algorithms: algorithms.map(|list| {
-            list.iter()
-                .map(|algorithm| algorithm.name().to_owned())
-                .collect()
-        }),
+        algorithms,
     }
 }
 

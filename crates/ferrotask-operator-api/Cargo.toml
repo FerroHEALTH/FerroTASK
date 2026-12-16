@@ -26,6 +26,9 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 # The path of a settings field that does not read as its schema.
 serde_path_to_error.workspace = true
+# The JWS algorithm a CDS client may sign with, the type the resource server
+# checks with (docs/architecture.md sections 11.2 and 26.4).
+ferrohealth-smart = { workspace = true, features = ["jws-algorithm"] }
 
 [lints]
 workspace = true
