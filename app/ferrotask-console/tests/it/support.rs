@@ -23,6 +23,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 pub(crate) struct Console {
     /// The console's service.
     service: axum::Router,
+    /// The state the service runs on.
+    state: ferrotask_console::server::ConsoleState,
     /// The FerroTASK server the console calls.
     pub(crate) ferrotask: MockServer,
     /// The OpenID Provider operators sign in at.
@@ -136,9 +138,11 @@ impl Console {
              token_endpoint = \"{issuer}/token\"\n\
              jwks_uri = \"{issuer}/jwks\"\n\
              client_id = \"{CLIENT_ID}\"\n\
-             redirect_uri = \"{REDIRECT_URI}\"\n{}",
+             redirect_uri = \"{REDIRECT_URI}\"\n{}\n\
+             [oidc.launch]\naudience = \"{}\"\n",
             ferrotask.uri(),
             client_key(&provider, authentication).await,
+            ferrotask.uri(),
         );
         let settings = Config::from_sources(Some(&text), &BTreeMap::new())
             .expect("the test step succeeds")
@@ -148,26 +152,50 @@ impl Console {
             .await
             .expect("the test step succeeds");
         Self {
-            service: router(state),
+            service: router(state.clone()),
+            state,
             ferrotask,
             provider,
             key,
         }
     }
 
-    /// Signs the operator `name` in through the code flow, the provider
-    /// granting the access token `token`, and answers the session cookie's
-    /// `name=value` pair.
+    /// Signs the operator `name` in through the standalone launch, the
+    /// provider granting the access token `token`, and answers the session
+    /// cookie's `name=value` pair.
     pub(crate) async fn sign_in(&self, name: &str, token: &str) -> String {
+        self.sign_in_through("/login", name, token, "").await.0
+    }
+
+    /// Signs the operator `name` in from the launch at `start`, the
+    /// provider granting the access token `token` with the further token
+    /// answer members `context`, and answers the session cookie's
+    /// `name=value` pair and the authorization request's query.
+    pub(crate) async fn sign_in_through(
+        &self,
+        start: &str,
+        name: &str,
+        token: &str,
+        context: &str,
+    ) -> (String, BTreeMap<String, String>) {
         let (begun, _) = self
             .send(
-                Request::get("/login")
+                Request::get(start)
                     .body(Body::empty())
                     .expect("the test step succeeds"),
             )
             .await;
         assert_eq!(StatusCode::SEE_OTHER, begun.status(), "the sign-in begins");
         let location = url::Url::parse(header(&begun, "location")).expect("the test step succeeds");
+        assert_eq!(
+            format!("{}/authorize", self.provider.uri()),
+            format!(
+                "{}{}",
+                location.origin().ascii_serialization(),
+                location.path()
+            ),
+            "the sign-in goes to the authorization endpoint"
+        );
         let query: BTreeMap<String, String> = location.query_pairs().into_owned().collect();
         let pair = |name: &str| query.get(name).cloned().unwrap_or_default();
         let pending = first_cookie(&begun);
@@ -192,7 +220,7 @@ impl Console {
         Mock::given(method("POST"))
             .and(path("/token"))
             .respond_with(ResponseTemplate::new(200).set_body_string(format!(
-                r#"{{"access_token":"{token}","token_type":"Bearer","expires_in":3600,"scope":"openid","id_token":"{id_token}"}}"#
+                r#"{{"access_token":"{token}","token_type":"Bearer","expires_in":3600,"scope":"openid","id_token":"{id_token}"{context}}}"#
             )))
             .up_to_n_times(1)
             .mount(&self.provider)
@@ -213,7 +241,7 @@ impl Console {
             completed.status(),
             "the sign-in completes"
         );
-        completed
+        let cookie = completed
             .headers()
             .get_all("set-cookie")
             .iter()
@@ -221,7 +249,27 @@ impl Console {
             .find(|cookie| cookie.contains("_session=") && !cookie.contains("Max-Age=0"))
             .and_then(|cookie| cookie.split(';').next())
             .map(str::to_owned)
-            .expect("a session cookie")
+            .expect("a session cookie");
+        (cookie, query)
+    }
+
+    /// Whether the session of `cookie` keeps a launch context.
+    pub(crate) fn keeps_context(&self, cookie: &str) -> bool {
+        let mut headers = http::HeaderMap::new();
+        headers.insert(
+            "cookie",
+            http::HeaderValue::from_str(cookie).expect("the test step succeeds"),
+        );
+        match self
+            .state
+            .sessions()
+            .held(&headers)
+            .expect("the test step succeeds")
+            .value
+        {
+            ferrohealth_session::record::Held::SignedIn(session) => !session.context().is_empty(),
+            _ => panic!("no live session"),
+        }
     }
     /// The provider's issuer identifier.
     pub(crate) fn issuer(&self) -> String {

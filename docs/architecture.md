@@ -3443,7 +3443,7 @@ FerroUI's consumer guide (`docs/consoles.md` at the tag of the
 **Sign-in and the token.** The console is a SMART App Launch 2.2.0 app: a
 person signs in through `ferrohealth-session` by the code flow with PKCE, by
 standalone launch or by EHR launch from an EHR or portal that supports SMART
-(#1063, FerroHEALTH/FerroSMART#1255), asking for `launch` with no `launch/`
+(FerroHEALTH/FerroSMART#1255), asking for `launch` with no `launch/`
 context scope and no `patient/` scope. An EHR launch's `aud` is its `iss`
 (App Launch, `aud`), so the console takes one only when `iss` is
 `[auth] public_url`, the Platform base whose SMART configuration lists
