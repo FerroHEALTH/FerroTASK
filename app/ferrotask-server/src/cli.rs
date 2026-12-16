@@ -254,6 +254,11 @@ pub enum KeysCommand {
     /// their certificates, ASCII-armored, to standard output, for
     /// `keys.journal_certificates_file`; it reads no configuration.
     JournalCertificates,
+    /// Makes a signer's publication key for `artefact sign`: writes the
+    /// secret key to `--secret` and its public half, as
+    /// `[[keys.artefact_trust]]` reads it, to `--public`, and prints the key
+    /// id; neither file may exist, and it reads no configuration.
+    PublicationKey(PublicationKeyArgs),
     /// Writes a new RFC 9980 ML-DSA-65+Ed25519 anchor key, ASCII-armored,
     /// to standard output, for `keys.anchor_file`; it reads no
     /// configuration.
@@ -266,6 +271,26 @@ pub enum KeysCommand {
         #[arg(long)]
         to: String,
     },
+}
+
+/// The arguments of `ferrotask keys publication-key`.
+#[derive(Debug, Args)]
+pub struct PublicationKeyArgs {
+    /// The signature format the key signs: an ASCII-armored ML-DSA-65+Ed25519
+    /// `OpenPGP` key and its certificate, or an ML-DSA-65 key in PKCS#8 PEM
+    /// and its `AKP` JSON Web Key, whose `kid` is its RFC 7638 thumbprint.
+    #[arg(long, value_enum)]
+    pub format: SignatureFormat,
+    /// The namespace the signer publishes under, which an `OpenPGP` key's
+    /// user ID names.
+    #[arg(long, value_name = "NAMESPACE")]
+    pub signer: String,
+    /// The file the secret key is written to, readable by its owner alone.
+    #[arg(long, value_name = "FILE")]
+    pub secret: PathBuf,
+    /// The file the public certificate or JSON Web Key is written to.
+    #[arg(long, value_name = "FILE")]
+    pub public: PathBuf,
 }
 
 /// The signer role's jobs.
