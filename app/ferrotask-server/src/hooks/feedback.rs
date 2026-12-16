@@ -75,8 +75,8 @@ pub(crate) async fn record(
     client_iss: &str,
     body: &[u8],
 ) -> Result<(usize, usize), Failure> {
-    let request: FeedbackRequest =
-        serde_json::from_slice(body).map_err(|error| Failure::Malformed(error.to_string()))?;
+    let request: FeedbackRequest = serde_json::from_slice(body)
+        .map_err(|error| Failure::unread("Feedback request", &error))?;
     let mut refused = 0_usize;
     for (index, item) in request.feedback.iter().enumerate() {
         if let Err(why) = one(hooks, id, client_iss, item).await? {
