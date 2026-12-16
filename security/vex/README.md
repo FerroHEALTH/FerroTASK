@@ -70,8 +70,8 @@ hand:
 
 The generator refuses to emit anything unless the two sets match in **both**
 directions, and `scripts/checks/vex-advisories.sh`, in the same job,
-regenerates the document and fails on any difference (the `cargo-deny` job
-of `ci.yml`). Adding an ignore to
+regenerates the document and fails on any difference (the `vex` job of
+`ci.yml`). Adding an ignore to
 `deny.toml` without publishing its justification is a red build.
 
 Agreement is not truth: an ignore and its justification stay in agreement
@@ -87,6 +87,12 @@ path as data (`carriers`, `workspace_roots`) and
 resolves, in both directions. They travel into the published document as the
 `ferrotask:reachability` block, so a consumer reads the claim the gate
 checks.
+
+That graph holds dev-dependencies, so it cannot tell which crates a released
+binary links. `scripts/checks/vex-shipped.sh`, in the same job, refuses a
+`component_not_present` statement while
+`cargo tree -p <product> -e normal,build --all-features --target all` finds
+the crate in a product the statement names as `pkg:cargo/<product>`.
 
 To change a statement, edit `rust-advisories.toml` (and `deny.toml` if the id
 set changes), bump the document's `version` and `timestamp`, then run
