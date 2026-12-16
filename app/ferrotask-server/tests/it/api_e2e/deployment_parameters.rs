@@ -69,7 +69,6 @@ async fn refused() {
     for (what, body) in [
         ("undeclared", stating("flow", &json!(5))),
         ("ill-typed", stating("rate", &json!("VALUE-NOT-AN-INTEGER"))),
-        ("without a value", stating("rate", &Value::Null)),
     ] {
         let answer = post(body).await;
         assert_parameter_refused(&answer);
@@ -78,6 +77,10 @@ async fn refused() {
             "{what}: the refusal never repeats the value"
         );
     }
+    // NOTE: CDS 3.0.0 draft, "NAMED_VALUE class": `value` is 1..1, so the body reader refuses a parameter stated with no value before the plan is read.
+    let (status, _, unread) = post(stating("rate", &Value::Null)).await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "{unread}");
+    assert_eq!("P-REQUEST", code(&unread), "{unread}");
     let (status, refused) = case.create(&definition_id("1.0.0"), json!({})).await;
     assert_eq!(
         "P-NOT-DEPLOYABLE",
