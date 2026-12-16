@@ -187,7 +187,7 @@ tokio = { version = "1.54.1", default-features = false }
 # takes the status type from `http` and the request id from `uuid` above.
 # Verified against crates.io on 2026-12-10.
 async-trait = "0.1.92"
-ferrohealth-smart = { version = "0.44.0", default-features = false }
+ferrohealth-smart = { version = "0.45.0", default-features = false }
 # The caller's token handed to ferrohealth-smart's onward exchange
 # (docs/architecture.md section 9.5), the type its API takes. Verified
 # against crates.io on 2026-12-11.
@@ -206,7 +206,7 @@ ihe-atna = { version = "0.49.0", default-features = false }
 # Verified against crates.io on 2026-12-15.
 ferrohealth-ui = "=0.6.12"
 fluent-templates = { version = "0.15.1", default-features = false, features = ["macros", "walkdir"] }
-ferrohealth-session = { version = "0.42.0", default-features = false }
+ferrohealth-session = { version = "0.43.0", default-features = false }
 tower = "0.5.3"
 tower-http = { version = "0.7.1", default-features = false }
 

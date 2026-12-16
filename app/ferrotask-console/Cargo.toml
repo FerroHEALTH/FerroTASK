@@ -62,6 +62,8 @@ tracing.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+# The parts of a client assertion a test reads.
+base64.workspace = true
 jiff.workspace = true
 rcgen = { workspace = true, features = ["aws_lc_rs_unstable"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "test-util"] }
