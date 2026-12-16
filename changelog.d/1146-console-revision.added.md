@@ -1,0 +1,1 @@
+- `ferrotask-console --version` reports the commit the build was made from, and the release lane refuses a console binary that does not carry it. The release plan holds the console crate to the product version, and `scripts/security/scan-images.sh` scans the console image beside the server's, skipping an image no release has published yet.
