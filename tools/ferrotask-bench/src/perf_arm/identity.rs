@@ -69,8 +69,8 @@ pub(super) fn token(
 }
 
 /// Starts the reference CDR with the service identity granted its change
-/// feed, seeded with [`EHRS`] EHRs that hold no composition; returns it and the
-/// seeded EHR ids.
+/// feed, seeded with [`EHRS`] EHRs that hold one note each, which the notes
+/// module's card reads; returns it and the seeded EHR ids.
 pub(super) async fn reference()
 -> Result<(ferrotask_testkit::containers::Cdr, Vec<String>), ArmError> {
     let reference = cdr().await?;
@@ -81,7 +81,7 @@ pub(super) async fn reference()
         .map_err(|error| ArmError::Token(Box::new(error)))?
         .seed(&ferrotask_testkit::seed::Plan {
             ehrs: EHRS,
-            compositions_per_ehr: 0,
+            compositions_per_ehr: 1,
             concurrency: 8,
         })
         .await

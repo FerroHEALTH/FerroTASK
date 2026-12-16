@@ -79,12 +79,14 @@ jobs:
       arm: scripts/perf/arm.sh
       build: cd "$FERROHEALTH_PERF_DIR" && cargo build --release --locked -p ferrotask-server -p ferrotask-bench
       base-ref: ${{ inputs.base }}
-      # The base writes the plan's task file, registers the CDS client and
-      # exchanges its user's token from the first commit carrying the arm's
-      # seed, hooks and authority modules.
+      # The base writes the plan's task file, registers the CDS client,
+      # exchanges its user's token and seeds the notes it settles after from
+      # the first commit carrying the arm's seed, hooks, authority and settle
+      # modules.
       contract: |
         scripts/perf/arm.sh
         tools/ferrotask-bench/src/perf_arm/seed.rs
         tools/ferrotask-bench/src/perf_arm/hooks.rs
         tools/ferrotask-bench/src/perf_arm/authority.rs
+        tools/ferrotask-bench/src/perf_arm/settle.rs
       timeout-minutes: 150

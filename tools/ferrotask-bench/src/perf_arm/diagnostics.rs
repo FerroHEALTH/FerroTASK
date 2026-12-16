@@ -22,6 +22,15 @@ const LOG_LINES: usize = 200;
 /// Writes `statements.tsv` and `server-warnings.log` into `out`, reading
 /// the statements through `owner` and the log from the arm's `dir`.
 pub(super) async fn write(owner: &Store, dir: &Path, out: &Path) -> Result<(), ArmError> {
+    statements(owner, out, "statements.tsv").await?;
+    let log = std::fs::read_to_string(dir.join("server.log"))?;
+    std::fs::write(out.join("server-warnings.log"), warnings(&log))?;
+    Ok(())
+}
+
+/// Writes the statements counted since the last reset, read through
+/// `owner`, to the file `name` in `out`.
+pub(super) async fn statements(owner: &Store, out: &Path, name: &str) -> Result<(), ArmError> {
     std::fs::create_dir_all(out)?;
     let rows: Vec<(i64, String, String)> = sqlx::query_as(
         "SELECT s.calls, r.rolname::text, s.query FROM pg_stat_statements s \
@@ -32,9 +41,7 @@ pub(super) async fn write(owner: &Store, dir: &Path, out: &Path) -> Result<(), A
     .bind(STATEMENTS)
     .fetch_all(owner.pool())
     .await?;
-    std::fs::write(out.join("statements.tsv"), table(&rows))?;
-    let log = std::fs::read_to_string(dir.join("server.log"))?;
-    std::fs::write(out.join("server-warnings.log"), warnings(&log))?;
+    std::fs::write(out.join(name), table(&rows))?;
     Ok(())
 }
 
