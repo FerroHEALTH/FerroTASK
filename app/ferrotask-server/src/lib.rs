@@ -74,7 +74,7 @@ use ferrohealth_server::telemetry::{Installed, TelemetryBuildError};
 use ferrohealth_server::tls::{HealthcheckTls, TlsKeys};
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::Service;
-use ferrotask_tp::trust::{Keyring, TrustedKey};
+use ferrotask_cds::trust::{Keyring, TrustedKey};
 
 use crate::artefact::{Report, Templates};
 use crate::cli::{

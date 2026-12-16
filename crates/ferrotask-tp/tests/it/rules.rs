@@ -12,6 +12,7 @@
 
 use std::collections::BTreeSet;
 
+use ferrotask_tp::library::Library;
 use ferrotask_tp::refusal::Rule;
 use openehr_cds::draft::cds_3_0::module::module_kind::ModuleKind;
 use serde_json::{Value, json};
@@ -19,7 +20,9 @@ use serde_json::{Value, json};
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 
-use crate::support::{Modules, assert_refused, at, example, refusals, validate, validate_in};
+use crate::support::{
+    Modules, TRUST, assert_refused, at, example, refusals, validate, validate_in,
+};
 
 const SCREEN_TASK: &str = "/plans/0/body/members/0";
 const CHOICE: &str = "/plans/0/body/members/1";
@@ -592,7 +595,7 @@ fn d3_a_published_definition_naming_a_modified_module_is_refused() {
     let mut modules = Modules::example();
     modules.add(modified, ModuleKind::Decision);
     let Err(ferrotask_tp::library::LoadError::Refused(found)) =
-        validate_in(&crate::support::library(), &modules, &document)
+        validate_in(&Library::default(), &TRUST, &modules, &document)
     else {
         panic!("refused");
     };
@@ -655,7 +658,7 @@ fn d4_an_assignment_is_refused() {
 fn d5_a_module_that_is_not_loaded_is_refused() {
     let document = example();
     let Err(ferrotask_tp::library::LoadError::Refused(found)) =
-        validate_in(&crate::support::library(), &Modules::default(), &document)
+        validate_in(&Library::default(), &TRUST, &Modules::default(), &document)
     else {
         panic!("refused");
     };

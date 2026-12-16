@@ -18,12 +18,12 @@ use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::refusal::LoadCode;
 use ferrotask_cds::set::{LoadFailure, ModuleSet};
+use ferrotask_cds::trust::Keyring;
 use ferrotask_server::config::Profile;
 use ferrotask_server::config::keys::{ArtefactTrustSection, KeysSection};
 use ferrotask_server::hooks::catalog::{Catalog as _, StoreCatalog};
 use ferrotask_testkit::seed::TEMPLATE;
 use ferrotask_tp::source::DefinitionSource;
-use ferrotask_tp::trust::Keyring;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use tempfile::TempDir;
 

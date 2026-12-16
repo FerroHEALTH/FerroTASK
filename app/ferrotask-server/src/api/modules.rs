@@ -18,11 +18,11 @@ use axum::response::Response;
 use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::set::{LoadFailure, LoadedModule, ModuleSet};
+use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::library::{self, StoredModule};
 use ferrotask_tp::canonical::signed_form;
-use ferrotask_tp::trust::Keyring;
 use openehr_cds::draft::cds_3_0::module::artefact_kind::ArtefactKind as PinKind;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 

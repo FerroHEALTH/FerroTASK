@@ -3823,8 +3823,8 @@ the testkit are not published. FerroTASK's own design, the family's practice.
 
 | Path | Role | Layer |
 |---|---|---|
-| `crates/ferrotask-tp` | the PROC 2.0.0 draft's definitions read onto `openehr-proc`'s generated model and held to the draft's definition rules, the definition library with its ADL2 templates, and the loaded set keyed by content hash (section 4.3) | hand-written over a generated model |
-| `crates/ferrotask-cds` | the CDS 3.0.0 draft's decision modules read onto `openehr-cds`'s generated model and held to every load check of master13, the evaluator that gives one `EVALUATION_RESULT` per subject and instant, and the module's own test suites (sections 4.3, 5.4, 6) | hand-written over a generated model |
+| `crates/ferrotask-tp` | the PROC 2.0.0 draft's definitions read onto `openehr-proc`'s generated model and held to the draft's definition rules, a published definition's signatures checked through a port, the definition library with its ADL2 templates, and the loaded set keyed by content hash (section 4.3) | hand-written over a generated model |
+| `crates/ferrotask-cds` | the CDS 3.0.0 draft's decision modules read onto `openehr-cds`'s generated model and held to every load check of master13, the keyring both loaders verify signatures under with the OpenPGP and ML-DSA verification behind it, the evaluator that gives one `EVALUATION_RESULT` per subject and instant, and the module's own test suites (sections 4.3, 5.4, 6) | hand-written over a generated model |
 | `crates/ferrotask-engine` | the core with no I/O: the phases, the transition table, groups and choices, exits, repeats and focus, dispatch and decision calls, proposals and holds, allocation and the history events over the PROC 2.0.0 draft's execution records; the expression check both drafts share and the EL type and value environments FerroTASK gives `openehr-lang`; the retrieve; the automation policy; and the port traits (CDR, terminology, clock, decision service) | hand-written |
 | `crates/ferrotask-store` | the PostgreSQL store (18 or 19): the schema files, artefacts, approvals, grants, deployments, the execution records with their scopes, proposals and holds, transitions, durable timers, the watch index, history and decision records with their hash chain, the journal, commit points, retention, erasure and restore | hand-written |
 | `crates/ferrotask-cdr` | the CDR port's ITS-REST adapter over `openehr-its` `rest-client`, the AQL compilation of bindings into `openehr-query` trees, composition building through `openehr-sdt`, the change-feed reader and the AQL poller, commit points with reconciliation | hand-written |
@@ -3841,8 +3841,8 @@ the testkit are not published. FerroTASK's own design, the family's practice.
 
 No FerroTASK crate is generated: the drafts' generated models come from
 FerroEHR's `openehr-proc` and `openehr-cds` (section 4.1). The engine core
-depends on no async runtime, database client or HTTP crate; a boundary test
-holds that. The family crates FerroTASK takes are listed in section 24.
+depends on no async runtime, database client, HTTP crate or signature crate;
+a boundary test holds that. The family crates FerroTASK takes are listed in section 24.
 
 ## 16. Verification
 

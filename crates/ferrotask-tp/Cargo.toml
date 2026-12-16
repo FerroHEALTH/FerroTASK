@@ -20,9 +20,6 @@ homepage.workspace = true
 authors.workspace = true
 
 [dependencies]
-aws-lc-rs.workspace = true
-base64.workspace = true
-ferrohealth-openpgp-pq.workspace = true
 hex.workspace = true
 openehr-adl.workspace = true
 openehr-am.workspace = true
@@ -40,6 +37,8 @@ thiserror.workspace = true
 [dev-dependencies]
 openehr-adl.workspace = true
 ferrotask-engine = { path = "../ferrotask-engine" }
+# The keyring the signature cases verify under.
+ferrotask-cds = { path = "../ferrotask-cds" }
 # The fixture CDR the conformance cases place committed entries against.
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
 jiff.workspace = true

@@ -31,6 +31,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, RawQuery};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
+use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::automation::load::classify;
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_engine::expression::proc::ProcExpressions;
@@ -44,7 +45,6 @@ use ferrotask_tp::read::read;
 use ferrotask_tp::refusal::Refusal;
 use ferrotask_tp::rules::{self, Ports};
 use ferrotask_tp::source::{DefinitionSource, ModuleSource};
-use ferrotask_tp::trust::Keyring;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde::Serialize;
@@ -260,7 +260,7 @@ fn check(
             definitions,
             modules,
             expressions: &ProcExpressions,
-            keyring,
+            signatures: keyring,
         },
     );
     match rules::template::check(&definition, &ferrotask_tp::template::Templates::default()) {

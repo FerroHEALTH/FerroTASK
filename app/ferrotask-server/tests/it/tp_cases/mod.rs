@@ -28,10 +28,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use ferrotask_cds::trust::Keyring;
 use ferrotask_server::scheduler::Service;
 use ferrotask_server::settings::migrate::run as seed_settings;
 use ferrotask_server::settings::rights::Person;
-use ferrotask_tp::trust::Keyring;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use serde_json::{Value, json};
 use uuid::Uuid;

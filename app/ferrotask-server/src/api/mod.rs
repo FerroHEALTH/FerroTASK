@@ -197,7 +197,7 @@ pub struct Api {
     lookup: Arc<LookupKeys>,
     keyring: Keyring,
     operations: Option<Arc<Operations>>,
-    artefact_trust: Arc<ferrotask_tp::trust::Keyring>,
+    artefact_trust: Arc<ferrotask_cds::trust::Keyring>,
     catalog: Arc<crate::hooks::catalog::StoreCatalog>,
     terminologies: Arc<crate::hooks::terminology::Terminologies>,
     subscriptions: bool,
@@ -256,7 +256,7 @@ impl Api {
     ) -> Self {
         let catalog = Arc::new(crate::hooks::catalog::StoreCatalog::new(
             store.clone(),
-            ferrotask_tp::trust::Keyring::default(),
+            ferrotask_cds::trust::Keyring::default(),
         ));
         Self {
             keyring: Keyring::new(
@@ -286,7 +286,7 @@ impl Api {
     /// for its signer's namespace (CDS 3.0.0 draft master12, "Digests and
     /// signatures"; PROC 2.0.0 draft, "Approval and publication").
     #[must_use]
-    pub fn with_artefact_trust(mut self, keyring: ferrotask_tp::trust::Keyring) -> Self {
+    pub fn with_artefact_trust(mut self, keyring: ferrotask_cds::trust::Keyring) -> Self {
         self.catalog = Arc::new(crate::hooks::catalog::StoreCatalog::new(
             self.store.clone(),
             keyring.clone(),

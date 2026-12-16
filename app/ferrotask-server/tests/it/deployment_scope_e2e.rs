@@ -9,8 +9,8 @@
 
 #![expect(clippy::disallowed_types, reason = "the binding's bodies are JSON")]
 
+use ferrotask_cds::trust::Keyring;
 use ferrotask_server::settings::rights::{Person, Role};
-use ferrotask_tp::trust::Keyring;
 use reqwest::{Method, StatusCode};
 use serde_json::Value;
 

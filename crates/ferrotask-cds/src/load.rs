@@ -18,7 +18,7 @@ use crate::artefact::Artefacts;
 use crate::check::items;
 use crate::evaluate::request::json_value;
 use crate::set::LoadedModule;
-use ferrotask_tp::trust::Keyring;
+use crate::trust::Keyring;
 
 /// The sources one load reads.
 #[derive(Clone, Copy)]

@@ -133,7 +133,7 @@ pub struct KeySettings {
     pub kek: Option<Arc<Kek>>,
     /// The keys a `published` decision module's or definition's signature
     /// verifies under.
-    pub artefact_trust: ferrotask_tp::trust::Keyring,
+    pub artefact_trust: ferrotask_cds::trust::Keyring,
 }
 
 impl KeysSection {
@@ -218,7 +218,7 @@ impl KeysSection {
                 })
             })
             .transpose()?;
-        let mut artefact_trust = ferrotask_tp::trust::Keyring::default();
+        let mut artefact_trust = ferrotask_cds::trust::Keyring::default();
         for (index, entry) in self.artefact_trust.iter().enumerate() {
             let key = format!("keys.artefact_trust.{index}");
             if entry.namespace.is_empty() {
@@ -232,7 +232,7 @@ impl KeysSection {
                 rule: "it must name a readable key file",
             })?;
             let trusted =
-                ferrotask_tp::trust::TrustedKey::from_jwk(&jwk).map_err(|_refused| Error::Value {
+                ferrotask_cds::trust::TrustedKey::from_jwk(&jwk).map_err(|_refused| Error::Value {
                     key,
                     rule: "the file must hold an ML-DSA public key as a JSON Web Key of key type AKP",
                 })?;

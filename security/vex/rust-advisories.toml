@@ -59,14 +59,14 @@
 id = "https://github.com/FerroHEALTH/FerroTASK/blob/main/security/vex/rust-advisories.openvex.json"
 author = "Cadasto B.V."
 role = "vendor"
-timestamp = "2026-12-16T12:00:00Z"
-version = 6
+timestamp = "2026-12-16T13:00:00Z"
+version = 7
 
 # What the statements are about: the artefacts a release ships, the
 # `ferrotask` binary of the release tarballs (built from `ferrotask-server`),
-# the `ferrotask` image that carries it, and the two library crates that link
-# `pgp` as a normal dependency and are published to crates.io from their first
-# release, `ferrotask-tp` and `ferrotask-engine` (which links `ferrotask-tp`).
+# the `ferrotask` image that carries it, and the two library crates published
+# to crates.io from their first release, `ferrotask-tp` and `ferrotask-engine`
+# (which links `ferrotask-tp`).
 products = [
   "pkg:cargo/ferrotask-engine",
   "pkg:cargo/ferrotask-server",
@@ -129,18 +129,17 @@ impact = """
 The Marvin attack recovers an RSA private key from the timing of RSA \
 private-key operations, decryption and signing, that an attacker can \
 trigger and observe. `rsa` 0.9.10 is a non-optional dependency of `pgp` \
-0.22.1 (rPGP), which `ferrotask-server`, `ferrotask-tp` and, through \
-`ferrotask-tp`, `ferrotask-engine` link as a normal dependency through \
-`ferrohealth-openpgp-pq` 0.2.0, so each product contains the crate. No RSA \
-private-key operation is on the execute path of any. `ferrotask-tp` and \
-`ferrotask-engine` read no key: their one OpenPGP use is \
-`Keyring::verify` (`crates/ferrotask-tp/src/trust.rs`), which verifies a \
-published artefact through `Certificate::verify`, below. \
+0.22.1 (rPGP), which `ferrotask-server` links as a normal dependency \
+through `ferrohealth-openpgp-pq` 0.2.0, so the shipped binary contains the \
+crate. `ferrotask-tp` and `ferrotask-engine` link no `pgp`: `cargo tree -p \
+<product> -e normal,build --target all` finds no `rsa` node for either, \
+and the engine's `the_core_reaches_no_signature_crate` test holds its \
+tree to that. No RSA private-key operation is on the server's execute path. \
 The server signs and verifies OpenPGP signatures only through \
 `ferrohealth-openpgp-pq`: the journal and anchor keys \
 (`app/ferrotask-server/src/config/keys.rs`), the journal replay \
 (`crates/ferrotask-store/src/journal/replay.rs`) and a published artefact's \
-signature (`crates/ferrotask-tp/src/trust.rs`). Its `Key::read` refuses a \
+signature (`crates/ferrotask-cds/src/trust.rs`). Its `Key::read` refuses a \
 key whose primary key is not RFC 9980 algorithm 30 (ML-DSA-65+Ed25519), in \
 `CompositePublicKey::try_from`, before anything is unlocked, and \
 `Signer::sign` signs with a `CompositeSecretKey`, whose Ed25519 and \
@@ -172,18 +171,15 @@ The advisory concerns crypto-bigint operations meant to be constant-time \
 that can branch on their operands, which leaks only when an operand is \
 secret. crypto-bigint 0.5.5 is reached through `cx448` (Ed448) and \
 `elliptic-curve` 0.13 (ECDSA and ECDH over P-256, P-384, P-521 and \
-secp256k1), all carried by `pgp` 0.22.1, which `ferrotask-server`, \
-`ferrotask-tp` and, through `ferrotask-tp`, `ferrotask-engine` link as a \
-normal dependency through `ferrohealth-openpgp-pq` 0.2.0, so each product \
-contains the crate. No Ed448, ECDSA or ECDH operation over a secret is on \
-the execute path of any. `ferrotask-tp` and `ferrotask-engine` read no \
-key: their one OpenPGP use is `Keyring::verify` \
-(`crates/ferrotask-tp/src/trust.rs`), through `Certificate::verify`, \
-below. The server signs and \
+secp256k1), all carried by `pgp` 0.22.1, which `ferrotask-server` links \
+as a normal dependency through `ferrohealth-openpgp-pq` 0.2.0, so the \
+shipped binary contains the crate. `ferrotask-tp` and `ferrotask-engine` \
+link no `pgp`, so neither contains it. No Ed448, ECDSA or ECDH operation \
+over a secret is on the server's execute path. The server signs and \
 verifies OpenPGP signatures only through `ferrohealth-openpgp-pq` \
 (`app/ferrotask-server/src/config/keys.rs`, \
 `crates/ferrotask-store/src/journal/replay.rs`, \
-`crates/ferrotask-tp/src/trust.rs`). Its `Key::read` refuses a key whose \
+`crates/ferrotask-cds/src/trust.rs`). Its `Key::read` refuses a key whose \
 primary key is not RFC 9980 algorithm 30 (ML-DSA-65+Ed25519), in \
 `CompositePublicKey::try_from`, before anything is unlocked, and \
 `Signer::sign` signs with a `CompositeSecretKey` whose two halves run in \
@@ -218,10 +214,10 @@ or Ristretto point in the AVX-512 backend of `curve25519-dalek` 1.1.0 to \
 multiplication of `x25519-dalek` is unaffected. curve25519-dalek 4.1.3 is a \
 non-optional dependency of `pgp` 0.22.1 (rPGP), directly and through \
 `ed25519-dalek` 2 and `x25519-dalek` 2, so the fixed 5.1.0 cannot be \
-reached, and `ferrotask-server`, `ferrotask-tp` and, through \
-`ferrotask-tp`, `ferrotask-engine` link `pgp` as a normal dependency, so \
-each product contains the crate. No product runs an Edwards scalar \
-multiplication through it: every OpenPGP verification goes through \
+reached, and `ferrotask-server` links `pgp` as a normal dependency, so \
+the shipped binary contains the crate; `ferrotask-tp` and \
+`ferrotask-engine` link no `pgp`, so neither contains it. The server runs \
+no Edwards scalar multiplication through it: every OpenPGP verification goes through \
 `ferrohealth-openpgp-pq`, whose `Certificate::verify` refuses an Ed25519 \
 signature (algorithm 22 or 27) before rPGP verifies anything and checks \
 the composite key's Ed25519 half in `aws-lc-rs`, and whose \
@@ -232,9 +228,7 @@ compiles it only under `cfg(nightly)` (`get_selected_backend` and every \
 `BackendKind::Avx512` arm in `src/backend/mod.rs`), which its build script \
 sets only when `rustc` reports the nightly channel, and every release \
 build uses the stable toolchain `rust-toolchain.toml` pins with no \
-`curve25519_dalek_backend` cfg. A crate user who builds `ferrotask-tp` or \
-`ferrotask-engine` on nightly compiles the backend, and the execute-path \
-argument above is what holds there. DELETING EVENT: an rPGP release on \
+`curve25519_dalek_backend` cfg. DELETING EVENT: an rPGP release on \
 `curve25519-dalek` 5.1 taken by `ferrohealth-openpgp-pq`.\
 """
 

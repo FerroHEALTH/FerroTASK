@@ -163,7 +163,7 @@ pub struct Wiring<'a> {
     /// The lookup keys.
     pub lookup: &'a Arc<LookupKeys>,
     /// The keys a `published` decision module's signature verifies under.
-    pub artefact_trust: &'a ferrotask_tp::trust::Keyring,
+    pub artefact_trust: &'a ferrotask_cds::trust::Keyring,
 }
 
 impl std::fmt::Debug for Wiring<'_> {

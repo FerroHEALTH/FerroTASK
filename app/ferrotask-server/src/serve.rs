@@ -154,7 +154,7 @@ struct Acting<'a> {
     access: Option<&'a AccessLog>,
     declaration: &'a CdrDeclaration,
     /// The keys a `published` decision module's signature verifies under.
-    artefact_trust: &'a ferrotask_tp::trust::Keyring,
+    artefact_trust: &'a ferrotask_cds::trust::Keyring,
     /// `[auth] public_url`, under which a dispatch names its callback.
     public_url: Option<&'a str>,
 }

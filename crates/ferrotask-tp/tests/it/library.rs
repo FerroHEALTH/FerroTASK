@@ -10,12 +10,12 @@
 )]
 
 use ferrotask_engine::expression::proc::ProcExpressions;
-use ferrotask_tp::library::LoadError;
+use ferrotask_tp::library::{Library, LoadError};
 use ferrotask_tp::refusal::Rule;
 use ferrotask_tp::template::Templates;
 use serde_json::{Value, json};
 
-use crate::support::{EXAMPLE, Modules, at, example, published, validate_in};
+use crate::support::{EXAMPLE, Modules, TRUST, at, example, published, validate_in};
 
 const ID: &str = "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0-rc.1";
 const RELEASED: &str = "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0";
@@ -49,10 +49,16 @@ fn task_definition(kind: &str) -> Value {
 
 #[test]
 fn the_worked_example_loads_keyed_by_its_content_hash() {
-    let mut library = crate::support::library();
+    let mut library = Library::default();
     let modules = Modules::example();
     let hash = library
-        .load(EXAMPLE, &modules, &ProcExpressions, &Templates::default())
+        .load(
+            EXAMPLE,
+            &modules,
+            &ProcExpressions,
+            &Templates::default(),
+            &*TRUST,
+        )
         .expect("loads")
         .hash();
     assert!(
@@ -65,6 +71,7 @@ fn the_worked_example_loads_keyed_by_its_content_hash() {
             &modules,
             &ProcExpressions,
             &Templates::default(),
+            &*TRUST,
         )
         .expect("the same content loads again")
         .hash();
@@ -74,10 +81,16 @@ fn the_worked_example_loads_keyed_by_its_content_hash() {
 
 #[test]
 fn d8_other_content_under_a_loaded_identifier_is_refused() {
-    let mut library = crate::support::library();
+    let mut library = Library::default();
     let modules = Modules::example();
     library
-        .load(EXAMPLE, &modules, &ProcExpressions, &Templates::default())
+        .load(
+            EXAMPLE,
+            &modules,
+            &ProcExpressions,
+            &Templates::default(),
+            &*TRUST,
+        )
         .expect("loads");
     let mut changed = example();
     changed["name"]["value"] = "Sepsis screening, edited".into();
@@ -86,7 +99,8 @@ fn d8_other_content_under_a_loaded_identifier_is_refused() {
             &bytes(&changed),
             &modules,
             &ProcExpressions,
-            &Templates::default()
+            &Templates::default(),
+            &*TRUST,
         )),
         Rule::D8
     );
@@ -99,13 +113,14 @@ fn d8_other_content_under_a_loaded_identifier_is_refused() {
 
 #[test]
 fn d8_published_moves_to_deprecated() {
-    let mut library = crate::support::library();
+    let mut library = Library::default();
     library
         .load(
             &bytes(&published()),
             &Modules::example(),
             &ProcExpressions,
             &Templates::default(),
+            &*TRUST,
         )
         .expect("loads");
     library
@@ -119,7 +134,7 @@ fn d8_published_moves_to_deprecated() {
 
 #[test]
 fn d8_a_move_that_changes_the_required_modifier_is_refused() {
-    let mut library = crate::support::library();
+    let mut library = Library::default();
     let candidate = example();
     assert_eq!(
         Some("release_candidate"),
@@ -131,6 +146,7 @@ fn d8_a_move_that_changes_the_required_modifier_is_refused() {
             &Modules::example(),
             &ProcExpressions,
             &Templates::default(),
+            &*TRUST,
         )
         .expect("loads");
     assert_eq!(
@@ -145,7 +161,7 @@ fn d8_a_move_that_changes_the_required_modifier_is_refused() {
 
 #[test]
 fn a_task_refines_a_loaded_task_definition_of_its_class() {
-    let mut library = crate::support::library();
+    let mut library = Library::default();
     let modules = Modules::example();
     library
         .load(
@@ -153,17 +169,18 @@ fn a_task_refines_a_loaded_task_definition_of_its_class() {
             &modules,
             &ProcExpressions,
             &Templates::default(),
+            &*TRUST,
         )
         .expect("the task definition loads");
     let mut plan = example();
     at(&mut plan, CULTURES)["definition_ref"] =
         json!({"_type": "DEFINITION_ID", "value": TAKE_BLOODS});
-    validate_in(&library, &modules, &plan).expect("the refining task checks");
+    validate_in(&library, &TRUST, &modules, &plan).expect("the refining task checks");
 }
 
 #[test]
 fn d5_a_task_of_another_class_than_its_definition_is_refused() {
-    let mut library = crate::support::library();
+    let mut library = Library::default();
     let modules = Modules::example();
     library
         .load(
@@ -171,13 +188,14 @@ fn d5_a_task_of_another_class_than_its_definition_is_refused() {
             &modules,
             &ProcExpressions,
             &Templates::default(),
+            &*TRUST,
         )
         .expect("the task definition loads");
     let mut plan = example();
     at(&mut plan, CULTURES)["definition_ref"] =
         json!({"_type": "DEFINITION_ID", "value": TAKE_BLOODS});
     assert_eq!(
-        refused_rule(validate_in(&library, &modules, &plan)),
+        refused_rule(validate_in(&library, &TRUST, &modules, &plan)),
         Rule::D5
     );
 }
@@ -189,7 +207,8 @@ fn d5_a_task_definition_that_is_not_loaded_is_refused() {
         json!({"_type": "DEFINITION_ID", "value": TAKE_BLOODS});
     assert_eq!(
         refused_rule(validate_in(
-            &crate::support::library(),
+            &Library::default(),
+            &TRUST,
             &Modules::example(),
             &plan
         )),
@@ -199,12 +218,13 @@ fn d5_a_task_definition_that_is_not_loaded_is_refused() {
 
 #[test]
 fn d1_a_task_definition_for_a_hand_off_is_refused() {
-    let library = crate::support::library();
+    let library = Library::default();
     let result = library.validate(
         &bytes(&task_definition("HAND_OFF_TASK")),
         &Modules::default(),
         &ProcExpressions,
         &Templates::default(),
+        &*TRUST,
     );
     assert_eq!(refused_rule(result), Rule::D1);
 }

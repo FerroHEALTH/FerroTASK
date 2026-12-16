@@ -14,7 +14,7 @@ use crate::lifecycle::LifecycleState;
 use crate::refusal::{LoadCode, pointer};
 use ferrotask_tp::canonical::digest_matches;
 use ferrotask_tp::id::{ModuleIdParts, module_id};
-use ferrotask_tp::trust::SignatureFault;
+use ferrotask_tp::signature::{SignatureCheck as _, SignatureFault};
 
 /// The `language_version` this engine implements (master03, `DECISION_MODULE`).
 pub(crate) const LANGUAGE_VERSION: &str = "3.0.0-draft";
