@@ -189,6 +189,7 @@ each route for every resource:
 
 | Method | Route | Scope | Resource | Who, beside the scope |
 |---|---|---|---|---|
+| `OPTIONS` | `/` | `no token` | none: the ITS-REST conformance manifest holds no data of any person | anyone, with no token |
 | `POST` | `/definition` | `user/plan-*.c` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
 | `GET` | `/definition` | `user/plan-*.s` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
 | `GET` | `/definition/{definition_id}` | `user/plan-*.r` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |

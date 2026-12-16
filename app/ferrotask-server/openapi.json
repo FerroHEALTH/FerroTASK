@@ -15,6 +15,40 @@
     }
   ],
   "paths": {
+    "/": {
+      "options": {
+        "operationId": "options",
+        "summary": "Read the conformance manifest",
+        "description": "The ITS-REST 1.1.0 System API conformance manifest (Options): the product, its running version, the vendor, the ITS-REST release, the drafts' revisions with the conformance classes claimed (PROC 2.0.0 draft, \"Base URL, service key and media types\"), and the top-level resources the route table serves. It takes no token, as the System API says, and holds no data of any person.",
+        "tags": [
+          "system"
+        ],
+        "security": [],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "200": {
+            "description": "The conformance manifest.",
+            "headers": {
+              "Allow": {
+                "description": "The methods the base allows.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Options"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/callback_notification": {
       "post": {
         "operationId": "callback",
@@ -6635,6 +6669,41 @@
         "required": [
           "branch_id"
         ]
+      },
+      "Options": {
+        "type": "object",
+        "description": "The ITS-REST 1.1.0 System API Options.",
+        "required": [
+          "solution",
+          "solution_version",
+          "vendor",
+          "restapi_specs_version",
+          "conformance_profile",
+          "endpoints"
+        ],
+        "properties": {
+          "solution": {
+            "type": "string"
+          },
+          "solution_version": {
+            "type": "string"
+          },
+          "vendor": {
+            "type": "string"
+          },
+          "restapi_specs_version": {
+            "type": "string"
+          },
+          "conformance_profile": {
+            "type": "string"
+          },
+          "endpoints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       }
     }
   }

@@ -2792,8 +2792,8 @@ routes beyond them are the governance profile's. The API is served under
 `/ferroehr/rest/openehr/v1` and as ITS-REST's own server URL ends in `/v1`.
 A platform lists it in its SMART configuration `services` map under
 `org.openehr.proc` and `org.openehr.cds` (SMART on openEHR, Services), and
-`OPTIONS` on the base answers the ITS-REST System API conformance manifest
-(#1069). It is JSON, openEHR canonical JSON over the drafts' classes,
+`OPTIONS` on the base answers the ITS-REST System API conformance manifest,
+its `Options`, whose `conformance_profile` names each draft's revision and the classes claimed. It is JSON, openEHR canonical JSON over the drafts' classes,
 described by an OpenAPI 3.1 document that a unit test holds equal to the
 router. The binding follows ITS-REST Release-1.1.0's own precedents:
 
@@ -3366,7 +3366,7 @@ EHR of that CDR, and then only on a record of that `ehrId`, never on one
 without an EHR; a bare `system/` wildcard on `execution-` and `task-` counts
 only for a client the `systems` runtime setting names. A scope with a type
 FerroTASK does not register grants nothing, and a route the table does not
-name is refused. The platform's SMART configuration advertises
+name is refused. One route takes no token: `OPTIONS` on the base, the ITS-REST System API conformance manifest, which ITS-REST gives `security: []` and which holds no data of any person; FerroTASK's own design. The platform's SMART configuration advertises
 `openehr-proc-permission-v1` and `openehr-cds-permission-v1`. FerroTASK's
 own design. These groups also need a role beside the scope: the settings and
 change requests an administrator, a clinical approver or the privacy
