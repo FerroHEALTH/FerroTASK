@@ -7,11 +7,12 @@
 //! commits, and the transaction that records an outcome holds the lease.
 //! No specification governs this: our own design.
 
+use super::claim::claimed;
 use jiff::{RoundMode, SignedDuration, TimestampRound, Unit};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::{ClaimRow, Claimed, CommitPointError, claimed};
+use super::{ClaimRow, Claimed, CommitPointError};
 use crate::clock;
 use crate::halt::Halts;
 

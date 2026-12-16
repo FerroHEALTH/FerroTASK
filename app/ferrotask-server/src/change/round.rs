@@ -1,0 +1,251 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A round of the change lane: the feed read from its floor, polled or read
+//! through the CDR client, and its erasures.
+
+use super::{
+    ChangeLane, Identity, PAGE, PAGES_PER_ROUND, Polled, Poller, Round, RoundError, Stopped,
+    unpositioned,
+};
+use crate::audit::cdr::Recorded;
+use ferrohealth_smart::scope::ScopeSet;
+use ferrotask_cdr::adapter::ItsRestCdr;
+use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
+use ferrotask_cdr::error::CdrError;
+use ferrotask_cdr::feed::Reader;
+use ferrotask_engine::backoff::Backoff;
+use ferrotask_engine::cdr::CdrPort;
+use ferrotask_engine::change::{ChangeFeed, FeedDomain, FeedRead, poll};
+use ferrotask_store::feed::{self, ChangeSink, Erasures};
+use std::num::NonZeroU64;
+use std::sync::Arc;
+
+impl<S: ChangeSink> ChangeLane<S> {
+    /// Returns `port`, each call that reaches patient data recorded in the
+    /// lane's access log (`docs/architecture.md` section 11.5).
+    pub(super) fn recorded<P>(&self, port: P) -> Recorded<P> {
+        self.recorder.wrap(port)
+    }
+
+    /// The poller's client for `scopes`, with the change query registered
+    /// on it: under the service identity a new token whenever the watched
+    /// templates change, returned beside the client.
+    async fn poll_client(
+        &self,
+        scopes: &ScopeSet,
+    ) -> Result<(ItsRestCdr, Option<ServiceToken>), RoundError> {
+        match &self.poller {
+            #[cfg(feature = "harness")]
+            Poller::Fixed { cdr, registered } => {
+                let mut registered = registered.lock().await;
+                if !*registered {
+                    cdr.register_query(&poll::stored()).await?;
+                    *registered = true;
+                }
+                Ok((cdr.clone(), None))
+            }
+            Poller::Identity(identity) => {
+                let Identity {
+                    grant,
+                    config,
+                    cached,
+                } = identity.as_ref();
+                let mut cached = cached.lock().await;
+                if let Some((held, cdr, token)) = cached.as_ref()
+                    && held == scopes
+                {
+                    return Ok((cdr.clone(), Some(token.clone())));
+                }
+                let mut grant = grant.clone();
+                grant.scope = Some(scopes.clone());
+                let token =
+                    ServiceToken::new(grant).map_err(|error| RoundError::Token(Box::new(error)))?;
+                let cdr = ServiceCdr::new(
+                    config,
+                    crate::cdr::location(Arc::clone(&self.settings)),
+                    token.clone(),
+                )
+                .map_err(RoundError::Client)?
+                .into_cdr();
+                cdr.register_query(&poll::stored()).await?;
+                *cached = Some((scopes.clone(), cdr.clone(), token.clone()));
+                Ok((cdr, Some(token)))
+            }
+        }
+    }
+
+    /// Polls with the change query from the poll position, a page at a
+    /// time, until a page comes back short or [`PAGES_PER_ROUND`] pages are
+    /// read, applying each page with the position.
+    ///
+    /// Under the service identity, each watched template the token's
+    /// granted scope narrowed away is then reported.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RoundError`] when a watched template id is no scope token,
+    /// the client does not build, the query is not registered or does not
+    /// run, a page does not read, or the store refuses it; what was applied
+    /// before it stays applied.
+    pub async fn poll(&self) -> Result<Polled, RoundError> {
+        let templates = ferrotask_store::poll::watched_templates(self.store.pool()).await?;
+        let requested = ScopeSet::parse(&poll::scopes(&templates)).map_err(RoundError::Scope)?;
+        let (cdr, token) = self.poll_client(&requested).await?;
+        let cdr = self.recorded(cdr);
+        let mut polled = Polled::default();
+        let mut offset = 0;
+        for _page in 0..PAGES_PER_ROUND {
+            let since = ferrotask_store::poll::since(self.store.pool()).await?;
+            // NOTE: docs/architecture.md section 25.6: every replica's AQL poll shares the deployment's poll_in_flight slots.
+            let Some(slot) =
+                ferrotask_store::poll::slot(self.store.pool(), self.in_flight()).await?
+            else {
+                polled.slots_full = true;
+                break;
+            };
+            let rows = cdr.query(&poll::request(since, offset, PAGE)).await;
+            slot.release().await?;
+            let page = poll::page(&rows?)?;
+            let moved = ferrotask_store::poll::apply(
+                self.store.pool(),
+                &page.events,
+                page.latest,
+                &self.sink,
+            )
+            .await?;
+            polled.applied += page.events.len();
+            polled.since = Some(moved);
+            if page.events.len() < usize::try_from(PAGE).unwrap_or(usize::MAX) {
+                break;
+            }
+            // NOTE: no specification governs this: our own design; a full
+            // page at one instant reads on by offset rather than again.
+            offset = if moved > since {
+                0
+            } else {
+                offset.saturating_add(PAGE)
+            };
+        }
+        // NOTE: RFC 6749 §5.1, a grant narrower than the request names its
+        // scope; read after the queries, the token is the one they ran under.
+        if let Some(granted) = token.as_ref().and_then(ServiceToken::granted_scope) {
+            self.narrowed.observe(&requested, &granted);
+        }
+        Ok(polled)
+    }
+
+    /// The reader the current settings name, if any.
+    pub(super) fn reader(&self) -> Option<Reader> {
+        let snapshot = self.settings.current().ok()?;
+        let name = snapshot.groups().cdr.change_feed_reader.clone()?;
+        Reader::new(&name).ok()
+    }
+
+    /// The bound on the deployment's AQL queries in flight the current
+    /// settings name.
+    fn in_flight(&self) -> u32 {
+        self.settings
+            .current()
+            .map_or(1, |snapshot| snapshot.groups().cdr.poll_in_flight)
+    }
+
+    /// The round interval the current settings name.
+    /// The backoff of the `poll_interval_seconds` in force, at least one
+    /// second.
+    pub(super) fn rounds(&self) -> Backoff {
+        let seconds = self
+            .settings
+            .current()
+            .map_or(60, |snapshot| snapshot.groups().cdr.poll_interval_seconds);
+        Backoff::rounds(NonZeroU64::new(u64::from(seconds)).unwrap_or(NonZeroU64::MIN))
+    }
+
+    pub(super) fn erasures(&self) -> Erasures<'_> {
+        Erasures {
+            signer: self.lane.signer(),
+            view: self.lane.view(),
+            lookup: &self.lookup,
+        }
+    }
+
+    /// Reads, applies and acknowledges `domain` through `source` until a
+    /// page comes back empty or [`PAGES_PER_ROUND`] pages are read.
+    ///
+    /// # Errors
+    ///
+    /// Returns the read's or the acknowledgement's [`CdrError`], or the
+    /// store's [`FeedError`](ferrotask_store::feed::FeedError); what was applied before it stays applied.
+    pub async fn round<F>(&self, source: &F, domain: FeedDomain) -> Result<Round, RoundError>
+    where
+        F: ChangeFeed<Error = CdrError> + Sync,
+    {
+        let mut round = Round::default();
+        let safe = feed::in_safe_mode(self.store.pool()).await?;
+        for _page in 0..PAGES_PER_ROUND {
+            let position = feed::position(self.store.pool(), domain).await?;
+            let read_from = position.read_after(safe);
+            let events = match source.read(domain, read_from, PAGE).await? {
+                FeedRead::Page(events) => events,
+                FeedRead::Unavailable => {
+                    round.stopped = Some(Stopped::Unavailable);
+                    return Ok(round);
+                }
+                FeedRead::Pruned { oldest_seq } => {
+                    round.stopped = Some(Stopped::Pruned { oldest_seq });
+                    return Ok(round);
+                }
+            };
+            let Some(last) = events.last().and_then(|event| event.seq) else {
+                return Ok(round);
+            };
+            let first = events.first().and_then(|event| event.seq);
+            let mut position = feed::apply(
+                self.store.pool(),
+                domain,
+                &events,
+                &self.sink,
+                self.erasures(),
+            )
+            .await?;
+            round.applied += events.len();
+            if safe {
+                continue;
+            }
+            if position.floor_pending {
+                position = self.read_floor(source, domain).await?;
+                round.unpositioned |= unpositioned(read_from, first, position.ack_floor);
+            }
+            // NOTE: docs/architecture.md section 9.3: nothing below the floor above the CDR's cursor is acknowledged, so no acknowledgement answers 409.
+            if position.acknowledges(last) {
+                source.acknowledge(domain, last).await?;
+                feed::acknowledged(self.store.pool(), domain, last).await?;
+                round.acknowledged = Some(last);
+            }
+        }
+        Ok(round)
+    }
+
+    /// Reads the floor of `domain` after a safe mode: the first `seq` a
+    /// read after the CDR's cursor serves, which moves no cursor; while
+    /// that read serves nothing the floor stays to be read.
+    ///
+    /// # Errors
+    ///
+    /// Returns the read's [`CdrError`] or the store's [`FeedError`](ferrotask_store::feed::FeedError).
+    async fn read_floor<F>(
+        &self,
+        source: &F,
+        domain: FeedDomain,
+    ) -> Result<feed::Position, RoundError>
+    where
+        F: ChangeFeed<Error = CdrError> + Sync,
+    {
+        if let FeedRead::Page(events) = source.read(domain, None, 1).await?
+            && let Some(first) = events.first().and_then(|event| event.seq)
+        {
+            feed::record_floor(self.store.pool(), domain, first).await?;
+        }
+        Ok(feed::position(self.store.pool(), domain).await?)
+    }
+}
