@@ -465,7 +465,10 @@ where
     C: CdrPort<Error = CdrError> + Send + Sync + 'static,
 {
     Router::new()
-        .route(ROUTE, post(handle::<C>))
+        .route(
+            ROUTE,
+            crate::api::query::Admits::none("callback").guard(post(handle::<C>)),
+        )
         .with_state(callbacks)
 }
 
