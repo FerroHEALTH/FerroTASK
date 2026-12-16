@@ -178,7 +178,7 @@ value of a Pin cell against each file the row's "Repeated in" cell names.
 The published crates of `docs/architecture.md` section 24. A crate is pinned
 here before the issue that adds it as a dependency, and that issue moves the
 row to the newest release of its day. `scripts/checks/versions.sh` fails a
-dependency line that names a crate of this table with another version. `ferrohealth-ui` and `ferrohealth-openpgp-pq` are pinned exactly.
+dependency line that names a crate of this table with another version. `ferrohealth-ui` and `ferrohealth-openpgp-pq` are pinned exactly, and `pgp` (rPGP), whose types the public API of `ferrohealth-openpgp-pq` names, is pinned exactly at `=0.22.1` beside it.
 
 | Crate | Pin | Home |
 |---|---|---|
@@ -200,7 +200,7 @@ dependency line that names a crate of this table with another version. `ferrohea
 | `ferrohealth-server` | `0.17.0` | FerroSYS |
 | `ferrohealth-usage-report` | `0.10.0` | FerroSYS |
 | `ferrohealth-perf` | `0.33.1` | FerroSYS |
-| `ferrohealth-openpgp-pq` | `=0.1.0` | FerroSYS |
+| `ferrohealth-openpgp-pq` | `=0.2.0` | FerroSYS |
 | `ferrohealth-smart` | `0.44.0` | FerroSMART |
 | `ferrohealth-session` | `0.42.0` | FerroSMART |
 | `ferrohealth-ui` | `=0.6.11` | FerroUI |

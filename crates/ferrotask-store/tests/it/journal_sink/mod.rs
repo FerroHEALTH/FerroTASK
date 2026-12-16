@@ -234,6 +234,7 @@ async fn replayed(pool: &sqlx::PgPool, sink: &Sink) -> Result<Report, ReplayErro
 
 mod forks;
 mod made_at;
+mod pre_bump;
 mod publisher;
 mod replay;
 mod restore_check;

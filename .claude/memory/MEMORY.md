@@ -239,5 +239,5 @@ Every learning is a tracked file here with an index line below
 - [FerroTASK state 2026-12-15](ferrotask-state-2026-12-15.md): v0.0.5
   released and its milestone closed, one console with a definitions area and
   an operations area (#1036), publication signed outside FerroTASK (#1062),
-  the v0.0.6 and v0.0.7 split, the rPGP move (#1071), FerroUI 0.6.12, the
+  the v0.0.6 and v0.0.7 split, rPGP 0.22 landed (#1071), FerroUI 0.6.12, the
   owner's overnight hand-over and the measured performance budgets

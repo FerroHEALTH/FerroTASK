@@ -13,6 +13,9 @@ use std::collections::BTreeMap;
 
 use ferrotask_operator_api::settings::Group;
 use ferrotask_operator_api::settings::schema::Roles;
+use ferrotask_operator_api::sort::{
+    ActionKey, DeploymentKey, Direction, ExecutionKey, Key, RateKey,
+};
 use ferrotask_server::api::operator;
 
 /// The CDR base URL the case's `cdr` setting names.
@@ -276,5 +279,73 @@ async fn governance() {
                 .is_some_and(|made_at| made_at.ends_with('Z'))),
         "every action names when its change was made: {}",
         answers["/operator_action"]
+    );
+}
+
+#[tokio::test]
+async fn each_operator_list_sorts_by_each_of_its_keys_and_refuses_any_other() {
+    const CASE: &str = "each_operator_list_sorts_by_each_of_its_keys_and_refuses_any_other";
+    if !admitted(CASE) {
+        return;
+    }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(sorted())).await;
+}
+
+/// The keys `K` sorts by, as the query parameter names them.
+fn keys<K: Key>() -> Vec<&'static str> {
+    K::ALL.iter().map(|key| key.as_str()).collect()
+}
+
+async fn sorted() {
+    let case = Box::pin(case()).await;
+    let execution = running(&case).await;
+    let (log, _records) = crate::access::memory();
+    let (base, _server, token, _keys) = operator_api(&case, &log).await;
+    for (path, keys) in [
+        ("/work_plan_execution", keys::<ExecutionKey>()),
+        ("/deployment", keys::<DeploymentKey>()),
+        ("/acceptance_rate", keys::<RateKey>()),
+        ("/operator_action", keys::<ActionKey>()),
+    ] {
+        for key in keys {
+            for order in Direction::ALL.map(Direction::as_str) {
+                let asked = format!("{path}?sort={key}&order={order}");
+                let (status, _, text) = read(&case, &base, &asked, &token).await;
+                assert_eq!(StatusCode::OK, status, "{asked}: {text}");
+            }
+        }
+        for refused in [
+            "sort=subject_id",
+            "order=sideways",
+            "sort=&order=asc",
+            "order=asc&order=desc",
+        ] {
+            let asked = format!("{path}?{refused}");
+            let (status, _, text) = read(&case, &base, &asked, &token).await;
+            assert_eq!(StatusCode::BAD_REQUEST, status, "{asked}: {text}");
+        }
+    }
+    let (status, page, text) = read(
+        &case,
+        &base,
+        "/work_plan_execution?sort=status&order=desc&fetch=1",
+        &token,
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{text}");
+    assert_eq!(execution, page["executions"][0]["uid"], "{text}");
+    let next = page["continuation"].as_str().unwrap();
+    let (status, rest, text) = read(
+        &case,
+        &base,
+        &format!("/work_plan_execution?sort=status&order=desc&fetch=1&continuation={next}"),
+        &token,
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{text}");
+    assert_eq!(
+        Some(0),
+        rest["executions"].as_array().map(Vec::len),
+        "the page after the one execution is empty: {text}"
     );
 }

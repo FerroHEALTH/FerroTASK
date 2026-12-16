@@ -113,6 +113,8 @@ mod poll_scope;
 #[cfg(test)]
 mod post_quantum;
 #[cfg(test)]
+mod pre_bump_signatures;
+#[cfg(test)]
 mod problems;
 #[cfg(test)]
 mod reconcile;

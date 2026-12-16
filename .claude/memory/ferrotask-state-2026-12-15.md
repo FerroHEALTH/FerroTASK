@@ -16,7 +16,7 @@ metadata:
 
 **The milestones.** v0.0.6 is the operator console: its operator API, its image, and the store, API and family fixes. v0.0.7 is the console's definitions area: SMART launch, authoring validated by dry run, signed publication, the plan graph and theme on FerroUI 0.6.12, and journeys. v0.1.0 is the first stable release. Section 18 draws them.
 
-**Family moves in flight.** rPGP 0.22 with `ferrohealth-openpgp-pq` 0.2.0 is #1071; both move together. FerroUI v0.6.12, with the plan graph (FerroHEALTH/FerroUI#724) and the FerroTASK theme, is being cut, and #1065 takes it. The `ferrohealth-session` gaps the console waits on are FerroHEALTH/FerroSMART#1253, #1254 and #1255.
+**Family moves.** rPGP 0.22 with `ferrohealth-openpgp-pq` 0.2.0 landed together (#1071). FerroUI v0.6.12, with the plan graph (FerroHEALTH/FerroUI#724) and the FerroTASK theme, is being cut, and #1065 takes it. The `ferrohealth-session` gaps the console waits on are FerroHEALTH/FerroSMART#1253, #1254 and #1255.
 
 **The owner's hand-over.** On the night of 2026-12-15 the owner left the orchestrator in full control: it works the tracker, the docs and the worktree cleanup without asking, within the hard rules.
 

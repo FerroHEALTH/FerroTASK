@@ -21,12 +21,10 @@ fn bytea(bytes: &[u8]) -> String {
 async fn aged_chain(owner: &Store) -> String {
     const ID: [u8; 16] = [0xd2; 16];
     let instance = "d2d2d2d2-d2d2-d2d2-d2d2-d2d2d2d2d2d2";
-    let now: i64 = sqlx::query_scalar(
-        "SELECT (extract(epoch FROM date_trunc('microseconds', clock_timestamp())) * 1000000)::bigint",
-    )
-    .fetch_one(owner.pool())
-    .await
-    .unwrap();
+    let now = ferrotask_store::clock::now(owner.pool())
+        .await
+        .unwrap()
+        .as_microsecond();
     let mut prev: Option<[u8; 32]> = None;
     for (seq, age) in [400_i64, 400, 400, 1].into_iter().enumerate() {
         let seq = i64::try_from(seq).unwrap() + chain::ORIGIN;

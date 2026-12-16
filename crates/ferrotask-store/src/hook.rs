@@ -13,8 +13,11 @@
 //! record. No specification governs this: our own design.
 
 use ferrotask_operator_api::governance::{ArtefactRate, RatePage};
+use ferrotask_operator_api::sort::{RateKey, Sort};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
+
+use crate::page;
 
 /// What one hook call issued.
 #[derive(Debug)]
@@ -371,21 +374,32 @@ pub async fn offers(pool: &PgPool, cdr_subject: &str) -> Result<Vec<Offer>, sqlx
 }
 
 /// Returns, per decision module, the cards its hook calls issued and how
-/// many drew an `accepted` or an `overridden` feedback item, by complete
-/// identifier and content hash (`docs/architecture.md` section 10.5).
+/// many drew an `accepted` or an `overridden` feedback item.
+///
+/// The modules are in the order `sort` names, the complete identifier and
+/// the content hash after a count (`docs/architecture.md` section 10.5).
+/// The counts are computed per module, so no index holds their order.
 ///
 /// # Errors
 ///
 /// Returns the store's error when the read fails.
-pub async fn rates(pool: &PgPool) -> Result<RatePage, sqlx::Error> {
-    let rows: Vec<(String, Vec<u8>, i64, i64, i64)> = sqlx::query_as(
+pub async fn rates(pool: &PgPool, sort: Sort<RateKey>) -> Result<RatePage, sqlx::Error> {
+    let direction = page::keyword(sort.direction);
+    let lead = match sort.key {
+        RateKey::Definition => String::new(),
+        RateKey::Cards => format!("3 {direction}, "),
+        RateKey::Accepted => format!("4 {direction}, "),
+        RateKey::Overridden => format!("5 {direction}, "),
+    };
+    let rows: Vec<(String, Vec<u8>, i64, i64, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT a.declared_id, a.content_hash, count(DISTINCT c.card_uuid), \
          count(DISTINCT c.card_uuid) FILTER (WHERE f.outcome = 'accepted'), \
          count(DISTINCT c.card_uuid) FILTER (WHERE f.outcome = 'overridden') \
          FROM hook_card c JOIN artefact a ON a.content_hash = c.artefact_hash \
          LEFT JOIN hook_feedback f ON f.card_uuid = c.card_uuid \
-         GROUP BY a.declared_id, a.content_hash ORDER BY a.declared_id, a.content_hash",
-    )
+         GROUP BY a.declared_id, a.content_hash \
+         ORDER BY {lead}a.declared_id {direction}, a.content_hash {direction}",
+    )))
     .fetch_all(pool)
     .await?;
     Ok(RatePage {

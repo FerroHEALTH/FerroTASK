@@ -4382,7 +4382,7 @@ crate already does. Versions are pinned in `docs/VERSIONS.md`.
 | `ferrohealth-telemetry` | FerroSYS | the console and request log that carries the route template and never a body |
 | `ferrohealth-health` | FerroSYS | the health indicator registry and lifecycle (store, CDR, terminology, scheduler) |
 | `ferrohealth-server` | FerroSYS | the HTTP stack, TLS listener, bounded drain, `serve`, `config check` and `healthcheck`, the per-caller `caller_concurrency` and `caller_rate` (section 25.6), with TLS 1.3 alone and X25519MLKEM768 first on the listener and in the provider every other rustls client takes (section 26) |
-| `ferrohealth-openpgp-pq` | FerroSYS | the RFC 9980 ML-DSA-65+Ed25519 (algorithm ID 30) keys, certificates and detached signatures of the anchors, checkpoints, restore epochs, lost-instance records, journal entries and fork records of section 8.5, pinned exactly (section 26; the move to its rPGP 0.22 release is #1071) |
+| `ferrohealth-openpgp-pq` | FerroSYS | the RFC 9980 ML-DSA-65+Ed25519 (algorithm ID 30) keys, certificates and detached signatures of the anchors, checkpoints, restore epochs, lost-instance records, journal entries and fork records of section 8.5, pinned exactly with the rPGP (`pgp`) release its public API names (section 26) |
 | `ferrohealth-usage-report` | FerroSYS | the FerroPULSE usage report |
 | `ferrohealth-perf` | FerroSYS | the perf gate against the previous release (section 16) |
 | `ferrohealth-smart` | FerroSMART | the SMART App Launch 2.2.0 resource server and its JWS verification, the CDS Hooks client profile `resource::cds_hooks` of section 11.2 (section 24.5), the RFC 7523 client assertion (`client::assertion`) FerroTASK authenticates with, and the RFC 8693 onward exchange of sections 9.5 and 11.3 |
@@ -5062,7 +5062,7 @@ pages on 2026-12-09, and IR 8547 against its final text.
   it (section 8).
 - **OpenPGP signatures.** FerroEHR signs its access-log checkpoints, its
   bundles, its system-log seals and `VERSION.signature` with ML-DSA-65+Ed25519
-  through `ferrohealth-openpgp-pq` 0.1.0 (FerroSYS), refuses a classical
+  through `ferrohealth-openpgp-pq` 0.2.0 (FerroSYS), refuses a classical
   signing key at boot and verifies its own records against
   ID 30 certificates alone.
 - **JOSE.** `ferrohealth-smart` 0.44 signs and verifies every JWS in its

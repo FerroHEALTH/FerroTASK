@@ -15,7 +15,22 @@
 
 use serde::{Deserialize, Serialize};
 
-/// One page of the work plan executions the operator lists, oldest first.
+/// The values of `EXECUTION_STATUS`, by which `list_executions` filters
+/// and sorts.
+// NOTE: PROC 2.0.0 draft, "WORK_PLAN_EXECUTION class", `status`: the values of `EXECUTION_STATUS`.
+pub const STATUSES: [&str; 8] = [
+    "planned",
+    "active",
+    "suspended",
+    "completed",
+    "cancelled",
+    "abandoned",
+    "failed",
+    "entered_in_error",
+];
+
+/// One page of the work plan executions the operator lists, in the order
+/// its sort names.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExecutionPage {
