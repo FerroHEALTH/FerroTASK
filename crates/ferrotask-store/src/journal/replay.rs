@@ -21,12 +21,12 @@ use serde_json::value::RawValue;
 use sha2::{Digest as _, Sha256};
 use sqlx::{PgConnection, PgPool};
 
-use crate::journal::made_at::MadeAt;
 use crate::journal::safe_mode::safe_mode;
 use crate::journal::{
     Appended, ClusterIdentity, EntryType, Frame, HASH_ALGORITHM, JournalError, SIGNATURE_ALGORITHM,
     SigningRole, advance, head,
 };
+use crate::signed_time::SignedTime;
 use crate::sink::record::JournalRecord;
 use crate::sink::{Sink, SinkError};
 use crate::upload::{self, ServedTemplates};
@@ -109,7 +109,7 @@ pub struct Verified {
     /// Its cluster identity.
     pub identity: ClusterIdentity,
     /// The time its change was made.
-    pub made_at: MadeAt,
+    pub made_at: SignedTime,
     /// The entry object.
     pub entry: Box<RawValue>,
 }

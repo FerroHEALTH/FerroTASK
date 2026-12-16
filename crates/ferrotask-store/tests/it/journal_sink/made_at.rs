@@ -6,8 +6,8 @@
 //! entry without it or with it in another form.
 
 use ferrotask_store::journal::EntryType;
-use ferrotask_store::journal::made_at::MadeAt;
 use ferrotask_store::journal::replay::{Below, verify};
+use ferrotask_store::signed_time::SignedTime;
 
 use super::*;
 
@@ -103,7 +103,7 @@ async fn a_replay_refuses_an_entry_without_the_time_of_its_change() {
 /// The members of a stored frame the time case reads.
 #[derive(serde::Deserialize)]
 struct Stamped {
-    made_at: MadeAt,
+    made_at: SignedTime,
     entry: Typed,
 }
 
@@ -114,9 +114,9 @@ struct Typed {
 }
 
 /// Returns the database clock, in microseconds.
-async fn database_clock(store: &Store) -> MadeAt {
+async fn database_clock(store: &Store) -> SignedTime {
     let now = ferrotask_store::clock::now(store.pool()).await.unwrap();
-    MadeAt::from_microsecond(now.as_microsecond()).unwrap()
+    SignedTime::from_microsecond(now.as_microsecond()).unwrap()
 }
 
 #[tokio::test]

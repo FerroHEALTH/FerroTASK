@@ -5,12 +5,13 @@
 //!
 //! A record is a control-plane journal entry, a signed aggregate head (a
 //! head checkpoint or a restore epoch), or the record that opens a segment.
-//! Every byte field is lower-case hexadecimal and every time an integer
-//! count of microseconds since the Unix epoch. No specification governs the
+//! Every byte field is lower-case hexadecimal and every time a
+//! [`SignedTime`], RFC 3339 in UTC with six fractional digits. No specification governs the
 //! form: our own design (`docs/architecture.md` section 8.5).
 
-use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+
+use crate::signed_time::SignedTime;
 
 /// One record of the sink.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,11 +91,9 @@ pub struct HeadRecord {
 #[serde(deny_unknown_fields)]
 pub struct SegmentRecord {
     /// When the segment opened.
-    #[serde(with = "micros")]
-    pub opened_at: Timestamp,
+    pub opened_at: SignedTime,
     /// The object-lock retain-until date of every record in the segment.
-    #[serde(with = "micros")]
-    pub retain_until: Timestamp,
+    pub retain_until: SignedTime,
 }
 
 impl Record {
@@ -149,30 +148,10 @@ mod optional_hash {
     }
 }
 
-/// A timestamp as microseconds since the Unix epoch.
-mod micros {
-    use jiff::Timestamp;
-    use serde::{Deserialize as _, Deserializer, Serializer};
-
-    pub(super) fn serialize<S: Serializer>(
-        value: &Timestamp,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        serializer.serialize_i64(value.as_microsecond())
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Timestamp, D::Error> {
-        Timestamp::from_microsecond(i64::deserialize(deserializer)?)
-            .map_err(serde::de::Error::custom)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{HeadKind, HeadRecord, JournalRecord, Record, SegmentRecord};
-    use jiff::Timestamp;
+    use crate::signed_time::SignedTime;
 
     fn journal() -> Record {
         Record::Journal(JournalRecord {
@@ -201,8 +180,8 @@ mod tests {
                 merkle_root: [5; 32],
             }),
             Record::Segment(SegmentRecord {
-                opened_at: Timestamp::from_microsecond(1_000_001).unwrap(),
-                retain_until: Timestamp::from_microsecond(2_000_002).unwrap(),
+                opened_at: SignedTime::from_microsecond(1_000_001).unwrap(),
+                retain_until: SignedTime::from_microsecond(2_000_002).unwrap(),
             }),
         ];
         for record in records {
@@ -223,8 +202,32 @@ mod tests {
     fn an_unknown_field_or_kind_is_refused() {
         assert!(Record::from_line(br#"{"kind":"other"}"#).is_err());
         assert!(
-            Record::from_line(br#"{"kind":"segment","opened_at":1,"retain_until":2,"extra":3}"#)
-                .is_err()
+            Record::from_line(
+                br#"{"kind":"segment","opened_at":"1970-01-01T00:00:01.000001Z","retain_until":"1970-01-01T00:00:02.000002Z","extra":3}"#
+            )
+            .is_err()
         );
+    }
+
+    #[test]
+    fn a_segment_names_its_times_in_the_one_form_and_refuses_another() {
+        let line = Record::Segment(SegmentRecord {
+            opened_at: SignedTime::from_microsecond(1_000_001).unwrap(),
+            retain_until: SignedTime::from_microsecond(2_000_002).unwrap(),
+        })
+        .to_line()
+        .unwrap();
+        assert_eq!(
+            br#"{"kind":"segment","opened_at":"1970-01-01T00:00:01.000001Z","retain_until":"1970-01-01T00:00:02.000002Z"}"#.as_slice(),
+            line.as_slice()
+        );
+        for other in [
+            r#"{"kind":"segment","opened_at":1000001,"retain_until":"1970-01-01T00:00:02.000002Z"}"#,
+            r#"{"kind":"segment","opened_at":"1970-01-01T00:00:01.000001Z","retain_until":2000002}"#,
+            r#"{"kind":"segment","opened_at":"1970-01-01T00:00:01Z","retain_until":"1970-01-01T00:00:02.000002Z"}"#,
+            r#"{"kind":"segment","opened_at":"1970-01-01T01:00:01.000001+01:00","retain_until":"1970-01-01T00:00:02.000002Z"}"#,
+        ] {
+            assert!(Record::from_line(other.as_bytes()).is_err(), "{other}");
+        }
     }
 }

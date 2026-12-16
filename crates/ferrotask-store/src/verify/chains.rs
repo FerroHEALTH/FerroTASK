@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::anchor::{AnchorFrame, HASH_ALGORITHM, Leaf, SIGNATURE_ALGORITHM};
 use crate::chain::{self, Start};
 use crate::history;
+use crate::signed_time::SignedTime;
 use crate::verify::{Finding, RecordVerifier, VerifyError};
 
 /// How a work plan execution's segments fail rule H3.
@@ -152,7 +153,7 @@ pub(super) async fn anchors(
         signature_algorithm,
     ) in rows
     {
-        let frame = AnchorFrame {
+        let frame = SignedTime::from_microsecond(anchored_at).map(|anchored_at| AnchorFrame {
             kind: "history_anchor".to_owned(),
             instance_id: instance_id.hyphenated().to_string(),
             first_seq,
@@ -160,13 +161,15 @@ pub(super) async fn anchors(
             head_hash: hex::encode(&head_hash),
             anchored_at,
             hash_algorithm: hash_algorithm.clone(),
-        };
-        // NOTE: no specification governs this: our own design; a frame that does not serialise or a head of the wrong length is an invalid anchor, never a skipped one.
+        });
+        // NOTE: no specification governs this: our own design; a time out of range, a frame that does not serialise or a head of the wrong length is an invalid anchor, never a skipped one.
         let valid = hash_algorithm == HASH_ALGORITHM
             && signature_algorithm == SIGNATURE_ALGORITHM
-            && frame
-                .bytes()
-                .is_ok_and(|bytes| verifier.verifies(&key_id, &bytes, &signature));
+            && frame.is_some_and(|frame| {
+                frame
+                    .bytes()
+                    .is_ok_and(|bytes| verifier.verifies(&key_id, &bytes, &signature))
+            });
         anchors.push(StoredAnchor {
             anchor_id,
             instance_id,

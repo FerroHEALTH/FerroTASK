@@ -335,8 +335,12 @@ impl ObjectLockSink {
             segment.opened_at.as_microsecond(),
             0
         );
-        self.put(&key, &Record::Segment(segment), segment.retain_until)
-            .await
+        self.put(
+            &key,
+            &Record::Segment(segment),
+            segment.retain_until.timestamp(),
+        )
+        .await
     }
 
     /// Appends `record` to the newest segment, locked until the segment's
@@ -365,7 +369,8 @@ impl ObjectLockSink {
             self.prefix,
             segment.opened_at.as_microsecond()
         );
-        self.put(&key, record, segment.retain_until).await
+        self.put(&key, record, segment.retain_until.timestamp())
+            .await
     }
 
     /// Reads the segment record at `key`.

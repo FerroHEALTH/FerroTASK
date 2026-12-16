@@ -5,8 +5,9 @@
 //! the transaction it is written in.
 
 use super::{RestoreError, SinkHeads};
-use crate::anchor::SIGNER_LOCK;
+use crate::anchor::{self, SIGNER_LOCK};
 use crate::journal::{self, SinkHead};
+use crate::signed_time::SignedTime;
 use crate::sink::record::{HeadKind, HeadRecord};
 use sqlx::{PgConnection, PgPool};
 
@@ -56,8 +57,8 @@ pub(super) async fn sink_heads(
 /// Returns the newest instant the restored store holds: its restore point.
 pub(super) async fn restore_point(
     connection: &mut PgConnection,
-    at: i64,
-) -> Result<i64, RestoreError> {
+    at: SignedTime,
+) -> Result<SignedTime, RestoreError> {
     let newest: Option<i64> = sqlx::query_scalar(
         "SELECT (extract(epoch FROM max(t)) * 1000000)::bigint FROM ( \
            SELECT max(recorded_at) AS t FROM history \
@@ -68,7 +69,10 @@ pub(super) async fn restore_point(
     )
     .fetch_one(&mut *connection)
     .await?;
-    Ok(newest.map_or(at, |newest| newest.min(at)))
+    match newest {
+        Some(newest) => Ok(anchor::stored(newest)?.min(at)),
+        None => Ok(at),
+    }
 }
 
 /// Returns the sink's highest journal entry.

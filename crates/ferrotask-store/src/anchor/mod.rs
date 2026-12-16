@@ -27,6 +27,7 @@ use crate::clock::NOW_MICROS;
 use crate::journal::check::{Restore, published_heads};
 use crate::merkle;
 use crate::restore::{self, StoredEpoch};
+use crate::signed_time::SignedTime;
 use crate::sink::record::{HeadKind, HeadRecord, Record};
 use crate::sink::{SINK_LOCK, Sink, SinkError};
 
@@ -121,8 +122,8 @@ pub struct AnchorFrame {
     pub last_seq: i64,
     /// The chain hash of the last row, lower-case hexadecimal.
     pub head_hash: String,
-    /// When the anchor was made, in microseconds since the Unix epoch.
-    pub anchored_at: i64,
+    /// When the anchor was made.
+    pub anchored_at: SignedTime,
     /// The algorithm of `head_hash`.
     pub hash_algorithm: String,
 }
@@ -134,8 +135,8 @@ pub struct CheckpointFrame {
     /// Always `head_checkpoint`.
     #[serde(rename = "type")]
     pub kind: String,
-    /// When the checkpoint was signed, in microseconds since the Unix epoch.
-    pub signed_at: i64,
+    /// When the checkpoint was signed.
+    pub signed_at: SignedTime,
     /// The number of leaves.
     pub leaf_count: i64,
     /// The Merkle root over the leaves, lower-case hexadecimal.
@@ -323,14 +324,24 @@ pub async fn checkpoint(pool: &PgPool, signer: &dyn RecordSigner) -> Result<i64,
 /// The instant of the database's clock, which every record of a run takes,
 /// moved past the newest signed head so the heads' order is their signing
 /// order.
-pub(crate) async fn now(tx: &mut PgConnection) -> Result<i64, AnchorError> {
-    Ok(sqlx::query_scalar(AssertSqlSafe(format!(
+pub(crate) async fn now(tx: &mut PgConnection) -> Result<SignedTime, AnchorError> {
+    stored(sqlx::query_scalar(AssertSqlSafe(format!(
         "SELECT greatest({NOW_MICROS}, \
            (SELECT (extract(epoch FROM max(signed_at)) * 1000000)::bigint + 1 FROM ( \
               SELECT signed_at FROM head_checkpoint UNION ALL SELECT signed_at FROM restore_epoch) h))"
     )))
     .fetch_one(&mut *tx)
     .await?)
+}
+
+/// Reads `micros`, a stored time in microseconds since the Unix epoch, as
+/// the time a signed record names.
+///
+/// # Errors
+///
+/// Returns [`AnchorError::Range`] for an instant a time cannot hold.
+pub(crate) fn stored(micros: i64) -> Result<SignedTime, AnchorError> {
+    SignedTime::from_microsecond(micros).ok_or(AnchorError::Range { what: "time" })
 }
 
 /// Returns the root of the newest signed head, a checkpoint's or a restore
@@ -392,7 +403,7 @@ async fn write_checkpoint(
          VALUES ('epoch'::timestamptz + ($1::bigint::text || ' microseconds')::interval, $2, $3::jsonb, $4, $5, $6, \
          $7, $8, $9) RETURNING checkpoint_id",
     )
-    .bind(frame.signed_at)
+    .bind(frame.signed_at.as_microsecond())
     .bind(i32::try_from(leaf_count).map_err(|_too_many| AnchorError::Range { what: "leaf count" })?)
     .bind(leaves)
     .bind(root.as_slice())
@@ -508,7 +519,7 @@ where
                     checkpoint_id,
                     frame: CheckpointFrame {
                         kind: "head_checkpoint".to_owned(),
-                        signed_at,
+                        signed_at: stored(signed_at)?,
                         leaf_count: i64::from(leaf_count),
                         merkle_root: hex::encode(merkle_root),
                         previous_root: previous_root.as_deref().map(hex::encode),
@@ -544,10 +555,9 @@ impl StoredHead {
         }
     }
 
-    /// Returns when the head was signed, in microseconds since the Unix
-    /// epoch.
+    /// Returns when the head was signed.
     #[must_use]
-    pub const fn signed_at(&self) -> i64 {
+    pub const fn signed_at(&self) -> SignedTime {
         match self {
             Self::Checkpoint(checkpoint) => checkpoint.frame.signed_at,
             Self::Epoch(epoch) => epoch.frame.signed_at(),

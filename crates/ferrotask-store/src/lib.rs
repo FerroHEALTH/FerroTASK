@@ -105,6 +105,7 @@ pub mod retention;
 pub mod scope;
 pub mod seal;
 pub mod settings;
+pub mod signed_time;
 pub mod sink;
 pub mod store;
 pub mod subject;

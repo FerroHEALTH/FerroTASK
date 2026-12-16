@@ -76,7 +76,7 @@ pub(super) async fn anchor_segments(
         .bind(first_seq)
         .bind(last_seq)
         .bind(&head_hash)
-        .bind(anchored_at)
+        .bind(anchored_at.as_microsecond())
         .bind(signer.fingerprint().as_slice())
         .bind(signature)
         .bind(SIGNATURE_ALGORITHM)

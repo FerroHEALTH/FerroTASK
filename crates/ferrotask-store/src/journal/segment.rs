@@ -23,6 +23,7 @@ use crate::journal::replay::{Below, Keyring, Refusal, verify};
 use crate::journal::{
     Appended, EntryType, Frame, JournalError, JournalSigner, SigningRole, SinkView, append,
 };
+use crate::signed_time::SignedTime;
 use crate::sink::Sink;
 use crate::sink::record::Record;
 
@@ -57,8 +58,8 @@ pub struct Anchored {
 struct AnchorEntry {
     #[serde(rename = "type")]
     kind: String,
-    opened_at_micros: i64,
-    retain_until_micros: i64,
+    opened_at: SignedTime,
+    retain_until: SignedTime,
     previous_first_seq: Option<i64>,
     checkpoint_root: Option<String>,
 }
@@ -153,12 +154,13 @@ pub async fn anchor(
     }
     let previous_first_seq = newest_segment_first_seq(sink).await?;
     let mut tx = pool.begin().await.map_err(JournalError::from)?;
-    let opened = clock::now(&mut *tx).await.map_err(JournalError::from)?;
+    let opened = SignedTime::try_from(clock::now(&mut *tx).await.map_err(JournalError::from)?)
+        .map_err(PublishError::from)?;
     let retain_until = policy.retain_until(opened)?;
     let entry = serde_json::value::to_raw_value(&AnchorEntry {
         kind: EntryType::SegmentAnchor.name().to_owned(),
-        opened_at_micros: opened.as_microsecond(),
-        retain_until_micros: retain_until.as_microsecond(),
+        opened_at: opened,
+        retain_until,
         previous_first_seq,
         checkpoint_root: checkpoint_root.map(hex::encode),
     })

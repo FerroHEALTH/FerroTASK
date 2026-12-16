@@ -12,8 +12,8 @@ use ferrotask_operator_api::sort::{
 use ferrotask_store::deployment::{DeploymentId, NewVersion, listed, lock, write};
 use ferrotask_store::execution::listing;
 use ferrotask_store::journal::SinkView;
-use ferrotask_store::journal::made_at::MadeAt;
 use ferrotask_store::page::Window;
+use ferrotask_store::signed_time::SignedTime;
 use ferrotask_store::store::Store;
 use ferrotask_store::{audit, hook, queue};
 use serde_json::value::RawValue;
@@ -175,7 +175,7 @@ async fn the_journal_reads_newest_first_as_operator_actions() {
         shown
     );
     assert!(page.actions[0].sequence > page.actions[1].sequence);
-    let made: Vec<MadeAt> = page
+    let made: Vec<SignedTime> = page
         .actions
         .iter()
         .map(|action| action.made_at.parse().unwrap())

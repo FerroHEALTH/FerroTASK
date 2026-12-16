@@ -20,8 +20,7 @@ pub mod record;
 
 use std::path::PathBuf;
 
-use jiff::Timestamp;
-
+use crate::signed_time::SignedTime;
 use crate::sink::file::FileSink;
 use crate::sink::object_lock::ObjectLockSink;
 use crate::sink::record::{HeadRecord, JournalRecord, Record, SegmentRecord};
@@ -108,9 +107,9 @@ pub enum SinkError {
     #[error("a segment opening at {opened_at} is not after the newest, opened at {newest}")]
     SegmentOrder {
         /// The newest segment's opening.
-        newest: Timestamp,
+        newest: SignedTime,
         /// The refused opening.
-        opened_at: Timestamp,
+        opened_at: SignedTime,
     },
     /// A segment does not start with its segment record.
     #[error("the sink segment {segment} does not start with its segment record")]
