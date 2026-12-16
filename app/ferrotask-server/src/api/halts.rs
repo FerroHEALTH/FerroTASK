@@ -23,6 +23,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, RawQuery};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use ferrotask_operator_api::governance::WaitingState;
 use ferrotask_operator_api::halt::{
     Halts, HeldCommit, PointDecided, PointDecision, PointOutcome, SetHalt,
 };
@@ -173,19 +174,20 @@ pub async fn list(
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
-    let held_commits = commit::held::points(api.store.pool(), page.window())
-        .await
-        .map_err(|error| ApiError::store(&error))?
-        .into_iter()
-        .map(|point| HeldCommit {
-            commit_id: point.commit_id.to_string(),
-            artefact: hex::encode(point.artefact_hash),
-            template_id: point.template_id,
-            cdr_status: point.cdr_status,
-            refusal_class: point.refusal_class,
-            request_id: point.request_id,
-        })
-        .collect();
+    let held_commits =
+        commit::waiting::points(api.store.pool(), &[WaitingState::Held], page.window())
+            .await
+            .map_err(|error| ApiError::store(&error))?
+            .into_iter()
+            .map(|point| HeldCommit {
+                commit_id: point.commit_id.to_string(),
+                artefact: hex::encode(point.artefact_hash),
+                template_id: point.template_id,
+                cdr_status: point.cdr_status,
+                refusal_class: point.refusal_class,
+                request_id: point.request_id,
+            })
+            .collect();
     let in_force = in_force(&api).await?;
     let halts = Halts {
         global: in_force.global,

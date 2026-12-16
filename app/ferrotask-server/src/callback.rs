@@ -53,7 +53,6 @@ use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use uuid::Uuid;
 
 use crate::api::error::{ApiError, Code, proc};
-use crate::scheduler::DATA_CATEGORY;
 use crate::settings::snapshot::SettingsCache;
 use crate::smart::guard::Acting;
 use crate::task::{self, Output, TaskError};
@@ -289,7 +288,6 @@ impl<C: CdrPort<Error = CdrError> + Sync> Callbacks<C> {
                 now: &now.to_zoned_datetime(jiff::tz::TimeZone::UTC),
             },
             Recording {
-                data_category: DATA_CATEGORY,
                 subject: key.as_ref(),
                 service: Some(&service.client_id),
                 keyring: self.keyring.as_ref(),
@@ -467,7 +465,10 @@ where
     C: CdrPort<Error = CdrError> + Send + Sync + 'static,
 {
     Router::new()
-        .route(ROUTE, post(handle::<C>))
+        .route(
+            ROUTE,
+            crate::api::query::Admits::none("callback").guard(post(handle::<C>)),
+        )
         .with_state(callbacks)
 }
 

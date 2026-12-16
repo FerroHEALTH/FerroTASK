@@ -8,11 +8,14 @@
 
 use std::time::Duration;
 
+use ferrotask_operator_api::governance::WaitingState;
+use ferrotask_store::commit::waiting;
 use ferrotask_store::commit::{
     self, COMPOSITION_COLUMN, CommitPointError, Failure, NewPoint, Next, Owner, State,
 };
 use ferrotask_store::halt::Halts;
 use ferrotask_store::history;
+use ferrotask_store::page::Window;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::store::Store;
 use ferrotask_store::subject;
@@ -53,8 +56,11 @@ async fn executions(owner: &Store) {
         run(
             owner,
             format!(
-                "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
-                 VALUES ('{execution}', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'group', 'planned', '{{}}'::jsonb)"
+                "{deploy}INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record, {deployed_columns}) \
+                 VALUES ('{execution}', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'group', 'planned', '{{}}'::jsonb, {deployed_values})",
+                deploy = crate::records::DEPLOY,
+                deployed_columns = crate::records::DEPLOYED_COLUMNS,
+                deployed_values = crate::records::DEPLOYED_VALUES,
             ),
         )
         .await
@@ -266,5 +272,132 @@ async fn a_point_whose_budget_ran_out_waits_in_commit_pending_and_keeps_every_at
         Some(subject.key_id()),
         rows[0].key_id,
         "the attempt is sealed"
+    );
+}
+
+/// Records three points in `pool`: one left in intent, one moved to
+/// `commit pending` and one held, each with a last attempt invented for
+/// the case; returns the pending and the held point.
+async fn waiting_stored(pool: &sqlx::PgPool) -> (Uuid, Uuid) {
+    let subject = subject::key_for(pool, EHR, &lookup(), &kek())
+        .await
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let mut ids = Vec::new();
+    for key in ["k::intent", "k::pending", "k::held"] {
+        ids.push(
+            commit::record(&mut tx, &subject, &point(EXECUTION, key))
+                .await
+                .unwrap(),
+        );
+    }
+    let [_intent, pending, held] = ids[..] else {
+        panic!("three points")
+    };
+    let refused = Failure {
+        status: Some(503),
+        class: Some("unavailable"),
+        request_id: Some("req-pending-1"),
+    };
+    commit::failed(
+        &mut tx,
+        pending,
+        &refused,
+        Next::Pending(Duration::from_secs(600)),
+    )
+    .await
+    .unwrap();
+    commit::hold(
+        &mut tx,
+        held,
+        &Failure {
+            status: Some(401),
+            class: Some("unauthorised"),
+            request_id: Some("req-held-1"),
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    (pending, held)
+}
+
+#[tokio::test]
+async fn the_waiting_points_list_commit_pending_then_held_with_their_last_attempt_only() {
+    if !admitted("the_waiting_points_list_commit_pending_then_held_with_their_last_attempt_only") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    executions(&owner).await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let pool = application.pool();
+    let (pending, held) = waiting_stored(pool).await;
+    let listed = waiting::points(pool, &WaitingState::ALL, Window::ALL)
+        .await
+        .unwrap();
+    assert_eq!(
+        vec![
+            (pending, WaitingState::CommitPending),
+            (held, WaitingState::Held)
+        ],
+        listed
+            .iter()
+            .map(|point| (point.commit_id, point.state))
+            .collect::<Vec<_>>(),
+        "an intent does not wait, and commit pending lists first"
+    );
+    let [first, second] = listed.as_slice() else {
+        panic!("two points")
+    };
+    assert_eq!(
+        (Some(503), Some("unavailable"), Some("req-pending-1"), 1),
+        (
+            first.cdr_status,
+            first.refusal_class.as_deref(),
+            first.request_id.as_deref(),
+            first.attempts
+        )
+    );
+    assert!(
+        first
+            .next_attempt
+            .as_deref()
+            .is_some_and(|at| at.ends_with('Z')),
+        "a pending point names its next attempt"
+    );
+    assert_eq!(
+        (Some(401), Some("unauthorised"), Some("req-held-1"), None),
+        (
+            second.cdr_status,
+            second.refusal_class.as_deref(),
+            second.request_id.as_deref(),
+            second.next_attempt.as_deref()
+        ),
+        "a held point waits for an operator, not a schedule"
+    );
+    let only_held = waiting::points(pool, &[WaitingState::Held], Window::ALL)
+        .await
+        .unwrap();
+    assert_eq!(
+        vec![held],
+        only_held
+            .iter()
+            .map(|point| point.commit_id)
+            .collect::<Vec<_>>()
+    );
+    let paged = waiting::points(pool, &WaitingState::ALL, Window::new(1, 1))
+        .await
+        .unwrap();
+    assert_eq!(
+        vec![held],
+        paged
+            .iter()
+            .map(|point| point.commit_id)
+            .collect::<Vec<_>>()
+    );
+    let debug = format!("{listed:?}");
+    assert!(
+        !debug.contains(EHR) && !debug.contains("14 days"),
+        "a listed point names neither the EHR nor the composition"
     );
 }

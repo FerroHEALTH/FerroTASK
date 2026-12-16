@@ -526,9 +526,8 @@ does it with no I/O, from the sources a `LoadContext` hands it:
   member, a wrong shape or an unknown language version refused (master12,
   "JSON form");
 - the identifier, lifecycle state and version modifier checked, and a
-  `published` module's digest and signature verified under a key the
-  deployment trusts for the signer's namespace (master12, "Digests and
-  signatures");
+  `published` module's digest and signature verified under
+  `[[keys.artefact_trust]]` (master12, "Digests and signatures");
 - every import resolved by its pin and digest, with no cycle, and its
   inputs bound (master03, "Imports and visibility");
 - the dependency manifest checked against the templates the CDR serves:
@@ -582,10 +581,11 @@ execution.
 
 A definition is stored as its canonical form, RFC 8785 over its JSON form
 with `authentication` left out (`ferrotask_tp::canonical`, shared with the
-decision modules), and its `authentication` beside it. A `published`
-definition loads only with the digest of that form, a signature and an
-approval, none loads in `rejected` (rule D9), and `create_execution`
-refuses a published one with no approval of its digest (`P-NOT-APPROVED`).
+decision modules), and its `authentication` beside it. A `published` one
+loads only with that form's digest, an approval and a signature verified
+under `[[keys.artefact_trust]]` (`L-SIGNATURE-SIGNER`, `L-SIGNATURE-FORM`,
+`L-SIGNATURE`); none loads in `rejected` (rule D9), and `create_execution`
+refuses one with no approval of its digest (`P-NOT-APPROVED`).
 
 ### 7.2 The three phases
 
@@ -1130,7 +1130,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `approval` | artefact hash and the OPT hashes it covers, state (`draft`, `approved`, `retired`), approver, role, time, reason, the customer's risk assessment reference, the action class of every output (section 10.1) | append only; the current state is the latest row |
 | `automation_grant` | the governance profile's `AUTOMATION_GRANT`, posted as an approval row of its definition: the artefact hash of the module or work plan and the set of OPT hashes the grant was approved against, its actions (`score` on a module naming its outputs, `priority` on a work plan naming its tasks), approver, time, reason, risk reference, the controller's GDPR Art 22(2) and Art 9(2) grounds, the suitable-measures reference and the reference to the controller's Art 35 assessment, and its withdrawal with who withdrew it and when, a row of its own naming the grant it withdraws | append only; the latest row on a program is in force; lapses when the artefact hash or any OPT hash changes, and never revives (section 10.2) |
 | `deployment` | the approved artefact a deployment serves and the governance profile's `DEPLOYMENT` of it, one class for a module and a work plan: its parameter values, data category, a module's triggers, card language and automation ceiling (CDS master03, never above the module's), and the stored queries its data requirements registered (9.2), with the person who deployed it and when, whom a grant's approver may not be (the governance profile, `AUTOMATION_GRANT`, `Inv_approver_independent`) | versioned rows |
-| `work_plan_execution` | each `WORK_PLAN_EXECUTION` (section 7.2): its uid, the definition version's artefact hash, subject kind, status, `replaces` and `replaced_by`, and the record as canonical JSON, sealed under the subject key with the seal's algorithm for an individual (8.5, 26), in the clear for a group; never any content of the definition (rule E1) | optimistic concurrency by row version; keeps its definition, subject and key for life |
+| `work_plan_execution` | each `WORK_PLAN_EXECUTION` (section 7.2): its uid, the definition version's artefact hash, the deployment version it was created through and that deployment's data category, which every event of its history is retained as (the governance profile, "Deployments"), subject kind, status, `replaces` and `replaced_by`, and the record as canonical JSON, sealed under the subject key with the seal's algorithm for an individual (8.5, 26), in the clear for a group; never any content of the definition (rule E1) | optimistic concurrency by row version; keeps its definition, subject and key for life |
 | `task_plan_execution` | each `TASK_PLAN_EXECUTION`: its uid, execution, plan id, execution number, `started_by`, status, the record as canonical JSON | created when its plan starts; optimistic concurrency by row version |
 | `context_value` | each `CONTEXT_VALUE`: execution, variable, the item execution it belongs to, value state, and the record as canonical JSON, sealed under the subject key for an individual's execution | one row per variable and scope, replaced in place; never in the history (the draft's rule 4) |
 | `item_execution` | each `GROUP_EXECUTION` and `TASK_EXECUTION`: its uid, execution, task plan execution, item id, execution number, parent and `retry_of` in the same plan execution, state, and the record as canonical JSON, sealed under the subject key when it names a patient (a focus, an EHR, entries) | created only when execution reaches its item (rule E2); changed only through the transition table, the aggregate state and the allocation operations; a terminal one never changes state but by `mark_in_error` (rule E5) |
@@ -2885,7 +2885,7 @@ unreadable), `conflict` `409` (refused by the state), `lost-in-restore`
 |---|---|
 | Definitions | one tree, `/definition/{id}`, for work plan and task definitions and decision modules, each route checked in the `plan-` or `module-` family by the artefact's kind: `POST /definition` loads either, its kind read from the content's `_type` (the PROC draft's `load_definition`, the CDS load of section 6.8), one identifier holding one artefact of either kind, `POST /definition?dry_run=true` validates either without storing (the PROC draft's `validate_definition`, the CDS draft's `validate_module`), answering the `VALIDATION_REPORT` of every rule or `L-` code with its JSON pointer, `GET /definition` lists both, `GET /definition/{id}` reads with its content hash and lifecycle state in its tag, and with `view=load_report` the automation policy's report, and `PUT .../lifecycle_state` moves either under `If-Match` |
 | Approvals and grants | records about an artefact, under its path so its family's scope covers them: `POST /definition/{id}/approval` of a row by its `_type`: an `APPROVAL` with the confirmed action classes, an `AUTOMATION_GRANT` on a module naming the `score` outputs it covers, and a `GRANT_WITHDRAWAL` naming a grant under `If-Match`, which keeps the grant and its withdrawal; `GET .../approval` lists every row and `.../approval/{row}` reads one (a grant's row is `grant-{n}`), and `POST .../retirement` with its reason and risk reference retires the artefact (section 25.10) and keeps it readable; each a separate person from the uploader, the authors and the deployer where section 10.2 says so |
-| Deployments | `POST /deployment`, `GET` and `PUT /deployment/{deployment_id}`, `GET .../history` and `DELETE /deployment/{version_uid}`, which withdraws it, versioned as an ITS-REST `COMPOSITION` (the governance profile, `docs/governance/ferrohealth_governance_profile.adoc`, "Deployments"; section 8.1) |
+| Deployments | `POST /deployment`, `GET` and `PUT /deployment/{deployment_id}`, `GET .../history` and `DELETE /deployment/{version_uid}`, which withdraws it, versioned as an ITS-REST `COMPOSITION`, each authorised under the scope of the deployed definition's kind, `module-` for a decision module and `plan-` for a work plan, a module's answering the CDS binding's codes (the governance profile, `docs/governance/ferrohealth_governance_profile.adoc`, "Deployments"; section 8.1) |
 | Work plan executions | `POST /work_plan_execution` (an individual subject's EHR in `openehr-ehr-id`, or a group subject), `GET` and `PUT` by uid, `POST .../status` for `activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution` and `mark_execution_in_error`, `POST .../notification`, `GET .../history` (by sequence or history segment) and `.../history/{sequence}`, `GET /work_plan_execution` the one search, by the `POPULATION_FILTER` members and `ehr_id`, answering `query_population` under `view=population`, and `GET /task_plan_execution/{uid}` (sections 7.2, 7.5, 7.8 and 8.4) |
 | Groups | `GET /group_execution/{uid}`, `POST .../branch_choice`, `POST .../discretionary_item` (section 7.4) |
 | Task executions | `GET /task_execution/{uid}`, `POST .../transition` by a verb of section 7.3's table that a performer may cause, `POST .../allocation` for `claim`, `release`, `assign` and `reassign`, `PATCH` of `priority` (`null` clears a clinician's pin) or `business_status`, `POST /task_execution` with `retry_of` |
@@ -2923,9 +2923,9 @@ cards; discovery is a view of the deployments' `TRIGGER_BINDING`s.
   deployment names), its `service_id` the service id, titled by the module's
   concept and described by its purpose. A deployment of a decision module
   states, as its settings, its `triggers`, its `language`, its parameter
-  values and the data category of its decision records; a module whose approval is in force
-  serves, loaded against the OPTs its approval names with the
-  `[[keys.module_trust]]` keys (section 25.11). FerroTASK's own design.
+  values and the data category of its decision records; a module whose
+  approval is in force serves, loaded against the OPTs its approval names
+  under `[[keys.artefact_trust]]` (section 25.11). FerroTASK's own design.
 - **A service call** resolves the hook's `context.patientId` to an EHR id
   through `GET /ehr?subject_id&subject_namespace` with a configured namespace,
   evaluates through the evaluation service, and answers cards. FerroTASK
@@ -3491,8 +3491,8 @@ writes the published identifier, the published form's canonical digest,
 the signature and the approval of that digest, whose approver is no author
 `description` names (10.2). The result is uploaded here or by
 `POST /definition`, and the loader verifies it against
-`[[keys.artefact_trust]]`, one section for plans and modules (25.11, #1080,
-planned). Granting follows 10.2; deploying stays in operations.
+`[[keys.artefact_trust]]`, one section for plans and modules (25.11).
+Granting follows 10.2; deploying stays in operations.
 
 **Operations: no patient's identity and no clinical data.** No patient
 name, identifier, EHR id or clinical value appears on any page, and the
@@ -3519,7 +3519,7 @@ which the server holds and the console never receives. The area shows:
 - queues: the count of commit points in each state, each `held` point
   (25.10) with the CDR status, the typed refusal class and the request id
   only, never an error body (9.1), the `commit pending` points listed the
-  same way (25.8, #1066), timers overdue and scheduler health;
+  same way (25.8), timers overdue and scheduler health;
 - acceptance and override rates per artefact (10.5), the halt switches
   (25.10) and the audit of operator actions;
 - the runtime settings of 25.11, each group's version and whether it holds
@@ -4756,7 +4756,7 @@ carries a clinical value, an EHR id or a token.
   interval, if longer), plus up to a tenth of that drawn at random, never
   less than the interval (`Backoff::rounds`, section 9.3).
 - An engine commit point whose `commit_attempts` (5 by default) run out
-  moves to a visible `commit pending` state. The console shows it (#1066)
+  moves to a visible `commit pending` state. The console shows it
   with the last CDR status, typed refusal class and request id, never the
   error body (section 9.1). It is never dropped. It is retried every
   `commit_retry_cap_seconds` by the commit lane of `serve`, or at once by
@@ -4890,7 +4890,7 @@ names every change.
 | `[telemetry]` | bootstrap | the console filter and the OTLP export, needed to report a start that fails |
 | `[store]` | bootstrap | the application, owner and retention store URLs with their `_file` secrets, and the pool size: how the process reaches the settings at all |
 | `[journal] sink` | bootstrap | the location of the published-head sink (8.5); a restore checks the store against it, so it cannot live in the store it checks |
-| `[keys]` | bootstrap | every key source: the lookup keys, the key-encryption key, the process role's journal key, the three roles' journal certificates a replay verifies against (`journal_certificates_file`), the anchor signing key (8.5), each of the algorithm section 26 requires, and the public keys a `published` decision module's signature verifies under, by signer namespace (`[[keys.module_trust]]`, 6.8; one `[[keys.artefact_trust]]` section for plans and modules is planned, #1080), which only the operator who runs the deployment changes, in the file, read at start; a newly trusted key admits no module by itself, since every module also waits for its clinical approver (10.2), the second person the change needs; keys never enter the store |
+| `[keys]` | bootstrap | every key source: the lookup keys, the key-encryption key, the process role's journal key, the three roles' journal certificates a replay verifies against (`journal_certificates_file`), the anchor signing key (8.5), each of the algorithm section 26 requires, and the public keys a `published` decision module's or definition's signature verifies under, by signer namespace (`[[keys.artefact_trust]]`, 6.8 and 7.1), which only the operator who runs the deployment changes, in the file, read at start; a newly trusted key admits no artefact by itself, since every artefact also waits for its clinical approver (10.2), the second person the change needs; keys never enter the store |
 | `[credentials]` | bootstrap | the service identity's client key and mTLS certificate for the CDR (9.5), the privacy role's own CDR client credentials under `[credentials.privacy_cdr]` (8.5), each CDR identity `ferrohealth-smart`'s `oauth` table (`issuer` or `token_endpoint`, `client_id`, `client_auth = "private_key_jwt"`, `private_key_file`, `kid`) and the family's outbound `tls` table (`trust_roots_file`, `client_identity_file`), and the client credentials of the terminology server and of each external system, as `_file` secrets, and under `[credentials.outbound]` the family's outbound `tls` table an `https` call to a peer the runtime names verifies against, such as an event subscription's endpoint, and under `[[credentials.systems]]` one entry per external system or organisation, its `service` name or its `organisation`'s `PARTY_REF` with its `endpoint`, the family's outbound table (origin `url`, TLS, credential and retry) |
 | `[auth]` | bootstrap | `ferrohealth-smart`'s section: each authorisation server whose tokens the resource server trusts, with its audience (11.5), and the `post_quantum_only` switch, on unless set (26); beside it `public_url`, FerroTASK's public base URL, the default audience and the base of each CDS Hooks endpoint URL a client's JWT names (11.2), and `administrator_claim`, the role that names the administrator: without them no operator can sign in to make the first change |
 | `[audit]` | bootstrap | the audit record repository of `ihe-atna` with its credentials, the spool directory and the category map (11.5): every runtime settings step writes its access record through this lane, so the lane cannot be configured from the settings it records |

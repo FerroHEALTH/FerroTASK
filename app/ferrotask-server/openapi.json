@@ -1508,7 +1508,7 @@
       "post": {
         "operationId": "deploy",
         "summary": "Deploy a definition",
-        "description": "An approved decision module or work plan bound for use, as the first version of a new deployment (the FerroHEALTH governance profile, DEPLOYMENT; docs/architecture.md section 8.1).",
+        "description": "An approved decision module or work plan bound for use, as the first version of a new deployment (the FerroHEALTH governance profile, DEPLOYMENT; docs/architecture.md section 8.1). Every deployment route is authorised under the scope of the deployed definition's kind, module- for a decision module and plan- for a work plan, and a module's deployment answers the CDS binding's codes.",
         "tags": [
           "deployments"
         ],
@@ -1516,6 +1516,11 @@
           {
             "smart": [
               "user/plan-*.u"
+            ]
+          },
+          {
+            "smart": [
+              "user/module-*.u"
             ]
           }
         ],
@@ -1625,6 +1630,9 @@
           }
         ],
         "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "200": {
             "description": "The DECISION_SERVICE_DESCRIPTOR list.",
             "content": {
@@ -1659,6 +1667,11 @@
           {
             "smart": [
               "user/plan-*.r"
+            ]
+          },
+          {
+            "smart": [
+              "user/module-*.r"
             ]
           }
         ],
@@ -1724,6 +1737,11 @@
           {
             "smart": [
               "user/plan-*.u"
+            ]
+          },
+          {
+            "smart": [
+              "user/module-*.u"
             ]
           }
         ],
@@ -1911,6 +1929,11 @@
           {
             "smart": [
               "user/plan-*.r"
+            ]
+          },
+          {
+            "smart": [
+              "user/module-*.r"
             ]
           }
         ],
@@ -4507,7 +4530,7 @@
       "post": {
         "operationId": "create_execution",
         "summary": "Create an execution",
-        "description": "The PROC 2.0.0 draft's create_execution: for an individual subject, the EHR openehr-ehr-id names, which the caller must read, and a subject in the body must be that EHR's; for a group subject, the subject the body names. With replaces, the PROC 2.0.0 draft's replace_execution: the running execution it names, at the entity tag If-Match names, is abandoned for a new one of the newer definition.",
+        "description": "The PROC 2.0.0 draft's create_execution: for an individual subject, the EHR openehr-ehr-id names, which the caller must read, and a subject in the body must be that EHR's; for a group subject, the subject the body names. The definition is used through its one live deployment (the FerroHEALTH governance profile, Deployments): with none, or a withdrawn one, P-NOT-DEPLOYABLE answers; the deployment's parameter values fill those the body does not give, and the execution records the deployment version and keeps its data category. With replaces, the PROC 2.0.0 draft's replace_execution: the running execution it names, at the entity tag If-Match names, is abandoned for a new one of the newer definition.",
         "tags": [
           "executions"
         ],
@@ -5499,7 +5522,7 @@
     },
     "responses": {
       "BadRequest": {
-        "description": "The body, a header or a path parameter is not what the route reads, or a change carries no If-Match. Codes: P-REQUEST, P-IF-MATCH.",
+        "description": "The body, a header, a path parameter or a query parameter is not what the route reads, a query parameter the route does not document or one it reads once is named, or a change carries no If-Match. Codes: P-REQUEST, P-IF-MATCH.",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -5519,7 +5542,7 @@
         }
       },
       "CdsBadRequest": {
-        "description": "A route of the CDS binding: the request is not what the route reads. Codes: B-REQUEST.",
+        "description": "A route of the CDS binding: the request is not what the route reads, or it names a query parameter the route does not document or one it reads once twice. Codes: B-REQUEST.",
         "content": {
           "application/problem+json": {
             "schema": {

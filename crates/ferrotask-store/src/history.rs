@@ -178,6 +178,9 @@ pub enum HistoryError {
         #[source]
         source: std::array::TryFromSliceError,
     },
+    /// The work plan execution an event is appended to does not exist.
+    #[error("the history's work plan execution does not exist")]
+    NoExecution,
     /// The instance's chain is at the largest sequence number.
     #[error("the history sequence is exhausted")]
     Exhausted,
@@ -267,6 +270,36 @@ async fn next(
         .bind(instance_id)
         .execute(&mut *tx)
         .await?;
+    following(tx, instance_id).await
+}
+
+/// Takes the append lock of the work plan execution `instance_id` as
+/// [`next`] does and returns, beside what [`next`] returns, the data
+/// category the execution's events are retained as, read in the lock's own
+/// statement.
+async fn next_of_execution(
+    tx: &mut PgConnection,
+    instance_id: Uuid,
+) -> Result<(i64, Option<[u8; HASH_LEN]>, String), HistoryError> {
+    let category: Option<String> = sqlx::query_scalar(
+        "SELECT (SELECT data_category FROM work_plan_execution WHERE execution_id = $2) \
+         FROM pg_advisory_xact_lock($1, hashtext($2::text))",
+    )
+    .bind(APPEND_LOCK)
+    .bind(instance_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let category = category.ok_or(HistoryError::NoExecution)?;
+    let (seq, prev_hash) = following(tx, instance_id).await?;
+    Ok((seq, prev_hash, category))
+}
+
+/// The next row's sequence number of `instance_id` and the previous row's
+/// chain hash, under the append lock the caller holds.
+async fn following(
+    tx: &mut PgConnection,
+    instance_id: Uuid,
+) -> Result<(i64, Option<[u8; HASH_LEN]>), HistoryError> {
     Ok(match last(tx, instance_id).await? {
         Some(head) => (
             head.seq.checked_add(1).ok_or(HistoryError::Exhausted)?,
@@ -348,13 +381,23 @@ pub async fn append(
     insert(tx, instance_id, seq, prev_hash, record).await
 }
 
+/// The data category an event of a work plan execution is retained as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Category<'a> {
+    /// The category of the deployment the execution was created through
+    /// (the governance profile, "Deployments").
+    Execution,
+    /// The category named, such as an erasure's.
+    Named(&'a str),
+}
+
 /// Where an event of a work plan execution goes.
 #[derive(Clone, Copy)]
 pub struct EventTarget<'a> {
     /// The work plan execution, whose id is the chain's instance id.
     pub instance_id: Uuid,
     /// The data category its retention follows.
-    pub data_category: &'a str,
+    pub data_category: Category<'a>,
     /// The subject's key, which seals every event that names an EHR or the
     /// subject; `None` for a writer that holds no key, which then writes
     /// only events that name none.
@@ -396,7 +439,13 @@ where
     F: FnOnce(i64) -> ExecutionEvent,
 {
     let instance_id = target.instance_id;
-    let (seq, prev_hash) = next(tx, instance_id).await?;
+    let (seq, prev_hash, data_category) = match target.data_category {
+        Category::Execution => next_of_execution(tx, instance_id).await?,
+        Category::Named(named) => {
+            let (seq, prev_hash) = next(tx, instance_id).await?;
+            (seq, prev_hash, named.to_owned())
+        }
+    };
     let event = build(seq);
     let found = history::read::sequence(&event);
     if found != seq {
@@ -419,7 +468,7 @@ where
     let record = Record {
         event_kind: history::read::class_of(&event).to_owned(),
         artefact_kind: ArtefactKind::Tp,
-        data_category: target.data_category.to_owned(),
+        data_category,
         body,
     };
     let head = insert(tx, instance_id, seq, prev_hash, &record).await?;

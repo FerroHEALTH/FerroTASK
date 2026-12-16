@@ -170,7 +170,6 @@ struct Case {
 impl Case {
     fn recording(&self) -> Recording<'_> {
         Recording {
-            data_category: "default",
             subject: Some(&self.subject),
             service: Some(SERVICE),
             keyring: None,
@@ -502,6 +501,7 @@ async fn case() -> Case {
                 reason: None,
             },
         },
+        &crate::support::deployed(case.stores.application.pool(), &hex::encode(definition)).await,
         case.recording(),
     )
     .await

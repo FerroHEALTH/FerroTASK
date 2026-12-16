@@ -45,8 +45,11 @@ async fn instance(store: &Store) -> Uuid {
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
              VALUES (sha256('{id}'::bytea), 'tp', 'plan', '1.0.0', '{id}'::bytea, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')) \
              ON CONFLICT DO NOTHING; \
-             INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
-             VALUES ('{id}', sha256('{id}'::bytea), 'group', 'active', '{{}}')"
+             {deploy}INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record, {deployed_columns}) \
+             VALUES ('{id}', sha256('{id}'::bytea), 'group', 'active', '{{}}', {deployed_values})",
+            deploy = crate::records::DEPLOY,
+            deployed_columns = crate::records::DEPLOYED_COLUMNS,
+            deployed_values = crate::records::DEPLOYED_VALUES,
         ),
     )
     .await

@@ -136,7 +136,6 @@ async fn apply(
             allocator,
             at: &at,
             now: &now,
-            data_category: "default",
             service: Some(SERVICE),
         },
         &members,

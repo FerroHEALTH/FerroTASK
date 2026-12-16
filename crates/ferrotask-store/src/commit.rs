@@ -22,8 +22,8 @@
 //! attempt is a row of the point's own history chain, sealed under the
 //! EHR's key. No specification governs this: our own design.
 
-pub mod held;
 pub mod lease;
+pub mod waiting;
 
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;

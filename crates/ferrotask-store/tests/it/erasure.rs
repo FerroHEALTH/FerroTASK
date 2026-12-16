@@ -66,9 +66,12 @@ async fn instance(application: &Store, key: &SubjectKey, ehr: &str, state: &str,
     let sealed = key
         .seal(format!("{RECORD_COLUMN}/{instance}").as_str(), &record)
         .unwrap();
+    run(application, crate::records::DEPLOY).await.unwrap();
     sqlx::query(
-        "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm) \
-         VALUES ($1, decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'individual', $4, $2, $3, 'aes-256-gcm')",
+        "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm, \
+         deployment_id, deployment_version, data_category) \
+         VALUES ($1, decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'individual', $4, $2, $3, 'aes-256-gcm', \
+         'dddddddd-0000-4000-8000-0000000000d1', 1, 'local|default')",
     )
     .bind(instance)
     .bind(key.key_id())
@@ -96,7 +99,7 @@ async fn instance(application: &Store, key: &SubjectKey, ehr: &str, state: &str,
     let mut tx = application.pool().begin().await.unwrap();
     let target = EventTarget {
         instance_id: instance,
-        data_category: "default",
+        data_category: history::Category::Named("default"),
         subject: Some(key),
     };
     history::append_event(&mut tx, target, |sequence| {

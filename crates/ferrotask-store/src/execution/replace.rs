@@ -16,6 +16,7 @@ use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecu
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::deployment::Deployed;
 use crate::history::Head;
 use crate::seal::SubjectKey;
 use crate::transition::Recording;
@@ -37,6 +38,8 @@ pub struct Replacement<'a> {
     pub new: &'a WorkPlanExecution,
     /// The new execution's events, its creation first.
     pub new_events: Vec<Pending>,
+    /// The deployment of the new definition version it is created through.
+    pub deployed: &'a Deployed,
 }
 
 /// Stores a replacement inside `tx`, each execution naming the other.
@@ -110,6 +113,7 @@ pub async fn replace(
         replacement.artefact,
         replacement.new,
         replacement.new_events,
+        replacement.deployed,
         recording,
     )
     .await?;

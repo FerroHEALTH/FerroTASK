@@ -90,7 +90,7 @@ classify() {
     scripts/checks/todo-issues.sh | scripts/checks/versions.sh) echo inert ;;
     scripts/checks/corpus-isolation.sh | scripts/checks/writing-style.sh) echo inert ;;
     scripts/checks/errata.sh | scripts/checks/vex-coverage.sh) echo inert ;;
-    scripts/checks/vex-advisories.sh | scripts/checks/vex-reachability.sh) echo inert ;;
+    scripts/checks/vex-advisories.sh | scripts/checks/vex-reachability.sh | scripts/checks/vex-shipped.sh) echo inert ;;
     scripts/checks/advisory-exceptions.sh) echo inert ;;
     scripts/checks/test-timing.sh | scripts/checks/test-files.sh) echo inert ;;
     scripts/checks/one-form.sh) echo inert ;;

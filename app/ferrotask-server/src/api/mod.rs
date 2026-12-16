@@ -45,6 +45,7 @@ pub mod modules;
 pub mod onward;
 pub mod operator;
 pub mod proposal_ops;
+pub mod query;
 pub mod records;
 pub mod settings;
 mod subjects;
@@ -87,6 +88,7 @@ use uuid::Uuid;
 
 use crate::api::error::{ApiError, proc};
 use crate::api::grant::Grant;
+use crate::api::query::Admits;
 use crate::commit::HeldPoints;
 use crate::halt::HaltService;
 use crate::journal::Lane;
@@ -98,9 +100,6 @@ use crate::settings::snapshot::SettingsCache;
 /// The path every route of the REST API is mounted under, below `{base}`,
 /// as FerroEHR serves ITS-REST under `/ferroehr/rest/openehr/v1`.
 pub const BASE: &str = ferrotask_operator_api::paths::REST;
-
-/// The data category an API operation's events follow.
-pub const DATA_CATEGORY: &str = "default";
 
 /// The caller of one request: the person, their identity as the `actor`
 /// of the events the operation records, and the CDR port acting for them.
@@ -198,7 +197,7 @@ pub struct Api {
     lookup: Arc<LookupKeys>,
     keyring: Keyring,
     operations: Option<Arc<Operations>>,
-    module_trust: Arc<ferrotask_cds::trust::Keyring>,
+    artefact_trust: Arc<ferrotask_tp::trust::Keyring>,
     catalog: Arc<crate::hooks::catalog::StoreCatalog>,
     terminologies: Arc<crate::hooks::terminology::Terminologies>,
     subscriptions: bool,
@@ -257,7 +256,7 @@ impl Api {
     ) -> Self {
         let catalog = Arc::new(crate::hooks::catalog::StoreCatalog::new(
             store.clone(),
-            ferrotask_cds::trust::Keyring::default(),
+            ferrotask_tp::trust::Keyring::default(),
         ));
         Self {
             keyring: Keyring::new(
@@ -275,23 +274,24 @@ impl Api {
             lookup: keys.lookup,
             catalog,
             operations: None,
-            module_trust: Arc::default(),
+            artefact_trust: Arc::default(),
             terminologies: Arc::default(),
             subscriptions: false,
             external: None,
         }
     }
 
-    /// The API, loading a `published` decision module only when its
-    /// signature verifies under a key of `keyring` for its signer's
-    /// namespace (CDS 3.0.0 draft master12, "Digests and signatures").
+    /// The API, loading a `published` decision module or Task Planning
+    /// definition only when a signature verifies under a key of `keyring`
+    /// for its signer's namespace (CDS 3.0.0 draft master12, "Digests and
+    /// signatures"; PROC 2.0.0 draft, "Approval and publication").
     #[must_use]
-    pub fn with_module_trust(mut self, keyring: ferrotask_cds::trust::Keyring) -> Self {
+    pub fn with_artefact_trust(mut self, keyring: ferrotask_tp::trust::Keyring) -> Self {
         self.catalog = Arc::new(crate::hooks::catalog::StoreCatalog::new(
             self.store.clone(),
             keyring.clone(),
         ));
-        self.module_trust = Arc::new(keyring);
+        self.artefact_trust = Arc::new(keyring);
         self
     }
 
@@ -381,6 +381,8 @@ pub struct Operation {
     /// The operation's id, the PROC 2.0.0 draft's operation name where it
     /// has one.
     pub id: &'static str,
+    /// The query parameters it admits.
+    pub admits: Admits,
 }
 
 /// The router of the REST API and the operations it serves, built from one
@@ -389,9 +391,21 @@ pub struct Operation {
 pub struct Routes {
     router: Router<Api>,
     operations: Vec<Operation>,
+    queries: &'static [Admits],
 }
 
 impl Routes {
+    /// An empty table whose operations admit the query parameters `queries`
+    /// names.
+    #[must_use]
+    pub fn new(queries: &'static [Admits]) -> Self {
+        Self {
+            router: Router::new(),
+            operations: Vec::new(),
+            queries,
+        }
+    }
+
     fn route<H, T>(
         mut self,
         method: &Method,
@@ -410,12 +424,14 @@ impl Routes {
             Method::PATCH => (patch(handler), "patch"),
             _ => (post(handler), "post"),
         };
+        let admits = Admits::of(self.queries, id);
         self.operations.push(Operation {
             method: name,
             path,
             id,
+            admits,
         });
-        self.router = self.router.route(path, routed);
+        self.router = self.router.route(path, admits.guard(routed));
         self
     }
 
@@ -436,16 +452,13 @@ impl Routes {
 /// The routes of the REST API.
 #[must_use]
 pub fn routes() -> Routes {
-    Routes {
-        router: Router::new(),
-        operations: Vec::new(),
-    }
-    .definitions()
-    .deployments()
-    .governance()
-    .records()
-    .evaluations()
-    .decisions()
+    Routes::new(query::REST)
+        .definitions()
+        .deployments()
+        .governance()
+        .records()
+        .evaluations()
+        .decisions()
 }
 
 impl Routes {
@@ -731,6 +744,7 @@ pub fn operations() -> Vec<Operation> {
             method: "post",
             path,
             id: "callback",
+            admits: Admits::none("callback"),
         });
     }
     operations.sort();
@@ -752,6 +766,9 @@ fn executor_error(error: ExecutorError) -> ApiError {
             ApiError::new(proc::STALE, "the record changed since it was read")
         }
         ExecutorError::Create(refusal) => ApiError::new(proc::PARAMETER, refusal.to_string()),
+        ExecutorError::Execution(refusal @ ExecutionError::NotDeployed(_)) => {
+            ApiError::new(proc::NOT_DEPLOYABLE, refusal.to_string())
+        }
         ExecutorError::Execution(refusal @ ExecutionError::Artefact(_)) => {
             ApiError::new(proc::DEFINITION, refusal.to_string())
         }

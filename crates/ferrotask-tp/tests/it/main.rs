@@ -26,6 +26,8 @@ mod read;
 #[cfg(test)]
 mod rules;
 #[cfg(test)]
+mod signatures;
+#[cfg(test)]
 mod support;
 #[cfg(test)]
 mod template;

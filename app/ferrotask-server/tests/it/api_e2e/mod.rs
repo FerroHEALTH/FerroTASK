@@ -16,17 +16,17 @@
 )]
 
 mod access;
+mod deployed;
 mod governance;
 mod journeys;
 mod operations;
 mod operator;
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use axum::Router;
 use ferrohealth_smart::resource::Honoured;
 use ferrotask_cdr::adapter::ItsRestCdr;
-use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::cdr::{CdrPort as _, Template, TemplateId};
 use ferrotask_server::api::grant::Grant;
 use ferrotask_server::api::{Admission, Admit, Api, BASE, Keys, Principal, routes};
@@ -40,6 +40,8 @@ use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_testkit::containers::{Cdr, cdr};
 use ferrotask_testkit::seed::{Plan, Seeder, TEMPLATE_ID};
+use ferrotask_testkit::signer::Signer;
+use ferrotask_tp::trust::Keyring;
 use http::request::Parts;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
@@ -178,26 +180,25 @@ pub(crate) fn work_plan(version: &str, name: &str) -> Value {
     })
 }
 
-/// [`work_plan`] published as `id`, with the digest of its canonical form,
-/// a fixture signature and an approval of the digest `approved`.
-fn published(id: &str, approved: &str) -> Value {
+/// The publisher of the cases' published definitions, whose key [`case`]
+/// trusts, made when the suite runs.
+pub(crate) static PUBLISHER: LazyLock<Signer> =
+    LazyLock::new(|| Signer::new("org.example.hospital").unwrap());
+
+/// [`work_plan`] published as `id` by `publisher`, with the digest of its
+/// canonical form, its signature and an approval of the digest `approved`.
+pub(crate) fn published_by(publisher: &Signer, id: &str, approved: &str) -> Value {
     let mut plan = work_plan("1.0.0", "API released");
     plan["definition_id"]["value"] = id.into();
     plan["description"]["lifecycle_state"] = "published".into();
-    let canonical = ferrotask_tp::canonical::artefact_bytes(&plan).unwrap();
-    let digest = ferrotask_tp::canonical::DigestAlgorithm::Sha256.hex(&canonical);
-    let stamp = json!({"_type": "Iso8601_date_time", "value": "2027-01-01T00:00:00Z"});
-    plan["authentication"] = json!({
-        "_type": "ARTEFACT_AUTHENTICATION",
-        "digest": {"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": digest},
-        "signatures": [{"_type": "ARTEFACT_SIGNATURE", "format": "openpgp",
-            "signer": "example signer", "key_id": "0000000000000000",
-            "created": stamp, "value": "fixture"}],
-        "approvals": [{"_type": "ARTEFACT_APPROVAL", "approver": "example approver",
-            "approved": stamp,
-            "digest": {"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": approved}}]
-    });
+    publisher.publish(&mut plan).unwrap();
+    plan["authentication"]["approvals"][0]["digest"]["value"] = approved.into();
     plan
+}
+
+/// [`work_plan`] published as [`published_by`] does, by [`PUBLISHER`].
+fn published(id: &str, approved: &str) -> Value {
+    published_by(&PUBLISHER, id, approved)
 }
 
 /// The `PERFORMER_SPEC` role the corrector holds and the discretionary
@@ -331,6 +332,15 @@ impl Case {
         answer(response).await
     }
 
+    /// Deploys [`work_plan`] at `version` through `POST /deployment`, as an
+    /// execution of it needs (the governance profile, "Deployments"), and
+    /// answers the deployment.
+    pub(crate) async fn deployed(&self, version: &str) -> Value {
+        let (status, deployed) = self.post("/deployment", &deploy(version)).await;
+        assert_eq!(StatusCode::CREATED, status, "{deployed}");
+        deployed
+    }
+
     /// The entity tag a read of `path` answers.
     pub(crate) async fn tag(&self, path: &str) -> String {
         let response = self.client.get(self.url(path)).send().await.unwrap();
@@ -445,7 +455,21 @@ pub(crate) async fn serve_as(
     nurse: Person,
     roles: Vec<Value>,
 ) -> (String, tokio::task::JoinHandle<()>) {
-    let api = api_as(stores, service, (cdr, trust), log, nurse, roles).await;
+    let api = api_as(
+        stores,
+        service,
+        (cdr, trust),
+        log,
+        (nurse, roles),
+        EVERY_SCOPE,
+    )
+    .await;
+    serve_api(api).await
+}
+
+/// Serves `api` under the binding's base on a port of its own, answering
+/// its base URL and its server.
+pub(crate) async fn serve_api(api: Api) -> (String, tokio::task::JoinHandle<()>) {
     let app = Router::new().nest(BASE, routes().router(api));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -455,14 +479,20 @@ pub(crate) async fn serve_as(
     (base, server)
 }
 
-/// The API [`serve_as`] serves, for `nurse`, each access recorded in `log`.
+/// The scopes the cases' callers hold: every permission of every family
+/// the REST API serves, and the subscription area.
+pub(crate) const EVERY_SCOPE: &str = "user/plan-*.cruds user/module-*.cruds user/execution-*.cruds \
+     user/task-*.cruds user/evaluation-*.cruds user/admin-subscription.cruds";
+
+/// The API [`serve_as`] serves, for `nurse` with `roles` under the SMART
+/// `scope`, each access recorded in `log`.
 pub(crate) async fn api_as(
     stores: &Stores,
     service: Service,
     (cdr, trust): (ItsRestCdr, Keyring),
     log: &AccessLog,
-    nurse: Person,
-    roles: Vec<Value>,
+    (nurse, roles): (Person, Vec<Value>),
+    scope: &str,
 ) -> Api {
     let recorder = Recorder::new(
         log.clone(),
@@ -483,12 +513,7 @@ pub(crate) async fn api_as(
                 .map(|role| serde_json::from_value(role).unwrap())
                 .collect(),
             cdr: recorder.wrap(cdr),
-            grant: Grant::from_claim(
-                "user/plan-*.cruds user/module-*.cruds user/execution-*.cruds user/task-*.cruds \
-                 user/evaluation-*.cruds user/admin-subscription.cruds",
-                Honoured::default(),
-                None,
-            ),
+            grant: Grant::from_claim(scope, Honoured::default(), None),
         })),
         stores.application.clone(),
         cache,
@@ -502,12 +527,12 @@ pub(crate) async fn api_as(
         },
     )
     .with_operations(operations)
-    .with_module_trust(trust)
+    .with_artefact_trust(trust)
     .with_subscriptions()
 }
 
 pub(crate) async fn case() -> Case {
-    Box::pin(trusting(|_served| Keyring::default())).await
+    Box::pin(trusting(|_served| PUBLISHER.keyring())).await
 }
 
 /// A case whose caller's server loads a `published` decision module under

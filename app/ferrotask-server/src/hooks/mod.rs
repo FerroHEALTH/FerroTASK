@@ -163,7 +163,7 @@ pub struct Wiring<'a> {
     /// The lookup keys.
     pub lookup: &'a Arc<LookupKeys>,
     /// The keys a `published` decision module's signature verifies under.
-    pub module_trust: &'a ferrotask_cds::trust::Keyring,
+    pub artefact_trust: &'a ferrotask_tp::trust::Keyring,
 }
 
 impl std::fmt::Debug for Wiring<'_> {
@@ -214,7 +214,7 @@ pub fn routes(wiring: Wiring<'_>) -> Router {
         users: CdsUsers::new(mappings, Some(onward)),
         catalog: Arc::new(catalog::StoreCatalog::new(
             wiring.store.clone(),
-            wiring.module_trust.clone(),
+            wiring.artefact_trust.clone(),
         )),
         cdr: cdr.into_cdr(),
         log: access.clone(),

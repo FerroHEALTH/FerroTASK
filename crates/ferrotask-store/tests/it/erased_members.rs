@@ -130,7 +130,6 @@ fn parameters() -> Vec<Supplied> {
 /// through `ring`.
 fn recording(ring: &Keyring) -> Recording<'_> {
     Recording {
-        data_category: "default",
         subject: None,
         service: Some(SERVICE),
         keyring: Some(ring),
@@ -184,6 +183,7 @@ async fn running(erased_required: bool) -> Case {
                 reason: None,
             },
         },
+        &records::deployed(&application, &definition).await,
         recording(&ring),
     )
     .await

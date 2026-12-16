@@ -17,7 +17,9 @@ use std::time::Duration;
 
 use ferrotask_operator_api::artefact::{ApprovalRecord, Artefact, LoadReport};
 use ferrotask_operator_api::execution::{ExecutionPage, WorkPlanExecution};
-use ferrotask_operator_api::governance::{ActionPage, DeploymentPage, QueueReport, RatePage};
+use ferrotask_operator_api::governance::{
+    ActionPage, CommitPointPage, DeploymentPage, QueueReport, RatePage,
+};
 use ferrotask_operator_api::halt::{Halts, PointDecided, PointDecision, SetHalt};
 use ferrotask_operator_api::history::HistoryPage;
 use ferrotask_operator_api::paths::{OPERATOR, REST};
@@ -314,6 +316,22 @@ impl Ferrotask {
     /// Returns the [`CallError`] of a call that brought back no report.
     pub async fn queues(&self, token: &AccessToken) -> Result<QueueReport, CallError> {
         self.read(token, &format!("{OPERATOR}/queue")).await
+    }
+
+    /// `list_commit_points`: the commit points in `commit pending` or `held`,
+    /// `fetch` of them from `offset`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`CallError`] of a call that brought back no page.
+    pub async fn commit_points(
+        &self,
+        token: &AccessToken,
+        offset: u32,
+        fetch: u32,
+    ) -> Result<CommitPointPage, CallError> {
+        let route = format!("{OPERATOR}/commit_point?{}", window(offset, fetch));
+        self.read(token, &route).await
     }
 
     /// `read_rates`: the cards each decision module issued and the feedback

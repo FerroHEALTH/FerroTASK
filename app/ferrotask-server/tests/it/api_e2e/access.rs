@@ -26,6 +26,7 @@ async fn unread() {
     let (_, loaded) = case.post("/definition", &plan).await;
     let hash = loaded["content_hash"].as_str().unwrap().to_owned();
     approve(&case.stores, &hash).await;
+    case.deployed("1.0.0").await;
     let (status, created) = case.create(&definition_id("1.0.0"), json!({})).await;
     assert_eq!(StatusCode::CREATED, status, "{created}");
     let execution = created["uid"].as_str().unwrap().to_owned();

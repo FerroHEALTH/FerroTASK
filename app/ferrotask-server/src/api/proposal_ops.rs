@@ -43,12 +43,11 @@ use uuid::Uuid;
 use crate::api::binding::{self, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::tasks::event_created;
-use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
+use crate::api::{Api, Principal, Shared, executor_error, not_found, uid};
 
 /// How an act on the record sealed under `key` is recorded.
 fn transition_recording<'a>(api: &'a Api, key: Option<&'a SubjectKey>) -> Recording<'a> {
     Recording {
-        data_category: DATA_CATEGORY,
         subject: key,
         service: Some(api.service.client_id()),
         keyring: Some(&api.keyring),

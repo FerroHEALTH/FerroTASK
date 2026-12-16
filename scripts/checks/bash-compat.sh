@@ -7,8 +7,10 @@
 # so a construct bash 3.2 lacks would pass every lane and fail first on a
 # contributor's Mac.
 #
-# It reads every tracked *.sh under scripts/ and the session hooks, with each
-# full-line comment blanked, and refuses two kinds of line:
+# It reads every *.sh under scripts/ and the session hooks that git tracks,
+# or holds untracked and not ignored, so a new script is checked before its
+# first commit. Each full-line comment is blanked, and it refuses two kinds
+# of line:
 #
 #   syntax      a construct a later bash introduced: associative arrays,
 #               mapfile and readarray, case modification (${v,,}, ${v^^}),
@@ -30,7 +32,7 @@
 #   fi
 #
 # Usage:
-#   scripts/checks/bash-compat.sh              check every tracked script
+#   scripts/checks/bash-compat.sh              check every script git sees
 #   scripts/checks/bash-compat.sh --self-test  prove each refusal and pass
 # Exit 1 naming each file, line and construct; 0 otherwise.
 set -euo pipefail
@@ -115,12 +117,19 @@ check_file() {
   return "$fail"
 }
 
+# shell_programs: the shell programs of the working directory's repository
+# that git tracks, or holds untracked and not ignored.
+shell_programs() {
+  git ls-files --cached --others --exclude-standard \
+    -- 'scripts/*.sh' 'scripts/**/*.sh' '.claude/hooks/*.sh' | LC_ALL=C sort -u
+}
+
 check_tree() {
   local fail=0 count=0 path
   while IFS= read -r path; do
     count=$((count + 1))
     check_file "$path" "$path" || fail=1
-  done < <(git ls-files -- 'scripts/*.sh' 'scripts/**/*.sh' '.claude/hooks/*.sh' | LC_ALL=C sort -u)
+  done < <(shell_programs)
   if [[ "$fail" -eq 0 ]]; then
     echo "bash-compat: $count shell programs, every one runs under bash 3.2."
   fi
@@ -196,6 +205,36 @@ self_test() {
   expect 0 'arithmetic' "x=${d}((a < 4))"
   expect 0 'grep -v' "grep -v -E 'x' file"
   expect 0 'declared version' 'if ((BASH_VERSINFO[0] < 4)); then' '  echo "needs bash 4" >&2; exit 1' 'fi' 'declare -A seen=()' 'mapfile -t lines < file'
+
+  # A repository with one tracked clean script, one untracked script and one
+  # ignored script, both of the latter using mapfile: check_tree reads the
+  # untracked one and leaves the ignored one alone.
+  local repo="$work/repo" out status=0
+  mkdir -p "$repo/scripts/new"
+  git -C "$repo" init -q
+  printf '#!/usr/bin/env bash\necho tracked\n' > "$repo/scripts/tracked.sh"
+  printf '#!/usr/bin/env bash\nmapfile -t lines < file\n' > "$repo/scripts/new/untracked.sh"
+  printf '#!/usr/bin/env bash\nmapfile -t lines < file\n' > "$repo/scripts/ignored.sh"
+  printf 'scripts/ignored.sh\n' > "$repo/.gitignore"
+  git -C "$repo" add scripts/tracked.sh .gitignore
+  n=$((n + 1))
+  out="$(cd "$repo" && check_tree 2>&1)" || status=$?
+  if [[ "$status" -ne 1 ]] || ! grep -q 'scripts/new/untracked.sh:2 uses mapfile' <<< "$out"; then
+    echo "bash-compat: self-test failed: an untracked script was not checked (exit $status)." >&2
+    failed=1
+  fi
+  if grep -q 'ignored.sh' <<< "$out"; then
+    echo "bash-compat: self-test failed: an ignored script was checked." >&2
+    failed=1
+  fi
+  rm "$repo/scripts/new/untracked.sh"
+  n=$((n + 1))
+  status=0
+  out="$(cd "$repo" && check_tree 2>&1)" || status=$?
+  if [[ "$status" -ne 0 ]] || ! grep -q '1 shell programs' <<< "$out"; then
+    echo "bash-compat: self-test failed: the tracked script alone did not pass (exit $status)." >&2
+    failed=1
+  fi
   if [[ "$failed" -ne 0 ]]; then
     exit 1
   fi

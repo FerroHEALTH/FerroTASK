@@ -17,7 +17,8 @@
 //! definition version is immutable and keyed by its content hash (D8).
 //! [`template`] loads the ADL2 archetypes and templates that constrain
 //! definitions, validated against the RM extended by the draft's class
-//! table and compiled to OPT2s through `openehr-adl`.
+//! table and compiled to OPT2s through `openehr-adl`. [`trust`] holds the
+//! keys a deployment trusts to sign published definitions and modules.
 
 pub mod canonical;
 pub mod depth;
@@ -29,3 +30,4 @@ pub mod refusal;
 pub mod rules;
 pub mod source;
 pub mod template;
+pub mod trust;

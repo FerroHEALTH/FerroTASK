@@ -72,9 +72,12 @@ async fn an_older_store_restored_recovers_in_safe_mode_and_lifts() {
     sql(
         &stores.owner,
         format!(
-            "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
-             VALUES ('{LOST}', decode('{}', 'hex'), 'group', 'planned', '{{}}'::jsonb)",
-            hex::encode(artefact())
+            "{deploy}INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record, {deployed_columns}) \
+             VALUES ('{LOST}', decode('{}', 'hex'), 'group', 'planned', '{{}}'::jsonb, {deployed_values})",
+            hex::encode(artefact()),
+            deploy = crate::support::DEPLOY,
+            deployed_columns = crate::support::DEPLOYED_COLUMNS,
+            deployed_values = crate::support::DEPLOYED_VALUES,
         ),
     )
     .await;

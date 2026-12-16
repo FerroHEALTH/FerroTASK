@@ -46,6 +46,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::artefact::{ArtefactError, Use, admit};
+use crate::deployment::{Deployed, Undeployed, lock_shared};
 use crate::history::{Head, HistoryError};
 use crate::keys::Keys;
 use crate::scope::{self, NewScope, ScopeError, ScopeKind};
@@ -124,6 +125,13 @@ pub struct Change<'a> {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum ExecutionError {
+    /// The deployment a new execution is created through is not the live
+    /// latest version of a deployment of its definition.
+    #[error("the definition is not deployed: {0}")]
+    NotDeployed(Undeployed),
+    /// A stored deployment version does not read as a `DEPLOYMENT`.
+    #[error("a stored deployment does not read")]
+    Deployment(#[source] serde_json::Error),
     /// The definition version is not admitted for a new execution.
     #[error("the definition is not admitted for a new execution")]
     Artefact(#[from] ArtefactError),
@@ -210,15 +218,19 @@ pub fn uuid(uid: &HierObjectId) -> Result<Uuid, ExecutionError> {
 
 /// Stores a new work plan execution of the definition version `artefact`
 /// with its first `events` inside `tx`, once the version is admitted for a
-/// new execution.
+/// new execution and `deployed` is a live deployment of it.
 ///
-/// The execution is `planned`, and its events open with its
-/// creation event. An individual's record is sealed
-/// under `recording.subject`.
+/// The execution is `planned`, records `deployed`, and its events open with
+/// its creation event; every event of its history is retained as the
+/// deployment's data category. An individual's record is sealed under
+/// `recording.subject`.
 ///
 /// # Errors
 ///
-/// Returns [`ExecutionError::Artefact`] for a version that is not
+/// Returns [`ExecutionError::NotDeployed`] for a deployment that is not the
+/// live latest version of a deployment of `artefact`,
+/// [`ExecutionError::Deployment`] for a stored deployment that does not
+/// read, [`ExecutionError::Artefact`] for a version that is not
 /// admitted, [`ExecutionError::NotPlanned`] for a record in another status,
 /// [`ExecutionError::Unsealed`] for an individual with no key,
 /// [`ExecutionError::Mismatch`] or [`ExecutionError::Unrecorded`] when the
@@ -229,9 +241,11 @@ pub async fn create(
     artefact: &[u8; 32],
     record: &WorkPlanExecution,
     events: Vec<Pending>,
+    deployed: &Deployed,
     recording: Recording<'_>,
 ) -> Result<Head, ExecutionError> {
     admit(tx, artefact, Use::NewExecution).await?;
+    let data_category = deployed_category(tx, artefact, deployed).await?;
     if record.status != ExecutionStatus::Planned {
         return Err(ExecutionError::NotPlanned(record.status.clone()));
     }
@@ -248,8 +262,8 @@ pub async fn create(
     sqlx::query(
         "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, \
          replaces, key_id, record, record_sealed, seal_algorithm, definition_id, subject_index, \
-         subject_index_algorithm) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7::json, $8, $9, $10, $11, $12)",
+         subject_index_algorithm, deployment_id, deployment_version, data_category) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7::json, $8, $9, $10, $11, $12, $13::uuid, $14, $15)",
     )
     .bind(id)
     .bind(artefact.as_slice())
@@ -263,6 +277,9 @@ pub async fn create(
     .bind(&record.definition.value)
     .bind(subject.index.as_ref().map(<[u8; 32]>::as_slice))
     .bind(subject.algorithm)
+    .bind(deployed.deployment.as_str())
+    .bind(deployed.version)
+    .bind(&data_category)
     .execute(&mut *tx)
     .await?;
     let mut expected = Expected::default();
@@ -280,6 +297,38 @@ pub async fn create(
     )
     .await?;
     Ok(head)
+}
+
+/// The data category of `deployed`, once it is the live latest version of a
+/// deployment of `artefact`, read under the deployment lock so no version
+/// is written before `tx` ends.
+async fn deployed_category(
+    tx: &mut PgConnection,
+    artefact: &[u8; 32],
+    deployed: &Deployed,
+) -> Result<String, ExecutionError> {
+    lock_shared(tx).await?;
+    let latest: Option<(i32, Vec<u8>, bool, String)> = sqlx::query_as(
+        "SELECT version, artefact_hash, withdrawn, settings::text FROM deployment \
+         WHERE deployment_id = $1::uuid ORDER BY version DESC LIMIT 1",
+    )
+    .bind(deployed.deployment.as_str())
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (version, bound, withdrawn, settings) =
+        latest.ok_or(ExecutionError::NotDeployed(Undeployed::Unknown))?;
+    if withdrawn {
+        return Err(ExecutionError::NotDeployed(Undeployed::Withdrawn));
+    }
+    if version != deployed.version {
+        return Err(ExecutionError::NotDeployed(Undeployed::Changed));
+    }
+    if bound.as_slice() != artefact.as_slice() {
+        return Err(ExecutionError::NotDeployed(Undeployed::OtherDefinition));
+    }
+    let deployment: ferrotask_engine::governance::Deployment =
+        serde_json::from_str(&settings).map_err(ExecutionError::Deployment)?;
+    Ok(deployment.category())
 }
 
 /// Stores `change` with its `events` inside `tx`: the records of one

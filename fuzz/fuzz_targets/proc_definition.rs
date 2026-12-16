@@ -11,6 +11,7 @@
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_tp::rules::{Ports, check};
 use ferrotask_tp::source::{DefinitionSource, ModuleSource};
+use ferrotask_tp::trust::Keyring;
 use libfuzzer_sys::fuzz_target;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
@@ -40,6 +41,7 @@ fuzz_target!(|data: &[u8]| {
             definitions: &Nothing,
             modules: &Nothing,
             expressions: &ProcExpressions,
+            keyring: &Keyring::default(),
         },
     );
 });

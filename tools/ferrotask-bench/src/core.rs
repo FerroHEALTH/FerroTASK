@@ -398,6 +398,7 @@ struct Seeding {
     application: Store,
     plan: Arc<WorkPlan>,
     hash: Arc<str>,
+    deployed: ferrotask_store::deployment::Deployed,
     kek: Arc<Kek>,
     lookup: Arc<LookupKeys>,
 }
@@ -419,12 +420,15 @@ async fn seeding(owner: &Store, application: &Store) -> Result<Seeding, CoreBenc
         "Burst",
         BURST_TASK,
     )?;
+    let hash = crate::definition::artefact(owner, &serde_json::to_string(&plan)?)
+        .await
+        .map_err(|error| CoreBenchError::Seed(Box::new(error)))?;
+    let deployed = crate::definition::deployed(owner, &hash)
+        .await
+        .map_err(|error| CoreBenchError::Seed(Box::new(error)))?;
     Ok(Seeding {
-        hash: Arc::from(
-            crate::definition::artefact(owner, &serde_json::to_string(&plan)?)
-                .await
-                .map_err(|error| CoreBenchError::Seed(Box::new(error)))?,
-        ),
+        hash: Arc::from(hash),
+        deployed,
         owner: owner.clone(),
         application: application.clone(),
         plan: Arc::new(plan),
@@ -446,7 +450,6 @@ async fn seed_one(seeding: &Seeding, at: &str) -> Result<Uuid, CoreBenchError> {
     .await
     .map_err(|error| CoreBenchError::Seed(Box::new(error)))?;
     let recording = StoreRecording {
-        data_category: "default",
         subject: Some(&key),
         service: Some("ferrotask-bench"),
         keyring: None,
@@ -486,6 +489,7 @@ async fn seed_one(seeding: &Seeding, at: &str) -> Result<Uuid, CoreBenchError> {
             history_head: Uuid::nil().into(),
             act: act(),
         },
+        &seeding.deployed,
         recording,
     )
     .await

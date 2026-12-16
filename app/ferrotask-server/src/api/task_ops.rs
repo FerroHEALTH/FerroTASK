@@ -39,14 +39,13 @@ use crate::api::binding::{self, Created, Prefer, Return, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::executions::caller;
 use crate::api::tasks::task_event;
-use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
+use crate::api::{Api, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
 
 impl Api {
     /// The recording of an act on a task sealed under `key`.
     fn task_recording<'a>(&'a self, key: Option<&'a SubjectKey>) -> Recording<'a> {
         Recording {
-            data_category: DATA_CATEGORY,
             subject: key,
             service: Some(self.service.client_id()),
             keyring: Some(&self.keyring),

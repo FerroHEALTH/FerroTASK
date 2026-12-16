@@ -36,6 +36,7 @@ use uuid::Uuid;
 
 use crate::api::binding::{self, Page};
 use crate::api::error::{ApiError, proc};
+use crate::api::query::Admits;
 use crate::api::{Api, Routes, Shared, not_found, uid};
 use crate::audit::AccessLog;
 use crate::smart::guard::Acting;
@@ -46,6 +47,39 @@ pub const BASE: &str = ferrotask_operator_api::paths::OPERATOR;
 
 /// The most executions one listing page names.
 pub const MAX_FETCH: usize = 200;
+
+/// The query parameters `list_executions` admits.
+pub const LIST_EXECUTIONS: Admits = Admits {
+    operation: "list_executions",
+    once: &["fetch", "continuation", sort::SORT, sort::ORDER],
+    repeated: &["status"],
+};
+
+/// The query parameters `get_execution` admits: none.
+pub const GET_EXECUTION: Admits = Admits {
+    operation: "get_execution",
+    once: &[],
+    repeated: &[],
+};
+
+/// The query parameters `read_history` admits.
+pub const READ_HISTORY: Admits = Admits {
+    operation: "read_history",
+    once: &["offset", "fetch"],
+    repeated: &[],
+};
+
+/// What every operator route admits, one entry per route.
+pub const QUERIES: [Admits; 8] = [
+    LIST_EXECUTIONS,
+    GET_EXECUTION,
+    READ_HISTORY,
+    governance::LIST_DEPLOYMENTS,
+    governance::READ_QUEUES,
+    governance::LIST_COMMIT_POINTS,
+    governance::READ_RATES,
+    governance::LIST_OPERATOR_ACTIONS,
+];
 
 /// What a view's access record is written through and names.
 #[derive(Debug, Clone)]
@@ -60,52 +94,55 @@ pub struct Viewing {
 /// The routes of the operator API.
 #[must_use]
 pub fn routes() -> Routes {
-    Routes {
-        router: axum::Router::new(),
-        operations: Vec::new(),
-    }
-    .route(
-        &http::Method::GET,
-        "/work_plan_execution",
-        "list_executions",
-        list,
-    )
-    .route(
-        &http::Method::GET,
-        "/work_plan_execution/{uid}",
-        "get_execution",
-        get,
-    )
-    .route(
-        &http::Method::GET,
-        "/work_plan_execution/{uid}/history",
-        "read_history",
-        read_history,
-    )
-    .route(
-        &http::Method::GET,
-        "/deployment",
-        "list_deployments",
-        governance::list_deployments,
-    )
-    .route(
-        &http::Method::GET,
-        "/queue",
-        "read_queues",
-        governance::read_queues,
-    )
-    .route(
-        &http::Method::GET,
-        "/acceptance_rate",
-        "read_rates",
-        governance::read_rates,
-    )
-    .route(
-        &http::Method::GET,
-        "/operator_action",
-        "list_operator_actions",
-        governance::list_operator_actions,
-    )
+    Routes::new(&QUERIES)
+        .route(
+            &http::Method::GET,
+            "/work_plan_execution",
+            "list_executions",
+            list,
+        )
+        .route(
+            &http::Method::GET,
+            "/work_plan_execution/{uid}",
+            "get_execution",
+            get,
+        )
+        .route(
+            &http::Method::GET,
+            "/work_plan_execution/{uid}/history",
+            "read_history",
+            read_history,
+        )
+        .route(
+            &http::Method::GET,
+            "/deployment",
+            "list_deployments",
+            governance::list_deployments,
+        )
+        .route(
+            &http::Method::GET,
+            "/queue",
+            "read_queues",
+            governance::read_queues,
+        )
+        .route(
+            &http::Method::GET,
+            "/commit_point",
+            "list_commit_points",
+            governance::list_commit_points,
+        )
+        .route(
+            &http::Method::GET,
+            "/acceptance_rate",
+            "read_rates",
+            governance::read_rates,
+        )
+        .route(
+            &http::Method::GET,
+            "/operator_action",
+            "list_operator_actions",
+            governance::list_operator_actions,
+        )
 }
 
 impl Api {
@@ -212,13 +249,8 @@ fn listing(query: Option<&str>) -> Result<Listing, ApiError> {
                     })?;
             }
             "continuation" => after = Some(continuation(&value)?),
-            sort::SORT | sort::ORDER => {}
-            _ => {
-                return Err(ApiError::new(
-                    proc::REQUEST,
-                    format!("list_executions takes no parameter {name}"),
-                ));
-            }
+            // `sorted` reads `sort` and `order`; the route's guard refused every other name.
+            _ => {}
         }
     }
     Ok(Listing {
@@ -279,7 +311,8 @@ fn continuation(text: &str) -> Result<ListPlace, ApiError> {
 ///
 /// # Errors
 ///
-/// [`proc::REQUEST`] for parameters that do not read, and
+/// [`proc::REQUEST`] for a parameter it does not admit or one that does not
+/// read, and
 /// [`proc::UNAVAILABLE`] when the store or the access record fails.
 pub async fn list(
     api: Shared,
@@ -351,8 +384,8 @@ pub async fn list(
 ///
 /// # Errors
 ///
-/// [`proc::NOT_FOUND`] for no such execution or one whose subject was
-/// erased, and [`proc::UNAVAILABLE`] when the store or the access record
+/// [`proc::REQUEST`] for any query parameter, [`proc::NOT_FOUND`] for no
+/// such execution or one whose subject was erased, and [`proc::UNAVAILABLE`] when the store or the access record
 /// fails.
 pub async fn get(
     api: Shared,
@@ -413,8 +446,8 @@ pub async fn get(
 ///
 /// # Errors
 ///
-/// [`proc::REQUEST`] for paging that does not read, [`proc::NOT_FOUND`]
-/// for no such execution, and [`proc::UNAVAILABLE`] when the store or the
+/// [`proc::REQUEST`] for a parameter it does not admit or paging that does
+/// not read, [`proc::NOT_FOUND`] for no such execution, and [`proc::UNAVAILABLE`] when the store or the
 /// access record fails.
 pub async fn read_history(
     api: Shared,
@@ -499,7 +532,88 @@ mod tests {
     use ferrotask_operator_api::sort::{ActionKey, Direction, ExecutionKey, Key as _, Sort};
     use http::StatusCode;
 
-    use super::{continuation, listing, sorted};
+    use super::{
+        GET_EXECUTION, LIST_EXECUTIONS, READ_HISTORY, continuation, governance, listing, sorted,
+    };
+    use crate::api::query::Admits;
+
+    /// Asserts that `route` admits each of its parameters once, and refuses
+    /// an unknown one and each named-once one given twice, by name.
+    fn refuses_unknown_and_repeated(route: Admits) {
+        let every: Vec<String> = route.names().map(|name| format!("{name}=1")).collect();
+        assert!(route.check(Some(&every.join("&"))).is_ok(), "{route:?}");
+        let unknown = route.check(Some("page_size=1")).unwrap_err();
+        assert_eq!(StatusCode::BAD_REQUEST, unknown.status());
+        assert!(
+            unknown.message().contains("page_size"),
+            "{}",
+            unknown.message()
+        );
+        for name in route.once {
+            let repeated = route
+                .check(Some(&format!("{name}=1&{name}=2")))
+                .unwrap_err();
+            assert_eq!(StatusCode::BAD_REQUEST, repeated.status(), "{name}");
+            assert!(repeated.message().contains(name), "{}", repeated.message());
+        }
+        for name in route.repeated {
+            assert!(route.check(Some(&format!("{name}=1&{name}=2"))).is_ok());
+        }
+    }
+
+    #[test]
+    fn list_executions_refuses_an_unknown_or_repeated_parameter() {
+        refuses_unknown_and_repeated(LIST_EXECUTIONS);
+        assert!(
+            LIST_EXECUTIONS
+                .check(Some("sort=created&page_size=3"))
+                .is_err()
+        );
+        assert!(LIST_EXECUTIONS.check(Some("fetch=2&fetch=3")).is_err());
+    }
+
+    #[test]
+    fn get_execution_refuses_any_parameter() {
+        refuses_unknown_and_repeated(GET_EXECUTION);
+        assert!(GET_EXECUTION.check(Some("fetch=1")).is_err());
+    }
+
+    #[test]
+    fn read_history_refuses_an_unknown_or_repeated_parameter() {
+        refuses_unknown_and_repeated(READ_HISTORY);
+    }
+
+    #[test]
+    fn list_deployments_refuses_an_unknown_or_repeated_parameter() {
+        refuses_unknown_and_repeated(governance::LIST_DEPLOYMENTS);
+    }
+
+    #[test]
+    fn read_queues_refuses_any_parameter() {
+        refuses_unknown_and_repeated(governance::READ_QUEUES);
+        assert!(governance::READ_QUEUES.check(Some("sort=created")).is_err());
+    }
+
+    #[test]
+    fn read_rates_refuses_an_unknown_or_repeated_parameter() {
+        refuses_unknown_and_repeated(governance::READ_RATES);
+        assert!(governance::READ_RATES.check(Some("offset=1")).is_err());
+    }
+
+    #[test]
+    fn list_operator_actions_refuses_an_unknown_or_repeated_parameter() {
+        refuses_unknown_and_repeated(governance::LIST_OPERATOR_ACTIONS);
+    }
+
+    #[test]
+    fn list_commit_points_refuses_an_unknown_or_repeated_parameter() {
+        refuses_unknown_and_repeated(governance::LIST_COMMIT_POINTS);
+        assert!(
+            governance::LIST_COMMIT_POINTS
+                .check(Some("sort=state"))
+                .is_err()
+        );
+    }
 
     #[test]
     fn a_list_takes_its_default_sort_when_none_is_named() {

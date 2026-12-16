@@ -17,6 +17,10 @@ publish = false
 
 [dependencies]
 ferrotask-engine = { path = "../../crates/ferrotask-engine" }
+# A published test artefact is signed under a key made for the case, and
+# the keyring that trusts it is the loaders' own.
+aws-lc-rs.workspace = true
+ferrotask-tp = { path = "../../crates/ferrotask-tp" }
 # The clock sidecars read their zones from the bundled time zone database,
 # so no host setting reaches a corpus case.
 jiff = { workspace = true, features = ["tzdb-bundle-always"] }
