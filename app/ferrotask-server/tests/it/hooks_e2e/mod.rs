@@ -55,10 +55,11 @@ use wiremock::{Mock, MockServer, Respond, ResponseTemplate};
 use crate::access::{Memory, memory};
 use crate::cds_trust::{Claims, ClientKey, EPD, key_set};
 use crate::deploy_e2e::run;
-use crate::hooks_module::{CARD, MODULE_ID, SUGGESTION, signed, uploaded};
+use crate::hooks_module::{signed, uploaded};
 use crate::reference_cdr_e2e::{adapter, seeded};
 use crate::settings_e2e::{Stores, admin, admitted, deviates_on_ehrbase, service, stores};
 use crate::user_mapping_e2e::{AUDIENCE, Exchange, exchanges, onward_to};
+use ferrotask_testkit::module::{CARD, MODULE_ID, SUGGESTION};
 
 mod assurance;
 

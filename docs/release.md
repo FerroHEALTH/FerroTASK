@@ -21,8 +21,8 @@ On the branch `release/vX.Y.Z`:
    (`scripts/release/milestone.sh check vX.Y.Z`).
 2. **Bump the product version.** Set the `[workspace.package]` version in
    `Cargo.toml`, run `cargo update -w`, set the `Product version` row of
-   `docs/VERSIONS.md`, and set the image tag `compose.yaml` defaults to
-   (`${FERROTASK_VERSION:-X.Y.Z}`), the file each release attaches as the
+   `docs/VERSIONS.md`, and set the image tag `compose.yaml` defaults to for
+   the server and the console (`${FERROTASK_VERSION:-X.Y.Z}`), the file each release attaches as the
    quickstart. The release plan refuses them apart.
 3. **Cut the changelog.** Run `scripts/release/changelog.sh --assemble X.Y.Z
    YYYY-MM-DD`: it writes `## [X.Y.Z] - YYYY-MM-DD` under a fresh, empty
@@ -144,17 +144,18 @@ artifact attestations and reusable workflows to achieve SLSA v1 Build Level
 |---|---|---|
 | `plan` | in `release.yml` | the checks of § Preflight and the release notes |
 | `github-release` | in `release.yml` | the draft, and the quickstart `compose.yaml` with its `.sha256sum` |
-| `build-binaries` | `release-build.yml`, once per target (`x86_64` and `aarch64`, `gnu` and `musl`), each on a runner of its own architecture | `ferrotask-vX.Y.Z-<target>.tar.gz` built with `cargo auditable` and no cache, its `.sha256sum`, a CycloneDX source SBOM (`.cdx.json`) and an SPDX build SBOM (`.spdx.json`), the provenance and both SBOMs attested, attached as `.sigstore.json` bundles and an `.intoto.jsonl`; the musl binaries are statically linked |
+| `build-binaries` | `release-build.yml`, once per binary (`ferrotask`, the server, and `ferrotask-console`) and target (`x86_64` and `aarch64`, `gnu` and `musl`), each on a runner of its own architecture | `<binary>-vX.Y.Z-<target>.tar.gz` built with `cargo auditable` and no cache, its `.sha256sum`, a CycloneDX source SBOM (`.cdx.json`) and an SPDX build SBOM (`.spdx.json`), the provenance and both SBOMs attested, attached as `.sigstore.json` bundles and an `.intoto.jsonl`; the musl binaries are statically linked |
 | `build-image` | `release-image.yml` | verifies both musl tarballs against `release-build.yml` before it unpacks them, builds `docker/Dockerfile` (distroless static, pinned by digest) for `linux/amd64` and `linux/arm64` with no cache, pushes `ghcr.io/ferrohealth/ferrotask` by digest with no tag, attests the index and both manifests (SLSA provenance, an SPDX SBOM per manifest) as OCI referrers, and verifies its own output as a consumer would |
-| `vulnerability-record` | in `release.yml` | Trivy over the pushed image (both platforms) and the four tarballs at every severity, fixed or not; `scripts/checks/vex-coverage.sh` refuses the release while a finding has no OpenVEX judgement under `security/vex/`, and the record and the raw reports are attached to the draft |
+| `build-console-image` | `release-image.yml` | the same for the console: `docker/console/Dockerfile` on the same base, pushed as `ghcr.io/ferrohealth/ferrotask-console` |
+| `vulnerability-record` | in `release.yml` | Trivy over both pushed images (both platforms) and the tarballs of both binaries at every severity, fixed or not; `scripts/checks/vex-coverage.sh` refuses the release while a finding has no OpenVEX judgement under `security/vex/`, and the record and the raw reports are attached to the draft |
 | `scan-and-tag` | `scan-and-tag.yml` | the gate of `trivy.yaml` (HIGH and CRITICAL with a fix) on the digest, then the tags `X.Y.Z` and, for a release that is not a pre-release, `X.Y` and `latest`, each verified after it is applied |
+| `scan-and-tag-console` | `scan-and-tag.yml` | the same gate and tags for the console's digest |
 | `finalize-release` | in `release.yml` | publishes the draft once every asset is attached |
 | `milestone` | in `release.yml` | closes the milestone once every leg succeeded |
 
-`scan-and-tag` and `finalize-release` run only after the vulnerability
-record, so a refused release is neither published nor tagged. The console's
-image joins the lane with its own leg (#90), the performance gate
-before the draft, and a crates.io leg with the first published crate.
+Both `scan-and-tag` legs and `finalize-release` run only after the
+vulnerability record, so a refused release is neither published nor tagged.
+A crates.io leg joins the lane with the first published crate.
 Verify what a release published:
 
 ```sh
@@ -164,34 +165,39 @@ gh attestation verify ferrotask-vX.Y.Z-x86_64-unknown-linux-musl.tar.gz \
 gh attestation verify oci://ghcr.io/ferrohealth/ferrotask:X.Y.Z \
   --repo FerroHEALTH/FerroTASK \
   --signer-workflow FerroHEALTH/FerroTASK/.github/workflows/release-image.yml
+gh attestation verify oci://ghcr.io/ferrohealth/ferrotask-console:X.Y.Z \
+  --repo FerroHEALTH/FerroTASK \
+  --signer-workflow FerroHEALTH/FerroTASK/.github/workflows/release-image.yml
 ```
 
-After the first release publishes the image, the owner sets the GHCR package
-`ghcr.io/ferrohealth/ferrotask` to public visibility and links it to this
-repository; a new package is private by default.
+After the first release that publishes an image, the owner sets its GHCR
+package (`ghcr.io/ferrohealth/ferrotask`, `ghcr.io/ferrohealth/ferrotask-console`)
+to public visibility and links it to this repository; a new package is
+private by default.
 
 ## The rehearsal before every merge
 
 `ci.yml` calls `release-dry-run.yml` when a change reaches the shipped
-server or touches the lane, the image or the quickstart (the `release`
+server or console or touches the lane, the image or the quickstart (the `release`
 output of `scripts/checks/affected.sh`), and its `conclusion` job needs the
 result, so a red rehearsal blocks the merge and a skipped one passes. It
 runs on pull requests and in the merge queue, with the commands of the
 build legs (`scripts/release/build.sh`): the commit being built named as
-`FERROTASK_GIT_SHA`, so every binary carries the revision its usage report
-names and the packaging refuses one that does not, the four tarballs with
-their checksums and both SBOMs, the two-platform image from the staged musl
-binaries, then the quickstart on the linux/amd64 image against PostgreSQL
-over verified TLS, and the vulnerability record over the image and the musl
+`FERROTASK_GIT_SHA`, so every server binary carries the revision its usage
+report names and the packaging refuses one that does not, the four tarballs
+of each binary with their checksums and both SBOMs, the two two-platform
+images from the staged musl binaries, then the quickstart with its
+`console` profile on the linux/amd64 images against PostgreSQL over
+verified TLS, and the vulnerability record over the images and the musl
 tarballs. It holds a read-only token and publishes nothing; the attestations
 need the release's OIDC identity and are made only by the tag's run.
 
 ## The published image, every week
 
-`image-scan.yml` scans the image at `latest` each Monday with `trivy.yaml`
+`image-scan.yml` scans the server and console images at `latest` each Monday with `trivy.yaml`
 and every OpenVEX document under `security/vex/` applied, and files or
-comments on one tracking issue when a finding remains. An image not yet
-published is named and skipped. `scripts/security/scan-images.sh` runs the
+comments on one tracking issue when a finding remains. An image not
+yet published is named and skipped. `scripts/security/scan-images.sh` runs the
 same scan locally, and with `--candidate <ref>` over an image you built.
 
 ## A security fix
@@ -199,8 +205,9 @@ same scan locally, and with `--candidate <ref>` over an image you built.
 The steps are [`post-market.md`](post-market.md). An accepted advisory in
 `deny.toml` needs its statement in `security/vex/rust-advisories.toml`, and
 `scripts/security/vex-generate.sh` regenerates the published document
-(`security/vex/README.md`). A finding in the server image or its binary that
-does not affect FerroTASK gets its statement in an OpenVEX document under
+(`security/vex/README.md`). A finding in an image or a binary that does not
+affect FerroTASK gets its statement in an OpenVEX document under
 `security/vex/` with the product `pkg:oci/ferrotask` or
-`pkg:cargo/ferrotask-server`, which the release's vulnerability record and
+`pkg:cargo/ferrotask-server` for the server, `pkg:oci/ferrotask-console` or
+`pkg:cargo/ferrotask-console` for the console, which the release's vulnerability record and
 the weekly image scan both read.

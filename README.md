@@ -133,6 +133,7 @@ docker compose up --wait
 curl http://localhost:8080/health/readiness
 ```
 
+`docker compose --profile console up --wait` adds the console on port 3000.
 `ferrotask config check` validates a configuration without starting the
 server. The bootstrap file holds what a process needs before it reaches its
 store; every other setting is a runtime setting changed through the API
@@ -142,11 +143,11 @@ store; every other setting is a runtime setting changed through the API
 
 Every release publishes, from one signed tag:
 
-- the server image `ghcr.io/ferrohealth/ferrotask`, for `linux/amd64` and
-  `linux/arm64`, on distroless static;
-- the `ferrotask` binary for both architectures, static musl and glibc
-  builds, with their SBOMs and SLSA Build Level 3 provenance, and the
-  quickstart `compose.yaml` on the
+- the server and console images, `ghcr.io/ferrohealth/ferrotask` and
+  `ferrotask-console`, for `linux/amd64` and `linux/arm64` on distroless static;
+- the `ferrotask` and `ferrotask-console` binaries for both architectures,
+  static musl and glibc builds, with their SBOMs and SLSA Build Level 3
+  provenance, and the quickstart `compose.yaml` on the
   [GitHub release](https://github.com/FerroHEALTH/FerroTASK/releases).
 
 The server runs beside an openEHR CDR over ITS-REST 1.1.0, a SMART App

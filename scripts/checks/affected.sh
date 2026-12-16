@@ -21,9 +21,10 @@
 #   all            true when a changed path reaches everything
 #   packages       the affected packages, space-separated, in workspace order
 #   rust           true when any package is affected
-#   release        true when the change reaches ferrotask-server, the binary
-#                  the release ships, or touches an input of the release lane
-#                  itself (release_input below), so the CI `release-dry-run`
+#   release        true when the change reaches ferrotask-server or
+#                  ferrotask-console, the binaries the release ships, or
+#                  touches an input of the release lane itself
+#                  (release_input below), so the CI `release-dry-run`
 #                  job rehearses the release
 #   e2e            true when a package whose suite starts containers behind
 #                  FERROTASK_E2E is affected
@@ -207,7 +208,7 @@ emit() {
   echo "packages=$packages"
   if [[ -n "$packages" ]]; then flag=true; else flag=false; fi
   echo "rust=$flag"
-  if [[ "$lane" = true ]] || has "$packages" ferrotask-server; then flag=true; else flag=false; fi
+  if [[ "$lane" = true ]] || has "$packages" ferrotask-server || has "$packages" ferrotask-console; then flag=true; else flag=false; fi
   echo "release=$flag"
   if [[ -n "$e2e" ]]; then flag=true; else flag=false; fi
   echo "e2e=$flag"
@@ -439,12 +440,17 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
     echo "self-test: the e2e outputs of the engine alone read '$lane'" >&2
     failures=$((failures + 1))
   fi
-  # The rehearsal runs for the shipped server and for the lane's own inputs,
+  # The rehearsal runs for the shipped binaries and for the lane's own inputs,
   # and for nothing else.
   local release
   release="$(emit false "ferrotask-engine ferrotask-server" | grep '^release=')"
   [[ "$release" = release=true ]] || {
     echo "self-test: a change reaching the server reads '$release'" >&2
+    failures=$((failures + 1))
+  }
+  release="$(emit false "ferrotask-operator-api ferrotask-console" | grep '^release=')"
+  [[ "$release" = release=true ]] || {
+    echo "self-test: a change reaching the console reads '$release'" >&2
     failures=$((failures + 1))
   }
   release="$(emit false "ferrotask-engine" | grep '^release=')"
@@ -458,7 +464,7 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
     failures=$((failures + 1))
   }
   local input
-  for input in compose.yaml docker/Dockerfile .github/workflows/release-dry-run.yml \
+  for input in compose.yaml docker/Dockerfile docker/console/Dockerfile .github/workflows/release-dry-run.yml \
     .github/workflows/scan-and-tag.yml scripts/release/build.sh security/vex/rust-advisories.toml; do
     release_input "$input" || {
       echo "self-test: $input is not a release-lane input" >&2

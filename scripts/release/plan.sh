@@ -157,12 +157,12 @@ matrix_version() {
   ' docs/VERSIONS.md
 }
 
-# Every tag compose.yaml names for the ghcr.io/ferrohealth/ferrotask image,
-# the services' tag default and each command of its header alike, so a
+# Every tag compose.yaml names for the ghcr.io/ferrohealth/ferrotask and
+# ghcr.io/ferrohealth/ferrotask-console images, the services' tag default and each command of its header alike, so a
 # header that names another release is refused with the services.
 compose_version() {
-  grep -oE 'ghcr\.io/ferrohealth/ferrotask:(\$\{[A-Za-z_][A-Za-z0-9_]*:-[^}]+\}|[^[:space:]@"]+)' compose.yaml |
-    sed -E 's|^ghcr\.io/ferrohealth/ferrotask:||; s|^\$\{[A-Za-z_][A-Za-z0-9_]*:-([^}]+)\}$|\1|' | sort -u
+  grep -oE 'ghcr\.io/ferrohealth/ferrotask(-console)?:(\$\{[A-Za-z_][A-Za-z0-9_]*:-[^}]+\}|[^[:space:]@"]+)' compose.yaml |
+    sed -E 's|^ghcr\.io/ferrohealth/ferrotask(-console)?:||; s|^\$\{[A-Za-z_][A-Za-z0-9_]*:-([^}]+)\}$|\1|' | sort -u
 }
 
 # Every file that declares the product version agrees with the tag: the root
@@ -190,7 +190,7 @@ check_version() {
   }
   declared "the root Cargo.toml [workspace.package] version" "$(workspace_version)"
   declared "the docs/VERSIONS.md product-version row" "$(matrix_version)"
-  declared "the compose.yaml ghcr.io/ferrohealth/ferrotask tag default" "$(compose_version)"
+  declared "the compose.yaml ghcr.io/ferrohealth/ferrotask and ferrotask-console tag defaults" "$(compose_version)"
   if ! grep -qE '^version\.workspace[[:space:]]*=[[:space:]]*true' app/ferrotask-server/Cargo.toml; then
     echo "::error::app/ferrotask-server/Cargo.toml does not take the workspace version, so the binary's --version would differ from the tag." >&2
     fail=1
@@ -357,6 +357,13 @@ self_test_version() {
   printf '%s\n' '#   docker run --rm "ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-1.2.3}" keys journal-key' 'services:' '  ferrotask:' '    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-1.2.3}' >"$tmp/compose.yaml"
   expect "a header command at the version passes" \
     "$( (cd "$tmp" && TAG=v1.2.3 VERSION=1.2.3 check_version) >/dev/null 2>&1 && echo passed || echo "$refused")" passed
+  printf '%s\n' 'services:' '  ferrotask:' '    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-1.2.3}' '  console:' '    image: ghcr.io/ferrohealth/ferrotask-console:${FERROTASK_VERSION:-1.2.3}' >"$tmp/compose.yaml"
+  expect "a console tag at the version passes" \
+    "$( (cd "$tmp" && TAG=v1.2.3 VERSION=1.2.3 check_version) >/dev/null 2>&1 && echo passed || echo "$refused")" passed
+  printf '%s\n' 'services:' '  ferrotask:' '    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-1.2.3}' '  console:' '    image: ghcr.io/ferrohealth/ferrotask-console:${FERROTASK_VERSION:-1.2.2}' >"$tmp/compose.yaml"
+  expect "a console tag behind the version is refused" \
+    "$( (cd "$tmp" && TAG=v1.2.3 VERSION=1.2.3 check_version) >/dev/null 2>&1 && echo passed || echo "$refused")" "$refused"
+  printf '%s\n' 'services:' '  ferrotask:' '    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-1.2.3}' >"$tmp/compose.yaml"
   printf '%s\n' '[package]' 'name = "ferrotask-server"' 'version = "0.0.0"' >"$tmp/app/ferrotask-server/Cargo.toml"
   expect "a server crate with its own version is refused" \
     "$( (cd "$tmp" && TAG=v1.2.3 VERSION=1.2.3 check_version) >/dev/null 2>&1 && echo passed || echo "$refused")" "$refused"

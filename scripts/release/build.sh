@@ -6,27 +6,35 @@
 # the bytes the release runs (no specification governs this: our own design,
 # FerroBRIDGE's release lane cut into commands).
 #
+# A <binary> is one of the two shipped binaries: `ferrotask`, the server
+# (package ferrotask-server), and `ferrotask-console`, the console (package
+# ferrotask-console).
+#
 #   build.sh revision
 #       Prints the commit being built, the checkout's HEAD, and records it as
 #       FERROTASK_GIT_SHA for the later steps: the server reads it at compile
 #       time and names it as the usage report's git_sha.
-#   build.sh package <tag> <target>
-#       Packages target/<target>/release/ferrotask, stripped, with LICENSE,
-#       NOTICE and README.md as ferrotask-<tag>-<target>.tar.gz, a flat
-#       archive, and writes its sha256sum beside it. It refuses a binary
-#       that does not carry the revision FERROTASK_GIT_SHA names.
-#   build.sh sboms <tag> <target>
+#   build.sh build <binary> <target>
+#       Builds <binary> for <target> with cargo auditable, --release and
+#       --locked, from the package its crate directory names.
+#   build.sh package <binary> <tag> <target>
+#       Packages target/<target>/release/<binary>, stripped, with LICENSE,
+#       NOTICE and README.md as <binary>-<tag>-<target>.tar.gz, a flat
+#       archive, and writes its sha256sum beside it. It refuses a server
+#       binary that does not carry the revision FERROTASK_GIT_SHA names; the
+#       console reports no revision, so it carries none to check.
+#   build.sh sboms <binary> <tag> <target>
 #       Writes the two SBOMs of that tarball: the CycloneDX document of the
-#       server's source graph (ferrotask-<tag>-<target>.cdx.json) and the SPDX
+#       binary's source graph (<binary>-<tag>-<target>.cdx.json) and the SPDX
 #       document syft reads from the shipped binary
-#       (ferrotask-<tag>-<target>.spdx.json), refused when it carries no
+#       (<binary>-<tag>-<target>.spdx.json), refused when it carries no
 #       pkg:cargo purl, the mark of a binary built without cargo auditable.
-#   build.sh stage <dir> <tag>
-#       Stages the two musl binaries docker/Dockerfile copies, from the
+#   build.sh stage <binary> <dir> <tag>
+#       Stages the two musl binaries the binary's Dockerfile copies, from the
 #       tarballs under <dir>/amd64 and <dir>/arm64, as
-#       dist/linux_<arch>/ferrotask.
+#       dist/linux_<arch>/<binary>.
 #   build.sh --self-test
-#       Proves package and stage offline over a fixture binary.
+#       Proves package and stage offline over fixture binaries.
 #
 # Under GitHub Actions, revision, package and sboms append what they named
 # to GITHUB_ENV (FERROTASK_GIT_SHA, ASSET, CHECKSUM, SBOM, BUILD_SBOM). Exit 1 on a refusal, 2 on
@@ -36,7 +44,7 @@ set -euo pipefail
 readonly TAG_RE='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 
 usage() {
-  echo "usage: build.sh revision | package <tag> <target> | sboms <tag> <target> | stage <dir> <tag> | --self-test" >&2
+  echo "usage: build.sh revision | build <binary> <target> | package <binary> <tag> <target> | sboms <binary> <tag> <target> | stage <binary> <dir> <tag> | --self-test" >&2
   exit 2
 }
 
@@ -47,6 +55,18 @@ die() {
 
 valid_tag() {
   [[ "$1" =~ $TAG_RE ]] || die "'$1' is not a vX.Y.Z tag"
+}
+
+# The crate directory that builds <binary>; any other name is a usage error.
+crate_dir() {
+  case "$1" in
+    ferrotask) echo app/ferrotask-server ;;
+    ferrotask-console) echo app/ferrotask-console ;;
+    *)
+      echo "build: '$1' is not a shipped binary (ferrotask or ferrotask-console)" >&2
+      exit 2
+      ;;
+  esac
 }
 
 sha() {
@@ -73,28 +93,36 @@ revision() {
   record FERROTASK_GIT_SHA "$commit"
 }
 
+build() {
+  local name="$1" target="$2" crate
+  crate="$(crate_dir "$name")"
+  cargo auditable build --release --locked -p "${crate#app/}" --target "$target"
+}
+
 package() {
-  local tag="$1" target="$2" asset binary work revision="${FERROTASK_GIT_SHA:-}"
-  asset="ferrotask-${tag}-${target}.tar.gz"
-  binary="target/${target}/release/ferrotask"
+  local name="$1" tag="$2" target="$3" asset binary work revision="${FERROTASK_GIT_SHA:-}"
+  asset="${name}-${tag}-${target}.tar.gz"
+  binary="target/${target}/release/${name}"
   [[ -x "$binary" ]] || die "$binary is missing: build it first"
-  [[ "$revision" =~ $REVISION_RE ]] ||
-    die "FERROTASK_GIT_SHA does not name the commit being built: run build.sh revision before the build"
-  # A release binary reports the commit it was built from, never 0000000.
-  grep -qaF "$revision" "$binary" ||
-    die "$binary does not carry the revision $revision: build it with FERROTASK_GIT_SHA set"
+  # A release server reports the commit it was built from, never 0000000.
+  if [[ "$name" == ferrotask ]]; then
+    [[ "$revision" =~ $REVISION_RE ]] ||
+      die "FERROTASK_GIT_SHA does not name the commit being built: run build.sh revision before the build"
+    grep -qaF "$revision" "$binary" ||
+      die "$binary does not carry the revision $revision: build it with FERROTASK_GIT_SHA set"
+  fi
   work="$(mktemp -d)"
-  cp "$binary" "$work/ferrotask"
+  cp "$binary" "$work/$name"
   cp LICENSE NOTICE README.md "$work/"
   # The release runners are Linux on the target's own architecture, where an
   # ELF binary is stripped; a rehearsal elsewhere, and the self-test's script
   # fixture, keep the file as built.
-  if [[ "$(uname -s)" == Linux ]] && [[ "$(head -c 4 "$work/ferrotask" | od -An -c | tr -d ' ')" == '177ELF' ]]; then
-    strip "$work/ferrotask"
+  if [[ "$(uname -s)" == Linux ]] && [[ "$(head -c 4 "$work/$name" | od -An -c | tr -d ' ')" == '177ELF' ]]; then
+    strip "$work/$name"
   fi
   # A flat archive: the image lane extracts the one member it needs by name,
   # and an operator drops the binary where they want it.
-  tar -C "$work" -czf "$asset" ferrotask LICENSE NOTICE README.md
+  tar -C "$work" -czf "$asset" "$name" LICENSE NOTICE README.md
   rm -r "$work"
   # The bare filename, so `sha256sum -c` works wherever the two files land.
   sha "$asset" >"${asset}.sha256sum"
@@ -104,22 +132,23 @@ package() {
 }
 
 sboms() {
-  local tag="$1" target="$2" sbom build_sbom matches count work
-  sbom="ferrotask-${tag}-${target}.cdx.json"
-  build_sbom="ferrotask-${tag}-${target}.spdx.json"
+  local name="$1" tag="$2" target="$3" crate sbom build_sbom matches count work
+  crate="$(crate_dir "$name")"
+  sbom="${name}-${tag}-${target}.cdx.json"
+  build_sbom="${name}-${tag}-${target}.spdx.json"
   command -v cargo-cyclonedx >/dev/null 2>&1 || die "cargo-cyclonedx is not installed"
   command -v syft >/dev/null 2>&1 || die "syft is not installed"
   # One document per binary with its dependency graph, at CycloneDX 1.5:
   # the tool's default is 1.3, so dropping the flag would downgrade it.
-  cargo cyclonedx --manifest-path app/ferrotask-server/Cargo.toml \
+  cargo cyclonedx --manifest-path "$crate/Cargo.toml" \
     --format json --describe binaries --spec-version 1.5
-  matches="$(find app/ferrotask-server -maxdepth 1 -name '*.cdx.json' | sort)"
+  matches="$(find "$crate" -maxdepth 1 -name '*.cdx.json' | sort)"
   count="$(printf '%s' "$matches" | grep -c . || true)"
-  [[ "$count" == "1" ]] || die "expected one .cdx.json beside app/ferrotask-server/Cargo.toml, found $count"
+  [[ "$count" == "1" ]] || die "expected one .cdx.json beside $crate/Cargo.toml, found $count"
   mv "$matches" "$sbom"
   work="$(mktemp -d)"
-  tar -xzf "ferrotask-${tag}-${target}.tar.gz" -C "$work" ferrotask
-  syft scan "file:$work/ferrotask" -o "spdx-json=${build_sbom}"
+  tar -xzf "${name}-${tag}-${target}.tar.gz" -C "$work" "$name"
+  syft scan "file:$work/$name" -o "spdx-json=${build_sbom}"
   rm -r "$work"
   # syft writes a pkg:cargo purl only from the .dep-v0 section cargo
   # auditable embeds, so none means the binary was built without it.
@@ -130,18 +159,18 @@ sboms() {
 }
 
 stage() {
-  local dir="$1" tag="$2" arch target tarball
+  local name="$1" dir="$2" tag="$3" arch target tarball
   for arch in amd64 arm64; do
     case "$arch" in
       amd64) target=x86_64-unknown-linux-musl ;;
       *) target=aarch64-unknown-linux-musl ;;
     esac
-    tarball="$dir/$arch/ferrotask-${tag}-${target}.tar.gz"
+    tarball="$dir/$arch/${name}-${tag}-${target}.tar.gz"
     [[ -f "$tarball" ]] || die "$tarball is missing"
     mkdir -p "dist/linux_${arch}"
-    tar -C "dist/linux_${arch}" -xzf "$tarball" ferrotask
-    [[ -x "dist/linux_${arch}/ferrotask" ]] || die "dist/linux_${arch}/ferrotask is not executable"
-    echo "staged dist/linux_${arch}/ferrotask from $tarball"
+    tar -C "dist/linux_${arch}" -xzf "$tarball" "$name"
+    [[ -x "dist/linux_${arch}/$name" ]] || die "dist/linux_${arch}/$name is not executable"
+    echo "staged dist/linux_${arch}/$name from $tarball"
   done
 }
 
@@ -159,8 +188,8 @@ self_test() {
   chmod +x "$tmp/repo/target/"*/release/ferrotask
   (
     cd "$tmp/repo"
-    GITHUB_ENV="" FERROTASK_GIT_SHA="$commit" bash "$self" package v9.9.9 x86_64-unknown-linux-musl >/dev/null
-    GITHUB_ENV="" FERROTASK_GIT_SHA="$commit" bash "$self" package v9.9.9 aarch64-unknown-linux-musl >/dev/null
+    GITHUB_ENV="" FERROTASK_GIT_SHA="$commit" bash "$self" package ferrotask v9.9.9 x86_64-unknown-linux-musl >/dev/null
+    GITHUB_ENV="" FERROTASK_GIT_SHA="$commit" bash "$self" package ferrotask v9.9.9 aarch64-unknown-linux-musl >/dev/null
   ) || {
     echo "self-test: packaging a built binary was refused" >&2
     failures=1
@@ -176,7 +205,7 @@ self_test() {
   mkdir -p "$tmp/repo/in/amd64" "$tmp/repo/in/arm64"
   mv "$tmp/repo/ferrotask-v9.9.9-x86_64-unknown-linux-musl.tar.gz" "$tmp/repo/in/amd64/"
   mv "$tmp/repo/ferrotask-v9.9.9-aarch64-unknown-linux-musl.tar.gz" "$tmp/repo/in/arm64/"
-  (cd "$tmp/repo" && bash "$self" stage in v9.9.9 >/dev/null) || {
+  (cd "$tmp/repo" && bash "$self" stage ferrotask in v9.9.9 >/dev/null) || {
     echo "self-test: staging both tarballs was refused" >&2
     failures=1
   }
@@ -184,20 +213,53 @@ self_test() {
     echo "self-test: a platform binary was not staged" >&2
     failures=1
   }
-  if (cd "$tmp/repo" && FERROTASK_GIT_SHA="$commit" bash "$self" package v9.9.9 riscv64gc-unknown-linux-musl) >/dev/null 2>&1; then
+  if (cd "$tmp/repo" && FERROTASK_GIT_SHA="$commit" bash "$self" package ferrotask v9.9.9 riscv64gc-unknown-linux-musl) >/dev/null 2>&1; then
     echo "self-test: packaging a target with no binary was accepted" >&2
     failures=1
   fi
-  if (cd "$tmp/repo" && FERROTASK_GIT_SHA="$commit" bash "$self" package 9.9.9 x86_64-unknown-linux-musl) >/dev/null 2>&1; then
+  if (cd "$tmp/repo" && FERROTASK_GIT_SHA="$commit" bash "$self" package ferrotask 9.9.9 x86_64-unknown-linux-musl) >/dev/null 2>&1; then
     echo "self-test: a tag without its v was accepted" >&2
     failures=1
   fi
-  if (cd "$tmp/repo" && GITHUB_ENV="" bash "$self" package v9.9.9 x86_64-unknown-linux-musl) >/dev/null 2>&1; then
+  if (cd "$tmp/repo" && GITHUB_ENV="" bash "$self" package ferrotask v9.9.9 x86_64-unknown-linux-musl) >/dev/null 2>&1; then
     echo "self-test: a binary packaged with no revision named was accepted" >&2
     failures=1
   fi
-  if (cd "$tmp/repo" && GITHUB_ENV="" FERROTASK_GIT_SHA=fedcba9876543210fedcba9876543210fedcba98 bash "$self" package v9.9.9 x86_64-unknown-linux-musl) >/dev/null 2>&1; then
+  if (cd "$tmp/repo" && GITHUB_ENV="" FERROTASK_GIT_SHA=fedcba9876543210fedcba9876543210fedcba98 bash "$self" package ferrotask v9.9.9 x86_64-unknown-linux-musl) >/dev/null 2>&1; then
     echo "self-test: a binary that does not carry the named revision was accepted" >&2
+    failures=1
+  fi
+  # The console reports no revision, so it packages with none named, and
+  # stages beside the server under its own name.
+  printf '#!/bin/sh\necho console fixture\n' >"$tmp/repo/target/x86_64-unknown-linux-musl/release/ferrotask-console"
+  cp "$tmp/repo/target/x86_64-unknown-linux-musl/release/ferrotask-console" "$tmp/repo/target/aarch64-unknown-linux-musl/release/ferrotask-console"
+  chmod +x "$tmp/repo/target/"*/release/ferrotask-console
+  (
+    cd "$tmp/repo"
+    GITHUB_ENV="" bash "$self" package ferrotask-console v9.9.9 x86_64-unknown-linux-musl >/dev/null
+    GITHUB_ENV="" bash "$self" package ferrotask-console v9.9.9 aarch64-unknown-linux-musl >/dev/null
+  ) || {
+    echo "self-test: packaging the console was refused" >&2
+    failures=1
+  }
+  if [[ "$(tar -tzf "$tmp/repo/ferrotask-console-v9.9.9-x86_64-unknown-linux-musl.tar.gz" | sort | tr '\n' ' ')" != "LICENSE NOTICE README.md ferrotask-console " ]]; then
+    echo "self-test: the console tarball is not the flat four-member archive" >&2
+    failures=1
+  fi
+  mv "$tmp/repo/ferrotask-console-v9.9.9-x86_64-unknown-linux-musl.tar.gz" "$tmp/repo/in/amd64/"
+  mv "$tmp/repo/ferrotask-console-v9.9.9-aarch64-unknown-linux-musl.tar.gz" "$tmp/repo/in/arm64/"
+  (cd "$tmp/repo" && bash "$self" stage ferrotask-console in v9.9.9 >/dev/null) || {
+    echo "self-test: staging the console tarballs was refused" >&2
+    failures=1
+  }
+  [[ -x "$tmp/repo/dist/linux_amd64/ferrotask-console" && -x "$tmp/repo/dist/linux_arm64/ferrotask-console" ]] || {
+    echo "self-test: a platform console binary was not staged" >&2
+    failures=1
+  }
+  local status=0
+  (cd "$tmp/repo" && bash "$self" package ferrotask-viewer v9.9.9 x86_64-unknown-linux-musl) >/dev/null 2>&1 || status=$?
+  if [[ "$status" -ne 2 ]]; then
+    echo "self-test: a binary the release does not ship was not a usage error (exit $status)" >&2
     failures=1
   fi
   git -C "$tmp/repo" init -q
@@ -219,15 +281,22 @@ case "${1:-}" in
     [[ "$#" -eq 1 ]] || usage
     revision
     ;;
-  package | sboms)
+  build)
     [[ "$#" -eq 3 ]] || usage
-    valid_tag "$2"
-    "$1" "$2" "$3"
+    crate_dir "$2" >/dev/null
+    build "$2" "$3"
+    ;;
+  package | sboms)
+    [[ "$#" -eq 4 ]] || usage
+    crate_dir "$2" >/dev/null
+    valid_tag "$3"
+    "$1" "$2" "$3" "$4"
     ;;
   stage)
-    [[ "$#" -eq 3 ]] || usage
-    valid_tag "$3"
-    stage "$2" "$3"
+    [[ "$#" -eq 4 ]] || usage
+    crate_dir "$2" >/dev/null
+    valid_tag "$4"
+    stage "$2" "$3" "$4"
     ;;
   --self-test)
     [[ "$#" -eq 1 ]] || usage

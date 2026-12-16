@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: BUSL-1.1
 
 # The image vulnerability gate and the tag application, as a reusable
-# workflow release.yml calls once the image is pushed and the vulnerability
-# record has passed.
+# workflow release.yml calls once per image (the server's and the console's)
+# once it is pushed and the vulnerability record has passed.
 #
 # The ORDER is the point: release-image.yml pushes by digest and applies no
 # tag, this workflow scans those digests, and only a
@@ -21,8 +21,12 @@ name: Scan and tag images (reusable)
 on:
   workflow_call:
     inputs:
+      binary:
+        description: The shipped binary whose image this is, ferrotask (the server) or ferrotask-console.
+        required: true
+        type: string
       digest:
-        description: The ferrotask image's pushed index digest.
+        description: The image's pushed index digest.
         required: true
         type: string
       tags:
@@ -36,6 +40,8 @@ env:
   # The one Trivy version of the release and the weekly scan, pinned in
   # docs/VERSIONS.md and read back by scripts/checks/versions.sh.
   TRIVY_VERSION: "0.77.0"
+  # NOTE: an OCI reference is lowercase and github.repository_owner is FerroHEALTH, so the owner is a literal.
+  IMAGE: ghcr.io/ferrohealth/${{ inputs.binary }}
 
 jobs:
   image-scan:
@@ -70,14 +76,14 @@ jobs:
           set -euo pipefail
           case "$DIGEST" in
             sha256:*) ;;
-            *) echo "::error::no pushed digest for ferrotask" >&2; exit 1 ;;
+            *) echo "::error::no pushed digest for ${IMAGE}" >&2; exit 1 ;;
           esac
           fail=0
           for platform in linux/amd64 linux/arm64; do
-            echo "::group::ferrotask ${platform} (${DIGEST})"
+            echo "::group::${IMAGE} ${platform} (${DIGEST})"
             if ! trivy image --config trivy.yaml --scanners vuln --exit-code 1 \
-              --platform "$platform" "ghcr.io/ferrohealth/ferrotask@${DIGEST}"; then
-              echo "::error::ferrotask ${platform} carries a fixable HIGH or CRITICAL finding" >&2
+              --platform "$platform" "${IMAGE}@${DIGEST}"; then
+              echo "::error::${IMAGE} ${platform} carries a fixable HIGH or CRITICAL finding" >&2
               fail=1
             fi
             echo "::endgroup::"
@@ -112,7 +118,7 @@ jobs:
           TAGS: ${{ inputs.tags }}
         run: |
           set -euo pipefail
-          image=ghcr.io/ferrohealth/ferrotask
+          image="$IMAGE"
           args=()
           while IFS= read -r t; do [ -n "$t" ] && args+=(-t "$t"); done <<< "$TAGS"
           [ "${#args[@]}" -gt 0 ] || { echo "::error::no tags for ${image}" >&2; exit 1; }

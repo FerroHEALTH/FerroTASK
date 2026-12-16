@@ -53,13 +53,9 @@ pub async fn list(
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let mut ehr_id = None;
-    for (name, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
-        if name != "ehr_id" {
-            return Err(ApiError::new(
-                cds::REQUEST,
-                format!("the list takes no parameter {name}"),
-            ));
-        }
+    // NOTE: no specification governs this: our own design; the route's guard
+    // (`api::query::REST`) admits `ehr_id` alone, once.
+    for (_ehr_id, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
         ehr_id = Some(value.into_owned());
     }
     let ehr_id =
