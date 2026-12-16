@@ -308,13 +308,16 @@ async fn the_view_before_deciding_names_the_executions_and_no_ehr_id() {
     )
     .await
     .unwrap();
+    run(&application, crate::records::DEPLOY).await.unwrap();
     for (n, state) in [(1_u128, "active"), (2, "completed")] {
         let execution = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0c00 + n);
         let record =
             serde_json::to_vec(&crate::records::work_plan(execution, state, true)).unwrap();
         sqlx::query(
-            "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm) \
-             VALUES ($1, decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'individual', $4, $2, $3, 'aes-256-gcm')",
+            "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm, \
+             deployment_id, deployment_version, data_category) \
+             VALUES ($1, decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'individual', $4, $2, $3, 'aes-256-gcm', \
+             'dddddddd-0000-4000-8000-0000000000d1', 1, 'local|default')",
         )
         .bind(execution)
         .bind(key.key_id())

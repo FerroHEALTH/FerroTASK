@@ -47,7 +47,6 @@ use crate::support::{SERVICE, admitted, login_as, migrated, run};
 
 pub(crate) fn recording(key: &SubjectKey) -> Recording<'_> {
     Recording {
-        data_category: "default",
         subject: Some(key),
         service: Some(SERVICE),
         keyring: None,

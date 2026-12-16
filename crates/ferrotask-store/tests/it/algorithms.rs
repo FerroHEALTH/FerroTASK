@@ -351,9 +351,12 @@ async fn an_index_or_a_sealed_value_under_an_unknown_algorithm_is_refused() {
 
     let instance = |seal: &str| {
         format!(
-            "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm) \
+            "{deploy}INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm, {deployed_columns}) \
              VALUES ('00000000-0000-4000-8000-0000000000a1', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'individual', 'active', {key}, \
-             decode(repeat('cc', 40), 'hex'), '{seal}')"
+             decode(repeat('cc', 40), 'hex'), '{seal}', {deployed_values})",
+            deploy = crate::records::DEPLOY,
+            deployed_columns = crate::records::DEPLOYED_COLUMNS,
+            deployed_values = crate::records::DEPLOYED_VALUES,
         )
     };
     refused_by(

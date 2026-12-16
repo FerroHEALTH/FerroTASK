@@ -209,10 +209,19 @@ pub(crate) async fn instances(owner: &Store, count: usize) -> Result<Vec<Uuid>, 
     )
     .execute(owner.pool())
     .await?;
+    let hash: Vec<u8> = sqlx::query_scalar("SELECT sha256('\\x7b7d'::bytea)")
+        .fetch_one(owner.pool())
+        .await?;
+    sqlx::query(crate::definition::DEPLOY)
+        .bind(hash)
+        .execute(owner.pool())
+        .await?;
     let count = i64::try_from(count)?;
     let ids: Vec<Uuid> = sqlx::query_scalar(
-        "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
-         SELECT gen_random_uuid(), sha256('\\x7b7d'::bytea), 'group', 'active', '{}' \
+        "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record, \
+         deployment_id, deployment_version, data_category) \
+         SELECT gen_random_uuid(), sha256('\\x7b7d'::bytea), 'group', 'active', '{}', \
+         (SELECT deployment_id FROM deployment WHERE artefact_hash = sha256('\\x7b7d'::bytea) LIMIT 1), 1, 'local|default' \
          FROM generate_series(1, $1) RETURNING execution_id",
     )
     .bind(count)
@@ -260,7 +269,7 @@ async fn append(store: &Store, instance: Uuid, record: &Record) -> Result<Durati
         &mut tx,
         EventTarget {
             instance_id: instance,
-            data_category: "default",
+            data_category: history::Category::Named("default"),
             subject: None,
         },
         |sequence| {

@@ -41,7 +41,7 @@ use uuid::Uuid;
 use crate::api::binding::{self, Created, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::external;
-use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
+use crate::api::{Api, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
 use crate::task::{self, Performed, PerformerCommit, Request, TaskError};
 
@@ -264,7 +264,6 @@ pub async fn transition(
     }
     let key = api.task_key(&principal, task_id).await?;
     let recording = Recording {
-        data_category: DATA_CATEGORY,
         subject: key.as_ref(),
         service: Some(api.service.client_id()),
         keyring: Some(&api.keyring),
@@ -375,7 +374,6 @@ async fn start_external(
                 now: &now,
             },
             Recording {
-                data_category: DATA_CATEGORY,
                 subject: key,
                 service: Some(api.service.client_id()),
                 keyring: Some(&api.keyring),

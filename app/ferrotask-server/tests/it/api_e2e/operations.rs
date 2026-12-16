@@ -46,6 +46,7 @@ async fn operations() {
         .post("/definition", &work_plan("1.0.0", "API note"))
         .await;
     approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
+    case.deployed("1.0.0").await;
     let base = case.base.clone();
     let corrector = case.corrector.clone();
 
@@ -426,6 +427,7 @@ async fn operations() {
         .post("/definition", &work_plan("1.1.0", "API note"))
         .await;
     approve(&case.stores, newer["content_hash"].as_str().unwrap()).await;
+    case.deployed("1.1.0").await;
     let (_, created) = case.create(&definition_id("1.0.0"), json!({})).await;
     let third = created["uid"].as_str().unwrap().to_owned();
     let third_path = format!("/work_plan_execution/{third}");

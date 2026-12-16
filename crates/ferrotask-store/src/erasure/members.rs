@@ -122,7 +122,7 @@ pub(super) async fn end(connection: &mut PgConnection) -> Result<usize, ErasureE
             connection,
             EventTarget {
                 instance_id: execution_id,
-                data_category: ERASURE_CATEGORY,
+                data_category: history::Category::Named(ERASURE_CATEGORY),
                 subject: None,
             },
             |sequence| {

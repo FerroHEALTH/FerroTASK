@@ -501,8 +501,6 @@ pub struct CdrRecheck<'a, C> {
     pub cdr: &'a C,
     /// The instant of the query.
     pub now: &'a ZonedDateTime,
-    /// The data category a read follows.
-    pub data_category: &'a str,
 }
 
 /// A re-check read that failed for a reason other than the caller's
@@ -561,7 +559,6 @@ where
                     now: self.now,
                 },
                 Recording {
-                    data_category: self.data_category,
                     subject: key,
                     service: None,
                     keyring: None,

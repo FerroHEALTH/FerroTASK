@@ -121,7 +121,6 @@ pub(crate) fn work_plan() -> WorkPlan {
 
 fn recording(key: &SubjectKey) -> Recording<'_> {
     Recording {
-        data_category: "default",
         subject: Some(key),
         service: Some("ferrotask-service"),
         keyring: None,
@@ -203,6 +202,7 @@ pub(crate) async fn execute(
                 reason: None,
             },
         },
+        &crate::support::deployed(application.pool(), &definition).await,
         recording(&key),
     )
     .await

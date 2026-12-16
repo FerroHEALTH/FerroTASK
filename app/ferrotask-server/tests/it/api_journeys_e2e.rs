@@ -38,10 +38,12 @@ async fn change_sets() {
     members.reverse();
     let (_, loaded) = case.post("/definition", &plan).await;
     approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
+    case.deployed("2.0.0").await;
     let (_, loaded) = case
         .post("/definition", &work_plan("1.0.0", "API note"))
         .await;
     approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
+    case.deployed("1.0.0").await;
     let base = case.base.clone();
     let creation = |version: &str| {
         json!({"change": {
@@ -254,6 +256,7 @@ async fn choices() {
         let (status, loaded) = case.post("/definition", &choosing(version, kind)).await;
         assert_eq!(StatusCode::CREATED, status, "{loaded}");
         approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
+        case.deployed(version).await;
         let (status, created) = case
             .create(&definition_id(version), json!({"parameters": volume}))
             .await;

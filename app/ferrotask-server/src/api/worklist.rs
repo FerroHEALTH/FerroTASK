@@ -33,7 +33,7 @@ use openehr_proc::draft::proc_2_0::execution::worklist_filter::WorklistFilter;
 use crate::api::binding;
 use crate::api::error::{ApiError, proc};
 use crate::api::grant::Reach;
-use crate::api::{Api, DATA_CATEGORY, Principal, Shared};
+use crate::api::{Api, Principal, Shared};
 use crate::worklist::reads::CdrReadable;
 use crate::worklist::{self, CdrRecheck, Compartment, Continuation, Query};
 
@@ -222,7 +222,6 @@ async fn page(
         pool: api.store.pool(),
         cdr: &principal.cdr,
         now: &now,
-        data_category: DATA_CATEGORY,
     };
     let indexes = match principal.grant.reach() {
         Reach::Every => None,
