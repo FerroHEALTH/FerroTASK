@@ -41,9 +41,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The id of the navigation, which the drawer button opens.
 const SIDEBAR_ID: &str = "sidebar";
 
-// TODO(#1052): FerroUI has no FerroTASK theme yet, so the pages take FerroTERM's teal.
-/// The brand theme the document links.
-const BRAND: Brand = Brand::Term;
+/// The brand theme the document links: FerroTASK's Emerald & Iron.
+const BRAND: Brand = Brand::Task;
 
 /// A page's content, before the document and the shell are drawn around it.
 #[derive(Debug)]
