@@ -35,6 +35,9 @@
 # logged-in gh locally). Exit 2 on a usage error.
 set -euo pipefail
 
+# shellcheck source=scripts/lib/tag-fetch.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/tag-fetch.sh"
+
 readonly TAG_RE='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 
 usage() {
@@ -235,7 +238,7 @@ check_prev_tag() {
 # release's (scripts/release/bench-compare.sh): a release candidate and the
 # first release are not compared, as the family rule that benchmarks never
 # block a candidate has it. The previous release's tag is fetched when the
-# checkout is shallow.
+# checkout lacks it (scripts/lib/tag-fetch.sh).
 check_bench() {
   local prev
   if [[ "$TAG" == *-* ]]; then
@@ -248,7 +251,7 @@ check_bench() {
     return 0
   fi
   if ! git cat-file -e "$prev^{commit}" 2>/dev/null; then
-    git fetch --quiet --no-tags --depth=1 origin "refs/tags/$prev:refs/tags/$prev"
+    fetch_tag "$prev"
   fi
   bash scripts/release/bench-compare.sh compare "$TAG" "$prev"
 }
