@@ -19,15 +19,44 @@ use axum::response::Response;
 use ferrotask_engine::governance::Deployment;
 use ferrotask_operator_api::governance::{DeploymentPage, DeploymentSummary};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
-use ferrotask_operator_api::sort::{ActionKey, DeploymentKey, RateKey};
+use ferrotask_operator_api::sort::{self, ActionKey, DeploymentKey, RateKey};
 use ferrotask_store::deployment::{self, Listed};
 use ferrotask_store::{audit, hook, queue};
 
+use super::query::Admits;
 use super::sorted;
 use crate::api::Shared;
 use crate::api::binding::{self, Page};
 use crate::api::error::ApiError;
 use crate::smart::guard::Acting;
+
+/// The query parameters `list_deployments` admits.
+pub const LIST_DEPLOYMENTS: Admits = Admits {
+    operation: "list_deployments",
+    once: &["offset", "fetch", sort::SORT, sort::ORDER],
+    repeated: &[],
+};
+
+/// The query parameters `read_queues` admits: none.
+pub const READ_QUEUES: Admits = Admits {
+    operation: "read_queues",
+    once: &[],
+    repeated: &[],
+};
+
+/// The query parameters `read_rates` admits.
+pub const READ_RATES: Admits = Admits {
+    operation: "read_rates",
+    once: &[sort::SORT, sort::ORDER],
+    repeated: &[],
+};
+
+/// The query parameters `list_operator_actions` admits.
+pub const LIST_OPERATOR_ACTIONS: Admits = Admits {
+    operation: "list_operator_actions",
+    once: &["offset", "fetch", sort::SORT, sort::ORDER],
+    repeated: &[],
+};
 
 /// The deployment `listed` as an operator listing names it.
 fn summary(listed: Listed) -> Result<DeploymentSummary, ApiError> {
@@ -60,13 +89,14 @@ fn summary(listed: Listed) -> Result<DeploymentSummary, ApiError> {
 ///
 /// # Errors
 ///
-/// [`crate::api::error::proc::REQUEST`] for paging or a sort that does not
-/// read, and [`crate::api::error::proc::UNAVAILABLE`] when the store fails.
+/// [`crate::api::error::proc::REQUEST`] for a parameter it does not admit, or
+/// paging or a sort that does not read, and [`crate::api::error::proc::UNAVAILABLE`] when the store fails.
 pub async fn list_deployments(
     api: Shared,
     _acting: Acting,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
+    LIST_DEPLOYMENTS.check(query.as_deref())?;
     let page = Page::of(query.as_deref())?;
     let sort = sorted::<DeploymentKey>(query.as_deref())?;
     let mut conn = api
@@ -89,8 +119,14 @@ pub async fn list_deployments(
 ///
 /// # Errors
 ///
+/// [`crate::api::error::proc::REQUEST`] for any query parameter, and
 /// [`crate::api::error::proc::UNAVAILABLE`] when the store fails.
-pub async fn read_queues(api: Shared, _acting: Acting) -> Result<Response, ApiError> {
+pub async fn read_queues(
+    api: Shared,
+    _acting: Acting,
+    RawQuery(query): RawQuery,
+) -> Result<Response, ApiError> {
+    READ_QUEUES.check(query.as_deref())?;
     let report = queue::depths(api.store.pool())
         .await
         .map_err(|error| ApiError::store(&error))?;
@@ -103,13 +139,15 @@ pub async fn read_queues(api: Shared, _acting: Acting) -> Result<Response, ApiEr
 ///
 /// # Errors
 ///
-/// [`crate::api::error::proc::REQUEST`] for a sort that does not read, and
+/// [`crate::api::error::proc::REQUEST`] for a parameter it does not admit or a
+/// sort that does not read, and
 /// [`crate::api::error::proc::UNAVAILABLE`] when the store fails.
 pub async fn read_rates(
     api: Shared,
     _acting: Acting,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
+    READ_RATES.check(query.as_deref())?;
     let sort = sorted::<RateKey>(query.as_deref())?;
     let rates = hook::rates(api.store.pool(), sort)
         .await
@@ -123,14 +161,15 @@ pub async fn read_rates(
 ///
 /// # Errors
 ///
-/// [`crate::api::error::proc::REQUEST`] for paging or a sort that does not
-/// read, and [`crate::api::error::proc::UNAVAILABLE`] when the store fails or an
+/// [`crate::api::error::proc::REQUEST`] for a parameter it does not admit, or
+/// paging or a sort that does not read, and [`crate::api::error::proc::UNAVAILABLE`] when the store fails or an
 /// entry does not read.
 pub async fn list_operator_actions(
     api: Shared,
     _acting: Acting,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
+    LIST_OPERATOR_ACTIONS.check(query.as_deref())?;
     let page = Page::of(query.as_deref())?;
     let sort = sorted::<ActionKey>(query.as_deref())?;
     let actions = audit::actions(api.store.pool(), sort, page.window())

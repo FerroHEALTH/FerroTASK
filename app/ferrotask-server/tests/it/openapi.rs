@@ -417,3 +417,30 @@ fn each_operator_list_names_the_keys_it_sorts_by_and_both_directions() {
         );
     }
 }
+
+#[test]
+fn each_operator_route_admits_exactly_the_query_parameters_it_documents() {
+    let [_, (_, document, served)] = surfaces();
+    let admits = ferrotask_server::api::operator::QUERIES;
+    assert_eq!(served.len(), admits.len());
+    for operation in served {
+        let described = &document["paths"][operation.path][operation.method];
+        let id = described["operationId"].as_str().unwrap();
+        let route = admits
+            .iter()
+            .find(|route| route.operation == id)
+            .unwrap_or_else(|| panic!("{id} names no admitted query parameters"));
+        let documented: BTreeSet<&str> = described["parameters"]
+            .as_array()
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .filter(|parameter| parameter["in"] == "query")
+            .map(|parameter| parameter["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(documented, route.names().collect::<BTreeSet<_>>(), "{id}");
+        assert_eq!(
+            "#/components/responses/BadRequest", described["responses"]["400"]["$ref"],
+            "{id} documents the refusal of a parameter it does not admit"
+        );
+    }
+}
