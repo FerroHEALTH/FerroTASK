@@ -1,1 +1,0 @@
-- The OpenAPI document lists every problem type a refusal answers with: the `Problem` schema's `oneOf` gives each type its URI under `https://ferrotask.eu/problems/`, its fixed title and its status, as RFC 9457 section 4 asks of a problem type definition.
