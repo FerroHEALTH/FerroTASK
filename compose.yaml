@@ -50,8 +50,8 @@
 #     key generate --algorithm ML-DSA-65 --out /secrets/ferrosmart-ml-dsa-key
 #   chmod 0644 secrets/ferrosmart-rs256-key secrets/ferrosmart-ml-dsa-key
 #   touch secrets/ferrotask-console-client-secret
-#   docker compose --profile console run --rm -T ferrosmart client apply /etc/ferrosmart/ferrotask-console.json
-#   docker compose --profile console run --rm -T ferrosmart client secret ferrotask-console \
+#   docker compose --profile console run --rm -T ferrosmart-client
+#   docker compose --profile console run --rm -T ferrosmart-client client secret ferrotask-console \
 #     > secrets/ferrotask-console-client-secret
 #   docker compose --profile console up --wait
 #
@@ -59,8 +59,9 @@
 # PostgreSQL, which the one-shot `ferrosmart-db` service makes, and signs
 # with the RSA key OpenID Connect requires and the ML-DSA-65 key the
 # server's tokens and the console's ID Tokens are signed with. The console
-# is a confidential client there (the ferrotask-console-client config);
-# `client secret` issues its secret and prints it once. FerroSMART, the
+# is a confidential client there (the ferrotask-console-client config),
+# which the `ferrosmart-client` service applies; its `client secret` issues
+# the console's secret and prints it once. FerroSMART, the
 # console and the server share the server's network namespace, so each
 # reaches the others at http://localhost, the one address the browser uses
 # too, and their ports are published on the `ferrotask` service. The
@@ -428,7 +429,7 @@ services:
         condition: service_healthy
       ferrosmart-db:
         condition: service_completed_successfully
-    environment:
+    environment: &ferrosmart-environment
       # 8080 is the server's in the shared namespace.
       FERROSMART__SERVER__LISTEN: 0.0.0.0:8081
       FERROSMART__FERROSMART__ISSUER: http://localhost:8081
@@ -441,13 +442,10 @@ services:
       FERROSMART__FERROSMART__RESOURCE__0__KIND: openehr
       FERROSMART__FERROSMART__RESOURCE__0__ACCESS_TOKEN_SIGNING_ALG: ML-DSA-65
       FERROSMART__TELEMETRY__FILTER: ${FERROTASK_LOG_FILTER:-info}
-    secrets:
+    secrets: &ferrosmart-secrets
       - ferrosmart-database-url
       - ferrosmart-rs256-key
       - ferrosmart-ml-dsa-key
-    configs:
-      - source: ferrotask-console-client
-        target: /etc/ferrosmart/ferrotask-console.json
     volumes:
       - dev-ca:/etc/dev-ca:ro
     read_only: true
@@ -461,6 +459,29 @@ services:
       timeout: 5s
       start_period: 60s
       retries: 3
+
+  # FerroSMART's client jobs (CONSOLE above), run by hand with `docker
+  # compose run`, never by `up`: `client apply` of the console's document,
+  # its default command, and `client secret`. Compose writes the inlined
+  # document into the container, so its root is writable, unlike the
+  # server's.
+  ferrosmart-client:
+    image: ghcr.io/ferrohealth/ferrosmart:0.12.2@sha256:5162f2a301ee919bfd3417d00e9261f79cccdf649f7d79c3d2fca30dcefc464a
+    profiles: [ferrosmart-client]
+    command: ["client", "apply", "/etc/ferrosmart/ferrotask-console.json"]
+    depends_on:
+      ferrosmart-db:
+        condition: service_completed_successfully
+    environment: *ferrosmart-environment
+    secrets: *ferrosmart-secrets
+    configs:
+      - source: ferrotask-console-client
+        target: /etc/ferrosmart/ferrotask-console.json
+    volumes:
+      - dev-ca:/etc/dev-ca:ro
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
 
 secrets:
   postgres-password:

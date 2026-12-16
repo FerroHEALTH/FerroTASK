@@ -234,8 +234,8 @@ jobs:
           touch secrets/ferrotask-console-client-secret
           docker compose --profile console config --quiet
           # The console's registration at FerroSMART, as the header gives it.
-          if ! docker compose --profile console run --rm -T ferrosmart client apply /etc/ferrosmart/ferrotask-console.json > /dev/null \
-            || ! docker compose --profile console run --rm -T ferrosmart client secret ferrotask-console \
+          if ! docker compose --profile console run --rm -T ferrosmart-client > /dev/null \
+            || ! docker compose --profile console run --rm -T ferrosmart-client client secret ferrotask-console \
               > secrets/ferrotask-console-client-secret; then
             docker compose --profile console ps --all
             docker compose --profile console logs
