@@ -217,6 +217,7 @@ mod tests {
     use http::StatusCode;
 
     use super::Admits;
+    use crate::api::error::{cds, proc};
 
     const ROUTE: Admits = Admits {
         operation: "list_things",
@@ -307,6 +308,24 @@ mod tests {
         let (status, body) = served(Admits::of(super::REST, "get_result"), "page_size=1").await;
         assert_eq!(StatusCode::BAD_REQUEST, status);
         assert!(body.contains("B-REQUEST"), "{body}");
+    }
+
+    #[test]
+    fn the_guard_refuses_each_name_a_rest_listing_does_not_read() {
+        for (operation, code) in [
+            ("list_executions", proc::REQUEST),
+            ("read_history", proc::REQUEST),
+            ("query_worklist", proc::REQUEST),
+            ("query_worklist_by_filter", proc::REQUEST),
+            ("list_unattended_acts", cds::REQUEST),
+        ] {
+            let refused = Admits::of(super::REST, operation)
+                .check(Some("page_size=1"))
+                .unwrap_err();
+            assert_eq!(StatusCode::BAD_REQUEST, refused.status(), "{operation}");
+            assert!(refused.codes().contains(&code), "{operation}");
+            assert!(refused.message().contains("page_size"), "{operation}");
+        }
     }
 
     #[test]

@@ -66,9 +66,9 @@ impl Default for Asked {
 }
 
 impl Asked {
-    /// Reads the paging parameter `name` with `value`; `false` for a
-    /// parameter that is none of `fetch`, `count` and `continuation`.
-    fn read(&mut self, name: &str, value: &str) -> Result<bool, ApiError> {
+    /// Reads the paging parameter `name` with `value`: `fetch`, `count` or
+    /// `continuation`. The route's guard has refused every other name.
+    fn read(&mut self, name: &str, value: &str) -> Result<(), ApiError> {
         match name {
             "fetch" => {
                 self.fetch = value
@@ -77,15 +77,11 @@ impl Asked {
             }
             "count" => self.count = flag(name, value)?,
             "continuation" => self.from = Some(continuation(value)?),
-            "offset" => {
-                return Err(ApiError::new(
-                    proc::REQUEST,
-                    "the worklist pages by continuation and takes no offset",
-                ));
-            }
-            _ => return Ok(false),
+            // NOTE: no specification governs this: our own design; the route's guard
+            // (`api::query::REST`) admits no name but the ones above.
+            _ => {}
         }
-        Ok(true)
+        Ok(())
     }
 }
 
@@ -173,13 +169,7 @@ fn query_filter(query: Option<&str>) -> Result<(WorklistFilter, Asked), ApiError
                     value: value.into_owned(),
                 }));
             }
-            _ if asked.read(name, &value)? => {}
-            _ => {
-                return Err(ApiError::new(
-                    proc::REQUEST,
-                    format!("the worklist takes no parameter {name}"),
-                ));
-            }
+            _ => asked.read(name, &value)?,
         }
     }
     Ok((filter, asked))
@@ -189,17 +179,11 @@ fn query_filter(query: Option<&str>) -> Result<(WorklistFilter, Asked), ApiError
 ///
 /// # Errors
 ///
-/// [`proc::REQUEST`] for a parameter that is no paging parameter or a
-/// value that does not read.
+/// [`proc::REQUEST`] for a value that does not read.
 fn posted(query: Option<&str>) -> Result<Asked, ApiError> {
     let mut asked = Asked::default();
     for (name, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
-        if !asked.read(&name, &value)? {
-            return Err(ApiError::new(
-                proc::REQUEST,
-                format!("the worklist takes no parameter {name}"),
-            ));
-        }
+        asked.read(&name, &value)?;
     }
     Ok(asked)
 }
@@ -318,6 +302,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::{Continuation, continuation, posted, query_filter, token};
+    use crate::api::query::{Admits, REST};
 
     #[test]
     fn a_continuation_reads_back_as_the_token_it_made_and_another_is_refused() {
@@ -340,8 +325,12 @@ mod tests {
     // NOTE: PROC 2.0.0 draft, "REST binding (ITS)": a worklist request with `offset` is refused.
     #[test]
     fn the_worklist_refuses_offset_by_get_and_by_post() {
-        assert!(query_filter(Some("offset=20")).is_err());
-        assert!(posted(Some("offset=20")).is_err());
+        for operation in ["query_worklist", "query_worklist_by_filter"] {
+            let refused = Admits::of(REST, operation)
+                .check(Some("offset=20"))
+                .unwrap_err();
+            assert!(refused.message().contains("offset"), "{operation}");
+        }
         let next = token(&Continuation {
             after: Place {
                 rank: 1,
