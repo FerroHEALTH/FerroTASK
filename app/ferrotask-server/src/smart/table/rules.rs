@@ -45,6 +45,20 @@ const fn artefact(method: Method, route: &'static str, permission: Permission) -
     }
 }
 
+/// Returns the rule of `method` on `route` that takes no token.
+const fn public(method: Method, route: &'static str) -> Rule {
+    Rule {
+        surface: Surface::Rest,
+        method,
+        route,
+        family: Family::Plan,
+        permission: Permission::Read,
+        resource: Resource::Public,
+        roles: Roles::Scoped,
+        also: None,
+    }
+}
+
 /// Returns the rule of an `admin-` route over `area`, admitting `roles`.
 const fn admin(
     method: Method,
@@ -90,6 +104,8 @@ pub(super) fn every() -> Vec<Rule> {
     use Permission::{Create, Delete, Read, Search, Update};
     use Resource::{Every, Record};
     vec![
+        // NOTE: no specification governs this: our own design; ITS-REST 1.1.0 System API gives OPTIONS `security: []`, and its manifest holds no data of any person.
+        public(Method::OPTIONS, "/"),
         artefact(Method::POST, "/definition", Create),
         artefact(Method::GET, "/definition", Search),
         artefact(Method::GET, "/definition/{definition_id}", Read),

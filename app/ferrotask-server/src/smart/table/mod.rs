@@ -156,6 +156,9 @@ pub enum Resource {
     Area(&'static str),
     /// No one resource: only a pattern that covers every id grants it.
     Every,
+    /// No resource and no token: the route answers no data of any person
+    /// (the ITS-REST System API's `OPTIONS` on the base).
+    Public,
 }
 
 /// The API a route is served under.
@@ -211,6 +214,9 @@ impl Rule {
     /// family and the second family alike.
     #[must_use]
     pub fn example_scopes(&self) -> Vec<String> {
+        if self.resource == Resource::Public {
+            return Vec::new();
+        }
         self.families()
             .into_iter()
             .map(|family| {
@@ -238,6 +244,7 @@ impl Rule {
         let pattern = match self.resource {
             Resource::Area(area) => area,
             Resource::Record | Resource::Every => "*",
+            Resource::Public => return String::from("no token"),
         };
         format!("user/{}-{pattern}.{letter}", self.family.name())
     }
@@ -282,6 +289,8 @@ pub fn place(method: &Method, template: Option<&str>, relative: &str) -> Place {
     let Some((surface, route)) = template.and_then(below_api) else {
         return Place::Unknown;
     };
+    // The base itself is the route `/`, as the route table names it.
+    let route = if route.is_empty() { "/" } else { route };
     let method = if method == Method::HEAD {
         &Method::GET
     } else {
@@ -392,6 +401,26 @@ mod tests {
             Place::Unknown,
             place(&Method::DELETE, Some(&route), &route),
             "an operator route only reads"
+        );
+    }
+
+    #[test]
+    fn options_on_the_base_takes_no_token_and_nothing_else_is_public() {
+        let Place::Rule(rule) = place(&Method::OPTIONS, Some(API), API) else {
+            panic!("OPTIONS on the base has its rule");
+        };
+        assert_eq!(Resource::Public, rule.resource);
+        assert_eq!(Vec::<String>::new(), rule.example_scopes());
+        let public: Vec<_> = RULES
+            .iter()
+            .filter(|rule| rule.resource == Resource::Public)
+            .map(|rule| (rule.method.clone(), rule.route))
+            .collect();
+        assert_eq!(vec![(Method::OPTIONS, "/")], public);
+        let definition = format!("{API}/definition");
+        assert_eq!(
+            Place::Unknown,
+            place(&Method::OPTIONS, Some(&definition), &definition)
         );
     }
 

@@ -161,6 +161,8 @@ mod subscription_e2e;
 #[cfg(test)]
 mod support;
 #[cfg(test)]
+mod system;
+#[cfg(test)]
 mod task_e2e;
 #[cfg(test)]
 mod terminology;
