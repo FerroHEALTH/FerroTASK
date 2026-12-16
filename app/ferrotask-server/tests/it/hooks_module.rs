@@ -20,12 +20,12 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::set::ModuleSet;
-use ferrotask_cds::trust::{Keyring, MlDsa, TrustedKey};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::upload::{TemplateFormat, Upload, UploadedTemplate, upload};
 use ferrotask_testkit::seed::{NOTE_ARCHETYPE, NOTE_TEXT_PATH, TEMPLATE_ID};
 use ferrotask_tp::canonical::{DigestAlgorithm, artefact_bytes};
 use ferrotask_tp::source::DefinitionSource;
+use ferrotask_tp::trust::{Keyring, MlDsa, TrustedKey};
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde_json::{Value, json};
 
@@ -230,7 +230,7 @@ pub(crate) struct Signed {
     /// The keys that verify its signature.
     pub(crate) keyring: Keyring,
     /// The signing key's public half as the JSON Web Key of key type `AKP`
-    /// a `[[keys.module_trust]]` file holds (RFC 9964).
+    /// a `[[keys.artefact_trust]]` file holds (RFC 9964).
     pub(crate) jwk: String,
 }
 

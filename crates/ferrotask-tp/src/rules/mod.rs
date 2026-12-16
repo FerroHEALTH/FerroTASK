@@ -39,6 +39,7 @@ use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use crate::id::{self, DefinitionClass, DefinitionIdParts};
 use crate::refusal::{Fault, Refusal};
 use crate::source::{DefinitionSource, ExpressionCheck, ModuleSource};
+use crate::trust::Keyring;
 
 /// What the check reaches beyond the definition.
 #[derive(Clone, Copy)]
@@ -49,6 +50,8 @@ pub struct Ports<'a> {
     pub modules: &'a dyn ModuleSource,
     /// The EL expression check.
     pub expressions: &'a dyn ExpressionCheck,
+    /// The keys a published definition's signature verifies under.
+    pub keyring: &'a Keyring,
 }
 
 impl std::fmt::Debug for Ports<'_> {

@@ -18,11 +18,11 @@ use axum::response::Response;
 use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::set::{LoadFailure, LoadedModule, ModuleSet};
-use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::library::{self, StoredModule};
 use ferrotask_tp::canonical::signed_form;
+use ferrotask_tp::trust::Keyring;
 use openehr_cds::draft::cds_3_0::module::artefact_kind::ArtefactKind as PinKind;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 
@@ -227,7 +227,7 @@ pub(super) async fn load(
     body: &[u8],
 ) -> Result<Response, ApiError> {
     binding::no_committer(headers).map_err(ApiError::in_cds)?;
-    let keyring = Arc::clone(&api.module_trust);
+    let keyring = Arc::clone(&api.artefact_trust);
     let loading = load_module(api, principal, body, &keyring).await?;
     principal.authorise_as(family(ArtefactKind::Cds), &loading.id)?;
     store(api, principal, loading, headers)
@@ -270,22 +270,20 @@ pub(super) async fn validate(
     body: &[u8],
 ) -> Result<Response, ApiError> {
     principal.authorise_as(family(ArtefactKind::Cds), &declared(body))?;
-    let keyring = Arc::clone(&api.module_trust);
+    let keyring = Arc::clone(&api.artefact_trust);
     let beside = beside(api, principal, body).await?;
     let findings: Vec<Finding> = match checked(&beside, body, &keyring)? {
         Err(LoadFailure::Refused(error)) => error.refusals().iter().map(Finding::from).collect(),
         // NOTE: CDS 3.0.0 draft master10, "The evaluation service": other content under the identifier is no load check, so the report does not name it.
         Ok(_) | Err(LoadFailure::Conflict { .. }) => Vec::new(),
     };
-    Ok(binding::read(
-        &ValidationReport::of(Terminology::Cds, &findings),
-        None,
-    ))
+    Ok(binding::read(&ValidationReport::of(&findings), None))
 }
 
 impl From<&ferrotask_cds::refusal::Refusal> for Finding {
     fn from(refusal: &ferrotask_cds::refusal::Refusal) -> Self {
         Self {
+            terminology: Terminology::Cds,
             rule: refusal.code.to_string(),
             invariant: None,
             path: refusal.pointer.clone(),

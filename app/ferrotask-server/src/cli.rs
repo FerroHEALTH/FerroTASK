@@ -68,7 +68,9 @@ pub enum Command {
     /// Checks the history chains against their signed anchors, the head
     /// checkpoints against their leaves and the heads the sink holds
     /// against the store, under the anchor certificates
-    /// (`keys.anchor_file`, `keys.anchor_certificate_files`); exits 1 when
+    /// (`keys.anchor_file`, `keys.anchor_certificate_files`), and the sink's
+    /// journal chain from the anchor of its oldest remaining segment under
+    /// the journal certificates (`keys.journal_certificates_file`); exits 1 when
     /// anything does not verify.
     Verify,
     /// The control-plane journal in the out-of-store sink.

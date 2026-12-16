@@ -21,7 +21,7 @@ use ferrotask_store::sink::Sink;
 use ferrotask_store::sink::file::FileSink;
 use ferrotask_store::sink::record::SegmentRecord;
 use ferrotask_store::store::Store;
-use ferrotask_store::verify::{self, Finding, RecordVerifier};
+use ferrotask_store::verify::{Finding, RecordVerifier};
 use jiff::Timestamp;
 use pgp::types::Password;
 use uuid::Uuid;
@@ -157,9 +157,7 @@ async fn a_published_head_verifies_and_a_truncated_chain_fails_it() {
         "one head in the sink"
     );
 
-    let report = verify::verify(signer.pool(), &sink, &verifier)
-        .await
-        .unwrap();
+    let report = crate::journal_sink::verified(signer.pool(), &sink, &verifier).await;
     assert!(report.verified(), "{:?}", report.findings);
     assert_eq!(
         (2, 1, 1),
@@ -174,9 +172,7 @@ async fn a_published_head_verifies_and_a_truncated_chain_fails_it() {
     )
     .await
     .unwrap();
-    let report = verify::verify(signer.pool(), &sink, &verifier)
-        .await
-        .unwrap();
+    let report = crate::journal_sink::verified(signer.pool(), &sink, &verifier).await;
     assert_eq!(
         vec![Finding::LeafMissing {
             instance_id: FIRST.to_string(),
@@ -212,9 +208,7 @@ async fn a_changed_leaf_list_or_a_foreign_signature_fails_the_head() {
 
     // A verifier that holds another key's certificate accepts none of them.
     let stranger = Certificates(vec![TestKey::new().certificate()]);
-    let report = verify::verify(signer.pool(), &sink, &stranger)
-        .await
-        .unwrap();
+    let report = crate::journal_sink::verified(signer.pool(), &sink, &stranger).await;
     assert!(
         report.findings.contains(&Finding::CheckpointSignature {
             checkpoint_id: stored[0].checkpoint_id
@@ -236,9 +230,7 @@ async fn a_changed_leaf_list_or_a_foreign_signature_fails_the_head() {
     .await
     .unwrap();
     let verifier = Certificates(vec![key.certificate()]);
-    let report = verify::verify(signer.pool(), &sink, &verifier)
-        .await
-        .unwrap();
+    let report = crate::journal_sink::verified(signer.pool(), &sink, &verifier).await;
     assert!(
         report.findings.contains(&Finding::CheckpointLeaves {
             checkpoint_id: stored[1].checkpoint_id
@@ -393,18 +385,15 @@ async fn the_signer_anchors_the_expired_segment_and_the_purged_chain_verifies() 
             .unwrap(),
         "the retention role deletes exactly the anchored segment"
     );
-    let report = verify::verify(signer.pool(), &sink, &verifier)
-        .await
-        .unwrap();
+    let report = crate::journal_sink::verified(signer.pool(), &sink, &verifier).await;
     assert!(report.verified(), "{:?}", report.findings);
     assert_eq!(1, report.anchors);
 
     // Under another key's certificate the anchor does not verify, and the
     // remaining chain has no anchor to start from.
     let stranger = Certificates(vec![TestKey::new().certificate()]);
-    let findings = verify::verify(signer.pool(), &sink, &stranger)
+    let findings = crate::journal_sink::verified(signer.pool(), &sink, &stranger)
         .await
-        .unwrap()
         .findings;
     assert!(
         findings.contains(&Finding::UnanchoredGap {

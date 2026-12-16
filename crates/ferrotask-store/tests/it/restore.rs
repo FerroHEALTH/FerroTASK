@@ -26,7 +26,7 @@ use ferrotask_store::sink::record::{HeadKind, HeadRecord, Record};
 use ferrotask_store::store::Store;
 use ferrotask_store::subject;
 use ferrotask_store::timer::{self, ClaimInstant};
-use ferrotask_store::verify::{self, Finding};
+use ferrotask_store::verify::Finding;
 use std::future::Future;
 
 use ferrotask_engine::change::ChangeEvent;
@@ -121,9 +121,7 @@ async fn the_epoch_supersedes_the_lost_heads_enters_safe_mode_and_chains_on() {
         matches!(refused, AnchorError::Restore(Restore::CheckpointMissing)),
         "the signer writes no checkpoint before the epoch: {refused:?}"
     );
-    let unverified = verify::verify(roles.signer.pool(), &sink, &verifier)
-        .await
-        .unwrap();
+    let unverified = crate::journal_sink::verified(roles.signer.pool(), &sink, &verifier).await;
     assert!(
         unverified.findings.contains(&Finding::PublishedUnknown {
             root: hex::encode(c2_head.merkle_root)
@@ -170,9 +168,7 @@ async fn the_epoch_supersedes_the_lost_heads_enters_safe_mode_and_chains_on() {
         journal_check::Finding::SafeMode(_)
     ));
 
-    let report = verify::verify(roles.signer.pool(), &sink, &verifier)
-        .await
-        .unwrap();
+    let report = crate::journal_sink::verified(roles.signer.pool(), &sink, &verifier).await;
     assert!(report.verified(), "{:?}", report.findings);
     assert_eq!((1, 1), (report.epochs, report.superseded));
 
@@ -189,9 +185,7 @@ async fn the_epoch_supersedes_the_lost_heads_enters_safe_mode_and_chains_on() {
         newest.frame.previous_root,
         "the next checkpoint chains to the epoch"
     );
-    let report = verify::verify(roles.signer.pool(), &sink, &verifier)
-        .await
-        .unwrap();
+    let report = crate::journal_sink::verified(roles.signer.pool(), &sink, &verifier).await;
     assert!(report.verified(), "{:?}", report.findings);
     assert_eq!(
         1, report.superseded,
@@ -213,9 +207,7 @@ async fn a_fork_at_an_epoch_whose_signature_does_not_verify_is_refused() {
     // Under a verifier that does not hold the anchor key the epoch's
     // signature does not verify, so the superseded head is unknown again.
     let stranger = Certificates(vec![TestKey::new().certificate()]);
-    let report = verify::verify(roles.signer.pool(), &sink, &stranger)
-        .await
-        .unwrap();
+    let report = crate::journal_sink::verified(roles.signer.pool(), &sink, &stranger).await;
     assert!(
         report.findings.contains(&Finding::EpochSignature {
             epoch_id: restored.epoch_id
@@ -237,9 +229,7 @@ async fn a_fork_at_an_epoch_whose_signature_does_not_verify_is_refused() {
     classical.signature[at + 2] = 27;
     sink.append(&Record::Head(classical.clone())).await.unwrap();
     let verifier = Certificates(vec![key.certificate()]);
-    let report = verify::verify(roles.signer.pool(), &sink, &verifier)
-        .await
-        .unwrap();
+    let report = crate::journal_sink::verified(roles.signer.pool(), &sink, &verifier).await;
     assert!(
         report.findings.contains(&Finding::PublishedSignature {
             root: hex::encode(classical.merkle_root)
@@ -410,9 +400,7 @@ async fn the_lost_instance_record_chains_to_the_epoch_once() {
         checkpoint.frame.previous_root,
         "the first checkpoint after the restore chains to the record"
     );
-    let report = verify::verify(roles.signer.pool(), &sink, &verifier)
-        .await
-        .unwrap();
+    let report = crate::journal_sink::verified(roles.signer.pool(), &sink, &verifier).await;
     assert!(report.verified(), "{:?}", report.findings);
     assert_eq!(2, report.epochs);
 }

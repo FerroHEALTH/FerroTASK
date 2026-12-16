@@ -14,8 +14,8 @@
 
 use ferrotask_cds::refusal::{LoadCode, Refusal};
 use ferrotask_cds::set::{LoadFailure, ModuleSet};
-use ferrotask_cds::trust::Keyring;
 use ferrotask_tp::canonical::DigestAlgorithm;
+use ferrotask_tp::trust::Keyring;
 use serde_json::{Value, json};
 
 use crate::fixture::{example, load_into, push};

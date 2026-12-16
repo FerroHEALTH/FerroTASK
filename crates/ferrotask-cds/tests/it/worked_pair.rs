@@ -5,9 +5,10 @@
 //! 2.0.0 draft's worked work plan calls. It is `published`, so it loads only
 //! with its signature verified under the example key (master03,
 //! `Published_complete`; master12, Digests and signatures; master13,
-//! `L-ID-STATE`, `L-PUBLISHED`, `L-DIGEST`, `L-SIGNATURE`, `L-MANIFEST` and
-//! `L-DATA-PATH`), and its signature fits the plan's decision call (PROC
-//! 2.0.0 draft, Decision calls, Load-time checks).
+//! `L-ID-STATE`, `L-PUBLISHED`, `L-DIGEST`, `L-SIGNATURE-SIGNER`,
+//! `L-SIGNATURE`, `L-MANIFEST` and `L-DATA-PATH`), and its signature fits
+//! the plan's decision call (PROC 2.0.0 draft, Decision calls, Load-time
+//! checks).
 
 #![expect(
     clippy::disallowed_types,
@@ -18,7 +19,7 @@ use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::refusal::{LoadCode, Refusal};
 use ferrotask_cds::set::{LoadFailure, LoadedModule, ModuleSet};
-use ferrotask_cds::trust::{Keyring, TrustedKey};
+use ferrotask_tp::trust::{Keyring, TrustedKey};
 use serde_json::Value;
 
 use crate::fixture::plans;
@@ -95,16 +96,24 @@ fn the_published_module_loads_under_its_signing_key() {
 }
 
 #[test]
-fn with_no_trusted_key_it_is_refused_with_l_signature() {
+fn with_no_trusted_key_it_is_refused_with_l_signature_signer() {
     let found = refusals(&module(), vec![TEMPLATE.to_vec()], &Keyring::default());
-    assert_refused(&found, LoadCode::Signature, "/authentication/signatures");
+    assert_refused(
+        &found,
+        LoadCode::SignatureSigner,
+        "/authentication/signatures/0",
+    );
     assert_eq!(1, found.len(), "only the signature is refused: {found:#?}");
 }
 
 #[test]
 fn a_key_trusted_for_another_namespace_does_not_verify() {
     let found = refusals(&module(), vec![TEMPLATE.to_vec()], &trusting("org.other"));
-    assert_refused(&found, LoadCode::Signature, "/authentication/signatures");
+    assert_refused(
+        &found,
+        LoadCode::SignatureSigner,
+        "/authentication/signatures/0",
+    );
 }
 
 #[test]
@@ -113,7 +122,7 @@ fn a_changed_member_breaks_the_digest_and_the_signature() {
     changed["description"]["details"][0]["purpose"] = "Another purpose.".into();
     let found = refusals(&changed, vec![TEMPLATE.to_vec()], &trusting("org.example"));
     assert_refused(&found, LoadCode::Digest, "/authentication/digest");
-    assert_refused(&found, LoadCode::Signature, "/authentication/signatures");
+    assert_refused(&found, LoadCode::Signature, "/authentication/signatures/0");
 }
 
 #[test]

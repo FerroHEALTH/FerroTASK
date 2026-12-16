@@ -7,8 +7,9 @@
 //!
 //! A `published` definition carries in `authentication` the digest of its
 //! canonical form, at least one signature and at least one approval; the
-//! digest is checked against the canonical form here, and an approval of
-//! another digest is refused when an execution is created ([`approved`]).
+//! digest is checked against the canonical form here, at least one
+//! signature verifies under the deployment's trusted keys, and an approval
+//! of another digest is refused when an execution is created ([`approved`]).
 
 use openehr_cds::draft::cds_3_0::module::artefact_authentication::ArtefactAuthentication;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
@@ -52,6 +53,34 @@ impl Checker<'_> {
             {
                 checker.refuse_at("digest", Fault::Authentication(AuthenticationFault::Digest));
             }
+            if state == Some("published") && signed {
+                checker.signatures(definition, authentication);
+            }
+        });
+    }
+
+    /// Refuses each signature of a published definition when none verifies
+    /// over its canonical form under a trusted key (PROC 2.0.0 draft,
+    /// "Approval and publication"; CDS 3.0.0 draft, master12).
+    fn signatures(&mut self, definition: &ProcDefinition, authentication: &ArtefactAuthentication) {
+        let Some(canonical) = canonical_bytes(definition) else {
+            return;
+        };
+        let signatures = authentication.signatures.as_deref().unwrap_or_default();
+        let mut faults = Vec::with_capacity(signatures.len());
+        for signature in signatures {
+            match self.ports.keyring.verify(signature, &canonical) {
+                Ok(()) => return,
+                Err(fault) => faults.push(fault),
+            }
+        }
+        self.at("signatures", |checker| {
+            for (index, fault) in faults.into_iter().enumerate() {
+                checker.refuse_at(
+                    index,
+                    Fault::Authentication(AuthenticationFault::Signature(fault)),
+                );
+            }
         });
     }
 }
@@ -63,8 +92,14 @@ impl Checker<'_> {
 pub fn digest(definition: &ProcDefinition) -> Option<String> {
     let authentication = authentication(definition)?;
     let algorithm = DigestAlgorithm::from_name(&authentication.digest.algorithm)?;
+    Some(algorithm.hex(&canonical_bytes(definition)?))
+}
+
+/// The canonical form of `definition`; `None` for a form that does not
+/// canonicalise, which the digest check refuses.
+fn canonical_bytes(definition: &ProcDefinition) -> Option<Vec<u8>> {
     let form = serde_json::to_value(definition).ok()?;
-    Some(algorithm.hex(&canonical::artefact_bytes(&form).ok()?))
+    canonical::artefact_bytes(&form).ok()
 }
 
 /// Whether an execution may be created of a definition in `state`.

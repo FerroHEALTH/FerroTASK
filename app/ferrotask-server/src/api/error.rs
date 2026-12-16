@@ -488,27 +488,32 @@ impl ApiError {
         })
     }
 
-    /// The refusal of a definition: every rule it breaks, coded once, and
-    /// one `violations` line per failure, which names the rule and the JSON
-    /// pointer.
-    #[must_use]
-    pub fn rules(message: impl Into<String>, broken: Vec<(String, String)>) -> Self {
-        Self::checks(Terminology::Proc, message, broken)
-    }
-
     /// The refusal of an artefact by the load checks of `terminology` it
-    /// fails, as [`ApiError::rules`] for a definition.
+    /// fails, as [`ApiError::coded`] with every check in that terminology.
     #[must_use]
     pub fn checks(
         terminology: Terminology,
         message: impl Into<String>,
         broken: Vec<(String, String)>,
     ) -> Self {
+        Self::coded(
+            message,
+            broken
+                .into_iter()
+                .map(|(check, line)| (Code::check(terminology, check), line))
+                .collect(),
+        )
+    }
+
+    /// The refusal of an artefact: every check it fails, coded once, and one
+    /// `violations` line per failure, which names the check and the JSON
+    /// pointer.
+    #[must_use]
+    pub fn coded(message: impl Into<String>, broken: Vec<(Code, String)>) -> Self {
         let mut codes: Vec<Code> = Vec::new();
         let mut violations = Vec::with_capacity(broken.len());
-        for (rule, line) in broken {
+        for (code, line) in broken {
             violations.push(line);
-            let code = Code::check(terminology, rule);
             if !codes.contains(&code) {
                 codes.push(code);
             }
@@ -693,7 +698,7 @@ mod tests {
     use axum::response::IntoResponse;
     use serde_json::{Value, json};
 
-    use super::{ApiError, BASE, Kind, cds, proc, registry};
+    use super::{ApiError, BASE, Kind, Terminology, cds, proc, registry};
 
     async fn body(error: ApiError) -> (http::StatusCode, http::HeaderMap, Value) {
         let response = error.into_response();
@@ -760,7 +765,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_refused_definition_names_each_rule_once_and_each_pointer() {
-        let (status, _, body) = body(ApiError::rules(
+        let (status, _, body) = body(ApiError::checks(
+            Terminology::Proc,
             "refused",
             vec![
                 ("D4".to_owned(), "D4 /plans/0".to_owned()),
@@ -828,7 +834,12 @@ mod tests {
             json!([{"terminology": "openehr_cds", "code": "B-NOT-FOUND"}]),
             body["codes"]
         );
-        let kept = ApiError::rules("refused", vec![("D4".to_owned(), "D4".to_owned())]).in_cds();
+        let kept = ApiError::checks(
+            Terminology::Proc,
+            "refused",
+            vec![("D4".to_owned(), "D4".to_owned())],
+        )
+        .in_cds();
         assert_eq!("D4", kept.codes()[0].code());
     }
 }
