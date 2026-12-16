@@ -1542,21 +1542,22 @@ a valid anchor already covers, and a compromised signer can delete nothing.
 Retired anchor keys stay for verification only (section 25.9).
 
 **Published chain heads.** On each anchor, and at a configured interval
-(hourly by default), the signer writes one `head_checkpoint`. It lists every
-active chain's head (instance, sequence number, chain hash), sorted by
-instance id, and the Merkle root over that list (SHA-256, RFC 6962 §2.1
+(hourly by default), the signer writes one `head_checkpoint`. It lists
+every active chain's head (instance, sequence number, chain hash), sorted
+by instance id, and the Merkle root over that list (SHA-256, RFC 6962 §2.1
 tree hashing). The signer signs the root, the time, the leaf count and the
 previous checkpoint's root, and publishes that signed aggregate head, one
 per interval and not one per instance. The leaves stay in the store. A
 leaf's bytes are the 16 bytes of the instance id, the sequence number as
-eight big-endian bytes and the 32 bytes of the chain hash. The signed
-fields of an anchor and of a checkpoint are one JSON object each, with
-every hash in lower-case hexadecimal and every time in microseconds since
-the Unix epoch. The signer commits a checkpoint, appends it to the sink
-under the sink lock, and only then sets its published mark, once; a run
-that cannot reach the sink leaves the checkpoint unpublished, and the next
-run publishes it first. FerroTASK's own design.
-
+eight big-endian bytes and the 32 bytes of the chain hash. Every signed
+record (an anchor, a checkpoint, a restore epoch, a lost-instance record, a
+fork record, a journal entry) is one JSON object, every hash lower-case
+hexadecimal and every time RFC 3339 in UTC with six fractional digits, the
+database clock's resolution, which an auditor reads unconverted (EHDS Annex
+II §3.2(d)). The signer commits a checkpoint, appends it to the sink under
+the sink lock, and only then sets its published mark, once; a run that
+cannot reach the sink leaves the checkpoint unpublished, and the next run
+publishes it first. FerroTASK's own design.
 The destination is a configured append-only sink outside the store: a file
 on a file system that enforces append-only (for example `chattr +a` on
 Linux), or an object store with object lock in compliance mode, written in
@@ -1616,11 +1617,10 @@ no entry, and a failed outbox write refuses the change. The cluster
 identity is the `system_identifier` of `pg_control_system()` and the
 timeline of the current WAL file
 (`pg_split_walfile_name(pg_walfile_name(pg_current_wal_lsn()))`). The time
-is the database clock's (section 25.4) in one form, RFC 3339 in UTC with
-six fractional digits (`made_at`), signed with the entry, as EHDS Annex II
-§3.2(d) and GDPR Art 5(2) ask (one time form for every signed record is
-#1075); a replay and `verify` refuse an entry without it, and the
-operator audit (section 12) shows it.
+is the database clock's (section 25.4) in the one form of every signed
+time (above), `made_at`, signed with the entry, as EHDS Annex II §3.2(d)
+and GDPR Art 5(2) ask; a replay and `verify` refuse an entry without it,
+and the operator audit (section 12) shows it, unconverted.
 
 **The publisher.** Every server replica runs a publisher. It takes a
 second advisory lock, the sink lock, so one replica appends at a time. It
