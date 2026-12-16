@@ -322,6 +322,19 @@ holds no publication key: the publisher signs outside it.
 
 ## Signing a release candidate
 
+The signer makes a publication key once, on their own machine:
+
+```sh
+ferrotask keys publication-key --format openpgp --signer org.example.hospital \
+  --secret signer.asc --public signer.cert.asc
+```
+
+It writes the secret key, readable by its owner alone, and the public file
+the operator lists in `[[keys.artefact_trust]]`, refuses a file that exists,
+and prints the key id. `--format openpgp` makes an ML-DSA-65+Ed25519 key
+and its certificate; `--format jws` makes an ML-DSA-65 key in PKCS#8 PEM
+and its `AKP` JSON Web Key, whose `kid` is the key id `--key-id` names.
+
 The signer runs `ferrotask artefact sign` on their own machine. It reads no
 configuration and writes the published artefact to standard output:
 
