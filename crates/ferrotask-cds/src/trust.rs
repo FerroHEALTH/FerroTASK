@@ -11,7 +11,8 @@
 //! (PROC 2.0.0 draft, "Approval and publication").
 //!
 //! Which keys a deployment trusts is its configuration; a [`Keyring`] holds
-//! them, [`TrustedKey::from_jwk`] reads an ML-DSA key from its JSON Web Key,
+//! them, [`TrustedKey::read`] reads an ML-DSA key from its JSON Web Key or
+//! an ML-DSA-65+Ed25519 key from its `OpenPGP` certificate,
 //! and its [`SignatureCheck`] answers for one signature with the
 //! [`SignatureFault`] of the first check it fails.
 
@@ -174,6 +175,41 @@ impl TrustedKey {
             public,
         })
     }
+
+    /// Reads a trusted key file: a JSON object as an `AKP` JSON Web Key
+    /// ([`TrustedKey::from_jwk`]), anything else as one RFC 9980
+    /// ML-DSA-65+Ed25519 `OpenPGP` version 6 certificate, ASCII-armored or
+    /// binary, which verifies `openpgp` signatures.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KeyFileError::Jwk`] for a JSON object that is no such key,
+    /// and [`KeyFileError::Certificate`] for other content that is not one
+    /// such certificate, a classical one included.
+    pub fn read(file: &[u8]) -> Result<Self, KeyFileError> {
+        if file.trim_ascii_start().starts_with(b"{") {
+            let text = std::str::from_utf8(file).map_err(KeyFileError::Text)?;
+            return Self::from_jwk(text).map_err(KeyFileError::Jwk);
+        }
+        Certificate::read(file)
+            .map(|certificate| Self::OpenPgp(Box::new(certificate)))
+            .map_err(|source| KeyFileError::Certificate(Box::new(source)))
+    }
+}
+
+/// Why a trusted key file does not read as a key.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum KeyFileError {
+    /// A JSON object that is no UTF-8 text.
+    #[error("the key file is no UTF-8 text")]
+    Text(#[source] std::str::Utf8Error),
+    /// A JSON object that is no ML-DSA public key.
+    #[error("the key file is no ML-DSA JSON Web Key")]
+    Jwk(#[source] JwkError),
+    /// Other content that is no ML-DSA-65+Ed25519 certificate.
+    #[error("the key file is no ML-DSA-65+Ed25519 OpenPGP certificate")]
+    Certificate(#[source] Box<Error>),
 }
 
 /// The keys a deployment trusts, by signer namespace.
@@ -332,7 +368,7 @@ mod tests {
 
     use ferrotask_tp::signature::SignatureCheck as _;
 
-    use super::{JwkError, MlDsa, SignatureFault, TrustedKey};
+    use super::{JwkError, KeyFileError, MlDsa, SignatureFault, TrustedKey};
 
     /// The public JWK of a key generated for the case.
     fn jwk(alg: &str, extra: &str) -> (String, Vec<u8>) {
@@ -411,6 +447,39 @@ mod tests {
             MlDsa::MlDsa44.public_key_len(),
             pair.public_key().as_ref().len()
         );
+    }
+
+    #[test]
+    fn a_key_file_reads_as_a_json_web_key_or_an_openpgp_certificate() {
+        use ferrohealth_openpgp_pq::certificate::encode_all;
+        use ferrohealth_openpgp_pq::encoding::Encoding;
+        let (text, _) = jwk("ML-DSA-65", "");
+        let spaced = format!("\n  {text}");
+        assert!(matches!(
+            TrustedKey::read(spaced.as_bytes()),
+            Ok(TrustedKey::Jws { .. })
+        ));
+        let key = ferrohealth_openpgp_pq::key::Key::generate(&["Case signer"]).expect("a key");
+        let armored = encode_all(&[key.certificate().clone()], Encoding::Armored).expect("armored");
+        match TrustedKey::read(&armored).expect("reads") {
+            TrustedKey::OpenPgp(certificate) => {
+                assert_eq!(key.fingerprint(), certificate.fingerprint());
+            }
+            TrustedKey::Jws { .. } => panic!("a certificate"),
+        }
+    }
+
+    #[test]
+    fn a_key_file_that_is_neither_is_refused() {
+        let (text, _) = jwk("ML-DSA-65", r#","priv":"AAAA""#);
+        assert!(matches!(
+            TrustedKey::read(text.as_bytes()),
+            Err(KeyFileError::Jwk(JwkError::PrivateKey))
+        ));
+        assert!(matches!(
+            TrustedKey::read(b"no key"),
+            Err(KeyFileError::Certificate(_))
+        ));
     }
 
     #[test]

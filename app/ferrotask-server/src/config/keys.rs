@@ -23,7 +23,8 @@
 //! `[[keys.artefact_trust]]` names each key the signature of a `published`
 //! decision module or Task Planning definition verifies under, by signer
 //! namespace, an ML-DSA public key in a
-//! JSON Web Key of key type `AKP` (RFC 9964) as `artefact check --trust`
+//! JSON Web Key of key type `AKP` (RFC 9964) or an RFC 9980
+//! ML-DSA-65+Ed25519 `OpenPGP` certificate, as `artefact check --trust`
 //! reads it (CDS 3.0.0 draft master12, "Digests and signatures"; PROC 2.0.0
 //! draft, "Approval and publication"). No
 //! specification governs this: our own design.
@@ -93,7 +94,8 @@ pub struct KeysSection {
 pub struct ArtefactTrustSection {
     /// The signer namespace, such as `org.example`.
     pub namespace: String,
-    /// The file holding the public key, a JSON Web Key of key type `AKP`.
+    /// The file holding the public key, a JSON Web Key of key type `AKP` or
+    /// an ML-DSA-65+Ed25519 `OpenPGP` certificate.
     pub file: PathBuf,
 }
 
@@ -227,14 +229,14 @@ impl KeysSection {
                     rule: "it must name a signer namespace",
                 });
             }
-            let jwk = std::fs::read_to_string(&entry.file).map_err(|_unreadable| Error::Value {
+            let file = std::fs::read(&entry.file).map_err(|_unreadable| Error::Value {
                 key: key.clone(),
                 rule: "it must name a readable key file",
             })?;
             let trusted =
-                ferrotask_cds::trust::TrustedKey::from_jwk(&jwk).map_err(|_refused| Error::Value {
+                ferrotask_cds::trust::TrustedKey::read(&file).map_err(|_refused| Error::Value {
                     key,
-                    rule: "the file must hold an ML-DSA public key as a JSON Web Key of key type AKP",
+                    rule: "the file must hold an ML-DSA public key as a JSON Web Key of key type AKP or one ML-DSA-65+Ed25519 OpenPGP certificate",
                 })?;
             artefact_trust = artefact_trust.with_key(entry.namespace.clone(), trusted);
         }

@@ -3483,8 +3483,8 @@ module, each refusal's rule or `L-` code drawn on the field its JSON
 pointer names, and `POST /definition` saves it. **Publication is signed
 outside FerroTASK** (#1062): a signature a deployment trusts for D9 and
 `Inv_published_authenticated` is the publisher's, so FerroTASK holds no
-publication key. A trusted signer runs `ferrotask artefact sign` (#1081,
-planned) on the release candidate whose digest the console shows. It
+publication key. A trusted signer runs `ferrotask artefact sign` on the
+release candidate whose digest the console shows. It
 refuses any other input and a module with no test case or a failing one
 (CDS master03, "Approval and publication", `Inv_published_complete`), and
 writes the published identifier, the published form's canonical digest,
@@ -3830,7 +3830,7 @@ the testkit are not published. FerroTASK's own design, the family's practice.
 | `crates/ferrotask-cdr` | the CDR port's ITS-REST adapter over `openehr-its` `rest-client`, the AQL compilation of bindings into `openehr-query` trees, composition building through `openehr-sdt`, the change-feed reader and the AQL poller, commit points with reconciliation | hand-written |
 | `crates/ferrotask-cds-hooks` | the CDS Hooks 2.0.1 discovery, request, response, card and feedback types | hand-written |
 | `crates/ferrotask-operator-api` | the operator documents and every runtime settings group schema of section 25.11 as serde types, shared by the server and the console, linking `serde`, `serde_json`, `serde_path_to_error` and `ferrohealth-smart` with its `jws-algorithm` feature alone (its `boundary` test) | hand-written |
-| `app/ferrotask-server` | the binary `ferrotask`: `serve`, `config check`, `healthcheck`, `artefact check`, `migrate` (the store schema, then the runtime settings of section 25.11), and the separately credentialled jobs of section 8.5: `retention run` (retention role), `anchor sign`, `restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` (signer role), `verify` and `restore-report`, and `erasure run --ehr <id>`, `erasure run --pending`, `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay` (privacy role), and `keys journal-key`, `keys journal-certificates`, `keys anchor-key` and `keys rotate-lookup`; the REST API, CDS Hooks, the scheduler, the SMART resource server, the audit lane, the terminology port's adapter over `ferrobridge-term`, on the family crates of section 24 | hand-written |
+| `app/ferrotask-server` | the binary `ferrotask`: `serve`, `config check`, `healthcheck`, `artefact check`, `artefact sign`, `migrate` (the store schema, then the runtime settings of section 25.11), and the separately credentialled jobs of section 8.5: `retention run` (retention role), `anchor sign`, `restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` (signer role), `verify` and `restore-report`, and `erasure run --ehr <id>`, `erasure run --pending`, `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay` (privacy role), and `keys journal-key`, `keys journal-certificates`, `keys anchor-key` and `keys rotate-lookup`; the REST API, CDS Hooks, the scheduler, the SMART resource server, the audit lane, the terminology port's adapter over `ferrobridge-term`, on the family crates of section 24 | hand-written |
 | `app/ferrotask-console` | the binary `ferrotask-console`, the console of section 12 on FerroUI and `ferrohealth-session`, in two areas: definitions (the artefacts with their approvals, grants and load report; planned: the plan graph, #88, and authoring, #1036) and operations: the instance pages, settings with their change requests and the first start, the halts with their held commit points, deployments, queues, rates and the audit, linking `ferrotask-operator-api` alone among the workspace crates (its `boundary` test), and for the planned pages the draft models of `openehr-proc` and `openehr-cds` | hand-written |
 | `tools/ferrotask-testkit` | the fixture CDR adapter, the fixture terminology adapter, the corpus runners, the clock sidecars, containers (PostgreSQL 19 or 18 and the reference CDR, each image by digest) behind an end-to-end gate, and the seeding of the reference CDR from FerroTASK's own template | test support |
 | `tools/ferrotask-draft-bmm` | generates each draft's P_BMM 2.4 schema from its class and enumeration tables, held by `scripts/checks/draft-bmm.sh` (section 4.1) | tool |
@@ -4940,8 +4940,8 @@ Approving a pending proposal validates it again against the settings current
 at that moment. `ferrotask artefact check` runs the same loaders offline
 against a settings document in this schema (`schema_version` and every
 group under `settings`, a missing group at its default) or the settings of
-the store it is pointed at, with the OPTs as files and the trusted ML-DSA
-keys as JSON Web Keys of key type `AKP` (RFC 9964), so it reads no CDR and
+the store it is pointed at, with the OPTs as files and the trusted keys as
+`[[keys.artefact_trust]]` reads them, so it reads no CDR and
 checks a `published` module's signature. It loads the files in the order
 given into one set, so a definition's decision calls resolve against the
 modules before it, prints each refusal with its rule (D1 to D10) or load

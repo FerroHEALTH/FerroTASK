@@ -22,10 +22,11 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::sync::Arc;
 
 use ferrotask_cds::artefact::{ArtefactError, Artefacts};
 use ferrotask_cds::load::LoadContext;
-use ferrotask_cds::set::{LoadFailure, ModuleSet};
+use ferrotask_cds::set::{LoadFailure, LoadedModule, ModuleSet};
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_tp::library::{Library, LoadError, Loaded};
@@ -97,9 +98,9 @@ impl Templates {
 
 /// The artefact class a file names in its top-level `_type`.
 #[derive(serde::Deserialize)]
-struct Head {
+pub(crate) struct Head {
     #[serde(rename = "_type")]
-    class: Option<String>,
+    pub(crate) class: Option<String>,
 }
 
 /// What the check found for one artefact file.
@@ -191,13 +192,81 @@ impl Report {
     }
 }
 
-/// The sets one check loads its files into.
-struct Sets<'a> {
-    definitions: Library,
-    definition_templates: ferrotask_tp::template::Templates,
-    modules: ModuleSet,
-    keyring: &'a Keyring,
-    artefacts: &'a Artefacts,
+/// The sets one check or one signing loads its files into: the definitions
+/// and modules loaded so far, under the served templates and the trusted
+/// keys.
+#[derive(Debug)]
+pub struct Sets {
+    pub(crate) definitions: Library,
+    pub(crate) definition_templates: ferrotask_tp::template::Templates,
+    pub(crate) modules: ModuleSet,
+    pub(crate) keyring: Keyring,
+    pub(crate) artefacts: Artefacts,
+}
+
+impl Sets {
+    /// Returns empty sets that load against `templates`, with the signing
+    /// keys of `keyring` trusted.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ArtefactError`] when the OPT files do not read as the
+    /// templates a module loads against.
+    pub fn new(templates: &Templates, keyring: Keyring) -> Result<Self, ArtefactError> {
+        Ok(Self {
+            definitions: Library::default(),
+            definition_templates: ferrotask_tp::template::Templates::default(),
+            modules: ModuleSet::default(),
+            keyring,
+            artefacts: Artefacts::new(templates.served.iter().cloned())?,
+        })
+    }
+
+    /// Loads the artefact `text` and returns what was found for it.
+    pub fn load(&mut self, text: &str) -> Finding {
+        let class = match serde_json::from_str::<Head>(text) {
+            Ok(Head { class: Some(class) }) => class,
+            Ok(Head { class: None }) => return Finding::NoClass(None),
+            Err(error) => return Finding::NoClass(Some(error)),
+        };
+        match class.as_str() {
+            "WORK_PLAN" | "TASK_DEFINITION" => match self.load_definition(text) {
+                Ok(loaded) => Finding::Definition {
+                    id: definition_id(loaded),
+                    sha256: hex::encode(loaded.hash().as_bytes()),
+                },
+                Err(error) => Finding::Refused(error),
+            },
+            "DECISION_MODULE" => match self.load_module(text) {
+                Ok(loaded) => Finding::Module {
+                    id: loaded.module().id.value.clone(),
+                },
+                Err(failure) => Finding::ModuleRefused(failure),
+            },
+            _ => Finding::UnknownClass(class),
+        }
+    }
+
+    /// Loads the Task Planning definition `text`.
+    pub(crate) fn load_definition(&mut self, text: &str) -> Result<&Loaded, LoadError> {
+        self.definitions.load(
+            text.as_bytes(),
+            &self.modules,
+            &ProcExpressions,
+            &self.definition_templates,
+            &self.keyring,
+        )
+    }
+
+    /// Loads the decision module `text`.
+    pub(crate) fn load_module(&mut self, text: &str) -> Result<Arc<LoadedModule>, LoadFailure> {
+        let context = LoadContext {
+            keyring: &self.keyring,
+            artefacts: &self.artefacts,
+            definitions: &self.definitions,
+        };
+        self.modules.load(text, &context)
+    }
 }
 
 /// The complete `DEFINITION_ID` of a loaded definition.
@@ -208,65 +277,18 @@ fn definition_id(loaded: &Loaded) -> String {
     }
 }
 
-/// Loads one file into `sets`.
-fn load(sets: &mut Sets<'_>, text: &str) -> Finding {
-    let class = match serde_json::from_str::<Head>(text) {
-        Ok(Head { class: Some(class) }) => class,
-        Ok(Head { class: None }) => return Finding::NoClass(None),
-        Err(error) => return Finding::NoClass(Some(error)),
-    };
-    match class.as_str() {
-        "WORK_PLAN" | "TASK_DEFINITION" => {
-            match sets.definitions.load(
-                text.as_bytes(),
-                &sets.modules,
-                &ProcExpressions,
-                &sets.definition_templates,
-                sets.keyring,
-            ) {
-                Ok(loaded) => Finding::Definition {
-                    id: definition_id(loaded),
-                    sha256: hex::encode(loaded.hash().as_bytes()),
-                },
-                Err(error) => Finding::Refused(error),
-            }
-        }
-        "DECISION_MODULE" => {
-            let context = LoadContext {
-                keyring: sets.keyring,
-                artefacts: sets.artefacts,
-                definitions: &sets.definitions,
-            };
-            match sets.modules.load(text, &context) {
-                Ok(loaded) => Finding::Module {
-                    id: loaded.module().id.value.clone(),
-                },
-                Err(failure) => Finding::ModuleRefused(failure),
-            }
-        }
-        _ => Finding::UnknownClass(class),
-    }
-}
-
 /// Checks the artefact `files`, each `(name, text)` in the order given,
 /// against the `templates`, with the signing keys of `keyring` trusted.
 #[must_use]
 pub fn check(templates: &Templates, keyring: &Keyring, files: &[(String, String)]) -> Report {
-    let artefacts = match Artefacts::new(templates.served.iter().cloned()) {
-        Ok(artefacts) => artefacts,
+    let mut sets = match Sets::new(templates, keyring.clone()) {
+        Ok(sets) => sets,
         Err(error) => return Report::Artefacts(error),
-    };
-    let mut sets = Sets {
-        definitions: Library::default(),
-        definition_templates: ferrotask_tp::template::Templates::default(),
-        modules: ModuleSet::default(),
-        keyring,
-        artefacts: &artefacts,
     };
     Report::Files(
         files
             .iter()
-            .map(|(name, text)| (name.clone(), load(&mut sets, text)))
+            .map(|(name, text)| (name.clone(), sets.load(text)))
             .collect(),
     )
 }
