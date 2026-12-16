@@ -1905,14 +1905,15 @@ The per-EHR keys are stored wrapped under a key-encryption key that is
 never in the database or its backups. FerroTASK takes it through
 `ferrohealth-secret`, as a `_file` secret or an environment value, so the
 additional information that attributes the data "is kept separately", as
-GDPR Art 4(5) requires. FerroTASK wraps each key with AES-256-GCM in
-`ferrotask_store::seal`; wrapping through `ferrohealth-secret`'s `KeyWrap`
-(RFC 5649) is #1070 (section 24.5). Reading the database, or a backup of
-it, gives ciphertext and wrapped keys only. The hash chain is computed over
-the stored ciphertext. A sealed value is the 12-byte nonce, the ciphertext
-and the 16-byte tag, and its additional data is the key id and the
-`table.column` the value belongs in, so a value moved to another row or
-column does not open; a wrapped key is bound to its key id the same way.
+GDPR Art 4(5) requires. Wrapping goes through that crate's `KeyWrap`
+trait, whose `LocalKeyWrap` adapter FerroTASK uses: AES-256 key wrap with
+padding (RFC 5649), id `aes-256-kwp`, over the key id followed by the key,
+so a wrapped key moved to another row does not unwrap. Reading the
+database, or a backup of it, gives ciphertext and wrapped keys only. The
+hash chain is computed over the stored ciphertext. A sealed value is the
+12-byte nonce, the ciphertext and the 16-byte tag, and its additional data
+is the key id and the `table.column` the value belongs in, so a value moved
+to another row or column does not open.
 The key-encryption key and the lookup keys are written as 64 hexadecimal
 digits. The explanation view and the decision record route (section 11.4)
 decrypt with the EHR's key under the caller's access.
@@ -2893,7 +2894,7 @@ unreadable), `conflict` `409` (refused by the state), `lost-in-restore`
 
 | Resource | Routes |
 |---|---|
-| Definitions | one tree, `/definition/{id}`, for work plan and task definitions and decision modules, each route checked in the `plan-` or `module-` family by the artefact's kind: `POST /definition` loads either, its kind read from the content's `_type` (the PROC draft's `load_definition`, the CDS load of section 6.8), one identifier holding one artefact of either kind, `POST /definition?dry_run=true` validates a work plan or task definition without storing (the PROC draft's `validate_definition`; a decision module's dry run is #1061), `GET /definition` lists both, `GET /definition/{id}` reads with its content hash and lifecycle state in its tag, and with `view=load_report` the automation policy's report, and `PUT .../lifecycle_state` moves either under `If-Match` |
+| Definitions | one tree, `/definition/{id}`, for work plan and task definitions and decision modules, each route checked in the `plan-` or `module-` family by the artefact's kind: `POST /definition` loads either, its kind read from the content's `_type` (the PROC draft's `load_definition`, the CDS load of section 6.8), one identifier holding one artefact of either kind, `POST /definition?dry_run=true` validates either without storing (the PROC draft's `validate_definition`, the CDS draft's `validate_module`), answering the `VALIDATION_REPORT` of every rule or `L-` code with its JSON pointer, `GET /definition` lists both, `GET /definition/{id}` reads with its content hash and lifecycle state in its tag, and with `view=load_report` the automation policy's report, and `PUT .../lifecycle_state` moves either under `If-Match` |
 | Approvals and grants | records about an artefact, under its path so its family's scope covers them: `POST /definition/{id}/approval` of a row by its `_type`: an `APPROVAL` with the confirmed action classes, an `AUTOMATION_GRANT` on a module naming the `score` outputs it covers, and a `GRANT_WITHDRAWAL` naming a grant under `If-Match`, which keeps the grant and its withdrawal; `GET .../approval` lists every row and `.../approval/{row}` reads one (a grant's row is `grant-{n}`), and `POST .../retirement` with its reason and risk reference retires the artefact (section 25.10) and keeps it readable; each a separate person from the uploader, the authors and the deployer where section 10.2 says so |
 | Deployments | `POST /deployment`, `GET` and `PUT /deployment/{deployment_id}`, `GET .../history` and the profile's withdrawing `DELETE` (#1068), versioned as an ITS-REST `COMPOSITION` (the governance profile, `docs/governance/ferrohealth_governance_profile.adoc`, "Deployments"; section 8.1) |
 | Work plan executions | `POST /work_plan_execution` (an individual subject's EHR in `openehr-ehr-id`, or a group subject), `GET` and `PUT` by uid, `POST .../status` for `activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution` and `mark_execution_in_error`, `POST .../notification`, `GET .../history` (by sequence or history segment) and `.../history/{sequence}`, `GET /work_plan_execution` the one search, by the `POPULATION_FILTER` members and `ehr_id`, answering `query_population` under `view=population`, and `GET /task_plan_execution/{uid}` (sections 7.2, 7.5, 7.8 and 8.4) |
@@ -3481,9 +3482,9 @@ and approver of 10.2 reads. The console writes `development` and
 `release_candidate` versions; a `published` one carries the signed
 `authentication` the draft's D9 asks for, signed outside the console
 (#1062). The server's dry run (`POST /definition?dry_run=true`, 11.1)
-validates a plan, each refusal's rule or load code drawn on the field its
-JSON pointer names (a module's is #1061); `POST /definition` saves
-it, and a separate person approves or grants it where 10.2 says so.
+validates a plan or a module, each refusal's rule or `L-` code drawn on
+the field its JSON pointer names; `POST /definition` saves it, and a
+separate person approves or grants it where 10.2 says so.
 Deploying stays in operations.
 
 **Operations: no patient's identity and no clinical data.** No patient
@@ -4377,11 +4378,11 @@ crate already does. Versions are pinned in `docs/VERSIONS.md`.
 | Crate | Home | What FerroTASK takes |
 |---|---|---|
 | `ferrohealth-config` | FerroSYS | the bootstrap file of section 25.11: file, environment, `--set`, `deny_unknown_fields` |
-| `ferrohealth-secret` | FerroSYS | `_file` and environment secrets and secret strings for the store, CDR and terminology credentials, the HMAC keys of section 8.4, the lookup key, the anchor signing key, the three journal keys and the key-encryption key of section 8.5, and the user-assertion signing key of section 11.3 (its `KeyWrap`, section 24.5) |
+| `ferrohealth-secret` | FerroSYS | `_file` and environment secrets and secret strings for the store, CDR and terminology credentials, the HMAC keys of section 8.4, the lookup key, the anchor signing key, the three journal keys and the key-encryption key of section 8.5, and the user-assertion signing key of section 11.3; behind its `key-wrap` feature, `key_wrap::LocalKeyWrap` wraps the per-EHR keys under the key-encryption key (section 8.5) |
 | `ferrohealth-telemetry` | FerroSYS | the console and request log that carries the route template and never a body |
 | `ferrohealth-health` | FerroSYS | the health indicator registry and lifecycle (store, CDR, terminology, scheduler) |
 | `ferrohealth-server` | FerroSYS | the HTTP stack, TLS listener, bounded drain, `serve`, `config check` and `healthcheck`, with TLS 1.3 alone and X25519MLKEM768 first on the listener and in the provider every other rustls client takes (section 26) |
-| `ferrohealth-openpgp-pq` | FerroSYS | the RFC 9980 ML-DSA-65+Ed25519 (algorithm ID 30) keys, certificates and detached signatures of the anchors, checkpoints, restore epochs, lost-instance records, journal entries and fork records of section 8.5, pinned exactly (section 26; the move to its rPGP 0.22 release is #1071) |
+| `ferrohealth-openpgp-pq` | FerroSYS | the RFC 9980 ML-DSA-65+Ed25519 (algorithm ID 30) keys, certificates and detached signatures of the anchors, checkpoints, restore epochs, lost-instance records, journal entries and fork records of section 8.5, pinned exactly with the rPGP (`pgp`) release its public API names (section 26) |
 | `ferrohealth-usage-report` | FerroSYS | the FerroPULSE usage report |
 | `ferrohealth-perf` | FerroSYS | the perf gate against the previous release (section 16) |
 | `ferrohealth-smart` | FerroSMART | the SMART App Launch 2.2.0 resource server and its JWS verification, the CDS Hooks client profile `resource::cds_hooks` of section 11.2 (section 24.5), the RFC 7523 client assertion (`client::assertion`) FerroTASK authenticates with, and the RFC 8693 onward exchange of sections 9.5 and 11.3 |
@@ -4455,9 +4456,9 @@ no FerroTASK copy stands in for it. FerroTASK takes these features:
   every granted reader and the `42d` default feed retention (section 9.3);
   and `GET /admin/ehr-existence` (section 8.5).
 
-`ferrohealth-secret` ships the `KeyWrap` trait with a local RFC 5649
-adapter and no KMS adapter (FerroSYS #622). FerroTASK wraps per-EHR keys
-with AES-256-GCM in `ferrotask_store::seal`, and its move to `KeyWrap` is #1070.
+`ferrohealth-secret`'s `KeyWrap` (FerroSYS #622) wraps the per-EHR keys through
+its `LocalKeyWrap` adapter, over the key-encryption key of section 8.5; a
+KMS adapter would implement the same trait.
 
 ## 25. Operations
 
@@ -4779,8 +4780,8 @@ of section 8.5, and the client keys of `[credentials]`, the service
 identity's of which also signs the user assertions of section 11.3.
 The anchor and journal keys are RFC 9980 ML-DSA-65+Ed25519 Transferable
 Secret Keys, the user-assertion and client-assertion keys ML-DSA-65 keys,
-and every HMAC, lookup and key-encryption key 256 bits (section 26). Wrapping through `ferrohealth-secret`'s
-`KeyWrap` is #1070 (section 24.5). Rotating the key-encryption key
+and every HMAC, lookup and key-encryption key 256 bits (section 26). The key-encryption key wraps through
+`ferrohealth-secret`'s `KeyWrap` (section 8.5). Rotating it, under a new key id,
 rewraps every per-EHR key in one transaction, and the old key is destroyed
 once the oldest backup that needs it expires. Rotating the lookup key is
 one job, `ferrotask keys rotate-lookup`: holding the subject-key lock in
@@ -5174,7 +5175,7 @@ ML-DSA narrows the list to the three ML-DSA parameter sets.
 
 | Use | Primitive | Why it stays |
 |---|---|---|
-| per-EHR keys sealing every subject identifier, value snapshots and contest statements (8.5) | AES-256-GCM, a fresh 256-bit key per EHR, wrapped under the 256-bit key-encryption key | AES-256 is Category 5 (IR 8547 §4.1.3, Table 6) |
+| per-EHR keys sealing every subject identifier, value snapshots and contest statements (8.5) | AES-256-GCM, a fresh 256-bit key per EHR, wrapped under the 256-bit key-encryption key by AES-256 key wrap with padding (RFC 5649) through `ferrohealth-secret`'s `KeyWrap` | AES-256 is Category 5 (IR 8547 §4.1.3, Table 6) |
 | the subject-key index and its advisory lock (8.5) | HMAC-SHA-256 with 256-bit keys | an approved keyed hash with at least 128 bits of classical security meets Category 1 or above (IR 8547 §4.1.3); a 256-bit key and SHA-256's Category 5 preimage strength (Table 8) leave about 128 bits against a quantum key search |
 | history chains, Merkle roots, content hashes of artefacts and OPTs, journal entry hashes | SHA-256 | Category 2 for collisions and 5 for preimages (IR 8547 Table 8) |
 
@@ -5199,7 +5200,7 @@ and rewrites nothing:
 - the subject-key index carries `hmac-sha-256` beside the lookup key id
   (sections 8.5 and 25.9);
 - each history row and each checkpoint names its hash algorithm, `sha-256`;
-- each sealed value and wrapped key names `aes-256-gcm` beside its key id.
+- each sealed value names `aes-256-gcm` and each wrapped key `aes-256-kwp` beside its key id.
 
 A rotation (section 25.9) adds a key, which may be of a new algorithm; the
 retired key and its algorithm stay for verification only. A verifier

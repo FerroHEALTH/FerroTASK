@@ -29,7 +29,7 @@ ferrotask-operator-api = { path = "../ferrotask-operator-api" }
 base64.workspace = true
 ferrohealth-config.workspace = true
 ferrohealth-openpgp-pq.workspace = true
-ferrohealth-secret.workspace = true
+ferrohealth-secret = { workspace = true, features = ["key-wrap"] }
 hex = { workspace = true, features = ["serde"] }
 http.workspace = true
 jiff.workspace = true

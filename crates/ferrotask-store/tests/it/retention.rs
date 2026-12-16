@@ -23,12 +23,10 @@ type Spec = (&'static str, &'static str, &'static str, i64);
 /// Writes `rows` as one valid chain of [`INSTANCE`], each recorded its age
 /// ago, as the owner, and returns their chain hashes.
 async fn chain_of(owner: &Store, rows: &[Spec]) -> Vec<[u8; 32]> {
-    let now: i64 = sqlx::query_scalar(
-        "SELECT (extract(epoch FROM date_trunc('microseconds', clock_timestamp())) * 1000000)::bigint",
-    )
-    .fetch_one(owner.pool())
-    .await
-    .unwrap();
+    let now = ferrotask_store::clock::now(owner.pool())
+        .await
+        .unwrap()
+        .as_microsecond();
     let mut hashes: Vec<[u8; 32]> = Vec::new();
     for (seq, (event_kind, artefact_kind, data_category, age)) in rows.iter().enumerate() {
         let seq = i64::try_from(seq).unwrap() + chain::ORIGIN;

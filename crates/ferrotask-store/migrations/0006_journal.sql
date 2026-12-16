@@ -66,6 +66,9 @@ CREATE UNIQUE INDEX journal_outbox_superseded ON journal_outbox (seq, superseded
   WHERE superseded_by IS NOT NULL;
 CREATE INDEX journal_outbox_unpublished ON journal_outbox (seq)
   WHERE published_at IS NULL AND superseded_by IS NULL;
+-- The operator actions by signing role (ferrotask_store::audit::actions).
+CREATE INDEX journal_outbox_live_by_role ON journal_outbox (signing_role, seq)
+  WHERE superseded_by IS NULL;
 
 -- An entry, its key and its algorithm ids are never changed once written;
 -- the published mark and the superseded mark are each set once, and a

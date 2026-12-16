@@ -64,18 +64,29 @@ pub(crate) async fn artefact(
     principal: &Principal,
     id: &str,
 ) -> Result<StoredArtefact, ApiError> {
+    let stored = loaded(api, id)
+        .await?
+        .ok_or_else(|| ApiError::new(proc::NOT_FOUND, "nothing is loaded under the identifier"))?;
+    principal.authorise_as(family(stored.kind), id)?;
+    Ok(stored)
+}
+
+/// The artefact loaded under its complete identifier `id`, `None` when
+/// none is, read with no check of the caller's grant.
+///
+/// # Errors
+///
+/// [`proc::UNAVAILABLE`] when the store cannot be read.
+pub(crate) async fn loaded(api: &Shared, id: &str) -> Result<Option<StoredArtefact>, ApiError> {
     let mut conn = api
         .store
         .pool()
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let stored = library::by_declared_id(&mut conn, None, id)
+    library::by_declared_id(&mut conn, None, id)
         .await
-        .map_err(|error| ApiError::store(&error))?
-        .ok_or_else(|| ApiError::new(proc::NOT_FOUND, "nothing is loaded under the identifier"))?;
-    principal.authorise_as(family(stored.kind), id)?;
-    Ok(stored)
+        .map_err(|error| ApiError::store(&error))
 }
 
 /// The refusal that answers a failed approval, grant, withdrawal,

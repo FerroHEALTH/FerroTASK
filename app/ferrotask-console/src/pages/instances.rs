@@ -17,6 +17,7 @@ use axum::extract::{Form, Path};
 use axum::response::Response;
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
+use ferrohealth_ui::query::SIZE_KEY;
 use ferrohealth_ui::table::model::{Noun, OpenWindow, Paging};
 use ferrohealth_ui::table::pager::{Listing, PostTo, post_open_pager};
 use ferrohealth_ui::table::view::{Body, Column, DataTable, Shape, cell, data_table, title_cell};
@@ -26,37 +27,25 @@ use ferrohealth_ui::view::form::{Field, SELECT};
 use ferrohealth_ui::view::layout::{Gap, stack_at};
 use ferrohealth_ui::view::state::{Mark, state};
 use ferrohealth_ui::view::surface::{Crumb, Header, card, definitions, or_none, page_heading};
+use ferrotask_operator_api::execution::STATUSES;
 use ferrotask_operator_api::execution::{
     ExecutionSummary, ItemExecution, ItemKind, TaskPlanExecution, WorkPlanExecution,
 };
 use ferrotask_operator_api::history::{EventClass, HistoryEvent};
+use ferrotask_operator_api::sort::{ExecutionKey, Sort};
 
 use crate::app::{Drawn, framed_page};
 use crate::locale::messages::Msg;
 use crate::locale::{catalog, tr, tr_with};
-use crate::pages::{Paged, form, offset_pager, refused, submit};
+use crate::pages::{Paged, Sorted, form, hidden, offset_pager, refused, submit};
 use crate::paths::{INSTANCES, instance};
 use crate::server::visit::Visit;
-
-/// The statuses a work plan execution takes, by which the listing filters.
-// NOTE: PROC 2.0.0 draft, "WORK_PLAN_EXECUTION class", `status`: the values of
-// `EXECUTION_STATUS`, which `list_executions` takes as its `status` filter.
-pub const STATUSES: [&str; 8] = [
-    "planned",
-    "active",
-    "suspended",
-    "completed",
-    "cancelled",
-    "abandoned",
-    "failed",
-    "entered_in_error",
-];
 
 /// The separator of the continuations the listing carries.
 const TRAIL: char = ' ';
 
-/// What the listing's forms post: the page, the size, the status filter and
-/// the continuations of the pages before.
+/// What the listing's forms post: the page, the size, the sort, the status
+/// filter and the continuations of the pages before.
 #[derive(Debug, Default, serde::Deserialize)]
 #[serde(default)]
 pub struct Listed {
@@ -64,6 +53,10 @@ pub struct Listed {
     page: Option<String>,
     /// The rows a page shows.
     size: Option<String>,
+    /// The key sorted by.
+    sort: Option<String>,
+    /// The direction of the sort.
+    order: Option<String>,
     /// The status filtered by, empty for every status.
     status: String,
     /// The continuation of each page after the first, in order.
@@ -102,12 +95,12 @@ fn continuation_of(paging: Paging, trail: &str) -> (Option<String>, Vec<String>)
     (trail.get(index).cloned(), trail)
 }
 
-/// Reads the page `paging` asks for of the executions in `status`, with
-/// the trail that carries its continuation to the next page; a page past
-/// the trail is empty.
+/// Reads the page `paging` asks for of the executions in `status` in the
+/// order `sort` names, with the trail that carries its continuation to the
+/// next page; a page past the trail is empty.
 async fn fetch(
     visit: &Visit,
-    paging: Paging,
+    (paging, sort): (Paging, Sort<ExecutionKey>),
     status: Option<&str>,
     trail: &str,
 ) -> Result<(Vec<ExecutionSummary>, Vec<String>), crate::client::CallError> {
@@ -122,6 +115,7 @@ async fn fetch(
         .executions(
             &visit.token,
             &statuses,
+            sort,
             paging.size,
             continuation.as_deref(),
         )
@@ -132,34 +126,39 @@ async fn fetch(
     Ok((page.executions, trail))
 }
 
-/// `GET /` and `POST /`: the page, the size and the status filter the pager
-/// or the filter form names, the first page of every execution when none.
+/// `GET /` and `POST /`: the page, the size, the sort and the status filter
+/// the pager, a sortable header or the filter form names, the first page of
+/// every execution oldest first when none.
 pub async fn list(visit: Visit, Form(listed): Form<Listed>) -> Response {
     let visit = &visit;
     let locale = visit.locale();
     let paging = Paging::read(listed.page.as_deref(), listed.size.as_deref());
+    let sorted = Sorted::<ExecutionKey>::posted(listed.sort.as_deref(), listed.order.as_deref());
     let status = STATUSES
         .iter()
         .find(|status| **status == listed.status)
         .copied();
-    let (page, trail) = match fetch(visit, paging, status, &listed.trail).await {
+    let (page, trail) = match fetch(visit, (paging, sorted.asked), status, &listed.trail).await {
         Ok(fetched) => fetched,
         Err(error) => return refused(visit, &error),
     };
     let held = u32::try_from(page.len()).unwrap_or(u32::MAX);
     let window = OpenWindow::of(paging, held);
-    let fields = vec![
+    let filtered = [
         (
             String::from("status"),
             String::from(status.unwrap_or_default()),
         ),
-        (String::from("trail"), trail.join(&TRAIL.to_string())),
+        (String::from(SIZE_KEY), paging.size.to_string()),
     ];
+    let mut fields = filtered.to_vec();
+    fields.extend(sorted.fields.iter().cloned());
+    fields.push((String::from("trail"), trail.join(&TRAIL.to_string())));
     let columns = [
         Column::text("uid", tr(locale, Msg::ColumnExecution)),
         Column::text("definition", tr(locale, Msg::ColumnDefinition)),
-        Column::text("status", tr(locale, Msg::ColumnStatus)),
-        Column::text("created", tr(locale, Msg::ColumnCreated)),
+        Column::text("status", tr(locale, Msg::ColumnStatus)).sortable(),
+        Column::text("created", tr(locale, Msg::ColumnCreated)).sortable(),
     ];
     let caption = tr(locale, Msg::Instances);
     let body = if page.is_empty() {
@@ -195,8 +194,11 @@ pub async fn list(visit: Visit, Form(listed): Form<Listed>) -> Response {
     let content = stack_at(
         Gap::Loose,
         heading
-            .then(filter(locale, status))
-            .then(data_table(DataTable::new(&caption, &columns, body)))
+            .then(filter(locale, status, &sorted))
+            .then(data_table(
+                DataTable::new(&caption, &columns, body)
+                    .with_sorting(sorted.sorting(INSTANCES, &filtered)),
+            ))
             .then(pager),
     );
     framed_page(
@@ -206,8 +208,8 @@ pub async fn list(visit: Visit, Form(listed): Form<Listed>) -> Response {
 }
 
 /// The status filter, a form that posts the first page of the status it
-/// names.
-fn filter(locale: &Locale, status: Option<&str>) -> Html {
+/// names in the order `sorted` names.
+fn filter(locale: &Locale, status: Option<&str>, sorted: &Sorted<ExecutionKey>) -> Html {
     let options = std::iter::once(("", tr(locale, Msg::EveryStatus)))
         .chain(
             STATUSES
@@ -233,13 +235,18 @@ fn filter(locale: &Locale, status: Option<&str>) -> Html {
     ));
     form(
         INSTANCES,
-        Field::new("status", tr(locale, Msg::FilterStatus))
-            .view(select)
-            .then(submit(
-                Variant::Secondary,
-                &tr(locale, Msg::FilterApply),
-                None,
-            )),
+        Html::join(
+            sorted
+                .fields
+                .iter()
+                .map(|(name, value)| hidden(name, value)),
+        )
+        .then(Field::new("status", tr(locale, Msg::FilterStatus)).view(select))
+        .then(submit(
+            Variant::Secondary,
+            &tr(locale, Msg::FilterApply),
+            None,
+        )),
     )
 }
 
@@ -534,6 +541,7 @@ pub async fn history(visit: Visit, Path(uid): Path<String>, Form(asked): Form<Pa
         (paging, events.len()),
         (Msg::HistoryPager, Msg::NounEvents),
         ("history", &crate::paths::history(uid)),
+        &[],
     );
     let heading = page_heading(
         locale,

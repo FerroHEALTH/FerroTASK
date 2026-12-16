@@ -278,6 +278,12 @@ pub mod cds {
     pub const NOT_FOUND: Code = cds("B-NOT-FOUND", StatusCode::NOT_FOUND);
     /// Other content is loaded under the module's identifier.
     pub const IDENTIFIER: Code = cds("B-IDENTIFIER", StatusCode::CONFLICT);
+    /// The record's state refuses the change.
+    pub const STATE: Code = cds("B-STATE", StatusCode::CONFLICT);
+    /// The module may not be deployed: it has no approval in force, or a
+    /// halt holds it (the FerroHEALTH governance profile, "Routes and
+    /// codes").
+    pub const NOT_DEPLOYABLE: Code = cds("B-NOT-DEPLOYABLE", StatusCode::CONFLICT);
     /// The decision record was lost in a point-in-time restore.
     pub const LOST_IN_RESTORE: Code = cds("B-LOST-IN-RESTORE", StatusCode::GONE);
     /// The entity tag `If-Match` names is not the current one.
@@ -586,6 +592,8 @@ impl ApiError {
                 (proc::NOT_FOUND, cds::NOT_FOUND),
                 (proc::STALE, cds::STALE),
                 (proc::IDENTIFIER, cds::IDENTIFIER),
+                (proc::STATE, cds::STATE),
+                (proc::NOT_DEPLOYABLE, cds::NOT_DEPLOYABLE),
                 (proc::CDR, cds::CDR),
                 (proc::UNAVAILABLE, cds::UNAVAILABLE),
             ]
@@ -719,6 +727,8 @@ mod tests {
             cds::FORBIDDEN,
             cds::NOT_FOUND,
             cds::IDENTIFIER,
+            cds::STATE,
+            cds::NOT_DEPLOYABLE,
             cds::LOST_IN_RESTORE,
             cds::STALE,
             cds::CDR,

@@ -23,8 +23,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use axum::extract::{Path, RawQuery};
 use axum::response::Response;
 use ferrotask_operator_api::execution::ExecutionPage;
+use ferrotask_operator_api::execution::STATUSES;
 use ferrotask_operator_api::history::HistoryPage;
-use ferrotask_store::execution::{self, ListPlace};
+use ferrotask_operator_api::sort::{self, ExecutionKey, Key, Sort};
+use ferrotask_store::execution;
+use ferrotask_store::execution::listing::ListPlace;
 use ferrotask_store::history::{self, Slice};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::subject;
@@ -180,6 +183,8 @@ struct Listing {
     statuses: Option<Vec<String>>,
     /// The most executions.
     fetch: usize,
+    /// The order of the page.
+    sort: Sort<ExecutionKey>,
     /// The place the page starts after.
     after: Option<ListPlace>,
 }
@@ -207,6 +212,7 @@ fn listing(query: Option<&str>) -> Result<Listing, ApiError> {
                     })?;
             }
             "continuation" => after = Some(continuation(&value)?),
+            sort::SORT | sort::ORDER => {}
             _ => {
                 return Err(ApiError::new(
                     proc::REQUEST,
@@ -218,22 +224,56 @@ fn listing(query: Option<&str>) -> Result<Listing, ApiError> {
     Ok(Listing {
         statuses,
         fetch,
+        sort: sorted(query)?,
         after,
     })
 }
 
-/// Reads the continuation `text`, `{micros}_{uuid}`.
+/// Reads the sort of `query`, the list's default when it names none.
+///
+/// # Errors
+///
+/// [`proc::REQUEST`] for a key outside the list's set, an order that names
+/// no direction, or either named twice.
+fn sorted<K: Key>(query: Option<&str>) -> Result<Sort<K>, ApiError> {
+    let (mut key, mut order) = (None, None);
+    for (name, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
+        let slot = match name.as_ref() {
+            sort::SORT => &mut key,
+            sort::ORDER => &mut order,
+            _ => continue,
+        };
+        if slot.replace(value).is_some() {
+            return Err(ApiError::new(
+                proc::REQUEST,
+                format!("{name} is named once"),
+            ));
+        }
+    }
+    Sort::read(key.as_deref(), order.as_deref())
+        .map_err(|error| ApiError::new(proc::REQUEST, error.to_string()))
+}
+
+/// Reads the continuation `text`, `{status}_{micros}_{uuid}`, the place
+/// of the execution the page before ended at.
 fn continuation(text: &str) -> Result<ListPlace, ApiError> {
     let refused = || ApiError::new(proc::REQUEST, "the continuation is none this API gave");
-    let (micros, id) = text.split_once('_').ok_or_else(refused)?;
+    let (rest, id) = text.rsplit_once('_').ok_or_else(refused)?;
+    let (status, micros) = rest.rsplit_once('_').ok_or_else(refused)?;
     Ok(ListPlace {
+        status: STATUSES
+            .iter()
+            .find(|known| **known == status)
+            .copied()
+            .ok_or_else(refused)?,
         created_at_micros: micros.parse().map_err(|_not_a_number| refused())?,
         execution_id: Uuid::try_parse(id).map_err(|_not_uuid| refused())?,
     })
 }
 
-/// `list_executions`: one page of the work plan executions, oldest first,
-/// of the statuses `status` names, at most `fetch`, after `continuation`.
+/// `list_executions`: one page of the work plan executions in the order
+/// `sort` and `order` name, of the statuses `status` names, at most
+/// `fetch`, after `continuation`.
 ///
 /// An execution whose subject was erased is left out.
 ///
@@ -249,6 +289,7 @@ pub async fn list(
     let Listing {
         statuses,
         fetch,
+        sort,
         after,
     } = listing(query.as_deref())?;
     let (log, view) = api.view(&acting, "list_executions", None)?;
@@ -259,7 +300,7 @@ pub async fn list(
             .acquire()
             .await
             .map_err(|error| ApiError::store(&error))?;
-        let rows = execution::listed(&mut conn, statuses.as_deref(), after, fetch)
+        let rows = execution::listing::listed(&mut conn, statuses.as_deref(), sort, after, fetch)
             .await
             .map_err(|error| ApiError::store(&error))?;
         drop(conn);
@@ -290,9 +331,12 @@ pub async fn list(
         Ok(Viewed {
             document: ExecutionPage {
                 executions,
-                continuation: next
-                    .filter(|_| full)
-                    .map(|place| format!("{}_{}", place.created_at_micros, place.execution_id)),
+                continuation: next.filter(|_| full).map(|place| {
+                    format!(
+                        "{}_{}_{}",
+                        place.status, place.created_at_micros, place.execution_id
+                    )
+                }),
             },
             ehrs,
             delivered,
@@ -448,4 +492,68 @@ pub async fn read_history(
     })
     .await?;
     Ok(binding::read(&document, None))
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrotask_operator_api::sort::{ActionKey, Direction, ExecutionKey, Key as _, Sort};
+    use http::StatusCode;
+
+    use super::{continuation, listing, sorted};
+
+    #[test]
+    fn a_list_takes_its_default_sort_when_none_is_named() {
+        assert_eq!(
+            ActionKey::DEFAULT,
+            sorted::<ActionKey>(Some("offset=2")).unwrap()
+        );
+        assert_eq!(ActionKey::DEFAULT, sorted::<ActionKey>(None).unwrap());
+    }
+
+    #[test]
+    fn a_named_key_and_order_are_the_sort() {
+        assert_eq!(
+            Sort {
+                key: ExecutionKey::Status,
+                direction: Direction::Descending
+            },
+            listing(Some("status=active&sort=status&order=desc"))
+                .unwrap()
+                .sort
+        );
+    }
+
+    #[test]
+    fn an_unknown_key_or_order_or_a_repeat_is_refused() {
+        for query in [
+            "sort=subject",
+            "sort=created&order=up",
+            "sort=created&sort=status",
+            "order=asc&order=asc",
+        ] {
+            let refused = sorted::<ExecutionKey>(Some(query)).unwrap_err();
+            assert_eq!(StatusCode::BAD_REQUEST, refused.status(), "{query}");
+        }
+    }
+
+    #[test]
+    fn a_continuation_names_the_status_time_and_execution_of_its_place() {
+        let place =
+            continuation("entered_in_error_1765324800000000_5b0e1c7a-0000-4000-8000-00000000a001")
+                .unwrap();
+        assert_eq!(
+            ("entered_in_error", 1_765_324_800_000_000),
+            (place.status, place.created_at_micros)
+        );
+        for refused in [
+            "1765324800000000_5b0e1c7a-0000-4000-8000-00000000a001",
+            "paused_1765324800000000_5b0e1c7a-0000-4000-8000-00000000a001",
+        ] {
+            assert_eq!(
+                StatusCode::BAD_REQUEST,
+                continuation(refused).unwrap_err().status(),
+                "{refused}"
+            );
+        }
+    }
 }

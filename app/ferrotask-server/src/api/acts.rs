@@ -287,11 +287,35 @@ fn refusal(refused: &Refusal) -> ApiError {
             ContestError::UnknownDecision | ContestError::UnknownContest | ContestError::Erased,
         ) => ApiError::new(cds::NOT_FOUND, NOT_FOUND),
         Refusal::Store(ContestError::Contested | ContestError::Reviewed) => {
-            ApiError::new(proc::STATE, message).in_cds()
+            ApiError::new(cds::STATE, message)
         }
         Refusal::SafeMode
         | Refusal::SinkUnavailable
         | Refusal::Unrecorded(_)
         | Refusal::Store(_) => ApiError::new(cds::UNAVAILABLE, message),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrotask_store::contest::ContestError;
+    use http::StatusCode;
+
+    use super::refusal;
+    use crate::contest::Refusal;
+
+    // NOTE: CDS 3.0.0 draft master14, "Headers, Prefer and errors": a record whose state refuses the change answers 409 with B-STATE.
+    #[test]
+    fn a_contest_of_an_act_contested_already_answers_b_state() {
+        let refused = refusal(&Refusal::Store(ContestError::Contested));
+        assert_eq!(StatusCode::CONFLICT, refused.status());
+        assert_eq!("B-STATE", refused.codes()[0].code());
+    }
+
+    #[test]
+    fn a_review_of_a_contest_reviewed_already_answers_b_state() {
+        let refused = refusal(&Refusal::Store(ContestError::Reviewed));
+        assert_eq!(StatusCode::CONFLICT, refused.status());
+        assert_eq!("B-STATE", refused.codes()[0].code());
     }
 }

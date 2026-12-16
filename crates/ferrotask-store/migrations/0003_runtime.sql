@@ -32,7 +32,7 @@ CREATE TABLE subject_key (
   ehr_index_algorithm text NOT NULL,
   CONSTRAINT subject_key_ehr_index_algorithm CHECK (ehr_index_algorithm IN ('hmac-sha-256')),
   wrap_algorithm text NOT NULL,
-  CONSTRAINT subject_key_wrap_algorithm CHECK (wrap_algorithm IN ('aes-256-gcm')),
+  CONSTRAINT subject_key_wrap_algorithm CHECK (wrap_algorithm IN ('aes-256-kwp')),
   seal_algorithm text NOT NULL,
   CONSTRAINT subject_key_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm'))
 );
@@ -106,9 +106,10 @@ CREATE TABLE work_plan_execution (
 );
 CREATE INDEX work_plan_execution_by_key ON work_plan_execution (key_id);
 CREATE INDEX work_plan_execution_by_artefact ON work_plan_execution (artefact_hash);
--- The execution listing's order, which a page walks from the place it
--- continues after (ferrotask_store::execution::listed).
+-- The execution listing's two orders, which a page walks from the place it
+-- continues after (ferrotask_store::execution::listing::listed).
 CREATE INDEX work_plan_execution_listing ON work_plan_execution (created_at, execution_id);
+CREATE INDEX work_plan_execution_by_status ON work_plan_execution (status, created_at, execution_id);
 
 -- An execution keeps the definition version it was created for, its
 -- subject and its key for its whole life (PROC 2.0.0 draft, "Running

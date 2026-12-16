@@ -130,8 +130,8 @@ branch changes nothing main pulls.
 |---|---|---|
 | PostgreSQL test image | `ghcr.io/ferrohealth/ferrotask-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | PostgreSQL 18 test image | `ghcr.io/ferrohealth/ferrotask-mirror/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | `tools/ferrotask-testkit/src/containers/mod.rs` |
-| Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc9@sha256:b532ef0de815c5a4b67ff0a9b37b75b9b9e0988437dbbde569569a6dd4e1c97d` | `tools/ferrotask-testkit/src/containers/mod.rs` |
-| Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc9@sha256:a90e3160dca8427da407f45144626314d087809a2ca6663de782beda1451101b` | `tools/ferrotask-testkit/src/containers/mod.rs` |
+| Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc10@sha256:a9b64f698b9673c88971cf860e0acf88ff131ae9369d87f365f0bc875cc01cbc` | `tools/ferrotask-testkit/src/containers/mod.rs` |
+| Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc10@sha256:54700b0803219d3ede01899f30d7dab0e9801bfbe0443d211fdb5f1fde1b84e0` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | EHRbase image | `ghcr.io/ferrohealth/ferrotask-mirror/ehrbase/ehrbase:2.40.0@sha256:d2c1452b3456a3f3c8bb99db5b6b2c203388246a9b6667376033b9ed365ca732` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | EHRbase database image | `ghcr.io/ferrohealth/ferrotask-mirror/ehrbase/ehrbase-v2-postgres:16.2@sha256:abe14e8f9ba33cabc9946c6c17c5aa95b64b35387f266cd20a894149203196d7` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | Object store test image | `ghcr.io/ferrohealth/ferrotask-mirror/versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5` | `tools/ferrotask-testkit/src/containers/mod.rs` |
@@ -178,7 +178,7 @@ value of a Pin cell against each file the row's "Repeated in" cell names.
 The published crates of `docs/architecture.md` section 24. A crate is pinned
 here before the issue that adds it as a dependency, and that issue moves the
 row to the newest release of its day. `scripts/checks/versions.sh` fails a
-dependency line that names a crate of this table with another version. `ferrohealth-ui` and `ferrohealth-openpgp-pq` are pinned exactly.
+dependency line that names a crate of this table with another version. `ferrohealth-ui` and `ferrohealth-openpgp-pq` are pinned exactly, and `pgp` (rPGP), whose types the public API of `ferrohealth-openpgp-pq` names, is pinned exactly at `=0.22.1` beside it.
 
 | Crate | Pin | Home |
 |---|---|---|
@@ -194,13 +194,13 @@ dependency line that names a crate of this table with another version. `ferrohea
 | `openehr-proc` | `0.19.0` | FerroEHR |
 | `openehr-cds` | `0.19.0` | FerroEHR |
 | `ferrohealth-config` | `0.5.3` | FerroSYS |
-| `ferrohealth-secret` | `0.2.2` | FerroSYS |
+| `ferrohealth-secret` | `0.2.3` | FerroSYS |
 | `ferrohealth-telemetry` | `0.6.5` | FerroSYS |
 | `ferrohealth-health` | `0.1.1` | FerroSYS |
 | `ferrohealth-server` | `0.17.0` | FerroSYS |
 | `ferrohealth-usage-report` | `0.10.0` | FerroSYS |
 | `ferrohealth-perf` | `0.33.1` | FerroSYS |
-| `ferrohealth-openpgp-pq` | `=0.1.0` | FerroSYS |
+| `ferrohealth-openpgp-pq` | `=0.2.0` | FerroSYS |
 | `ferrohealth-smart` | `0.44.0` | FerroSMART |
 | `ferrohealth-session` | `0.42.0` | FerroSMART |
 | `ferrohealth-ui` | `=0.6.11` | FerroUI |

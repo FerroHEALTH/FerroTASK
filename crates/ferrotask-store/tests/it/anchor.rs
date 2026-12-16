@@ -299,12 +299,10 @@ const DAY_MICROS: i64 = 86_400_000_000;
 /// Writes one valid chain of `instance` as the owner, a row per age in
 /// days, each recorded that long ago.
 async fn aged_chain(owner: &Store, instance: Uuid, ages: &[i64]) {
-    let now: i64 = sqlx::query_scalar(
-        "SELECT (extract(epoch FROM date_trunc('microseconds', clock_timestamp())) * 1000000)::bigint",
-    )
-    .fetch_one(owner.pool())
-    .await
-    .unwrap();
+    let now = ferrotask_store::clock::now(owner.pool())
+        .await
+        .unwrap()
+        .as_microsecond();
     let mut prev: Option<[u8; 32]> = None;
     for (seq, age) in ages.iter().enumerate() {
         let seq = i64::try_from(seq).unwrap() + ferrotask_store::chain::ORIGIN;
