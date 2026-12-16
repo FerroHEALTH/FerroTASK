@@ -1,0 +1,1 @@
+- The quickstart's `console` profile signs a person in end to end: Keycloak 26.8.2, at the image and in the mode FerroSMART's own quickstart pins, is FerroSMART's upstream login, with an invented user `operator` and no user with patient access, and the console runs with its `[oidc]` section pointed at FerroSMART.
