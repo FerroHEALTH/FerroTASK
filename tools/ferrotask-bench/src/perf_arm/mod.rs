@@ -24,7 +24,14 @@
 //! `USER` claim maps to. The executions are named alike in every arm, and
 //! the arm writes each one's task, in that order, to `tasks.jsonl` in the
 //! directory its `ARM_DIR` value names, so the plan's `task` variable
-//! moves the same task in both arms. No specification governs the gate: our own design.
+//! moves the same task in both arms.
+//!
+//! The arm also serves the CDS Service: the notes module deployed for
+//! `patient-view` as `notes`, one CDS client whose key it writes to
+//! `cds-client.pem` in `ARM_DIR` for the plan's client assertion and whose
+//! key set its token endpoint serves, and that client's user mapped to a
+//! CDR subject. Each of the [`EHRS`] seeded EHRs holds one note, so a hook
+//! call's card fires. No specification governs the gate: our own design.
 
 use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
@@ -45,8 +52,11 @@ use ferrotask_store::subject;
 use ferrotask_store::transport::StoreOptions;
 use ferrotask_testkit::containers::postgres;
 use ferrotask_testkit::issuer::{AUDIENCE, ISSUER, TestIssuer};
+use ferrotask_testkit::module::SIGNER;
+use ferrotask_testkit::seed::SUBJECT_NAMESPACE;
 
 mod audit;
+mod hooks;
 mod identity;
 mod seed;
 
@@ -54,8 +64,9 @@ mod seed;
 /// granted.
 const SERVICE: &str = "ferrotask";
 
-/// The scope the onward exchange asks for, the `cdr` setting's ceiling.
-const CEILING: &str = "user/composition-*.r";
+/// The scopes the onward exchange asks for, the `cdr` setting's ceiling: the
+/// compositions and the stored queries a hook's module reads.
+const CEILING: [&str; 2] = ["user/composition-*.r", "user/aql-*.s"];
 
 /// The authentication assurance of the person's login.
 const ACR: &str = "http://eidas.europa.eu/LoA/substantial";
@@ -123,6 +134,9 @@ pub(crate) enum ArmError {
     /// The settings were not seeded.
     #[error("the settings were not seeded")]
     Settings(#[from] ferrotask_server::settings::migrate::MigrateError),
+    /// The CDS Service could not be prepared.
+    #[error("the CDS Service was not prepared")]
+    Hooks(#[source] Box<dyn std::error::Error + Send + Sync>),
     /// The token key could not be made or used.
     #[error("the token key was not made")]
     Token(#[source] Box<dyn std::error::Error + Send + Sync>),
@@ -162,6 +176,10 @@ url = "{store_url}"
 [keys]
 journal_file = {journal:?}
 journal_certificates_file = {certificates:?}
+
+[[keys.artefact_trust]]
+namespace = "{SIGNER}"
+file = {artefact_trust:?}
 
 [[keys.lookup]]
 id = "{lookup_id}"
@@ -213,6 +231,7 @@ directory = {sink:?}
         lookup = hex(&LOOKUP.1),
         kek_id = KEK.0,
         kek = hex(&KEK.1),
+        artefact_trust = path("artefact-trust.json"),
         jwks = path("jwks.json"),
         sink = path("journal"),
         client_key = path("service-key.pem"),
@@ -243,7 +262,8 @@ fn ready(port: u16, bound: Duration) -> Result<(), ArmError> {
 }
 
 /// Starts `binary serve` under the arm's configuration, its output to
-/// `server.log`.
+/// `server.log`, with the arm's root as the platform's roots, which the CDS
+/// client's key set is fetched under.
 fn serve(binary: &Path, dir: &Path) -> Result<Child, ArmError> {
     let log = std::fs::File::create(dir.join("server.log"))?;
     Ok(Command::new(binary)
@@ -251,6 +271,7 @@ fn serve(binary: &Path, dir: &Path) -> Result<Child, ArmError> {
         .arg(dir.join("ferrotask.toml"))
         .arg("serve")
         .env("FERROTASK__USAGE_REPORT__ENABLED", "false")
+        .env("SSL_CERT_FILE", dir.join("cdr-ca.pem"))
         .env_remove("RUST_LOG")
         .stdout(log.try_clone()?)
         .stderr(log)
@@ -311,6 +332,38 @@ async fn store(
     Ok((database, owner, application, application_url))
 }
 
+/// The runtime settings the arm sets: the `cdr` group naming the CDR at
+/// `base_url`, the CDS client whose key set the token endpoint at
+/// `authority` serves, the locale and the performer roles.
+fn runtime(base_url: &str, authority: &str) -> Result<Vec<(Group, String)>, ArmError> {
+    Ok(vec![
+        (
+            Group::Cdr,
+            format!(
+                r#"{{"base_url":{},"change_feed_reader":"{SERVICE}","subject_namespace":"{SUBJECT_NAMESPACE}","scope_ceiling":{}}}"#,
+                serde_json::to_string(base_url)?,
+                serde_json::to_string(&CEILING)?
+            ),
+        ),
+        (
+            Group::CdsClients,
+            format!(
+                r#"[{{"iss":"{}","jwks_uri":"{authority}/jwks"}}]"#,
+                hooks::CLIENT
+            ),
+        ),
+        (
+            Group::Locale,
+            r#"{"default_language":"en","time_zone":"Europe/Amsterdam","territory":"NL"}"#
+                .to_owned(),
+        ),
+        (
+            Group::Roles,
+            r#"{"performers":[{"claim":"USER","terminology":"local","code":"nurse"}]}"#.to_owned(),
+        ),
+    ])
+}
+
 /// Prepares and serves one arm until a stop signal.
 ///
 /// # Errors
@@ -330,32 +383,28 @@ pub(crate) async fn run(options: &Options) -> Result<bool, ArmError> {
     );
     ferrotask_server::settings::migrate::run(&owner, &lane).await?;
     let issuer = Arc::new(TestIssuer::new().map_err(|error| ArmError::Token(Box::new(error)))?);
-    let (reference, authority, ehrs) = identity::identity(&dir, &issuer).await?;
+    let application_lane = Lane::new(
+        application.clone(),
+        Sink::File(FileSink::new(dir.join("journal"))),
+        signer,
+    );
+    let (mut reference, ehrs) = identity::reference().await?;
+    hooks::deploy(
+        &dir,
+        (&application, &owner, &application_lane),
+        reference.base_url(),
+    )
+    .await?;
+    hooks::map(&application, &application_lane).await?;
+    let authority = identity::secure(&dir, &issuer, &mut reference, hooks::client(&dir)?).await?;
     seed::settings(
         &application,
-        Lane::new(
-            application.clone(),
-            Sink::File(FileSink::new(dir.join("journal"))),
-            signer,
-        ),
-        &[
-            (
-                Group::Cdr,
-                format!(
-                    r#"{{"base_url":{},"change_feed_reader":"{SERVICE}","scope_ceiling":["{CEILING}"]}}"#,
-                    serde_json::to_string(reference.base_url())?
-                ),
-            ),
-            (
-                Group::Roles,
-                r#"{"performers":[{"claim":"USER","terminology":"local","code":"nurse"}]}"#
-                    .to_owned(),
-            ),
-        ],
+        Arc::clone(&application_lane),
+        &runtime(reference.base_url(), &authority)?,
     )
     .await?;
     seed::seed(&application, &owner, options.executions, &ehrs).await?;
-    drop(application);
+    drop((application_lane, application));
     let tasks = dir.join("tasks.jsonl");
     seed::tasks(&owner, options.executions, &tasks).await?;
     drop(owner);
@@ -425,5 +474,22 @@ mod tests {
             ("https://127.0.0.1:9443", "http://127.0.0.1:9444"),
         );
         ferrotask_server::config::Config::from_sources(Some(&text), &BTreeMap::new()).unwrap();
+    }
+
+    #[test]
+    fn every_runtime_setting_the_arm_sets_validates() {
+        let context = ferrotask_server::settings::validate::Context {
+            administrator_claim: "perf-admin",
+            cdr_declaration: ferrotask_server::declaration::Declaration::Declared,
+        };
+        for (group, value) in
+            super::runtime("https://127.0.0.1:9443/ehr", "https://127.0.0.1:9444").unwrap()
+        {
+            if let Err(invalid) =
+                ferrotask_server::settings::validate::parse(group, &value, &context)
+            {
+                panic!("{group:?} {value}: {invalid:?}");
+            }
+        }
     }
 }

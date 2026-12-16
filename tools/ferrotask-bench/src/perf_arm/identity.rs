@@ -74,6 +74,8 @@ pub(super) fn token(
 struct Authority {
     issuer: Arc<TestIssuer>,
     thumbprint: String,
+    /// The CDS client's JWK Set, served at `/jwks`.
+    jwks: String,
 }
 
 /// A token endpoint's answer (RFC 6749 section 5.1; RFC 8693 section 2.2.1).
@@ -92,9 +94,14 @@ async fn issue(
     use axum::response::IntoResponse as _;
     let issued = if body.contains("token-exchange") {
         let exp = jiff::Timestamp::now().as_second().saturating_add(600);
-        authority
-            .issuer
-            .person_token("perf-nurse", SERVICE, CEILING, ACR, &[AUDIENCE], exp)
+        authority.issuer.person_token(
+            "perf-nurse",
+            SERVICE,
+            &CEILING.join(" "),
+            ACR,
+            &[AUDIENCE],
+            exp,
+        )
     } else {
         authority.issuer.bound_token(
             SERVICE,
@@ -115,13 +122,26 @@ async fn issue(
     }
 }
 
-/// Serves the token endpoint over TLS under the CDR listener's server
-/// certificate, which names `127.0.0.1`, so one root verifies both; returns
-/// its origin.
+/// The CDS client's JWK Set, the `jwks_uri` its `cds_clients` entry names.
+async fn key_set(
+    axum::extract::State(authority): axum::extract::State<Arc<Authority>>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse as _;
+    (
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        authority.jwks.clone(),
+    )
+        .into_response()
+}
+
+/// Serves the token endpoint and the CDS client's key set `jwks` over TLS
+/// under the CDR listener's server certificate, which names `127.0.0.1`, so
+/// one root verifies both; returns its origin.
 async fn authority(
     dir: &Path,
     issuer: &Arc<TestIssuer>,
     listener: &TlsMaterial,
+    jwks: String,
 ) -> Result<String, ArmError> {
     let boxed = |error: Box<dyn std::error::Error + Send + Sync>| ArmError::Token(error);
     std::fs::write(dir.join("authority.pem"), listener.server_certificate())?;
@@ -139,9 +159,11 @@ async fn authority(
     let origin = format!("https://127.0.0.1:{}", tcp.local_addr()?.port());
     let app = axum::Router::new()
         .route("/token", axum::routing::post(issue))
+        .route("/jwks", axum::routing::get(key_set))
         .with_state(Arc::new(Authority {
             issuer: Arc::clone(issuer),
             thumbprint: listener.client_thumbprint().to_owned(),
+            jwks,
         }));
     tokio::spawn(ferrohealth_server::serve::serve_tls(
         tcp,
@@ -155,15 +177,12 @@ async fn authority(
     Ok(origin)
 }
 
-/// Starts the reference CDR, authenticated and over mutual TLS, with the
-/// service identity granted its change feed, and the token endpoint; writes
-/// the CDR's root, the client identity and the service identity's
-/// assertion key into `dir`.
-pub(super) async fn identity(
-    dir: &Path,
-    issuer: &Arc<TestIssuer>,
-) -> Result<(ferrotask_testkit::containers::Cdr, String, Vec<String>), ArmError> {
-    let mut reference = cdr().await?;
+/// Starts the reference CDR with the service identity granted its change
+/// feed, seeded with [`EHRS`] EHRs of one note each; returns it and the
+/// seeded EHR ids.
+pub(super) async fn reference()
+-> Result<(ferrotask_testkit::containers::Cdr, Vec<String>), ArmError> {
+    let reference = cdr().await?;
     reference
         .grant_change_feed_to(ISSUER, SERVICE, SERVICE)
         .await?;
@@ -171,7 +190,7 @@ pub(super) async fn identity(
         .map_err(|error| ArmError::Token(Box::new(error)))?
         .seed(&ferrotask_testkit::seed::Plan {
             ehrs: EHRS,
-            compositions_per_ehr: 0,
+            compositions_per_ehr: 1,
             concurrency: 8,
         })
         .await
@@ -181,6 +200,19 @@ pub(super) async fn identity(
         .iter()
         .map(|ehr| ehr.ehr_id.as_str().to_owned())
         .collect();
+    Ok((reference, ehrs))
+}
+
+/// Restarts `reference` authenticated and over mutual TLS and starts the
+/// token endpoint, serving the CDS client's key set `jwks`; writes the
+/// CDR's root, the client identity and the service identity's assertion
+/// key into `dir` and returns the token endpoint's origin.
+pub(super) async fn secure(
+    dir: &Path,
+    issuer: &Arc<TestIssuer>,
+    reference: &mut ferrotask_testkit::containers::Cdr,
+    jwks: String,
+) -> Result<String, ArmError> {
     let listener: TlsMaterial = reference
         .restart_authenticated_mutual_tls(issuer, "[authz.rbac]\nrole_issuers = [\"e2e\"]\n")
         .await?;
@@ -195,6 +227,5 @@ pub(super) async fn identity(
             .map_err(|error| ArmError::Token(Box::new(error)))?
             .serialize_pem(),
     )?;
-    let authority = authority(dir, issuer, &listener).await?;
-    Ok((reference, authority, ehrs))
+    authority(dir, issuer, &listener, jwks).await
 }

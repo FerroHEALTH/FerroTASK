@@ -26,12 +26,12 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::hooks_e2e::{Bed, CLINICIAN, SERVICE, USER, cards};
-use crate::hooks_module::ACTION;
 use crate::reference_cdr_e2e::{adapter, seeded};
 use crate::settings_e2e::{admitted, deviates_on_ehrbase};
 use crate::smart::Captured;
 use crate::user_mapping_e2e::Exchange;
 use crate::worklist_e2e::{Answers, no_filter};
+use ferrotask_testkit::module::ACTION;
 
 /// Every warning the process logs from the first case that asks, which
 /// the refusal case reads its own lines from.

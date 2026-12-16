@@ -4,12 +4,14 @@
 # The plan of the performance gate (#871): ferrohealth-perf's A/B mode over
 # two arms that `ferrotask-bench perf-arm` prepares, each its own tree's
 # server over its own store seeded to the reference load of 50,000 active
-# executions. Every request carries the arm's token (@TOKEN@). Each arm writes
-# its own task file into its directory (@ARM_DIR@), one row per execution in
-# the same order, so the variable `task` commences the same task on each, at
-# the row version the seeding left. Three requests keep the item count odd,
-# so the follower's requests land half an interval after the leader's of the
-# same item. No specification governs the gate: our own design.
+# executions. The worklist and task requests carry the arm's token
+# (@TOKEN@). Each arm writes its own task file into its directory
+# (@ARM_DIR@), one row per execution in the same order, so the variable
+# `task` commences the same task on each, at the row version the seeding
+# left. The hook call signs its client JWT with the key the arm wrote into
+# the same directory. Three requests keep the item count odd, so the
+# follower's requests land half an interval after the leader's of the same
+# item. No specification governs the gate: our own design.
 
 [idle]
 duration_secs = 60
@@ -42,6 +44,15 @@ transactions = 0.1
 kind = "file"
 path = "@ARM_DIR@/tasks.jsonl"
 
+[vars.hook]
+kind = "uuid"
+
+# The seeded subjects `seeded-subject-0` to `seeded-subject-199`.
+[vars.patient]
+kind = "random"
+min = 0
+max = 199
+
 # A page of 20 of the caller's worklist (PROC 2.0.0 draft, "Worklist
 # operations").
 [[requests]]
@@ -51,13 +62,18 @@ path = "/ferrotask/rest/openehr/v1/worklist?fetch=20"
 status = 200
 headers = { authorization = "Bearer @TOKEN@" }
 
-# A page of 20 of the execution listing.
+# A `patient-view` call of the arm's CDS client for one of the 200 seeded
+# patients, its JWT signed with the key the arm made (CDS Hooks 2.0.1,
+# "Calling a CDS Service", "Trusting CDS Clients"); the deployed module
+# reads the patient's notes and answers its card.
 [[requests]]
-group = "executions"
-method = "GET"
-path = "/ferrotask/rest/openehr/v1/work_plan_execution?fetch=20"
+group = "hooks"
+method = "POST"
+path = "/cds-services/notes"
 status = 200
-headers = { authorization = "Bearer @TOKEN@" }
+body = '{"hook":"patient-view","hookInstance":"{{hook}}","context":{"userId":"Practitioner/perf-1","patientId":"seeded-subject-{{patient}}"}}'
+headers = { content-type = "application/json" }
+client_assertion = { client_id = "https://perf-epd.example", key_file = "@ARM_DIR@/cds-client.pem", kid = "perf-epd-1", header = "authorization" }
 
 # One task execution commenced under If-Match, `available` to `underway` by
 # a performer (PROC 2.0.0 draft, "Task lifecycle", "Transitions").
