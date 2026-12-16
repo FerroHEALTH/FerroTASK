@@ -127,6 +127,7 @@ async fn version(
             artefact_hash: &ARTEFACT,
             settings: &settings,
             set_by: "deployer",
+            withdrawn: false,
         },
         signer().as_ref(),
         SinkView {
@@ -173,6 +174,7 @@ async fn a_version_that_names_another_predecessor_is_refused_and_writes_nothing(
             artefact_hash: &ARTEFACT,
             settings: &settings,
             set_by: "deployer",
+            withdrawn: false,
         },
         signer().as_ref(),
         SinkView {
@@ -251,4 +253,71 @@ async fn each_version_is_written_with_its_journal_entry_in_one_transaction() {
         refused,
         Err(DeploymentError::UnknownDeployment(_))
     ));
+}
+
+/// Writes the withdrawal of `deployment` after its version `preceding`.
+async fn withdrawal(
+    store: &Store,
+    deployment: &DeploymentId,
+    preceding: i32,
+) -> Result<Written, DeploymentError> {
+    let settings = RawValue::from_string(r#"{"hooks":["patient-view"]}"#.to_owned()).unwrap();
+    let mut tx = store.pool().begin().await.unwrap();
+    lock(&mut tx).await.unwrap();
+    let written = write(
+        &mut tx,
+        &NewVersion {
+            deployment: Some(deployment),
+            preceding: Some(preceding),
+            artefact_hash: &ARTEFACT,
+            settings: &settings,
+            set_by: "deployer",
+            withdrawn: true,
+        },
+        signer().as_ref(),
+        SinkView {
+            highest: None,
+            writable: true,
+        },
+    )
+    .await?;
+    tx.commit().await.unwrap();
+    Ok(written)
+}
+
+// NOTE: FerroHEALTH governance profile, "Deployments": a withdrawn deployment keeps its history and takes no further version.
+#[tokio::test]
+async fn a_withdrawn_deployment_keeps_its_versions_and_takes_no_further_one() {
+    if !admitted("a_withdrawn_deployment_keeps_its_versions_and_takes_no_further_one") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    upload(&application).await;
+    let first = version(&application, None, true).await.unwrap();
+    let withdrawn = withdrawal(&application, &first.deployment, 1)
+        .await
+        .unwrap();
+    assert_eq!(2, withdrawn.version);
+    let mut conn = application.pool().acquire().await.unwrap();
+    let latest = current(&mut conn, &first.deployment)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        latest.withdrawn,
+        "the latest version withdraws the deployment"
+    );
+    drop(conn);
+    let refused = version(&application, Some(&first.deployment), true).await;
+    assert!(
+        matches!(refused, Err(DeploymentError::Withdrawn(_))),
+        "{refused:?}"
+    );
+    let again = withdrawal(&application, &first.deployment, 2).await;
+    assert!(
+        matches!(again, Err(DeploymentError::Withdrawn(_))),
+        "{again:?}"
+    );
+    assert_eq!(2, count(&owner, "deployment").await, "both versions stay");
 }

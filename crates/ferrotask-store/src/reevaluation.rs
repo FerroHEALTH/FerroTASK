@@ -117,9 +117,10 @@ struct Requirement {
 pub async fn deployed(conn: &mut PgConnection) -> Result<Vec<Requirements>, sqlx::Error> {
     let rows: Vec<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
         "SELECT DISTINCT artefact.content_hash, artefact.canonical FROM \
-         (SELECT DISTINCT ON (deployment_id) artefact_hash FROM deployment \
+         (SELECT DISTINCT ON (deployment_id) artefact_hash, withdrawn FROM deployment \
           ORDER BY deployment_id, version DESC) current \
          JOIN artefact ON artefact.content_hash = current.artefact_hash AND artefact.kind = 'cds' \
+         WHERE NOT current.withdrawn \
          ORDER BY artefact.content_hash",
     )
     .fetch_all(&mut *conn)

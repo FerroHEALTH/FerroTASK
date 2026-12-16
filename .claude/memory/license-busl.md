@@ -1,6 +1,6 @@
 ---
 name: license-busl
-description: "FerroTASK is under the Business Source License 1.1 on the FerroHEALTH terms, Cadasto B.V. the Licensor, Apache 2.0 the Change License four years after each version; every first-party file carries the SPDX header"
+description: "FerroTASK is under the Business Source License 1.1 on the FerroHEALTH terms, Cadasto B.V. the Licensor, Apache 2.0 the Change License four years after each version; the family's published library crates moved to MIT OR Apache-2.0 on 2026-12-12, which does not name FerroTASK's unpublished crates; every first-party file carries the SPDX header"
 metadata:
   type: project
 ---
@@ -11,9 +11,25 @@ metadata:
 FerroTASK's own code and text are under the Business Source License 1.1, the
 terms every FerroHEALTH product uses. Cadasto B.V. is the Licensor and
 handles the business side (info@cadasto.com); the maintainer handles the
-technical side. Any crate FerroTASK publishes is hand-written code that
-implements a specification, so it is BUSL-1.1 too; only generator-emitted
-code is Apache-2.0 in this family.
+technical side.
+
+The owner decided on 2026-12-12 that the family's published library crates
+move to the dual licence MIT OR Apache-2.0 from their next version: every
+`openehr-*` crate of FerroEHR (FerroHEALTH/FerroEHR#7539; `openehr-term` is
+`(MIT OR Apache-2.0) AND CC-BY-SA-3.0` for its terminology data), the
+FerroBRIDGE crates (FerroHEALTH/FerroBRIDGE#2768), FerroAUDIT's `ihe-atna`
+and `ehds-logging` from 0.48.1, and FerroPIX's `ihe-iti` and
+`nl-generic-functions` from 0.42.1 (FerroPIX's memory also names FerroTERM).
+Versions published before keep their published licence. The servers, the
+consoles, the tools and the `ferrohealth-*` platform crates of FerroSYS,
+FerroSMART and FerroUI stay BUSL-1.1. Each open crate packages
+`LICENSE-MIT` and `LICENSE-APACHE` and its files carry
+`SPDX-License-Identifier: MIT OR Apache-2.0`.
+
+The decision does not name FerroTASK. Its library crates (`ferrotask-tp`,
+`-cds`, `-cds-hooks`, `-engine`, `-operator-api` and the rest) are
+unpublished at 0.0.0 and BUSL-1.1, and whether they follow the family form
+when first published is an owner call, not settled here.
 
 **How to apply:**
 

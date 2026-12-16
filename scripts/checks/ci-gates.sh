@@ -9,11 +9,13 @@
 #               one required check. The release rehearsal ran beside the
 #               merge without gating it until #211.
 #   queue       the functional jobs (lint, guards, fmt, clippy, test,
-#               cargo-deny) exist and no `if:` in them names merge_group, so
-#               the merge queue builds, lints and tests the merged tree. Two
-#               pull requests that each passed alone broke main when clippy
-#               and the test compile skipped the queue (FerroBRIDGE #2734,
-#               FerroTERM #1835, FerroEHR #7350).
+#               cargo-deny) exist and no job-level `if:` of theirs names
+#               merge_group, so the merge queue builds, lints and tests the
+#               merged tree. Two pull requests that each passed alone broke
+#               main when clippy and the test compile skipped the queue
+#               (FerroBRIDGE #2734, FerroTERM #1835, FerroEHR #7350). A step
+#               may name merge_group: the test job runs its smoke set there
+#               (.claude/memory/merge-queue-light.md).
 #
 #   scripts/checks/ci-gates.sh               the checkout
 #   scripts/checks/ci-gates.sh --root DIR    another checkout
@@ -47,7 +49,7 @@ scan() {
     job == "conclusion" && /^    needs:[[:space:]]*$/ { inneeds = 1; next }
     inneeds && /^      - / { v = $2; needed[v] = 1; next }
     inneeds && !/^      / { inneeds = 0 }
-    /^[[:space:]]+(- )?if:/ && /merge_group/ && index(functional, " " job " ") {
+    /^    if:/ && /merge_group/ && index(functional, " " job " ") {
       print FILENAME ":" NR ": the functional job " job " skips the merge queue"
     }
     END {
@@ -143,10 +145,15 @@ EOF
   check "$tree" > /dev/null 2> "$work/err" && fail "clippy skipping the merge queue passed"
   grep -q 'functional job clippy skips the merge queue' "$work/err" || fail "the queue skip was not named"
   write "timeout-minutes: 10" "$all"
+  sed "s/^      - name: x$/      - name: x\\
+        if: github.event_name != 'merge_group'/" "$wf" > "$wf.new" && mv "$wf.new" "$wf"
+  grep -q "^        if: github.event_name != 'merge_group'" "$wf" || fail "the step-level fixture was not written"
+  check "$tree" > /dev/null 2>&1 || fail "a step of a functional job that skips the merge queue was refused"
+  write "timeout-minutes: 10" "$all"
   sed 's/^  cargo-deny:/  deny:/; s/      - cargo-deny/      - deny/' "$wf" > "$wf.new" && mv "$wf.new" "$wf"
   check "$tree" > /dev/null 2> "$work/err" && fail "a renamed functional job passed"
   grep -q 'functional job cargo-deny is missing' "$work/err" || fail "the missing functional job was not named"
-  echo "ci-gates: self-test OK (an ungated job, a functional job that skips the queue and a missing functional job refused; both needs forms and a non-functional queue skip passed)."
+  echo "ci-gates: self-test OK (an ungated job, a functional job that skips the queue and a missing functional job refused; both needs forms, a non-functional queue skip and a step-level queue choice passed)."
 }
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

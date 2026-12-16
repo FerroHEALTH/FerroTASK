@@ -64,7 +64,7 @@ scan() {
       echo "$patch: the header names an errata id; the issue is the record"
     fi
     grep -q '^Attribution: ' <<< "$header" || echo "$patch: the header carries no Attribution: line"
-    tr '\n' ' ' <<< "$header" | grep -qF 'not an openEHR publication' ||
+    grep -qF 'not an openEHR publication' <<< "${header//$'\n'/ }" ||
       echo "$patch: the attribution does not say the patch is not an openEHR publication"
     awk -v p="$patch" '
       /^@@ / { hunk = 1; next }

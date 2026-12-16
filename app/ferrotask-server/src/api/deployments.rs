@@ -12,12 +12,13 @@
 //! deployment and its version. The body is the `DEPLOYMENT` itself, and
 //! [`Deployer::deploy_definition`] registers on the CDR, acting for the
 //! caller, the stored query of every data requirement the definition runs,
-//! then writes the version with its journal entry.
+//! then writes the version with its journal entry. `DELETE` of the latest
+//! `version_uid` withdraws the deployment by a further version.
 
 use axum::body::Bytes;
 use axum::extract::Path;
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use ferrotask_cdr::error::CdrError;
 use ferrotask_engine::governance::Deployment;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
@@ -28,7 +29,7 @@ use serde::Serialize;
 use ferrotask_cdr::commit::compose::SYSTEM_ID;
 use openehr_rm::v1_2::common::generic::revision_history::RevisionHistory;
 
-use crate::api::approvals::loaded;
+use crate::api::approvals::{family, loaded};
 use crate::api::binding::{self, Created, Prefer, Return, Tag};
 use crate::api::error::{ApiError, Terminology, cds, proc};
 use crate::api::{Principal, Shared};
@@ -41,6 +42,8 @@ struct Deployed {
     version: i32,
     content_hash: String,
     deployment: Deployment,
+    #[serde(skip)]
+    withdrawn: bool,
 }
 
 /// The body of a deployment under `Prefer: return=identifier`.
@@ -72,7 +75,43 @@ async fn latest(api: &Shared, id: &DeploymentId) -> Result<Deployed, ApiError> {
         version: current.version,
         content_hash: hex::encode(&current.artefact_hash),
         deployment,
+        withdrawn: current.withdrawn,
     })
+}
+
+/// The text of the refusal of a change to a withdrawn deployment.
+const WITHDRAWN: &str = "the deployment is withdrawn";
+
+/// `refused` in the terminology of a deployment of an artefact of `kind`:
+/// a module's deployment answers the CDS binding's codes (the FerroHEALTH
+/// governance profile, "Routes and codes").
+fn in_terminology(refused: ApiError, kind: Option<ArtefactKind>) -> ApiError {
+    match kind {
+        Some(ArtefactKind::Cds) => refused.in_cds(),
+        Some(ArtefactKind::Tp) | None => refused,
+    }
+}
+
+/// Reads the path's `version_uid`, `<deployment_id>::ferrotask::<version>`,
+/// as the deployment and the version it names.
+fn version_uid(text: &str) -> Result<(DeploymentId, i32), ApiError> {
+    let unread = || {
+        ApiError::new(
+            proc::REQUEST,
+            "the path names no version_uid of a deployment",
+        )
+    };
+    let mut parts = text.split("::");
+    let (Some(id), Some(system), Some(version), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(unread());
+    };
+    if system != SYSTEM_ID {
+        return Err(unread());
+    }
+    let version: i32 = version.parse().map_err(|_not_a_number| unread())?;
+    Ok((deployment_id(id)?, version))
 }
 
 /// Reads the deployment path's id as the UUID a deployment is named by.
@@ -148,6 +187,9 @@ fn refusal(error: DefinitionError<CdrError>, kind: Option<ArtefactKind>) -> ApiE
         DefinitionError::Deploy(DeployError::Store(DeploymentError::Stale { .. })) => {
             ApiError::new(proc::STALE, "the deployment changed since it was read")
         }
+        DefinitionError::Deploy(DeployError::Store(DeploymentError::Withdrawn(_))) => {
+            in_terminology(ApiError::new(proc::STATE, WITHDRAWN), kind)
+        }
         DefinitionError::Deploy(DeployError::Store(error)) => ApiError::store(&error),
         DefinitionError::Store(error) => ApiError::store(&*error),
     }
@@ -216,6 +258,12 @@ pub async fn redeploy(
     let body: Deployment = binding::json(&body)?;
     principal.authorise(&current.deployment.definition, None)?;
     principal.authorise(&body.definition, None)?;
+    if current.withdrawn {
+        let kind = loaded(&api, &current.deployment.definition)
+            .await?
+            .map(|stored| stored.kind);
+        return Err(in_terminology(ApiError::new(proc::STATE, WITHDRAWN), kind));
+    }
     let deployed = run(&api, &principal, &body, Some((&id, current.version))).await?;
     Ok(answer(deployed, StatusCode::OK, Prefer::of(&headers)))
 }
@@ -233,8 +281,76 @@ pub async fn get(
     let id = deployment_id(&text)?;
     let current = latest(&api, &id).await?;
     principal.authorise(&current.deployment.definition, None)?;
+    if current.withdrawn {
+        // NOTE: ITS-REST 1.1.0 EHR API, "204_deleted": a read of a deleted record answers 204.
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
     let tag = Tag::new(id.as_str(), current.version);
     Ok(binding::read(&current, Some(&tag)))
+}
+
+/// `DELETE /deployment/{version_uid}`: withdraws the deployment at its
+/// latest version, which the path names, under `If-Match` with its tag.
+///
+/// The withdrawal is the deployment's next version, kept in its history;
+/// the deployment then serves no evaluation or execution and takes no
+/// further version (the FerroHEALTH governance profile, "Deployments").
+/// A module's deployment answers the CDS binding's codes.
+///
+/// # Errors
+///
+/// [`proc::REQUEST`] for a path that names no `version_uid` or a
+/// deployment withdrawn already, [`proc::NOT_FOUND`] for no such
+/// deployment, the forbidden code when the grant lacks the `d` permission
+/// on its definition, [`proc::IF_MATCH`] without `If-Match`,
+/// [`proc::STALE`] for another tag, [`proc::STATE`] with the latest tag
+/// as `ETag` when the path names a version that is not the latest, and
+/// [`proc::UNAVAILABLE`].
+pub async fn withdraw(
+    api: Shared,
+    principal: Principal,
+    Path(text): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let (id, named) = version_uid(&text)?;
+    binding::no_committer(&headers)?;
+    let current = latest(&api, &id).await?;
+    let definition = &current.deployment.definition;
+    let kind = loaded(&api, definition)
+        .await?
+        .map(|stored| stored.kind)
+        .ok_or_else(|| ApiError::new(proc::NOT_FOUND, "no such deployment"))?;
+    principal.authorise_as(family(kind), definition)?;
+    let refused = |error: ApiError| in_terminology(error, Some(kind));
+    // NOTE: ITS-REST 1.1.0 EHR API, "Delete COMPOSITION": a resource deleted already answers 400.
+    if current.withdrawn {
+        return Err(refused(ApiError::new(proc::REQUEST, WITHDRAWN)));
+    }
+    let tag = Tag::new(id.as_str(), current.version);
+    tag.check(&headers).map_err(refused)?;
+    // NOTE: ITS-REST 1.1.0 EHR API, "Delete COMPOSITION": a version_uid that is not the latest answers 409 naming the latest.
+    if named != current.version {
+        return Err(refused(
+            ApiError::new(proc::STATE, "the path names no latest version").tagged(tag.header()),
+        ));
+    }
+    let deployer = Deployer::new(api.store.clone(), std::sync::Arc::clone(&api.lane));
+    let written = deployer
+        .withdraw(&id, current.version, principal.person.subject())
+        .await
+        .map_err(|error| match error {
+            DeploymentError::Stale { .. } => refused(ApiError::new(
+                proc::STALE,
+                "the deployment changed since it was read",
+            )),
+            DeploymentError::Withdrawn(_) => refused(ApiError::new(proc::REQUEST, WITHDRAWN)),
+            error => refused(ApiError::store(&error)),
+        })?;
+    let mut answer = StatusCode::NO_CONTENT.into_response();
+    if let Some(value) = Tag::new(id.as_str(), written.version).header() {
+        answer.headers_mut().insert(http::header::ETAG, value);
+    }
+    Ok(answer)
 }
 
 /// `GET /deployment/{deployment_id}/history`.
@@ -271,7 +387,9 @@ pub async fn revision_history(
     let items: Vec<serde_json::Value> = revisions
         .iter()
         .map(|revision| {
-            let (code, change) = if revision.version == 1 {
+            let (code, change) = if revision.withdrawn {
+                ("523", "deleted")
+            } else if revision.version == 1 {
                 ("249", "creation")
             } else {
                 ("251", "modification")
@@ -300,8 +418,8 @@ pub async fn revision_history(
 }
 
 impl crate::api::Routes {
-    /// The deployment routes: deploy, read, redeploy and the revision
-    /// history.
+    /// The deployment routes: deploy, read, redeploy, withdraw and the
+    /// revision history.
     pub(super) fn deployments(self) -> Self {
         self.route(&http::Method::POST, "/deployment", "deploy", deploy)
             .route(
@@ -315,6 +433,12 @@ impl crate::api::Routes {
                 "/deployment/{deployment_id}",
                 "redeploy",
                 redeploy,
+            )
+            .route(
+                &http::Method::DELETE,
+                "/deployment/{deployment_id}",
+                "withdraw_deployment",
+                withdraw,
             )
             .route(
                 &http::Method::GET,
@@ -332,8 +456,46 @@ mod tests {
     use ferrotask_store::deployment::Unready;
     use http::StatusCode;
 
-    use super::refusal;
+    use ferrotask_store::deployment::{DeploymentError, DeploymentId};
+
+    use super::{refusal, version_uid};
     use crate::deploy::{DefinitionError, DeployError};
+
+    const ID: &str = "0196f1f4-8c3a-7d2e-9b1a-3c5d7e9fe801";
+
+    #[test]
+    fn a_version_uid_names_its_deployment_and_version() {
+        let (id, version) = version_uid(&format!("{ID}::ferrotask::3")).unwrap();
+        assert_eq!((DeploymentId::new(ID), 3), (id, version));
+    }
+
+    #[test]
+    fn a_path_that_is_no_version_uid_is_refused() {
+        for text in [
+            ID.to_owned(),
+            format!("{ID}::other::3"),
+            format!("{ID}::ferrotask::three"),
+            format!("{ID}::ferrotask::3::4"),
+            "not-a-uuid::ferrotask::3".to_owned(),
+        ] {
+            let refused = version_uid(&text).unwrap_err();
+            assert_eq!(StatusCode::BAD_REQUEST, refused.status(), "{text}");
+            assert_eq!("P-REQUEST", refused.codes()[0].code(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_redeploy_of_a_withdrawn_module_answers_b_state() {
+        assert_eq!(
+            ("B-STATE".to_owned(), StatusCode::CONFLICT),
+            refused(
+                DefinitionError::Deploy(DeployError::Store(DeploymentError::Withdrawn(
+                    DeploymentId::new(ID)
+                ))),
+                ArtefactKind::Cds
+            )
+        );
+    }
 
     /// The code and status of the refusal of `error` for an artefact of
     /// `kind`.

@@ -21,7 +21,11 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
   every helper and guard, the comment-style guard, the pin and licence guard
   `versions.sh`, bash compatibility, the `TODO(#N)` guard, the changelog
   guards and the fragment check, the writing-style guard and the
-  conflict-marker guard), and on pull requests the `changelog-guard` job.
+  conflict-marker guard, `family-scripts.sh --check` over the "Family
+  scripts" table of `docs/VERSIONS.md`, and on a pull request and in the
+  merge queue `crate-version-guard.sh` with `semver.sh` over the published
+  crates, `.claude/rules/crates-publishing.md`), and on pull requests the
+  `changelog-guard` job.
   Each linter and guard is a step under `!cancelled()`, so one run reports
   every finding. The `conclusion` job needs every other job and is the
   single required status check on `main`.
@@ -40,10 +44,19 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
   reaches one, all needed by `conclusion`. `e2e` runs the container suites
   of the testkit, the store and the server with `FERROTASK_E2E=1` against
   the images `docs/VERSIONS.md` pins by digest, when the change reaches one
-  of those packages (`affected.sh`'s `e2e_packages`), and never in a merge
-  group, which the pull request already proved. A push to `main`, a merge group
-  and a dispatch run every lane over every package, clippy included (owner
-  decision, 2026-12-09). The cargo tools are pinned in `docs/VERSIONS.md`.
+  of those packages (`affected.sh`'s `e2e_packages`). A push to `main` and a
+  dispatch run every lane over every package. The cargo tools are pinned in
+  `docs/VERSIONS.md`.
+- **A merge-group run is light** (owner 2026-11-25, clippy again 2026-12-09,
+  `.claude/memory/merge-queue-light.md`): `lint`, `guards`, `rustfmt`,
+  `clippy` with and without every feature, `cargo-deny`, `vex`, and in
+  `nextest` a smoke set that compiles every test target with every feature
+  and runs only the unit tests (`--lib --bins`). The full nextest runs, the
+  doctests, the per-member build, `rustdoc`, `e2e` and the release rehearsal
+  skip the queue, which the pull request already proved. `conclusion` reads
+  a skipped lane as a pass. `scripts/checks/ci-gates.sh` refuses a
+  job-level merge-group skip of a functional job, so the queue always
+  lints, builds and unit-tests the merged tree.
 - `.github/workflows/e2e-ehrbase.yml`: the server's and the testkit's
   container suites once more with `FERROTASK_E2E_CDR=ehrbase`, against
   EHRbase at its newest release (#649), on a pull request that changes a
@@ -95,8 +108,14 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
   the `guards` job of `ci.yml`: `file-length.sh`, `duplication.sh` (jscpd,
   pinned in `docs/VERSIONS.md`) and `forwarders.sh` (`tools/forwarders`).
 
-The lane that joins later, with its own issue: the pin-freshness lane with
-the pins it reads.
+- `.github/workflows/pin-freshness.yml`: weekly, on dispatch and on a pull
+  request that changes it, `scripts/checks/pin-freshness.sh` (adapted from
+  FerroSYS's) reads every tool `taiki-e/install-action` installs against
+  the newest version the pinned action's manifest lists, and every family
+  script against its master's newest commit. Each pin behind gets one
+  issue, filed through `scripts/gh/fields.sh new` and rewritten while the
+  pin stays behind; a pull request runs the filing as a dry run. It fails
+  only when a manifest or a release could not be read.
 
 ## Workflow security (every workflow, no exceptions)
 

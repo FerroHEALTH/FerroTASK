@@ -361,7 +361,7 @@ while IFS= read -r file; do
     *) ;;
   esac
   [[ -f "$file" ]] || continue
-  head -n 25 "$file" | grep -q 'SPDX-FileCopyrightText: Cadasto B.V.' ||
+  grep -q 'SPDX-FileCopyrightText: Cadasto B.V.' < <(head -n 25 "$file") ||
     drift "$file carries no SPDX-FileCopyrightText: Cadasto B.V. header"
   want=BUSL-1.1
   case "$file" in
@@ -369,10 +369,10 @@ while IFS= read -r file; do
     docs/drafts/*) want=CC-BY-SA-3.0 ;;
     *) ;;
   esac
-  if [[ "$want" != BUSL-1.1 ]] && ! head -n 25 "$file" | grep -q "SPDX-License-Identifier: $want"; then
+  if [[ "$want" != BUSL-1.1 ]] && ! grep -q "SPDX-License-Identifier: $want" < <(head -n 25 "$file"); then
     drift "$file does not claim its licence $want"
   fi
-  if head -n 25 "$file" | grep 'SPDX-License-Identifier:' | grep -qv "SPDX-License-Identifier: $want"; then
+  if grep -qv "SPDX-License-Identifier: $want" < <(head -n 25 "$file" | grep 'SPDX-License-Identifier:'); then
     drift "$file claims a licence other than $want"
   fi
 done < <(git ls-files)

@@ -184,12 +184,13 @@ pub async fn serving(conn: &mut PgConnection) -> Result<Vec<Serving>, sqlx::Erro
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT current.deployment_id::text, current.version, current.artefact_hash, \
          artefact.declared_id, current.settings::text, latest.template_hashes \
-         FROM (SELECT DISTINCT ON (deployment_id) deployment_id, version, artefact_hash, settings \
-               FROM deployment ORDER BY deployment_id, version DESC) current \
+         FROM (SELECT DISTINCT ON (deployment_id) deployment_id, version, artefact_hash, settings, \
+               withdrawn FROM deployment ORDER BY deployment_id, version DESC) current \
          JOIN artefact ON artefact.content_hash = current.artefact_hash AND artefact.kind = 'cds' \
          JOIN LATERAL (SELECT state, template_hashes FROM approval \
                        WHERE approval.artefact_hash = current.artefact_hash \
                        ORDER BY approval_id DESC LIMIT 1) latest ON latest.state = 'approved' \
+         WHERE NOT current.withdrawn \
          ORDER BY current.deployment_id",
     )
     .fetch_all(&mut *conn)

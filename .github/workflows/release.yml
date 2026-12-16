@@ -35,9 +35,9 @@
 # then applies the tags.
 #
 # No specification governs the lane: our own design, FerroBRIDGE's, adopted
-# unchanged (docs/architecture.md section 17). The operator console's image
-# joins with #90, the perf gate with #97 and the crates.io leg with the
-# first published crate.
+# unchanged (docs/architecture.md section 17). The perf leg runs the timed
+# gates on the release commit. The operator console's image joins with #90
+# and the crates.io leg with the first published crate.
 #
 # The workflow is dormant until a `v*` tag is pushed. It does not run on a push
 # to main, on a pull request, or in a merge group.

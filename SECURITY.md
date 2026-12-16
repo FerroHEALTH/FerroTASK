@@ -4,7 +4,7 @@
 # Security Policy
 
 FerroTASK is the FerroHEALTH family's task planning and decision support
-server for openEHR, in its design phase. This document carries what is particular to
+server for openEHR. This document carries what is particular to
 FerroTASK: the versions that receive security fixes, where to report, the
 response times it commits to, its scope, and how a fixed vulnerability is
 published.
@@ -18,8 +18,9 @@ authorities under the Cyber Resilience Act.
 
 ## Supported versions
 
-FerroTASK has no release yet. From the first release on, only the newest
-release is supported. When a new release is published, every earlier release
+FerroTASK is on its pre-1.0 line, and its newest release is v0.0.5
+(2026-12-15). Only the newest release is supported, a pre-1.0 one included.
+When a new release is published, every earlier release
 stops receiving fixes: there are no maintenance branches, no long-term-support
 line and no backports. If you are not on the newest release, upgrade;
 upgrading is free. Under the Cyber Resilience Act, Cadasto B.V. commits to
@@ -108,8 +109,8 @@ assessment:
 
 ## Scope
 
-In scope: the FerroTASK server, viewer and libraries in this repository, its
-handling of task plans and guidelines, its build and release pipeline, and its
+In scope: the FerroTASK server, console and libraries in this repository, its
+handling of work plans and decision modules, its build and release pipeline, and its
 published artifacts.
 
 Out of scope: a vulnerability in a third-party dependency with no
