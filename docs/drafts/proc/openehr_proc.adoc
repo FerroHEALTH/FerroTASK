@@ -2696,7 +2696,7 @@ in one atomic step with the change.
 |any check fails (each failure named with its path); the identifier is already loaded with different content.
 
 |`validate_definition`
-|As `load_definition`, without storing.
+|As `load_definition`, without storing: every check of the load, each failure named with its rule and JSON pointer. Whether other content is loaded under the identifier is no check of the definition, so the report does not name it, as the companion CDS draft says of `validate_module`.
 |never; returns the failures.
 
 |`get_definition`
@@ -3480,7 +3480,7 @@ permissions read:
 |===
 |Type |Pattern over |`c` |`r` |`u` |`d` |`s`
 
-|`plan-` |`DEFINITION_ID` |load |read |lifecycle state |retire |list
+|`plan-` |`DEFINITION_ID` |load, the dry run of the load |read |lifecycle state |retire |list
 |`execution-` |the execution's `definition` |create, replace, a change set of creations |read, history, plan and group records |update, status, notification, branch choice, discretionary item | |list, population
 |`task-` |the task's work plan definition |retry |read, proposal, hold |transition, allocation, priority, business status, proposal decision, hold acknowledgement, a change set of task changes | |worklist
 |===
