@@ -198,14 +198,13 @@ impl Page {
     /// integer.
     pub fn of(query: Option<&str>) -> Result<Self, ApiError> {
         let mut page = Self::default();
-        for pair in query.unwrap_or_default().split('&') {
-            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+        for (name, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
             let number = || {
                 value.parse::<usize>().map_err(|_not_a_count| {
                     ApiError::new(proc::REQUEST, "offset and fetch are non-negative integers")
                 })
             };
-            match name {
+            match name.as_ref() {
                 "offset" => page.offset = number()?,
                 "fetch" => page.fetch = number()?,
                 _ => {}
@@ -434,6 +433,17 @@ mod tests {
             "a request without fetch answers at most the default cap"
         );
         assert!(Page::of(Some("fetch=-1")).is_err());
+    }
+
+    #[test]
+    fn a_percent_encoded_paging_name_is_read_decoded() {
+        assert_eq!(
+            Page {
+                offset: 3,
+                fetch: 4
+            },
+            Page::of(Some("off%73et=3&f%65tch=4")).unwrap()
+        );
     }
 
     #[test]
