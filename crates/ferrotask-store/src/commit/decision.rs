@@ -4,12 +4,11 @@
 //! A held commit point's decision: an operator's retry or discard,
 //! journaled, and its replay (`docs/architecture.md` section 9.4).
 
-use super::category::known;
+use super::category::{known, owner_kind};
 use super::{COMMIT_DECISION, CommitPointError, State, hash32};
 use crate::halt::in_force;
 use crate::history::{self, Body, Record};
 use crate::journal::{Appended, EntryType, JournalSigner, SinkView, append};
-use ferrotask_operator_api::settings::schema::ArtefactKind;
 use serde_json::value::RawValue;
 use sqlx::PgConnection;
 use sqlx::{Postgres, Transaction};
@@ -127,11 +126,12 @@ async fn apply(
         Decision::Release => State::Intent,
         Decision::Discard => State::Discarded,
     };
-    let category: Option<String> = sqlx::query_scalar(concat!(
+    let (category, owner): (Option<String>, Option<Uuid>) = sqlx::query_as(concat!(
         "UPDATE commit_point SET commit_state = $2, decided_by = $3, decision_reason = $4, \
          decision_entry = $5, next_attempt_at = clock_timestamp(), \
          updated_at = clock_timestamp() WHERE commit_id = $1 RETURNING ",
-        category_column!("6")
+        category_column!("6"),
+        ", decision_uid"
     ))
     .bind(decided.commit_id)
     .bind(state.as_str())
@@ -154,7 +154,7 @@ async fn apply(
         decided.commit_id,
         &Record {
             event_kind: COMMIT_DECISION.to_owned(),
-            artefact_kind: ArtefactKind::Tp,
+            artefact_kind: owner_kind(owner),
             data_category,
             body: Body::Clear(body),
         },
