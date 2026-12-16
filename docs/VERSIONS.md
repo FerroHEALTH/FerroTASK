@@ -86,6 +86,7 @@ Dependabot proposes its bumps.
 | cargo-cyclonedx | `0.5.10` | `.github/workflows/release-build.yml`, `.github/workflows/release-dry-run.yml` |
 | Container base image | `gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5` | `docker/Dockerfile`, `docker/console/Dockerfile` |
 | Quickstart PostgreSQL image | `ghcr.io/ferrohealth/ferrotask-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e`, the GHCR mirror of `postgres:19.0` | `compose.yaml` |
+| Quickstart authorization server image | `ghcr.io/ferrohealth/ferrosmart:0.12.2@sha256:5162f2a301ee919bfd3417d00e9261f79cccdf649f7d79c3d2fca30dcefc464a`, FerroSMART's published image, pulled from the family's own registry as the reference CDR database image is | `compose.yaml` |
 
 ## Container images (the end-to-end tests)
 

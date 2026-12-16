@@ -223,7 +223,24 @@ jobs:
             secrets/ferrotask-signer-journal-key \
             | docker run --rm -i "ghcr.io/ferrohealth/ferrotask:${version}" keys journal-certificates \
             > secrets/ferrotask-journal-certificates
+          ferrosmart="$(yq '.services.ferrosmart.image' compose.yaml)"
+          openssl rand -hex 16 > secrets/ferrosmart-password
+          printf 'postgresql://ferrosmart:%s@postgres:5432/ferrosmart?%s' \
+            "$(cat secrets/ferrosmart-password)" "$root" > secrets/ferrosmart-database-url
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out secrets/ferrosmart-rs256-key
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/secrets:/secrets" "$ferrosmart" \
+            key generate --algorithm ML-DSA-65 --out /secrets/ferrosmart-ml-dsa-key
+          chmod 0644 secrets/ferrosmart-rs256-key secrets/ferrosmart-ml-dsa-key
+          touch secrets/ferrotask-console-client-secret
           docker compose --profile console config --quiet
+          # The console's registration at FerroSMART, as the header gives it.
+          if ! docker compose --profile console run --rm -T ferrosmart client apply /etc/ferrosmart/ferrotask-console.json > /dev/null \
+            || ! docker compose --profile console run --rm -T ferrosmart client secret ferrotask-console \
+              > secrets/ferrotask-console-client-secret; then
+            docker compose --profile console ps --all
+            docker compose --profile console logs
+            exit 1
+          fi
           if ! docker compose --profile console up --wait --wait-timeout 180; then
             docker compose --profile console ps --all
             docker compose --profile console logs
@@ -233,6 +250,9 @@ jobs:
           echo
           curl --fail --silent --show-error http://127.0.0.1:3000/health/readiness
           echo
+          # FerroSMART answers as the issuer the server and the console name.
+          curl --fail --silent --show-error http://127.0.0.1:8081/.well-known/openid-configuration \
+            | jq -e '.issuer == "http://localhost:8081"'
           # The store refuses a session that is not TLS 1.3; the server being
           # ready is the proof, and the database confirms it from its side.
           docker compose exec -T postgres psql -U postgres -d ferrotask -tAc \

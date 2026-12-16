@@ -1,0 +1,1 @@
+- The quickstart's `console` profile runs FerroSMART 0.12.2, pinned by digest, as the authorization server of the console and the server, with the console registered there as a confidential client. The quickstart adds no upstream OpenID Connect provider and no user with patient access.
