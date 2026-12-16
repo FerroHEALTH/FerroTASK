@@ -1542,21 +1542,22 @@ a valid anchor already covers, and a compromised signer can delete nothing.
 Retired anchor keys stay for verification only (section 25.9).
 
 **Published chain heads.** On each anchor, and at a configured interval
-(hourly by default), the signer writes one `head_checkpoint`. It lists every
-active chain's head (instance, sequence number, chain hash), sorted by
-instance id, and the Merkle root over that list (SHA-256, RFC 6962 §2.1
+(hourly by default), the signer writes one `head_checkpoint`. It lists
+every active chain's head (instance, sequence number, chain hash), sorted
+by instance id, and the Merkle root over that list (SHA-256, RFC 6962 §2.1
 tree hashing). The signer signs the root, the time, the leaf count and the
 previous checkpoint's root, and publishes that signed aggregate head, one
 per interval and not one per instance. The leaves stay in the store. A
 leaf's bytes are the 16 bytes of the instance id, the sequence number as
-eight big-endian bytes and the 32 bytes of the chain hash. The signed
-fields of an anchor and of a checkpoint are one JSON object each, with
-every hash in lower-case hexadecimal and every time in microseconds since
-the Unix epoch. The signer commits a checkpoint, appends it to the sink
-under the sink lock, and only then sets its published mark, once; a run
-that cannot reach the sink leaves the checkpoint unpublished, and the next
-run publishes it first. FerroTASK's own design.
-
+eight big-endian bytes and the 32 bytes of the chain hash. Every signed
+record (an anchor, a checkpoint, a restore epoch, a lost-instance record, a
+fork record, a journal entry) is one JSON object, every hash lower-case
+hexadecimal and every time RFC 3339 in UTC with six fractional digits, the
+database clock's resolution, which an auditor reads unconverted (EHDS Annex
+II §3.2(d)). The signer commits a checkpoint, appends it to the sink under
+the sink lock, and only then sets its published mark, once; a run that
+cannot reach the sink leaves the checkpoint unpublished, and the next run
+publishes it first. FerroTASK's own design.
 The destination is a configured append-only sink outside the store: a file
 on a file system that enforces append-only (for example `chattr +a` on
 Linux), or an object store with object lock in compliance mode, written in
@@ -1616,11 +1617,10 @@ no entry, and a failed outbox write refuses the change. The cluster
 identity is the `system_identifier` of `pg_control_system()` and the
 timeline of the current WAL file
 (`pg_split_walfile_name(pg_walfile_name(pg_current_wal_lsn()))`). The time
-is the database clock's (section 25.4) in one form, RFC 3339 in UTC with
-six fractional digits (`made_at`), signed with the entry, as EHDS Annex II
-§3.2(d) and GDPR Art 5(2) ask (one time form for every signed record is
-#1075); a replay and `verify` refuse an entry without it, and the
-operator audit (section 12) shows it.
+is the database clock's (section 25.4) in the one form of every signed
+time (above), `made_at`, signed with the entry, as EHDS Annex II §3.2(d)
+and GDPR Art 5(2) ask; a replay and `verify` refuse an entry without it,
+and the operator audit (section 12) shows it, unconverted.
 
 **The publisher.** Every server replica runs a publisher. It takes a
 second advisory lock, the sink lock, so one replica appends at a time. It
@@ -2885,7 +2885,7 @@ unreadable), `conflict` `409` (refused by the state), `lost-in-restore`
 |---|---|
 | Definitions | one tree, `/definition/{id}`, for work plan and task definitions and decision modules, each route checked in the `plan-` or `module-` family by the artefact's kind: `POST /definition` loads either, its kind read from the content's `_type` (the PROC draft's `load_definition`, the CDS load of section 6.8), one identifier holding one artefact of either kind, `POST /definition?dry_run=true` validates either without storing (the PROC draft's `validate_definition`, the CDS draft's `validate_module`), answering the `VALIDATION_REPORT` of every rule or `L-` code with its JSON pointer, `GET /definition` lists both, `GET /definition/{id}` reads with its content hash and lifecycle state in its tag, and with `view=load_report` the automation policy's report, and `PUT .../lifecycle_state` moves either under `If-Match` |
 | Approvals and grants | records about an artefact, under its path so its family's scope covers them: `POST /definition/{id}/approval` of a row by its `_type`: an `APPROVAL` with the confirmed action classes, an `AUTOMATION_GRANT` on a module naming the `score` outputs it covers, and a `GRANT_WITHDRAWAL` naming a grant under `If-Match`, which keeps the grant and its withdrawal; `GET .../approval` lists every row and `.../approval/{row}` reads one (a grant's row is `grant-{n}`), and `POST .../retirement` with its reason and risk reference retires the artefact (section 25.10) and keeps it readable; each a separate person from the uploader, the authors and the deployer where section 10.2 says so |
-| Deployments | `POST /deployment`, `GET` and `PUT /deployment/{deployment_id}`, `GET .../history` and `DELETE /deployment/{version_uid}`, which withdraws it, versioned as an ITS-REST `COMPOSITION` (the governance profile, `docs/governance/ferrohealth_governance_profile.adoc`, "Deployments"; section 8.1) |
+| Deployments | `POST /deployment`, `GET` and `PUT /deployment/{deployment_id}`, `GET .../history` and `DELETE /deployment/{version_uid}`, which withdraws it, versioned as an ITS-REST `COMPOSITION`, each authorised under the scope of the deployed definition's kind, `module-` for a decision module and `plan-` for a work plan, a module's answering the CDS binding's codes (the governance profile, `docs/governance/ferrohealth_governance_profile.adoc`, "Deployments"; section 8.1) |
 | Work plan executions | `POST /work_plan_execution` (an individual subject's EHR in `openehr-ehr-id`, or a group subject), `GET` and `PUT` by uid, `POST .../status` for `activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution` and `mark_execution_in_error`, `POST .../notification`, `GET .../history` (by sequence or history segment) and `.../history/{sequence}`, `GET /work_plan_execution` the one search, by the `POPULATION_FILTER` members and `ehr_id`, answering `query_population` under `view=population`, and `GET /task_plan_execution/{uid}` (sections 7.2, 7.5, 7.8 and 8.4) |
 | Groups | `GET /group_execution/{uid}`, `POST .../branch_choice`, `POST .../discretionary_item` (section 7.4) |
 | Task executions | `GET /task_execution/{uid}`, `POST .../transition` by a verb of section 7.3's table that a performer may cause, `POST .../allocation` for `claim`, `release`, `assign` and `reassign`, `PATCH` of `priority` (`null` clears a clinician's pin) or `business_status`, `POST /task_execution` with `retry_of` |
@@ -3823,8 +3823,8 @@ the testkit are not published. FerroTASK's own design, the family's practice.
 
 | Path | Role | Layer |
 |---|---|---|
-| `crates/ferrotask-tp` | the PROC 2.0.0 draft's definitions read onto `openehr-proc`'s generated model and held to the draft's definition rules, the definition library with its ADL2 templates, and the loaded set keyed by content hash (section 4.3) | hand-written over a generated model |
-| `crates/ferrotask-cds` | the CDS 3.0.0 draft's decision modules read onto `openehr-cds`'s generated model and held to every load check of master13, the evaluator that gives one `EVALUATION_RESULT` per subject and instant, and the module's own test suites (sections 4.3, 5.4, 6) | hand-written over a generated model |
+| `crates/ferrotask-tp` | the PROC 2.0.0 draft's definitions read onto `openehr-proc`'s generated model and held to the draft's definition rules, a published definition's signatures checked through a port, the definition library with its ADL2 templates, and the loaded set keyed by content hash (section 4.3) | hand-written over a generated model |
+| `crates/ferrotask-cds` | the CDS 3.0.0 draft's decision modules read onto `openehr-cds`'s generated model and held to every load check of master13, the keyring both loaders verify signatures under with the OpenPGP and ML-DSA verification behind it, the evaluator that gives one `EVALUATION_RESULT` per subject and instant, and the module's own test suites (sections 4.3, 5.4, 6) | hand-written over a generated model |
 | `crates/ferrotask-engine` | the core with no I/O: the phases, the transition table, groups and choices, exits, repeats and focus, dispatch and decision calls, proposals and holds, allocation and the history events over the PROC 2.0.0 draft's execution records; the expression check both drafts share and the EL type and value environments FerroTASK gives `openehr-lang`; the retrieve; the automation policy; and the port traits (CDR, terminology, clock, decision service) | hand-written |
 | `crates/ferrotask-store` | the PostgreSQL store (18 or 19): the schema files, artefacts, approvals, grants, deployments, the execution records with their scopes, proposals and holds, transitions, durable timers, the watch index, history and decision records with their hash chain, the journal, commit points, retention, erasure and restore | hand-written |
 | `crates/ferrotask-cdr` | the CDR port's ITS-REST adapter over `openehr-its` `rest-client`, the AQL compilation of bindings into `openehr-query` trees, composition building through `openehr-sdt`, the change-feed reader and the AQL poller, commit points with reconciliation | hand-written |
@@ -3841,8 +3841,8 @@ the testkit are not published. FerroTASK's own design, the family's practice.
 
 No FerroTASK crate is generated: the drafts' generated models come from
 FerroEHR's `openehr-proc` and `openehr-cds` (section 4.1). The engine core
-depends on no async runtime, database client or HTTP crate; a boundary test
-holds that. The family crates FerroTASK takes are listed in section 24.
+depends on no async runtime, database client, HTTP crate or signature crate;
+a boundary test holds that. The family crates FerroTASK takes are listed in section 24.
 
 ## 16. Verification
 

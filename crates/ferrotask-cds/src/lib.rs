@@ -10,7 +10,8 @@
 //! ([`refusal`]). A loaded module ([`set::LoadedModule`]) keeps its canonical
 //! bytes ([`ferrotask_tp::canonical`]), its resolved imports and every expression as
 //! typed at load, so an evaluation reads it as it is. The loader does no
-//! I/O: the trusted keys ([`ferrotask_tp::trust`]), the templates the CDR served
+//! I/O: the trusted keys ([`trust`], which the Task Planning loader verifies
+//! under too), the templates the CDR served
 //! ([`artefact`]) and the Task Planning definitions come in a
 //! [`load::LoadContext`]. [`evaluate`] evaluates a loaded module for one
 //! subject at one instant into its `EVALUATION_RESULT` (master10), and
@@ -31,3 +32,4 @@ pub mod render;
 pub mod service;
 pub mod set;
 pub mod suite;
+pub mod trust;

@@ -29,9 +29,9 @@ const fn rule(
     }
 }
 
-/// Returns the rule of a definition route, `method` on `route`, whose
-/// record is a work plan definition (`plan-`) or a decision module
-/// (`module-`) and is checked by its handler once it is read.
+/// Returns the rule of a definition or deployment route, `method` on
+/// `route`, whose record is or deploys a work plan definition (`plan-`) or a
+/// decision module (`module-`) and is checked by its handler once it is read.
 const fn artefact(method: Method, route: &'static str, permission: Permission) -> Rule {
     Rule {
         surface: Surface::Rest,
@@ -86,7 +86,7 @@ const fn operator(route: &'static str) -> Rule {
     reason = "the route table is one literal list, an entry per route"
 )]
 pub(super) fn every() -> Vec<Rule> {
-    use Family::{Evaluation, Execution, Plan, Task};
+    use Family::{Evaluation, Execution, Task};
     use Permission::{Create, Delete, Read, Search, Update};
     use Resource::{Every, Record};
     vec![
@@ -110,29 +110,11 @@ pub(super) fn every() -> Vec<Rule> {
             "/definition/{definition_id}/lifecycle_state",
             Update,
         ),
-        rule(Method::POST, "/deployment", Plan, Update, Record),
-        rule(
-            Method::GET,
-            "/deployment/{deployment_id}",
-            Plan,
-            Read,
-            Record,
-        ),
-        rule(
-            Method::PUT,
-            "/deployment/{deployment_id}",
-            Plan,
-            Update,
-            Record,
-        ),
+        artefact(Method::POST, "/deployment", Update),
+        artefact(Method::GET, "/deployment/{deployment_id}", Read),
+        artefact(Method::PUT, "/deployment/{deployment_id}", Update),
         artefact(Method::DELETE, "/deployment/{deployment_id}", Delete),
-        rule(
-            Method::GET,
-            "/deployment/{deployment_id}/history",
-            Plan,
-            Read,
-            Record,
-        ),
+        artefact(Method::GET, "/deployment/{deployment_id}/history", Read),
         rule(
             Method::POST,
             "/work_plan_execution",

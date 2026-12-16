@@ -10,7 +10,7 @@ use std::fmt;
 use openehr_adl::instance::InstanceFinding;
 
 use crate::id::{DefinitionClass, IdError};
-use crate::trust::SignatureFault;
+use crate::signature::SignatureFault;
 
 /// A definition rule of the PROC 2.0.0 draft's Conformance chapter
 /// ("Definition rules (D, L)").

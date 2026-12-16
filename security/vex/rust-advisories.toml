@@ -59,14 +59,18 @@
 id = "https://github.com/FerroHEALTH/FerroTASK/blob/main/security/vex/rust-advisories.openvex.json"
 author = "Cadasto B.V."
 role = "vendor"
-timestamp = "2026-12-16T09:00:00Z"
-version = 5
+timestamp = "2026-12-16T13:00:00Z"
+version = 7
 
 # What the statements are about: the artefacts a release ships, the
-# `ferrotask` binary of the release tarballs (built from `ferrotask-server`)
-# and the `ferrotask` image that carries it. No crate is published yet.
+# `ferrotask` binary of the release tarballs (built from `ferrotask-server`),
+# the `ferrotask` image that carries it, and the two library crates published
+# to crates.io from their first release, `ferrotask-tp` and `ferrotask-engine`
+# (which links `ferrotask-tp`).
 products = [
+  "pkg:cargo/ferrotask-engine",
   "pkg:cargo/ferrotask-server",
+  "pkg:cargo/ferrotask-tp",
   "pkg:oci/ferrotask",
 ]
 
@@ -101,9 +105,10 @@ dev-dependency on \
 `ferrotask-testkit`, and `ferrotask-tp` only through its \
 dev-dependency on `ferrotask-engine`. `ferrotask-cds` links \
 `ferrotask-engine` and `ferrotask-tp` as normal dependencies, whose \
-dev-dependencies it does not build, so the crate is in no product: `cargo tree -p ferrotask-server -e normal,build \
---target all` finds no `astral-tokio-tar` node, and the image carries that \
-binary alone. `ferrotask-bench`, the store benchmark tool (`publish = \
+dev-dependencies it does not build, so the crate is in no product: \
+`cargo tree -p <product> -e normal,build --target all` finds no \
+`astral-tokio-tar` node for `ferrotask-server`, `ferrotask-tp` or \
+`ferrotask-engine`, and the image carries the server binary alone. `ferrotask-bench`, the store benchmark tool (`publish = \
 false`), links `ferrotask-testkit` to start its PostgreSQL and is never \
 shipped. No release of `testcontainers` leaves the crate (0.28.0 \
 requires ^0.6.1). Re-evaluate when a `testcontainers` release drops the \
@@ -124,14 +129,17 @@ impact = """
 The Marvin attack recovers an RSA private key from the timing of RSA \
 private-key operations, decryption and signing, that an attacker can \
 trigger and observe. `rsa` 0.9.10 is a non-optional dependency of `pgp` \
-0.22.1 (rPGP), which `ferrotask-server` links as a normal dependency, \
-directly and through `ferrohealth-openpgp-pq` 0.2.0, so the shipped binary \
-contains the crate. No RSA private-key operation is on its execute path. \
+0.22.1 (rPGP), which `ferrotask-server` links as a normal dependency \
+through `ferrohealth-openpgp-pq` 0.2.0, so the shipped binary contains the \
+crate. `ferrotask-tp` and `ferrotask-engine` link no `pgp`: `cargo tree -p \
+<product> -e normal,build --target all` finds no `rsa` node for either, \
+and the engine's `the_core_reaches_no_signature_crate` test holds its \
+tree to that. No RSA private-key operation is on the server's execute path. \
 The server signs and verifies OpenPGP signatures only through \
 `ferrohealth-openpgp-pq`: the journal and anchor keys \
 (`app/ferrotask-server/src/config/keys.rs`), the journal replay \
 (`crates/ferrotask-store/src/journal/replay.rs`) and a published artefact's \
-signature (`crates/ferrotask-tp/src/trust.rs`). Its `Key::read` refuses a \
+signature (`crates/ferrotask-cds/src/trust.rs`). Its `Key::read` refuses a \
 key whose primary key is not RFC 9980 algorithm 30 (ML-DSA-65+Ed25519), in \
 `CompositePublicKey::try_from`, before anything is unlocked, and \
 `Signer::sign` signs with a `CompositeSecretKey`, whose Ed25519 and \
@@ -163,14 +171,15 @@ The advisory concerns crypto-bigint operations meant to be constant-time \
 that can branch on their operands, which leaks only when an operand is \
 secret. crypto-bigint 0.5.5 is reached through `cx448` (Ed448) and \
 `elliptic-curve` 0.13 (ECDSA and ECDH over P-256, P-384, P-521 and \
-secp256k1), all carried by `pgp` 0.22.1, which `ferrotask-server` links as \
-a normal dependency, directly and through `ferrohealth-openpgp-pq` 0.2.0, \
-so the shipped binary contains the crate. No Ed448, ECDSA or ECDH \
-operation over a secret is on its execute path. The server signs and \
+secp256k1), all carried by `pgp` 0.22.1, which `ferrotask-server` links \
+as a normal dependency through `ferrohealth-openpgp-pq` 0.2.0, so the \
+shipped binary contains the crate. `ferrotask-tp` and `ferrotask-engine` \
+link no `pgp`, so neither contains it. No Ed448, ECDSA or ECDH operation \
+over a secret is on the server's execute path. The server signs and \
 verifies OpenPGP signatures only through `ferrohealth-openpgp-pq` \
 (`app/ferrotask-server/src/config/keys.rs`, \
 `crates/ferrotask-store/src/journal/replay.rs`, \
-`crates/ferrotask-tp/src/trust.rs`). Its `Key::read` refuses a key whose \
+`crates/ferrotask-cds/src/trust.rs`). Its `Key::read` refuses a key whose \
 primary key is not RFC 9980 algorithm 30 (ML-DSA-65+Ed25519), in \
 `CompositePublicKey::try_from`, before anything is unlocked, and \
 `Signer::sign` signs with a `CompositeSecretKey` whose two halves run in \
@@ -197,26 +206,30 @@ crate = "curve25519-dalek"
 carriers = ["ed25519-dalek", "pgp", "x25519-dalek"]
 workspace_roots = ["ferrotask-bench", "ferrotask-cdr", "ferrotask-cds", "ferrotask-engine", "ferrotask-server", "ferrotask-store", "ferrotask-testkit", "ferrotask-tp"]
 status = "not_affected"
-justification = "vulnerable_code_not_present"
+justification = "vulnerable_code_not_in_execute_path"
 impact = """
-The advisory concerns scalar multiplication in the AVX-512 backend of \
-`curve25519-dalek` 1.1.0 to 5.0.0; the serial and AVX2 backends are \
-correct. curve25519-dalek 4.1.3 is a non-optional dependency of `pgp` \
-0.22.1 (rPGP), directly and through `ed25519-dalek` 2 and `x25519-dalek` 2, \
-so the fixed 5.1.0 cannot be reached, and `ferrotask-server` links `pgp` as \
-a normal dependency, so the shipped binary contains the crate. 4.1.3 \
-compiles its AVX-512 backend only under `cfg(nightly)` \
-(`get_selected_backend` and every `BackendKind::Avx512` arm in \
-`src/backend/mod.rs`), which its build script sets only when `rustc` \
-reports the nightly channel. Every release build uses the stable toolchain \
-`rust-toolchain.toml` pins and sets no `curve25519_dalek_backend` cfg, so \
-the binary carries the serial and AVX2 backends alone; the nightly build of \
-the fuzz lane ships nothing. The server would not reach the scalar \
-multiplication either: it verifies only through `ferrohealth-openpgp-pq`, \
-whose `Certificate::verify` refuses an Ed25519 signature (algorithm 22 or \
-27) before rPGP verifies anything and checks the composite key's Ed25519 \
-half in `aws-lc-rs`. DELETING EVENT: an rPGP release on `curve25519-dalek` \
-5.1 taken by `ferrohealth-openpgp-pq`.\
+The advisory concerns scalar multiplication on an attacker-chosen Edwards \
+or Ristretto point in the AVX-512 backend of `curve25519-dalek` 1.1.0 to \
+5.0.0; the serial and AVX2 backends are correct, and the x-only \
+multiplication of `x25519-dalek` is unaffected. curve25519-dalek 4.1.3 is a \
+non-optional dependency of `pgp` 0.22.1 (rPGP), directly and through \
+`ed25519-dalek` 2 and `x25519-dalek` 2, so the fixed 5.1.0 cannot be \
+reached, and `ferrotask-server` links `pgp` as a normal dependency, so \
+the shipped binary contains the crate; `ferrotask-tp` and \
+`ferrotask-engine` link no `pgp`, so neither contains it. The server runs \
+no Edwards scalar multiplication through it: every OpenPGP verification goes through \
+`ferrohealth-openpgp-pq`, whose `Certificate::verify` refuses an Ed25519 \
+signature (algorithm 22 or 27) before rPGP verifies anything and checks \
+the composite key's Ed25519 half in `aws-lc-rs`, and whose \
+`Certificate::from_signed` verifies self-signatures only under algorithm \
+30; signing runs in `aws-lc-rs` alone, and no X25519 decryption runs. In \
+the server binary and the image the backend is absent besides: 4.1.3 \
+compiles it only under `cfg(nightly)` (`get_selected_backend` and every \
+`BackendKind::Avx512` arm in `src/backend/mod.rs`), which its build script \
+sets only when `rustc` reports the nightly channel, and every release \
+build uses the stable toolchain `rust-toolchain.toml` pins with no \
+`curve25519_dalek_backend` cfg. DELETING EVENT: an rPGP release on \
+`curve25519-dalek` 5.1 taken by `ferrohealth-openpgp-pq`.\
 """
 
 # Lock-file-only advisories: findings cargo-deny never raises, because it

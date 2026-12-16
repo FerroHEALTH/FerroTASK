@@ -163,7 +163,7 @@ pub struct Wiring<'a> {
     /// The lookup keys.
     pub lookup: &'a Arc<LookupKeys>,
     /// The keys a `published` decision module's signature verifies under.
-    pub artefact_trust: &'a ferrotask_tp::trust::Keyring,
+    pub artefact_trust: &'a ferrotask_cds::trust::Keyring,
 }
 
 impl std::fmt::Debug for Wiring<'_> {
@@ -359,7 +359,7 @@ async fn answer(
 ) -> Result<Vec<Card>, Failure> {
     let client = admitted(hooks, headers, &Endpoint::Service(id.to_owned())).await?;
     let request: HookRequest =
-        serde_json::from_slice(body).map_err(|error| Failure::Malformed(error.to_string()))?;
+        serde_json::from_slice(body).map_err(|error| Failure::unread("hook call", &error))?;
     let service = service(hooks, id, &request.hook).await?;
     halted(hooks, &service).await?;
     // NOTE: docs/architecture.md section 25.6: the client's permit is held until its cards are answered.

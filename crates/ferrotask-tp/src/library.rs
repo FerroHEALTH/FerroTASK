@@ -22,8 +22,8 @@ use sha2::{Digest, Sha256};
 use crate::read::{ReadError, read};
 use crate::refusal::{Fault, Refusal};
 use crate::rules::{self, Ports};
+use crate::signature::SignatureCheck;
 use crate::source::{DefinitionSource, ExpressionCheck, ModuleSource, TemplateCheck};
-use crate::trust::Keyring;
 
 /// The SHA-256 hash of a definition's canonical JSON.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -101,12 +101,10 @@ pub enum LoadError {
     Write(#[source] serde_json::Error),
 }
 
-/// The loaded definitions, in identifier order, and the keys a published
-/// definition's signature verifies under.
+/// The loaded definitions, in identifier order.
 #[derive(Debug, Clone, Default)]
 pub struct Library {
     loaded: BTreeMap<String, Loaded>,
-    trust: Keyring,
 }
 
 impl DefinitionSource for Library {
@@ -116,18 +114,12 @@ impl DefinitionSource for Library {
 }
 
 impl Library {
-    /// An empty library whose published definitions verify under `trust`
-    /// (PROC 2.0.0 draft, "Approval and publication").
-    #[must_use]
-    pub fn trusting(trust: Keyring) -> Self {
-        Self {
-            loaded: BTreeMap::new(),
-            trust,
-        }
-    }
-
     /// Reads `json` and checks it against the definition rules, without
     /// loading it (`validate_definition`).
+    ///
+    /// A published definition's signatures verify under `signatures`, the
+    /// keys the deployment trusts (PROC 2.0.0 draft, "Approval and
+    /// publication").
     ///
     /// # Errors
     ///
@@ -141,13 +133,14 @@ impl Library {
         modules: &dyn ModuleSource,
         expressions: &dyn ExpressionCheck,
         templates: &dyn TemplateCheck,
+        signatures: &dyn SignatureCheck,
     ) -> Result<ProcDefinition, LoadError> {
         let definition = read(json).map_err(LoadError::Read)?;
         let ports = Ports {
             definitions: self,
             modules,
             expressions,
-            keyring: &self.trust,
+            signatures,
         };
         let mut refusals = rules::check(&definition, ports);
         refusals.extend(rules::template::check(&definition, templates).map_err(LoadError::Write)?);
@@ -172,8 +165,9 @@ impl Library {
         modules: &dyn ModuleSource,
         expressions: &dyn ExpressionCheck,
         templates: &dyn TemplateCheck,
+        signatures: &dyn SignatureCheck,
     ) -> Result<&Loaded, LoadError> {
-        let definition = self.validate(json, modules, expressions, templates)?;
+        let definition = self.validate(json, modules, expressions, templates, signatures)?;
         let hash = ContentHash::of(&definition)?;
         let id = definition_id(&definition).to_owned();
         if let Some(loaded) = self.loaded.get(&id)

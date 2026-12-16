@@ -23,6 +23,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ferrotask_cds::set::ModuleSet;
+use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_engine::phase::Create;
@@ -244,13 +245,20 @@ fn definition(depth: usize, fan_out: usize, form: Form) -> String {
 fn load(json: &str, samples: usize) -> Result<(u128, WorkPlan), String> {
     let modules = ModuleSet::default();
     let templates = Templates::default();
+    let trust = Keyring::default();
     let mut times = Vec::with_capacity(samples);
     let mut plan = None;
     for _ in 0..samples {
         let mut library = Library::default();
         let started = Instant::now();
         let loaded = library
-            .load(json.as_bytes(), &modules, &ProcExpressions, &templates)
+            .load(
+                json.as_bytes(),
+                &modules,
+                &ProcExpressions,
+                &templates,
+                &trust,
+            )
             .map_err(|error| refusal(&error))?;
         times.push(started.elapsed());
         if plan.is_none()

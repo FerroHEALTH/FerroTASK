@@ -73,6 +73,23 @@ pub enum Failure {
 }
 
 impl Failure {
+    /// The refusal of a body that does not read as `what`. It names the
+    /// category and the place of `error`, never its text, which quotes the
+    /// value it could not read.
+    pub(crate) fn unread(what: &str, error: &serde_json::Error) -> Self {
+        let category = match error.classify() {
+            serde_json::error::Category::Io => "input",
+            serde_json::error::Category::Syntax => "syntax",
+            serde_json::error::Category::Data => "data",
+            serde_json::error::Category::Eof => "end of input",
+        };
+        Self::Malformed(format!(
+            "the body does not read as a {what}: a {category} error at line {} column {}",
+            error.line(),
+            error.column()
+        ))
+    }
+
     /// Returns the status the call answers with.
     #[must_use]
     pub fn status(&self) -> StatusCode {
@@ -222,5 +239,21 @@ mod tests {
             assert_eq!(status, failure.status(), "{failure:?}");
             assert_eq!(retry, failure.retry(), "{failure:?}");
         }
+    }
+
+    #[test]
+    fn an_unread_body_is_refused_without_its_values() {
+        let body = br#"{"feedback":[{"card":"0194c0de-0000-7000-8000-000000000001","outcome":"invented-outcome"}]}"#;
+        let error = serde_json::from_slice::<ferrotask_cds_hooks::feedback::FeedbackRequest>(body)
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("invented"),
+            "the serde text quotes the value"
+        );
+        let refused = Failure::unread("Feedback request", &error);
+        assert_eq!(StatusCode::BAD_REQUEST, refused.status());
+        let shown = format!("{refused} {refused:?}");
+        assert!(!shown.contains("invented"), "{shown}");
+        assert!(shown.contains("a data error at line 1"), "{shown}");
     }
 }

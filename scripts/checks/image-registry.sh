@@ -11,7 +11,9 @@
 # tracked compose file, and the tracked Rust under tools/, crates/ and app/:
 #
 #   workflows  an `image:` value, a `uses: docker://` step, a `docker pull`
-#   compose    argument and every reference pinned by `@sha256:`
+#   compose    argument and every reference pinned by `@sha256:`, and a
+#              `docker/setup-buildx-action` step whose `driver-opts` names
+#              no `image=`, which pulls BuildKit from Docker Hub
 #   Rust       a `repository: "..."` field and a `GenericImage::new("...")`
 #
 # A reference names Docker Hub when its first path component is no registry
@@ -31,6 +33,9 @@
 set -euo pipefail
 
 readonly MIRROR='ghcr.io/ferrohealth/ferrotask-mirror/'
+# The image docker/setup-buildx-action starts when its step names none in
+# `driver-opts` (<https://github.com/docker/setup-buildx-action>).
+readonly BUILDX_DEFAULT='moby/buildkit:buildx-stable-1, the BuildKit setup-buildx-action starts with no driver-opts image='
 
 self="${BASH_SOURCE[0]}"
 mirror_script="$(cd "$(dirname "$self")/../mirror" && pwd)/images.sh"
@@ -52,8 +57,11 @@ on_docker_hub() {
 # workflow or action $2 under the checkout $1.
 workflow_refs() {
   local root="$1" file="$2"
-  awk -v file="$file" '
+  awk -v file="$file" -v buildkit="$BUILDX_DEFAULT" '
     { line = $0; sub(/[[:space:]]#.*$/, "", line) }
+    buildx && line ~ /image=/ { buildx = 0 }
+    buildx && line ~ /^[[:space:]]*-[[:space:]]/ { print file "\t" buildx "\t" buildkit; buildx = 0 }
+    line ~ /uses:[[:space:]]*["\047]?docker\/setup-buildx-action@/ { buildx = NR }
     line ~ /^[[:space:]]*-?[[:space:]]*image:[[:space:]]*[^[:space:]]/ {
       v = line; sub(/^[^:]*image:[[:space:]]*/, "", v); gsub(/["\047[:space:]]/, "", v)
       if (v != "" && v !~ /\$\{\{/) print file "\t" NR "\t" v
@@ -73,6 +81,7 @@ workflow_refs() {
         if (v !~ /^(image|docker):/) print file "\t" NR "\t" v
       }
     }
+    END { if (buildx) print file "\t" buildx "\t" buildkit }
   ' "$root/$file" | sort -u
 }
 
@@ -207,13 +216,28 @@ self_test() {
   printf 'services:\n  db:\n    image: %spostgres:19.0@%s\n' "$MIRROR" "$d1" >"$tree/compose.yaml"
   expect 0 "a compose file on the mirror"
   reset
+  local buildx='      - uses: docker/setup-buildx-action@0000000000000000000000000000000000000000 # v4'
+  printf '%s\n      - run: echo next\n' "$buildx" >>"$tree/.github/workflows/ci.yml"
+  expect 1 "a buildx step with no driver image" ".github/workflows/ci.yml:5 names Docker Hub: moby/buildkit:buildx-stable-1"
+  reset
+  printf '%s\n        with:\n          version: latest\n' "$buildx" >>"$tree/.github/workflows/ci.yml"
+  expect 1 "a buildx step that closes the file with no driver image" ".github/workflows/ci.yml:5 names Docker Hub: moby/buildkit:buildx-stable-1"
+  reset
+  mkdir -p "$tree/docker/mirror/bk"
+  printf 'FROM moby/buildkit:v1@%s\n' "$d1" >"$tree/docker/mirror/bk/Dockerfile"
+  printf '%s\n        with:\n          driver-opts: |\n            image=%smoby/buildkit:v1@%s\n      - run: echo next\n' "$buildx" "$MIRROR" "$d1" >>"$tree/.github/workflows/ci.yml"
+  expect 0 "a buildx step on the mirrored BuildKit"
+  reset
+  printf '%s\n        with:\n          driver-opts: image=moby/buildkit:v1@%s\n' "$buildx" "$d1" >>"$tree/.github/workflows/ci.yml"
+  expect 1 "a buildx step on the Docker Hub BuildKit" "names Docker Hub: moby/buildkit:v1@"
+  reset
   printf 'FROM postgres:19.0\n' >"$tree/docker/mirror/pg/Dockerfile"
   expect 1 "a mirror source the helper refuses" "the mirror sources do not list"
 
   if [[ "$failed" -ne 0 ]]; then
     exit 1
   fi
-  echo "image-registry: self-test OK ($n cases: GHCR, other registries, localhost, expressions and a constructor named in a string passed; Docker Hub refused under image:, docker://, docker run, docker pull, a compose file, a testkit repository and a GenericImage; a mirror image the mirror does not hold refused by digest and by tag; a broken mirror source refused)."
+  echo "image-registry: self-test OK ($n cases: GHCR, other registries, localhost, expressions and a constructor named in a string passed; Docker Hub refused under image:, docker://, docker run, docker pull, a compose file, a testkit repository and a GenericImage; a buildx step with no mirrored BuildKit refused; a mirror image the mirror does not hold refused by digest and by tag; a broken mirror source refused)."
 }
 
 root="$(cd "$(dirname "$self")/../.." && pwd)"

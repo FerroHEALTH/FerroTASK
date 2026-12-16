@@ -32,9 +32,11 @@ The linters the `lint` job of `.github/workflows/ci.yml` installs or runs,
 and the cargo tools of the Rust tier and the coverage run of
 `.github/workflows/sonar.yml`. actionlint runs from the GHCR mirror of its
 official image (the container images section below), pinned by tag and
-digest; the others come through `taiki-e/install-action`,
-which checks each download against its manifest, with no fallback to a
-build from source. The workflow actions themselves are pinned by
+digest. cargo-fuzz, which no `taiki-e/install-action` manifest lists, is
+built by `cargo install --locked` at its pin, checked against the crates.io
+index checksum; the others come through `taiki-e/install-action`, which
+checks each download against its manifest, with no fallback to a build from
+source. The workflow actions themselves are pinned by
 commit digest in each workflow and moved by Dependabot.
 
 | Item | Pin | Repeated in |
@@ -136,6 +138,7 @@ branch changes nothing main pulls.
 | EHRbase image | `ghcr.io/ferrohealth/ferrotask-mirror/ehrbase/ehrbase:2.40.0@sha256:d2c1452b3456a3f3c8bb99db5b6b2c203388246a9b6667376033b9ed365ca732` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | EHRbase database image | `ghcr.io/ferrohealth/ferrotask-mirror/ehrbase/ehrbase-v2-postgres:16.2@sha256:abe14e8f9ba33cabc9946c6c17c5aa95b64b35387f266cd20a894149203196d7` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | Object store test image | `ghcr.io/ferrohealth/ferrotask-mirror/versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5` | `tools/ferrotask-testkit/src/containers/mod.rs` |
+| BuildKit image | `ghcr.io/ferrohealth/ferrotask-mirror/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c`, the GHCR mirror of `moby/buildkit:v0.35.2` | `.github/workflows/release-dry-run.yml`, `.github/workflows/release-image.yml`, `.github/workflows/scan-and-tag.yml` |
 
 ## Specification corpora
 

@@ -27,6 +27,7 @@ use std::sync::{Arc, LazyLock};
 use axum::Router;
 use ferrohealth_smart::resource::Honoured;
 use ferrotask_cdr::adapter::ItsRestCdr;
+use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::cdr::{CdrPort as _, Template, TemplateId};
 use ferrotask_server::api::grant::Grant;
 use ferrotask_server::api::{Admission, Admit, Api, BASE, Keys, Principal, routes};
@@ -41,7 +42,6 @@ use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_testkit::containers::{Cdr, cdr};
 use ferrotask_testkit::seed::{Plan, Seeder, TEMPLATE_ID};
 use ferrotask_testkit::signer::Signer;
-use ferrotask_tp::trust::Keyring;
 use http::request::Parts;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
@@ -455,7 +455,21 @@ pub(crate) async fn serve_as(
     nurse: Person,
     roles: Vec<Value>,
 ) -> (String, tokio::task::JoinHandle<()>) {
-    let api = api_as(stores, service, (cdr, trust), log, nurse, roles).await;
+    let api = api_as(
+        stores,
+        service,
+        (cdr, trust),
+        log,
+        (nurse, roles),
+        EVERY_SCOPE,
+    )
+    .await;
+    serve_api(api).await
+}
+
+/// Serves `api` under the binding's base on a port of its own, answering
+/// its base URL and its server.
+pub(crate) async fn serve_api(api: Api) -> (String, tokio::task::JoinHandle<()>) {
     let app = Router::new().nest(BASE, routes().router(api));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -465,14 +479,20 @@ pub(crate) async fn serve_as(
     (base, server)
 }
 
-/// The API [`serve_as`] serves, for `nurse`, each access recorded in `log`.
+/// The scopes the cases' callers hold: every permission of every family
+/// the REST API serves, and the subscription area.
+pub(crate) const EVERY_SCOPE: &str = "user/plan-*.cruds user/module-*.cruds user/execution-*.cruds \
+     user/task-*.cruds user/evaluation-*.cruds user/admin-subscription.cruds";
+
+/// The API [`serve_as`] serves, for `nurse` with `roles` under the SMART
+/// `scope`, each access recorded in `log`.
 pub(crate) async fn api_as(
     stores: &Stores,
     service: Service,
     (cdr, trust): (ItsRestCdr, Keyring),
     log: &AccessLog,
-    nurse: Person,
-    roles: Vec<Value>,
+    (nurse, roles): (Person, Vec<Value>),
+    scope: &str,
 ) -> Api {
     let recorder = Recorder::new(
         log.clone(),
@@ -493,12 +513,7 @@ pub(crate) async fn api_as(
                 .map(|role| serde_json::from_value(role).unwrap())
                 .collect(),
             cdr: recorder.wrap(cdr),
-            grant: Grant::from_claim(
-                "user/plan-*.cruds user/module-*.cruds user/execution-*.cruds user/task-*.cruds \
-                 user/evaluation-*.cruds user/admin-subscription.cruds",
-                Honoured::default(),
-                None,
-            ),
+            grant: Grant::from_claim(scope, Honoured::default(), None),
         })),
         stores.application.clone(),
         cache,

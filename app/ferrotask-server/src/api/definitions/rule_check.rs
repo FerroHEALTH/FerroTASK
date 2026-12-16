@@ -6,12 +6,12 @@
 
 use super::{Finding, Stored};
 use crate::api::error::{ApiError, Terminology};
+use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_store::library::{self};
 use ferrotask_tp::read::read;
 use ferrotask_tp::rules::{self, Ports};
 use ferrotask_tp::source::ModuleSource;
-use ferrotask_tp::trust::Keyring;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use sqlx::PgConnection;
@@ -75,7 +75,7 @@ pub(super) fn check(
             definitions,
             modules,
             expressions: &ProcExpressions,
-            keyring,
+            signatures: keyring,
         },
     );
     match rules::template::check(&definition, &ferrotask_tp::template::Templates::default()) {

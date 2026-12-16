@@ -195,8 +195,8 @@ pub struct Rule {
     pub resource: Resource,
     /// Who, beside the scope, the route admits.
     pub roles: Roles,
-    /// The second family of a definition route, whose record is a work plan
-    /// definition or a decision module by its content.
+    /// The second family of a definition or deployment route, whose record
+    /// is or deploys a work plan definition or a decision module.
     pub also: Option<Family>,
 }
 

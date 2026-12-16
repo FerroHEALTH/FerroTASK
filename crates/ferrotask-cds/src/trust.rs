@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The keys a deployment trusts to sign published artefacts, and the
-//! signature checks.
+//! signature checks behind `ferrotask-tp`'s signature port.
 //!
 //! Keys are trusted by the namespace each signer publishes under (CDS 3.0.0
 //! draft, master12, Digests and signatures), and a detached `openpgp` or
@@ -12,8 +12,9 @@
 //!
 //! Which keys a deployment trusts is its configuration; a [`Keyring`] holds
 //! them, [`TrustedKey::from_jwk`] reads an ML-DSA key from its JSON Web Key,
-//! and [`Keyring::verify`] answers for one signature with the
+//! and its [`SignatureCheck`] answers for one signature with the
 //! [`SignatureFault`] of the first check it fails.
+
 use std::collections::BTreeMap;
 
 use aws_lc_rs::signature::{ML_DSA_44, ML_DSA_65, ML_DSA_87, UnparsedPublicKey};
@@ -23,6 +24,7 @@ use ferrohealth_openpgp_pq::certificate::Certificate;
 use ferrohealth_openpgp_pq::error::Error;
 use ferrohealth_openpgp_pq::mode::Mode;
 use ferrohealth_openpgp_pq::signature::read_all;
+use ferrotask_tp::signature::{SignatureCheck, SignatureFault};
 use openehr_cds::draft::cds_3_0::module::artefact_signature::ArtefactSignature;
 use openehr_cds::draft::cds_3_0::module::signature_format::SignatureFormat;
 
@@ -174,43 +176,6 @@ impl TrustedKey {
     }
 }
 
-/// The first of master12's three signature checks a signature fails, each
-/// with its load code (master13, Load refusals).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum SignatureFault {
-    /// `L-SIGNATURE-SIGNER`: the deployment trusts no key of the
-    /// signature's format for its signer namespace and `key_id`.
-    Signer,
-    /// `L-SIGNATURE-FORM`: the value is no signature of its format under an
-    /// algorithm the trusted key admits.
-    Form,
-    /// `L-SIGNATURE`: a well-formed signature by a trusted key that does not
-    /// verify over the canonical bytes, so made over another digest.
-    Digest,
-}
-
-impl SignatureFault {
-    /// Returns the load code as master13 writes it.
-    #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Signer => "L-SIGNATURE-SIGNER",
-            Self::Form => "L-SIGNATURE-FORM",
-            Self::Digest => "L-SIGNATURE",
-        }
-    }
-}
-
-impl std::fmt::Display for SignatureFault {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Signer => "no trusted key of its signer and key id",
-            Self::Form => "the value is no signature of its format",
-            Self::Digest => "the signature does not verify over the canonical form",
-        })
-    }
-}
-
 /// The keys a deployment trusts, by signer namespace.
 #[derive(Debug, Clone, Default)]
 pub struct Keyring {
@@ -224,17 +189,13 @@ impl Keyring {
         self.keys.entry(namespace.into()).or_default().push(key);
         self
     }
+}
 
-    /// Checks that `signature` verifies over `canonical` under a key this
-    /// keyring trusts for the signer's namespace (master12, Digests and
-    /// signatures).
-    ///
-    /// # Errors
-    ///
-    /// Returns the [`SignatureFault`] of the first check the signature
-    /// fails; under several trusted keys with its `key_id`, the fault of the
-    /// key that got furthest.
-    pub fn verify(
+impl SignatureCheck for Keyring {
+    /// Checks `signature` under each key this keyring trusts for the
+    /// signer's namespace and `key_id`; under several, the fault answered is
+    /// that of the key that got furthest.
+    fn verify(
         &self,
         signature: &ArtefactSignature,
         canonical: &[u8],
@@ -368,6 +329,8 @@ mod tests {
     use aws_lc_rs::signature::{KeyPair as _, ML_DSA_44_SIGNING, ML_DSA_65_SIGNING, PqdsaKeyPair};
     use base64::Engine as _;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+
+    use ferrotask_tp::signature::SignatureCheck as _;
 
     use super::{JwkError, MlDsa, SignatureFault, TrustedKey};
 
@@ -544,12 +507,5 @@ mod tests {
             Err(SignatureFault::Digest),
             keyring.verify(&signature, b"case content")
         );
-    }
-
-    #[test]
-    fn each_fault_has_its_load_code() {
-        assert_eq!("L-SIGNATURE-SIGNER", SignatureFault::Signer.code());
-        assert_eq!("L-SIGNATURE-FORM", SignatureFault::Form.code());
-        assert_eq!("L-SIGNATURE", SignatureFault::Digest.code());
     }
 }

@@ -15,17 +15,32 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
 ## What runs
 
 - `.github/workflows/ci.yml`: the gate on every pull request, merge-group run
-  and push to `main`. Today it is the workflow, shell and guard tier, which
-  needs no Rust: the `lint` job (zizmor, actionlint from its pinned image,
-  shellcheck at `--severity=style`), the `guards` job (the self-test of
-  every helper and guard, the comment-style guard, the pin and licence guard
-  `versions.sh`, bash compatibility, the `TODO(#N)` guard, the changelog
-  guards and the fragment check, the writing-style guard and the
-  conflict-marker guard, `family-scripts.sh --check` over the "Family
-  scripts" table of `docs/VERSIONS.md`, and on a pull request and in the
-  merge queue `crate-version-guard.sh` with `semver.sh` over the published
-  crates, `.claude/rules/crates-publishing.md`), and on pull requests the
-  `changelog-guard` job.
+  and push to `main`. Its workflow, shell and guard tier is the `lint` job
+  (zizmor, actionlint from its pinned image, shellcheck at
+  `--severity=style`), on pull requests the `changelog-guard` job, and the
+  `guards` job, which installs Rust for the guards that run a Rust tool
+  (`draft-bmm.sh`, `forwarders.sh` and `semver.sh`). The `guards` job runs
+  the self-test of every helper and guard, then each guard under
+  `scripts/checks/`:
+  - the ratchets `file-length.sh`, `duplication.sh` and `forwarders.sh`;
+  - `draft-bmm.sh` (the drafts' schemas), `comment-style.sh --all`,
+    `versions.sh` (the pins and licence headers), `corpus-isolation.sh`,
+    `errata.sh`, `usage-report-off.sh`, `image-registry.sh`,
+    `bash-compat.sh` and `todo-issues.sh` (the `TODO(#N)` guard);
+  - the changelog guards `changelog-released.sh`, `changelog-structure.sh`,
+    `scripts/release/changelog.sh --check` and `--check-preview`,
+    `release-window.sh` and, on a release cut, `scripts/release/plan.sh
+    fragments`;
+  - `writing-style.sh`, `readme-badges.sh`, `conformance.sh --check`,
+    `conflict-markers.sh`, `test-timing.sh`, `test-files.sh`,
+    `generated-files.sh`, `one-form.sh`, `design-record.sh`,
+    `doc-length.sh`, `console-literals.sh` and `ci-gates.sh`;
+  - `family-scripts.sh --check` over the "Family scripts" table of
+    `docs/VERSIONS.md`;
+  - on a pull request and in the merge queue, `crate-version-guard.sh` with
+    `semver.sh` over the published crates
+    (`.claude/rules/crates-publishing.md`).
+
   Each linter and guard is a step under `!cancelled()`, so one run reports
   every finding. The `conclusion` job needs every other job and is the
   single required status check on `main`.

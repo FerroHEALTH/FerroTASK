@@ -19,7 +19,7 @@ use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::refusal::{LoadCode, Refusal};
 use ferrotask_cds::set::{LoadFailure, LoadedModule, ModuleSet};
-use ferrotask_tp::trust::{Keyring, TrustedKey};
+use ferrotask_cds::trust::{Keyring, TrustedKey};
 use serde_json::Value;
 
 use crate::fixture::plans;
