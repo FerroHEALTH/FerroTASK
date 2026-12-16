@@ -1,14 +1,16 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The deployment's trusted module signing keys, `[[keys.module_trust]]`
-//! (`docs/architecture.md` sections 6.8 and 25.11): a `published` decision
-//! module loads only when its signature verifies under a key the keyring
-//! the section resolves to trusts for its signer's namespace, and is
-//! refused with `L-SIGNATURE` under any other key or namespace (CDS 3.0.0
-//! draft master12, "Digests and signatures"; master13). The store's catalog
-//! serves a deployed module's hooks only under such a key. The catalog case
-//! says it skipped and returns at once without `FERROTASK_E2E=1`.
+//! The deployment's trusted artefact signing keys,
+//! `[[keys.artefact_trust]]` (`docs/architecture.md` sections 6.8 and
+//! 25.11): a `published` decision module loads only when its signature
+//! verifies under a key the keyring the section resolves to trusts for its
+//! signer's namespace. It is refused with `L-SIGNATURE` under another key
+//! of the trusted `kid`, and with `L-SIGNATURE-SIGNER` in another namespace
+//! or with no key (CDS 3.0.0 draft master12, "Digests and signatures";
+//! master13). The store's catalog serves a deployed module's hooks only
+//! under such a key. The catalog case says it skipped and returns at once
+//! without `FERROTASK_E2E=1`.
 
 use std::path::PathBuf;
 
@@ -16,12 +18,12 @@ use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::refusal::LoadCode;
 use ferrotask_cds::set::{LoadFailure, ModuleSet};
-use ferrotask_cds::trust::Keyring;
 use ferrotask_server::config::Profile;
-use ferrotask_server::config::keys::{KeysSection, ModuleTrustSection};
+use ferrotask_server::config::keys::{ArtefactTrustSection, KeysSection};
 use ferrotask_server::hooks::catalog::{Catalog as _, StoreCatalog};
 use ferrotask_testkit::seed::TEMPLATE;
 use ferrotask_tp::source::DefinitionSource;
+use ferrotask_tp::trust::Keyring;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use tempfile::TempDir;
 
@@ -38,28 +40,28 @@ impl DefinitionSource for NoPlans {
     }
 }
 
-/// The keyring `[[keys.module_trust]]` resolves to when it trusts each
+/// The keyring `[[keys.artefact_trust]]` resolves to when it trusts each
 /// `(namespace, jwk)` of `entries`, each key written to a file in `dir`.
 fn configured(dir: &TempDir, entries: &[(&str, &str)]) -> Keyring {
-    let module_trust = entries
+    let artefact_trust = entries
         .iter()
         .enumerate()
         .map(|(index, (namespace, jwk))| {
             let file: PathBuf = dir.path().join(format!("trusted-{index}.jwk.json"));
             std::fs::write(&file, jwk).unwrap();
-            ModuleTrustSection {
+            ArtefactTrustSection {
                 namespace: (*namespace).to_owned(),
                 file,
             }
         })
         .collect();
     KeysSection {
-        module_trust,
+        artefact_trust,
         ..KeysSection::default()
     }
     .resolve(Profile::Development)
     .unwrap()
-    .module_trust
+    .artefact_trust
 }
 
 /// The codes of every refusal of `module` under `keyring`; none when it
@@ -101,7 +103,7 @@ fn a_key_the_section_trusts_for_another_namespace_does_not_verify() {
     let dir = TempDir::new().unwrap();
     let module = signed(TEMPLATE.as_bytes(), |_| {});
     let keyring = configured(&dir, &[("org.other", &module.jwk)]);
-    assert_eq!(vec![LoadCode::Signature], refused(&module, &keyring));
+    assert_eq!(vec![LoadCode::SignatureSigner], refused(&module, &keyring));
 }
 
 #[test]
@@ -109,7 +111,7 @@ fn with_no_trusted_key_a_published_module_is_refused() {
     let dir = TempDir::new().unwrap();
     let module = signed(TEMPLATE.as_bytes(), |_| {});
     assert_eq!(
-        vec![LoadCode::Signature],
+        vec![LoadCode::SignatureSigner],
         refused(&module, &configured(&dir, &[]))
     );
 }

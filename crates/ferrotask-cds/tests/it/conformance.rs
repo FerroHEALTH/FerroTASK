@@ -42,10 +42,10 @@ use std::path::{Path, PathBuf};
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::set::{LoadFailure, ModuleSet};
 use ferrotask_cds::suite;
-use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::governance::Deployment;
 use ferrotask_testkit::pass_list::{self, Run};
 use ferrotask_tp::canonical::{DigestAlgorithm, artefact_bytes};
+use ferrotask_tp::trust::{Keyring, TrustedKey};
 use serde_json::{Value, json};
 
 use crate::evaluation::engine;
@@ -291,13 +291,24 @@ async fn automation(
     }
 }
 
-/// A load's refusals, empty when the module loads.
-fn load(set: &mut ModuleSet, document: &Value) -> Result<Vec<Value>, String> {
+/// The keys a case's load trusts: the worked module's published key for
+/// its signer when the case sets `trust`, else none.
+fn keyring(case: &Value) -> Result<Keyring, String> {
+    if case.get("trust").and_then(Value::as_bool) != Some(true) {
+        return Ok(Keyring::default());
+    }
+    let path = root().join("docs/drafts/cds/examples/sepsis_screen.public.jwk.json");
+    let jwk = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let key = TrustedKey::from_jwk(&jwk).map_err(|e| e.to_string())?;
+    Ok(Keyring::default().with_key("org.example", key))
+}
+
+/// A load's refusals under `keyring`, empty when the module loads.
+fn load(set: &mut ModuleSet, document: &Value, keyring: &Keyring) -> Result<Vec<Value>, String> {
     let artefacts = artefacts();
     let plans = plans("individual");
-    let keyring = Keyring::default();
     let context = LoadContext {
-        keyring: &keyring,
+        keyring,
         artefacts: &artefacts,
         definitions: &plans,
     };
@@ -368,6 +379,7 @@ fn witnesses(rule: &str, document: &Value) -> bool {
 /// Runs one case; `Ok` when it has its expected outcome.
 async fn run(case: &Value) -> Result<(), String> {
     let rule = case["rule"].as_str().ok_or("a case has no rule")?;
+    let keyring = keyring(case)?;
     let mut set = ModuleSet::default();
     for spec in case
         .get("imports")
@@ -376,7 +388,7 @@ async fn run(case: &Value) -> Result<(), String> {
         .flatten()
     {
         let document = module(spec, &set)?;
-        let refused = load(&mut set, &document)?;
+        let refused = load(&mut set, &document, &keyring)?;
         if !refused.is_empty() {
             return Err(format!("an import is refused: {refused:?}"));
         }
@@ -385,7 +397,7 @@ async fn run(case: &Value) -> Result<(), String> {
     if case["suite"] == "automation" {
         bind(&mut document);
     }
-    let refused = load(&mut set, &document)?;
+    let refused = load(&mut set, &document, &keyring)?;
     match case["suite"].as_str().unwrap_or_default() {
         "invalid" => {
             let found = match case.get("deployment") {

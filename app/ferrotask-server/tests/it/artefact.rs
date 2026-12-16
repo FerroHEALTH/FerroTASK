@@ -409,7 +409,7 @@ fn a_published_module_with_no_trusted_key_is_refused_and_so_is_its_caller() {
     assert_eq!(Some(1), output.status.code(), "{report}");
     assert!(
         report.contains(
-            "refused: L-SIGNATURE at /authentication/signatures: no signature verifies under a trusted key of its signer"
+            "refused: L-SIGNATURE-SIGNER at /authentication/signatures/0: no trusted key of its signer and key id"
         ),
         "{report}"
     );
@@ -426,7 +426,7 @@ fn a_key_trusted_for_another_namespace_does_not_verify_the_module() {
     let report = stdout(&output);
     assert_eq!(Some(1), output.status.code(), "{report}");
     assert!(
-        report.contains("refused: L-SIGNATURE at /authentication/signatures"),
+        report.contains("refused: L-SIGNATURE-SIGNER at /authentication/signatures/0"),
         "{report}"
     );
 }
@@ -450,4 +450,50 @@ fn a_trust_argument_with_no_namespace_is_a_usage_error() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(Some(2), output.status.code(), "{stderr}");
     assert!(stderr.contains("expected NAMESPACE=FILE"), "{stderr}");
+}
+
+/// The worked plan published by `publisher`, as a file.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the case publishes the worked plan on its JSON form"
+)]
+fn published_plan(publisher: &ferrotask_testkit::signer::Signer) -> NamedTempFile {
+    let text = std::fs::read_to_string(WORKED_PLAN)
+        .unwrap()
+        .replace("sepsis_screening.v1.0.0-rc.1", "sepsis_screening.v1.0.0");
+    let mut plan: serde_json::Value = serde_json::from_str(&text).unwrap();
+    plan["description"]["lifecycle_state"] = "published".into();
+    publisher.publish(&mut plan).unwrap();
+    file(&plan.to_string())
+}
+
+// NOTE: PROC 2.0.0 draft, "Approval and publication": a published plan's signature verifies under a key the check trusts.
+#[test]
+fn a_published_plan_loads_only_under_a_trusted_key_of_its_signer() {
+    let publisher = ferrotask_testkit::signer::Signer::new("org.example.hospital").unwrap();
+    let plan = published_plan(&publisher);
+    let plan = plan.path().to_str().unwrap();
+    let module_key = format!("org.example={SEPSIS_KEY}");
+
+    let output = with_sepsis_template(&[&module_key], &[SEPSIS_MODULE, plan]);
+    let report = stdout(&output);
+    assert_eq!(Some(1), output.status.code(), "{report}");
+    assert!(
+        report.contains(
+            r#"refused: L-SIGNATURE-SIGNER at "/authentication/signatures/0": the signature does not verify: no trusted key of its signer and key id"#
+        ),
+        "{report}"
+    );
+
+    let key = file(&publisher.jwk());
+    let plan_key = format!("org.example.hospital={}", key.path().display());
+    let output = with_sepsis_template(&[&module_key, &plan_key], &[SEPSIS_MODULE, plan]);
+    let report = stdout(&output);
+    assert_eq!(Some(0), output.status.code(), "{report}");
+    assert!(
+        report.contains(
+            "loaded the definition org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+        ),
+        "{report}"
+    );
 }

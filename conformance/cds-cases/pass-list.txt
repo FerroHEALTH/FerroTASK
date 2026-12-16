@@ -50,6 +50,8 @@ cases/invalid/param-deployed.case.json
 cases/invalid/param.case.json
 cases/invalid/published.case.json
 cases/invalid/rule.case.json
+cases/invalid/signature-form.case.json
+cases/invalid/signature-signer.case.json
 cases/invalid/signature.case.json
 cases/invalid/table-cell.case.json
 cases/invalid/table-incomplete.case.json
@@ -80,6 +82,4 @@ cases/valid/status-completed.case.json
 cases/valid/status-data-required.case.json
 cases/valid/status-failed.case.json
 cases/valid/status-not-applicable.case.json
-pending L-SIGNATURE-FORM: the signature checks of master12 land with FerroTASK #1080
-pending L-SIGNATURE-SIGNER: the signature checks of master12 land with FerroTASK #1080
 total 82

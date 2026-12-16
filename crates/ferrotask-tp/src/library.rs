@@ -23,6 +23,7 @@ use crate::read::{ReadError, read};
 use crate::refusal::{Fault, Refusal};
 use crate::rules::{self, Ports};
 use crate::source::{DefinitionSource, ExpressionCheck, ModuleSource, TemplateCheck};
+use crate::trust::Keyring;
 
 /// The SHA-256 hash of a definition's canonical JSON.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -100,10 +101,12 @@ pub enum LoadError {
     Write(#[source] serde_json::Error),
 }
 
-/// The loaded definitions, in identifier order.
-#[derive(Debug, Clone, Default, PartialEq)]
+/// The loaded definitions, in identifier order, and the keys a published
+/// definition's signature verifies under.
+#[derive(Debug, Clone, Default)]
 pub struct Library {
     loaded: BTreeMap<String, Loaded>,
+    trust: Keyring,
 }
 
 impl DefinitionSource for Library {
@@ -113,6 +116,16 @@ impl DefinitionSource for Library {
 }
 
 impl Library {
+    /// An empty library whose published definitions verify under `trust`
+    /// (PROC 2.0.0 draft, "Approval and publication").
+    #[must_use]
+    pub fn trusting(trust: Keyring) -> Self {
+        Self {
+            loaded: BTreeMap::new(),
+            trust,
+        }
+    }
+
     /// Reads `json` and checks it against the definition rules, without
     /// loading it (`validate_definition`).
     ///
@@ -134,6 +147,7 @@ impl Library {
             definitions: self,
             modules,
             expressions,
+            keyring: &self.trust,
         };
         let mut refusals = rules::check(&definition, ports);
         refusals.extend(rules::template::check(&definition, templates).map_err(LoadError::Write)?);
