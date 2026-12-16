@@ -12,7 +12,8 @@ use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::sink::Sink;
 use ferrotask_store::sink::file::FileSink;
 use ferrotask_store::store::Store;
-use ferrotask_store::verify::{self, Finding, RecordVerifier, SegmentFault};
+use ferrotask_store::verify::chains::SegmentFault;
+use ferrotask_store::verify::{Finding, RecordVerifier};
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use serde_json::json;
 use uuid::Uuid;
@@ -37,9 +38,8 @@ impl RecordVerifier for NoKeys {
 async fn findings(store: &Store) -> Vec<Finding> {
     let directory = tempfile::tempdir().unwrap();
     let sink = Sink::File(FileSink::new(directory.path()));
-    verify::verify(store.pool(), &sink, &NoKeys)
+    crate::journal_sink::verified(store.pool(), &sink, &NoKeys)
         .await
-        .unwrap()
         .findings
 }
 

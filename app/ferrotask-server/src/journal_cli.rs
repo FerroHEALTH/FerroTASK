@@ -211,13 +211,26 @@ pub(crate) async fn verify(settings: Settings) -> Result<ExitCode, Failure> {
             key: "keys.anchor_certificate_files".to_owned(),
         }));
     }
+    let journal_keys = settings
+        .keys
+        .journal_certificates
+        .as_deref()
+        .ok_or_else(|| {
+            Failure::refused_configuration(Error::Missing {
+                key: "keys.journal_certificates_file".to_owned(),
+            })
+        })?;
     let options = required(settings.store.signer, "store.signer_url")?;
     let store = ferrotask_store::store::Store::connect(&options, 1)
         .await
         .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
-    let report =
-        ferrotask_store::verify::verify(store.pool(), &sink, &settings.keys.anchor_certificates)
-            .await;
+    let report = ferrotask_store::verify::verify(
+        store.pool(),
+        &sink,
+        &settings.keys.anchor_certificates,
+        journal_keys,
+    )
+    .await;
     store.close().await;
     let report =
         report.map_err(|error| Failure::from(error).with_context("the verify step failed"))?;
@@ -225,13 +238,14 @@ pub(crate) async fn verify(settings: Settings) -> Result<ExitCode, Failure> {
         println!("ferrotask: does not verify: {finding:?}");
     }
     println!(
-        "ferrotask: {} anchors, {} chains, {} checkpoints, {} restore records and {} published \
-         heads checked, {} of them superseded by a restore epoch",
+        "ferrotask: {} anchors, {} chains, {} checkpoints, {} restore records, {} published \
+         heads and {} journal entries checked, {} heads superseded by a restore epoch",
         report.anchors,
         report.chains,
         report.checkpoints,
         report.epochs,
         report.published,
+        report.journal,
         report.superseded
     );
     Ok(if report.verified() {

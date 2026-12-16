@@ -226,6 +226,18 @@ pub(crate) async fn highest_after_publish(store: &Store, sink: &Sink) -> Option<
     run.highest
 }
 
+/// The verify report over the store at `pool` and `sink`, with the anchor
+/// signatures checked by `anchors` and the journal under [`keyring`].
+pub(crate) async fn verified(
+    pool: &sqlx::PgPool,
+    sink: &Sink,
+    anchors: &dyn ferrotask_store::verify::RecordVerifier,
+) -> ferrotask_store::verify::Report {
+    ferrotask_store::verify::verify(pool, sink, anchors, &keyring())
+        .await
+        .unwrap()
+}
+
 /// Replays the window of `pool`'s safe mode from `sink` against a CDR that
 /// serves no template.
 async fn replayed(pool: &sqlx::PgPool, sink: &Sink) -> Result<Report, ReplayError> {
@@ -239,3 +251,4 @@ mod publisher;
 mod replay;
 mod restore_check;
 mod segments;
+mod verify;
