@@ -206,6 +206,8 @@ fn refusal(error: DefinitionError<CdrError>, kind: Option<ArtefactKind>) -> ApiE
             "an OPT the approval names is not stored",
         ),
         DefinitionError::Definition(why) => ApiError::new(unreadable, why),
+        // NOTE: PROC 2.0.0 draft, "Errors and refusal codes": P-PARAMETER answers a parameter that is missing, unknown or ill-typed, as a creation would meet it.
+        DefinitionError::Parameter(refusal) => ApiError::new(proc::PARAMETER, refusal.to_string()),
         DefinitionError::Refused(refusals) => ApiError::checks(
             Terminology::Cds,
             "the deployment fails one or more load checks",

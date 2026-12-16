@@ -1596,6 +1596,9 @@
           "409": {
             "$ref": "#/components/responses/DeploymentConflict"
           },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
           "502": {
             "$ref": "#/components/responses/CdrFailed"
           },
@@ -1835,6 +1838,9 @@
           },
           "409": {
             "$ref": "#/components/responses/DeploymentConflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
           },
           "412": {
             "$ref": "#/components/responses/Stale"
@@ -4564,7 +4570,7 @@
       "post": {
         "operationId": "create_execution",
         "summary": "Create an execution",
-        "description": "The PROC 2.0.0 draft's create_execution: for an individual subject, the EHR openehr-ehr-id names, which the caller must read, and a subject in the body must be that EHR's; for a group subject, the subject the body names. The definition is used through its one live deployment (the FerroHEALTH governance profile, Deployments): with none, or a withdrawn one, P-NOT-DEPLOYABLE answers; the deployment's parameter values fill those the body does not give, and the execution records the deployment version and keeps its data category. With replaces, the PROC 2.0.0 draft's replace_execution: the running execution it names, at the entity tag If-Match names, is abandoned for a new one of the newer definition.",
+        "description": "The PROC 2.0.0 draft's create_execution: for an individual subject, the EHR openehr-ehr-id names, which the caller must read, and a subject in the body must be that EHR's; for a group subject, the subject the body names. The definition is used through its one live deployment (the FerroHEALTH governance profile, Deployments): with none, or a withdrawn one, P-NOT-DEPLOYABLE answers; the deployment's parameter values fill those the body does not give, and the execution records the deployment version and keeps its data category. With replaces, the PROC 2.0.0 draft's replace_execution: the running execution it names, at the entity tag If-Match names, is abandoned for a new one of the newer definition, which takes its parameter values as a creation does: the body's, then its deployment's, with the same refusals.",
         "tags": [
           "executions"
         ],

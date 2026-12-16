@@ -36,23 +36,34 @@
 # digests the release names for anything you keep.
 #
 # CONSOLE. The `console` profile adds the operator console at
-# http://localhost:3000 and FerroSMART, the family's authorization server,
-# at http://localhost:8081, the issuer whose tokens the server takes. Make
-# the profile's secrets beside the ones above, register the console at
+# http://localhost:3000, FerroSMART, the family's authorization server, at
+# http://localhost:8081, the issuer whose tokens the server takes, and
+# Keycloak at http://localhost:8180, where a person signs in, and FerroEHR,
+# the reference CDR (THE CDR below). Make the
+# profile's secrets beside the ones above, register the console at
 # FerroSMART, and start it:
 #
 #   openssl rand -hex 16 > secrets/ferrosmart-password
 #   printf 'postgresql://ferrosmart:%s@postgres:5432/ferrosmart?%s' \
 #     "$(cat secrets/ferrosmart-password)" "$root" > secrets/ferrosmart-database-url
+#   openssl rand -hex 16 > secrets/ferroehr-postgres-password
+#   openssl rand -hex 16 > secrets/ferroehr-password
+#   printf 'postgresql://ferroehr:%s@ferroehr-postgres:5432/ferroehr?%s' \
+#     "$(cat secrets/ferroehr-password)" "$root" > secrets/ferroehr-database-url
 #   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out secrets/ferrosmart-rs256-key
+#   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out secrets/ferrosmart-upstream-key
 #   docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/secrets:/secrets" \
 #     ghcr.io/ferrohealth/ferrosmart:0.12.2@sha256:5162f2a301ee919bfd3417d00e9261f79cccdf649f7d79c3d2fca30dcefc464a \
 #     key generate --algorithm ML-DSA-65 --out /secrets/ferrosmart-ml-dsa-key
-#   chmod 0644 secrets/ferrosmart-rs256-key secrets/ferrosmart-ml-dsa-key
+#   openssl rand -hex 16 | tr -d '\n' > secrets/keycloak-operator-password
+#   chmod 0644 secrets/ferrosmart-rs256-key secrets/ferrosmart-upstream-key secrets/ferrosmart-ml-dsa-key
 #   docker compose --profile console run --rm -T ferrosmart-client
 #   docker compose --profile console run --rm -T ferrosmart-client client secret ferrotask-console \
 #     > secrets/ferrotask-console-client-secret
 #   docker compose --profile console up --wait
+#
+# Sign in at http://localhost:3000 as `operator`, an invented user, with the
+# password in secrets/keycloak-operator-password.
 #
 # AUTHORIZATION. FerroSMART runs on its own database in the quickstart's
 # PostgreSQL, which the one-shot `ferrosmart-db` service makes, and signs
@@ -60,26 +71,32 @@
 # server's tokens and the console's ID Tokens are signed with. The console
 # is a confidential client there (the ferrotask-console-client config),
 # which the `ferrosmart-client` service applies; its `client secret` issues
-# the console's secret and prints it once. FerroSMART, the console and the
-# server share the server's network namespace, so each reaches the others
-# at http://localhost, the one address the browser uses too, and their
-# ports are published on the `ferrotask` service. Without the profile no
-# issuer answers, and the API refuses every caller.
+# the console's secret and prints it once. FerroSMART, the console, Keycloak
+# and the server share the server's network namespace, so each reaches the
+# others at http://localhost, the one address the browser uses too, and
+# their ports are published on the `ferrotask` service. Without the profile
+# no issuer answers, and the API refuses every caller.
 #
-# SIGN-IN. The quickstart configures no upstream OpenID Connect provider,
-# and FerroSMART serves no authorization endpoint without one, so the
-# console starts with no sign-in and no user holds patient access. Add a
-# provider as FerroSMART's `[[ferrosmart.upstream]]`, map its people to the
-# console's roles (docs/deployment.md, "The console"), mount the console's
-# secret file and set on the console:
+# SIGN-IN. Keycloak authenticates the person and FerroSMART issues the
+# tokens, FerroSMART's own quickstart setup (its compose.keycloak.yaml):
+# the realm (the keycloak-realm config) holds one invented user, `operator`,
+# with the realm role `operator`, which FerroSMART's `[[ferrosmart.role]]`
+# table lets be granted the console's scopes and no patient scope.
+# FerroSMART authenticates to Keycloak with a JWT its upstream key signs,
+# which Keycloak checks against FerroSMART's published key set, so no
+# client secret exists there. Keycloak runs in development mode
+# (`start-dev`) with its data in the container: a local example, where a
+# deployment serves every issuer over TLS on its own name.
 #
-#   FERROTASK_CONSOLE__OIDC__ISSUER=http://localhost:8081
-#   FERROTASK_CONSOLE__OIDC__CLIENT_ID=ferrotask-console
-#   FERROTASK_CONSOLE__OIDC__CLIENT_SECRET_FILE=/run/secrets/ferrotask-console-client-secret
-#   FERROTASK_CONSOLE__OIDC__REDIRECT_URI=http://localhost:3000/auth/callback
-#   FERROTASK_CONSOLE__OIDC__POST_LOGOUT_REDIRECT_URI=http://localhost:3000/sign-in/signed-out
-#   FERROTASK_CONSOLE__OIDC__SCOPES, the client document's scope, comma separated
-#   FERROTASK_CONSOLE__SESSION__SECURE_COOKIE=false, for plain HTTP on loopback
+# THE CDR. FerroEHR 6.0.0-rc10, the reference CDR the testkit pins, runs
+# in the server's network namespace and serves ITS-REST over TLS 1.3 under
+# the development CA's certificate for `localhost`, on its own PostgreSQL
+# (`ferroehr-postgres`), which it reaches over verified TLS 1.3 as the
+# store does. The CDR's database is its own instance, so the clinical record
+# never shares a server with FerroTASK's store. FerroEHR runs as
+# FerroTASK's end-to-end lane runs it: a `sandbox` deployment, which must
+# hold no real patient data, with a local EHR index, no usage report and
+# authentication off, and its port, 8082, published on no host interface.
 #
 # SECRETS. The files under ./secrets are yours to create before the first
 # `docker compose up`, as above; compose refuses to start a service whose
@@ -151,8 +168,10 @@ services:
         target: /dev-tls.sh
     volumes:
       - postgres-tls:/postgres
+      - ferroehr-postgres-tls:/ferroehr-postgres
+      - ferroehr-tls:/ferroehr
       - dev-ca:/ca
-    # Root writes into the two volumes whoever owns them: Podman hands a new
+    # Root writes into the volumes whoever owns them: Podman hands a new
     # named volume to the user of a container that mounts it, which for the
     # CA's volume is the server's 65532.
     cap_drop: [ALL]
@@ -325,11 +344,12 @@ services:
       - ferrotask-state:/home/nonroot/state
     ports:
       - "127.0.0.1:${FERROTASK_PORT:-8080}:8080"
-      # The console and FerroSMART share this service's network namespace
-      # under the `console` profile (AUTHORIZATION above), so their ports are
-      # published here, at the fixed numbers their URLs name.
+      # The console, FerroSMART and Keycloak share this service's network
+      # namespace under the `console` profile (AUTHORIZATION above), so their
+      # ports are published here, at the fixed numbers their URLs name.
       - "127.0.0.1:3000:3000"
       - "127.0.0.1:8081:8081"
+      - "127.0.0.1:8180:8180"
     read_only: true
     tmpfs:
       - /tmp
@@ -348,8 +368,8 @@ services:
 
   # The operator console (docs/deployment.md, "The console"), started only
   # with the `console` profile (CONSOLE above), in the server's network
-  # namespace (AUTHORIZATION above), with no sign-in until FerroSMART has an
-  # upstream provider (SIGN-IN above).
+  # namespace (AUTHORIZATION above), signed in through FerroSMART (SIGN-IN
+  # above).
   console:
     image: ghcr.io/ferrohealth/ferrotask-console:${FERROTASK_VERSION:-0.0.5}
     profiles: [console]
@@ -366,9 +386,18 @@ services:
       FERROTASK_CONSOLE__SERVER__LISTEN: 0.0.0.0:3000
       FERROTASK_CONSOLE__FERROTASK__BASE_URL: http://localhost:8080/
       FERROTASK_CONSOLE__TELEMETRY__FILTER: ${FERROTASK_LOG_FILTER:-info}
-      # No `[oidc]` until FerroSMART has an upstream provider: FerroSMART
-      # serves no authorization endpoint without one, and the console
-      # refuses to start against a provider that names none (SIGN-IN above).
+      # The console's registration at FerroSMART (the ferrotask-console-client
+      # config) and the scopes of every page, none a patient scope.
+      FERROTASK_CONSOLE__OIDC__ISSUER: http://localhost:8081
+      FERROTASK_CONSOLE__OIDC__CLIENT_ID: ferrotask-console
+      FERROTASK_CONSOLE__OIDC__CLIENT_SECRET_FILE: /run/secrets/ferrotask-console-client-secret
+      FERROTASK_CONSOLE__OIDC__REDIRECT_URI: http://localhost:3000/auth/callback
+      FERROTASK_CONSOLE__OIDC__POST_LOGOUT_REDIRECT_URI: http://localhost:3000/sign-in/signed-out
+      FERROTASK_CONSOLE__OIDC__SCOPES: openid,user/admin-operator.r,user/plan-*.s,user/plan-*.r,user/module-*.s,user/module-*.r,user/admin-setting.s,user/admin-setting.r,user/admin-change_request.cruds,user/admin-halt.cruds
+      # Plain HTTP on loopback, where a browser drops a Secure cookie.
+      FERROTASK_CONSOLE__SESSION__SECURE_COOKIE: "false"
+    secrets:
+      - ferrotask-console-client-secret
     read_only: true
     cap_drop: [ALL]
     security_opt:
@@ -380,6 +409,119 @@ services:
       timeout: 5s
       start_period: 10s
       retries: 3
+
+  # The CDR's own PostgreSQL (THE CDR above): FerroEHR's database image,
+  # whose init script makes the `ferroehr` login role, its database and its
+  # schemas, here serving TLS 1.3 alone under the development CA's
+  # certificate, as FerroEHR's own quickstart runs it. The init script reads
+  # the role's password from PG_INIT_PASSWORD, so the entrypoint reads it from
+  # its secret file into the environment of the image's own entrypoint.
+  ferroehr-postgres:
+    image: ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc10@sha256:54700b0803219d3ede01899f30d7dab0e9801bfbe0443d211fdb5f1fde1b84e0
+    profiles: [console]
+    restart: unless-stopped
+    entrypoint:
+      - bash
+      - -c
+      - |
+        export PG_INIT_PASSWORD="$$(cat /run/secrets/ferroehr-password)"
+        exec docker-entrypoint.sh "$$@"
+      - ferroehr-postgres
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_min_protocol_version=TLSv1.3
+      - -c
+      - ssl_groups=X25519MLKEM768:X25519:prime256v1
+      - -c
+      - ssl_cert_file=/etc/postgres-tls/server.pem
+      - -c
+      - ssl_key_file=/etc/postgres-tls/server-key.pem
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+    depends_on:
+      dev-tls:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/ferroehr-postgres-password
+      PG_INIT_USER: ferroehr
+      PG_INIT_DB: ferroehr
+    secrets:
+      - ferroehr-postgres-password
+      - ferroehr-password
+    volumes:
+      - ferroehr-postgres-data:/var/lib/postgresql
+      - ferroehr-postgres-tls:/etc/postgres-tls:ro
+    configs:
+      - source: postgres-hba
+        target: /etc/postgresql/pg_hba.conf
+    # Over TCP: the image's init runs a temporary server on the Unix socket
+    # alone, which a socket check reports ready before the real start.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "ferroehr", "-d", "ferroehr"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+    # As the store's PostgreSQL: the entrypoint starts as root and drops to
+    # the postgres user, and the inline pg_hba.conf rules out a read-only root.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt:
+      - no-new-privileges:true
+    shm_size: 256mb
+
+  # FerroEHR, the reference CDR (THE CDR above), in the server's network
+  # namespace at https://localhost:8082, configured through its environment
+  # as FerroTASK's end-to-end lane configures it (tools/ferrotask-testkit),
+  # with the change feed, commit and stored query grants the server's
+  # service identity needs admitted (docs/deployment.md, "The service
+  # identity").
+  ferroehr:
+    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc10@sha256:a9b64f698b9673c88971cf860e0acf88ff131ae9369d87f365f0bc875cc01cbc
+    profiles: [console]
+    restart: unless-stopped
+    network_mode: service:ferrotask
+    depends_on:
+      ferrotask:
+        condition: service_healthy
+      ferroehr-postgres:
+        condition: service_healthy
+    environment:
+      # 8080 is the server's in the shared namespace.
+      FERROEHR__SERVER__LISTEN: 0.0.0.0:8082
+      FERROEHR__SERVER__PUBLIC_BASE_URL: https://localhost:8082
+      FERROEHR__SERVER__TLS__CERTIFICATE_FILE: /etc/ferroehr-tls/server.pem
+      FERROEHR__SERVER__TLS__KEY_FILE: /etc/ferroehr-tls/server-key.pem
+      FERROEHR__DATABASE__URL_FILE: /run/secrets/ferroehr-database-url
+      FERROEHR__DEPLOYMENT__PROFILE: sandbox
+      FERROEHR__AUTH__ENABLED: "false"
+      FERROEHR__RECORD__SUBJECT_INDEX: local
+      FERROEHR__AUTHZ__GRANTS__ALLOWED: read_change_feed,commit_composition,query_system_wide
+      FERROEHR__USAGE_REPORT__ENABLED: "false"
+      FERROEHR__TELEMETRY__FILTER: ${FERROTASK_LOG_FILTER:-info}
+    secrets:
+      - ferroehr-database-url
+    volumes:
+      - ferroehr-tls:/etc/ferroehr-tls:ro
+      # The CA the database URL's sslrootcert names.
+      - dev-ca:/etc/dev-ca:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # The image's own check, which speaks TLS to the listener on the
+    # loopback and accepts exactly the certificate it serves.
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/ferroehr", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 6
 
   # Makes FerroSMART's login role and database in the quickstart's
   # PostgreSQL, as the superuser, over the same verified TLS; a second run
@@ -417,6 +559,56 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # Keycloak, the upstream login FerroSMART sends a person to (SIGN-IN
+  # above), at the image and in the mode FerroSMART's compose.keycloak.yaml
+  # runs it, in the server's network namespace.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:3879c623248408de29a5303178b5816c77e8dfef3890c361f8c0bbeaa979ba3b
+    profiles: [console]
+    restart: unless-stopped
+    network_mode: service:ferrotask
+    depends_on:
+      ferrotask:
+        condition: service_healthy
+    # The realm's placeholders read the environment at import (Keycloak's
+    # server guide, Importing and exporting realms), so the password file is
+    # read into it here and never written to this file.
+    entrypoint:
+      - bash
+      - -c
+      - |
+        export FERROTASK_KEYCLOAK_OPERATOR_PASSWORD="$$(cat /run/secrets/keycloak-operator-password)"
+        exec /opt/keycloak/bin/kc.sh start-dev --import-realm
+    environment:
+      KC_HTTP_PORT: "8180"
+      # The readiness probe below, on the management port (Keycloak's server
+      # guide, Enabling Keycloak health checks).
+      KC_HEALTH_ENABLED: "true"
+      FERROTASK_KEYCLOAK_REDIRECT_URI: http://localhost:8081/callback
+      FERROTASK_KEYCLOAK_JWKS_URL: http://localhost:8081/upstream-jwks
+    secrets:
+      - keycloak-operator-password
+    configs:
+      - source: keycloak-realm
+        target: /opt/keycloak/data/import/ferrotask-realm.json
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # The image has no HTTP client, so bash asks the management port.
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - |-
+          exec 3<>/dev/tcp/127.0.0.1/9000
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+          grep -q '^HTTP/1.1 200' <&3
+      interval: 10s
+      timeout: 5s
+      start_period: 90s
+      retries: 6
+
   # FerroSMART, the family's SMART App Launch 2.2.0 authorization server, as
   # the quickstart's (AUTHORIZATION above), in the server's network namespace.
   # Pulled from GHCR by digest (docs/VERSIONS.md); its configuration is its
@@ -431,6 +623,8 @@ services:
         condition: service_healthy
       ferrosmart-db:
         condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
     environment: &ferrosmart-environment
       # 8080 is the server's in the shared namespace.
       FERROSMART__SERVER__LISTEN: 0.0.0.0:8081
@@ -443,11 +637,32 @@ services:
       FERROSMART__FERROSMART__RESOURCE__0__BASE: http://localhost:8080
       FERROSMART__FERROSMART__RESOURCE__0__KIND: openehr
       FERROSMART__FERROSMART__RESOURCE__0__ACCESS_TOKEN_SIGNING_ALG: ML-DSA-65
+      # A workforce login with no eIDAS level of assurance, and Keycloak as
+      # the upstream login, as FerroSMART's compose.keycloak.yaml sets them.
+      FERROSMART__FERROSMART__ASSURANCE_MINIMUM: none
+      FERROSMART__FERROSMART__UPSTREAM__0__NAME: keycloak
+      # The keycloak preset brings the scope, the two claims and RS256.
+      FERROSMART__FERROSMART__UPSTREAM__0__PRESET: keycloak
+      FERROSMART__FERROSMART__UPSTREAM__0__OIDC__ISSUER: http://localhost:8180/realms/ferrotask
+      FERROSMART__FERROSMART__UPSTREAM__0__OIDC__CLIENT_ID: ferrosmart
+      FERROSMART__FERROSMART__UPSTREAM__0__OIDC__PRIVATE_KEY_JWT__KEYS__PRIVATE_KEY_FILE: /run/secrets/ferrosmart-upstream-key
+      # The realm role `operator` may be granted the console's scopes.
+      FERROSMART__FERROSMART__ROLE__0__NAME: operator
+      FERROSMART__FERROSMART__ROLE__0__SCOPES__0: user/admin-operator.r
+      FERROSMART__FERROSMART__ROLE__0__SCOPES__1: user/plan-*.s
+      FERROSMART__FERROSMART__ROLE__0__SCOPES__2: user/plan-*.r
+      FERROSMART__FERROSMART__ROLE__0__SCOPES__3: user/module-*.s
+      FERROSMART__FERROSMART__ROLE__0__SCOPES__4: user/module-*.r
+      FERROSMART__FERROSMART__ROLE__0__SCOPES__5: user/admin-setting.s
+      FERROSMART__FERROSMART__ROLE__0__SCOPES__6: user/admin-setting.r
+      FERROSMART__FERROSMART__ROLE__0__SCOPES__7: user/admin-change_request.cruds
+      FERROSMART__FERROSMART__ROLE__0__SCOPES__8: user/admin-halt.cruds
       FERROSMART__TELEMETRY__FILTER: ${FERROTASK_LOG_FILTER:-info}
     secrets: &ferrosmart-secrets
       - ferrosmart-database-url
       - ferrosmart-rs256-key
       - ferrosmart-ml-dsa-key
+      - ferrosmart-upstream-key
     volumes:
       - dev-ca:/etc/dev-ca:ro
     read_only: true
@@ -511,6 +726,16 @@ secrets:
     file: ./secrets/ferrosmart-ml-dsa-key
   ferrotask-console-client-secret:
     file: ./secrets/ferrotask-console-client-secret
+  ferrosmart-upstream-key:
+    file: ./secrets/ferrosmart-upstream-key
+  keycloak-operator-password:
+    file: ./secrets/keycloak-operator-password
+  ferroehr-postgres-password:
+    file: ./secrets/ferroehr-postgres-password
+  ferroehr-password:
+    file: ./secrets/ferroehr-password
+  ferroehr-database-url:
+    file: ./secrets/ferroehr-database-url
 
 configs:
   dev-tls-sh:
@@ -518,16 +743,24 @@ configs:
       #!/bin/sh
       # The quickstart's development TLS (the `dev-tls` service), run once by
       # each `docker compose up`. It makes a development CA, NOT for anything
-      # real, and with it a server certificate for the name `postgres`, onto the
-      # postgres directory the database mounts. The CA's certificate goes onto
-      # the ca directory every client trusts, and the CA's key is discarded. A
-      # full set already in place is kept; a partial one is made again from a
-      # new CA, since the old CA's key is gone. Run as root, it hands the key to
-      # the postgres user at mode 0600, which the server requires of a key it
-      # owns (PostgreSQL 19 documentation, section 18.9). No specification
-      # governs the rest: our own design.
+      # real, and with it three server certificates: for the name `postgres`,
+      # onto the postgres directory the store's database mounts; for
+      # `ferroehr-postgres`, onto the directory the CDR's database mounts; and
+      # for `localhost`, onto the directory the CDR's listener mounts. The CA's
+      # certificate goes onto the ca directory every client trusts, and the
+      # CA's key is discarded. A full set already in place is kept; a partial
+      # one is made again from a new CA, since the old CA's key is gone. Run as
+      # root, it hands each key to the user that reads it at mode 0600, which
+      # PostgreSQL requires of a key it owns (PostgreSQL 19 documentation,
+      # section 18.9). No specification governs the rest: our own design.
       set -eu
-      if [ -f /postgres/server.pem ] && [ -f /postgres/server-key.pem ] && [ -f /ca/ca.pem ]; then
+      complete=true
+      for file in /ca/ca.pem /postgres/server.pem /postgres/server-key.pem \
+        /ferroehr-postgres/server.pem /ferroehr-postgres/server-key.pem \
+        /ferroehr/server.pem /ferroehr/server-key.pem; do
+        [ -f "$$file" ] || complete=false
+      done
+      if [ "$$complete" = true ]; then
         exit 0
       fi
       umask 077
@@ -537,21 +770,32 @@ configs:
         -subj /CN=ferrotask-quickstart-dev-ca \
         -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign \
         -keyout "$$work/ca-key.pem" -out "$$work/ca.pem" 2> /dev/null
-      openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
-        -subj /CN=postgres -keyout "$$work/server-key.pem" -out "$$work/server.csr" 2> /dev/null
-      printf '%s\n' 'subjectAltName = DNS:postgres' 'basicConstraints = critical, CA:FALSE' \
-        'keyUsage = critical, digitalSignature' 'extendedKeyUsage = serverAuth' > "$$work/server.ext"
-      openssl x509 -req -in "$$work/server.csr" -CA "$$work/ca.pem" -CAkey "$$work/ca-key.pem" \
-        -set_serial 1 -days 3650 -extfile "$$work/server.ext" -out "$$work/server.pem" 2> /dev/null
-      for file in ca/ca.pem postgres/server.pem; do
-        rm -f "/$$file"
-        cp "$$work/$${file#*/}" "/$$file"
-        chmod 0444 "/$$file"
-      done
-      rm -f /postgres/server-key.pem
-      cp "$$work/server-key.pem" /postgres/server-key.pem
-      chmod 0600 /postgres/server-key.pem
-      chown postgres:postgres /postgres/server-key.pem
+      rm -f /ca/ca.pem
+      cp "$$work/ca.pem" /ca/ca.pem
+      chmod 0444 /ca/ca.pem
+      # issue DIRECTORY NAME SUBJECT_ALT_NAME OWNER: a server certificate for
+      # NAME onto DIRECTORY, its key owned by OWNER.
+      serial=1
+      issue() {
+        openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+          -subj "/CN=$$2" -keyout "$$work/server-key.pem" -out "$$work/server.csr" 2> /dev/null
+        printf '%s\n' "subjectAltName = $$3" 'basicConstraints = critical, CA:FALSE' \
+          'keyUsage = critical, digitalSignature' 'extendedKeyUsage = serverAuth' > "$$work/server.ext"
+        openssl x509 -req -in "$$work/server.csr" -CA "$$work/ca.pem" -CAkey "$$work/ca-key.pem" \
+          -set_serial "$$serial" -days 3650 -extfile "$$work/server.ext" -out "$$work/server.pem" 2> /dev/null
+        serial=$$((serial + 1))
+        rm -f "$$1/server.pem" "$$1/server-key.pem"
+        cp "$$work/server.pem" "$$1/server.pem"
+        chmod 0444 "$$1/server.pem"
+        cp "$$work/server-key.pem" "$$1/server-key.pem"
+        chmod 0600 "$$1/server-key.pem"
+        chown "$$4" "$$1/server-key.pem"
+      }
+      issue /postgres postgres DNS:postgres postgres:postgres
+      issue /ferroehr-postgres ferroehr-postgres DNS:ferroehr-postgres postgres:postgres
+      # FerroEHR runs as the image's 65532 and is reached on the loopback of
+      # the namespace it shares with the server.
+      issue /ferroehr localhost DNS:localhost,IP:127.0.0.1 65532:65532
   # The two login roles, run once by the PostgreSQL image's entrypoint when it
   # initialises an empty data directory. psql reads each password from its
   # secret file, so it reaches neither the environment nor a command line.
@@ -604,6 +848,81 @@ configs:
         "id_token_signed_response_alg": "ML-DSA-65",
         "first_party": true
       }
+  # Keycloak's realm (SIGN-IN above), after the realm of FerroSMART's
+  # Keycloak example (app/ferrosmart/examples/keycloak/ferrosmart-realm.json
+  # there), with fixed ids: the invented user `operator`, its realm role, and
+  # FerroSMART as a confidential client that authenticates with a signed JWT
+  # Keycloak checks against FerroSMART's upstream key set. The placeholders
+  # take the password and FerroSMART's URLs at import.
+  keycloak-realm:
+    content: |
+      {
+        "id": "ferrotask",
+        "realm": "ferrotask",
+        "enabled": true,
+        "registrationAllowed": false,
+        "loginWithEmailAllowed": false,
+        "roles": {
+          "realm": [
+            { "id": "6a1e5c2b-4f0d-4c3a-8e9b-2d7f1a0b3c01", "name": "operator", "description": "An operator, whom FerroSMART's [[ferrosmart.role]] table grants the console's user/ scopes" }
+          ]
+        },
+        "users": [
+          {
+            "id": "6a1e5c2b-4f0d-4c3a-8e9b-2d7f1a0b3c10",
+            "username": "operator",
+            "enabled": true,
+            "email": "operator@example.org",
+            "emailVerified": true,
+            "firstName": "Example",
+            "lastName": "Operator",
+            "credentials": [
+              { "type": "password", "value": "$${FERROTASK_KEYCLOAK_OPERATOR_PASSWORD}", "temporary": false }
+            ],
+            "realmRoles": ["operator"]
+          }
+        ],
+        "clients": [
+          {
+            "id": "6a1e5c2b-4f0d-4c3a-8e9b-2d7f1a0b3c20",
+            "clientId": "ferrosmart",
+            "name": "FerroSMART",
+            "enabled": true,
+            "protocol": "openid-connect",
+            "publicClient": false,
+            "clientAuthenticatorType": "client-jwt",
+            "standardFlowEnabled": true,
+            "implicitFlowEnabled": false,
+            "directAccessGrantsEnabled": false,
+            "serviceAccountsEnabled": false,
+            "redirectUris": ["$${FERROTASK_KEYCLOAK_REDIRECT_URI}"],
+            "attributes": {
+              "pkce.code.challenge.method": "S256",
+              "use.jwks.url": "true",
+              "jwks.url": "$${FERROTASK_KEYCLOAK_JWKS_URL}",
+              "token.endpoint.auth.signing.alg": "RS256"
+            },
+            "fullScopeAllowed": true,
+            "protocolMappers": [
+              {
+                "id": "6a1e5c2b-4f0d-4c3a-8e9b-2d7f1a0b3c31",
+                "name": "roles",
+                "protocol": "openid-connect",
+                "protocolMapper": "oidc-usermodel-realm-role-mapper",
+                "config": {
+                  "claim.name": "roles",
+                  "multivalued": "true",
+                  "jsonType.label": "String",
+                  "id.token.claim": "true",
+                  "access.token.claim": "false",
+                  "userinfo.token.claim": "false",
+                  "introspection.token.claim": "false"
+                }
+              }
+            ]
+          }
+        ]
+      }
 
 volumes:
   ferrotask-state:
@@ -611,3 +930,6 @@ volumes:
   postgres-tls:
   dev-ca:
   postgres-data:
+  ferroehr-postgres-tls:
+  ferroehr-postgres-data:
+  ferroehr-tls:

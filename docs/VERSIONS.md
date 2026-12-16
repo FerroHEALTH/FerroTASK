@@ -87,6 +87,7 @@ Dependabot proposes its bumps.
 | Container base image | `gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5` | `docker/Dockerfile`, `docker/console/Dockerfile` |
 | Quickstart PostgreSQL image | `ghcr.io/ferrohealth/ferrotask-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e`, the GHCR mirror of `postgres:19.0` | `compose.yaml` |
 | Quickstart authorization server image | `ghcr.io/ferrohealth/ferrosmart:0.12.2@sha256:5162f2a301ee919bfd3417d00e9261f79cccdf649f7d79c3d2fca30dcefc464a`, FerroSMART's published image, pulled from the family's own registry as the reference CDR database image is | `compose.yaml` |
+| Quickstart login image | `quay.io/keycloak/keycloak:26.8.2@sha256:3879c623248408de29a5303178b5816c77e8dfef3890c361f8c0bbeaa979ba3b`, the Keycloak release and digest FerroSMART 0.12.2's `compose.keycloak.yaml` pins | `compose.yaml` |
 
 ## Container images (the end-to-end tests)
 
@@ -134,8 +135,8 @@ branch changes nothing main pulls.
 |---|---|---|
 | PostgreSQL test image | `ghcr.io/ferrohealth/ferrotask-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | PostgreSQL 18 test image | `ghcr.io/ferrohealth/ferrotask-mirror/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | `tools/ferrotask-testkit/src/containers/mod.rs` |
-| Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc10@sha256:a9b64f698b9673c88971cf860e0acf88ff131ae9369d87f365f0bc875cc01cbc` | `tools/ferrotask-testkit/src/containers/mod.rs` |
-| Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc10@sha256:54700b0803219d3ede01899f30d7dab0e9801bfbe0443d211fdb5f1fde1b84e0` | `tools/ferrotask-testkit/src/containers/mod.rs` |
+| Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc10@sha256:a9b64f698b9673c88971cf860e0acf88ff131ae9369d87f365f0bc875cc01cbc` | `tools/ferrotask-testkit/src/containers/mod.rs`, `compose.yaml` |
+| Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc10@sha256:54700b0803219d3ede01899f30d7dab0e9801bfbe0443d211fdb5f1fde1b84e0` | `tools/ferrotask-testkit/src/containers/mod.rs`, `compose.yaml` |
 | EHRbase image | `ghcr.io/ferrohealth/ferrotask-mirror/ehrbase/ehrbase:2.40.0@sha256:d2c1452b3456a3f3c8bb99db5b6b2c203388246a9b6667376033b9ed365ca732` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | EHRbase database image | `ghcr.io/ferrohealth/ferrotask-mirror/ehrbase/ehrbase-v2-postgres:16.2@sha256:abe14e8f9ba33cabc9946c6c17c5aa95b64b35387f266cd20a894149203196d7` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | Object store test image | `ghcr.io/ferrohealth/ferrotask-mirror/versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5` | `tools/ferrotask-testkit/src/containers/mod.rs` |

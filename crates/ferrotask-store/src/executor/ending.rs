@@ -13,8 +13,10 @@ use ferrotask_engine::execution::{
     self as execution_ops, Act, Concept, Ending, Loaded, Replace as ExecutionReplace,
     Retry as ExecutionRetry,
 };
+use ferrotask_engine::phase::Supplied;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -150,7 +152,9 @@ pub struct Replacing<'a> {
     /// The running execution.
     pub execution: Uuid,
     /// The newer definition version.
-    pub definition: &'a DefinitionId,
+    pub definition: &'a WorkPlan,
+    /// The parameter values the new execution starts with.
+    pub parameters: &'a [Supplied],
     /// Its content hash.
     pub artefact: &'a [u8; 32],
     /// Whether it is loaded in `published` or `release_candidate`.
@@ -202,6 +206,7 @@ pub async fn replace(
             plans: &plans,
             tasks: &open,
             definition: replacing.definition,
+            parameters: replacing.parameters,
             loaded: replacing.loaded,
             concept: replacing.concept,
             manifest: replacing.manifest,
@@ -227,7 +232,8 @@ pub async fn replace(
             holds: &replaced.old.holds,
             old_events: replaced.old.events.clone(),
             new: &replaced.new,
-            new_events: vec![replaced.created],
+            new_events: replaced.created,
+            new_values: &replaced.values,
             deployed: replacing.deployed,
         },
         recording,

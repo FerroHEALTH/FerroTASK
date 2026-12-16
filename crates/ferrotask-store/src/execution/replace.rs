@@ -10,6 +10,7 @@
 use super::{Change, ExecutionError, create, uuid, write};
 
 use ferrotask_engine::history::{self, Pending};
+use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::hold::Hold;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
@@ -38,6 +39,8 @@ pub struct Replacement<'a> {
     pub new: &'a WorkPlanExecution,
     /// The new execution's events, its creation first.
     pub new_events: Vec<Pending>,
+    /// The parameter values the new execution starts with.
+    pub new_values: &'a [ContextValue],
     /// The deployment of the new definition version it is created through.
     pub deployed: &'a Deployed,
 }
@@ -108,15 +111,31 @@ pub async fn replace(
         return Err(ExecutionError::NotANewVersion);
     }
     // NOTE: the new execution goes first, since the old one's replaced_by references it.
+    let mut new_events = replacement.new_events.into_iter();
+    let first: Vec<Pending> = new_events.by_ref().take(1).collect();
     create(
         tx,
         replacement.artefact,
         replacement.new,
-        replacement.new_events,
+        first,
         replacement.deployed,
         recording,
     )
     .await?;
+    let values: Vec<Pending> = new_events.collect();
+    if !values.is_empty() {
+        write(
+            tx,
+            new_id,
+            &Change {
+                values: replacement.new_values.iter().collect(),
+                ..Change::default()
+            },
+            values,
+            recording,
+        )
+        .await?;
+    }
     for hold in replacement.holds {
         crate::moves::insert_hold(tx, old_id, hold)
             .await

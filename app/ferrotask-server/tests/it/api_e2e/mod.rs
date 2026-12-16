@@ -17,6 +17,7 @@
 
 mod access;
 mod deployed;
+mod deployment_parameters;
 mod governance;
 mod journeys;
 mod operations;

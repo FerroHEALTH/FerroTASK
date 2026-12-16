@@ -40,6 +40,16 @@ async fn withdrawing_a_deployment_stops_new_executions_while_running_ones_contin
     deviates_on_ehrbase(&[655], CASE, Box::pin(withdrawn())).await;
 }
 
+// NOTE: PROC 2.0.0 draft, "Running executions and new definition versions": the new execution starts from its beginning, so it takes its parameters as create_execution does, from the request and then the deployment.
+#[tokio::test]
+async fn a_replacement_takes_its_parameters_from_the_request_and_the_deployment() {
+    const CASE: &str = "a_replacement_takes_its_parameters_from_the_request_and_the_deployment";
+    if !admitted(CASE) {
+        return;
+    }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(replaced())).await;
+}
+
 /// The work plan at `version` with the mandatory parameter `surgery` its
 /// timeline origin reads.
 fn scheduled(version: &str) -> Value {
@@ -162,5 +172,101 @@ async fn withdrawn() {
         StatusCode::CREATED,
         status,
         "the running execution continues: {activated}"
+    );
+}
+
+/// The `surgery` parameter value `at`, as a request supplies it.
+fn surgery(at: &str) -> Value {
+    json!([{"name": "surgery", "type": "Iso8601_date_time", "value": at}])
+}
+
+/// Replaces the running execution `old` with one of `scheduled ("1.1.0")`,
+/// with `more` in the request.
+async fn replace(case: &Case, old: &str, more: Value) -> (StatusCode, Value) {
+    let tag = case.tag(&format!("/work_plan_execution/{old}")).await;
+    let mut body = json!({
+        "definition": {"_type": "DEFINITION_ID", "value": definition_id("1.1.0")},
+        "time_zone": "Europe/Amsterdam",
+        "replaces": {"_type": "HIER_OBJECT_ID", "value": old}
+    });
+    for (name, value) in more.as_object().unwrap() {
+        body[name] = value.clone();
+    }
+    let response = case
+        .client
+        .post(case.url("/work_plan_execution"))
+        .header("Prefer", "return=identifier")
+        .header("If-Match", &tag)
+        .header("openehr-ehr-id", &case.ehr_id)
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    answer(response).await
+}
+
+/// Creates and activates an execution of `scheduled ("1.0.0")` with the
+/// `surgery` value the request gives, and answers its id.
+async fn running(case: &Case) -> String {
+    let (status, created) = case
+        .create(
+            &definition_id("1.0.0"),
+            json!({"parameters": surgery("2027-01-04T08:00:00")}),
+        )
+        .await;
+    assert_eq!(StatusCode::CREATED, status, "{created}");
+    let execution = created["uid"].as_str().unwrap().to_owned();
+    let tag = case.tag(&format!("/work_plan_execution/{execution}")).await;
+    let (status, activated) = case.activate(&execution, &tag).await;
+    assert_eq!(StatusCode::CREATED, status, "{activated}");
+    execution
+}
+
+/// The timeline origin of the replacement `created` once it is activated.
+async fn origin(case: &Case, created: &Value) -> Value {
+    let execution = created["uid"].as_str().unwrap().to_owned();
+    let tag = case.tag(&format!("/work_plan_execution/{execution}")).await;
+    let (status, activated) = case.activate(&execution, &tag).await;
+    assert_eq!(StatusCode::CREATED, status, "{activated}");
+    let (_, read) = case.get(&format!("/work_plan_execution/{execution}")).await;
+    read["timeline_origin"]["value"].clone()
+}
+
+async fn replaced() {
+    let case = Box::pin(case()).await;
+    loaded(&case, &scheduled("1.0.0")).await;
+    case.deployed("1.0.0").await;
+    let (first, second) = (running(&case).await, running(&case).await);
+    loaded(&case, &scheduled("1.1.0")).await;
+    let mut deployment = deploy("1.1.0");
+    deployment["parameters"] = json!([{
+        "_type": "NAMED_VALUE",
+        "name": "surgery",
+        "value": "2027-01-06T08:00:00"
+    }]);
+    let (status, deployed) = case.post("/deployment", &deployment).await;
+    assert_eq!(StatusCode::CREATED, status, "{deployed}");
+
+    let undeclared = json!([{"name": "flow", "type": "Integer", "value": 5}]);
+    let (status, refused) = replace(&case, &first, json!({"parameters": undeclared})).await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    assert_eq!("P-PARAMETER", code(&refused), "{refused}");
+    let (_, kept) = case.get(&format!("/work_plan_execution/{first}")).await;
+    assert_eq!("active", kept["status"], "the refusal ends nothing");
+
+    let (status, created) = replace(&case, &first, json!({})).await;
+    assert_eq!(StatusCode::CREATED, status, "{created}");
+    assert_eq!(
+        "2027-01-06T08:00:00+01:00",
+        origin(&case, &created).await,
+        "the deployment's value"
+    );
+    let given = json!({"parameters": surgery("2027-01-07T08:00:00")});
+    let (status, created) = replace(&case, &second, given).await;
+    assert_eq!(StatusCode::CREATED, status, "{created}");
+    assert_eq!(
+        "2027-01-07T08:00:00+01:00",
+        origin(&case, &created).await,
+        "the request's value before the deployment's"
     );
 }
