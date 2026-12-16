@@ -39,11 +39,11 @@ post-quantum form a standard defines; none of FerroTASK's rows lacks one.
 
 ## What FerroTASK does
 
-The listener comes from `ferrohealth-server` 0.16, which offers
+The listener comes from `ferrohealth-server` 0.17, which offers
 X25519MLKEM768 first in the TLS 1.3 key exchange, then X25519, P-256 and
 P-384 for a peer without it. The binary starts through its `run::Run`,
 which installs that provider as the rustls process default before the job
-runs (`ferrohealth-server` 0.16.5), so the terminology
+runs, so the terminology
 client and the object-lock sink, both over `reqwest`, take the same order,
 and the OTLP export's client takes the provider directly. `sqlx` builds the
 store's client from the aws-lc-rs default provider, which also offers
@@ -59,7 +59,7 @@ each provider's order.
 The listener, the terminology client and the OTLP export each agree on
 X25519MLKEM768 with a side that offers it and on X25519 with a
 classical-only one. The tests run against the family's test peer and probe,
-`ferrohealth_server::test_peer` in `ferrohealth-server` 0.16.4:
+`ferrohealth_server::test_peer` in `ferrohealth-server` 0.17:
 `the_listener_agrees_on_x25519mlkem768_and_still_on_x25519` probes the
 running binary's listener, and
 `the_terminology_client_prefers_x25519mlkem768_and_falls_back_to_x25519`

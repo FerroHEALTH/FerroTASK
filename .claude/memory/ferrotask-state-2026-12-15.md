@@ -1,6 +1,6 @@
 ---
 name: ferrotask-state-2026-12-15
-description: FerroTASK state on 2026-12-15 that the tracker does not spell out: v0.0.5 is tagged with a draft release, the v0.0.6 timing call, the builder as its own app, the review follow-ups across repos, the pgp wait and the measured performance
+description: FerroTASK state on 2026-12-15 that the tracker does not spell out: v0.0.5 released, one console with a definitions area and an operations area, the v0.0.6 and v0.0.7 split, the rPGP move, FerroUI 0.6.12, the owner's overnight hand-over and the measured performance
 metadata:
   type: project
 ---
@@ -8,16 +8,18 @@ metadata:
 <!-- SPDX-FileCopyrightText: Cadasto B.V. -->
 <!-- SPDX-License-Identifier: BUSL-1.1 -->
 
-**v0.0.5 is tagged at `922ad23d`, but not finished.** Its container images are published. The GitHub release is still a draft and the v0.0.5 milestone is still open, because the release A/B performance gate could not judge a 60 s window. #1033 fixed the gate by measuring 480 s. The fix ships forward in the next release, because a pushed tag is never moved ([[never-delete-tags]]).
+**v0.0.5 is released.** The GitHub release was published on 2026-12-15 and is marked Latest, and the v0.0.5 milestone is closed. #1033 made the release A/B performance gate measure 480 s, so a later release's gate can judge its window.
 
-**Owner decision pending:** whether to cut a quick v0.0.6 now (which moves the console to v0.0.7) or to wait until the console work is in.
+**One console, two areas (owner, 2026-12-15, #1036).** `app/ferrotask-console` holds a definitions area, where an author writes and reads work plans, task definitions and decision modules, and an operations area, where an operator runs the service. It is one SMART App Launch 2.2.0 app with standalone and EHR launch and no patient context. `docs/architecture.md` section 12 records it.
 
-**#1036, the builder:** a SMART App Launch 2.2.0 client with standalone and EHR launch, used to author work plans and task definitions only. It reads no patient data and is drawn on FerroUI. It is its own app, not a console mode (decided on #1036): the console keeps its OIDC operator sign-in and its no-patient-data guarantee rests on the app's shape.
+**Publication is signed outside FerroTASK (#1062).** The console authors `development` and `release_candidate` versions only; a trusted signer signs a `published` definition with `ferrotask artefact sign` (#1081), and the loader verifies it against one `[[keys.artefact_trust]]` section for plans and modules (#1080). Sections 10.2, 12 and 19 carry it.
 
-**#84, the v0.0.6 review:** its fourteen findings are fixed in the record by #1039. Follow-ups: #1038 (problem types in the OpenAPI document), FerroHEALTH/FerroSMART#1253 (`private_key_jwt` in `ferrohealth-session`; the console uses a client secret until then) and FerroHEALTH/FerroUI#724 (the plan graph component, which #88 waits on).
+**The milestones.** v0.0.6 is the operator console: its operator API, its image, and the store, API and family fixes. v0.0.7 is the console's definitions area: SMART launch, authoring validated by dry run, signed publication, the plan graph and theme on FerroUI 0.6.12, and journeys. v0.1.0 is the first stable release. Section 18 draws them.
 
-**pgp 0.22 (#1035)** waits on FerroHEALTH/FerroSYS#677: `ferrohealth-openpgp-pq` 0.1.0 pins pgp 0.21, so both move together once its 0.2.0 is out.
+**Family moves.** rPGP 0.22 with `ferrohealth-openpgp-pq` 0.2.0 landed together (#1071). FerroUI v0.6.12, with the plan graph (FerroHEALTH/FerroUI#724) and the FerroTASK theme, was released on 2026-12-15, and #1065 takes it. The `ferrohealth-session` gaps the console waits on are FerroHEALTH/FerroSMART#1253, #1254 and #1255.
+
+**The owner's hand-over.** On the night of 2026-12-15 the owner left the orchestrator in full control: it works the tracker, the docs and the worktree cleanup without asking, within the hard rules.
 
 **Performance, as measured:** CPU per request fell from 35.8 to 6.4 ms, idle transactions from 12.6 to 1.78 a second, and allocations per commit from 83 to 26. The commit-lane allocation budget is the test `crates/ferrotask-cdr/tests/body` (ceiling 30). The listing runs one SQL statement per page.
 
-**How to apply:** read this before the next FerroTASK release or v0.0.6 planning step; finish v0.0.5's release and milestone once its gate can be judged, and keep the budgets above as the floor a change must not regress.
+**How to apply:** read this before the next FerroTASK release or milestone planning step, and keep the budgets above as the floor a change must not regress.

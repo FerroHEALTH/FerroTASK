@@ -139,8 +139,10 @@ It extends the SMART on openEHR resource types of the PROC binding by `admin-<ar
 |===
 |Type |Pattern over |`c` |`r` |`u` |`d` |`s`
 
-|`admin-` |the area, such as `setting`, `halt` or `subscription` |propose or set |read |decide |withdraw, release or end |list
+|`admin-` |the area, such as `setting`, `halt`, `subscription` or `operator` |propose or set |read |decide |withdraw, release or end |list
 |===
+
+The `operator` area is read only: `admin-operator.r` with the operator role reads the operator API under `/ferrotask/operator/v1`, outside the drafts' bindings, which shows running instances with no patient's identity and writes an access record for every view (`docs/architecture.md` sections 11.5 and 12).
 
 == Contests
 
