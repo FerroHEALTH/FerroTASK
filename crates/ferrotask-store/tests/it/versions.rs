@@ -197,6 +197,7 @@ async fn restart_with(
             old_events: pending([ended]),
             new: &created,
             new_events: pending([events::created(0, new, EHR, Some(old))]),
+            new_values: &[],
             deployed: &deployment,
         },
         recording(Some(&SUBJECT)),

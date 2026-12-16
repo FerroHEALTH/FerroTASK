@@ -18,7 +18,6 @@ use ferrotask_store::history::{self};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use ferrotask_testkit::cdr::FixtureCdr;
-use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
@@ -367,11 +366,8 @@ async fn a_replacement_takes_a_newer_version_of_the_complete_identifier_and_no_o
     activate(&store, &plan, &key).await.unwrap();
     let (caller, at) = (nurse(), at());
     let replace = |artefact: &'static [u8; 32], value: &str| {
-        let definition: DefinitionId = serde_json::from_value(json!({
-            "_type": "DEFINITION_ID",
-            "value": value
-        }))
-        .unwrap();
+        let mut definition = sequential();
+        value.clone_into(&mut definition.definition_id.value);
         (artefact, definition)
     };
     for (artefact, definition, replaced) in [
@@ -396,6 +392,7 @@ async fn a_replacement_takes_a_newer_version_of_the_complete_identifier_and_no_o
             Replacing {
                 execution: EXECUTION,
                 definition: &definition,
+                parameters: &[super::volume()],
                 artefact,
                 loaded: Loaded::Usable,
                 concept: Concept::Same,
