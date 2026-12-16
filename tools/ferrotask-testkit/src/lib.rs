@@ -23,8 +23,7 @@
 //! corpora alike. [`statements`] counts a role's SQL statements and holds
 //! them to the committed ceilings of the perf gate's count gates, and
 //! [`timed`] admits the timed gates of the perf lane and reads their p99.
-//!
-//! [`timed`] admits the timed gates of the perf lane and reads their p99.
+//! [`signer`] publishes a test artefact under a key generated for the case.
 //!
 //! No specification governs the test topology: our own design, after
 //! FerroPIX's and FerroBRIDGE's testkits.
@@ -38,6 +37,7 @@ pub mod object_store;
 pub mod pass_list;
 pub mod pins;
 pub mod seed;
+pub mod signer;
 pub mod standby;
 pub mod statements;
 pub mod systems;

@@ -1,0 +1,1 @@
+- Every operator API route accepts exactly the query parameters its OpenAPI document names and refuses any other, and a named-once parameter given twice, with `400` naming the parameter. `read_queues` and `get_execution` take none. Paging parameters are read percent-decoded, as every other query parameter is.

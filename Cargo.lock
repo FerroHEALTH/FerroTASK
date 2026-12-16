@@ -2439,9 +2439,11 @@ dependencies = [
 name = "ferrotask-testkit"
 version = "0.0.0"
 dependencies = [
+ "aws-lc-rs",
  "base64 0.23.1",
  "ferrohealth-smart",
  "ferrotask-engine",
+ "ferrotask-tp",
  "http",
  "jiff 1.1.1",
  "openehr-rm",
@@ -2465,6 +2467,9 @@ dependencies = [
 name = "ferrotask-tp"
 version = "0.0.0"
 dependencies = [
+ "aws-lc-rs",
+ "base64 0.23.1",
+ "ferrohealth-openpgp-pq",
  "ferrotask-engine",
  "ferrotask-testkit",
  "hex",
@@ -2476,6 +2481,7 @@ dependencies = [
  "openehr-lang",
  "openehr-proc",
  "openehr-rm",
+ "serde",
  "serde_json",
  "serde_path_to_error",
  "sha2 0.11.3",

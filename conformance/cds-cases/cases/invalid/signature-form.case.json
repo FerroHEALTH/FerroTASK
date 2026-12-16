@@ -1,0 +1,24 @@
+{
+  "suite": "invalid",
+  "rule": "L-SIGNATURE-FORM",
+  "title": "A published module whose only signature, by a trusted key, is no JWS of its format",
+  "trust": true,
+  "module": {
+    "base": "sepsis_screen",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/authentication/signatures/0/value",
+        "value": "AAAA"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-SIGNATURE-FORM",
+        "pointer": "/authentication/signatures/0"
+      }
+    ]
+  }
+}

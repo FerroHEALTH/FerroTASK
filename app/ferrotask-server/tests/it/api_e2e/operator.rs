@@ -350,3 +350,47 @@ async fn sorted() {
         "the page after the one execution is empty: {text}"
     );
 }
+
+#[tokio::test]
+async fn each_operator_route_refuses_an_unknown_or_repeated_query_parameter_by_name() {
+    const CASE: &str = "each_operator_route_refuses_an_unknown_or_repeated_query_parameter_by_name";
+    if !admitted(CASE) {
+        return;
+    }
+    Box::pin(unadmitted()).await;
+}
+
+async fn unadmitted() {
+    let case = Box::pin(case()).await;
+    let (log, records) = crate::access::memory();
+    let (base, _server, token, _keys) = operator_api(&case, &log).await;
+    let execution = "0b5a6f1e-7c2d-4e8a-9f10-3c4d5e6f7a8b";
+    let history = format!("/work_plan_execution/{execution}/history");
+    let one = format!("/work_plan_execution/{execution}");
+    for (path, repeated) in [
+        ("/work_plan_execution", Some("fetch")),
+        (one.as_str(), None),
+        (history.as_str(), Some("offset")),
+        ("/deployment", Some("fetch")),
+        ("/queue", None),
+        ("/acceptance_rate", Some("sort")),
+        ("/operator_action", Some("order")),
+    ] {
+        let unknown = format!("{path}?page_size=2");
+        let (status, body, text) = read(&case, &base, &unknown, &token).await;
+        assert_eq!(StatusCode::BAD_REQUEST, status, "{unknown}: {text}");
+        assert_eq!("P-REQUEST", code(&body), "{unknown}");
+        assert!(text.contains("page_size"), "{unknown}: {text}");
+        if let Some(name) = repeated {
+            let twice = format!("{path}?{name}=1&{name}=1");
+            let (status, body, text) = read(&case, &base, &twice, &token).await;
+            assert_eq!(StatusCode::BAD_REQUEST, status, "{twice}: {text}");
+            assert_eq!("P-REQUEST", code(&body), "{twice}");
+            assert!(text.contains(name), "{twice}: {text}");
+        }
+    }
+    assert!(
+        records.records().is_empty(),
+        "a refused query reads no instance and stores no access record"
+    );
+}

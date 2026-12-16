@@ -526,9 +526,8 @@ does it with no I/O, from the sources a `LoadContext` hands it:
   member, a wrong shape or an unknown language version refused (master12,
   "JSON form");
 - the identifier, lifecycle state and version modifier checked, and a
-  `published` module's digest and signature verified under a key the
-  deployment trusts for the signer's namespace (master12, "Digests and
-  signatures");
+  `published` module's digest and signature verified under
+  `[[keys.artefact_trust]]` (master12, "Digests and signatures");
 - every import resolved by its pin and digest, with no cycle, and its
   inputs bound (master03, "Imports and visibility");
 - the dependency manifest checked against the templates the CDR serves:
@@ -582,10 +581,11 @@ execution.
 
 A definition is stored as its canonical form, RFC 8785 over its JSON form
 with `authentication` left out (`ferrotask_tp::canonical`, shared with the
-decision modules), and its `authentication` beside it. A `published`
-definition loads only with the digest of that form, a signature and an
-approval, none loads in `rejected` (rule D9), and `create_execution`
-refuses a published one with no approval of its digest (`P-NOT-APPROVED`).
+decision modules), and its `authentication` beside it. A `published` one
+loads only with that form's digest, an approval and a signature verified
+under `[[keys.artefact_trust]]` (`L-SIGNATURE-SIGNER`, `L-SIGNATURE-FORM`,
+`L-SIGNATURE`); none loads in `rejected` (rule D9), and `create_execution`
+refuses one with no approval of its digest (`P-NOT-APPROVED`).
 
 ### 7.2 The three phases
 
@@ -2923,9 +2923,9 @@ cards; discovery is a view of the deployments' `TRIGGER_BINDING`s.
   deployment names), its `service_id` the service id, titled by the module's
   concept and described by its purpose. A deployment of a decision module
   states, as its settings, its `triggers`, its `language`, its parameter
-  values and the data category of its decision records; a module whose approval is in force
-  serves, loaded against the OPTs its approval names with the
-  `[[keys.module_trust]]` keys (section 25.11). FerroTASK's own design.
+  values and the data category of its decision records; a module whose
+  approval is in force serves, loaded against the OPTs its approval names
+  under `[[keys.artefact_trust]]` (section 25.11). FerroTASK's own design.
 - **A service call** resolves the hook's `context.patientId` to an EHR id
   through `GET /ehr?subject_id&subject_namespace` with a configured namespace,
   evaluates through the evaluation service, and answers cards. FerroTASK
@@ -3491,8 +3491,8 @@ writes the published identifier, the published form's canonical digest,
 the signature and the approval of that digest, whose approver is no author
 `description` names (10.2). The result is uploaded here or by
 `POST /definition`, and the loader verifies it against
-`[[keys.artefact_trust]]`, one section for plans and modules (25.11, #1080,
-planned). Granting follows 10.2; deploying stays in operations.
+`[[keys.artefact_trust]]`, one section for plans and modules (25.11).
+Granting follows 10.2; deploying stays in operations.
 
 **Operations: no patient's identity and no clinical data.** No patient
 name, identifier, EHR id or clinical value appears on any page, and the
@@ -4890,7 +4890,7 @@ names every change.
 | `[telemetry]` | bootstrap | the console filter and the OTLP export, needed to report a start that fails |
 | `[store]` | bootstrap | the application, owner and retention store URLs with their `_file` secrets, and the pool size: how the process reaches the settings at all |
 | `[journal] sink` | bootstrap | the location of the published-head sink (8.5); a restore checks the store against it, so it cannot live in the store it checks |
-| `[keys]` | bootstrap | every key source: the lookup keys, the key-encryption key, the process role's journal key, the three roles' journal certificates a replay verifies against (`journal_certificates_file`), the anchor signing key (8.5), each of the algorithm section 26 requires, and the public keys a `published` decision module's signature verifies under, by signer namespace (`[[keys.module_trust]]`, 6.8; one `[[keys.artefact_trust]]` section for plans and modules is planned, #1080), which only the operator who runs the deployment changes, in the file, read at start; a newly trusted key admits no module by itself, since every module also waits for its clinical approver (10.2), the second person the change needs; keys never enter the store |
+| `[keys]` | bootstrap | every key source: the lookup keys, the key-encryption key, the process role's journal key, the three roles' journal certificates a replay verifies against (`journal_certificates_file`), the anchor signing key (8.5), each of the algorithm section 26 requires, and the public keys a `published` decision module's or definition's signature verifies under, by signer namespace (`[[keys.artefact_trust]]`, 6.8 and 7.1), which only the operator who runs the deployment changes, in the file, read at start; a newly trusted key admits no artefact by itself, since every artefact also waits for its clinical approver (10.2), the second person the change needs; keys never enter the store |
 | `[credentials]` | bootstrap | the service identity's client key and mTLS certificate for the CDR (9.5), the privacy role's own CDR client credentials under `[credentials.privacy_cdr]` (8.5), each CDR identity `ferrohealth-smart`'s `oauth` table (`issuer` or `token_endpoint`, `client_id`, `client_auth = "private_key_jwt"`, `private_key_file`, `kid`) and the family's outbound `tls` table (`trust_roots_file`, `client_identity_file`), and the client credentials of the terminology server and of each external system, as `_file` secrets, and under `[credentials.outbound]` the family's outbound `tls` table an `https` call to a peer the runtime names verifies against, such as an event subscription's endpoint, and under `[[credentials.systems]]` one entry per external system or organisation, its `service` name or its `organisation`'s `PARTY_REF` with its `endpoint`, the family's outbound table (origin `url`, TLS, credential and retry) |
 | `[auth]` | bootstrap | `ferrohealth-smart`'s section: each authorisation server whose tokens the resource server trusts, with its audience (11.5), and the `post_quantum_only` switch, on unless set (26); beside it `public_url`, FerroTASK's public base URL, the default audience and the base of each CDS Hooks endpoint URL a client's JWT names (11.2), and `administrator_claim`, the role that names the administrator: without them no operator can sign in to make the first change |
 | `[audit]` | bootstrap | the audit record repository of `ihe-atna` with its credentials, the spool directory and the category map (11.5): every runtime settings step writes its access record through this lane, so the lane cannot be configured from the settings it records |

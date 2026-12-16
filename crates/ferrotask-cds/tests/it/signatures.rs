@@ -4,7 +4,9 @@
 //! A published module's authentication (CDS 3.0.0 draft, master12, Digests
 //! and signatures): its digest over the canonical form, and an `openpgp` or
 //! `jws` signature that verifies under a key the deployment trusts for the
-//! signer's namespace, else `L-SIGNATURE`.
+//! signer's namespace. A module none of whose signatures verifies is
+//! refused at each signature with `L-SIGNATURE-SIGNER`, `L-SIGNATURE-FORM`
+//! or `L-SIGNATURE`, the code of the first check it fails (master13).
 
 #![expect(
     clippy::disallowed_types,
@@ -19,8 +21,8 @@ use ferrohealth_openpgp_pq::key::Key;
 use ferrohealth_openpgp_pq::mode::Mode;
 use ferrotask_cds::refusal::LoadCode;
 use ferrotask_cds::set::{LoadFailure, ModuleSet};
-use ferrotask_cds::trust::{Keyring, MlDsa, TrustedKey};
 use ferrotask_tp::canonical::{DigestAlgorithm, artefact_bytes};
+use ferrotask_tp::trust::{Keyring, MlDsa, TrustedKey};
 use serde_json::{Value, json};
 
 use crate::fixture::{example, load_into};
@@ -72,8 +74,8 @@ fn load(module: &Value, keyring: &Keyring) -> Result<(), LoadFailure> {
     load_into(&mut ModuleSet::default(), module, keyring)
 }
 
-fn refused_with_signature(result: Result<(), LoadFailure>) -> bool {
-    matches!(result, Err(LoadFailure::Refused(error)) if error.refusals().iter().any(|r| r.code == LoadCode::Signature && r.pointer == "/authentication/signatures"))
+fn refused_with(result: Result<(), LoadFailure>, code: LoadCode) -> bool {
+    matches!(result, Err(LoadFailure::Refused(error)) if error.refusals().iter().any(|r| r.code == code && r.pointer == "/authentication/signatures/0"))
 }
 
 #[test]
@@ -99,12 +101,18 @@ fn an_openpgp_signature_verifies_only_under_a_trusted_key() {
         TrustedKey::OpenPgp(Box::new(key.certificate().clone())),
     );
     load(&module, &trusted).expect("a trusted signature loads");
-    assert!(refused_with_signature(load(&module, &Keyring::default())));
+    assert!(refused_with(
+        load(&module, &Keyring::default()),
+        LoadCode::SignatureSigner
+    ));
     let elsewhere = Keyring::default().with_key(
         "org.other",
         TrustedKey::OpenPgp(Box::new(key.certificate().clone())),
     );
-    assert!(refused_with_signature(load(&module, &elsewhere)));
+    assert!(refused_with(
+        load(&module, &elsewhere),
+        LoadCode::SignatureSigner
+    ));
 }
 
 #[test]
@@ -135,10 +143,10 @@ fn a_detached_unencoded_jws_verifies_under_its_kid() {
         )
     };
     load(&module, &trusted("content-2027")).expect("a trusted signature loads");
-    assert!(refused_with_signature(load(
-        &module,
-        &trusted("content-2026")
-    )));
+    assert!(refused_with(
+        load(&module, &trusted("content-2026")),
+        LoadCode::SignatureSigner
+    ));
 }
 
 #[test]
@@ -164,5 +172,27 @@ fn a_signature_over_other_bytes_does_not_verify() {
         "org.example",
         TrustedKey::OpenPgp(Box::new(key.certificate().clone())),
     );
-    assert!(refused_with_signature(load(&module, &trusted)));
+    assert!(refused_with(load(&module, &trusted), LoadCode::Signature));
+}
+
+#[test]
+fn a_value_by_a_trusted_key_that_is_no_openpgp_signature_is_refused_with_l_signature_form() {
+    let mut module = publishable();
+    let key = Key::generate(&["Example <content@example.org>"]).expect("a key");
+    authenticate(
+        &mut module,
+        &signature(
+            "openpgp",
+            &hex::encode(key.fingerprint().as_bytes()),
+            &STANDARD.encode(b"no signature packet"),
+        ),
+    );
+    let trusted = Keyring::default().with_key(
+        "org.example",
+        TrustedKey::OpenPgp(Box::new(key.certificate().clone())),
+    );
+    assert!(refused_with(
+        load(&module, &trusted),
+        LoadCode::SignatureForm
+    ));
 }

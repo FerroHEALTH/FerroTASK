@@ -44,6 +44,7 @@ use ferrotask_tp::read::read;
 use ferrotask_tp::refusal::Refusal;
 use ferrotask_tp::rules::{self, Ports};
 use ferrotask_tp::source::{DefinitionSource, ModuleSource};
+use ferrotask_tp::trust::Keyring;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde::Serialize;
@@ -55,11 +56,14 @@ use crate::api::error::{ApiError, Code, Terminology, proc};
 use crate::api::{Principal, Shared};
 use crate::settings::rights::Role;
 
-/// One refusal of a definition, as the API answers it: the rule, the
-/// invariant when it is one, the JSON pointer and what breaks it.
+/// One refusal of an artefact, as the API answers it: the rule or load
+/// code, the invariant when it is one, the JSON pointer and what breaks it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Finding {
-    /// The rule, such as `D4`.
+    /// The terminology the code belongs to.
+    #[serde(skip)]
+    pub terminology: Terminology,
+    /// The rule or load code, such as `D4` or `L-SIGNATURE`.
     pub rule: String,
     /// The invariant's name, when the refusal is one.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -91,8 +95,15 @@ impl Finding {
 
 impl From<&Refusal> for Finding {
     fn from(refusal: &Refusal) -> Self {
+        // NOTE: PROC 2.0.0 draft, "Approval and publication": a D9 signature check is reported by its CDS load code.
+        let terminology = if refusal.signature().is_some() {
+            Terminology::Cds
+        } else {
+            Terminology::Proc
+        };
         Self {
-            rule: refusal.rule().to_string(),
+            terminology,
+            rule: refusal.code().to_owned(),
             invariant: refusal.invariant(),
             path: refusal.path.clone(),
             reason: refusal.fault.to_string(),
@@ -112,12 +123,12 @@ pub(super) struct ValidationReport {
 }
 
 impl ValidationReport {
-    /// The report of `findings`, each coded in `terminology`.
-    pub(super) fn of(terminology: Terminology, findings: &[Finding]) -> Self {
+    /// The report of `findings`, each coded in its terminology.
+    pub(super) fn of(findings: &[Finding]) -> Self {
         Self {
             refusals: findings
                 .iter()
-                .map(|finding| Code::check(terminology, finding.rule.clone()).coded())
+                .map(|finding| Code::check(finding.terminology, finding.rule.clone()).coded())
                 .collect(),
             pointers: findings
                 .iter()
@@ -225,15 +236,18 @@ async fn stored_modules(conn: &mut PgConnection) -> Result<Modules, ApiError> {
 
 /// Reads `body` and checks it against the definition rules, with its
 /// dependencies resolved against `definitions` and its decision calls
-/// against `modules`.
+/// against `modules`, and a published definition's signatures verified
+/// under `keyring`.
 fn check(
     body: &[u8],
     definitions: &Stored,
     modules: &Modules,
+    keyring: &Keyring,
 ) -> Result<ProcDefinition, Vec<Finding>> {
     let definition = read(body).map_err(|error| {
         // NOTE: PROC 2.0.0 draft, "Definition rules": a member the class model does not define breaks D1.
         vec![Finding {
+            terminology: Terminology::Proc,
             rule: "D1".to_owned(),
             invariant: None,
             path: error.pointer().to_owned(),
@@ -246,12 +260,14 @@ fn check(
             definitions,
             modules,
             expressions: &ProcExpressions,
+            keyring,
         },
     );
     match rules::template::check(&definition, &ferrotask_tp::template::Templates::default()) {
         Ok(more) => refusals.extend(more),
         Err(error) => {
             return Err(vec![Finding {
+                terminology: Terminology::Proc,
                 rule: "D7".to_owned(),
                 invariant: None,
                 path: String::new(),
@@ -413,11 +429,11 @@ async fn validate(api: &Shared, principal: &Principal, body: &[u8]) -> Result<Re
     let definitions = stored(&mut conn).await?;
     principal.authorise_as(family(ArtefactKind::Tp), &declared(body))?;
     let modules = stored_modules(&mut conn).await?;
-    let refusals = match check(body, &definitions, &modules) {
+    let refusals = match check(body, &definitions, &modules, &api.artefact_trust) {
         Ok(_loads) => Vec::new(),
         Err(refusals) => refusals,
     };
-    let report = ValidationReport::of(Terminology::Proc, &refusals);
+    let report = ValidationReport::of(&refusals);
     Ok(binding::read(&report, None))
 }
 
@@ -433,22 +449,28 @@ async fn checked(api: &Shared, body: &[u8]) -> Result<(ProcDefinition, String, S
     let definitions = stored(&mut conn).await?;
     let modules = stored_modules(&mut conn).await?;
     drop(conn);
-    let definition = check(body, &definitions, &modules).map_err(|refusals| {
-        ApiError::rules(
-            "the definition breaks one or more definition rules",
-            refusals
-                .iter()
-                .map(|finding| (finding.rule.clone(), finding.line()))
-                .collect(),
-        )
-    })?;
+    let definition =
+        check(body, &definitions, &modules, &api.artefact_trust).map_err(|refusals| {
+            ApiError::coded(
+                "the definition breaks one or more definition rules",
+                refusals
+                    .iter()
+                    .map(|finding| {
+                        (
+                            Code::check(finding.terminology, finding.rule.clone()),
+                            finding.line(),
+                        )
+                    })
+                    .collect(),
+            )
+        })?;
     let id = definition_id(&definition).to_owned();
     let version = version_label(
         &ferrotask_tp::id::definition_id(&id)
             .map_err(|error| {
-                ApiError::rules(
+                ApiError::coded(
                     error.to_string(),
-                    vec![("D2".to_owned(), "D2 /definition_id".to_owned())],
+                    vec![(Code::rule("D2"), "D2 /definition_id".to_owned())],
                 )
             })?
             .version,

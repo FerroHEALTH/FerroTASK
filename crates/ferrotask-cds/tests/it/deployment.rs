@@ -15,8 +15,8 @@
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::refusal::LoadCode;
 use ferrotask_cds::set::ModuleSet;
-use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::governance::Deployment;
+use ferrotask_tp::trust::Keyring;
 use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
 use openehr_cds::draft::cds_3_0::result::named_value::NamedValue;

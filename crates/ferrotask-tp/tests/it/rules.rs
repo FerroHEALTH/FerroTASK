@@ -12,7 +12,6 @@
 
 use std::collections::BTreeSet;
 
-use ferrotask_tp::library::Library;
 use ferrotask_tp::refusal::Rule;
 use openehr_cds::draft::cds_3_0::module::module_kind::ModuleKind;
 use serde_json::{Value, json};
@@ -593,7 +592,7 @@ fn d3_a_published_definition_naming_a_modified_module_is_refused() {
     let mut modules = Modules::example();
     modules.add(modified, ModuleKind::Decision);
     let Err(ferrotask_tp::library::LoadError::Refused(found)) =
-        validate_in(&Library::default(), &modules, &document)
+        validate_in(&crate::support::library(), &modules, &document)
     else {
         panic!("refused");
     };
@@ -656,7 +655,7 @@ fn d4_an_assignment_is_refused() {
 fn d5_a_module_that_is_not_loaded_is_refused() {
     let document = example();
     let Err(ferrotask_tp::library::LoadError::Refused(found)) =
-        validate_in(&Library::default(), &Modules::default(), &document)
+        validate_in(&crate::support::library(), &Modules::default(), &document)
     else {
         panic!("refused");
     };
@@ -741,6 +740,9 @@ fn d1_a_branch_id_outside_its_pattern_is_refused() {
 fn d9_an_authentication_whose_digest_is_not_the_canonical_forms_is_refused() {
     let mut document = crate::support::published();
     document["name"]["value"] = "Sepsis screening, changed after its approval".into();
+    let changed = ferrotask_tp::canonical::artefact_bytes(&document).unwrap();
+    document["authentication"]["signatures"][0]["value"] =
+        crate::support::SIGNER.jws(&changed).unwrap().into();
     assert_refused(&document, Rule::D9, "/authentication/digest", None);
 }
 

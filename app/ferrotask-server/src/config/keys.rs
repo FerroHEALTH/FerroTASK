@@ -20,10 +20,12 @@
 //! halves, so the file is no secret. `[[keys.lookup]]`
 //! lists the retained lookup keys and `[keys.kek]` names the
 //! key-encryption key, each 256 bits written as 64 hexadecimal digits.
-//! `[[keys.module_trust]]` names each key a `published` decision module's
-//! signature verifies under, by signer namespace, an ML-DSA public key in a
+//! `[[keys.artefact_trust]]` names each key the signature of a `published`
+//! decision module or Task Planning definition verifies under, by signer
+//! namespace, an ML-DSA public key in a
 //! JSON Web Key of key type `AKP` (RFC 9964) as `artefact check --trust`
-//! reads it (CDS 3.0.0 draft master12, "Digests and signatures"). No
+//! reads it (CDS 3.0.0 draft master12, "Digests and signatures"; PROC 2.0.0
+//! draft, "Approval and publication"). No
 //! specification governs this: our own design.
 
 use std::path::{Path, PathBuf};
@@ -78,17 +80,17 @@ pub struct KeysSection {
     /// The key-encryption key, 256 bits written as 64 hexadecimal digits.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kek: Option<SecretKeySection>,
-    /// The keys the deployment trusts for the decision modules each signer
-    /// namespace publishes.
+    /// The keys the deployment trusts for the decision modules and Task
+    /// Planning definitions each signer namespace publishes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub module_trust: Vec<ModuleTrustSection>,
+    pub artefact_trust: Vec<ArtefactTrustSection>,
 }
 
-/// One `[[keys.module_trust]]` entry: a signer namespace and the public key
+/// One `[[keys.artefact_trust]]` entry: a signer namespace and the public key
 /// file trusted for it.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct ModuleTrustSection {
+pub struct ArtefactTrustSection {
     /// The signer namespace, such as `org.example`.
     pub namespace: String,
     /// The file holding the public key, a JSON Web Key of key type `AKP`.
@@ -129,8 +131,9 @@ pub struct KeySettings {
     /// The key-encryption key, when it is configured, shared by the lanes
     /// that open subject keys.
     pub kek: Option<Arc<Kek>>,
-    /// The keys a `published` decision module's signature verifies under.
-    pub module_trust: ferrotask_cds::trust::Keyring,
+    /// The keys a `published` decision module's or definition's signature
+    /// verifies under.
+    pub artefact_trust: ferrotask_tp::trust::Keyring,
 }
 
 impl KeysSection {
@@ -215,9 +218,9 @@ impl KeysSection {
                 })
             })
             .transpose()?;
-        let mut module_trust = ferrotask_cds::trust::Keyring::default();
-        for (index, entry) in self.module_trust.iter().enumerate() {
-            let key = format!("keys.module_trust.{index}");
+        let mut artefact_trust = ferrotask_tp::trust::Keyring::default();
+        for (index, entry) in self.artefact_trust.iter().enumerate() {
+            let key = format!("keys.artefact_trust.{index}");
             if entry.namespace.is_empty() {
                 return Err(Error::Value {
                     key,
@@ -229,11 +232,11 @@ impl KeysSection {
                 rule: "it must name a readable key file",
             })?;
             let trusted =
-                ferrotask_cds::trust::TrustedKey::from_jwk(&jwk).map_err(|_refused| Error::Value {
+                ferrotask_tp::trust::TrustedKey::from_jwk(&jwk).map_err(|_refused| Error::Value {
                     key,
                     rule: "the file must hold an ML-DSA public key as a JSON Web Key of key type AKP",
                 })?;
-            module_trust = module_trust.with_key(entry.namespace.clone(), trusted);
+            artefact_trust = artefact_trust.with_key(entry.namespace.clone(), trusted);
         }
         Ok(KeySettings {
             journal,
@@ -242,7 +245,7 @@ impl KeysSection {
             anchor_certificates: AnchorCertificates(certificates),
             lookup,
             kek,
-            module_trust,
+            artefact_trust,
         })
     }
 }
