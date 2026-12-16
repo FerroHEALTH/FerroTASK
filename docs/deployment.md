@@ -304,8 +304,10 @@ A `published` work plan, task definition or decision module loads only when
 one of its signatures verifies under a key you trust for its signer's
 namespace. List each key in the bootstrap file, one `[[keys.artefact_trust]]`
 entry per namespace and key, its `file` an ML-DSA public key as a JSON Web
-Key of key type `AKP` (RFC 9964), the same file `ferrotask artefact check
---trust` reads:
+Key of key type `AKP` (RFC 9964) or one RFC 9980 ML-DSA-65+Ed25519 OpenPGP
+certificate, the same file `ferrotask artefact check --trust` reads. A file
+that opens with `{` is read as a JSON Web Key, any other as a certificate,
+and a classical key or certificate stops the start:
 
 ```toml
 [[keys.artefact_trust]]
@@ -317,6 +319,39 @@ A load the keys do not admit answers `422` with `L-SIGNATURE-SIGNER` (no
 trusted key of the signer and key id), `L-SIGNATURE-FORM` (no signature of
 its format) or `L-SIGNATURE` (a signature over another digest). The server
 holds no publication key: the publisher signs outside it.
+
+## Signing a release candidate
+
+The signer runs `ferrotask artefact sign` on their own machine. It reads no
+configuration and writes the published artefact to standard output:
+
+```sh
+ferrotask artefact sign --format openpgp --key signer.asc \
+  --signer org.example.hospital --approver "J. Approver" \
+  --digest <the release candidate's digest the console shows> \
+  --template stroke_risk.opt ward_round.work_plan.json > published.json
+```
+
+- `--format openpgp` takes an ASCII-armored ML-DSA-65+Ed25519 secret key,
+  with `--password-file` when it is locked; its certificate is the trusted
+  key file. `--format jws` takes an ML-DSA-44, ML-DSA-65 or ML-DSA-87
+  private key in PKCS#8 PEM (RFC 9881) and `--key-id`, the `kid` of its
+  trusted JSON Web Key.
+- `--template` names each OPT the artefact binds, and `--depends` each
+  artefact it calls or imports, loaded first; `--trust` trusts a key for a
+  published dependency.
+- It refuses an input that is not `release_candidate`, whose SHA-256
+  canonical digest is not `--digest`, whose approver is an author its
+  `description` names, and a decision module with no test case or a
+  failing one. A key file that does not read, holds no such key or does
+  not unlock is refused, and no error names its content.
+
+The output carries the identifier with no `rc` modifier, the state
+`published`, and an `authentication` with the digest of that form, one
+signature over its canonical bytes and the approval of that digest. The
+tool loads it once under the signing key before it writes it. Upload it in
+the console's definitions area or by `POST /definition`; it loads when the
+deployment trusts the key for `--signer`.
 
 ## The console
 

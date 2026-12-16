@@ -28,3 +28,5 @@ mod settings;
 mod sorting;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod theme;

@@ -14,7 +14,7 @@
 //! `EXTERNAL_REQUEST_TASK`, `HAND_OFF_TASK`). The approver's confirmed
 //! classes are stored by output name and by `service/operation`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ferrotask_engine::automation::approval::{Confirmation, OperationName};
 use ferrotask_engine::automation::class::RmClass;
@@ -23,6 +23,7 @@ use ferrotask_engine::automation::load::{
 };
 use ferrotask_engine::automation::trigger::{Attendance, Firing, Trigger};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
+use openehr_base::v1_3::resource::resource_description::ResourceDescription;
 use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
@@ -32,6 +33,26 @@ use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 #[derive(Debug, thiserror::Error)]
 #[error("the stored artefact does not read as its kind")]
 pub struct Unreadable(#[source] serde_json::Error);
+
+/// Returns the identities `description` names as the artefact's authors,
+/// its `original_author` values and `other_contributors`, in order; an
+/// approver is none of them (`docs/architecture.md` section 10.2).
+#[must_use]
+pub fn authors(description: Option<&ResourceDescription>) -> Vec<String> {
+    let mut named = BTreeSet::new();
+    if let Some(description) = description {
+        named.extend(description.original_author.values().cloned());
+        named.extend(
+            description
+                .other_contributors
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .cloned(),
+        );
+    }
+    named.into_iter().collect()
+}
 
 /// Returns what the policy reads of the stored artefact of `kind` whose
 /// canonical bytes are `canonical`.

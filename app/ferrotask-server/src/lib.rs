@@ -12,7 +12,8 @@
 //! its settings rows to the sink, `retention run` purges the history under
 //! the retention role's, [`journal`] is each process's journal lane,
 //! [`halt`] holds the halt switches of a recall and the lift of safe mode,
-//! [`artefact`] checks an artefact file with no CDR, [`cdr`] reads where
+//! [`artefact`] checks an artefact file with no CDR, [`publication`] signs
+//! a release candidate as its published version, [`cdr`] reads where
 //! the CDR is from the runtime settings, [`commit`] makes the engine's commit
 //! points, and [`deploy`] deploys an approved artefact. `main.rs` only
 //! hands in the arguments and returns the exit code. No specification
@@ -40,6 +41,7 @@ pub mod hooks;
 pub mod indicator;
 pub mod journal;
 pub mod limits;
+pub mod publication;
 pub mod reconcile;
 pub mod recovery;
 pub mod reevaluate;
@@ -79,10 +81,11 @@ use ferrotask_cds::trust::{Keyring, TrustedKey};
 use crate::artefact::{Report, Templates};
 use crate::cli::{
     AnchorCommand, ArtefactCommand, CheckArgs, Cli, Command, JournalCommand, KeysCommand,
-    RetentionCommand,
+    RetentionCommand, SignArgs, Trust,
 };
 use crate::config::error::Error;
 use crate::config::{Config, Settings};
+use crate::publication::PublicationKey;
 
 /// The scope of the meter the request log records its metrics in.
 pub const METER: &str = "ferrotask_server";
@@ -116,6 +119,12 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
             KeysCommand::AnchorKey => return make_key("FerroTASK anchor key"),
             KeysCommand::RotateLookup { .. } => {}
         }
+    }
+    if let Command::Artefact {
+        command: ArtefactCommand::Sign(args),
+    } = cli.command
+    {
+        return Box::pin(artefact_sign(args)).await;
     }
     if let Command::Artefact {
         command: ArtefactCommand::Check(args),
@@ -162,7 +171,10 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Keys {
             command: KeysCommand::RotateLookup { to },
         } => erasure_cli::rotate_lookup(settings, &to).await,
-        Command::Keys { .. } => Ok(ExitCode::SUCCESS),
+        Command::Keys { .. }
+        | Command::Artefact {
+            command: ArtefactCommand::Sign(_),
+        } => Ok(ExitCode::SUCCESS),
         Command::Journal {
             command: JournalCommand::ResolveFork,
         } => journal_cli::resolve_fork(settings).await,
@@ -203,13 +215,7 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
     let templates = Templates::new(files).map_err(|error| {
         Failure::from(error).with_context("the OPT files do not serve the check")
     })?;
-    let mut keyring = Keyring::default();
-    for trust in &args.trust {
-        let key = TrustedKey::from_jwk(&read(&trust.file)?).map_err(|error| {
-            Failure::from(error).with_context(format!("{} is no trusted key", trust.file.display()))
-        })?;
-        keyring = keyring.with_key(trust.namespace.clone(), key);
-    }
+    let keyring = trusted(&args.trust)?;
     // NOTE: docs/architecture.md section 25.11: the check runs under valid settings, the document's or the store's.
     match &args.settings {
         Some(path) => {
@@ -266,6 +272,71 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
     } else {
         ExitCode::FAILURE
     })
+}
+
+/// The keyring that trusts each `--trust` key.
+fn trusted(trust: &[Trust]) -> Result<Keyring, Failure> {
+    let mut keyring = Keyring::default();
+    for entry in trust {
+        let file = std::fs::read(&entry.file).map_err(|error| {
+            Failure::from(error).with_context(format!("{} does not read", entry.file.display()))
+        })?;
+        let key = TrustedKey::read(&file).map_err(|error| {
+            Failure::from(error).with_context(format!("{} is no trusted key", entry.file.display()))
+        })?;
+        keyring = keyring.with_key(entry.namespace.clone(), key);
+    }
+    Ok(keyring)
+}
+
+/// Runs `artefact sign`: the dependencies load in order, then the release
+/// candidate is signed as its published version, written to standard
+/// output. It reads no configuration.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job writes the published artefact to standard output"
+)]
+async fn artefact_sign(args: SignArgs) -> Result<ExitCode, Failure> {
+    let key = match args.format {
+        cli::SignatureFormat::Openpgp => {
+            PublicationKey::openpgp(&args.key, args.password_file.as_deref())
+        }
+        cli::SignatureFormat::Jws => {
+            PublicationKey::jws(&args.key, args.key_id.clone().unwrap_or_default())
+        }
+    }
+    .map_err(|error| Failure::from(error).with_context("the signing key does not serve"))?;
+    let mut files = Vec::with_capacity(args.templates.len());
+    for path in &args.templates {
+        files.push((path.display().to_string(), read(path)?));
+    }
+    let templates = Templates::new(files).map_err(|error| {
+        Failure::from(error).with_context("the OPT files do not serve the signing")
+    })?;
+    let mut sets = artefact::Sets::new(&templates, trusted(&args.trust)?).map_err(|error| {
+        Failure::from(error).with_context("the OPT files do not serve the signing")
+    })?;
+    for path in &args.depends {
+        let finding = sets.load(&read(path)?);
+        if !finding.loaded() {
+            return Err(Failure::from(std::io::Error::other(finding.to_string()))
+                .with_context(format!("the dependency {} does not load", path.display())));
+        }
+    }
+    let text = read(&args.artefact)?;
+    let publication = publication::Publication {
+        signer: &args.signer,
+        approver: &args.approver,
+        digest: &args.digest,
+        at: jiff::Timestamp::now(),
+    };
+    let published = publication::sign(&mut sets, &text, &key, &publication)
+        .await
+        .map_err(|error| {
+            Failure::from(error).with_context(format!("{} is not signed", args.artefact.display()))
+        })?;
+    println!("{published}");
+    Ok(ExitCode::SUCCESS)
 }
 
 /// The current settings of the store the configuration names, read as the
