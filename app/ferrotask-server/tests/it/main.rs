@@ -95,6 +95,8 @@ mod lane_wake_e2e;
 #[cfg(test)]
 mod limits;
 #[cfg(test)]
+mod module_dry_run_e2e;
+#[cfg(test)]
 mod module_trust;
 #[cfg(test)]
 mod openapi;
@@ -110,6 +112,8 @@ mod plan_grant_e2e;
 mod poll_scope;
 #[cfg(test)]
 mod post_quantum;
+#[cfg(test)]
+mod pre_bump_signatures;
 #[cfg(test)]
 mod problems;
 #[cfg(test)]

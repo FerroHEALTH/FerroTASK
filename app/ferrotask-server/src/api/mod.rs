@@ -72,6 +72,7 @@ use ferrotask_engine::control::ControlError;
 use ferrotask_engine::execution::{EndError, ReplaceError};
 use ferrotask_engine::perform::TransitionRefusal;
 use ferrotask_engine::phase::UpdateError;
+use ferrotask_store::clock;
 use ferrotask_store::execution::ExecutionError;
 use ferrotask_store::executor::ExecutorError;
 use ferrotask_store::seal::{Kek, LookupKeys, SubjectKey};
@@ -322,13 +323,9 @@ impl Api {
     /// The instant of an act, read from the database's clock, the one clock
     /// of section 25.4.
     async fn now(&self) -> Result<Iso8601DateTime, ApiError> {
-        let micros: i64 =
-            sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
-                .fetch_one(self.store.pool())
-                .await
-                .map_err(|error| ApiError::store(&error))?;
-        let at =
-            jiff::Timestamp::from_microsecond(micros).map_err(|error| ApiError::store(&error))?;
+        let at = clock::now(self.store.pool())
+            .await
+            .map_err(|error| ApiError::store(&error))?;
         Ok(Iso8601DateTime {
             value: at.to_string(),
         })

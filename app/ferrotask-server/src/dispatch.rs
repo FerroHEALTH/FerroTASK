@@ -39,6 +39,7 @@ use ferrotask_engine::dispatch::{Channel, CorrelationId, Receipt, Request, Targe
 use ferrotask_engine::execution::Caller;
 use ferrotask_engine::moves::confirmation::{self, Effect, PolicyRefusal};
 use ferrotask_store::artefact::{self, ArtefactError};
+use ferrotask_store::clock;
 use ferrotask_store::dispatch::{self, DispatchError, Prepared, Sender, Sending};
 use ferrotask_store::dispatch_due::{self, Due, DueError};
 use ferrotask_store::executor::ExecutorError;
@@ -454,9 +455,6 @@ pub enum LaneError {
     /// The task's `confirmation` is outside its set.
     #[error(transparent)]
     Confirmation(#[from] PolicyRefusal),
-    /// The database clock read as no instant.
-    #[error("the database clock read as no instant")]
-    Clock(#[source] jiff::Error),
     /// A statement failed.
     #[error("a dispatch lane statement failed")]
     Store(#[from] sqlx::Error),
@@ -633,12 +631,8 @@ impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
 
     /// The database clock's instant, in UTC.
     async fn now(&self) -> Result<ZonedDateTime, LaneError> {
-        let micros: i64 =
-            sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
-                .fetch_one(self.store.pool())
-                .await?;
-        Ok(jiff::Timestamp::from_microsecond(micros)
-            .map_err(LaneError::Clock)?
+        Ok(clock::now(self.store.pool())
+            .await?
             .to_zoned_datetime(jiff::tz::TimeZone::UTC))
     }
 

@@ -30,6 +30,7 @@ use std::time::Duration;
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::credentials::ServiceCdr;
 use ferrotask_store::acknowledge::{self, AcknowledgeError};
+use ferrotask_store::clock;
 use ferrotask_store::erasure::settle;
 use ferrotask_store::execution::Stored;
 use ferrotask_store::executor::ExecutorError;
@@ -287,9 +288,6 @@ pub enum AppliedError {
     /// A statement failed.
     #[error("a timer effect statement failed")]
     Store(#[from] sqlx::Error),
-    /// The database clock read no instant.
-    #[error("the database clock read no instant")]
-    Clock,
     /// The store refused the effect.
     #[error(transparent)]
     Executor(#[from] ExecutorError),
@@ -436,14 +434,7 @@ async fn claim_now(
 ) -> Result<jiff::ZonedDateTime, AppliedError> {
     let now = match at {
         ClaimInstant::At(instant) => instant,
-        ClaimInstant::Database => {
-            let micros: i64 = sqlx::query_scalar(
-                "SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint",
-            )
-            .fetch_one(&mut *tx)
-            .await?;
-            jiff::Timestamp::from_microsecond(micros).map_err(|_range| AppliedError::Clock)?
-        }
+        ClaimInstant::Database => clock::now(&mut *tx).await?,
     };
     // NOTE: docs/architecture.md section 25.4: an engine move's time is the database clock's.
     Ok(now.to_zoned_datetime(jiff::tz::TimeZone::UTC))
@@ -605,11 +596,7 @@ pub enum ExpiryError {
 
 /// The database clock's instant, the one clock of section 25.4.
 async fn database_now(store: &Store) -> Result<jiff::ZonedDateTime, AppliedError> {
-    let micros: i64 =
-        sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
-            .fetch_one(store.pool())
-            .await?;
-    let at = jiff::Timestamp::from_microsecond(micros).map_err(|_range| AppliedError::Clock)?;
+    let at = clock::now(store.pool()).await?;
     Ok(at.to_zoned_datetime(jiff::tz::TimeZone::UTC))
 }
 

@@ -6,8 +6,8 @@
 //! operations" and the decision modules of the CDS 3.0.0 draft.
 //!
 //! `POST /definition` loads either, its kind read from the content's
-//! `_type` ([`super::modules`] loads a module); `validate_definition` is
-//! its dry run, `POST /definition?dry_run=true`, and `GET /definition/{definition_id}`
+//! `_type` ([`super::modules`] loads a module); `validate_definition` and
+//! `validate_module` are its dry run, `POST /definition?dry_run=true`, and `GET /definition/{definition_id}`
 //! reads either, each route checked in the family of the artefact's kind
 //! (`plan-` or `module-`).
 //!
@@ -51,7 +51,7 @@ use sqlx::PgConnection;
 
 use crate::api::approvals::{artefact, family, holding, load_report, refusal};
 use crate::api::binding::{self, Created, Page, Prefer, Return, Tag};
-use crate::api::error::{ApiError, proc};
+use crate::api::error::{ApiError, Code, Terminology, proc};
 use crate::api::{Principal, Shared};
 use crate::settings::rights::Role;
 
@@ -100,22 +100,24 @@ impl From<&Refusal> for Finding {
     }
 }
 
-/// The answer of `validate_definition`, the binding's `VALIDATION_REPORT`:
-/// each refusal coded by its rule, with its JSON pointer and what breaks
-/// it at the same position; empty lists for a definition that loads.
+/// The answer of a dry run, the `VALIDATION_REPORT` of the PROC draft's
+/// `validate_definition` and of the CDS draft's `validate_module`: each
+/// refusal coded by its rule or `L-` code, with its JSON pointer and what
+/// breaks it at the same position; empty lists for an artefact that loads.
 #[derive(Debug, Serialize)]
-struct ValidationReport {
+pub(super) struct ValidationReport {
     refusals: Vec<openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText>,
     pointers: Vec<String>,
     messages: Vec<String>,
 }
 
 impl ValidationReport {
-    fn of(findings: &[Finding]) -> Self {
+    /// The report of `findings`, each coded in `terminology`.
+    pub(super) fn of(terminology: Terminology, findings: &[Finding]) -> Self {
         Self {
             refusals: findings
                 .iter()
-                .map(|finding| crate::api::error::Code::rule(finding.rule.clone()).coded())
+                .map(|finding| Code::check(terminology, finding.rule.clone()).coded())
                 .collect(),
             pointers: findings
                 .iter()
@@ -415,7 +417,8 @@ async fn validate(api: &Shared, principal: &Principal, body: &[u8]) -> Result<Re
         Ok(_loads) => Vec::new(),
         Err(refusals) => refusals,
     };
-    Ok(binding::read(&ValidationReport::of(&refusals), None))
+    let report = ValidationReport::of(Terminology::Proc, &refusals);
+    Ok(binding::read(&report, None))
 }
 
 /// The definition in `body` checked against the definition rules, with its
@@ -474,12 +477,13 @@ fn is_module(body: &[u8]) -> bool {
 ///
 /// A definition is checked against the definition rules and stored with the
 /// ADL 1.4 templates it names, with its journal entry. With `dry_run=true`
-/// a definition is only validated (`validate_definition`) and nothing is
-/// stored.
+/// a definition is only validated (`validate_definition`), a module
+/// likewise (`validate_module`, in `super::modules`), and nothing
+/// is stored.
 ///
 /// # Errors
 ///
-/// [`proc::REQUEST`] for another query or a dry run of a module, `422`
+/// [`proc::REQUEST`] for another query, `422`
 /// with every rule or `L-` code the artefact breaks, the identifier
 /// code when other content is loaded under its identifier, [`proc::CDR`]
 /// when a template cannot be fetched, and [`proc::UNAVAILABLE`].
@@ -492,10 +496,7 @@ pub async fn load(
 ) -> Result<Response, ApiError> {
     if dry_run(query.as_deref())? {
         if is_module(&body) {
-            return Err(ApiError::new(
-                proc::REQUEST,
-                "a dry run validates a work plan or task definition",
-            ));
+            return super::modules::validate(&api, &principal, &body).await;
         }
         return validate(&api, &principal, &body).await;
     }

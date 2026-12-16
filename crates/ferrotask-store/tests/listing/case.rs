@@ -6,6 +6,7 @@
 
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::phase::{Create, Supplied};
+use ferrotask_operator_api::sort::{ExecutionKey, Key as _};
 use ferrotask_store::execution;
 use ferrotask_store::executor;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
@@ -172,7 +173,7 @@ async fn page((owner, store): (&Store, &Store), key: &SubjectKey) -> (i64, u64) 
         .unwrap();
     let before = dhat::HeapStats::get().total_blocks;
     let mut conn = store.pool().acquire().await.unwrap();
-    let rows = execution::listed(&mut conn, None, None, PAGE)
+    let rows = execution::listing::listed(&mut conn, None, ExecutionKey::DEFAULT, None, PAGE)
         .await
         .unwrap();
     drop(conn);

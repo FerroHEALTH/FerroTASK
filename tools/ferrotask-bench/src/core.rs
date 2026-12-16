@@ -38,6 +38,7 @@ use ferrotask_server::journal::Lane;
 use ferrotask_server::scheduler::{
     Applied, EffectError, EffectFuture, FetchFuture, Scheduler, Service, TimerEffect,
 };
+use ferrotask_store::clock;
 use ferrotask_store::executor;
 use ferrotask_store::scope::{self, NewScope, ScopeKind};
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, random_id};
@@ -503,15 +504,6 @@ async fn seed_one(seeding: &Seeding, at: &str) -> Result<Uuid, CoreBenchError> {
     Ok(id)
 }
 
-/// The database clock's instant.
-async fn database_now(store: &Store) -> Result<Timestamp, CoreBenchError> {
-    let micros: i64 =
-        sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
-            .fetch_one(store.pool())
-            .await?;
-    Ok(Timestamp::from_microsecond(micros)?)
-}
-
 /// The fired count of burst `burst`'s timers.
 async fn fired_of(owner: &Store, burst: i32) -> Result<i64, CoreBenchError> {
     Ok(sqlx::query_scalar(
@@ -553,7 +545,7 @@ async fn burst(owner: &Store, replicas: [Replica; 2]) -> Result<Burst, CoreBench
     sqlx::query("SELECT pg_stat_statements_reset()")
         .execute(owner.pool())
         .await?;
-    let started = database_now(owner).await?;
+    let started = clock::now(owner.pool()).await?;
     let (stop, running) = watch::channel(false);
     let loops: Vec<_> = replicas
         .into_iter()
@@ -812,14 +804,14 @@ pub(crate) async fn run(options_in: &Options) -> Result<bool, CoreBenchError> {
         sink: sink.clone(),
     };
     // NOTE: no specification governs this: our own design; activated two minutes ago, each timeout is due already.
-    let activated = database_now(&owner).await? - SignedDuration::from_mins(2);
+    let activated = clock::now(owner.pool()).await? - SignedDuration::from_mins(2);
     seed_burst(&seeding, options_in.burst, activated, 1).await?;
     let replicas = [
         replica(&postgres, "replica-1", &shared).await?,
         replica(&postgres, "replica-2", &shared).await?,
     ];
     let burst = Box::pin(burst(&owner, replicas)).await?;
-    let activated = database_now(&owner).await? - SignedDuration::from_mins(2);
+    let activated = clock::now(owner.pool()).await? - SignedDuration::from_mins(2);
     seed_burst(&seeding, options_in.burst, activated, 2).await?;
     let replicas = [
         replica(&postgres, "replica-3", &shared).await?,

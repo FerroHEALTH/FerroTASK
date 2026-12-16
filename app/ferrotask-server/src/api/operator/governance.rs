@@ -19,9 +19,11 @@ use axum::response::Response;
 use ferrotask_engine::governance::Deployment;
 use ferrotask_operator_api::governance::{DeploymentPage, DeploymentSummary};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
+use ferrotask_operator_api::sort::{ActionKey, DeploymentKey, RateKey};
 use ferrotask_store::deployment::{self, Listed};
 use ferrotask_store::{audit, hook, queue};
 
+use super::sorted;
 use crate::api::Shared;
 use crate::api::binding::{self, Page};
 use crate::api::error::ApiError;
@@ -52,26 +54,28 @@ fn summary(listed: Listed) -> Result<DeploymentSummary, ApiError> {
     })
 }
 
-/// `list_deployments`: one page of the deployments by deployment id, each
-/// at its latest version, paged by `offset` and `fetch`.
+/// `list_deployments`: one page of the deployments, each at its latest
+/// version, in the order `sort` and `order` name, paged by `offset` and
+/// `fetch`.
 ///
 /// # Errors
 ///
-/// [`crate::api::error::proc::REQUEST`] for paging that does not read, and
-/// [`crate::api::error::proc::UNAVAILABLE`] when the store fails.
+/// [`crate::api::error::proc::REQUEST`] for paging or a sort that does not
+/// read, and [`crate::api::error::proc::UNAVAILABLE`] when the store fails.
 pub async fn list_deployments(
     api: Shared,
     _acting: Acting,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
+    let sort = sorted::<DeploymentKey>(query.as_deref())?;
     let mut conn = api
         .store
         .pool()
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let deployments = deployment::listed(&mut conn, page.window())
+    let deployments = deployment::listed(&mut conn, sort, page.window())
         .await
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
@@ -94,25 +98,33 @@ pub async fn read_queues(api: Shared, _acting: Acting) -> Result<Response, ApiEr
 }
 
 /// `read_rates`: the cards each decision module issued and how many drew
-/// an `accepted` or an `overridden` feedback item.
+/// an `accepted` or an `overridden` feedback item, in the order `sort` and
+/// `order` name.
 ///
 /// # Errors
 ///
+/// [`crate::api::error::proc::REQUEST`] for a sort that does not read, and
 /// [`crate::api::error::proc::UNAVAILABLE`] when the store fails.
-pub async fn read_rates(api: Shared, _acting: Acting) -> Result<Response, ApiError> {
-    let rates = hook::rates(api.store.pool())
+pub async fn read_rates(
+    api: Shared,
+    _acting: Acting,
+    RawQuery(query): RawQuery,
+) -> Result<Response, ApiError> {
+    let sort = sorted::<RateKey>(query.as_deref())?;
+    let rates = hook::rates(api.store.pool(), sort)
         .await
         .map_err(|error| ApiError::store(&error))?;
     Ok(binding::read(&rates, None))
 }
 
-/// `list_operator_actions`: one page of the journal's live entries, newest
-/// first, paged by `offset` and `fetch`.
+/// `list_operator_actions`: one page of the journal's live entries, in the
+/// order `sort` and `order` name, newest first by default, paged by
+/// `offset` and `fetch`.
 ///
 /// # Errors
 ///
-/// [`crate::api::error::proc::REQUEST`] for paging that does not read, and
-/// [`crate::api::error::proc::UNAVAILABLE`] when the store fails or an
+/// [`crate::api::error::proc::REQUEST`] for paging or a sort that does not
+/// read, and [`crate::api::error::proc::UNAVAILABLE`] when the store fails or an
 /// entry does not read.
 pub async fn list_operator_actions(
     api: Shared,
@@ -120,7 +132,8 @@ pub async fn list_operator_actions(
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
-    let actions = audit::actions(api.store.pool(), page.window())
+    let sort = sorted::<ActionKey>(query.as_deref())?;
+    let actions = audit::actions(api.store.pool(), sort, page.window())
         .await
         .map_err(|error| ApiError::store(&error))?;
     Ok(binding::read(&actions, None))
