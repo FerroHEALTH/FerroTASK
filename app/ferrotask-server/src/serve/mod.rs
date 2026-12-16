@@ -448,7 +448,6 @@ struct RestApi<'a> {
     administrator_claim: Option<String>,
 }
 
-/// Binds the listener of `server` and logs where it serves.
 /// Returns the CI provider the usage report names a test run by, from the
 /// provider's own variables.
 #[expect(
@@ -459,6 +458,12 @@ fn ci_run() -> Option<&'static str> {
     ferrohealth_usage_report::section::ci_of(|name| std::env::var(name).ok())
 }
 
+/// Binds the listener of `server` and logs where it serves.
+///
+/// # Errors
+///
+/// Returns [`ServeError::Bind`] when the address cannot be bound or its
+/// bound address cannot be read.
 async fn bind(server: &ServerSection) -> Result<TcpListener, ServeError> {
     let listener = TcpListener::bind(server.listen)
         .await
