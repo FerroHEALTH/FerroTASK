@@ -390,8 +390,9 @@ profile (`docker compose --profile console up --wait`), at
 `http://localhost:8081` as the authorization server of both the console
 and the server. The console is registered there as the confidential client
 above, with the scopes above. The quickstart adds no upstream OpenID
-Connect provider, so no person signs in and no user holds patient access
-until you add one to FerroSMART (the header of `compose.yaml`).
+Connect provider, and FerroSMART serves no authorization endpoint without
+one, so the console starts without `[oidc]` and no user holds patient
+access until you add a provider and set it (the header of `compose.yaml`).
 
 ## What each piece of the server runs on
 

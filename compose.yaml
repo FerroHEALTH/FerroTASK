@@ -49,7 +49,6 @@
 #     ghcr.io/ferrohealth/ferrosmart:0.12.2@sha256:5162f2a301ee919bfd3417d00e9261f79cccdf649f7d79c3d2fca30dcefc464a \
 #     key generate --algorithm ML-DSA-65 --out /secrets/ferrosmart-ml-dsa-key
 #   chmod 0644 secrets/ferrosmart-rs256-key secrets/ferrosmart-ml-dsa-key
-#   touch secrets/ferrotask-console-client-secret
 #   docker compose --profile console run --rm -T ferrosmart-client
 #   docker compose --profile console run --rm -T ferrosmart-client client secret ferrotask-console \
 #     > secrets/ferrotask-console-client-secret
@@ -61,15 +60,26 @@
 # server's tokens and the console's ID Tokens are signed with. The console
 # is a confidential client there (the ferrotask-console-client config),
 # which the `ferrosmart-client` service applies; its `client secret` issues
-# the console's secret and prints it once. FerroSMART, the
-# console and the server share the server's network namespace, so each
-# reaches the others at http://localhost, the one address the browser uses
-# too, and their ports are published on the `ferrotask` service. The
-# quickstart configures no upstream OpenID Connect provider, so no person
-# can sign in yet and no user holds patient access: add a provider as
-# FerroSMART's `[[ferrosmart.upstream]]` and map its people to the
-# console's roles (docs/deployment.md, "The console"). Without the profile
-# no issuer answers, and the API refuses every caller.
+# the console's secret and prints it once. FerroSMART, the console and the
+# server share the server's network namespace, so each reaches the others
+# at http://localhost, the one address the browser uses too, and their
+# ports are published on the `ferrotask` service. Without the profile no
+# issuer answers, and the API refuses every caller.
+#
+# SIGN-IN. The quickstart configures no upstream OpenID Connect provider,
+# and FerroSMART serves no authorization endpoint without one, so the
+# console starts with no sign-in and no user holds patient access. Add a
+# provider as FerroSMART's `[[ferrosmart.upstream]]`, map its people to the
+# console's roles (docs/deployment.md, "The console"), mount the console's
+# secret file and set on the console:
+#
+#   FERROTASK_CONSOLE__OIDC__ISSUER=http://localhost:8081
+#   FERROTASK_CONSOLE__OIDC__CLIENT_ID=ferrotask-console
+#   FERROTASK_CONSOLE__OIDC__CLIENT_SECRET_FILE=/run/secrets/ferrotask-console-client-secret
+#   FERROTASK_CONSOLE__OIDC__REDIRECT_URI=http://localhost:3000/auth/callback
+#   FERROTASK_CONSOLE__OIDC__POST_LOGOUT_REDIRECT_URI=http://localhost:3000/sign-in/signed-out
+#   FERROTASK_CONSOLE__OIDC__SCOPES, the client document's scope, comma separated
+#   FERROTASK_CONSOLE__SESSION__SECURE_COOKIE=false, for plain HTTP on loopback
 #
 # SECRETS. The files under ./secrets are yours to create before the first
 # `docker compose up`, as above; compose refuses to start a service whose
@@ -338,7 +348,8 @@ services:
 
   # The operator console (docs/deployment.md, "The console"), started only
   # with the `console` profile (CONSOLE above), in the server's network
-  # namespace (AUTHORIZATION above), signed in through FerroSMART.
+  # namespace (AUTHORIZATION above), with no sign-in until FerroSMART has an
+  # upstream provider (SIGN-IN above).
   console:
     image: ghcr.io/ferrohealth/ferrotask-console:${FERROTASK_VERSION:-0.0.5}
     profiles: [console]
@@ -355,18 +366,9 @@ services:
       FERROTASK_CONSOLE__SERVER__LISTEN: 0.0.0.0:3000
       FERROTASK_CONSOLE__FERROTASK__BASE_URL: http://localhost:8080/
       FERROTASK_CONSOLE__TELEMETRY__FILTER: ${FERROTASK_LOG_FILTER:-info}
-      # The console's registration at FerroSMART (the ferrotask-console
-      # config below) and the scopes of every page, none a patient scope.
-      FERROTASK_CONSOLE__OIDC__ISSUER: http://localhost:8081
-      FERROTASK_CONSOLE__OIDC__CLIENT_ID: ferrotask-console
-      FERROTASK_CONSOLE__OIDC__CLIENT_SECRET_FILE: /run/secrets/ferrotask-console-client-secret
-      FERROTASK_CONSOLE__OIDC__REDIRECT_URI: http://localhost:3000/auth/callback
-      FERROTASK_CONSOLE__OIDC__POST_LOGOUT_REDIRECT_URI: http://localhost:3000/sign-in/signed-out
-      FERROTASK_CONSOLE__OIDC__SCOPES: openid,user/admin-operator.r,user/plan-*.s,user/plan-*.r,user/module-*.s,user/module-*.r,user/admin-setting.s,user/admin-setting.r,user/admin-change_request.cruds,user/admin-halt.cruds
-      # Plain HTTP on loopback, where a browser drops a Secure cookie.
-      FERROTASK_CONSOLE__SESSION__SECURE_COOKIE: "false"
-    secrets:
-      - ferrotask-console-client-secret
+      # No `[oidc]` until FerroSMART has an upstream provider: FerroSMART
+      # serves no authorization endpoint without one, and the console
+      # refuses to start against a provider that names none (SIGN-IN above).
     read_only: true
     cap_drop: [ALL]
     security_opt:
