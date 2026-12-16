@@ -3448,9 +3448,9 @@ context scope and no `patient/` scope. An EHR launch's `aud` is its `iss`
 (App Launch, `aud`), so the console takes one only when `iss` is
 `[auth] public_url`, the Platform base whose SMART configuration lists
 FerroTASK (11.1), and refuses any other before the authorisation request;
-it keeps no context member the token answer carries. It is a confidential
-client with a client secret, SMART's MAY; the asymmetric `private_key_jwt`
-SMART says it "SHOULD use" is #1064 (FerroHEALTH/FerroSMART#1253). It has
+it keeps no context member the token answer carries. A confidential client, it
+authenticates by `private_key_jwt`, which SMART says it "SHOULD use", or by
+a client secret, SMART's MAY (App Launch, Client Authentication). It has
 no identity of its own at FerroTASK and calls it with the person's access
 token, audience `[auth] public_url`. A page needs what its routes need
 (11.5): an instance page `admin-operator.r` and the operator role, a
@@ -3829,7 +3829,7 @@ the testkit are not published. FerroTASK's own design, the family's practice.
 | `crates/ferrotask-store` | the PostgreSQL store (18 or 19): the schema files, artefacts, approvals, grants, deployments, the execution records with their scopes, proposals and holds, transitions, durable timers, the watch index, history and decision records with their hash chain, the journal, commit points, retention, erasure and restore | hand-written |
 | `crates/ferrotask-cdr` | the CDR port's ITS-REST adapter over `openehr-its` `rest-client`, the AQL compilation of bindings into `openehr-query` trees, composition building through `openehr-sdt`, the change-feed reader and the AQL poller, commit points with reconciliation | hand-written |
 | `crates/ferrotask-cds-hooks` | the CDS Hooks 2.0.1 discovery, request, response, card and feedback types | hand-written |
-| `crates/ferrotask-operator-api` | the operator documents and every runtime settings group schema of section 25.11 as serde types, shared by the server and the console, linking `serde`, `serde_json` and `serde_path_to_error` alone (its `boundary` test) | hand-written |
+| `crates/ferrotask-operator-api` | the operator documents and every runtime settings group schema of section 25.11 as serde types, shared by the server and the console, linking `serde`, `serde_json`, `serde_path_to_error` and `ferrohealth-smart` with its `jws-algorithm` feature alone (its `boundary` test) | hand-written |
 | `app/ferrotask-server` | the binary `ferrotask`: `serve`, `config check`, `healthcheck`, `artefact check`, `migrate` (the store schema, then the runtime settings of section 25.11), and the separately credentialled jobs of section 8.5: `retention run` (retention role), `anchor sign`, `restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` (signer role), `verify` and `restore-report`, and `erasure run --ehr <id>`, `erasure run --pending`, `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay` (privacy role), and `keys journal-key`, `keys journal-certificates`, `keys anchor-key` and `keys rotate-lookup`; the REST API, CDS Hooks, the scheduler, the SMART resource server, the audit lane, the terminology port's adapter over `ferrobridge-term`, on the family crates of section 24 | hand-written |
 | `app/ferrotask-console` | the binary `ferrotask-console`, the console of section 12 on FerroUI and `ferrohealth-session`, in two areas: definitions (the artefacts with their approvals, grants and load report; planned: the plan graph, #88, and authoring, #1036) and operations: the instance pages, settings with their change requests and the first start, the halts with their held commit points, deployments, queues, rates and the audit, linking `ferrotask-operator-api` alone among the workspace crates (its `boundary` test), and for the planned pages the draft models of `openehr-proc` and `openehr-cds` | hand-written |
 | `tools/ferrotask-testkit` | the fixture CDR adapter, the fixture terminology adapter, the corpus runners, the clock sidecars, containers (PostgreSQL 19 or 18 and the reference CDR, each image by digest) behind an end-to-end gate, and the seeding of the reference CDR from FerroTASK's own template | test support |
@@ -4462,11 +4462,11 @@ no FerroTASK copy stands in for it. FerroTASK takes these features:
 
 `ferrohealth-secret`'s `KeyWrap` (FerroSYS #622) wraps the per-EHR keys
 through its `LocalKeyWrap` adapter, over the key-encryption key of section
-8.5; a KMS adapter would implement the same trait. Three gaps in
-FerroSMART's `ferrohealth-session` are open, and the console waits on each
-(section 12): `private_key_jwt` (FerroHEALTH/FerroSMART#1253), the JWS
-`Algorithm` type usable from a serde-only crate (#1254), and SMART
-standalone and EHR launch (#1255).
+8.5; a KMS adapter would implement the same trait. `ferrohealth-session`
+gives the console `private_key_jwt` (FerroHEALTH/FerroSMART#1253) and the
+SMART standalone and EHR launches (#1255), and `ferrohealth-smart`'s
+`jws-algorithm` feature gives `ferrotask-operator-api` the JWS `Algorithm`
+type alone (#1254) (section 12).
 
 ## 25. Operations
 

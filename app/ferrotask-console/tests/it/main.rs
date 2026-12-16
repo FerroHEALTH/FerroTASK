@@ -11,6 +11,8 @@
 #[cfg(test)]
 mod boundary;
 #[cfg(test)]
+mod client_authentication;
+#[cfg(test)]
 mod governance;
 #[cfg(test)]
 mod halts;

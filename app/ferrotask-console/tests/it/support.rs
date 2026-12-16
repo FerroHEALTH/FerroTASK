@@ -55,17 +55,72 @@ struct IdToken<'a> {
     name: &'a str,
 }
 
+/// How the console authenticates at the provider's token endpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Authentication {
+    /// A public client, which names its `client_id` alone.
+    Public,
+    /// A confidential client signing an RFC 7523 assertion with its own
+    /// ML-DSA-65 key (SMART App Launch 2.2.0, Client Authentication:
+    /// Asymmetric).
+    PrivateKeyJwt,
+}
+
+/// The `kid` the console's own key is registered under.
+pub(crate) const CONSOLE_KID: &str = "synthetic-console-key-1";
+
+/// A fresh ML-DSA-65 private key as PKCS #8 PEM.
+pub(crate) fn ml_dsa_pem() -> String {
+    rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_65)
+        .expect("the test step succeeds")
+        .serialize_pem()
+}
+
+/// The RFC 8414 metadata of the provider at `issuer`, offering
+/// `methods` at its token endpoint with `algorithms` for an assertion.
+pub(crate) fn metadata(issuer: &str, methods: &[&str], algorithms: &[&str]) -> String {
+    serde_json::to_string(&Metadata {
+        issuer,
+        authorization_endpoint: format!("{issuer}/authorize"),
+        token_endpoint: format!("{issuer}/token"),
+        jwks_uri: format!("{issuer}/jwks"),
+        response_types_supported: &["code"],
+        token_endpoint_auth_methods_supported: methods,
+        token_endpoint_auth_signing_alg_values_supported: algorithms,
+    })
+    .expect("the test step succeeds")
+}
+
+/// The members of RFC 8414 metadata the console reads.
+#[derive(Serialize)]
+struct Metadata<'a> {
+    issuer: &'a str,
+    authorization_endpoint: String,
+    token_endpoint: String,
+    jwks_uri: String,
+    response_types_supported: &'a [&'a str],
+    token_endpoint_auth_methods_supported: &'a [&'a str],
+    token_endpoint_auth_signing_alg_values_supported: &'a [&'a str],
+}
+
 impl Console {
     /// Starts a FerroTASK stand-in, a provider and a console that uses
-    /// both.
+    /// both, the console a public client.
     pub(crate) async fn start() -> Self {
+        Self::start_with(Authentication::Public).await
+    }
+
+    /// Starts a FerroTASK stand-in, a provider and a console that uses
+    /// both, the console authenticating by `authentication`.
+    pub(crate) async fn start_with(authentication: Authentication) -> Self {
         let ferrotask = MockServer::start().await;
         let provider = MockServer::start().await;
-        let pem = rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_65)
-            .expect("the test step succeeds")
-            .serialize_pem();
-        let key = AssertionKey::from_pem(pem.as_bytes(), None, Some(String::from("synthetic-1")))
-            .expect("the test step succeeds");
+        let key = AssertionKey::from_pem(
+            ml_dsa_pem().as_bytes(),
+            None,
+            Some(String::from("synthetic-1")),
+        )
+        .expect("the test step succeeds");
         Mock::given(method("GET"))
             .and(path("/jwks"))
             .respond_with(ResponseTemplate::new(200).set_body_string(jwk_set(&[&key]).to_string()))
@@ -81,8 +136,9 @@ impl Console {
              token_endpoint = \"{issuer}/token\"\n\
              jwks_uri = \"{issuer}/jwks\"\n\
              client_id = \"{CLIENT_ID}\"\n\
-             redirect_uri = \"{REDIRECT_URI}\"\n",
-            ferrotask.uri()
+             redirect_uri = \"{REDIRECT_URI}\"\n{}",
+            ferrotask.uri(),
+            client_key(&provider, authentication).await,
         );
         let settings = Config::from_sources(Some(&text), &BTreeMap::new())
             .expect("the test step succeeds")
@@ -167,6 +223,23 @@ impl Console {
             .map(str::to_owned)
             .expect("a session cookie")
     }
+    /// The provider's issuer identifier.
+    pub(crate) fn issuer(&self) -> String {
+        self.provider.uri()
+    }
+
+    /// The form bodies of every token request the provider received.
+    pub(crate) async fn token_requests(&self) -> Vec<String> {
+        self.provider
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|request| request.method.as_str() == "POST" && request.url.path() == "/token")
+            .map(|request| String::from_utf8(request.body).expect("the test step succeeds"))
+            .collect()
+    }
+
     /// Sends `request` through the console and reads the whole answer.
     pub(crate) async fn send(&self, request: Request<Body>) -> (Response<()>, String) {
         let response = self
@@ -216,6 +289,29 @@ impl Console {
                 .expect("the test step succeeds"),
         )
         .await
+    }
+}
+
+/// The `[oidc]` keys of the console's client authentication by
+/// `authentication`, with the metadata `provider` answers for it.
+async fn client_key(provider: &MockServer, authentication: Authentication) -> String {
+    match authentication {
+        Authentication::Public => String::new(),
+        Authentication::PrivateKeyJwt => {
+            Mock::given(method("GET"))
+                .and(path("/.well-known/oauth-authorization-server"))
+                .respond_with(ResponseTemplate::new(200).set_body_string(metadata(
+                    &provider.uri(),
+                    &["private_key_jwt"],
+                    &["ML-DSA-65"],
+                )))
+                .mount(provider)
+                .await;
+            format!(
+                "private_key = '''\n{}'''\nkid = \"{CONSOLE_KID}\"\n",
+                ml_dsa_pem()
+            )
+        }
     }
 }
 

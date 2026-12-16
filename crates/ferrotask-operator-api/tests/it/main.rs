@@ -7,3 +7,5 @@ mod boundary;
 mod documents;
 #[cfg(test)]
 mod governance;
+#[cfg(test)]
+mod settings;
