@@ -140,13 +140,17 @@ pub(super) fn retry_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Va
 
 /// Runs a `replace` step: `replace_execution` by the step's definition id,
 /// recording whether the two executions and their events name each other.
+/// The newer version is the run's plan under that id, and the new
+/// execution takes the parameter values the run was created with.
 pub(super) fn replace_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, String> {
     let execution = run.execution.clone().ok_or("replace before create")?;
-    let definition: DefinitionId = serde_json::from_value(serde_json::json!({
+    let id: DefinitionId = serde_json::from_value(serde_json::json!({
         "_type": "DEFINITION_ID",
         "value": step["definition_id"].as_str().ok_or("a replace names its definition_id")?
     }))
     .map_err(|e| e.to_string())?;
+    let mut definition = run.plan.clone().ok_or("replace before load")?;
+    definition.definition_id = id;
     let (uid, head) = (run.mint(), run.mint());
     let mut next = run.next_uid;
     let open: Vec<OpenTask<'_>> = run
@@ -165,6 +169,7 @@ pub(super) fn replace_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<
             plans: &run.plans,
             tasks: &open,
             definition: &definition,
+            parameters: &run.values,
             loaded: Loaded::Usable,
             concept: Concept::Same,
             manifest: None,
@@ -196,7 +201,7 @@ pub(super) fn replace_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<
         "new_status": replaced.new.status.as_str(),
         "old_names_new": old.replaced_by.as_ref() == Some(&uid) && old_event_names_new,
         "new_names_old": replaced.new.replaces.as_ref() == Some(&old.uid)
-            && serde_json::to_value(replaced.created.event()).expect("an event serialises")
+            && serde_json::to_value(replaced.created[0].event()).expect("an event serialises")
                 ["change"]["replaces"]["value"]
                 == old.uid.value(),
         "holds": replaced.old.holds.len()

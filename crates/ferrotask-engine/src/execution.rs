@@ -20,6 +20,8 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::hold::Hold;
 use openehr_proc::draft::proc_2_0::execution::hold_cause::HoldCause;
@@ -40,6 +42,7 @@ use crate::lifecycle::{
     WorkedBy,
 };
 use crate::moves::hold::{self, ExecutionEnd, Subject};
+use crate::phase::{self, CreateError, Supplied};
 
 /// How the caller of an operation is recorded ("Service model").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -618,7 +621,9 @@ pub struct Replace<'a> {
     /// Its open task executions.
     pub tasks: &'a [OpenTask<'a>],
     /// The newer definition version.
-    pub definition: &'a DefinitionId,
+    pub definition: &'a WorkPlan,
+    /// The parameter values the new execution starts with.
+    pub parameters: &'a [Supplied],
     /// Whether it is loaded.
     pub loaded: Loaded,
     /// Whether it is of the old definition's concept.
@@ -654,6 +659,9 @@ pub enum ReplaceError {
     /// The old execution cannot end.
     #[error(transparent)]
     End(#[from] EndError),
+    /// A parameter value the new definition refuses.
+    #[error("a parameter value is refused")]
+    Parameter(#[source] CreateError),
 }
 
 /// The ended old execution and the new one that replaces it.
@@ -663,8 +671,14 @@ pub struct Replaced {
     pub old: Ended,
     /// The new execution, in `planned` with `replaces` naming the old.
     pub new: WorkPlanExecution,
-    /// The new execution's first event.
-    pub created: Pending,
+    /// The new execution's events: its creation, then the setting of
+    /// each parameter value.
+    pub created: Vec<Pending>,
+    /// The parameter values it starts with.
+    pub values: Vec<ContextValue>,
+    /// The optional parameters with no value supplied whose `default` the
+    /// caller evaluates.
+    pub defaults: Vec<String>,
 }
 
 /// Replaces a running execution with a new one for a newer version of its
@@ -677,8 +691,10 @@ pub struct Replaced {
 /// # Errors
 ///
 /// Returns a [`ReplaceError`] for a definition that is not loaded or not
-/// usable, of another concept, or the same version, and the [`EndError`]
-/// of the old execution's end.
+/// usable, of another concept, or the same version, the
+/// [`ReplaceError::Parameter`] of a parameter value the new definition
+/// refuses as `create_execution` does, and the [`EndError`] of the old
+/// execution's end.
 pub fn replace(
     replace: &Replace<'_>,
     hold_uid: &mut dyn FnMut() -> HierObjectId,
@@ -689,23 +705,16 @@ pub fn replace(
         Loaded::No => return Err(ReplaceError::NotLoaded),
     }
     let old = replace.old;
-    if replace.definition.value == old.definition.value {
+    let definition = &replace.definition.definition_id;
+    if definition.value == old.definition.value {
         return Err(ReplaceError::SameVersion);
     }
     if replace.concept == Concept::Other {
         return Err(ReplaceError::ConceptDiffers);
     }
-    let ended = end(
-        old,
-        replace.plans,
-        replace.tasks,
-        &Ending::Replace(replace.uid.clone()),
-        &replace.act,
-        hold_uid,
-    )?;
     let new = WorkPlanExecution {
         uid: replace.uid.clone(),
-        definition: replace.definition.clone(),
+        definition: definition.clone(),
         manifest: replace.manifest.clone(),
         modules: replace.modules.clone(),
         subject_kind: old.subject_kind.clone(),
@@ -724,12 +733,26 @@ pub fn replace(
         termination_time: None,
         history_head: replace.history_head.clone(),
     };
+    let supply = phase::supply(replace.definition, &new, replace.parameters, &replace.act)
+        .map_err(ReplaceError::Parameter)?;
+    let ended = end(
+        old,
+        replace.plans,
+        replace.tasks,
+        &Ending::Replace(replace.uid.clone()),
+        &replace.act,
+        hold_uid,
+    )?;
     let created = history::record(replace.act.header(), None, &new)
         .map_err(EndError::from)?
         .ok_or(EndError::Event(EventRefusal::Unchanged))?;
+    let mut created = vec![created];
+    created.extend(supply.events);
     Ok(Replaced {
         old: ended,
         new,
         created,
+        values: supply.values,
+        defaults: supply.defaults,
     })
 }

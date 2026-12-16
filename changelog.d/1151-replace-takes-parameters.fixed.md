@@ -1,0 +1,1 @@
+- A replacement through `POST /work_plan_execution` with `replaces` takes its parameter values as a creation does: the values the body gives, then those of the newer definition's deployment. A missing mandatory parameter, an undeclared one, an ill-typed one or one given twice answers `P-PARAMETER` (422), and the running execution stays as it was.

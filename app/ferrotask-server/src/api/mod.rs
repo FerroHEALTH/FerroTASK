@@ -794,6 +794,7 @@ fn executor_error(error: ExecutorError) -> ApiError {
             refusal @ ReplaceError::ConceptDiffers => {
                 ApiError::new(proc::CONCEPT, refusal.to_string())
             }
+            ReplaceError::Parameter(refusal) => ApiError::new(proc::PARAMETER, refusal.to_string()),
             refusal => ApiError::new(proc::STATE, refusal.to_string()),
         },
         ExecutorError::Execution(refusal @ ExecutionError::NotANewVersion) => {

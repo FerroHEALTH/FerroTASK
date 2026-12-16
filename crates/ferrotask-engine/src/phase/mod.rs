@@ -205,7 +205,6 @@ pub fn create(create: &Create<'_>, halts: &Halts) -> Result<Created, CreateError
     if (subject_kind == SubjectKind::Individual) != create.ehr_id.is_some() {
         return Err(CreateError::Ehr);
     }
-    let defaults = parameters(plan, create.parameters)?;
     let execution = WorkPlanExecution {
         uid: create.uid.clone(),
         definition: plan.definition_id.clone(),
@@ -227,18 +226,16 @@ pub fn create(create: &Create<'_>, halts: &Halts) -> Result<Created, CreateError
         termination_time: None,
         history_head: create.history_head.clone(),
     };
-    let mut events = vec![
-        history::record(create.act.header(), None, &execution)?.ok_or(EventRefusal::Unchanged)?,
-    ];
-    let values = supplied_values(&execution, create.parameters, &create.act);
-    for value in &values {
-        events.push(history::value_set(create.act.header(), value)?);
-    }
+    let created =
+        history::record(create.act.header(), None, &execution)?.ok_or(EventRefusal::Unchanged)?;
+    let supply = supply(plan, &execution, create.parameters, &create.act)?;
+    let mut events = vec![created];
+    events.extend(supply.events);
     Ok(Created {
         execution,
         events,
-        values,
-        defaults,
+        values: supply.values,
+        defaults: supply.defaults,
     })
 }
 
@@ -338,6 +335,43 @@ pub fn update(update: &Update<'_>) -> Result<Updated, UpdateError> {
         execution,
         events,
         values,
+    })
+}
+
+/// The parameter values a new execution starts with.
+pub(crate) struct Supply {
+    /// The supplied values, as context values.
+    pub(crate) values: Vec<ContextValue>,
+    /// The event setting each value.
+    pub(crate) events: Vec<Pending>,
+    /// The optional parameters with no value supplied whose `default` the
+    /// caller evaluates.
+    pub(crate) defaults: Vec<String>,
+}
+
+/// Checks the values `supplied` for the new execution `execution` of
+/// `plan` and records each as set by `act`.
+///
+/// # Errors
+///
+/// Returns a [`CreateError`] for a parameter that is unknown, supplied
+/// twice, ill-typed or missing, and for an event the history refuses.
+pub(crate) fn supply(
+    plan: &WorkPlan,
+    execution: &WorkPlanExecution,
+    supplied: &[Supplied],
+    act: &Act<'_>,
+) -> Result<Supply, CreateError> {
+    let defaults = parameters(plan, supplied)?;
+    let values = supplied_values(execution, supplied, act);
+    let events = values
+        .iter()
+        .map(|value| history::value_set(act.header(), value))
+        .collect::<Result<_, _>>()?;
+    Ok(Supply {
+        values,
+        events,
+        defaults,
     })
 }
 
