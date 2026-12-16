@@ -390,7 +390,7 @@ pub async fn write(
             .filter(|moved| ended(&moved.2))
             .map(|moved| moved.0),
     );
-    crate::dispatch::owe_cancellations(tx, &events).await?;
+    crate::dispatch::cancellation::owe_cancellations(tx, &events).await?;
     let head = append::append(tx, execution_id, recording, events, &expected).await?;
     let ended = scoping.ends.clone();
     scoping.apply(tx, execution_id, head.seq).await?;

@@ -8,9 +8,10 @@
 use crate::fixture::uid;
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::halt::{Halted, Halts};
+use ferrotask_engine::phase::termination::{HandOffs, terminal_status, terminate};
 use ferrotask_engine::phase::{
-    Activate, ActivateError, Create, CreateError, HandOffs, OriginError, Place, Supplied, activate,
-    create, origin, reach, terminal_status, terminate,
+    Activate, ActivateError, Create, CreateError, OriginError, Place, Supplied, activate, create,
+    origin, reach,
 };
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;

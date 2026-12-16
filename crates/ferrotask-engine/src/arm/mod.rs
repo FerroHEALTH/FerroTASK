@@ -27,8 +27,13 @@ pub mod events;
 pub mod related;
 pub mod retime;
 pub mod schedule;
+mod specs;
+mod stamping;
 pub mod timeout;
 
+use stamping::first_gate;
+use stamping::plan_of;
+use stamping::plan_timers;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::str::FromStr;
@@ -39,13 +44,9 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::appointment_event::AppointmentEvent;
 use openehr_proc::draft::proc_2_0::definition::choice_branch::ChoiceBranch;
-use openehr_proc::draft::proc_2_0::definition::choice_kind::ChoiceKind;
 use openehr_proc::draft::proc_2_0::definition::exit_spec::ExitSpec;
 use openehr_proc::draft::proc_2_0::definition::plan_event::PlanEvent;
-use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::start_spec::StartSpec;
-use openehr_proc::draft::proc_2_0::definition::task_group::TaskGroup;
-use openehr_proc::draft::proc_2_0::definition::task_plan::TaskPlan;
 use openehr_proc::draft::proc_2_0::definition::timeout_spec::TimeoutSpec;
 use openehr_proc::draft::proc_2_0::definition::timer_event::TimerEvent;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
@@ -282,94 +283,6 @@ pub struct Specs<'a> {
     /// The branches of an event choice group, each of whose `event`s it
     /// waits for until one occurs (`CHOICE_GROUP`, `choice_kind` `event`).
     pub branches: Option<&'a [ChoiceBranch]>,
-}
-
-impl<'a> Specs<'a> {
-    /// The timing members of `item`.
-    #[must_use]
-    pub fn of(item: &'a PlanItem) -> Self {
-        macro_rules! specs {
-            ($item:expr) => {
-                Self {
-                    start: $item.start.as_deref(),
-                    exit: $item.exit.as_deref(),
-                    timeout: $item.timeout.as_deref(),
-                    branches: None,
-                }
-            };
-        }
-        match item {
-            PlanItem::ChoiceGroup(item) => Self {
-                branches: (item.choice_kind == ChoiceKind::Event).then_some(&*item.branches),
-                ..specs!(item)
-            },
-            PlanItem::DecisionTask(item) => specs!(item),
-            PlanItem::ExternalRequestTask(item) => specs!(item),
-            PlanItem::HandOffTask(item) => specs!(item),
-            PlanItem::PerformableTask(item) => specs!(item),
-            PlanItem::SubPlanTask(item) => specs!(item),
-            PlanItem::SystemRequestTask(item) => specs!(item),
-            PlanItem::TaskGroup(item) => Self::of_group(item),
-        }
-    }
-
-    /// The timing members of the task group `group`.
-    #[must_use]
-    pub fn of_group(group: &'a TaskGroup) -> Self {
-        Self {
-            start: group.start.as_deref(),
-            exit: group.exit.as_deref(),
-            timeout: group.timeout.as_deref(),
-            branches: None,
-        }
-    }
-
-    /// The timing members of the task plan `plan`.
-    #[must_use]
-    pub fn of_plan(plan: &'a TaskPlan) -> Self {
-        Self {
-            start: plan.start.as_deref(),
-            exit: plan.exit.as_deref(),
-            timeout: plan.timeout.as_deref(),
-            branches: None,
-        }
-    }
-
-    /// The timing members of the item `item_id` of the task plan `plan_id`
-    /// of `definition`.
-    #[must_use]
-    pub fn find(definition: &'a WorkPlan, plan_id: &str, item_id: &str) -> Option<Self> {
-        let plan = definition.plans.iter().find(|plan| plan.id == plan_id)?;
-        in_group(&plan.body, item_id)
-    }
-}
-
-/// The timing members of `item_id` within `group`, the group included.
-fn in_group<'a>(group: &'a TaskGroup, item_id: &str) -> Option<Specs<'a>> {
-    if group.id == item_id {
-        return Some(Specs::of_group(group));
-    }
-    let discretionary = group
-        .discretionary_items
-        .iter()
-        .flatten()
-        .map(|discretionary| &*discretionary.item);
-    group
-        .members
-        .iter()
-        .chain(discretionary)
-        .find_map(|member| in_item(member, item_id))
-}
-
-fn in_item<'a>(item: &'a PlanItem, item_id: &str) -> Option<Specs<'a>> {
-    match item {
-        PlanItem::TaskGroup(group) => in_group(group, item_id),
-        PlanItem::ChoiceGroup(choice) if choice.id != item_id => choice
-            .branches
-            .iter()
-            .find_map(|branch| in_item(&branch.body, item_id)),
-        _ => (crate::group::discretionary::item_id(item) == item_id).then(|| Specs::of(item)),
-    }
 }
 
 /// The instant `event` occurs at for an item reached at `reached`, or
@@ -662,69 +575,6 @@ pub fn stamp(
         }
     }
     Ok(armed)
-}
-
-/// The timers of each task plan in `plans` that started.
-fn plan_timers(
-    plans: &[TaskPlanExecution],
-    definition: &WorkPlan,
-    timeline: &Timeline,
-    appointments: &dyn Appointments,
-) -> Result<Vec<RecordTimers>, ArmError> {
-    let mut armed = Vec::new();
-    for plan in plans {
-        let (Some(start), Some(spec)) = (
-            plan.start_time.as_deref(),
-            definition.plans.iter().find(|spec| spec.id == plan.plan_id),
-        ) else {
-            continue;
-        };
-        let timers = arm(
-            &Specs::of_plan(spec),
-            instant(start)?,
-            timeline,
-            appointments,
-        )?;
-        if !timers.timers.is_empty() {
-            armed.push(RecordTimers {
-                record: plan.uid.clone(),
-                timers: timers.timers,
-                branches: Vec::new(),
-            });
-        }
-    }
-    Ok(armed)
-}
-
-/// The gate of the first iteration of the scheduled sequential repeat
-/// `item_id` reached at `at`, if it is one.
-fn first_gate(
-    definition: &WorkPlan,
-    item_id: &str,
-    iteration: Option<i32>,
-    at: Timestamp,
-    timeline: &Timeline,
-) -> Result<Option<Timestamp>, ArmError> {
-    let (Some(1), Some(item)) = (iteration, crate::phase::plan_item(definition, item_id)) else {
-        return Ok(None);
-    };
-    let Some(repeat) = crate::phase::repeat_of(item) else {
-        return Ok(None);
-    };
-    // NOTE: PROC 2.0.0 draft, REPEAT_SPEC: a schedule gives the iterations' start times, so the
-    // first iteration starts at the first schedule instant too.
-    crate::repeat::sequential::first(repeat, at, timeline).map_err(|error| match error {
-        crate::repeat::sequential::SequentialError::Schedule(fault) => ArmError::Schedule(fault),
-        _ => ArmError::Range,
-    })
-}
-
-/// The plan id of the task plan execution `plan_execution` among `plans`.
-fn plan_of(plans: &[TaskPlanExecution], plan_execution: &HierObjectId) -> Option<String> {
-    plans
-        .iter()
-        .find(|plan| &plan.uid == plan_execution)
-        .map(|plan| plan.plan_id.clone())
 }
 
 /// A live item execution and the instant it was reached, the `time` of

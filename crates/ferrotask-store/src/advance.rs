@@ -21,7 +21,8 @@ use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::execution::{Act, OpenTask};
 use ferrotask_engine::history::{Header, Pending};
 use ferrotask_engine::lifecycle;
-use ferrotask_engine::phase::{self, HandOffs, Place};
+use ferrotask_engine::phase::termination::HandOffs;
+use ferrotask_engine::phase::{self, Place};
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
@@ -502,14 +503,15 @@ async fn follow_body(
             }
         })
         .collect();
-    let Some(status) = phase::terminal_status(&state.work_plan.record, &plans, hand_offs(&state)?)
+    let Some(status) =
+        phase::termination::terminal_status(&state.work_plan.record, &plans, hand_offs(&state)?)
     else {
         return Ok(());
     };
     let at = Header::new(now, ferrotask_engine::history::Attribution::system())
         .time()
         .clone();
-    let (ended, event) = phase::terminate(&state.work_plan.record, status, &at)?;
+    let (ended, event) = phase::termination::terminate(&state.work_plan.record, status, &at)?;
     tx.write(
         execution_id,
         &Change {
