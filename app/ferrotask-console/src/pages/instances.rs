@@ -64,7 +64,7 @@ pub struct Listed {
 }
 
 /// The mark of an execution or a record in `status`.
-fn mark(status: &str) -> Mark {
+pub(crate) fn mark(status: &str) -> Mark {
     match status {
         "active" | "available" | "underway" | "completed" => Mark::Ok,
         "suspended" => Mark::Warn,
@@ -262,7 +262,8 @@ fn summary_row(columns: &[Column; 4], row: &ExecutionSummary) -> Html {
     ))
 }
 
-/// `GET /instances/{uid}`: one execution with its plan and item records.
+/// `GET /instances/{uid}`: one execution with its plan and item records and
+/// its states over the plan graph.
 pub async fn execution(visit: Visit, Path(uid): Path<String>) -> Response {
     let locale = visit.locale();
     let execution = match visit
@@ -285,6 +286,15 @@ pub async fn execution(visit: Visit, Path(uid): Path<String>) -> Response {
         },
         ActionGroup::default(),
     );
+    let graph = crate::pages::plan_graph::graph_panel(
+        locale,
+        visit
+            .state()
+            .ferrotask()
+            .definition(&visit.token, &execution.definition)
+            .await,
+        Some(&execution),
+    );
     let history = link_button(
         crate::paths::history(&execution.uid),
         Variant::Secondary,
@@ -299,6 +309,7 @@ pub async fn execution(visit: Visit, Path(uid): Path<String>) -> Response {
                 facts(locale, &execution),
             ))
             .then(history)
+            .then(graph)
             .then(plans_table(locale, &execution.plans))
             .then(items_table(locale, &execution.items)),
     );
