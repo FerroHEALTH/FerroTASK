@@ -5,9 +5,15 @@
 //! the ones its definition declares.
 
 use super::{CreateError, Supplied};
+use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::parameter_variable::ParameterVariable;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
+use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
+
+use crate::execution::Act;
+use crate::history;
 
 /// Checks `supplied` against the definition's parameters and returns the
 /// optional ones left to their `default`.
@@ -71,4 +77,26 @@ pub(super) fn check_supplied(
         }
     }
     Ok(())
+}
+
+/// The parameter values `supplied` as the context values of `execution`,
+/// set by `act`.
+pub(super) fn supplied_values(
+    execution: &WorkPlanExecution,
+    supplied: &[Supplied],
+    act: &Act<'_>,
+) -> Vec<ContextValue> {
+    supplied
+        .iter()
+        .map(|supplied| ContextValue {
+            uid: history::value_uid(&execution.uid, None, &supplied.name),
+            work_plan_execution: execution.uid.clone(),
+            variable: supplied.name.clone(),
+            scope: None,
+            state: ValueState::Present,
+            value: Some(Box::new(supplied.value.clone())),
+            as_of: act.at.clone(),
+            source: None,
+        })
+        .collect()
 }

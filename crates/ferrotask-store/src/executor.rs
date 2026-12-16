@@ -29,9 +29,10 @@ use ferrotask_engine::halt::Halts as EngineHalts;
 use ferrotask_engine::history::{EventRefusal, Pending};
 use ferrotask_engine::lifecycle::{self, Commits, Enclosing};
 use ferrotask_engine::perform::TransitionRefusal;
+use ferrotask_engine::phase::termination::HandOffs;
 use ferrotask_engine::phase::{
-    self, Activate, ActivateError, Create, CreateError, HandOffs, OriginError, Reached, Supplied,
-    Update, UpdateError,
+    self, Activate, ActivateError, Create, CreateError, OriginError, Reached, Supplied, Update,
+    UpdateError,
 };
 use ferrotask_engine::repeat::instances;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -607,10 +608,11 @@ pub async fn terminate(
         .into_iter()
         .map(|plan| plan.record)
         .collect();
-    let Some(status) = phase::terminal_status(&stored.record, &plans, hand_offs) else {
+    let Some(status) = phase::termination::terminal_status(&stored.record, &plans, hand_offs)
+    else {
         return Ok(None);
     };
-    let (ended, event) = phase::terminate(&stored.record, status.clone(), at)?;
+    let (ended, event) = phase::termination::terminate(&stored.record, status.clone(), at)?;
     execution::write(
         &mut tx,
         execution_id,

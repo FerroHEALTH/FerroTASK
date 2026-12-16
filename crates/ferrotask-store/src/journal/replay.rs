@@ -534,7 +534,7 @@ async fn apply(
             Ok(applied_or_recorded(applied))
         }
         EntryType::CommitPointDecision => {
-            let applied = crate::commit::replay(tx, &verified.entry, &record.entry_hash)
+            let applied = crate::commit::decision::replay(tx, &verified.entry, &record.entry_hash)
                 .await
                 .map_err(|source| ReplayError::CommitPoint { seq, source })?;
             Ok(applied_or_recorded(applied))

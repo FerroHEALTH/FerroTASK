@@ -5,7 +5,8 @@
 //! activation and termination.
 //!
 //! [`create`] is `create_execution` for one subject, [`update`] is
-//! `update_execution` before activation, [`activate`] is `activate`, and [`terminate`] reads whether the execution has ended by
+//! `update_execution` before activation, [`activate`] is `activate`, and
+//! [`termination::terminate`] reads whether the execution has ended by
 //! the aggregate of its top-level plans (PROC 2.0.0 draft, "Phases",
 //! "Aggregate state", "Execution operations"). [`reach`] creates the item
 //! executions of an item execution reaches, and nothing beyond it: a group
@@ -17,10 +18,12 @@
 
 mod reaching;
 mod supplying;
+pub mod termination;
 
 use self::reaching::{Reach, Reaching, reach_into};
 use self::supplying::{check_supplied, declared, parameters};
 use ferrotask_tp::derived::head;
+use supplying::supplied_values;
 
 use std::collections::BTreeSet;
 
@@ -32,7 +35,6 @@ use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
-use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_lang::v1_1::el::value::ElValue;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
@@ -55,7 +57,7 @@ use crate::arm::Timeline;
 use crate::execution::{Act, Loaded};
 use crate::focus::{self, FocusError};
 use crate::halt::{Halted, Halts};
-use crate::history::{self, Attribution, EventRefusal, Header, Pending};
+use crate::history::{self, EventRefusal, Pending};
 
 /// One parameter value a caller supplies, with the type it names.
 #[derive(Debug, Clone, PartialEq)]
@@ -339,28 +341,6 @@ pub fn update(update: &Update<'_>) -> Result<Updated, UpdateError> {
         events,
         values,
     })
-}
-
-/// The parameter values `supplied` as the context values of `execution`,
-/// set by `act`.
-fn supplied_values(
-    execution: &WorkPlanExecution,
-    supplied: &[Supplied],
-    act: &Act<'_>,
-) -> Vec<ContextValue> {
-    supplied
-        .iter()
-        .map(|supplied| ContextValue {
-            uid: history::value_uid(&execution.uid, None, &supplied.name),
-            work_plan_execution: execution.uid.clone(),
-            variable: supplied.name.clone(),
-            scope: None,
-            state: ValueState::Present,
-            value: Some(Box::new(supplied.value.clone())),
-            as_of: act.at.clone(),
-            source: None,
-        })
-        .collect()
 }
 
 /// The item executions one reach creates, with their creation events.
@@ -750,87 +730,4 @@ fn push_members<'a>(group: &'a TaskGroup, pending: &mut Vec<&'a PlanItem>) {
             .flatten()
             .map(|discretionary| &*discretionary.item),
     );
-}
-
-/// Whether a hand-off the execution started is still open.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HandOffs {
-    /// None is open.
-    Closed,
-    /// One is open.
-    Open,
-}
-
-/// Returns the status an execution ends in once its top-level plans end.
-///
-/// It is `None` while the execution is not active or suspended, while a
-/// top-level plan in `plans` is open, or while a hand-off it started is
-/// open ("Aggregate state", Work plan execution).
-///
-/// It completes when every top-level plan completed, a cancelled plan
-/// counting as success as it does for a group ("Task lifecycle, States");
-/// it ends `abandoned` or `failed` as the first plan in `plans` that ended
-/// so. A plan in `entered_in_error` counts as if it did not exist.
-#[must_use]
-pub fn terminal_status(
-    execution: &WorkPlanExecution,
-    plans: &[TaskPlanExecution],
-    hand_offs: HandOffs,
-) -> Option<ExecutionStatus> {
-    if !matches!(
-        execution.status,
-        ExecutionStatus::Active | ExecutionStatus::Suspended
-    ) || hand_offs == HandOffs::Open
-    {
-        return None;
-    }
-    let top: Vec<_> = plans
-        .iter()
-        .filter(|plan| plan.started_by.is_none() && plan.status != ExecutionStatus::EnteredInError)
-        .collect();
-    if top.iter().any(|plan| {
-        matches!(
-            plan.status,
-            ExecutionStatus::Planned
-                | ExecutionStatus::Active
-                | ExecutionStatus::Suspended
-                | ExecutionStatus::Other(_)
-        )
-    }) {
-        return None;
-    }
-    // NOTE: PROC 2.0.0 draft, "Aggregate state": a top-level plan that ended
-    // cancelled counts as success, as a cancelled member does for a group.
-    Some(
-        top.iter()
-            .find(|plan| {
-                matches!(
-                    plan.status,
-                    ExecutionStatus::Abandoned | ExecutionStatus::Failed
-                )
-            })
-            .map_or(ExecutionStatus::Completed, |plan| plan.status.clone()),
-    )
-}
-
-/// Ends an execution whose [`terminal_status`] is `status`, at `at`, as an
-/// engine move recorded with `source` `system`.
-///
-/// # Errors
-///
-/// Returns the [`EventRefusal`] of the move's event.
-pub fn terminate(
-    execution: &WorkPlanExecution,
-    status: ExecutionStatus,
-    at: &Iso8601DateTime,
-) -> Result<(WorkPlanExecution, Pending), EventRefusal> {
-    let mut ended = execution.clone();
-    ended.status = status;
-    ended.termination_time = Some(Box::new(at.clone()));
-    let event = history::changed(
-        Header::at(at.clone(), Attribution::system()),
-        execution,
-        &ended,
-    )?;
-    Ok((ended, event))
 }

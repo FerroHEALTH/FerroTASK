@@ -1,0 +1,259 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The CDR port over ITS-REST 1.1.0: each port operation as its REST call,
+//! and each answer read back.
+
+use super::{
+    ADL2_TEXT, AQL_TYPE, ItsRestCdr, OPT_XML, PREFER_MINIMAL, commit_bad_request, contribution,
+    contribution_uid, failure, refusal, stored_query_id,
+};
+use crate::error::{CdrError, Operation, Refusal, RequestId};
+use ferrotask_engine::cdr::{
+    CdrPort, Commit, CompositionVersion, ContributionUid, EhrId, QueryRequest, Rows, StoredQuery,
+    Subject, Template, TemplateId, VersionUid,
+};
+use http::StatusCode;
+use openehr_its::rest::client::ClientError;
+use openehr_its::rest::generated::definition::client::{
+    DefinitionClient, DefinitionQueryVersionStoreYamlOutcome, DefinitionTemplateAdl2GetOutcome,
+    DefinitionTemplateAdl14GetOutcome,
+};
+use openehr_its::rest::generated::definition::{
+    DefinitionQueryVersionStoreYamlParams, DefinitionTemplateAdl2GetParams,
+    DefinitionTemplateAdl14GetParams,
+};
+use openehr_its::rest::generated::ehr::client::{
+    CompositionGetOutcome, ContributionCreateOutcome, EhrClient, EhrGetByIdOutcome,
+    EhrGetBySubjectOutcome,
+};
+use openehr_its::rest::generated::ehr::{
+    CompositionGetParams, ContributionCreateParams, EhrGetByIdParams, EhrGetBySubjectParams,
+};
+
+impl CdrPort for ItsRestCdr {
+    type Error = CdrError;
+
+    async fn ehr_of(&self, subject: &Subject) -> Result<Option<EhrId>, CdrError> {
+        let params = EhrGetBySubjectParams {
+            subject_id: subject.id().to_owned(),
+            subject_namespace: subject.namespace().to_owned(),
+            accept: None,
+        };
+        let call = self.prepare(Operation::ResolveEhr)?;
+        let outcome = renewing!(call, options => {
+            EhrClient::new(&call.client)
+                .with_options(options)
+                .ehr_get_by_subject(&params)
+                .await
+        })?;
+        Ok(match outcome {
+            EhrGetBySubjectOutcome::Ok { body, .. } => Some(EhrId::new(body.ehr_id.value())),
+            // NOTE: docs/architecture.md section 9.1: no EHR and an EHDS Art 8 restriction answer the same 404, and both mean the inputs are absent.
+            EhrGetBySubjectOutcome::NotFound { .. } => None,
+        })
+    }
+
+    async fn reads_ehr(&self, ehr: &EhrId) -> Result<bool, CdrError> {
+        let params = EhrGetByIdParams {
+            ehr_id: ehr.as_str().to_owned(),
+            accept: None,
+        };
+        let call = self.prepare(Operation::ReadEhr)?;
+        let outcome = renewing!(call, options => {
+            EhrClient::new(&call.client)
+                .with_options(options)
+                .ehr_get_by_id(&params)
+                .await
+        })?;
+        Ok(match outcome {
+            EhrGetByIdOutcome::Ok { .. } => true,
+            // NOTE: docs/architecture.md section 11.3: an unknown EHR and one the reader's restrictions hide answer the same 404.
+            EhrGetByIdOutcome::NotFound { .. } => false,
+        })
+    }
+
+    async fn register_query(&self, query: &StoredQuery) -> Result<(), CdrError> {
+        let operation = Operation::RegisterQuery;
+        let (qualified_query_name, version) = stored_query_id(operation, query.query())?;
+        let params = DefinitionQueryVersionStoreYamlParams {
+            qualified_query_name,
+            version,
+            query_type: Some(AQL_TYPE.to_owned()),
+            accept: None,
+        };
+        let call = self.prepare(operation)?;
+        let outcome = renewing!(call, options => {
+            DefinitionClient::new(&call.client)
+                .with_options(options)
+                .definition_query_version_store_yaml(&params, query.aql())
+                .await
+        })?;
+        let request_id = call.request_id;
+        match outcome {
+            DefinitionQueryVersionStoreYamlOutcome::Ok { .. } => Ok(()),
+            DefinitionQueryVersionStoreYamlOutcome::BadRequest { .. } => Err(refusal(
+                operation,
+                request_id,
+                StatusCode::BAD_REQUEST,
+                Refusal::Malformed,
+            )),
+            // NOTE: ITS-REST 1.1.0 definition_query_version_store: a stored version is never replaced, so a 409 is registered only when it holds the same text.
+            DefinitionQueryVersionStoreYamlOutcome::Conflict { .. } => {
+                if self.holds(query.query(), query.aql()).await? {
+                    Ok(())
+                } else {
+                    Err(refusal(
+                        operation,
+                        request_id,
+                        StatusCode::CONFLICT,
+                        Refusal::Conflict,
+                    ))
+                }
+            }
+        }
+    }
+
+    async fn query(&self, request: &QueryRequest) -> Result<Rows, CdrError> {
+        self.stored(request).await
+    }
+
+    async fn composition(
+        &self,
+        ehr: &EhrId,
+        version: &VersionUid,
+    ) -> Result<Option<CompositionVersion>, CdrError> {
+        let params = CompositionGetParams {
+            ehr_id: ehr.as_str().to_owned(),
+            uid_based_id: version.as_str().to_owned(),
+            version_at_time: None,
+            accept: None,
+        };
+        let call = self.prepare(Operation::ReadComposition)?;
+        let outcome = renewing!(call, options => {
+            EhrClient::new(&call.client)
+                .with_options(options)
+                .composition_get(&params)
+                .await
+        })?;
+        Ok(match outcome {
+            CompositionGetOutcome::Ok { body, .. } => Some(CompositionVersion::new(body)),
+            // NOTE: ITS-REST 1.1.0 composition_get: 204 is a deleted version, and a 404 on a read of the EHR's data is absent inputs (docs/architecture.md 9.1).
+            CompositionGetOutcome::NoContent | CompositionGetOutcome::NotFound { .. } => None,
+        })
+    }
+
+    async fn template(&self, id: &TemplateId) -> Result<Template, CdrError> {
+        let operation = Operation::FetchTemplate;
+        let text = |request_id: &RequestId, body: &[u8]| {
+            String::from_utf8(body.to_vec()).map_err(|_not_utf8| CdrError::Unread {
+                operation,
+                status: StatusCode::OK,
+                request_id: request_id.clone(),
+            })
+        };
+        match id {
+            TemplateId::Adl14(template_id) => {
+                let params = DefinitionTemplateAdl14GetParams {
+                    template_id: template_id.clone(),
+                    accept: Some(OPT_XML.to_owned()),
+                };
+                let call = self.prepare(operation)?;
+                let outcome = renewing!(call, options => {
+                    DefinitionClient::new(&call.client)
+                        .with_options(options)
+                        .definition_template_adl1_4_get(&params)
+                        .await
+                })?;
+                let request_id = call.request_id;
+                let (status, class) = match outcome {
+                    DefinitionTemplateAdl14GetOutcome::Ok { body, .. } => {
+                        return text(&request_id, &body).map(Template::Adl14);
+                    }
+                    DefinitionTemplateAdl14GetOutcome::BadRequest { .. } => {
+                        (StatusCode::BAD_REQUEST, Refusal::Malformed)
+                    }
+                    DefinitionTemplateAdl14GetOutcome::NotFound { .. } => {
+                        (StatusCode::NOT_FOUND, Refusal::NotFound)
+                    }
+                    DefinitionTemplateAdl14GetOutcome::NotAcceptable { .. } => {
+                        (StatusCode::NOT_ACCEPTABLE, Refusal::NotAcceptable)
+                    }
+                };
+                Err(refusal(operation, request_id, status, class))
+            }
+            TemplateId::Adl2(template_id) => {
+                let params = DefinitionTemplateAdl2GetParams {
+                    template_id: template_id.clone(),
+                    accept: Some(ADL2_TEXT.to_owned()),
+                };
+                let call = self.prepare(operation)?;
+                let outcome = renewing!(call, options => {
+                    DefinitionClient::new(&call.client)
+                        .with_options(options)
+                        .definition_template_adl2_get(&params)
+                        .await
+                })?;
+                let request_id = call.request_id;
+                let (status, class) = match outcome {
+                    DefinitionTemplateAdl2GetOutcome::Ok { body, .. } => {
+                        return text(&request_id, &body).map(Template::Adl2);
+                    }
+                    DefinitionTemplateAdl2GetOutcome::BadRequest { .. } => {
+                        (StatusCode::BAD_REQUEST, Refusal::Malformed)
+                    }
+                    DefinitionTemplateAdl2GetOutcome::NotFound { .. } => {
+                        (StatusCode::NOT_FOUND, Refusal::NotFound)
+                    }
+                };
+                Err(refusal(operation, request_id, status, class))
+            }
+        }
+    }
+
+    async fn commit(&self, ehr: &EhrId, commit: &Commit) -> Result<ContributionUid, CdrError> {
+        let operation = Operation::Commit;
+        let body = contribution(commit);
+        let params = ContributionCreateParams {
+            ehr_id: ehr.as_str().to_owned(),
+            prefer: Some(PREFER_MINIMAL.to_owned()),
+            accept: None,
+            content_type: None,
+            openehr_template_id: None,
+        };
+        let call = self.prepare(operation)?;
+        let outcome = renewing!(call, options => {
+            EhrClient::new(&call.client)
+                .with_options(options)
+                .contribution_create(&params, &body)
+                .await
+        })?;
+        let request_id = call.request_id;
+        let (status, class) = match outcome {
+            ContributionCreateOutcome::Created { headers, .. } => {
+                return contribution_uid(headers.etag.as_deref(), headers.location.as_deref())
+                    .ok_or(CdrError::Unread {
+                        operation,
+                        status: StatusCode::CREATED,
+                        request_id,
+                    });
+            }
+            ContributionCreateOutcome::NoContent { headers } => {
+                return contribution_uid(headers.etag.as_deref(), headers.location.as_deref())
+                    .ok_or(CdrError::Unread {
+                        operation,
+                        status: StatusCode::NO_CONTENT,
+                        request_id,
+                    });
+            }
+            ContributionCreateOutcome::BadRequest { body } => {
+                (StatusCode::BAD_REQUEST, commit_bad_request(&body))
+            }
+            ContributionCreateOutcome::NotFound { .. } => {
+                (StatusCode::NOT_FOUND, Refusal::NotFound)
+            }
+            ContributionCreateOutcome::Conflict { .. } => (StatusCode::CONFLICT, Refusal::Conflict),
+        };
+        Err(refusal(operation, request_id, status, class))
+    }
+}
