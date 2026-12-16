@@ -359,7 +359,7 @@ async fn a_replacement_takes_a_newer_version_of_the_complete_identifier_and_no_o
         &store,
         &format!("{namespace}.fluid_balance.v1.1.0"),
         "1.1.0",
-        "'\\x7b7e'",
+        "'\\x7b7e7d'",
     )
     .await;
     let key = crate::support::subject_key();

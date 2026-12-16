@@ -22,6 +22,7 @@
 //! attempt is a row of the point's own history chain, sealed under the
 //! EHR's key. No specification governs this: our own design.
 
+mod category;
 pub mod lease;
 pub mod waiting;
 
@@ -32,6 +33,7 @@ use zeroize::Zeroizing;
 use serde_json::value::RawValue;
 use sqlx::{Postgres, Transaction};
 
+use self::category::category;
 use crate::halt::{HaltError, in_force};
 use crate::history::{self, BODY_COLUMN, Body, HistoryError, Record};
 use crate::journal::{Appended, EntryType, JournalError, JournalSigner, SinkView, append};
@@ -44,9 +46,6 @@ pub const COMMIT_ATTEMPT: &str = "commit_attempt";
 /// The event kind of an operator's release or discard in the point's
 /// history chain.
 pub const COMMIT_DECISION: &str = "commit_decision";
-
-/// The data category an attempt's retention follows.
-const DATA_CATEGORY: &str = "default";
 
 /// The column the EHR id is sealed in.
 pub const EHR_COLUMN: &str = "commit_point.ehr_id_sealed";
@@ -113,6 +112,10 @@ pub enum CommitPointError {
     /// A stored state is none this build knows.
     #[error("a commit point holds an unknown state")]
     UnknownState,
+    /// The decision record that owns the point is not held, so its data
+    /// category is not known.
+    #[error("the decision record of the commit point is not held")]
+    NoDecision,
 }
 
 /// The state of a commit point.
@@ -706,13 +709,14 @@ async fn apply(
         journal_entry: hex::encode(entry_hash),
     })
     .map_err(CommitPointError::Entry)?;
+    let data_category = category(tx, decided.commit_id).await?;
     history::append(
         tx,
         decided.commit_id,
         &Record {
             event_kind: COMMIT_DECISION.to_owned(),
             artefact_kind: ArtefactKind::Tp,
-            data_category: DATA_CATEGORY.to_owned(),
+            data_category,
             body: Body::Clear(body),
         },
     )
@@ -788,6 +792,7 @@ pub async fn record_attempt(
     commit_id: Uuid,
     record: &[u8],
 ) -> Result<(), CommitPointError> {
+    let data_category = category(tx, commit_id).await?;
     // NOTE: docs/architecture.md section 25.8: every attempt is in the history; a point's attempts chain under its id, as a decision record does.
     history::append(
         tx,
@@ -795,7 +800,7 @@ pub async fn record_attempt(
         &Record {
             event_kind: COMMIT_ATTEMPT.to_owned(),
             artefact_kind: ArtefactKind::Tp,
-            data_category: DATA_CATEGORY.to_owned(),
+            data_category,
             body: Body::Sealed {
                 key_id: subject.key_id(),
                 seal_algorithm: SEAL_ALGORITHM,

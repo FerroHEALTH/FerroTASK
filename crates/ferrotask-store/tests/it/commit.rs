@@ -9,10 +9,12 @@
 use std::time::Duration;
 
 use ferrotask_operator_api::governance::WaitingState;
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::commit::waiting;
 use ferrotask_store::commit::{
     self, COMPOSITION_COLUMN, CommitPointError, Failure, NewPoint, Next, Owner, State,
 };
+use ferrotask_store::decision::{self, NewRecord};
 use ferrotask_store::halt::Halts;
 use ferrotask_store::history;
 use ferrotask_store::page::Window;
@@ -273,6 +275,122 @@ async fn a_point_whose_budget_ran_out_waits_in_commit_pending_and_keeps_every_at
         rows[0].key_id,
         "the attempt is sealed"
     );
+}
+
+/// Records the point `owner` under `key`, records one attempt of it and
+/// answers the attempt's outcome with the point's history.
+async fn attempted(
+    pool: &sqlx::PgPool,
+    owner: Owner<'_>,
+    key: &str,
+) -> (Result<(), CommitPointError>, Vec<history::Row>) {
+    let subject = subject::key_for(pool, EHR, &lookup(), &kek())
+        .await
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let id = commit::record(
+        &mut tx,
+        &subject,
+        &NewPoint {
+            owner,
+            ..point(EXECUTION, key)
+        },
+    )
+    .await
+    .unwrap();
+    let outcome = commit::record_attempt(&mut tx, &subject, id, br#"{"attempt":1}"#).await;
+    if outcome.is_ok() {
+        tx.commit().await.unwrap();
+    } else {
+        tx.rollback().await.unwrap();
+    }
+    (outcome, history::rows(pool, id).await.unwrap())
+}
+
+// NOTE: FerroHEALTH governance profile, "Deployments": an execution's records are retained as the data category of the deployment it was created through.
+#[tokio::test]
+async fn an_attempt_is_retained_as_its_executions_data_category() {
+    if !admitted("an_attempt_is_retained_as_its_executions_data_category") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    executions(&owner).await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (outcome, rows) = attempted(
+        application.pool(),
+        Owner::Execution(EXECUTION),
+        "k::category",
+    )
+    .await;
+    outcome.unwrap();
+    assert_eq!(
+        vec!["local|default"],
+        rows.iter()
+            .map(|row| row.data_category.as_str())
+            .collect::<Vec<_>>(),
+        "the category the execution took from its deployment"
+    );
+}
+
+#[tokio::test]
+async fn an_attempt_of_a_decision_is_retained_as_its_records_data_category() {
+    if !admitted("an_attempt_of_a_decision_is_retained_as_its_records_data_category") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    executions(&owner).await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let pool = application.pool();
+    let uid = Uuid::from_u128(0x0d01);
+    let subject = subject::key_for(pool, EHR, &lookup(), &kek())
+        .await
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    decision::write(
+        &mut tx,
+        &subject,
+        &NewRecord {
+            uid,
+            artefact_kind: ArtefactKind::Cds,
+            data_category: "local|screening",
+            body: b"{\"evaluation\": \"synthetic\"}",
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let act = br#"{"_type":"UNATTENDED_ACT_RECORD"}"#;
+    let (outcome, rows) = attempted(pool, Owner::Decision { uid, act }, "k::decided").await;
+    outcome.unwrap();
+    assert_eq!(
+        vec!["local|screening"],
+        rows.iter()
+            .map(|row| row.data_category.as_str())
+            .collect::<Vec<_>>()
+    );
+}
+
+#[tokio::test]
+async fn an_attempt_of_a_decision_record_not_held_is_refused() {
+    if !admitted("an_attempt_of_a_decision_record_not_held_is_refused") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    executions(&owner).await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let uid = Uuid::from_u128(0x0d02);
+    let act = br#"{"_type":"UNATTENDED_ACT_RECORD"}"#;
+    let (outcome, rows) = attempted(
+        application.pool(),
+        Owner::Decision { uid, act },
+        "k::unheld",
+    )
+    .await;
+    assert!(
+        matches!(outcome, Err(CommitPointError::NoDecision)),
+        "{outcome:?}"
+    );
+    assert!(rows.is_empty(), "no attempt is kept");
 }
 
 /// Records three points in `pool`: one left in intent, one moved to
