@@ -84,7 +84,7 @@ Dependabot proposes its bumps.
 | syft | `1.57.2` | `.github/workflows/release-build.yml`, `.github/workflows/release-image.yml`, `.github/workflows/release-dry-run.yml` |
 | cargo-auditable | `0.7.8` | `.github/workflows/release-build.yml`, `.github/workflows/release-dry-run.yml` |
 | cargo-cyclonedx | `0.5.10` | `.github/workflows/release-build.yml`, `.github/workflows/release-dry-run.yml` |
-| Container base image | `gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5` | `docker/Dockerfile` |
+| Container base image | `gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5` | `docker/Dockerfile`, `docker/console/Dockerfile` |
 | Quickstart PostgreSQL image | `ghcr.io/ferrohealth/ferrotask-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e`, the GHCR mirror of `postgres:19.0` | `compose.yaml` |
 
 ## Container images (the end-to-end tests)

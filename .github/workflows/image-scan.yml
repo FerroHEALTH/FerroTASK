@@ -5,9 +5,9 @@
 #
 # The release gate (scan-and-tag.yml) scans an image when it is built, which
 # catches what was known that day and nothing after. A CVE published the week
-# after a release applies to the image people run, so this lane scans
-# `ghcr.io/ferrohealth/ferrotask` where a user pulls it, at `latest`, every
-# week. No specification governs this: our own design, FerroBRIDGE's weekly
+# after a release applies to the images people run, so this lane scans
+# `ghcr.io/ferrohealth/ferrotask` and `ghcr.io/ferrohealth/ferrotask-console`
+# where a user pulls them, at `latest`, every week. No specification governs this: our own design, FerroBRIDGE's weekly
 # published-image scan.
 #
 # The adjudicated exceptions carry over: `trivy.yaml` brings
@@ -88,7 +88,7 @@ jobs:
 
           total=0
           : > findings.md
-          for image in ferrotask; do
+          for image in ferrotask ferrotask-console; do
             ref="ghcr.io/ferrohealth/${image}:${SCAN_TAG}"
             if ! digest="$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}' 2> inspect.err)"; then
               if grep -q 'not found' inspect.err; then

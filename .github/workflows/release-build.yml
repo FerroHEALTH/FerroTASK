@@ -14,7 +14,7 @@
 # The Fulcio certificate then names THIS workflow as the signer, which a
 # consumer can demand:
 #
-#   gh attestation verify ferrotask-<tag>-<target>.tar.gz \
+#   gh attestation verify <binary>-<tag>-<target>.tar.gz \
 #     --repo FerroHEALTH/FerroTASK \
 #     --signer-workflow FerroHEALTH/FerroTASK/.github/workflows/release-build.yml
 #
@@ -28,6 +28,10 @@ name: Release build (reusable)
 on:
   workflow_call:
     inputs:
+      binary:
+        description: The shipped binary to build, ferrotask (the server) or ferrotask-console.
+        required: true
+        type: string
       tag:
         description: The vX.Y.Z tag being built.
         required: true
@@ -82,28 +86,31 @@ jobs:
           tool: cargo-auditable@0.7.8,cargo-cyclonedx@0.5.10,syft@1.57.2
 
       # The commit being built, which the server reads at compile time as
-      # FERROTASK_GIT_SHA and the packaging checks the binary carries.
+      # FERROTASK_GIT_SHA and the packaging checks the server binary carries.
       - name: Name the revision being built
         run: bash scripts/release/build.sh revision
-      - name: Build the server
+      - name: Build the binary
         env:
+          BINARY: ${{ inputs.binary }}
           TARGET: ${{ inputs.target }}
-        run: cargo auditable build --release --locked -p ferrotask-server --target "$TARGET"
+        run: bash scripts/release/build.sh build "$BINARY" "$TARGET"
 
       - name: Package the binary with its licence, notice and readme
         env:
+          BINARY: ${{ inputs.binary }}
           TAG: ${{ inputs.tag }}
           TARGET: ${{ inputs.target }}
-        run: bash scripts/release/build.sh package "$TAG" "$TARGET"
+        run: bash scripts/release/build.sh package "$BINARY" "$TAG" "$TARGET"
 
       # Two SBOMs: CycloneDX from the source graph records the direct and
       # transitive edges, and the syft document reads what the shipped binary
       # carries.
       - name: Write the SBOMs
         env:
+          BINARY: ${{ inputs.binary }}
           TAG: ${{ inputs.tag }}
           TARGET: ${{ inputs.target }}
-        run: bash scripts/release/build.sh sboms "$TAG" "$TARGET"
+        run: bash scripts/release/build.sh sboms "$BINARY" "$TAG" "$TARGET"
 
       - name: Attest the build provenance
         id: provenance
@@ -159,7 +166,7 @@ jobs:
       - name: Hand the tarball to the image lane
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ferrotask-${{ inputs.tag }}-${{ inputs.target }}
+          name: ${{ inputs.binary }}-${{ inputs.tag }}-${{ inputs.target }}
           path: ${{ env.ASSET }}
           if-no-files-found: error
           retention-days: 1
