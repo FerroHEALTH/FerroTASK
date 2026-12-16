@@ -20,8 +20,6 @@ on:
       - tools/**
       - Cargo.toml
       - Cargo.lock
-      - docker/mirror/ehrbase/**
-      - docker/mirror/ehrbase-postgres/**
       - .github/workflows/e2e-ehrbase.yml
   schedule:
     - cron: "17 4 * * *"

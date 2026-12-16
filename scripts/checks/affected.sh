@@ -106,9 +106,6 @@ classify() {
     scripts/checks/crate-version-guard.sh | scripts/checks/semver.sh) echo inert ;;
     scripts/checks/family-scripts.sh | scripts/checks/pin-freshness.sh) echo inert ;;
     scripts/checks/console-literals.sh | scripts/checks/console-literals-allow.txt) echo inert ;;
-    # The GHCR mirror helper, run by mirror-images.yml and the image-registry
-    # guard, which no cargo result reads.
-    scripts/mirror/*) echo inert ;;
     scripts/checks/usage-report-off.sh | scripts/vendor/ferropulse-schemas.sh) echo inert ;;
     # The badge gate and the badges and pass lists it holds; a corpus test
     # that reads a pass list names it here when it lands. The TP cases are
