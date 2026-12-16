@@ -121,6 +121,8 @@ mod pre_bump_signatures;
 #[cfg(test)]
 mod problems;
 #[cfg(test)]
+mod publication;
+#[cfg(test)]
 mod reconcile;
 #[cfg(test)]
 mod reconcile_e2e;

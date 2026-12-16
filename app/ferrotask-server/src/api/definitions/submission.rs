@@ -17,27 +17,13 @@ use axum::response::Response;
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
-use std::collections::BTreeSet;
 
 /// The identities `definition`'s `description` names as its authors.
 pub(super) fn authors(definition: &ProcDefinition) -> Vec<String> {
-    let description = match definition {
+    crate::approval::authors(match definition {
         ProcDefinition::WorkPlan(plan) => plan.description.as_deref(),
         ProcDefinition::TaskDefinition(task) => task.description.as_deref(),
-    };
-    let mut named = BTreeSet::new();
-    if let Some(description) = description {
-        named.extend(description.original_author.values().cloned());
-        named.extend(
-            description
-                .other_contributors
-                .as_deref()
-                .unwrap_or_default()
-                .iter()
-                .cloned(),
-        );
-    }
-    named.into_iter().collect()
+    })
 }
 
 /// Fetches each ADL 1.4 template `definition` names from the CDR acting

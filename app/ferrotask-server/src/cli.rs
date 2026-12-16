@@ -19,7 +19,8 @@
 //! `keys journal-key` and `keys anchor-key`, which make a key, and `keys
 //! journal-certificates`, which writes the certificates of journal keys; and
 //! `artefact check`, which reads, validates and compiles artefact files
-//! with no CDR.
+//! with no CDR; and `artefact sign`, the signer's publication of a
+//! release candidate.
 
 use std::path::PathBuf;
 
@@ -97,7 +98,7 @@ pub enum Command {
         #[command(subcommand)]
         command: KeysCommand,
     },
-    /// Artefacts, checked offline.
+    /// Artefacts, checked or signed offline.
     Artefact {
         /// What to do with the artefact.
         #[command(subcommand)]
@@ -111,6 +112,67 @@ pub enum ArtefactCommand {
     /// Checks artefact files with no CDR and prints the report, exiting 1
     /// when a file is refused.
     Check(CheckArgs),
+    /// Signs a `release_candidate` work plan, task definition or decision
+    /// module as its `published` version and writes it to standard output;
+    /// run by the signer on their own machine, with no configuration.
+    Sign(SignArgs),
+}
+
+/// The format of the signature `artefact sign` makes (CDS 3.0.0 draft
+/// master12, "Digests and signatures").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum SignatureFormat {
+    /// An `OpenPGP` v6 detached signature by an RFC 9980
+    /// ML-DSA-65+Ed25519 key, ASCII-armored as `ferrotask keys anchor-key`
+    /// writes one.
+    Openpgp,
+    /// A JWS with a detached, unencoded payload by an ML-DSA private key in
+    /// PKCS#8 PEM (RFC 9881).
+    Jws,
+}
+
+/// The arguments of `ferrotask artefact sign`.
+#[derive(Debug, Args)]
+pub struct SignArgs {
+    /// The signature format, which the key file holds the key of.
+    #[arg(long, value_enum)]
+    pub format: SignatureFormat,
+    /// The signer's private key file.
+    #[arg(long, value_name = "FILE")]
+    pub key: PathBuf,
+    /// The file holding the password of a locked `OpenPGP` key.
+    #[arg(long, value_name = "FILE", conflicts_with = "key_id")]
+    pub password_file: Option<PathBuf>,
+    /// The JWS `kid` of the key, as the trusted JSON Web Key names it;
+    /// required with `--format jws`.
+    #[arg(long, required_if_eq("format", "jws"))]
+    pub key_id: Option<String>,
+    /// The namespace the signer publishes under, which a trusted key is
+    /// listed for.
+    #[arg(long, value_name = "NAMESPACE")]
+    pub signer: String,
+    /// The identity of the person who approves the content; no author the
+    /// artefact's `description` names.
+    #[arg(long, value_name = "NAME")]
+    pub approver: String,
+    /// The SHA-256 digest of the release candidate's canonical form in
+    /// lower-case hexadecimal, as the console shows it.
+    #[arg(long, value_name = "HEX")]
+    pub digest: String,
+    /// An OPT 1.4 file the artefact's bindings resolve against, keyed by
+    /// the `template_id` it states; given once per template.
+    #[arg(long = "template", value_name = "FILE")]
+    pub templates: Vec<PathBuf>,
+    /// A key to trust for a published artefact the input depends on, as
+    /// `NAMESPACE=FILE`, as `artefact check --trust` reads it.
+    #[arg(long = "trust", value_name = "NAMESPACE=FILE")]
+    pub trust: Vec<Trust>,
+    /// An artefact file the input depends on, loaded before it in the
+    /// order given; given once per file.
+    #[arg(long = "depends", value_name = "FILE")]
+    pub depends: Vec<PathBuf>,
+    /// The release candidate file.
+    pub artefact: PathBuf,
 }
 
 /// The arguments of `ferrotask artefact check`.
@@ -124,9 +186,10 @@ pub struct CheckArgs {
     /// the `template_id` it states; given once per template.
     #[arg(long = "template", value_name = "FILE")]
     pub templates: Vec<PathBuf>,
-    /// A signing key to trust for the modules a namespace publishes, as
+    /// A signing key to trust for the artefacts a namespace publishes, as
     /// `NAMESPACE=FILE`, the file an ML-DSA public key in a JSON Web Key of
-    /// key type `AKP`; given once per key.
+    /// key type `AKP` or an ML-DSA-65+Ed25519 `OpenPGP` certificate; given
+    /// once per key.
     #[arg(long = "trust", value_name = "NAMESPACE=FILE")]
     pub trust: Vec<Trust>,
     /// The artefact files, loaded in this order, so a file may depend on
