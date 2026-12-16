@@ -153,7 +153,7 @@ impl PinnedImage {
     ///
     /// ```
     /// let reference = ferrotask_testkit::containers::POSTGRES.reference();
-    /// assert!(reference.starts_with("ghcr.io/ferrohealth/ferrotask-mirror/postgres:19."));
+    /// assert!(reference.starts_with("ghcr.io/ferrohealth/mirror/postgres:19."));
     /// assert!(reference.contains("@sha256:"));
     /// ```
     #[must_use]
@@ -174,11 +174,10 @@ impl PinnedImage {
 /// PostgreSQL 19, the execution store's default database
 /// (`docs/architecture.md` section 8).
 ///
-/// The official image, digest for digest from the GHCR mirror of
-/// `docker/mirror/postgres-19`.
+/// The official image, digest for digest from the family's GHCR mirror.
 pub const POSTGRES: PinnedImage = PinnedImage {
     item: "PostgreSQL test image",
-    repository: "ghcr.io/ferrohealth/ferrotask-mirror/postgres",
+    repository: "ghcr.io/ferrohealth/mirror/postgres",
     tag: "19.0",
     digest: "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
 };
@@ -186,10 +185,10 @@ pub const POSTGRES: PinnedImage = PinnedImage {
 /// PostgreSQL 18, the oldest release the execution store runs on, which
 /// [`POSTGRES_RELEASE`] set to `18` starts in place of [`POSTGRES`].
 ///
-/// From the GHCR mirror of `docker/mirror/postgres-18`.
+/// From the family's GHCR mirror.
 pub const POSTGRES_18: PinnedImage = PinnedImage {
     item: "PostgreSQL 18 test image",
-    repository: "ghcr.io/ferrohealth/ferrotask-mirror/postgres",
+    repository: "ghcr.io/ferrohealth/mirror/postgres",
     tag: "18.7",
     digest: "sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
 };
@@ -219,11 +218,11 @@ pub const CDR_POSTGRES: PinnedImage = PinnedImage {
 /// EHRbase, the second CDR the ITS-REST suites run against, at its newest
 /// release.
 ///
-/// From the GHCR mirror of `docker/mirror/ehrbase`, which Dependabot moves
-/// to each new EHRbase release.
+/// From the family's GHCR mirror, whose Dependabot proposes each new
+/// EHRbase release.
 pub const EHRBASE: PinnedImage = PinnedImage {
     item: "EHRbase image",
-    repository: "ghcr.io/ferrohealth/ferrotask-mirror/ehrbase/ehrbase",
+    repository: "ghcr.io/ferrohealth/mirror/ehrbase/ehrbase",
     tag: "2.40.0",
     digest: "sha256:d2c1452b3456a3f3c8bb99db5b6b2c203388246a9b6667376033b9ed365ca732",
 };
@@ -231,10 +230,10 @@ pub const EHRBASE: PinnedImage = PinnedImage {
 /// The preconfigured PostgreSQL EHRbase's README names as its database,
 /// carrying the roles, schemas and extension of its `createdb-docker.sql`.
 ///
-/// From the GHCR mirror of `docker/mirror/ehrbase-postgres`.
+/// From the family's GHCR mirror.
 pub const EHRBASE_POSTGRES: PinnedImage = PinnedImage {
     item: "EHRbase database image",
-    repository: "ghcr.io/ferrohealth/ferrotask-mirror/ehrbase/ehrbase-v2-postgres",
+    repository: "ghcr.io/ferrohealth/mirror/ehrbase/ehrbase-v2-postgres",
     tag: "16.2",
     digest: "sha256:abe14e8f9ba33cabc9946c6c17c5aa95b64b35387f266cd20a894149203196d7",
 };
@@ -243,12 +242,12 @@ pub const EHRBASE_POSTGRES: PinnedImage = PinnedImage {
 /// directory: the object store the published-head sink's suite writes to
 /// (`docs/architecture.md` section 8.5).
 ///
-/// From the GHCR mirror of `docker/mirror/versitygw`.
+/// From the family's GHCR mirror.
 pub const OBJECT_STORE: PinnedImage = PinnedImage {
     item: "Object store test image",
-    repository: "ghcr.io/ferrohealth/ferrotask-mirror/versity/versitygw",
-    tag: "v1.11.0",
-    digest: "sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5",
+    repository: "ghcr.io/ferrohealth/mirror/versity/versitygw",
+    tag: "v1.12.0",
+    digest: "sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158",
 };
 
 /// Every image the harness starts.

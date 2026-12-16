@@ -49,7 +49,8 @@ fn config(issuer: &str, keys: &str) -> Config {
         "[session]\nsecure_cookie = false\n\n\
          [oidc]\nissuer = \"{issuer}\"\n\
          client_id = \"ferrotask-console\"\n\
-         redirect_uri = \"http://127.0.0.1:3000/auth/callback\"\n{keys}"
+         redirect_uri = \"http://127.0.0.1:3000/auth/callback\"\n{keys}\n\
+         [oidc.launch]\naudience = \"https://ferrotask.example.org\"\n"
     );
     Config::from_sources(Some(&text), &BTreeMap::new()).expect("the configuration reads")
 }

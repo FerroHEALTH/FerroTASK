@@ -42,7 +42,7 @@ commit digest in each workflow and moved by Dependabot.
 | Item | Pin | Repeated in |
 |---|---|---|
 | actionlint | `1.7.12` | `.github/workflows/ci.yml` |
-| actionlint image | `ghcr.io/ferrohealth/ferrotask-mirror/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667` | `.github/workflows/ci.yml` |
+| actionlint image | `ghcr.io/ferrohealth/mirror/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667` | `.github/workflows/ci.yml` |
 | shellcheck | `0.12.0` | `.github/workflows/ci.yml` |
 | zizmor | `1.33.1` | `.github/workflows/ci.yml` |
 | cargo-nextest | `0.9.152` | `.github/workflows/ci.yml`, `.github/workflows/sonar.yml` |
@@ -85,7 +85,7 @@ Dependabot proposes its bumps.
 | cargo-auditable | `0.7.8` | `.github/workflows/release-build.yml`, `.github/workflows/release-dry-run.yml` |
 | cargo-cyclonedx | `0.5.10` | `.github/workflows/release-build.yml`, `.github/workflows/release-dry-run.yml` |
 | Container base image | `gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5` | `docker/Dockerfile`, `docker/console/Dockerfile` |
-| Quickstart PostgreSQL image | `ghcr.io/ferrohealth/ferrotask-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e`, the GHCR mirror of `postgres:19.0` | `compose.yaml` |
+| Quickstart PostgreSQL image | `ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e`, the GHCR mirror of `postgres:19.0` | `compose.yaml` |
 | Quickstart authorization server image | `ghcr.io/ferrohealth/ferrosmart:0.12.2@sha256:5162f2a301ee919bfd3417d00e9261f79cccdf649f7d79c3d2fca30dcefc464a`, FerroSMART's published image, pulled from the family's own registry as the reference CDR database image is | `compose.yaml` |
 | Quickstart login image | `quay.io/keycloak/keycloak:26.8.2@sha256:3879c623248408de29a5303178b5816c77e8dfef3890c361f8c0bbeaa979ba3b`, the Keycloak release and digest FerroSMART 0.12.2's `compose.keycloak.yaml` pins | `compose.yaml` |
 
@@ -103,44 +103,37 @@ store runs on, through `FERROTASK_E2E_POSTGRES=18`. The reference CDR is
 FerroEHR's 6.0.0 line, the first that runs on PostgreSQL 19 and verifies its
 database's certificate. EHRbase is the second CDR the ITS-REST suites run
 against, under `FERROTASK_E2E_CDR=ehrbase` in the informational `e2e-ehrbase.yml` lane, at its
-newest release on the preconfigured PostgreSQL its README names; Dependabot
-moves it to each new release with no cooldown. The object store is the Versity S3
+newest release on the preconfigured PostgreSQL its README names; the
+mirror's Dependabot proposes each new release with no cooldown. The object store is the Versity S3
 gateway, which keeps S3 object lock in compliance mode over a POSIX
 directory, for the published-head sink's suite.
 
-No image the testkit or CI pulls comes from Docker Hub, whose pulls failed
-CI twice on 2026-12-11. Each Docker Hub image is mirrored to
-`ghcr.io/ferrohealth/ferrotask-mirror` under its Docker Hub path, with its
-tag and the digest of its image index unchanged, so a row below is the
-upstream image's own pin on GHCR. The source of each mirror is the one
-`FROM image:tag@sha256:digest` line of `docker/mirror/<name>/Dockerfile`,
-and `.github/workflows/mirror-images.yml` copies every source with
-`skopeo copy --all --preserve-digests` through `scripts/mirror/images.sh`
-on each change to `docker/mirror/` on main, then reads the digest back.
-`scripts/checks/image-registry.sh` refuses a testkit or workflow image on
-Docker Hub, and a mirror reference whose tag and digest no source names.
+No image the testkit, CI or the quickstart pulls comes from Docker Hub,
+whose rate limit fails CI runs on shared runners. Each Docker Hub image is
+pulled from the family mirror, FerroHEALTH/mirror, which publishes it as
+`ghcr.io/ferrohealth/mirror/<Docker Hub path>` with its tag and the digest
+of its image index unchanged, so a row below is the upstream image's own pin
+on GHCR. `scripts/checks/image-registry.sh` refuses a testkit, workflow or
+compose image on Docker Hub, and a mirror reference not pinned by both tag
+and digest.
 
-To refresh a mirror, change its source: Dependabot's docker ecosystem over
-`/docker/mirror/*` proposes each bump (PostgreSQL majors are a deliberate
-change), or edit the `FROM` line by hand. In the same pull request, move the
+To refresh a mirrored image, bump its source in FerroHEALTH/mirror first:
+its Dependabot proposes each new tag and digest (PostgreSQL majors are a
+deliberate change), and the merge copies the image to GHCR. Then move the
 testkit constant or the workflow reference and its row below to the new tag
-and digest; the guard holds the two together. The mirror holds the new digest
-once `mirror-images.yml` runs: a maintainer dispatches it on the pull
-request's branch (`gh workflow run mirror-images.yml --ref <branch>`) so the
-`e2e` job can pull it, and the merge to main runs it again. A copy keeps the
-upstream digest and every reference pins that digest, so a dispatch on a
-branch changes nothing main pulls.
+and digest in one pull request here. A new image is added to the mirror the
+same way before a reference here names it.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| PostgreSQL test image | `ghcr.io/ferrohealth/ferrotask-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `tools/ferrotask-testkit/src/containers/mod.rs` |
-| PostgreSQL 18 test image | `ghcr.io/ferrohealth/ferrotask-mirror/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | `tools/ferrotask-testkit/src/containers/mod.rs` |
+| PostgreSQL test image | `ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `tools/ferrotask-testkit/src/containers/mod.rs` |
+| PostgreSQL 18 test image | `ghcr.io/ferrohealth/mirror/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc10@sha256:a9b64f698b9673c88971cf860e0acf88ff131ae9369d87f365f0bc875cc01cbc` | `tools/ferrotask-testkit/src/containers/mod.rs`, `compose.yaml` |
 | Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc10@sha256:54700b0803219d3ede01899f30d7dab0e9801bfbe0443d211fdb5f1fde1b84e0` | `tools/ferrotask-testkit/src/containers/mod.rs`, `compose.yaml` |
-| EHRbase image | `ghcr.io/ferrohealth/ferrotask-mirror/ehrbase/ehrbase:2.40.0@sha256:d2c1452b3456a3f3c8bb99db5b6b2c203388246a9b6667376033b9ed365ca732` | `tools/ferrotask-testkit/src/containers/mod.rs` |
-| EHRbase database image | `ghcr.io/ferrohealth/ferrotask-mirror/ehrbase/ehrbase-v2-postgres:16.2@sha256:abe14e8f9ba33cabc9946c6c17c5aa95b64b35387f266cd20a894149203196d7` | `tools/ferrotask-testkit/src/containers/mod.rs` |
-| Object store test image | `ghcr.io/ferrohealth/ferrotask-mirror/versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5` | `tools/ferrotask-testkit/src/containers/mod.rs` |
-| BuildKit image | `ghcr.io/ferrohealth/ferrotask-mirror/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c`, the GHCR mirror of `moby/buildkit:v0.35.2` | `.github/workflows/release-dry-run.yml`, `.github/workflows/release-image.yml`, `.github/workflows/scan-and-tag.yml` |
+| EHRbase image | `ghcr.io/ferrohealth/mirror/ehrbase/ehrbase:2.40.0@sha256:d2c1452b3456a3f3c8bb99db5b6b2c203388246a9b6667376033b9ed365ca732` | `tools/ferrotask-testkit/src/containers/mod.rs` |
+| EHRbase database image | `ghcr.io/ferrohealth/mirror/ehrbase/ehrbase-v2-postgres:16.2@sha256:abe14e8f9ba33cabc9946c6c17c5aa95b64b35387f266cd20a894149203196d7` | `tools/ferrotask-testkit/src/containers/mod.rs` |
+| Object store test image | `ghcr.io/ferrohealth/mirror/versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158` | `tools/ferrotask-testkit/src/containers/mod.rs` |
+| BuildKit image | `ghcr.io/ferrohealth/mirror/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c`, the GHCR mirror of `moby/buildkit:v0.35.2` | `.github/workflows/release-dry-run.yml`, `.github/workflows/release-image.yml`, `.github/workflows/scan-and-tag.yml` |
 
 ## Specification corpora
 

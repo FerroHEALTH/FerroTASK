@@ -43,6 +43,8 @@ impl Pages for SignInPages {
             Stopped::NoSignInPending => Msg::NoSignInPending,
             Stopped::StateMismatch => Msg::SignInStateMismatch,
             Stopped::NoCode => Msg::RedirectCarriesNoCode,
+            Stopped::NoLaunch => Msg::LaunchIncomplete,
+            Stopped::UntrustedIssuer => Msg::LaunchNotTrusted,
             Stopped::Rejected(OidcError::Authorization { .. }) => Msg::ProviderDidNotSignIn,
             Stopped::Rejected(_) => Msg::IdTokenDidNotVerify,
             Stopped::NotCompleted(_) => Msg::SignInNotCompleted,

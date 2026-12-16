@@ -19,6 +19,8 @@ mod halts;
 #[cfg(test)]
 mod instances;
 #[cfg(test)]
+mod launch;
+#[cfg(test)]
 mod leakage;
 #[cfg(test)]
 mod plan_graph;

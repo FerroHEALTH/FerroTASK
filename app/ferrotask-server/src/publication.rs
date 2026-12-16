@@ -21,8 +21,11 @@
 use std::fmt;
 use std::path::Path;
 
+use aws_lc_rs::signature::{ML_DSA_65_SIGNING, PqdsaKeyPair};
+
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use ferrohealth_openpgp_pq::certificate::encode_all;
 use ferrohealth_openpgp_pq::encoding::{Encoding, encode};
 use ferrohealth_openpgp_pq::key::{Key, Signer};
 use ferrohealth_openpgp_pq::mode::Mode;
@@ -46,6 +49,7 @@ use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_cds::draft::cds_3_0::module::signature_format::SignatureFormat;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use pgp::types::Password;
+use zeroize::Zeroizing;
 
 use crate::artefact::{Head, Sets};
 
@@ -125,6 +129,9 @@ pub enum SignError {
     /// The published module does not load under the signing key.
     #[error("the published module does not load under the signing key")]
     PublishedModuleRefused(#[source] LoadFailure),
+    /// A new key could not be made or written.
+    #[error("the publication key could not be made")]
+    KeyGeneration(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
 /// The signer's private key, unlocked; `Debug` shows its format alone.
@@ -269,6 +276,114 @@ struct Protected<'a> {
     kid: &'a str,
     b64: bool,
     crit: [&'static str; 1],
+}
+
+/// A publication key `keys publication-key` made: the secret key file's
+/// text, the public file's text and the key id a signature names; `Debug`
+/// shows the key id alone.
+pub struct MadeKey {
+    secret: Zeroizing<String>,
+    public: String,
+    key_id: String,
+}
+
+impl fmt::Debug for MadeKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MadeKey")
+            .field("key_id", &self.key_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl MadeKey {
+    /// Makes a new key that signs `format` for the namespace `signer`
+    /// (CDS 3.0.0 draft master12, "Digests and signatures"): an RFC 9980
+    /// ML-DSA-65+Ed25519 `OpenPGP` key with its certificate, or an ML-DSA-65
+    /// key in PKCS#8 PEM with its `AKP` JSON Web Key, whose `kid` is its
+    /// RFC 7638 thumbprint.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SignError::KeyGeneration`] when the key cannot be made or
+    /// written, and [`SignError::JwsKey`] when the PEM made does not read
+    /// back as an ML-DSA key.
+    pub fn new(format: crate::cli::SignatureFormat, signer: &str) -> Result<Self, SignError> {
+        let failed =
+            |error: Box<dyn std::error::Error + Send + Sync>| SignError::KeyGeneration(error);
+        match format {
+            crate::cli::SignatureFormat::Openpgp => {
+                let key = Key::generate(&[&format!("{signer} publication key")])
+                    .map_err(|error| failed(Box::new(error)))?;
+                let secret = encode(&[key.signed().clone()], Encoding::Armored)
+                    .map_err(|error| failed(Box::new(error)))?;
+                let public = encode_all(&[key.certificate().clone()], Encoding::Armored)
+                    .map_err(|error| failed(Box::new(error)))?;
+                Ok(Self {
+                    secret: Zeroizing::new(
+                        String::from_utf8(secret).map_err(|error| failed(Box::new(error)))?,
+                    ),
+                    public: String::from_utf8(public).map_err(|error| failed(Box::new(error)))?,
+                    key_id: hex::encode(key.fingerprint().as_bytes()),
+                })
+            }
+            crate::cli::SignatureFormat::Jws => {
+                let pair = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)
+                    .map_err(|error| failed(Box::new(error)))?;
+                let der = Zeroizing::new(
+                    pair.to_pkcs8v1()
+                        .map_err(|error| failed(Box::new(error)))?
+                        .as_ref()
+                        .to_vec(),
+                );
+                let secret = Zeroizing::new(pem(&der));
+                let private = PrivateKey::from_pem(secret.as_bytes()).map_err(SignError::JwsKey)?;
+                let key_id = private.public_jwk().thumbprint();
+                let public = private
+                    .public_jwk()
+                    .clone()
+                    .with_kid(key_id.clone())
+                    .to_value()
+                    .to_string();
+                Ok(Self {
+                    secret,
+                    public,
+                    key_id,
+                })
+            }
+        }
+    }
+
+    /// Returns the secret key file's text.
+    #[must_use]
+    pub fn secret(&self) -> &str {
+        &self.secret
+    }
+
+    /// Returns the public file's text, as `[[keys.artefact_trust]]` reads it.
+    #[must_use]
+    pub fn public(&self) -> &str {
+        &self.public
+    }
+
+    /// Returns the key id a signature by the key names: the `OpenPGP`
+    /// fingerprint in hexadecimal or the JWS `kid`.
+    #[must_use]
+    pub fn key_id(&self) -> &str {
+        &self.key_id
+    }
+}
+
+/// The PEM document of the PKCS#8 `der` (RFC 7468 §10), base64 in lines of
+/// 64 characters.
+fn pem(der: &[u8]) -> String {
+    let body = STANDARD.encode(der);
+    let mut text = String::from("-----BEGIN PRIVATE KEY-----\n");
+    for line in body.as_bytes().chunks(64) {
+        text.extend(line.iter().map(|byte| char::from(*byte)));
+        text.push('\n');
+    }
+    text.push_str("-----END PRIVATE KEY-----\n");
+    text
 }
 
 /// What the signer states of a publication.
