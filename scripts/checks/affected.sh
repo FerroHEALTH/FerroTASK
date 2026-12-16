@@ -104,6 +104,7 @@ classify() {
     scripts/checks/forwarders.count | scripts/checks/forwarders-baseline.txt) echo inert ;;
     scripts/checks/crate-version-guard.sh | scripts/checks/semver.sh) echo inert ;;
     scripts/checks/family-scripts.sh | scripts/checks/pin-freshness.sh) echo inert ;;
+    scripts/checks/console-literals.sh | scripts/checks/console-literals-allow.txt) echo inert ;;
     # The GHCR mirror helper, run by mirror-images.yml and the image-registry
     # guard, which no cargo result reads.
     scripts/mirror/*) echo inert ;;

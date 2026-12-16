@@ -126,7 +126,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard spec-pr changelog-released changelog-security changelog-structure release-window writing-style conflict-markers test-timing test-files generated-files one-form design-record doc-length ci-gates usage-report-off image-registry family-scripts pin-freshness crate-version-guard semver; do
+          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard spec-pr changelog-released changelog-security changelog-structure release-window writing-style conflict-markers test-timing test-files generated-files one-form design-record doc-length ci-gates usage-report-off image-registry family-scripts pin-freshness crate-version-guard semver console-literals; do
             bash "scripts/checks/$guard.sh" --self-test
           done
       - name: self-tests / The image mirror maps each Docker Hub source under GHCR and checks every copy's digest
@@ -361,6 +361,9 @@ jobs:
       - name: doc-length
         if: ${{ !cancelled() }}
         run: bash scripts/checks/doc-length.sh
+      - name: console-literals
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/console-literals.sh
       - name: ci-gates
         if: ${{ !cancelled() }}
         run: bash scripts/checks/ci-gates.sh

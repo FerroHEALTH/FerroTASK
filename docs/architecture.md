@@ -1589,7 +1589,7 @@ The three journal keys are ML-DSA-65+Ed25519 keys (RFC 9980 algorithm ID
 30, section 26) distinct from each other and from the anchor key. Each
 names its role in its user ID, `FerroTASK <role> journal key`, which
 `ferrotask keys journal-key --role <role>` writes. `serve` verifies a
-replay against the three roles' certificates, which `ferrotask keys
+replay, and `verify` the sink's journal chain, against the three roles' certificates, which `ferrotask keys
 journal-certificates` writes from the keys into one file the bootstrap
 `[keys] journal_certificates_file` names; they are public halves, and the
 start is refused when the file does not read, a certificate does not parse
