@@ -438,6 +438,16 @@ digest. Who may approve is the implementation's policy. The CDS draft
 states the same rule for modules, so a plan and the modules it calls are
 approved alike. FerroHEALTH's own design.
 
+A loader refuses a `published` definition none of whose signatures
+verifies over its canonical form under a key the deployment trusts for the
+signer's namespace, by the checks of the CDS draft (CDS, "Digests and
+signatures"). One set of trusted keys serves definitions and modules. The
+loader reports each signature with the CDS load code of the first check it
+fails (CDS, "Load refusals"): `L-SIGNATURE-SIGNER` for a signer and key the
+deployment does not trust, `L-SIGNATURE-FORM` for a value that is no
+signature of its format, and `L-SIGNATURE` for a signature made over
+another digest. FerroHEALTH's own design.
+
 ==== Plan item identifiers
 
 Every `TASK_PLAN`, every `PLAN_ITEM` and every `CHOICE_BRANCH` carries an `id`
@@ -3449,7 +3459,7 @@ h|Attribute h|Type h|Card. h|Meaning
 4+h|*VALIDATION_REPORT*
 4+|The answer of `validate_definition`; empty when the definition would load.
 h|Attribute h|Type h|Card. h|Meaning
-|`refusals` |`List<DV_CODED_TEXT>` |0..1 |Each failure, a definition rule by its name.
+|`refusals` |`List<DV_CODED_TEXT>` |0..1 |Each failure, a definition rule by its name, or a signature check of rule D9 by its CDS load code (<<_approval_and_publication>>).
 |`pointers` |`List<String>` |0..1 |The JSON pointer of each failure, in the order of `refusals`.
 |`messages` |`List<String>` |0..1 |What breaks the rule, for each failure in the order of `refusals`.
 |===
@@ -3528,7 +3538,7 @@ fixed clock.
 |D6 |The decision call checks of <<_decision_calls>> hold. |One negative case per check.
 |D7 |A definition naming a template conforms to it. |L refuses a definition that breaks a C_STRING pattern on `target_definition` in its template.
 |D8 |A loaded definition never changes, except its lifecycle state by `set_lifecycle_state`; loading different content under a loaded id is refused, and so is a lifecycle move that changes the required version modifier. |L refuses the second load; `set_lifecycle_state` from `release_candidate` to `published` is refused, from `published` to `deprecated` accepted.
-|D9 |A `published` definition carries `authentication` with a signature and an approval of its digest, and a loader refuses one in `rejected`. |L refuses a `published` definition without an approval and one in `rejected`; `create_execution` is refused for a published definition whose approval names another digest.
+|D9 |A `published` definition carries `authentication` with a signature and an approval of its digest, at least one signature verifies under a key the deployment trusts (<<_approval_and_publication>>), and a loader refuses one in `rejected`. |L refuses a `published` definition without an approval and one in `rejected`, and one whose only signature names an untrusted signer (`L-SIGNATURE-SIGNER`), is malformed (`L-SIGNATURE-FORM`) or was made over another digest (`L-SIGNATURE`); `create_execution` is refused for a published definition whose approval names another digest.
 |D10 |No `START_SPEC`, `EXIT_SPEC`, `CHOICE_GROUP`, `STATE_TRIGGER` or `DISPATCH_TASK` sets `confirmation = none` on a move derived from patient data (<<_engine_moves_and_the_never_list>>). |L refuses a start whose precondition, and a dispatch whose arguments, read a patient-derived variable with `confirmation = none`.
 |===
 
