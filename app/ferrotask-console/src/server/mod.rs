@@ -12,10 +12,10 @@
 //! `default-src 'self'; script-src 'self'; style-src 'self'`. Only
 //! FerroUI's assets are compressed. A request that is not a safe method is
 //! taken only from the console's own pages (`same_origin` of
-//! `ferrohealth-server`). The sign-in, callback, sign-out and session
-//! routes and the middleware that renews an access token are
-//! `ferrohealth-session`'s. No specification governs the console's HTTP
-//! surface: our own design.
+//! `ferrohealth-server`). The SMART App Launch 2.2.0 standalone and EHR
+//! launches, the callback, the sign-out and session routes and the
+//! middleware that renews an access token are `ferrohealth-session`'s. No
+//! specification governs the console's HTTP surface: our own design.
 
 use std::sync::Arc;
 
@@ -126,11 +126,18 @@ impl ConsoleState {
             CookieNames::for_console(COOKIES),
             clock,
         );
-        let sign_in = SignIn::new(
+        let mut sign_in = SignIn::new(
             sessions,
             party,
             session::SignInPages::new(settings.locale.clone()),
         );
+        if let Some(launch) = settings
+            .oidc
+            .as_ref()
+            .and_then(|oidc| oidc.checked.launch())
+        {
+            sign_in = sign_in.with_launch(launch.clone());
+        }
         let lifecycle = Lifecycle::default();
         lifecycle.booted();
         Ok(Self {

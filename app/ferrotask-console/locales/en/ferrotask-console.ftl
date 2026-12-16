@@ -381,6 +381,10 @@ sign-in-state-mismatch = The sign-in did not match the one this browser started.
 redirect-carries-no-code = The provider sent no code. Start again.
 # The provider refused the sign-in.
 provider-did-not-sign-in = The provider did not sign you in.
+# An EHR launch that carries no EHR address or no launch value.
+launch-incomplete = The launch carried no EHR address or no launch value. Open the console again from the EHR.
+# An EHR launch from an EHR the console does not take a launch from.
+launch-not-trusted = The console does not take a launch from this EHR.
 # The ID Token did not verify.
 id-token-did-not-verify = The provider's answer did not pass the console's checks.
 # The code exchange did not complete.

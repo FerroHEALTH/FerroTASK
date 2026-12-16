@@ -110,3 +110,43 @@ async fn no_page_draws_an_error_body_for_any_refusal() {
         }
     }
 }
+
+// NOTE: RFC 6750 §3.1, `insufficient_scope`, and docs/architecture.md section 12: a page needs
+// the scope of its area's routes, a definitions page the plan- or module- scope.
+#[tokio::test]
+async fn a_page_is_refused_without_the_scope_its_area_needs() {
+    for (area, page, scope) in [
+        ("definitions", "/artefacts", "user/plan-*.r user/module-*.r"),
+        (
+            "definitions",
+            "/artefacts/synthetic-plan-1",
+            "user/plan-*.r",
+        ),
+        ("operations", "/", "user/admin-operator.r"),
+        ("operations", "/deployments", "user/admin-operator.r"),
+        ("operations", "/settings", "user/admin-setting.r"),
+        ("operations", "/halts", "user/admin-halt.r"),
+    ] {
+        let console = Console::start().await;
+        for root in [OPERATOR, REST] {
+            Mock::given(method("GET"))
+                .and(path_regex(format!("^{root}/")))
+                .respond_with(problem(403, &[]).insert_header(
+                    "www-authenticate",
+                    format!(r#"Bearer error="insufficient_scope", scope="{scope}""#),
+                ))
+                .mount(&console.ferrotask)
+                .await;
+        }
+        let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+        let (response, body) = console.get(page, &cookie).await;
+        assert_eq!(
+            StatusCode::FORBIDDEN,
+            response.status(),
+            "the {area} page {page} is refused"
+        );
+        assert!(body.contains("You may not see this page"), "{page}");
+        assert!(!body.contains(scope), "{page} draws the server's scope");
+        assert_no_error_body(&body);
+    }
+}

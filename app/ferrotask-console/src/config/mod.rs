@@ -23,11 +23,16 @@
 //! client_id = "ferrotask-console"
 //! client_secret_file = "/run/secrets/console-client-secret"
 //! redirect_uri = "https://console.example.org/auth/callback"
+//!
+//! [oidc.launch]
+//! audience = "https://ferrotask.example.org"
 //! ```
 //!
 //! `[oidc]` and `[session]` are the sections of `ferrohealth-session`. Its
 //! `algorithms`, unset, are the three ML-DSA parameter sets
-//! (`docs/architecture.md` section 26.4).
+//! (`docs/architecture.md` section 26.4), and `[oidc.launch]` names
+//! FerroTASK's `[auth] public_url` as `audience`, the `aud` of every
+//! launch and the one `iss` an EHR launch is taken from (section 12).
 
 pub mod error;
 pub mod settings;
