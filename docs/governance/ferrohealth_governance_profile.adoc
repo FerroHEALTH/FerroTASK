@@ -44,7 +44,7 @@ h|Attribute h|Type h|Card. h|Meaning
 |`withdrawn` |`Iso8601_date_time` |0..1 |When the grant was withdrawn; absent while it holds.
 4+h|Invariants
 4+|`Inv_outputs_class`: every named output is of class `score` in the module.
-4+|`Inv_approver_independent`: the approver is no author named in the module's `description` and not the person who deployed the module.
+4+|`Inv_approver_independent`: the approver is no author named in the module's `description` and neither the person who deployed the module nor the person who uploaded it.
 |===
 
 ==== ART22_GROUND enumeration
@@ -259,7 +259,7 @@ FerroTASK serves these routes beside the PROC and CDS REST bindings, under the s
 |`POST /held_commit/{commit_id}/decision` |release a held commit point or discard it |`{"outcome": "release" \| "discard", "reason": …}` |`200`
 |===
 
-The engine assigns a grant's `uid`, `approver` (the caller) and `approved`; withdrawing a grant sets `withdrawn` and keeps it, so a grant is reached under its module's `module-` scope, whose `u` permission covers approval, grant, withdrawal and deployment and whose `d` permission covers withdrawing a deployment. An `evaluation-` scope's `u` permission covers a contest and its review.
+The engine assigns a grant's `uid`, `approver` (the caller) and `approved`; withdrawing a grant sets `withdrawn` and keeps it, so a grant is reached under its module's `module-` scope, whose `u` permission covers approval, grant, withdrawal and deployment and whose `d` permission covers retirement and withdrawing a deployment, each beside the role `docs/architecture.md` section 11.5 names. An `evaluation-` scope's `u` permission covers a contest and its review.
 
 FerroTASK adds these codes to the terminology `openehr_cds`:
 
