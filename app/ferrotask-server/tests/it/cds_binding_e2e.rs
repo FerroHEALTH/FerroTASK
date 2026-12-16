@@ -31,10 +31,11 @@ use uuid::Uuid;
 use crate::api_e2e::{Case, case, code, send, serve_as};
 use crate::commit_e2e::adapter;
 use crate::hooks_e2e::{Bed, deployment};
+use crate::hooks_module::signed;
 use crate::hooks_module::uploaded;
-use crate::hooks_module::{MODULE_ID, signed};
 use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase};
 use ferrotask_server::api::BASE;
+use ferrotask_testkit::module::MODULE_ID;
 
 /// The services of the settings, halt, held commit, contest and user
 /// mapping routes over `stores`, journalling through `lane`, each step
@@ -286,7 +287,7 @@ async fn holds_the_feedback(case: &Case, officer: &str, uid: &str) {
     assert_eq!(StatusCode::OK, status, "{record}");
     assert_eq!(uid, record["result"]["value"], "{record}");
     assert_eq!(
-        crate::hooks_module::CARD,
+        ferrotask_testkit::module::CARD,
         record["feedback"][0]["card"],
         "the feedback joins the result's decision record: {record}"
     );
@@ -363,7 +364,7 @@ async fn triggered(case: &Case, officer: &str) {
             "_type": "CARD_FEEDBACK",
             "card": card,
             "outcome": "accepted",
-            "accepted_suggestions": [crate::hooks_module::SUGGESTION],
+            "accepted_suggestions": [ferrotask_testkit::module::SUGGESTION],
             "outcome_time": {"_type": "Iso8601_date_time", "value": "2026-12-11T10:01:00+01:00"}
         })
     };
@@ -382,7 +383,7 @@ async fn triggered(case: &Case, officer: &str) {
         officer,
         (Method::POST, &feedback),
         none,
-        Some(&item(crate::hooks_module::CARD)),
+        Some(&item(ferrotask_testkit::module::CARD)),
     )
     .await;
     assert_eq!(StatusCode::CREATED, status, "{recorded}");

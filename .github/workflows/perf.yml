@@ -73,15 +73,16 @@ jobs:
     name: perf gate (A/B)
     permissions:
       contents: read
-    uses: FerroHEALTH/FerroSYS/.github/workflows/perf-gate.yml@bc292adde4967edc7c8b2dbe02b90100a7e67ceb # ferrohealth-perf-v0.33.1
+    uses: FerroHEALTH/FerroSYS/.github/workflows/perf-gate.yml@012b8b30acf03f4b30ec096fe5b7f91c7fede63e # ferrohealth-perf-v0.33.2
     with:
-      perf-version: 0.33.1
+      perf-version: 0.33.2
       arm: scripts/perf/arm.sh
       build: cd "$FERROHEALTH_PERF_DIR" && cargo build --release --locked -p ferrotask-server -p ferrotask-bench
       base-ref: ${{ inputs.base }}
-      # The base writes the plan's task file from the first commit carrying
-      # the arm's seed module.
+      # The base writes the plan's task file and the CDS client's key from the
+      # first commit carrying the arm's seed and hooks modules.
       contract: |
         scripts/perf/arm.sh
         tools/ferrotask-bench/src/perf_arm/seed.rs
+        tools/ferrotask-bench/src/perf_arm/hooks.rs
       timeout-minutes: 150
