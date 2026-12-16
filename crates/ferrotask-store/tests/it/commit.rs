@@ -236,7 +236,7 @@ async fn a_point_whose_budget_ran_out_waits_in_commit_pending_and_keeps_every_at
     let mut tx = pool.begin().await.unwrap();
     let claimed = claim_one(&mut tx, &[], &CALM).await.unwrap().unwrap();
     let opened = claimed.open(&mut tx, &kek()).await.unwrap();
-    commit::record_attempt(&mut tx, &opened.subject, id, br#"{"attempt":2}"#)
+    commit::record_attempt(&mut tx, &opened.subject, &claimed, br#"{"attempt":2}"#)
         .await
         .unwrap();
     commit::failed(
@@ -298,7 +298,8 @@ async fn attempted(
     )
     .await
     .unwrap();
-    let outcome = commit::record_attempt(&mut tx, &subject, id, br#"{"attempt":1}"#).await;
+    let claimed = commit::lock(&mut tx, id).await.unwrap().unwrap();
+    let outcome = commit::record_attempt(&mut tx, &subject, &claimed, br#"{"attempt":1}"#).await;
     if outcome.is_ok() {
         tx.commit().await.unwrap();
     } else {

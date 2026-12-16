@@ -209,7 +209,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
         store::record_attempt(
             &mut tx,
             &opened.subject,
-            claimed.commit_id,
+            &claimed,
             &serde_json::to_vec(&record)?,
         )
         .await?;

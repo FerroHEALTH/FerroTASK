@@ -22,6 +22,7 @@
 //! attempt is a row of the point's own history chain, sealed under the
 //! EHR's key. No specification governs this: our own design.
 
+#[macro_use]
 mod category;
 pub mod lease;
 pub mod waiting;
@@ -33,7 +34,7 @@ use zeroize::Zeroizing;
 use serde_json::value::RawValue;
 use sqlx::{Postgres, Transaction};
 
-use self::category::category;
+use self::category::known;
 use crate::halt::{HaltError, in_force};
 use crate::history::{self, BODY_COLUMN, Body, HistoryError, Record};
 use crate::journal::{Appended, EntryType, JournalError, JournalSigner, SinkView, append};
@@ -301,6 +302,7 @@ pub struct Claimed {
     ehr_id_sealed: Vec<u8>,
     composition_sealed: Vec<u8>,
     act_sealed: Option<Vec<u8>>,
+    data_category: Option<String>,
 }
 
 impl std::fmt::Debug for Claimed {
@@ -392,6 +394,7 @@ type ClaimRow = (
     Vec<u8>,
     Vec<u8>,
     Option<Vec<u8>>,
+    Option<String>,
 );
 
 /// Locks the point `commit_id` inside `tx`, whatever its state, for an
@@ -405,13 +408,15 @@ pub async fn lock(
     tx: &mut PgConnection,
     commit_id: Uuid,
 ) -> Result<Option<Claimed>, CommitPointError> {
-    let row: Option<ClaimRow> = sqlx::query_as(
+    let row: Option<ClaimRow> = sqlx::query_as(concat!(
         "SELECT commit_id, execution_id, decision_uid, artefact_hash, commit_key, template_id, \
          commit_state, attempts, description, key_id, seal_algorithm, ehr_id_sealed, \
-         composition_sealed, act_sealed \
-         FROM commit_point WHERE commit_id = $1 FOR UPDATE",
-    )
+         composition_sealed, act_sealed, ",
+        category_column!("2"),
+        " FROM commit_point WHERE commit_id = $1 FOR UPDATE"
+    ))
     .bind(commit_id)
+    .bind(history::DECISION_RECORD)
     .fetch_optional(&mut *tx)
     .await?;
     row.map(claimed).transpose()
@@ -434,6 +439,7 @@ fn claimed(row: ClaimRow) -> Result<Claimed, CommitPointError> {
         ehr_id_sealed,
         composition_sealed,
         act_sealed,
+        data_category,
     ) = row;
     Ok(Claimed {
         commit_id,
@@ -450,6 +456,7 @@ fn claimed(row: ClaimRow) -> Result<Claimed, CommitPointError> {
         ehr_id_sealed,
         composition_sealed,
         act_sealed,
+        data_category,
     })
 }
 
@@ -690,17 +697,19 @@ async fn apply(
         Decision::Release => State::Intent,
         Decision::Discard => State::Discarded,
     };
-    sqlx::query(
+    let category: Option<String> = sqlx::query_scalar(concat!(
         "UPDATE commit_point SET commit_state = $2, decided_by = $3, decision_reason = $4, \
          decision_entry = $5, next_attempt_at = clock_timestamp(), \
-         updated_at = clock_timestamp() WHERE commit_id = $1",
-    )
+         updated_at = clock_timestamp() WHERE commit_id = $1 RETURNING ",
+        category_column!("6")
+    ))
     .bind(decided.commit_id)
     .bind(state.as_str())
     .bind(decided.decided_by)
     .bind(decided.reason)
     .bind(entry_hash.as_slice())
-    .execute(&mut *tx)
+    .bind(history::DECISION_RECORD)
+    .fetch_one(&mut *tx)
     .await?;
     let body = serde_json::to_vec(&DecisionRecord {
         decision: decided.decision.as_str(),
@@ -709,7 +718,7 @@ async fn apply(
         journal_entry: hex::encode(entry_hash),
     })
     .map_err(CommitPointError::Entry)?;
-    let data_category = category(tx, decided.commit_id).await?;
+    let data_category = known(category.as_deref())?;
     history::append(
         tx,
         decided.commit_id,
@@ -778,25 +787,26 @@ pub async fn replay(
     Ok(true)
 }
 
-/// Appends one attempt of the point `commit_id` to its own history chain
+/// Appends one attempt of the point `claimed` to its own history chain
 /// inside `tx`: `record`, the attempt's canonical JSON, sealed under
-/// `subject`.
+/// `subject` and retained as the point's data category.
 ///
 /// # Errors
 ///
-/// Returns [`CommitPointError::Seal`] when sealing fails and
-/// [`CommitPointError::History`] when the row is refused.
+/// Returns [`CommitPointError::NoDecision`] when the decision record that
+/// owns the point is not held, [`CommitPointError::Seal`] when sealing
+/// fails and [`CommitPointError::History`] when the row is refused.
 pub async fn record_attempt(
     tx: &mut PgConnection,
     subject: &SubjectKey,
-    commit_id: Uuid,
+    claimed: &Claimed,
     record: &[u8],
 ) -> Result<(), CommitPointError> {
-    let data_category = category(tx, commit_id).await?;
+    let data_category = known(claimed.data_category.as_deref())?;
     // NOTE: docs/architecture.md section 25.8: every attempt is in the history; a point's attempts chain under its id, as a decision record does.
     history::append(
         tx,
-        commit_id,
+        claimed.commit_id,
         &Record {
             event_kind: COMMIT_ATTEMPT.to_owned(),
             artefact_kind: ArtefactKind::Tp,
