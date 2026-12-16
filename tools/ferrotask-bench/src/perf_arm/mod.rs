@@ -292,14 +292,19 @@ async fn store(
         .with_root_certificate(database.ca().as_bytes().to_vec());
     migrate(&owner_options).await?;
     let owner = Store::connect(&owner_options, 2).await?;
-    sqlx::raw_sql("CREATE ROLE task_app LOGIN PASSWORD 'task_app' IN ROLE ferrotask_application")
-        .execute(owner.pool())
-        .await?;
+    // NOTE: no specification governs this: our own design; the role's password
+    // is made per run, so no credential is a literal in the tree.
+    let password = uuid::Uuid::now_v7().simple().to_string();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "CREATE ROLE task_app LOGIN PASSWORD '{password}' IN ROLE ferrotask_application"
+    )))
+    .execute(owner.pool())
+    .await?;
     let url = database.url();
     let (_, rest) = url
         .split_once('@')
         .ok_or_else(|| ArmError::Token("the database URL names no host".into()))?;
-    let application_url = format!("postgres://task_app:task_app@{rest}&sslrootcert={ca}");
+    let application_url = format!("postgres://task_app:{password}@{rest}&sslrootcert={ca}");
     let application_options =
         StoreOptions::from_url("store.url", &SecretUrl::new(application_url.clone()))?;
     let application = Store::connect(&application_options, WORKERS).await?;
@@ -416,7 +421,7 @@ mod tests {
         let text = config(
             std::path::Path::new("/arm"),
             18080,
-            "postgres://task_app:task_app@localhost:5432/ferrotask?sslmode=verify-full",
+            "postgres://task_app@localhost:5432/ferrotask?sslmode=verify-full",
             ("https://127.0.0.1:9443", "http://127.0.0.1:9444"),
         );
         ferrotask_server::config::Config::from_sources(Some(&text), &BTreeMap::new()).unwrap();
