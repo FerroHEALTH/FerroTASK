@@ -56,8 +56,11 @@ async fn executions(owner: &Store) {
         run(
             owner,
             format!(
-                "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
-                 VALUES ('{execution}', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'group', 'planned', '{{}}'::jsonb)"
+                "{deploy}INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record, {deployed_columns}) \
+                 VALUES ('{execution}', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'group', 'planned', '{{}}'::jsonb, {deployed_values})",
+                deploy = crate::records::DEPLOY,
+                deployed_columns = crate::records::DEPLOYED_COLUMNS,
+                deployed_values = crate::records::DEPLOYED_VALUES,
             ),
         )
         .await

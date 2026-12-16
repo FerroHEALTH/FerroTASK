@@ -67,7 +67,7 @@ async fn append(stores: &Stores, execution: Uuid, events: &[&dyn Fn(i64) -> Exec
             &mut tx,
             EventTarget {
                 instance_id: execution,
-                data_category: "default",
+                data_category: history::Category::Named("default"),
                 subject: None,
             },
             build,
@@ -86,8 +86,8 @@ async fn execution(stores: &Stores) -> Uuid {
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
              VALUES (sha256('{id}'::bytea), 'tp', '{DEFINITION}', '1.0.0', '{id}'::bytea, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
-             INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
-             VALUES ('{id}', sha256('{id}'::bytea), 'group', 'active', '{{}}')"
+             {deploy}INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record, {deployed_columns}) \
+             VALUES ('{id}', sha256('{id}'::bytea), 'group', 'active', '{{}}', {deployed_values})", deploy = crate::support::DEPLOY, deployed_columns = crate::support::DEPLOYED_COLUMNS, deployed_values = crate::support::DEPLOYED_VALUES
         ),
     )
     .await;

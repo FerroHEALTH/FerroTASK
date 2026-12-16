@@ -12,7 +12,7 @@ use ferrotask_store::transition::Recording;
 use sqlx::PgConnection;
 use tokio::sync::watch;
 
-use super::{Applied, AppliedError, BATCH, DATA_CATEGORY, Scheduler, answers, claim_now};
+use super::{Applied, AppliedError, BATCH, Scheduler, answers, claim_now};
 
 impl Applied {
     pub(super) async fn step_after(
@@ -25,7 +25,6 @@ impl Applied {
         let key = self.key(tx, erased.execution_id, &[]).await?;
         let now = claim_now(tx, at).await?;
         let recording = Recording {
-            data_category: DATA_CATEGORY,
             subject: key.as_deref(),
             service: Some(&service.client_id),
             keyring: self.keyring.as_ref(),

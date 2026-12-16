@@ -170,7 +170,6 @@ pub(crate) fn volume() -> Supplied {
 
 pub(crate) fn recording(key: &SubjectKey) -> Recording<'_> {
     Recording {
-        data_category: "default",
         subject: Some(key),
         service: Some(crate::support::SERVICE),
         keyring: None,
@@ -219,6 +218,7 @@ pub(crate) async fn create_with(
                 reason: None,
             },
         },
+        &records::deployed_hex(store, &hash).await,
         recording(key),
     )
     .await

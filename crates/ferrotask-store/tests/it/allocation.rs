@@ -72,7 +72,6 @@ async fn allocate(
     expected: i64,
 ) -> Result<Applied, TransitionError<allocation::Refusal>> {
     let recording = Recording {
-        data_category: "default",
         subject: None,
         service: None,
         keyring: None,

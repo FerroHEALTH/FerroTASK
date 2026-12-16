@@ -60,7 +60,6 @@ const SERVICE: &str = "ferrotask-service";
 
 fn recording(key: &SubjectKey) -> Recording<'_> {
     Recording {
-        data_category: "default",
         subject: Some(key),
         service: Some(SERVICE),
         keyring: None,

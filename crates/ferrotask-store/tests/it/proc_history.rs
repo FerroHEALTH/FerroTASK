@@ -46,7 +46,7 @@ async fn findings(store: &Store) -> Vec<Finding> {
 fn target(subject: Option<&SubjectKey>) -> EventTarget<'_> {
     EventTarget {
         instance_id: EXECUTION,
-        data_category: "default",
+        data_category: history::Category::Named("default"),
         subject,
     }
 }

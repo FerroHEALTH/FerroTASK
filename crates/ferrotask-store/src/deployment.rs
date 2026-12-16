@@ -531,3 +531,99 @@ pub async fn listed(
         )
         .collect()
 }
+
+/// The deployment version a new work plan execution is created through.
+///
+/// A work plan definition is used through a deployment (the governance
+/// profile, "Deployments"), so the store records it on the execution and
+/// refuses one that is not the deployment's live latest version of the
+/// definition the execution runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Deployed {
+    /// The deployment.
+    pub deployment: DeploymentId,
+    /// Its version the caller read.
+    pub version: i32,
+}
+
+/// Every deployment whose latest version binds the artefact
+/// `artefact_hash`, withdrawn ones among them, each with that version,
+/// ordered by deployment id.
+///
+/// # Errors
+///
+/// Returns [`DeploymentError::Store`] when the read fails.
+pub async fn of_artefact(
+    conn: &mut PgConnection,
+    artefact_hash: &[u8; 32],
+) -> Result<Vec<(DeploymentId, Current)>, DeploymentError> {
+    type Row = (String, i32, Vec<u8>, String, String, String, bool);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT d.deployment_id::text, d.version, d.artefact_hash, d.settings::text, d.set_by, \
+         to_char(d.set_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), d.withdrawn \
+         FROM (SELECT DISTINCT ON (deployment_id) * FROM deployment \
+               ORDER BY deployment_id, version DESC) d \
+         WHERE d.artefact_hash = $1 ORDER BY d.deployment_id",
+    )
+    .bind(artefact_hash.as_slice())
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(deployment, version, artefact_hash, settings, set_by, set_at, withdrawn)| {
+                (
+                    DeploymentId::new(deployment),
+                    Current {
+                        version,
+                        artefact_hash,
+                        settings,
+                        set_by,
+                        set_at,
+                        withdrawn,
+                    },
+                )
+            },
+        )
+        .collect())
+}
+
+/// Takes the deployment write lock in shared mode for the rest of the
+/// caller's transaction, so no deployment version is written between a
+/// read of a deployment and a write that relies on it, while two such
+/// reads do not wait for each other.
+///
+/// # Errors
+///
+/// Returns the [`sqlx::Error`] of the lock statement.
+pub(crate) async fn lock_shared(conn: &mut PgConnection) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock_shared($1)")
+        .bind(WRITE_LOCK)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Why a deployment does not serve a new work plan execution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Undeployed {
+    /// No deployment of that id exists.
+    Unknown,
+    /// The deployment is withdrawn.
+    Withdrawn,
+    /// A later version of the deployment was written since it was read.
+    Changed,
+    /// The deployment's latest version binds another definition version.
+    OtherDefinition,
+}
+
+impl fmt::Display for Undeployed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Unknown => "no such deployment exists",
+            Self::Withdrawn => "the deployment is withdrawn",
+            Self::Changed => "the deployment changed since it was read",
+            Self::OtherDefinition => "the deployment binds another definition version",
+        })
+    }
+}

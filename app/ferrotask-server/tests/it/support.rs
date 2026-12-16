@@ -264,3 +264,41 @@ pub(crate) async fn job_stores(owner_url: String, application: String) -> (Store
     .unwrap();
     (owner, app)
 }
+
+/// A deployment of the artefact whose content hash is the hexadecimal
+/// `hash`, at its first version, as the `deployment` table holds it, for a
+/// case that creates an execution through the store.
+pub(crate) async fn deployed(
+    pool: &sqlx::PgPool,
+    hash: &str,
+) -> ferrotask_store::deployment::Deployed {
+    let id: String = sqlx::query_scalar(
+        "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) \
+         VALUES (gen_random_uuid(), 1, decode($1, 'hex'), $2::jsonb, 'deployer', decode(repeat('dd', 32), 'hex')) \
+         RETURNING deployment_id::text",
+    )
+    .bind(hash)
+    .bind(
+        r#"{"_type": "DEPLOYMENT", "definition": "plan", "data_category": {"terminology_id": "local", "code_string": "default"}}"#,
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    ferrotask_store::deployment::Deployed {
+        deployment: ferrotask_store::deployment::DeploymentId::new(id),
+        version: 1,
+    }
+}
+
+/// The deployment a work plan execution a case writes as a row names: the
+/// first artefact the database holds, deployed once.
+pub(crate) const DEPLOY: &str = "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) \
+     SELECT 'dddddddd-0000-4000-8000-0000000000d1', 1, content_hash, '{}', 'deployer', decode(repeat('dd', 32), 'hex') \
+     FROM artefact ORDER BY content_hash LIMIT 1 ON CONFLICT DO NOTHING; ";
+
+/// The columns of a work plan execution row that name its deployment.
+pub(crate) const DEPLOYED_COLUMNS: &str = "deployment_id, deployment_version, data_category";
+
+/// The values of [`DEPLOYED_COLUMNS`] for the deployment [`DEPLOY`] writes.
+pub(crate) const DEPLOYED_VALUES: &str =
+    "'dddddddd-0000-4000-8000-0000000000d1', 1, 'local|default'";

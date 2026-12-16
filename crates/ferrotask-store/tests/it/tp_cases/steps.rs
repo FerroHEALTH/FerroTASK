@@ -546,7 +546,6 @@ pub(super) async fn bulk_transition(case: &Case, step: &Value) -> Value {
             allocator: &allocator,
             at: &at,
             now: &now,
-            data_category: "default",
             service: Some(crate::support::SERVICE),
         },
         &applying,
@@ -622,7 +621,7 @@ pub(super) async fn append(case: &Case, step: &Value) -> Value {
             &mut tx,
             EventTarget {
                 instance_id: EXECUTION,
-                data_category: "default",
+                data_category: history::Category::Named("default"),
                 subject: Some(&case.key),
             },
             |sequence| crate::events::context(sequence, variable),

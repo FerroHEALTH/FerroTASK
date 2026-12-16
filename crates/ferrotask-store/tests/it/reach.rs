@@ -130,6 +130,7 @@ async fn activated(
                 reason: None,
             },
         },
+        &records::deployed(&store, &definition).await,
         recording(&key),
     )
     .await

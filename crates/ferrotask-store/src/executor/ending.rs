@@ -19,6 +19,7 @@ use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::deployment::Deployed;
 use crate::execution::replace::Replacement;
 use crate::execution::{self, Change, ExecutionError, Write};
 use crate::history::{self};
@@ -160,6 +161,8 @@ pub struct Replacing<'a> {
     pub manifest: Option<Vec<DefinitionId>>,
     /// The decision module versions it resolved.
     pub modules: Option<Vec<ModuleId>>,
+    /// The deployment of the newer definition version it is created through.
+    pub deployed: &'a Deployed,
     /// Who replaces it, when and why.
     pub act: Act<'a>,
 }
@@ -225,6 +228,7 @@ pub async fn replace(
             old_events: replaced.old.events.clone(),
             new: &replaced.new,
             new_events: vec![replaced.created],
+            deployed: replacing.deployed,
         },
         recording,
     )

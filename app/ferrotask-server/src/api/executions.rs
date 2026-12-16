@@ -31,10 +31,12 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
 use ferrotask_engine::execution::{Act, Caller, Ending, Source, Work};
+use ferrotask_engine::governance::Deployment;
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::perform;
 use ferrotask_engine::phase::Supplied;
 use ferrotask_store::control;
+use ferrotask_store::deployment::Deployed;
 use ferrotask_store::execution::{self, Stored};
 use ferrotask_store::executor::{self};
 use ferrotask_store::library;
@@ -59,7 +61,7 @@ use openehr_proc::draft::proc_2_0::binding::update_execution_status::UpdateExecu
 use crate::api::binding::{self, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::tasks::event_created;
-use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
+use crate::api::{Api, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
 
 /// The body of a created record under `Prefer: return=identifier`.
@@ -225,6 +227,103 @@ async fn definition(
         ));
     }
     Ok((stored.content_hash, plan.as_ref().clone()))
+}
+
+/// The live deployment of the definition version `hash`, with the version
+/// read: a work plan definition is used through a deployment (the
+/// governance profile, "Deployments").
+///
+/// # Errors
+///
+/// [`proc::NOT_DEPLOYABLE`] for a definition no live deployment serves,
+/// one whose deployment is withdrawn, or one more than one live deployment
+/// serves, and [`proc::UNAVAILABLE`] when the store does not answer.
+async fn deployment_of(api: &Api, hash: &[u8; 32]) -> Result<(Deployed, Deployment), ApiError> {
+    let mut conn = api
+        .store
+        .pool()
+        .acquire()
+        .await
+        .map_err(|error| ApiError::store(&error))?;
+    let found = ferrotask_store::deployment::of_artefact(&mut conn, hash)
+        .await
+        .map_err(|error| ApiError::store(&error))?;
+    drop(conn);
+    let withdrawn = found.iter().any(|(_, current)| current.withdrawn);
+    let mut live = found.into_iter().filter(|(_, current)| !current.withdrawn);
+    let Some((deployment, current)) = live.next() else {
+        return Err(ApiError::new(
+            proc::NOT_DEPLOYABLE,
+            if withdrawn {
+                "the definition's deployment is withdrawn"
+            } else {
+                "no deployment serves the definition"
+            },
+        ));
+    };
+    // NOTE: no specification governs this: our own design; with two live deployments of one definition the execution's parameters and data category are not determined, so it is refused.
+    if live.next().is_some() {
+        return Err(ApiError::new(
+            proc::NOT_DEPLOYABLE,
+            "more than one deployment serves the definition",
+        ));
+    }
+    let settings: Deployment =
+        serde_json::from_str(&current.settings).map_err(|error| ApiError::store(&error))?;
+    Ok((
+        Deployed {
+            deployment,
+            version: current.version,
+        },
+        settings,
+    ))
+}
+
+/// The parameter values of a new execution: `given` by the request, and
+/// beside them each value the deployment states for a parameter the request
+/// does not name, typed as the definition declares it.
+///
+/// # Errors
+///
+/// [`proc::PARAMETER`] for a deployed value of a parameter the definition
+/// does not declare.
+fn parameters(
+    plan: &WorkPlan,
+    given: Vec<ParameterValue>,
+    deployment: &Deployment,
+) -> Result<Vec<Supplied>, ApiError> {
+    use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
+    let mut parameters = supplied(given);
+    for deployed in &deployment.parameters {
+        if parameters.iter().any(|given| given.name == deployed.name) {
+            continue;
+        }
+        let declared = plan
+            .context
+            .iter()
+            .flatten()
+            .find_map(|variable| match variable {
+                ContextVariable::ParameterVariable(parameter)
+                    if parameter.name == deployed.name =>
+                {
+                    Some(parameter)
+                }
+                _ => None,
+            })
+            .ok_or_else(|| {
+                ApiError::new(
+                    proc::PARAMETER,
+                    "the deployment states a parameter the definition does not declare",
+                )
+            })?;
+        // NOTE: governance profile, DEPLOYMENT.parameters: the values hold for every execution of the deployment, and a value the request gives itself takes precedence, as CDS admits a module's.
+        parameters.push(Supplied {
+            name: deployed.name.clone(),
+            r#type: declared.r#type.clone(),
+            value: deployed.value.clone(),
+        });
+    }
+    Ok(parameters)
 }
 
 /// Whether `principal`'s grant covers the route on the work plan
@@ -404,7 +503,6 @@ impl Running {
     /// The recording of the caller's act on the execution.
     pub(crate) fn recording<'a>(&'a self, api: &'a Api) -> Recording<'a> {
         Recording {
-            data_category: DATA_CATEGORY,
             subject: self.key.as_ref(),
             service: Some(api.service.client_id()),
             keyring: Some(&api.keyring),

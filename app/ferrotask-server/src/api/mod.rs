@@ -99,9 +99,6 @@ use crate::settings::snapshot::SettingsCache;
 /// as FerroEHR serves ITS-REST under `/ferroehr/rest/openehr/v1`.
 pub const BASE: &str = ferrotask_operator_api::paths::REST;
 
-/// The data category an API operation's events follow.
-pub const DATA_CATEGORY: &str = "default";
-
 /// The caller of one request: the person, their identity as the `actor`
 /// of the events the operation records, and the CDR port acting for them.
 ///
@@ -753,6 +750,9 @@ fn executor_error(error: ExecutorError) -> ApiError {
             ApiError::new(proc::STALE, "the record changed since it was read")
         }
         ExecutorError::Create(refusal) => ApiError::new(proc::PARAMETER, refusal.to_string()),
+        ExecutorError::Execution(refusal @ ExecutionError::NotDeployed(_)) => {
+            ApiError::new(proc::NOT_DEPLOYABLE, refusal.to_string())
+        }
         ExecutorError::Execution(refusal @ ExecutionError::Artefact(_)) => {
             ApiError::new(proc::DEFINITION, refusal.to_string())
         }

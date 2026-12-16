@@ -58,7 +58,7 @@ use serde::ser::SerializeMap as _;
 use uuid::Uuid;
 
 use crate::callback::Identity;
-use crate::scheduler::{DATA_CATEGORY, TICK};
+use crate::scheduler::TICK;
 use crate::settings::snapshot::{SettingsCache, Snapshot, Unavailable};
 use crate::wake::Wake;
 
@@ -639,7 +639,6 @@ impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
     /// How the lane's acts on records sealed under `key` are recorded.
     fn recording<'a>(&'a self, key: Option<&'a SubjectKey>) -> Recording<'a> {
         Recording {
-            data_category: DATA_CATEGORY,
             subject: key,
             service: Some(&self.service.client_id),
             keyring: self.keyring.as_ref(),

@@ -37,13 +37,14 @@ pub struct Step {
     pub events: Vec<Pending>,
 }
 
-/// How the history records a transition: the data category, the
-/// subject's key that seals an event naming an EHR, and the service
-/// identity a record FerroTASK creates on its own is attributed to.
+/// How the history records a transition.
+///
+/// It names the subject's key that seals an event naming an EHR, and the
+/// service identity a record FerroTASK creates on its own is attributed to.
+/// Every event is retained as the data category its execution was created
+/// with.
 #[derive(Clone, Copy)]
 pub struct Recording<'a> {
-    /// The data category the event's retention follows.
-    pub data_category: &'a str,
     /// The subject's key.
     pub subject: Option<&'a SubjectKey>,
     /// The OAuth 2.0 `client_id` of FerroTASK's service identity, which
@@ -67,7 +68,6 @@ impl<'a> Recording<'a> {
 impl std::fmt::Debug for Recording<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Recording")
-            .field("data_category", &self.data_category)
             .field("sealed", &self.subject.is_some())
             .field("service", &self.service)
             .field("keyring", &self.keyring.is_some())

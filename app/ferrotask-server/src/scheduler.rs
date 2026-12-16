@@ -299,9 +299,6 @@ pub enum AppliedError {
     Record(#[from] serde_json::Error),
 }
 
-/// The data category an engine move's events follow.
-pub(crate) const DATA_CATEGORY: &str = "default";
-
 impl Applied {
     /// The service identity and the CDR answers a move reads.
     fn acting(
@@ -382,7 +379,6 @@ impl Applied {
             answers,
             due,
             Recording {
-                data_category: DATA_CATEGORY,
                 subject: key.as_deref(),
                 service: Some(&service.client_id),
                 keyring: self.keyring.as_ref(),
@@ -415,7 +411,6 @@ impl Applied {
             hold,
             &now,
             Recording {
-                data_category: DATA_CATEGORY,
                 subject: key.as_deref(),
                 service: Some(&service.client_id),
                 keyring: self.keyring.as_ref(),

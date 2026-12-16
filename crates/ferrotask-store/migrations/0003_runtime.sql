@@ -76,6 +76,14 @@ CREATE TABLE work_plan_execution (
   ),
   replaces uuid REFERENCES work_plan_execution (execution_id),
   replaced_by uuid REFERENCES work_plan_execution (execution_id),
+  -- The deployment version the execution was created through, and the data
+  -- category of that deployment, which every event of its history is
+  -- retained as (the governance profile, "Deployments").
+  deployment_id uuid NOT NULL,
+  deployment_version integer NOT NULL,
+  CONSTRAINT work_plan_execution_deployment FOREIGN KEY (deployment_id, deployment_version)
+    REFERENCES deployment (deployment_id, version),
+  data_category text NOT NULL CHECK (data_category <> ''),
   -- The DEFINITION_ID the execution runs, which a worklist filter names.
   definition_id text,
   -- The index of the party its subject refers to, which a worklist filter
