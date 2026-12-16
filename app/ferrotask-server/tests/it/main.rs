@@ -57,6 +57,8 @@ mod declaration;
 #[cfg(test)]
 mod deploy_e2e;
 #[cfg(test)]
+mod deployment_scope_e2e;
+#[cfg(test)]
 mod dispatch_lane_e2e;
 #[cfg(test)]
 mod e2e;
