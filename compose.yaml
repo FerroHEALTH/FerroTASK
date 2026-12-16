@@ -407,7 +407,10 @@ services:
       # The console names the base as its launch `aud`, a URL whose empty
       # path reads as `/`, so the base is that form wherever it is an `aud`.
       FERROTASK__AUTH__ISSUER__SMART__AUDIENCE: http://localhost:8080/
-      FERROTASK__AUTH__TLS__TRUST_ROOTS_FILE: /etc/dev-ca/ca.pem
+      # The development CA publishes no revocation list and no OCSP responder,
+      # so its roots are trusted without a revocation check, here and in
+      # every other client of FerroSMART and the CDR.
+      FERROTASK__AUTH__TLS__TRUST_ROOTS_WITHOUT_REVOCATION_FILE: /etc/dev-ca/ca.pem
       FERROTASK__AUTH__ADMINISTRATOR_CLAIM: administrator
       # The key-encryption key and the lookup key (THE SERVER'S CREDENTIALS
       # above).
@@ -423,7 +426,7 @@ services:
       FERROTASK__CREDENTIALS__SERVICE_CDR__OAUTH__PRIVATE_KEY_FILE: /run/secrets/ferrotask-service-key
       FERROTASK__CREDENTIALS__SERVICE_CDR__OAUTH__KID: ferrotask
       FERROTASK__CREDENTIALS__SERVICE_CDR__OAUTH__RESOURCE: https://localhost:8082/ferroehr/rest/openehr/v1
-      FERROTASK__CREDENTIALS__SERVICE_CDR__TLS__TRUST_ROOTS_FILE: /etc/dev-ca/ca.pem
+      FERROTASK__CREDENTIALS__SERVICE_CDR__TLS__TRUST_ROOTS_WITHOUT_REVOCATION_FILE: /etc/dev-ca/ca.pem
       FERROTASK__CREDENTIALS__ONWARD__ISSUER: https://localhost:8081
       FERROTASK__CREDENTIALS__ONWARD__TOKEN_ENDPOINT: https://localhost:8081/token
       FERROTASK__CREDENTIALS__ONWARD__AUDIENCES__0: https://localhost:8082/ferroehr/rest/openehr/v1
@@ -491,7 +494,7 @@ services:
       - audit-repository-data:/app/data
     read_only: true
     tmpfs:
-      - /tmp
+      - /tmp:exec
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
@@ -525,7 +528,7 @@ services:
       # The console's registration at FerroSMART (the ferrotask-console-client
       # config) and the scopes of every page, none a patient scope.
       FERROTASK_CONSOLE__OIDC__ISSUER: https://localhost:8081
-      FERROTASK_CONSOLE__OIDC__TLS__TRUST_ROOTS_FILE: /etc/dev-ca/ca.pem
+      FERROTASK_CONSOLE__OIDC__TLS__TRUST_ROOTS_WITHOUT_REVOCATION_FILE: /etc/dev-ca/ca.pem
       FERROTASK_CONSOLE__OIDC__CLIENT_ID: ferrotask-console
       FERROTASK_CONSOLE__OIDC__CLIENT_SECRET_FILE: /run/secrets/ferrotask-console-client-secret
       FERROTASK_CONSOLE__OIDC__REDIRECT_URI: http://localhost:3000/auth/callback
@@ -648,11 +651,15 @@ services:
       # document describes FerroSMART.
       FERROEHR__AUTH__ENABLED: "true"
       FERROEHR__AUTH__ISSUER__FERROSMART__ISSUER: https://localhost:8081
+      FERROEHR__AUTH__ISSUER__FERROSMART__ALGORITHMS: ML-DSA-65
       FERROEHR__AUTH__ISSUER__FERROSMART__PARTY__IDENTIFIER_ISSUER: urn:example:ferrosmart-login
       FERROEHR__AUTH__ISSUER__FERROSMART__PARTY__IDENTIFIER_TYPE: login
-      FERROEHR__AUTH__TLS__TRUST_ROOTS_FILE: /etc/dev-ca/ca.pem
+      FERROEHR__AUTH__TLS__TRUST_ROOTS_WITHOUT_REVOCATION_FILE: /etc/dev-ca/ca.pem
       FERROEHR__AUTH__SMART__DISCOVERY: "true"
       FERROEHR__AUTH__DESCRIBED_ISSUER: ferrosmart
+      # The healthcare provider the deployment acts for, an invented one.
+      FERROEHR__AUTHZ__PARTY_BINDING__PROVIDER__ISSUER: urn:example:ferrotask-quickstart:provider
+      FERROEHR__AUTHZ__PARTY_BINDING__PROVIDER__ID: provider-1
       FERROEHR__RECORD__SUBJECT_INDEX: local
       FERROEHR__AUTHZ__GRANTS__ALLOWED: read_change_feed,commit_composition,query_system_wide
       FERROEHR__USAGE_REPORT__ENABLED: "false"
@@ -828,6 +835,7 @@ services:
       FERROSMART__FERROSMART__RESOURCE__0__ONWARD_RESOURCES__0: https://localhost:8082/ferroehr/rest/openehr/v1
       FERROSMART__FERROSMART__RESOURCE__1__BASE: https://localhost:8082/ferroehr/rest/openehr/v1
       FERROSMART__FERROSMART__RESOURCE__1__KIND: openehr
+      FERROSMART__FERROSMART__RESOURCE__1__ACCESS_TOKEN_SIGNING_ALG: ML-DSA-65
       # A workforce login with no eIDAS level of assurance, and Keycloak as
       # the upstream login, as FerroSMART's compose.keycloak.yaml sets them.
       FERROSMART__FERROSMART__ASSURANCE_MINIMUM: none
