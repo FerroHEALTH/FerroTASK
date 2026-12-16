@@ -35,12 +35,51 @@
 # (scripts/release/plan.sh) refuses a tag this file does not pull. Pin the
 # digests the release names for anything you keep.
 #
-# CONSOLE. `docker compose --profile console up --wait` starts the operator
-# console beside the server, at http://localhost:3000, calling the server
-# over the compose network. The quickstart runs no authorization server, so
-# the console offers no sign-in until you give it one: register it as a
-# SMART client and set its `[oidc]` section as FERROTASK_CONSOLE__OIDC__*
-# variables, and the server's `[auth]` (docs/deployment.md, "The console").
+# CONSOLE. The `console` profile adds the operator console at
+# http://localhost:3000 and FerroSMART, the family's authorization server,
+# at http://localhost:8081, the issuer whose tokens the server takes. Make
+# the profile's secrets beside the ones above, register the console at
+# FerroSMART, and start it:
+#
+#   openssl rand -hex 16 > secrets/ferrosmart-password
+#   printf 'postgresql://ferrosmart:%s@postgres:5432/ferrosmart?%s' \
+#     "$(cat secrets/ferrosmart-password)" "$root" > secrets/ferrosmart-database-url
+#   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out secrets/ferrosmart-rs256-key
+#   docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/secrets:/secrets" \
+#     ghcr.io/ferrohealth/ferrosmart:0.12.2@sha256:5162f2a301ee919bfd3417d00e9261f79cccdf649f7d79c3d2fca30dcefc464a \
+#     key generate --algorithm ML-DSA-65 --out /secrets/ferrosmart-ml-dsa-key
+#   chmod 0644 secrets/ferrosmart-rs256-key secrets/ferrosmart-ml-dsa-key
+#   docker compose --profile console run --rm -T ferrosmart-client
+#   docker compose --profile console run --rm -T ferrosmart-client client secret ferrotask-console \
+#     > secrets/ferrotask-console-client-secret
+#   docker compose --profile console up --wait
+#
+# AUTHORIZATION. FerroSMART runs on its own database in the quickstart's
+# PostgreSQL, which the one-shot `ferrosmart-db` service makes, and signs
+# with the RSA key OpenID Connect requires and the ML-DSA-65 key the
+# server's tokens and the console's ID Tokens are signed with. The console
+# is a confidential client there (the ferrotask-console-client config),
+# which the `ferrosmart-client` service applies; its `client secret` issues
+# the console's secret and prints it once. FerroSMART, the console and the
+# server share the server's network namespace, so each reaches the others
+# at http://localhost, the one address the browser uses too, and their
+# ports are published on the `ferrotask` service. Without the profile no
+# issuer answers, and the API refuses every caller.
+#
+# SIGN-IN. The quickstart configures no upstream OpenID Connect provider,
+# and FerroSMART serves no authorization endpoint without one, so the
+# console starts with no sign-in and no user holds patient access. Add a
+# provider as FerroSMART's `[[ferrosmart.upstream]]`, map its people to the
+# console's roles (docs/deployment.md, "The console"), mount the console's
+# secret file and set on the console:
+#
+#   FERROTASK_CONSOLE__OIDC__ISSUER=http://localhost:8081
+#   FERROTASK_CONSOLE__OIDC__CLIENT_ID=ferrotask-console
+#   FERROTASK_CONSOLE__OIDC__CLIENT_SECRET_FILE=/run/secrets/ferrotask-console-client-secret
+#   FERROTASK_CONSOLE__OIDC__REDIRECT_URI=http://localhost:3000/auth/callback
+#   FERROTASK_CONSOLE__OIDC__POST_LOGOUT_REDIRECT_URI=http://localhost:3000/sign-in/signed-out
+#   FERROTASK_CONSOLE__OIDC__SCOPES, the client document's scope, comma separated
+#   FERROTASK_CONSOLE__SESSION__SECURE_COOKIE=false, for plain HTTP on loopback
 #
 # SECRETS. The files under ./secrets are yours to create before the first
 # `docker compose up`, as above; compose refuses to start a service whose
@@ -268,6 +307,12 @@ services:
       FERROTASK__USAGE_REPORT__DEPLOYMENT: compose
       # The instance id lives here, on the server's one writable volume.
       FERROTASK__USAGE_REPORT__STATE_DIR: /home/nonroot/state
+      # The quickstart's FerroSMART, under the `console` profile, is the
+      # authorization server whose tokens the API takes, issued for this
+      # base (AUTHORIZATION above). Without the profile no issuer answers,
+      # so the API refuses every token while the health routes serve.
+      FERROTASK__AUTH__PUBLIC_URL: http://localhost:8080
+      FERROTASK__AUTH__ISSUER__SMART__ISSUER: http://localhost:8081
     secrets:
       - ferrotask-url
       - ferrotask-application-journal-key
@@ -280,6 +325,11 @@ services:
       - ferrotask-state:/home/nonroot/state
     ports:
       - "127.0.0.1:${FERROTASK_PORT:-8080}:8080"
+      # The console and FerroSMART share this service's network namespace
+      # under the `console` profile (AUTHORIZATION above), so their ports are
+      # published here, at the fixed numbers their URLs name.
+      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:8081:8081"
     read_only: true
     tmpfs:
       - /tmp
@@ -297,22 +347,28 @@ services:
     stop_grace_period: 20s
 
   # The operator console (docs/deployment.md, "The console"), started only
-  # with the `console` profile (CONSOLE above).
+  # with the `console` profile (CONSOLE above), in the server's network
+  # namespace (AUTHORIZATION above), with no sign-in until FerroSMART has an
+  # upstream provider (SIGN-IN above).
   console:
     image: ghcr.io/ferrohealth/ferrotask-console:${FERROTASK_VERSION:-0.0.5}
     profiles: [console]
     restart: unless-stopped
+    network_mode: service:ferrotask
     depends_on:
       ferrotask:
+        condition: service_healthy
+      ferrosmart:
         condition: service_healthy
     environment:
       # The image sets the same value; repeated so `docker compose config`
       # shows the address the console binds.
       FERROTASK_CONSOLE__SERVER__LISTEN: 0.0.0.0:3000
-      FERROTASK_CONSOLE__FERROTASK__BASE_URL: http://ferrotask:8080/
+      FERROTASK_CONSOLE__FERROTASK__BASE_URL: http://localhost:8080/
       FERROTASK_CONSOLE__TELEMETRY__FILTER: ${FERROTASK_LOG_FILTER:-info}
-    ports:
-      - "127.0.0.1:${FERROTASK_CONSOLE_PORT:-3000}:3000"
+      # No `[oidc]` until FerroSMART has an upstream provider: FerroSMART
+      # serves no authorization endpoint without one, and the console
+      # refuses to start against a provider that names none (SIGN-IN above).
     read_only: true
     cap_drop: [ALL]
     security_opt:
@@ -324,6 +380,110 @@ services:
       timeout: 5s
       start_period: 10s
       retries: 3
+
+  # Makes FerroSMART's login role and database in the quickstart's
+  # PostgreSQL, as the superuser, over the same verified TLS; a second run
+  # changes nothing.
+  ferrosmart-db:
+    image: ghcr.io/ferrohealth/ferrotask-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    profiles: [console]
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -eu
+        if [ ! -s /run/secrets/ferrosmart-password ]; then
+          echo "ferrosmart-db: /run/secrets/ferrosmart-password is missing or empty" >&2
+          exit 1
+        fi
+        PGPASSWORD="$$(cat /run/secrets/postgres-password)" psql --no-psqlrc -v ON_ERROR_STOP=1 \
+          'host=postgres dbname=ferrotask user=postgres sslmode=verify-full sslrootcert=/etc/dev-ca/ca.pem' <<'SQL'
+        \set password `cat /run/secrets/ferrosmart-password`
+        SELECT format('CREATE ROLE ferrosmart LOGIN PASSWORD %L', :'password')
+          WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ferrosmart') \gexec
+        SELECT 'CREATE DATABASE ferrosmart OWNER ferrosmart'
+          WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'ferrosmart') \gexec
+        SQL
+    user: "65532:65532"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    secrets:
+      - postgres-password
+      - ferrosmart-password
+    volumes:
+      - dev-ca:/etc/dev-ca:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  # FerroSMART, the family's SMART App Launch 2.2.0 authorization server, as
+  # the quickstart's (AUTHORIZATION above), in the server's network namespace.
+  # Pulled from GHCR by digest (docs/VERSIONS.md); its configuration is its
+  # own (FerroSMART's docs/architecture.md section 13.10).
+  ferrosmart:
+    image: ghcr.io/ferrohealth/ferrosmart:0.12.2@sha256:5162f2a301ee919bfd3417d00e9261f79cccdf649f7d79c3d2fca30dcefc464a
+    profiles: [console]
+    restart: unless-stopped
+    network_mode: service:ferrotask
+    depends_on:
+      ferrotask:
+        condition: service_healthy
+      ferrosmart-db:
+        condition: service_completed_successfully
+    environment: &ferrosmart-environment
+      # 8080 is the server's in the shared namespace.
+      FERROSMART__SERVER__LISTEN: 0.0.0.0:8081
+      FERROSMART__FERROSMART__ISSUER: http://localhost:8081
+      # The RS256 key OpenID Connect requires and the ML-DSA-65 key the
+      # server's tokens are signed with, under `post_quantum_only`.
+      FERROSMART__FERROSMART__KEYS__PRIVATE_KEY_FILES: /run/secrets/ferrosmart-rs256-key,/run/secrets/ferrosmart-ml-dsa-key
+      FERROSMART__FERROSMART__DATABASE__URL_FILE: /run/secrets/ferrosmart-database-url
+      # The one resource server: FerroTASK at its `[auth] public_url`.
+      FERROSMART__FERROSMART__RESOURCE__0__BASE: http://localhost:8080
+      FERROSMART__FERROSMART__RESOURCE__0__KIND: openehr
+      FERROSMART__FERROSMART__RESOURCE__0__ACCESS_TOKEN_SIGNING_ALG: ML-DSA-65
+      FERROSMART__TELEMETRY__FILTER: ${FERROTASK_LOG_FILTER:-info}
+    secrets: &ferrosmart-secrets
+      - ferrosmart-database-url
+      - ferrosmart-rs256-key
+      - ferrosmart-ml-dsa-key
+    volumes:
+      - dev-ca:/etc/dev-ca:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # The image's HEALTHCHECK, repeated for Podman (HEALTH above).
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/ferrosmart", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  # FerroSMART's client jobs (CONSOLE above), run by hand with `docker
+  # compose run`, never by `up`: `client apply` of the console's document,
+  # its default command, and `client secret`. Compose writes the inlined
+  # document into the container, so its root is writable, unlike the
+  # server's.
+  ferrosmart-client:
+    image: ghcr.io/ferrohealth/ferrosmart:0.12.2@sha256:5162f2a301ee919bfd3417d00e9261f79cccdf649f7d79c3d2fca30dcefc464a
+    profiles: [ferrosmart-client]
+    command: ["client", "apply", "/etc/ferrosmart/ferrotask-console.json"]
+    depends_on:
+      ferrosmart-db:
+        condition: service_completed_successfully
+    environment: *ferrosmart-environment
+    secrets: *ferrosmart-secrets
+    configs:
+      - source: ferrotask-console-client
+        target: /etc/ferrosmart/ferrotask-console.json
+    volumes:
+      - dev-ca:/etc/dev-ca:ro
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
 
 secrets:
   postgres-password:
@@ -340,6 +500,17 @@ secrets:
     file: ./secrets/ferrotask-application-journal-key
   ferrotask-journal-certificates:
     file: ./secrets/ferrotask-journal-certificates
+  # The `console` profile's (AUTHORIZATION above).
+  ferrosmart-password:
+    file: ./secrets/ferrosmart-password
+  ferrosmart-database-url:
+    file: ./secrets/ferrosmart-database-url
+  ferrosmart-rs256-key:
+    file: ./secrets/ferrosmart-rs256-key
+  ferrosmart-ml-dsa-key:
+    file: ./secrets/ferrosmart-ml-dsa-key
+  ferrotask-console-client-secret:
+    file: ./secrets/ferrotask-console-client-secret
 
 configs:
   dev-tls-sh:
@@ -413,6 +584,26 @@ configs:
       local      all       all            trust
       hostssl    all       all   all      scram-sha-256
       hostnossl  all       all   all      reject
+  # The console's registration at FerroSMART, an RFC 7591 client document
+  # that `ferrosmart client apply` reads (AUTHORIZATION above): a
+  # confidential client of the authorization code flow, its secret sent by
+  # client_secret_basic, its tokens for the server alone, its ID Token
+  # signed with ML-DSA-65, and the scopes of docs/deployment.md, none a
+  # patient scope.
+  ferrotask-console-client:
+    content: |
+      {
+        "client_id": "ferrotask-console",
+        "client_name": "FerroTASK console",
+        "token_endpoint_auth_method": "client_secret_basic",
+        "grant_types": ["authorization_code"],
+        "redirect_uris": ["http://localhost:3000/auth/callback"],
+        "post_logout_redirect_uris": ["http://localhost:3000/sign-in/signed-out"],
+        "scope": "openid user/admin-operator.r user/plan-*.s user/plan-*.r user/module-*.s user/module-*.r user/admin-setting.s user/admin-setting.r user/admin-change_request.cruds user/admin-halt.cruds",
+        "resources": ["http://localhost:8080"],
+        "id_token_signed_response_alg": "ML-DSA-65",
+        "first_party": true
+      }
 
 volumes:
   ferrotask-state:
