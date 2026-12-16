@@ -248,14 +248,16 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  # Hands the journal sink's volume to the image's runtime user, 65532: a
-  # fresh named volume mounted where the image has no directory is root's.
+  # Hands the journal sink's volume and the server's state volume, which
+  # holds the audit spool, to the image's runtime user, 65532: a fresh named
+  # volume mounted where the image has no directory is root's.
   journal-sink:
     image: ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
-    entrypoint: ["chown", "65532:65532", "/journal"]
+    entrypoint: ["chown", "65532:65532", "/journal", "/state"]
     network_mode: none
     volumes:
       - journal-sink:/journal
+      - ferrotask-state:/state
     cap_drop: [ALL]
     cap_add: [CHOWN]
     security_opt:
@@ -441,9 +443,8 @@ services:
     volumes:
       - dev-ca:/etc/dev-ca:ro
       - journal-sink:/home/nonroot/journal
-      # The usage report's state and the audit spool under the image's home
-      # directory, owned by its runtime user, so a fresh named volume there
-      # is writable.
+      # The usage report's state and the audit spool, on the volume the
+      # `journal-sink` service hands to the image's runtime user.
       - ferrotask-state:/home/nonroot/state
     ports:
       - "127.0.0.1:${FERROTASK_PORT:-8080}:8080"
