@@ -154,7 +154,7 @@ struct Acting<'a> {
     access: Option<&'a AccessLog>,
     declaration: &'a CdrDeclaration,
     /// The keys a `published` decision module's signature verifies under.
-    module_trust: &'a ferrotask_cds::trust::Keyring,
+    artefact_trust: &'a ferrotask_tp::trust::Keyring,
     /// `[auth] public_url`, under which a dispatch names its callback.
     public_url: Option<&'a str>,
 }
@@ -237,7 +237,7 @@ fn scheduler(
         credentials,
         access,
         declaration,
-        module_trust,
+        artefact_trust,
         ..
     }: Acting<'_>,
     stop: &tokio::sync::watch::Sender<bool>,
@@ -261,7 +261,7 @@ fn scheduler(
                 settings: Arc::clone(cache),
                 catalog: Arc::new(crate::hooks::catalog::StoreCatalog::new(
                     store.clone(),
-                    module_trust.clone(),
+                    artefact_trust.clone(),
                 )),
                 cdr: own.cdr().clone(),
                 client_id: own.client_id().to_owned(),
@@ -515,7 +515,7 @@ fn rest_api(parts: &RestApi<'_>) -> Router {
         },
     )
     .with_operations(operations(parts, &kek, (access, onward), held_cdr))
-    .with_module_trust(parts.acting.module_trust.clone());
+    .with_artefact_trust(parts.acting.artefact_trust.clone());
     let api = match crate::dispatch::channel(
         (parts.store, parts.cache),
         &parts.acting.credentials.systems,
@@ -607,7 +607,7 @@ fn cds_service(
         access: acting.access,
         kek,
         lookup,
-        module_trust: acting.module_trust,
+        artefact_trust: acting.artefact_trust,
     })
 }
 
@@ -743,7 +743,7 @@ pub async fn serve(
         credentials: &credentials,
         access: access.as_ref(),
         declaration: &CdrDeclaration::default(),
-        module_trust: &keys.module_trust,
+        artefact_trust: &keys.artefact_trust,
         public_url: auth.public_url.as_deref(),
     };
     let lookup = Arc::new(keys.lookup);

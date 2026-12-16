@@ -94,7 +94,7 @@ async fn run(
     let outcome = deployer
         .deploy_definition(
             &principal.cdr,
-            &api.module_trust,
+            &api.artefact_trust,
             &Definition {
                 deployment: body,
                 existing,

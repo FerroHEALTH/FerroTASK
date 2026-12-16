@@ -198,7 +198,7 @@ pub struct Api {
     lookup: Arc<LookupKeys>,
     keyring: Keyring,
     operations: Option<Arc<Operations>>,
-    module_trust: Arc<ferrotask_cds::trust::Keyring>,
+    artefact_trust: Arc<ferrotask_tp::trust::Keyring>,
     catalog: Arc<crate::hooks::catalog::StoreCatalog>,
     terminologies: Arc<crate::hooks::terminology::Terminologies>,
     subscriptions: bool,
@@ -257,7 +257,7 @@ impl Api {
     ) -> Self {
         let catalog = Arc::new(crate::hooks::catalog::StoreCatalog::new(
             store.clone(),
-            ferrotask_cds::trust::Keyring::default(),
+            ferrotask_tp::trust::Keyring::default(),
         ));
         Self {
             keyring: Keyring::new(
@@ -275,23 +275,24 @@ impl Api {
             lookup: keys.lookup,
             catalog,
             operations: None,
-            module_trust: Arc::default(),
+            artefact_trust: Arc::default(),
             terminologies: Arc::default(),
             subscriptions: false,
             external: None,
         }
     }
 
-    /// The API, loading a `published` decision module only when its
-    /// signature verifies under a key of `keyring` for its signer's
-    /// namespace (CDS 3.0.0 draft master12, "Digests and signatures").
+    /// The API, loading a `published` decision module or Task Planning
+    /// definition only when a signature verifies under a key of `keyring`
+    /// for its signer's namespace (CDS 3.0.0 draft master12, "Digests and
+    /// signatures"; PROC 2.0.0 draft, "Approval and publication").
     #[must_use]
-    pub fn with_module_trust(mut self, keyring: ferrotask_cds::trust::Keyring) -> Self {
+    pub fn with_artefact_trust(mut self, keyring: ferrotask_tp::trust::Keyring) -> Self {
         self.catalog = Arc::new(crate::hooks::catalog::StoreCatalog::new(
             self.store.clone(),
             keyring.clone(),
         ));
-        self.module_trust = Arc::new(keyring);
+        self.artefact_trust = Arc::new(keyring);
         self
     }
 

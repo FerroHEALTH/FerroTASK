@@ -116,6 +116,38 @@ async fn through_the_api() {
         .await;
     assert_eq!(StatusCode::CONFLICT, status, "{refused}");
     assert_eq!("P-NOT-APPROVED", code(&refused), "{refused}");
+
+    // NOTE: PROC 2.0.0 draft, "Approval and publication": a signature no trusted key verifies is refused by its CDS load code, in the dry run and the load alike.
+    let stranger = Signer::new("org.example.elsewhere").unwrap();
+    let untrusted = published_by(
+        &stranger,
+        "org.example.hospital::openEHR-PROC-WORK_PLAN.api_untrusted.v1.0.0",
+        "00",
+    );
+    let (status, report) = case.post("/definition?dry_run=true", &untrusted).await;
+    assert_eq!(StatusCode::OK, status, "{report}");
+    let coded = &report["refusals"][0]["defining_code"];
+    assert_eq!(
+        (json!("openehr_cds"), json!("L-SIGNATURE-SIGNER")),
+        (
+            coded["terminology_id"]["value"].clone(),
+            coded["code_string"].clone()
+        ),
+        "{report}"
+    );
+    assert_eq!(
+        1,
+        report["refusals"].as_array().map_or(0, Vec::len),
+        "{report}"
+    );
+    assert_eq!(json!(["/authentication/signatures/0"]), report["pointers"]);
+    let (status, refused) = case.post("/definition", &untrusted).await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    assert_eq!(
+        json!([{"terminology": "openehr_cds", "code": "L-SIGNATURE-SIGNER"}]),
+        refused["codes"],
+        "{refused}"
+    );
     let (status, read) = case
         .get(&format!("/definition/{}", definition_id("1.0.0")))
         .await;

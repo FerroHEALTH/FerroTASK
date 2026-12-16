@@ -9,8 +9,10 @@
 )]
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use ferrotask_engine::expression::proc::ProcExpressions;
+use ferrotask_testkit::signer::Signer;
 use ferrotask_tp::library::{Library, LoadError};
 use ferrotask_tp::refusal::{Refusal, Rule};
 use ferrotask_tp::source::ModuleSource;
@@ -18,6 +20,16 @@ use ferrotask_tp::template::Templates;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_cds::draft::cds_3_0::module::module_kind::ModuleKind;
 use serde_json::Value;
+
+/// The publisher of the cases' published definitions, with a key made when
+/// the suite runs.
+pub(crate) static SIGNER: LazyLock<Signer> =
+    LazyLock::new(|| Signer::new("org.example.hospital").expect("a signing key"));
+
+/// An empty library that trusts [`SIGNER`].
+pub(crate) fn library() -> Library {
+    Library::trusting(SIGNER.keyring())
+}
 
 /// The PROC 2.0.0 draft's worked example.
 pub(crate) const EXAMPLE: &[u8] =
@@ -102,7 +114,7 @@ pub(crate) fn validate_in(
 
 /// Validates `document` with the example's modules and no other definition.
 pub(crate) fn validate(document: &Value) -> Result<(), LoadError> {
-    validate_in(&Library::default(), &Modules::example(), document)
+    validate_in(&library(), &Modules::example(), document)
 }
 
 /// The refusals of `document`, which must be refused.
@@ -128,8 +140,7 @@ pub(crate) fn assert_refused(document: &Value, rule: Rule, path: &str, invariant
 /// `published`, the identifier without its version modifier, and an
 /// `authentication` with the digest of its canonical form, a signature and
 /// an approval of that digest (PROC 2.0.0 draft, "Approval and
-/// publication"). The signature is a fixture; the loader checks it is
-/// present, and the digest it checks against the canonical form.
+/// publication"), signed by [`SIGNER`], whom [`library`] trusts.
 pub(crate) fn publish(document: &mut Value) -> Result<(), String> {
     document["description"]["lifecycle_state"] = "published".into();
     let id = document["definition_id"]["value"]
@@ -143,21 +154,7 @@ pub(crate) fn publish(document: &mut Value) -> Result<(), String> {
         .unwrap_or(id)
         .to_owned();
     document["definition_id"]["value"] = released.into();
-    let bytes = ferrotask_tp::canonical::artefact_bytes(document).map_err(|e| e.to_string())?;
-    let digest = serde_json::json!({"_type": "CONTENT_DIGEST", "algorithm": "sha-256",
-        "value": ferrotask_tp::canonical::DigestAlgorithm::Sha256.hex(&bytes)});
-    document["authentication"] = serde_json::json!({
-        "_type": "ARTEFACT_AUTHENTICATION",
-        "digest": digest,
-        "signatures": [{"_type": "ARTEFACT_SIGNATURE", "format": "openpgp",
-            "signer": "example signer", "key_id": "0000000000000000",
-            "created": {"_type": "Iso8601_date_time", "value": "2027-01-01T00:00:00Z"},
-            "value": "fixture"}],
-        "approvals": [{"_type": "ARTEFACT_APPROVAL", "approver": "example approver",
-            "approved": {"_type": "Iso8601_date_time", "value": "2027-01-01T00:00:00Z"},
-            "digest": digest}]
-    });
-    Ok(())
+    SIGNER.publish(document).map_err(|e| e.to_string())
 }
 
 /// The worked plan, published as [`publish`] does.
