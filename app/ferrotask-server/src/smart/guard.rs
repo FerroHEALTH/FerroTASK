@@ -170,6 +170,7 @@ fn template<'a>(base: &str, extensions: &'a Extensions) -> Option<&'a str> {
 fn granting(rule: &Rule) -> Requirement {
     let resource = match rule.resource {
         Resource::Record => return Requirement::Caller,
+        Resource::Public => return Requirement::Public,
         Resource::Every => None,
         Resource::Area(area) => Some(area.to_owned()),
     };

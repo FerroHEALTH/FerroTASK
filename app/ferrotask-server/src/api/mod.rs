@@ -50,6 +50,7 @@ pub mod records;
 pub mod settings;
 mod subjects;
 pub mod subscriptions;
+pub mod system;
 pub mod task_ops;
 pub mod tasks;
 pub mod user_mappings;
@@ -63,7 +64,7 @@ use axum::Router;
 use axum::extract::{FromRequestParts, State};
 use axum::handler::Handler;
 use axum::response::Response;
-use axum::routing::{MethodRouter, delete, get, patch, post, put};
+use axum::routing::{MethodRouter, delete, get, options, patch, post, put};
 use ferrotask_cdr::adapter::ItsRestCdr;
 
 use crate::audit::cdr::Recorded;
@@ -422,6 +423,7 @@ impl Routes {
             Method::PUT => (put(handler), "put"),
             Method::DELETE => (delete(handler), "delete"),
             Method::PATCH => (patch(handler), "patch"),
+            Method::OPTIONS => (options(handler), "options"),
             _ => (post(handler), "post"),
         };
         let admits = Admits::of(self.queries, id);
@@ -453,6 +455,7 @@ impl Routes {
 #[must_use]
 pub fn routes() -> Routes {
     Routes::new(query::REST)
+        .system()
         .definitions()
         .deployments()
         .governance()

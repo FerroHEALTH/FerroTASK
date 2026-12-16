@@ -189,6 +189,7 @@ each route for every resource:
 
 | Method | Route | Scope | Resource | Who, beside the scope |
 |---|---|---|---|---|
+| `OPTIONS` | `/` | `no token` | none: the ITS-REST conformance manifest holds no data of any person | anyone, with no token |
 | `POST` | `/definition` | `user/plan-*.c` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
 | `GET` | `/definition` | `user/plan-*.s` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
 | `GET` | `/definition/{definition_id}` | `user/plan-*.r` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
@@ -386,10 +387,13 @@ provenance and SBOM attestations of the server's image
 its configuration as `FERROTASK_CONSOLE__<SECTION>__<KEY>` variables. The
 quickstart `compose.yaml` runs it beside the server under the `console`
 profile (`docker compose --profile console up --wait`), at
-`http://localhost:3000`, with `[ferrotask] base_url` the server on the
-compose network. The quickstart runs no authorization server, so its
-console offers no sign-in until you add the `[oidc]` section above and
-register the client.
+`http://localhost:3000`, beside FerroSMART 0.12.2 at
+`http://localhost:8081` as the authorization server of both the console
+and the server. The console is registered there as the confidential client
+above, with the scopes above. The quickstart adds no upstream OpenID
+Connect provider, and FerroSMART serves no authorization endpoint without
+one, so the console starts without `[oidc]` and no user holds patient
+access until you add a provider and set it (the header of `compose.yaml`).
 
 ## What each piece of the server runs on
 

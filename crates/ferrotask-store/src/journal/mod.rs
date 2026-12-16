@@ -10,7 +10,7 @@
 //! read, so sequence numbers are gap-free and journal order is commit
 //! order. The entry is framed with its sequence, the previous entry's hash,
 //! the cluster identity, the signing role and the database clock's time of
-//! the change ([`made_at::MadeAt`]), signed with the acting role's journal key, and
+//! the change ([`SignedTime`]), signed with the acting role's journal key, and
 //! hashed with SHA-256. Each entry type is accepted only
 //! under the key of the role allowed to write it ([`EntryType::role`]).
 //!
@@ -26,7 +26,6 @@
 pub mod check;
 mod entry_type;
 pub mod fork;
-pub mod made_at;
 pub mod publish;
 pub mod replay;
 pub mod safe_mode;
@@ -38,8 +37,8 @@ use sha2::{Digest as _, Sha256};
 use sqlx::{PgConnection, Postgres, Transaction};
 
 use crate::clock;
-use crate::journal::made_at::MadeAt;
 use crate::journal::safe_mode::{replayed, safe_mode};
+use crate::signed_time::SignedTime;
 
 /// The advisory lock that allocates journal sequence numbers.
 pub const SEQUENCE_LOCK: i64 = 0x4654_4a4f_5552_4e01;
@@ -330,7 +329,7 @@ pub(crate) struct Frame<'a> {
     pub(crate) cluster_system_identifier: i64,
     pub(crate) cluster_timeline: i64,
     pub(crate) signing_role: String,
-    pub(crate) made_at: MadeAt,
+    pub(crate) made_at: SignedTime,
     #[serde(borrow)]
     pub(crate) entry: &'a serde_json::value::RawValue,
 }
@@ -451,7 +450,7 @@ pub(crate) async fn write(
     entry: &serde_json::value::RawValue,
 ) -> Result<[u8; 32], JournalError> {
     let now = clock::now(&mut *tx).await?;
-    let made_at = MadeAt::from_microsecond(now.as_microsecond()).ok_or_else(|| {
+    let made_at = SignedTime::from_microsecond(now.as_microsecond()).ok_or_else(|| {
         JournalError::Store(sqlx::Error::Decode(
             "the database clock is out of range".into(),
         ))

@@ -17,12 +17,12 @@ use ferrotask_store::history::{self, Body, Record};
 use ferrotask_store::journal::check::{self as journal_check, Restore};
 use ferrotask_store::journal::safe_mode::lift_safe_mode;
 use ferrotask_store::journal::{JournalError, SinkView};
+use ferrotask_store::signed_time::SignedTime;
 use ferrotask_store::sink::Sink;
 use ferrotask_store::sink::file::FileSink;
 use ferrotask_store::sink::record::SegmentRecord;
 use ferrotask_store::store::Store;
 use ferrotask_store::verify::{Finding, RecordVerifier};
-use jiff::Timestamp;
 use pgp::types::Password;
 use uuid::Uuid;
 
@@ -106,8 +106,8 @@ pub(crate) async fn append(store: &Store, instance: Uuid, count: usize) {
 pub(crate) async fn sink(directory: &std::path::Path) -> Sink {
     let sink = Sink::File(FileSink::new(directory));
     sink.open_segment(SegmentRecord {
-        opened_at: Timestamp::from_second(1_000).unwrap(),
-        retain_until: Timestamp::from_second(2_000).unwrap(),
+        opened_at: SignedTime::from_microsecond(1_000_000_000).unwrap(),
+        retain_until: SignedTime::from_microsecond(2_000_000_000).unwrap(),
     })
     .await
     .unwrap();

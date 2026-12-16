@@ -33,6 +33,7 @@ use crate::journal::{
     self, EntryType, JournalError, JournalSigner, SigningRole, SinkHead, SinkView,
 };
 use crate::merkle;
+use crate::signed_time::SignedTime;
 use crate::sink::record::{HeadKind, HeadRecord};
 use crate::sink::{Sink, SinkError};
 
@@ -40,12 +41,12 @@ use crate::sink::{Sink, SinkError};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EpochFields {
-    /// When the epoch was signed, in microseconds since the Unix epoch.
-    pub signed_at: i64,
+    /// When the epoch was signed.
+    pub signed_at: SignedTime,
     /// The restore point: the newest instant the restored store holds.
-    pub restore_point: i64,
+    pub restore_point: SignedTime,
     /// When the restore was anchored; the lost window ends here.
-    pub restored_at: i64,
+    pub restored_at: SignedTime,
     /// The Merkle root over the restored chain heads.
     pub restored_root: String,
     /// The root of the newest published checkpoint the store still holds.
@@ -64,8 +65,8 @@ pub struct EpochFields {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LostFields {
-    /// When the record was signed, in microseconds since the Unix epoch.
-    pub signed_at: i64,
+    /// When the record was signed.
+    pub signed_at: SignedTime,
     /// The lost instances, sorted, as UUIDs in their text form.
     pub lost_instances: Vec<String>,
     /// The Merkle root over the lost instance ids, 16 bytes each.
@@ -98,7 +99,7 @@ impl RestoreFrame {
 
     /// Returns when the record was signed.
     #[must_use]
-    pub const fn signed_at(&self) -> i64 {
+    pub const fn signed_at(&self) -> SignedTime {
         match self {
             Self::RestoreEpoch(fields) => fields.signed_at,
             Self::LostInstances(fields) => fields.signed_at,
@@ -263,6 +264,7 @@ fn stored(row: EpochRow) -> Result<StoredEpoch, AnchorError> {
         signature_algorithm,
         published,
     ) = row;
+    let signed_at = anchor::stored(signed_at)?;
     let range = AnchorError::Range {
         what: "restore epoch",
     };
@@ -278,8 +280,8 @@ fn stored(row: EpochRow) -> Result<StoredEpoch, AnchorError> {
             (
                 RestoreFrame::RestoreEpoch(EpochFields {
                     signed_at,
-                    restore_point,
-                    restored_at,
+                    restore_point: anchor::stored(restore_point)?,
+                    restored_at: anchor::stored(restored_at)?,
                     restored_root: hex::encode(&merkle_root),
                     behind_root: behind_root.as_deref().map(hex::encode),
                     superseded_roots: superseded.iter().map(hex::encode).collect(),
@@ -342,9 +344,6 @@ pub enum RestoreError {
     /// The epoch of the safe mode already has its lost-instance record.
     #[error("the lost-instance record of this restore epoch is already signed")]
     LostInstancesSigned,
-    /// A stored instant is out of range.
-    #[error("a stored instant is out of range")]
-    Instant(#[source] jiff::Error),
 }
 
 impl From<sqlx::Error> for RestoreError {
@@ -382,8 +381,8 @@ struct EpochEntry<'a> {
     #[serde(rename = "type")]
     kind: &'static str,
     restored_root: &'a str,
-    restore_point: i64,
-    restored_at: i64,
+    restore_point: SignedTime,
+    restored_at: SignedTime,
     superseded: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     window_store_seq: Option<i64>,
@@ -454,7 +453,10 @@ async fn sink_heads(
 }
 
 /// Returns the newest instant the restored store holds: its restore point.
-async fn restore_point(connection: &mut PgConnection, at: i64) -> Result<i64, RestoreError> {
+async fn restore_point(
+    connection: &mut PgConnection,
+    at: SignedTime,
+) -> Result<SignedTime, RestoreError> {
     let newest: Option<i64> = sqlx::query_scalar(
         "SELECT (extract(epoch FROM max(t)) * 1000000)::bigint FROM ( \
            SELECT max(recorded_at) AS t FROM history \
@@ -465,7 +467,10 @@ async fn restore_point(connection: &mut PgConnection, at: i64) -> Result<i64, Re
     )
     .fetch_one(&mut *connection)
     .await?;
-    Ok(newest.map_or(at, |newest| newest.min(at)))
+    match newest {
+        Some(newest) => Ok(anchor::stored(newest)?.min(at)),
+        None => Ok(at),
+    }
 }
 
 /// Returns the sink's highest journal entry.
@@ -495,8 +500,8 @@ async fn begin(
 
 /// An epoch row to insert.
 struct NewEpoch<'a> {
-    restore_point: i64,
-    signed_at: i64,
+    restore_point: SignedTime,
+    signed_at: SignedTime,
     leaves: &'a [Leaf],
     heads: &'a SinkHeads,
     restored_root: [u8; 32],
@@ -524,8 +529,8 @@ async fn insert_epoch(tx: &mut PgConnection, epoch: &NewEpoch<'_>) -> Result<i64
          $6, $7, $8, $9, $10, 'epoch'::timestamptz + ($2::bigint::text || ' microseconds')::interval, \
          $11, $12) RETURNING epoch_id",
     )
-    .bind(epoch.restore_point)
-    .bind(epoch.signed_at)
+    .bind(epoch.restore_point.as_microsecond())
+    .bind(epoch.signed_at.as_microsecond())
     .bind(leaves)
     .bind(epoch.heads.behind.map(|(id, _)| id))
     .bind(superseded)
@@ -651,8 +656,8 @@ pub async fn restore_anchor(
         epoch_id,
         journal_seq: appended.seq,
         entered_safe_mode: mode.is_none(),
-        restore_point: Timestamp::from_microsecond(restore_point).map_err(RestoreError::Instant)?,
-        window_end: Timestamp::from_microsecond(signed_at).map_err(RestoreError::Instant)?,
+        restore_point: restore_point.timestamp(),
+        window_end: signed_at.timestamp(),
         behind_checkpoint: heads.behind.map(|(id, _)| id),
         superseded: heads.superseded.len(),
         published,
@@ -766,7 +771,7 @@ pub async fn lost_instances(
     .bind(appended.entry_hash.as_slice())
     .bind(anchor_key.fingerprint().as_slice())
     .bind(signature)
-    .bind(signed_at)
+    .bind(signed_at.as_microsecond())
     .bind(SIGNATURE_ALGORITHM)
     .bind(HASH_ALGORITHM)
     .fetch_one(&mut *tx)

@@ -103,6 +103,8 @@ mod roles;
 #[cfg(test)]
 mod scopes;
 #[cfg(test)]
+mod signed_frames;
+#[cfg(test)]
 mod sink;
 #[cfg(test)]
 mod standby;
