@@ -30,10 +30,13 @@
 //! `patient-view` as `notes`, one CDS client whose key it writes to
 //! `cds-client.pem` in `ARM_DIR` for the plan's client assertion and whose
 //! key set its token endpoint serves, and that client's user mapped to a
-//! CDR subject. The seeded EHRs hold no composition, so the change feed is
-//! empty when the server starts; a hook call runs the trust check, the
-//! mapping, the exchange, the EHR lookup and the module's stored query, and
-//! its card does not fire. On a stop the arm writes the statements the run
+//! CDR subject. Each seeded EHR holds one note, so a hook call runs the
+//! trust check, the mapping, the exchange, the EHR lookup and the module's
+//! stored query, and its card fires. The server's change lane reads those
+//! notes from the feed once it serves, so the arm waits for the database
+//! to settle under `--settle-below` transactions a second, the plan's idle
+//! limit, before it publishes its values, and writes what ran meanwhile
+//! to `settle-statements.tsv` in `--diagnostics`. On a stop the arm writes the statements the run
 //! made and the server's warnings to `--diagnostics`, which the gate's report
 //! upload carries. No specification governs the gate: our own design.
 
@@ -65,6 +68,7 @@ mod diagnostics;
 mod hooks;
 mod identity;
 mod seed;
+mod settle;
 
 /// The service identity's client id and the change feed reader it is
 /// granted.
@@ -112,6 +116,11 @@ pub(crate) struct Options {
     /// stop; nowhere when unset.
     #[arg(long)]
     diagnostics: Option<PathBuf>,
+    /// The transactions a second the database must settle under before
+    /// the arm publishes its values: the plan's
+    /// `idle.max_transactions_per_second`.
+    #[arg(long)]
+    settle_below: f64,
 }
 
 /// Why the arm did not start.
@@ -159,6 +168,16 @@ pub(crate) enum ArmError {
     /// A value did not read.
     #[error("a value did not read")]
     Json(#[from] serde_json::Error),
+    /// The server did not settle under the idle limit.
+    #[error(
+        "the database ran {rate} transactions a second, over {limit}; see settle-statements.tsv"
+    )]
+    NotSettled {
+        /// The rate of the last window.
+        rate: f64,
+        /// The limit it had to settle under.
+        limit: f64,
+    },
     /// The server did not answer ready.
     #[error("the server did not answer ready within {0:?}; see server.log")]
     NotReady(Duration),
@@ -439,7 +458,12 @@ pub(crate) async fn run(options: &Options) -> Result<bool, ArmError> {
         server.kill()?;
         return Err(error);
     }
-    ferrotask_testkit::statements::reset(owner.pool()).await?;
+    if let Err(error) =
+        settle::quiet(&owner, options.settle_below, options.diagnostics.as_deref()).await
+    {
+        server.kill()?;
+        return Err(error);
+    }
     publish(
         &options.values,
         &[
