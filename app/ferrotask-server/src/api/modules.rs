@@ -60,8 +60,8 @@ fn loaded_set(modules: &[StoredModule], context: &LoadContext<'_>) -> Result<Mod
     let mut set = ModuleSet::default();
     for stored in modules {
         let form = signed_form(&stored.canonical, stored.authentication.as_deref())
-            .map_err(|error| ApiError::store(&error))?;
-        let text = std::str::from_utf8(&form).map_err(|error| ApiError::store(&error))?;
+            .map_err(|error| ApiError::store(&error).in_cds())?;
+        let text = std::str::from_utf8(&form).map_err(|error| ApiError::store(&error).in_cds())?;
         set.load(text, context).map_err(|failure| {
             tracing::error!(error = %failure, "a stored decision module no longer loads");
             ApiError::new(
@@ -84,18 +84,20 @@ struct Beside {
 }
 
 /// Reads the stored definitions and modules, and fetches each OPT `body`
-/// pins from the CDR acting for `principal`.
+/// pins from the CDR acting for `principal`, failing with the CDS codes
+/// [`cds::CDR`] and [`cds::UNAVAILABLE`] (master14, "Headers, Prefer and
+/// errors").
 async fn beside(api: &Shared, principal: &Principal, body: &[u8]) -> Result<Beside, ApiError> {
     let mut conn = api
         .store
         .pool()
         .acquire()
         .await
-        .map_err(|error| ApiError::store(&error))?;
-    let definitions = stored(&mut conn).await?;
+        .map_err(|error| ApiError::store(&error).in_cds())?;
+    let definitions = stored(&mut conn).await.map_err(ApiError::in_cds)?;
     let modules = library::modules(&mut conn)
         .await
-        .map_err(|error| ApiError::store(&error))?;
+        .map_err(|error| ApiError::store(&error).in_cds())?;
     drop(conn);
     let mut templates = Vec::new();
     for template_id in pinned_templates(body) {
@@ -103,7 +105,7 @@ async fn beside(api: &Shared, principal: &Principal, body: &[u8]) -> Result<Besi
             .cdr
             .template(&TemplateId::Adl14(template_id.clone()))
             .await
-            .map_err(|error| ApiError::cdr(&error))?;
+            .map_err(|error| ApiError::cdr(&error).in_cds())?;
         let (Template::Adl14(text) | Template::Adl2(text)) = fetched;
         templates.push((template_id, text.into_bytes()));
     }
@@ -215,8 +217,9 @@ async fn load_module(
 /// # Errors
 ///
 /// `422` with every `L-` code the module fails, [`cds::IDENTIFIER`] when
-/// other content is loaded under its identifier, [`proc::CDR`] when a
-/// template cannot be fetched, and [`proc::UNAVAILABLE`].
+/// other content is loaded under its identifier, [`cds::CDR`] when a
+/// template cannot be fetched, and [`cds::UNAVAILABLE`] when the store
+/// cannot be read.
 pub(super) async fn load(
     api: &Shared,
     principal: &Principal,
@@ -268,10 +271,8 @@ pub(super) async fn validate(
 ) -> Result<Response, ApiError> {
     principal.authorise_as(family(ArtefactKind::Cds), &declared(body))?;
     let keyring = Arc::clone(&api.module_trust);
-    let beside = beside(api, principal, body)
-        .await
-        .map_err(ApiError::in_cds)?;
-    let findings: Vec<Finding> = match checked(&beside, body, &keyring).map_err(ApiError::in_cds)? {
+    let beside = beside(api, principal, body).await?;
+    let findings: Vec<Finding> = match checked(&beside, body, &keyring)? {
         Err(LoadFailure::Refused(error)) => error.refusals().iter().map(Finding::from).collect(),
         // NOTE: CDS 3.0.0 draft master10, "The evaluation service": other content under the identifier is no load check, so the report does not name it.
         Ok(_) | Err(LoadFailure::Conflict { .. }) => Vec::new(),
