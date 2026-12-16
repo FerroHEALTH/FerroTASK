@@ -139,7 +139,7 @@ branch changes nothing main pulls.
 | Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc10@sha256:54700b0803219d3ede01899f30d7dab0e9801bfbe0443d211fdb5f1fde1b84e0` | `tools/ferrotask-testkit/src/containers/mod.rs`, `compose.yaml` |
 | EHRbase image | `ghcr.io/ferrohealth/ferrotask-mirror/ehrbase/ehrbase:2.40.0@sha256:d2c1452b3456a3f3c8bb99db5b6b2c203388246a9b6667376033b9ed365ca732` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | EHRbase database image | `ghcr.io/ferrohealth/ferrotask-mirror/ehrbase/ehrbase-v2-postgres:16.2@sha256:abe14e8f9ba33cabc9946c6c17c5aa95b64b35387f266cd20a894149203196d7` | `tools/ferrotask-testkit/src/containers/mod.rs` |
-| Object store test image | `ghcr.io/ferrohealth/ferrotask-mirror/versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5` | `tools/ferrotask-testkit/src/containers/mod.rs` |
+| Object store test image | `ghcr.io/ferrohealth/ferrotask-mirror/versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | BuildKit image | `ghcr.io/ferrohealth/ferrotask-mirror/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c`, the GHCR mirror of `moby/buildkit:v0.35.2` | `.github/workflows/release-dry-run.yml`, `.github/workflows/release-image.yml`, `.github/workflows/scan-and-tag.yml` |
 
 ## Specification corpora
@@ -207,8 +207,8 @@ dependency line that names a crate of this table with another version. `ferrohea
 | `ferrohealth-usage-report` | `0.10.0` | FerroSYS |
 | `ferrohealth-perf` | `0.33.2` | FerroSYS |
 | `ferrohealth-openpgp-pq` | `=0.2.0` | FerroSYS |
-| `ferrohealth-smart` | `0.44.0` | FerroSMART |
-| `ferrohealth-session` | `0.42.0` | FerroSMART |
+| `ferrohealth-smart` | `0.45.0` | FerroSMART |
+| `ferrohealth-session` | `0.43.0` | FerroSMART |
 | `ferrohealth-ui` | `=0.6.12` | FerroUI |
 | `ehds-logging` | `0.49.0` | FerroAUDIT |
 | `ihe-atna` | `0.49.0` | FerroAUDIT |

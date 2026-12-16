@@ -8,7 +8,8 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use ferrohealth_server::section::TlsSection;
-use ferrohealth_session::config::{OidcSection, SessionSettings};
+use ferrohealth_session::config::oidc::OidcSection;
+use ferrohealth_session::config::session::SessionSettings;
 use ferrohealth_smart::jws::algorithm;
 use ferrohealth_ui::i18n::Locale;
 use url::Url;
@@ -49,7 +50,7 @@ pub struct FerrotaskSettings {
 #[derive(Debug, Clone)]
 pub struct OidcSettings {
     /// The checked section, which builds the console's relying party.
-    pub checked: ferrohealth_session::config::OidcSettings,
+    pub checked: ferrohealth_session::config::client::OidcSettings,
     /// The console's redirection endpoint, whose origin is the console's.
     redirect_uri: Url,
 }
@@ -130,6 +131,7 @@ fn resolve_oidc(oidc: &OidcSection) -> Result<OidcSettings, Error> {
     section
         .algorithms
         .get_or_insert_with(|| algorithm::ML_DSA.to_vec());
+    launch(&mut section)?;
     let checked = section.check_with_tls(&ferrohealth_smart::config::ServerTls)?;
     let redirect_uri = Url::parse(oidc.redirect_uri.expose()).map_err(|source| Error::Url {
         key: String::from("oidc.redirect_uri"),
@@ -139,6 +141,51 @@ fn resolve_oidc(oidc: &OidcSection) -> Result<OidcSettings, Error> {
         checked,
         redirect_uri,
     })
+}
+
+/// Holds `[oidc]` to the console's SMART App Launch 2.2.0 sign-in, and
+/// trusts an EHR launch from `oidc.launch.audience` alone.
+///
+/// The console signs in by standalone or EHR launch only, with the token's
+/// `aud` FerroTASK's `[auth] public_url`, which `oidc.launch.audience`
+/// names. It asks for no patient context: `oidc.scopes` holds no `launch`,
+/// `launch/` or `patient/` scope and `oidc.launch.context_scopes` stays
+/// empty, so a session keeps no context member a token answer carries.
+fn launch(section: &mut OidcSection) -> Result<(), Error> {
+    let audience = section
+        .launch
+        .audience
+        .clone()
+        .filter(|audience| !audience.trim().is_empty())
+        .ok_or_else(|| Error::Missing {
+            key: String::from("oidc.launch.audience"),
+        })?;
+    if !section.launch.context_scopes.is_empty() {
+        return Err(Error::Fixed {
+            key: String::from("oidc.launch.context_scopes"),
+            reason: "the console asks for no launch context",
+        });
+    }
+    if !section.launch.trusted_issuers.is_empty() {
+        return Err(Error::Fixed {
+            key: String::from("oidc.launch.trusted_issuers"),
+            reason: "the console takes an EHR launch from oidc.launch.audience alone",
+        });
+    }
+    // NOTE: SMART App Launch 2.2.0, Scopes and Launch Context: `launch`, `launch/<type>` and
+    // `patient/` ask for patient context, which docs/architecture.md section 12 never holds.
+    if section.scopes.iter().any(|scope| {
+        scope == "launch" || scope.starts_with("launch/") || scope.starts_with("patient/")
+    }) {
+        return Err(Error::Scope {
+            key: String::from("oidc.scopes"),
+            reason: "must hold no launch, launch/ or patient/ scope: the console asks for no patient context",
+        });
+    }
+    // NOTE: SMART App Launch 2.2.0, App Launch, Obtain authorization code: an EHR launch's `aud`
+    // is its `iss`, so the one `iss` the console takes is FerroTASK's own address.
+    section.launch.trusted_issuers = vec![audience];
+    Ok(())
 }
 
 /// Parses an `http` or `https` URL with a host, no userinfo, no query and
@@ -205,6 +252,9 @@ jwks_uri = "https://idp.example.org/jwks"
 client_id = "ferrotask-console"
 client_secret = "invented-secret"
 redirect_uri = "https://console.example.org/auth/callback"
+
+[oidc.launch]
+audience = "https://ferrotask.example.org"
 "#;
         let settings = Config::from_sources(Some(text), &BTreeMap::new())
             .unwrap()

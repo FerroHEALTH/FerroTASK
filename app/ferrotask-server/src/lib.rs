@@ -117,6 +117,7 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
             }
             KeysCommand::JournalCertificates => return journal_cli::journal_certificates(),
             KeysCommand::AnchorKey => return make_key("FerroTASK anchor key"),
+            KeysCommand::PublicationKey(args) => return publication_key(args),
             KeysCommand::RotateLookup { .. } => {}
         }
     }
@@ -376,6 +377,40 @@ fn make_key(name: &str) -> Result<ExitCode, Failure> {
         .map_err(|error| Failure::from(error).with_context("the key could not be written"))?;
     print!("{}", String::from_utf8_lossy(&armored));
     Ok(ExitCode::SUCCESS)
+}
+
+/// Runs `keys publication-key`: makes a signer's key, writes its secret
+/// and its public half to new files and prints the key id.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job prints the key id `artefact sign` names"
+)]
+fn publication_key(args: &cli::PublicationKeyArgs) -> Result<ExitCode, Failure> {
+    let made = publication::MadeKey::new(args.format, &args.signer)
+        .map_err(|error| Failure::from(error).with_context("the key could not be made"))?;
+    write_new(&args.secret, made.secret(), true)?;
+    write_new(&args.public, made.public(), false)?;
+    println!("ferrotask: key id {}", made.key_id());
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Writes `text` to `path`, which must not exist; a `secret` file is
+/// readable by its owner alone.
+fn write_new(path: &std::path::Path, text: &str, secret: bool) -> Result<(), Failure> {
+    use std::io::Write as _;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if secret {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let written = options
+        .open(path)
+        .and_then(|mut file| file.write_all(text.as_bytes()));
+    written.map_err(|error| {
+        Failure::from(error).with_context(format!("{} is not written", path.display()))
+    })
 }
 
 /// Installs the telemetry `section` asks for, described as the `ferrotask`

@@ -322,6 +322,19 @@ holds no publication key: the publisher signs outside it.
 
 ## Signing a release candidate
 
+The signer makes a publication key once, on their own machine:
+
+```sh
+ferrotask keys publication-key --format openpgp --signer org.example.hospital \
+  --secret signer.asc --public signer.cert.asc
+```
+
+It writes the secret key, readable by its owner alone, and the public file
+the operator lists in `[[keys.artefact_trust]]`, refuses a file that exists,
+and prints the key id. `--format openpgp` makes an ML-DSA-65+Ed25519 key
+and its certificate; `--format jws` makes an ML-DSA-65 key in PKCS#8 PEM
+and its `AKP` JSON Web Key, whose `kid` is the key id `--key-id` names.
+
 The signer runs `ferrotask artefact sign` on their own machine. It reads no
 configuration and writes the published artefact to standard output:
 
@@ -363,26 +376,34 @@ of its own at FerroTASK and holds no key of the server's.
 
 **Client registration.** Register the console at the authorization server
 as a confidential client of the authorization code flow with PKCE (`S256`)
-and OpenID Connect. It authenticates at the token endpoint with its client
-secret by `client_secret_basic` (RFC 6749 §2.3.1); `private_key_jwt` is
-#1064. Its one redirect URI is the console's own address followed by
+and OpenID Connect. It authenticates at the token endpoint by
+`private_key_jwt` (RFC 7523), registered with its public key, or with its
+client secret by `client_secret_basic` (RFC 6749 §2.3.1). Its one redirect URI is the console's own address followed by
 `/auth/callback`, as `[oidc] redirect_uri` names it, and its post-logout
 redirect URI is the one `[oidc] post_logout_redirect_uri` names, where the
 authorization server supports RP-Initiated Logout. The access token it is
 issued must carry the server's `[auth] public_url` as its audience, which
 is what the server's `[auth.issuer.<name>]` table checks (above).
 
-**Launch.** A person opens the console at its own address. A page that
-needs a session shows `/sign-in`, whose sign-in starts at `/login`, the
-standalone launch an operator bookmarks or a portal links to. EHR launch,
-where an EHR or portal opens the console with `iss` and `launch` (SMART App
-Launch 2.2.0), is #1063: until it lands the console has no launch URL for an
-EHR to register.
+**Launch.** The console signs in by SMART App Launch 2.2.0 alone, and
+`[oidc.launch] audience` names the server's `[auth] public_url`, the `aud`
+of every authorization request. A page that needs a session shows
+`/sign-in`, whose sign-in starts at `/login`, the standalone launch an
+operator bookmarks or a portal links to. An EHR or portal that supports
+SMART registers the console's own address followed by `/launch` as its
+launch URL and opens it with `iss` and `launch`. The console takes the
+launch only when `iss` is `[auth] public_url` and that address's
+`.well-known/smart-configuration` names the authorization server the
+console is registered at; it answers any other launch with `403`, and one
+without `iss` or `launch` with `400`, before any authorization request.
+The console asks for the `launch` scope in an EHR launch and keeps none of
+the launch context the token answer carries.
 
 **Scopes.** `[oidc] scopes` lists `openid` and the scopes below, and the
-client's registration admits the same. The console asks for no `patient/`
-scope and no `launch/` context scope, and shows no patient's identity
-(`docs/architecture.md` section 12). Each page needs the scopes and the
+client's registration admits the same, and `launch` where an EHR launches
+the console. The console refuses a `patient/` scope, a `launch/` context
+scope and the `launch` scope in `[oidc] scopes`, and shows no patient's
+identity (`docs/architecture.md` section 12). Each page needs the scopes and the
 role of the routes it calls, from the two tables above:
 
 | Pages | Scopes | Role |
@@ -406,10 +427,16 @@ validates it and `ferrotask-console serve` runs it:
   language (default `en`), and `[server.tls]` for a TLS listener;
 - `[ferrotask]`: `base_url`, the server's root (default
   `http://127.0.0.1:8080/`), and `timeout` of one call (default 30 s);
-- `[oidc]`: `issuer`, `client_id`, `client_secret_file`, `redirect_uri`,
-  `post_logout_redirect_uri`, `scopes`, `offline_access`, `[oidc.tls]` and
-  `algorithms`, which defaults to ML-DSA. Without `[oidc]` the console offers
-  no sign-in;
+- `[oidc]`: `issuer`, `client_id`, the client authentication,
+  `redirect_uri`, `post_logout_redirect_uri`, `scopes`, `offline_access`,
+  `[oidc.tls]` and `algorithms`, which defaults to ML-DSA. Without `[oidc]`
+  the console offers no sign-in. The console authenticates by
+  `private_key_jwt` when `private_key_file` and `kid` name its key, which
+  SMART App Launch 2.2.0 asks of a confidential client, or by
+  `client_secret_file`, never both; with a key, the authorization server's
+  metadata must list `private_key_jwt` and an algorithm the key signs with,
+  or the console does not start. `[oidc.launch]` takes `audience` alone,
+  which is required; the console sets the trusted `iss` to it;
 - `[session]`: the sign-in session lifetimes. Sessions live in the console's
   memory, so run one replica, and a restart signs everyone out.
   `secure_cookie` may be off only for a plain-HTTP console on loopback.

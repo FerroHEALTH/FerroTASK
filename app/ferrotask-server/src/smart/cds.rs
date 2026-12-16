@@ -56,7 +56,7 @@ pub fn algorithms(client: &TrustedClient) -> Vec<Algorithm> {
         None => ALGORITHMS.to_vec(),
         Some(names) => ALGORITHMS
             .into_iter()
-            .filter(|algorithm| names.iter().any(|name| name == algorithm.name()))
+            .filter(|algorithm| names.contains(algorithm))
             .collect(),
     }
 }

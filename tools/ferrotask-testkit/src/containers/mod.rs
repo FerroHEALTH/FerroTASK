@@ -247,8 +247,8 @@ pub const EHRBASE_POSTGRES: PinnedImage = PinnedImage {
 pub const OBJECT_STORE: PinnedImage = PinnedImage {
     item: "Object store test image",
     repository: "ghcr.io/ferrohealth/ferrotask-mirror/versity/versitygw",
-    tag: "v1.11.0",
-    digest: "sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5",
+    tag: "v1.12.0",
+    digest: "sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158",
 };
 
 /// Every image the harness starts.

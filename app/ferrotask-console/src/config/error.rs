@@ -68,6 +68,14 @@ pub enum Error {
         /// What the key requires.
         reason: &'static str,
     },
+    /// A key the console sets itself, written in the configuration.
+    #[error("`{key}` is not written: {reason}")]
+    Fixed {
+        /// The key.
+        key: String,
+        /// What the console sets it to.
+        reason: &'static str,
+    },
     /// A refusal of `[oidc]` or `[session]` the keys above do not name, such
     /// as a secret set twice or a `_file` sibling that cannot be read.
     #[error(transparent)]
