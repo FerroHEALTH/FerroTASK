@@ -231,7 +231,8 @@ jobs:
 
       # ---- image-registry ----------------------------------------------
       # No image the testkit or a workflow pulls names Docker Hub, and every
-      # GHCR mirror image it names is pinned by tag and digest.
+      # GHCR mirror image it names is pinned by a tag and digest GHCR holds
+      # (it asks ghcr.io anonymously and fails when it cannot).
       - name: image-registry
         if: ${{ !cancelled() }}
         run: bash scripts/checks/image-registry.sh
