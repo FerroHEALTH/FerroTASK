@@ -62,7 +62,7 @@ pub async fn claim(
         })
         .map_err(|_range| CommitPointError::Delay)?
         .as_microsecond();
-    let rows: Vec<ClaimRow> = sqlx::query_as(
+    let rows: Vec<ClaimRow> = sqlx::query_as(concat!(
         "UPDATE commit_point SET claimed_by = $1, \
            claimed_until = timestamptz 'epoch' + $2 * interval '1 microsecond' \
          WHERE commit_id IN ( \
@@ -73,14 +73,16 @@ pub async fn claim(
            ORDER BY next_attempt_at, commit_id LIMIT $5 FOR UPDATE SKIP LOCKED) \
          RETURNING commit_id, execution_id, decision_uid, artefact_hash, commit_key, template_id, \
          commit_state, attempts, description, key_id, seal_algorithm, ehr_id_sealed, \
-         composition_sealed, act_sealed",
-    )
+         composition_sealed, act_sealed, ",
+        category_column!("7")
+    ))
     .bind(claimant)
     .bind(until)
     .bind(halts.all())
     .bind(halted)
     .bind(i64::try_from(limit).unwrap_or(i64::MAX))
     .bind(attempted)
+    .bind(crate::history::DECISION_RECORD)
     .fetch_all(&mut *tx)
     .await?;
     let mut claimed = rows

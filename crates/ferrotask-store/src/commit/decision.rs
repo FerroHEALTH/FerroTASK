@@ -4,7 +4,8 @@
 //! A held commit point's decision: an operator's retry or discard,
 //! journaled, and its replay (`docs/architecture.md` section 9.4).
 
-use super::{COMMIT_DECISION, CommitPointError, DATA_CATEGORY, State, hash32};
+use super::category::known;
+use super::{COMMIT_DECISION, CommitPointError, State, hash32};
 use crate::halt::in_force;
 use crate::history::{self, Body, Record};
 use crate::journal::{Appended, EntryType, JournalSigner, SinkView, append};
@@ -126,17 +127,19 @@ async fn apply(
         Decision::Release => State::Intent,
         Decision::Discard => State::Discarded,
     };
-    sqlx::query(
+    let category: Option<String> = sqlx::query_scalar(concat!(
         "UPDATE commit_point SET commit_state = $2, decided_by = $3, decision_reason = $4, \
          decision_entry = $5, next_attempt_at = clock_timestamp(), \
-         updated_at = clock_timestamp() WHERE commit_id = $1",
-    )
+         updated_at = clock_timestamp() WHERE commit_id = $1 RETURNING ",
+        category_column!("6")
+    ))
     .bind(decided.commit_id)
     .bind(state.as_str())
     .bind(decided.decided_by)
     .bind(decided.reason)
     .bind(entry_hash.as_slice())
-    .execute(&mut *tx)
+    .bind(history::DECISION_RECORD)
+    .fetch_one(&mut *tx)
     .await?;
     let body = serde_json::to_vec(&DecisionRecord {
         decision: decided.decision.as_str(),
@@ -145,13 +148,14 @@ async fn apply(
         journal_entry: hex::encode(entry_hash),
     })
     .map_err(CommitPointError::Entry)?;
+    let data_category = known(category.as_deref())?;
     history::append(
         tx,
         decided.commit_id,
         &Record {
             event_kind: COMMIT_DECISION.to_owned(),
             artefact_kind: ArtefactKind::Tp,
-            data_category: DATA_CATEGORY.to_owned(),
+            data_category,
             body: Body::Clear(body),
         },
     )

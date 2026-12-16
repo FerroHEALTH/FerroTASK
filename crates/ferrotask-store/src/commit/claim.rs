@@ -27,6 +27,7 @@ pub(super) fn claimed(row: ClaimRow) -> Result<Claimed, CommitPointError> {
         ehr_id_sealed,
         composition_sealed,
         act_sealed,
+        data_category,
     ) = row;
     Ok(Claimed {
         commit_id,
@@ -43,6 +44,7 @@ pub(super) fn claimed(row: ClaimRow) -> Result<Claimed, CommitPointError> {
         ehr_id_sealed,
         composition_sealed,
         act_sealed,
+        data_category,
     })
 }
 
