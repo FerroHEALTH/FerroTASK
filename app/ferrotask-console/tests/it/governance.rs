@@ -10,8 +10,9 @@ use ferrotask_operator_api::artefact::{
     Approval, ApprovalRecord, ApprovalState, Artefact, Grant, Handled, Handling, LoadReport,
 };
 use ferrotask_operator_api::governance::{
-    ActionPage, ArtefactRate, CommitQueue, DeliveryQueue, DeploymentPage, DeploymentSummary,
-    DispatchQueue, JournalQueue, OperatorAction, QueueReport, RatePage, SchedulerState,
+    ActionPage, ArtefactRate, CommitPointPage, CommitQueue, DeliveryQueue, DeploymentPage,
+    DeploymentSummary, DispatchQueue, JournalQueue, OperatorAction, QueueReport, RatePage,
+    SchedulerState, WaitingCommit, WaitingState,
 };
 use ferrotask_operator_api::paths::{OPERATOR, REST};
 use ferrotask_operator_api::settings::schema::{ArtefactKind, Automation};
@@ -153,6 +154,36 @@ fn operator_fixtures() -> (DeploymentPage, QueueReport, RatePage, ActionPage) {
     (deployments, queues, rates, actions)
 }
 
+/// The synthetic waiting commit points, one in each waiting state.
+fn waiting_fixture() -> CommitPointPage {
+    CommitPointPage {
+        commit_points: vec![
+            WaitingCommit {
+                commit_id: String::from("0c0a0000-0000-4000-8000-00000000c002"),
+                state: WaitingState::CommitPending,
+                artefact: String::from("ab12"),
+                template_id: String::from("synthetic.template.v1"),
+                attempts: 5,
+                cdr_status: Some(503),
+                refusal_class: Some(String::from("unavailable")),
+                request_id: Some(String::from("synthetic-request-pending")),
+                next_attempt: Some(String::from("2026-12-03T09:10:00.000000Z")),
+            },
+            WaitingCommit {
+                commit_id: String::from("0c0a0000-0000-4000-8000-00000000c003"),
+                state: WaitingState::Held,
+                artefact: String::from("ab12"),
+                template_id: String::from("synthetic.template.v1"),
+                attempts: 1,
+                cdr_status: Some(401),
+                refusal_class: Some(String::from("unauthorised")),
+                request_id: Some(String::from("synthetic-request-held")),
+                next_attempt: None,
+            },
+        ],
+    }
+}
+
 /// Mounts every read of the governance pages.
 pub(crate) async fn mount_governance(console: &Console) {
     let (artefact, records, report) = artefact_fixtures();
@@ -169,6 +200,7 @@ pub(crate) async fn mount_governance(console: &Console) {
         (format!("{REST}/definition/{MODULE}"), json(&report)),
         (format!("{OPERATOR}/deployment"), json(&deployments)),
         (format!("{OPERATOR}/queue"), json(&queues)),
+        (format!("{OPERATOR}/commit_point"), json(&waiting_fixture())),
         (format!("{OPERATOR}/acceptance_rate"), json(&rates)),
         (format!("{OPERATOR}/operator_action"), json(&actions)),
         (
@@ -347,4 +379,68 @@ async fn the_audit_pager_posts_its_offset() {
         .post("/audit", &cookie, &[("page", "2"), ("size", "20")])
         .await;
     assert_eq!(StatusCode::OK, response.status());
+}
+
+#[tokio::test]
+async fn the_queues_page_lists_each_waiting_commit_point_with_its_last_attempt() {
+    let console = Console::start().await;
+    mount_governance(&console).await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (response, body) = console.get("/queues", &cookie).await;
+    assert_eq!(StatusCode::OK, response.status());
+    assert!(body.contains("Waiting commit points"));
+    for drawn in [
+        "0c0a0000-0000-4000-8000-00000000c002",
+        "503",
+        "unavailable",
+        "synthetic-request-pending",
+        "2026-12-03T09:10:00.000000Z",
+        "0c0a0000-0000-4000-8000-00000000c003",
+        "401",
+        "unauthorised",
+        "synthetic-request-held",
+        "Held by a halt",
+    ] {
+        assert!(body.contains(drawn), "{drawn} is drawn");
+    }
+}
+
+#[tokio::test]
+async fn the_queues_page_asks_for_the_page_the_pager_posts() {
+    let console = Console::start().await;
+    mount_governance(&console).await;
+    Mock::given(method("GET"))
+        .and(path(format!("{OPERATOR}/commit_point")))
+        .and(query_param("offset", "10"))
+        .and(query_param("fetch", "10"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"commit_points":[]}"#))
+        .with_priority(1)
+        .mount(&console.ferrotask)
+        .await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (response, body) = console
+        .post("/queues", &cookie, &[("page", "2"), ("size", "10")])
+        .await;
+    assert_eq!(StatusCode::OK, response.status());
+    assert!(body.contains("No commit point waits on this page."));
+}
+
+#[tokio::test]
+async fn a_refused_commit_point_listing_draws_no_error_body() {
+    let console = Console::start().await;
+    let (_, queues, _, _) = operator_fixtures();
+    Mock::given(method("GET"))
+        .and(path(format!("{OPERATOR}/queue")))
+        .respond_with(ResponseTemplate::new(200).set_body_string(json(&queues)))
+        .mount(&console.ferrotask)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("{OPERATOR}/commit_point")))
+        .respond_with(problem(503, &[]))
+        .mount(&console.ferrotask)
+        .await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (_response, body) = console.get("/queues", &cookie).await;
+    assert_no_error_body(&body);
+    assert!(!body.contains("Waiting commit points"));
 }

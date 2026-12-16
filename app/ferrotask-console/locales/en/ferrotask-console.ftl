@@ -529,6 +529,23 @@ commit-held = Held by a halt
 next-attempt = Next attempt
 # The link to the held points.
 show-held = Show the held commit points
+# The table of the commit points in commit pending or held.
+waiting-commits = Waiting commit points
+# No waiting commit point on the page.
+no-waiting-commits = No commit point waits on this page.
+# The accessible name of the waiting commit points pager.
+waiting-commits-pager = Waiting commit points pages
+# The rows of the waiting commit points listing.
+noun-waiting-commits = { $count ->
+    [one] waiting commit point
+   *[other] waiting commit points
+}
+    .empty = No waiting commit points
+    .opening = Waiting commit points
+# The column of a template id.
+column-template = Template
+# The column of an attempt count.
+column-attempts = Attempts
 # The card of the dispatch lane.
 dispatch-lane = Dispatch lane
 # Dispatches due.

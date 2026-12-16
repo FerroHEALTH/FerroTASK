@@ -88,6 +88,72 @@ pub struct CommitQueue {
     pub next_attempt: Option<String>,
 }
 
+/// A state in which a commit point waits for the CDR or an operator
+/// (sections 25.8 and 25.10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WaitingState {
+    /// Its attempts ran out; the commit lane retries it on schedule, or an
+    /// operator at once.
+    CommitPending,
+    /// A halt holds it until an operator releases or discards it.
+    Held,
+}
+
+impl WaitingState {
+    /// Every waiting state, in the order a listing names them.
+    pub const ALL: [Self; 2] = [Self::CommitPending, Self::Held];
+
+    /// Returns the name the operator API gives the state.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::CommitPending => "commit_pending",
+            Self::Held => "held",
+        }
+    }
+}
+
+/// One page of the commit points in `commit pending` or `held`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommitPointPage {
+    /// The points of the page, by state and then by id.
+    pub commit_points: Vec<WaitingCommit>,
+}
+
+/// One commit point that waits, with what its last attempt brought back.
+///
+/// It names no EHR, no composition and no CDR error body (section 9.1):
+/// the operator follows the request id in the CDR's own logs.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WaitingCommit {
+    /// The commit point's own id, a UUID.
+    pub commit_id: String,
+    /// The state it waits in.
+    pub state: WaitingState,
+    /// The content hash of the artefact that generated it, in hexadecimal.
+    pub artefact: String,
+    /// The template of the composition it commits.
+    pub template_id: String,
+    /// The attempts that reached an outcome.
+    pub attempts: i32,
+    /// The CDR's status on its last attempt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cdr_status: Option<i16>,
+    /// The typed refusal class of its last attempt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal_class: Option<String>,
+    /// The request id its last attempt sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
+    /// For a point in `commit pending`, when the commit lane attempts it
+    /// next, RFC 3339; a held point waits for an operator.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_attempt: Option<String>,
+}
+
 /// The dispatch lane's work (section 7.6).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

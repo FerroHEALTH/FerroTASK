@@ -5,8 +5,9 @@
 //!
 //! They draw (`docs/architecture.md` section 12) the deployments with the
 //! automation policy in force, the work queues with the scheduler's
-//! health, the acceptance and override rates per artefact (section 10.5),
-//! and the audit of operator actions.
+//! health and the commit points waiting in `commit pending` or `held`,
+//! the acceptance and override rates per artefact (section 10.5), and the
+//! audit of operator actions.
 //!
 //! Each needs `admin-operator.r` and the operator role, which the server
 //! checks on the operator's own token. No specification governs the
@@ -27,7 +28,7 @@ use ferrohealth_ui::view::notice::{Announce, notice_text};
 use ferrohealth_ui::view::state::{Mark, state};
 use ferrohealth_ui::view::surface::{Header, card, definitions, or_none, page_heading};
 use ferrotask_operator_api::governance::{
-    ArtefactRate, DeploymentSummary, OperatorAction, QueueReport,
+    ArtefactRate, DeploymentSummary, OperatorAction, QueueReport, WaitingCommit, WaitingState,
 };
 use ferrotask_operator_api::settings::{Group, GroupValue, typed};
 use ferrotask_operator_api::sort::{ActionKey, DeploymentKey, RateKey};
@@ -39,7 +40,7 @@ use crate::locale::messages::Msg;
 use crate::locale::tr;
 use crate::pages::artefacts::kind_name;
 use crate::pages::{Paged, offset_pager, refused};
-use crate::paths::{AUDIT, DEPLOYMENTS, HALTS, RATES};
+use crate::paths::{AUDIT, DEPLOYMENTS, HALTS, QUEUES, RATES};
 use crate::server::visit::Visit;
 
 /// The page heading titled `title` with the line `lead` under it.
@@ -183,11 +184,22 @@ fn deployment_row(locale: &Locale, columns: &[Column; 8], deployment: &Deploymen
     ))
 }
 
-/// `GET /queues`: the depth of every work queue and the scheduler's health.
-pub async fn queues(visit: Visit) -> Response {
+/// `GET` and `POST /queues`: the depth of every work queue and the
+/// scheduler's health, with the page of the waiting commit points the
+/// pager names.
+pub async fn queues(visit: Visit, Form(asked): Form<Paged>) -> Response {
     let locale = visit.locale();
-    let report = match visit.state().ferrotask().queues(&visit.token).await {
+    let (paging, offset) = asked.window();
+    let client = visit.state().ferrotask();
+    let report = match client.queues(&visit.token).await {
         Ok(report) => report,
+        Err(error) => return refused(&visit, &error),
+    };
+    let waiting = match client
+        .commit_points(&visit.token, offset, paging.size)
+        .await
+    {
+        Ok(page) => page,
         Err(error) => return refused(&visit, &error),
     };
     let lead = crate::locale::tr_with(
@@ -195,11 +207,74 @@ pub async fn queues(visit: Visit) -> Response {
         Msg::QueuesLead,
         &[("value", report.measured_at.clone().into())],
     );
+    let pager = offset_pager(
+        locale,
+        (paging, waiting.commit_points.len()),
+        (Msg::WaitingCommitsPager, Msg::NounWaitingCommits),
+        ("waiting-commits", QUEUES),
+        &[],
+    );
     let content = stack_at(
         Gap::Loose,
-        heading(locale, Msg::Queues, lead).then(queue_cards(locale, &report)),
+        heading(locale, Msg::Queues, lead)
+            .then(queue_cards(locale, &report))
+            .then(waiting_table(locale, &waiting.commit_points))
+            .then(pager),
     );
     framed_page(&visit, Drawn::new(tr(locale, Msg::Queues), content))
+}
+
+/// The commit points in `commit pending` or `held`, each with the CDR's
+/// status, the typed refusal class and the request id of its last attempt
+/// and never an error body (`docs/architecture.md` sections 9.1 and 25.8).
+fn waiting_table(locale: &Locale, points: &[WaitingCommit]) -> Html {
+    let columns = [
+        Column::text("point", tr(locale, Msg::ColumnPoint)),
+        Column::text("state", tr(locale, Msg::ColumnState)),
+        Column::text("template", tr(locale, Msg::ColumnTemplate)),
+        Column::text("attempts", tr(locale, Msg::ColumnAttempts)),
+        Column::text("status", tr(locale, Msg::ColumnCdrStatus)),
+        Column::text("class", tr(locale, Msg::ColumnRefusalClass)),
+        Column::text("request", tr(locale, Msg::ColumnRequestId)),
+        Column::text("next", tr(locale, Msg::NextAttempt)),
+    ];
+    let [_, state, template, attempts, status, class, request, next] = &columns;
+    let rows = points.iter().map(|point| {
+        let shown = match point.state {
+            WaitingState::CommitPending => Msg::CommitPending,
+            WaitingState::Held => Msg::CommitHeld,
+        };
+        Html::raw(format!(
+            "<tr>{}{}{}{}{}{}{}{}</tr>",
+            title_cell(None, None, Html::text(&point.commit_id), None),
+            cell(state, Html::text(tr(locale, shown))),
+            cell(template, Html::text(&point.template_id)),
+            cell(attempts, Html::text(point.attempts.to_string())),
+            cell(
+                status,
+                or_none(locale, point.cdr_status.map_or_default(|s| s.to_string()))
+            ),
+            cell(
+                class,
+                or_none(locale, point.refusal_class.clone().unwrap_or_default())
+            ),
+            cell(
+                request,
+                or_none(locale, point.request_id.clone().unwrap_or_default())
+            ),
+            cell(
+                next,
+                or_none(locale, point.next_attempt.clone().unwrap_or_default())
+            ),
+        ))
+    });
+    let body = if points.is_empty() {
+        Body::Empty(Html::text(tr(locale, Msg::NoWaitingCommits)))
+    } else {
+        Body::Rows(Html::join(rows))
+    };
+    let caption = tr(locale, Msg::WaitingCommits);
+    data_table(DataTable::new(&caption, &columns, body).with_shape(Shape::Wide))
 }
 
 /// One card per queue and the scheduler's.

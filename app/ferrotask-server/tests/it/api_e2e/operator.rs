@@ -349,3 +349,198 @@ async fn sorted() {
         "the page after the one execution is empty: {text}"
     );
 }
+
+#[tokio::test]
+async fn each_operator_route_refuses_an_unknown_or_repeated_query_parameter_by_name() {
+    const CASE: &str = "each_operator_route_refuses_an_unknown_or_repeated_query_parameter_by_name";
+    if !admitted(CASE) {
+        return;
+    }
+    Box::pin(unadmitted()).await;
+}
+
+async fn unadmitted() {
+    let case = Box::pin(case()).await;
+    let (log, records) = crate::access::memory();
+    let (base, _server, token, _keys) = operator_api(&case, &log).await;
+    let execution = "0b5a6f1e-7c2d-4e8a-9f10-3c4d5e6f7a8b";
+    let history = format!("/work_plan_execution/{execution}/history");
+    let one = format!("/work_plan_execution/{execution}");
+    for (path, repeated) in [
+        ("/work_plan_execution", Some("fetch")),
+        (one.as_str(), None),
+        (history.as_str(), Some("offset")),
+        ("/deployment", Some("fetch")),
+        ("/queue", None),
+        ("/commit_point", Some("offset")),
+        ("/acceptance_rate", Some("sort")),
+        ("/operator_action", Some("order")),
+    ] {
+        let unknown = format!("{path}?page_size=2");
+        let (status, body, text) = read(&case, &base, &unknown, &token).await;
+        assert_eq!(StatusCode::BAD_REQUEST, status, "{unknown}: {text}");
+        assert_eq!("P-REQUEST", code(&body), "{unknown}");
+        assert!(text.contains("page_size"), "{unknown}: {text}");
+        if let Some(name) = repeated {
+            let twice = format!("{path}?{name}=1&{name}=1");
+            let (status, body, text) = read(&case, &base, &twice, &token).await;
+            assert_eq!(StatusCode::BAD_REQUEST, status, "{twice}: {text}");
+            assert_eq!("P-REQUEST", code(&body), "{twice}");
+            assert!(text.contains(name), "{twice}: {text}");
+        }
+    }
+    assert!(
+        records.records().is_empty(),
+        "a refused query reads no instance and stores no access record"
+    );
+}
+
+#[tokio::test]
+async fn an_operator_lists_each_waiting_commit_point_with_its_last_attempt_and_never_a_body() {
+    const CASE: &str =
+        "an_operator_lists_each_waiting_commit_point_with_its_last_attempt_and_never_a_body";
+    if !admitted(CASE) {
+        return;
+    }
+    Box::pin(waiting_points()).await;
+}
+
+/// Stores the points of the waiting case, invented for it: one in each
+/// state, each holding the case's EHR marker only in its sealed columns.
+async fn waiting_points_stored(case: &Case) -> [String; 4] {
+    let ids = [
+        "0c0a0000-0000-4000-8000-00000000c001",
+        "0c0a0000-0000-4000-8000-00000000c002",
+        "0c0a0000-0000-4000-8000-00000000c003",
+        "0c0a0000-0000-4000-8000-00000000c004",
+    ];
+    let mut statements = vec![String::from(
+        "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+         VALUES (sha256('waiting'::bytea), 'tp', 'org.example::openEHR-PROC-WORK_PLAN.waiting.v1.0.0', '1.0.0', 'waiting'::bytea, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'));",
+    )];
+    for (id, state, status, class, request) in [
+        (ids[0], "intent", "NULL", "NULL", "NULL"),
+        (
+            ids[1],
+            "commit pending",
+            "503",
+            "'unavailable'",
+            "'req-pending-1'",
+        ),
+        (ids[2], "held", "401", "'unauthorised'", "'req-held-1'"),
+        (ids[3], "discarded", "422", "'invalid'", "'req-discarded-1'"),
+    ] {
+        let decided = if state == "discarded" {
+            "'operator-1', 'synthetic reason', decode(repeat('dd', 32), 'hex')"
+        } else {
+            "NULL, NULL, NULL"
+        };
+        statements.push(format!(
+            " INSERT INTO commit_point (commit_id, decision_uid, act_sealed, artefact_hash, commit_key, template_id, key_id, \
+               ehr_id_sealed, composition_sealed, commit_state, attempts, cdr_status, refusal_class, request_id, seal_algorithm, \
+               decided_by, decision_reason, decision_entry) \
+             VALUES ('{id}', '{id}', decode(repeat('cc', 40), 'hex'), sha256('waiting'::bytea), '{id}::waiting', 'waiting.v1', \
+               '{id}', convert_to('{ehr}{ehr}', 'UTF8'), convert_to('{{\"error\":\"{ehr}\"}}', 'UTF8'), '{state}', 5, \
+               {status}, {class}, {request}, 'aes-256-gcm', {decided});",
+            ehr = case.ehr_id,
+        ));
+    }
+    sql(&case.stores.owner, statements.join(" ")).await;
+    ids.map(String::from)
+}
+
+async fn waiting_points() {
+    let case = Box::pin(case()).await;
+    let [_intent, pending, held, _discarded] = waiting_points_stored(&case).await;
+    let (log, records) = crate::access::memory();
+    let (base, _server, token, _keys) = operator_api(&case, &log).await;
+
+    let (status, body, text) = read(&case, &base, "/commit_point", &token).await;
+    assert_eq!(StatusCode::OK, status, "{text}");
+    let points = body["commit_points"].as_array().unwrap();
+    assert_eq!(
+        vec![pending.as_str(), held.as_str()],
+        points
+            .iter()
+            .map(|point| point["commit_id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        "only commit pending and held wait, commit pending first: {text}"
+    );
+    assert_eq!("commit_pending", points[0]["state"], "{text}");
+    assert_eq!(503, points[0]["cdr_status"], "{text}");
+    assert_eq!("unavailable", points[0]["refusal_class"], "{text}");
+    assert_eq!("req-pending-1", points[0]["request_id"], "{text}");
+    assert_eq!(5, points[0]["attempts"], "{text}");
+    assert!(points[0]["next_attempt"].is_string(), "{text}");
+    assert_eq!("held", points[1]["state"], "{text}");
+    assert_eq!(401, points[1]["cdr_status"], "{text}");
+    assert_eq!("unauthorised", points[1]["refusal_class"], "{text}");
+    assert_eq!("req-held-1", points[1]["request_id"], "{text}");
+    assert!(points[1].get("next_attempt").is_none(), "{text}");
+    for point in points {
+        let mut members: Vec<&str> = point
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        members.sort_unstable();
+        assert!(
+            members.iter().all(|member| [
+                "artefact",
+                "attempts",
+                "cdr_status",
+                "commit_id",
+                "next_attempt",
+                "refusal_class",
+                "request_id",
+                "state",
+                "template_id"
+            ]
+            .contains(member)),
+            "a point carries no member beyond the listed ones: {text}"
+        );
+    }
+    for patient in [&case.ehr_id, &case.subject_id, &case.namespace] {
+        assert!(
+            !text.contains(patient.as_str()),
+            "the listing names the patient: {text}"
+        );
+    }
+    assert!(!text.contains("error"), "no error body appears: {text}");
+
+    for (asked, expected) in [
+        ("/commit_point?state=held", vec![held.as_str()]),
+        ("/commit_point?state=commit_pending", vec![pending.as_str()]),
+        (
+            "/commit_point?state=held&state=commit_pending",
+            vec![pending.as_str(), held.as_str()],
+        ),
+        ("/commit_point?offset=1&fetch=1", vec![held.as_str()]),
+    ] {
+        let (status, body, text) = read(&case, &base, asked, &token).await;
+        assert_eq!(StatusCode::OK, status, "{asked}: {text}");
+        assert_eq!(
+            expected,
+            body["commit_points"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|point| point["commit_id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            "{asked}"
+        );
+    }
+    for refused in [
+        "/commit_point?state=intent",
+        "/commit_point?state=discarded",
+    ] {
+        let (status, body, text) = read(&case, &base, refused, &token).await;
+        assert_eq!(StatusCode::BAD_REQUEST, status, "{refused}: {text}");
+        assert_eq!("P-REQUEST", code(&body), "{refused}");
+    }
+    assert!(
+        records.records().is_empty(),
+        "the listing shows no instance and stores no access record"
+    );
+}
