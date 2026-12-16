@@ -30,8 +30,12 @@
 //! `patient-view` as `notes`, one CDS client whose key it writes to
 //! `cds-client.pem` in `ARM_DIR` for the plan's client assertion and whose
 //! key set its token endpoint serves, and that client's user mapped to a
-//! CDR subject. Each of the [`EHRS`] seeded EHRs holds one note, so a hook
-//! call's card fires. No specification governs the gate: our own design.
+//! CDR subject. The seeded EHRs hold no composition, so the change feed is
+//! empty when the server starts; a hook call runs the trust check, the
+//! mapping, the exchange, the EHR lookup and the module's stored query, and
+//! its card does not fire. On a stop the arm writes the statements the run
+//! made and the server's warnings to `--diagnostics`, which the gate's report
+//! upload carries. No specification governs the gate: our own design.
 
 use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
@@ -56,6 +60,8 @@ use ferrotask_testkit::module::SIGNER;
 use ferrotask_testkit::seed::SUBJECT_NAMESPACE;
 
 mod audit;
+mod authority;
+mod diagnostics;
 mod hooks;
 mod identity;
 mod seed;
@@ -102,6 +108,10 @@ pub(crate) struct Options {
     /// The active executions seeded: the reference load.
     #[arg(long, default_value_t = 50_000)]
     executions: usize,
+    /// Where the arm writes its statements and the server's warnings on a
+    /// stop; nowhere when unset.
+    #[arg(long)]
+    diagnostics: Option<PathBuf>,
 }
 
 /// Why the arm did not start.
@@ -134,6 +144,9 @@ pub(crate) enum ArmError {
     /// The settings were not seeded.
     #[error("the settings were not seeded")]
     Settings(#[from] ferrotask_server::settings::migrate::MigrateError),
+    /// The statement counter could not be loaded.
+    #[error("the statement counter was not loaded")]
+    Statements(#[from] ferrotask_testkit::statements::GateError),
     /// The CDS Service could not be prepared.
     #[error("the CDS Service was not prepared")]
     Hooks(#[source] Box<dyn std::error::Error + Send + Sync>),
@@ -407,7 +420,6 @@ pub(crate) async fn run(options: &Options) -> Result<bool, ArmError> {
     drop((application_lane, application));
     let tasks = dir.join("tasks.jsonl");
     seed::tasks(&owner, options.executions, &tasks).await?;
-    drop(owner);
     for (file, bytes) in issuer.files() {
         if file.ends_with("jwks.json") {
             std::fs::write(dir.join("jwks.json"), bytes)?;
@@ -427,6 +439,7 @@ pub(crate) async fn run(options: &Options) -> Result<bool, ArmError> {
         server.kill()?;
         return Err(error);
     }
+    ferrotask_testkit::statements::reset(owner.pool()).await?;
     publish(
         &options.values,
         &[
@@ -455,7 +468,10 @@ pub(crate) async fn run(options: &Options) -> Result<bool, ArmError> {
     }
     server.kill()?;
     server.wait()?;
-    drop((authority, reference, database));
+    if let Some(out) = &options.diagnostics {
+        diagnostics::write(&owner, &dir, out).await?;
+    }
+    drop((owner, authority, reference, database));
     Ok(true)
 }
 
