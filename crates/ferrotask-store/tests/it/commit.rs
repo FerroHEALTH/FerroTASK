@@ -343,6 +343,21 @@ async fn an_attempt_of_a_decision_is_retained_as_its_records_data_category() {
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
     let pool = application.pool();
     let uid = Uuid::from_u128(0x0d01);
+    held_decision(pool, uid).await;
+    let act = br#"{"_type":"UNATTENDED_ACT_RECORD"}"#;
+    let (outcome, rows) = attempted(pool, Owner::Decision { uid, act }, "k::decided").await;
+    outcome.unwrap();
+    assert_eq!(
+        vec!["local|screening"],
+        rows.iter()
+            .map(|row| row.data_category.as_str())
+            .collect::<Vec<_>>()
+    );
+}
+
+/// Writes the decision record `uid` in `pool`, retained as
+/// `local|screening`.
+async fn held_decision(pool: &sqlx::PgPool, uid: Uuid) {
     let subject = subject::key_for(pool, EHR, &lookup(), &kek())
         .await
         .unwrap();
@@ -360,14 +375,52 @@ async fn an_attempt_of_a_decision_is_retained_as_its_records_data_category() {
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    let act = br#"{"_type":"UNATTENDED_ACT_RECORD"}"#;
-    let (outcome, rows) = attempted(pool, Owner::Decision { uid, act }, "k::decided").await;
+}
+
+#[tokio::test]
+async fn an_attempt_of_an_execution_names_the_work_plan_kind() {
+    if !admitted("an_attempt_of_an_execution_names_the_work_plan_kind") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    executions(&owner).await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (outcome, rows) = attempted(
+        application.pool(),
+        Owner::Execution(EXECUTION),
+        "k::tp-kind",
+    )
+    .await;
     outcome.unwrap();
     assert_eq!(
-        vec!["local|screening"],
+        vec!["tp"],
         rows.iter()
-            .map(|row| row.data_category.as_str())
-            .collect::<Vec<_>>()
+            .map(|row| row.artefact_kind.as_str())
+            .collect::<Vec<_>>(),
+        "an execution's point is made by its work plan"
+    );
+}
+
+#[tokio::test]
+async fn an_attempt_of_a_decision_names_the_decision_module_kind() {
+    if !admitted("an_attempt_of_a_decision_names_the_decision_module_kind") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    executions(&owner).await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let pool = application.pool();
+    let uid = Uuid::from_u128(0x0d03);
+    held_decision(pool, uid).await;
+    let act = br#"{"_type":"UNATTENDED_ACT_RECORD"}"#;
+    let (outcome, rows) = attempted(pool, Owner::Decision { uid, act }, "k::cds-kind").await;
+    outcome.unwrap();
+    assert_eq!(
+        vec!["cds"],
+        rows.iter()
+            .map(|row| row.artefact_kind.as_str())
+            .collect::<Vec<_>>(),
+        "a decision record's point is made by its decision module"
     );
 }
 

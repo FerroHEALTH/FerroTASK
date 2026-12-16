@@ -29,7 +29,7 @@ pub mod decision;
 pub mod lease;
 pub mod waiting;
 
-use category::known;
+use category::{known, owner_kind};
 use claim::claimed;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -39,7 +39,6 @@ use crate::halt::HaltError;
 use crate::history::{self, BODY_COLUMN, Body, HistoryError, Record};
 use crate::journal::JournalError;
 use crate::seal::{SEAL_ALGORITHM, SealError, SubjectKey, random_id};
-use ferrotask_operator_api::settings::schema::ArtefactKind;
 
 /// The event kind of a commit attempt in the point's history chain.
 pub const COMMIT_ATTEMPT: &str = "commit_attempt";
@@ -525,7 +524,7 @@ pub async fn record_attempt(
         claimed.commit_id,
         &Record {
             event_kind: COMMIT_ATTEMPT.to_owned(),
-            artefact_kind: ArtefactKind::Tp,
+            artefact_kind: owner_kind(claimed.decision),
             data_category,
             body: Body::Sealed {
                 key_id: subject.key_id(),
