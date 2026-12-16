@@ -136,7 +136,10 @@ fn the_cds_classes_claimed_are_those_its_passing_cases_show_and_the_bindings() {
     }
     // NOTE: no specification governs this: our own design; CDS-Hooks and REST are shown by this crate's hooks and REST cases, which the CDS corpus does not hold.
     for (class, witness) in [
-        ("CDS-Hooks", "app/ferrotask-server/tests/it/hooks_e2e.rs"),
+        (
+            "CDS-Hooks",
+            "app/ferrotask-server/tests/it/hooks_e2e/mod.rs",
+        ),
         ("REST", "app/ferrotask-server/tests/it/api_e2e/mod.rs"),
     ] {
         assert!(root().join(witness).exists(), "{class} by {witness}");
