@@ -12,7 +12,7 @@
 use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::set::ModuleSet;
-use ferrotask_cds::trust::Keyring;
+use ferrotask_tp::trust::Keyring;
 use ferrotask_tp::library::Library;
 use libfuzzer_sys::fuzz_target;
 

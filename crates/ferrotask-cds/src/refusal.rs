@@ -28,7 +28,14 @@ pub enum LoadCode {
     Published,
     /// `L-DIGEST`: `authentication.digest` does not match the canonical form.
     Digest,
-    /// `L-SIGNATURE`: a `published` module with no signature a trusted key verifies.
+    /// `L-SIGNATURE-SIGNER`: no signature verifies, and one names a signer
+    /// and key the deployment does not trust.
+    SignatureSigner,
+    /// `L-SIGNATURE-FORM`: no signature verifies, and one by a trusted key is
+    /// no signature of its format.
+    SignatureForm,
+    /// `L-SIGNATURE`: no signature verifies, and one well-formed signature by
+    /// a trusted key was made over another digest.
     Signature,
     /// `L-NAME-GRAMMAR`: a name, alias or term code off the `name` rule.
     NameGrammar,
@@ -121,7 +128,7 @@ pub enum LoadCode {
 
 impl LoadCode {
     /// Every code, in the order of master13's table.
-    pub const ALL: [Self; 53] = [
+    pub const ALL: [Self; 55] = [
         Self::JsonMember,
         Self::JsonShape,
         Self::LangVersion,
@@ -131,6 +138,8 @@ impl LoadCode {
         Self::LifecycleText,
         Self::Published,
         Self::Digest,
+        Self::SignatureSigner,
+        Self::SignatureForm,
         Self::Signature,
         Self::NameGrammar,
         Self::NameDuplicate,
@@ -190,6 +199,8 @@ impl LoadCode {
             Self::LifecycleText => "L-LIFECYCLE-TEXT",
             Self::Published => "L-PUBLISHED",
             Self::Digest => "L-DIGEST",
+            Self::SignatureSigner => "L-SIGNATURE-SIGNER",
+            Self::SignatureForm => "L-SIGNATURE-FORM",
             Self::Signature => "L-SIGNATURE",
             Self::NameGrammar => "L-NAME-GRAMMAR",
             Self::NameDuplicate => "L-NAME-DUPLICATE",

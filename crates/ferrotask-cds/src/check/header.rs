@@ -4,8 +4,8 @@
 //! The module's identity, lifecycle and authentication (CDS 3.0.0 draft,
 //! master03, Identity and versions and Lifecycle; master12, Digests and
 //! signatures): `L-LANG-VERSION`, `L-ID-GRAMMAR`, `L-ID-STATE`,
-//! `L-LIFECYCLE-REJECTED`, `L-LIFECYCLE-TEXT`, `L-PUBLISHED`, `L-DIGEST` and
-//! `L-SIGNATURE`.
+//! `L-LIFECYCLE-REJECTED`, `L-LIFECYCLE-TEXT`, `L-PUBLISHED`, `L-DIGEST`,
+//! `L-SIGNATURE-SIGNER`, `L-SIGNATURE-FORM` and `L-SIGNATURE`.
 
 use openehr_cds::draft::cds_3_0::module::artefact_kind::ArtefactKind;
 
@@ -14,6 +14,7 @@ use crate::lifecycle::LifecycleState;
 use crate::refusal::{LoadCode, pointer};
 use ferrotask_tp::canonical::digest_matches;
 use ferrotask_tp::id::{ModuleIdParts, module_id};
+use ferrotask_tp::trust::SignatureFault;
 
 /// The `language_version` this engine implements (master03, `DECISION_MODULE`).
 pub(crate) const LANGUAGE_VERSION: &str = "3.0.0-draft";
@@ -186,15 +187,20 @@ fn authentication(ctx: &mut Ctx<'_>) {
         return;
     }
     let signatures = items(&authentication.signatures);
-    let verified = signatures
-        .iter()
-        .any(|signature| ctx.context.keyring.verifies(signature, ctx.canonical));
-    if !verified {
-        let at = pointer("/authentication", "signatures");
-        ctx.refuse(
-            LoadCode::Signature,
-            at,
-            "no signature verifies under a trusted key of its signer",
-        );
+    let mut faults = Vec::with_capacity(signatures.len());
+    for signature in signatures {
+        match ctx.context.keyring.verify(signature, ctx.canonical) {
+            Ok(()) => return,
+            Err(fault) => faults.push(fault),
+        }
+    }
+    let at = pointer("/authentication", "signatures");
+    for (index, fault) in faults.into_iter().enumerate() {
+        let code = match fault {
+            SignatureFault::Signer => LoadCode::SignatureSigner,
+            SignatureFault::Form => LoadCode::SignatureForm,
+            SignatureFault::Digest => LoadCode::Signature,
+        };
+        ctx.refuse(code, pointer(&at, index), fault.to_string());
     }
 }

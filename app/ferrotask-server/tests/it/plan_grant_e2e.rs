@@ -15,7 +15,7 @@
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
-use ferrotask_cds::trust::Keyring;
+use ferrotask_tp::trust::Keyring;
 
 use crate::api_e2e::{Case, approve, code, definition_id, item, prepared, work_plan};
 use crate::executing::{approve_setting, switch};

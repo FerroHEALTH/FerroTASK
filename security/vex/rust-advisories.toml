@@ -117,7 +117,7 @@ crate = "rsa"
 version = "0.9.10"
 aliases = ["CVE-2023-49092", "GHSA-c38w-74pg-36hr", "GHSA-4grx-2x9w-596c"]
 carriers = ["pgp"]
-workspace_roots = ["ferrotask-bench", "ferrotask-cds", "ferrotask-server", "ferrotask-store"]
+workspace_roots = ["ferrotask-bench", "ferrotask-cdr", "ferrotask-cds", "ferrotask-engine", "ferrotask-server", "ferrotask-store", "ferrotask-testkit", "ferrotask-tp"]
 status = "not_affected"
 justification = "vulnerable_code_not_in_execute_path"
 impact = """
@@ -130,8 +130,8 @@ contains the crate. No RSA private-key operation is on its execute path. \
 The server signs and verifies OpenPGP signatures only through \
 `ferrohealth-openpgp-pq`: the journal and anchor keys \
 (`app/ferrotask-server/src/config/keys.rs`), the journal replay \
-(`crates/ferrotask-store/src/journal/replay.rs`) and a decision module's \
-signature (`crates/ferrotask-cds/src/trust.rs`). Its `Key::read` refuses a \
+(`crates/ferrotask-store/src/journal/replay.rs`) and a published artefact's \
+signature (`crates/ferrotask-tp/src/trust.rs`). Its `Key::read` refuses a \
 key whose primary key is not RFC 9980 algorithm 30 (ML-DSA-65+Ed25519), in \
 `CompositePublicKey::try_from`, before anything is unlocked, and \
 `Signer::sign` signs with a `CompositeSecretKey`, whose Ed25519 and \
@@ -155,7 +155,7 @@ id = "RUSTSEC-2026-0387"
 crate = "crypto-bigint"
 version = "0.5.5"
 carriers = ["cx448", "elliptic-curve"]
-workspace_roots = ["ferrotask-bench", "ferrotask-cds", "ferrotask-server", "ferrotask-store"]
+workspace_roots = ["ferrotask-bench", "ferrotask-cdr", "ferrotask-cds", "ferrotask-engine", "ferrotask-server", "ferrotask-store", "ferrotask-testkit", "ferrotask-tp"]
 status = "not_affected"
 justification = "vulnerable_code_not_in_execute_path"
 impact = """
@@ -170,7 +170,7 @@ operation over a secret is on its execute path. The server signs and \
 verifies OpenPGP signatures only through `ferrohealth-openpgp-pq` \
 (`app/ferrotask-server/src/config/keys.rs`, \
 `crates/ferrotask-store/src/journal/replay.rs`, \
-`crates/ferrotask-cds/src/trust.rs`). Its `Key::read` refuses a key whose \
+`crates/ferrotask-tp/src/trust.rs`). Its `Key::read` refuses a key whose \
 primary key is not RFC 9980 algorithm 30 (ML-DSA-65+Ed25519), in \
 `CompositePublicKey::try_from`, before anything is unlocked, and \
 `Signer::sign` signs with a `CompositeSecretKey` whose two halves run in \
@@ -195,7 +195,7 @@ FerroTASK signs or decrypts outside `ferrohealth-openpgp-pq`.\
 id = "RUSTSEC-2026-0620"
 crate = "curve25519-dalek"
 carriers = ["ed25519-dalek", "pgp", "x25519-dalek"]
-workspace_roots = ["ferrotask-bench", "ferrotask-cds", "ferrotask-server", "ferrotask-store"]
+workspace_roots = ["ferrotask-bench", "ferrotask-cdr", "ferrotask-cds", "ferrotask-engine", "ferrotask-server", "ferrotask-store", "ferrotask-testkit", "ferrotask-tp"]
 status = "not_affected"
 justification = "vulnerable_code_not_present"
 impact = """
