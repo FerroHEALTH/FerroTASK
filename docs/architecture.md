@@ -3519,7 +3519,7 @@ which the server holds and the console never receives. The area shows:
 - queues: the count of commit points in each state, each `held` point
   (25.10) with the CDR status, the typed refusal class and the request id
   only, never an error body (9.1), the `commit pending` points listed the
-  same way (25.8, #1066), timers overdue and scheduler health;
+  same way (25.8), timers overdue and scheduler health;
 - acceptance and override rates per artefact (10.5), the halt switches
   (25.10) and the audit of operator actions;
 - the runtime settings of 25.11, each group's version and whether it holds
@@ -4756,7 +4756,7 @@ carries a clinical value, an EHR id or a token.
   interval, if longer), plus up to a tenth of that drawn at random, never
   less than the interval (`Backoff::rounds`, section 9.3).
 - An engine commit point whose `commit_attempts` (5 by default) run out
-  moves to a visible `commit pending` state. The console shows it (#1066)
+  moves to a visible `commit pending` state. The console shows it
   with the last CDR status, typed refusal class and request id, never the
   error body (section 9.1). It is never dropped. It is retried every
   `commit_retry_cap_seconds` by the commit lane of `serve`, or at once by

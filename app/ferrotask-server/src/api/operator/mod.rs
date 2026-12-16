@@ -71,12 +71,13 @@ pub const READ_HISTORY: Admits = Admits {
 };
 
 /// What every operator route admits, one entry per route.
-pub const QUERIES: [Admits; 7] = [
+pub const QUERIES: [Admits; 8] = [
     LIST_EXECUTIONS,
     GET_EXECUTION,
     READ_HISTORY,
     governance::LIST_DEPLOYMENTS,
     governance::READ_QUEUES,
+    governance::LIST_COMMIT_POINTS,
     governance::READ_RATES,
     governance::LIST_OPERATOR_ACTIONS,
 ];
@@ -127,6 +128,12 @@ pub fn routes() -> Routes {
         "/queue",
         "read_queues",
         governance::read_queues,
+    )
+    .route(
+        &http::Method::GET,
+        "/commit_point",
+        "list_commit_points",
+        governance::list_commit_points,
     )
     .route(
         &http::Method::GET,
@@ -600,6 +607,16 @@ mod tests {
     #[test]
     fn list_operator_actions_refuses_an_unknown_or_repeated_parameter() {
         refuses_unknown_and_repeated(governance::LIST_OPERATOR_ACTIONS);
+    }
+
+    #[test]
+    fn list_commit_points_refuses_an_unknown_or_repeated_parameter() {
+        refuses_unknown_and_repeated(governance::LIST_COMMIT_POINTS);
+        assert!(
+            governance::LIST_COMMIT_POINTS
+                .check(Some("sort=state"))
+                .is_err()
+        );
     }
 
     #[test]

@@ -376,6 +376,82 @@
         }
       }
     },
+    "/commit_point": {
+      "get": {
+        "operationId": "list_commit_points",
+        "summary": "List the waiting commit points",
+        "description": "One page of the commit points in commit pending or held, commit pending first and then by id, each with the CDR status, the typed refusal class and the request id of its last attempt. No point names its EHR, its composition or a CDR error body; the operator follows the request id in the CDR's own logs. Releasing or discarding a held point stays at POST /held_commit/{commit_id}/decision of the REST API.",
+        "tags": [
+          "governance"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-operator.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "A state to list, commit_pending or held; repeat it for both, which is also the list when it is absent. Any other value is refused with 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "commit_pending",
+                "held"
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "The first points.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "fetch",
+            "in": "query",
+            "required": false,
+            "description": "The most points.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitPointPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/acceptance_rate": {
       "get": {
         "operationId": "read_rates",
@@ -1567,6 +1643,80 @@
           "scope": {
             "type": "string",
             "description": "The halt switch it set or released."
+          }
+        }
+      },
+      "CommitPointPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "commit_points"
+        ],
+        "properties": {
+          "commit_points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WaitingCommit"
+            },
+            "description": "The points of the page, commit pending first and then by id."
+          }
+        }
+      },
+      "WaitingCommit": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "commit_id",
+          "state",
+          "artefact",
+          "template_id",
+          "attempts"
+        ],
+        "properties": {
+          "commit_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The commit point's own id."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "commit_pending",
+              "held"
+            ],
+            "description": "The state it waits in."
+          },
+          "artefact": {
+            "type": "string",
+            "description": "The content hash of the artefact that generated it, in hexadecimal."
+          },
+          "template_id": {
+            "type": "string",
+            "description": "The template of the composition it commits."
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The attempts that reached an outcome."
+          },
+          "cdr_status": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 599,
+            "description": "The CDR's status on its last attempt."
+          },
+          "refusal_class": {
+            "type": "string",
+            "description": "The typed refusal class of its last attempt."
+          },
+          "request_id": {
+            "type": "string",
+            "description": "The request id its last attempt sent."
+          },
+          "next_attempt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "For a point in commit pending, when the commit lane attempts it next."
           }
         }
       }
