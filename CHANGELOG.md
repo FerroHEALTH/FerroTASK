@@ -12,6 +12,133 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.6] - 2026-12-16
+
+### Added
+
+- The operator API reads what the console shows beside the instances:
+  `GET /deployment` lists the deployments at their latest version with the
+  automation ceiling in force, `GET /queue` counts the commit points, the
+  dispatch lane, the event deliveries and the journal outbox and reports the
+  scheduler's armed, overdue and firing timers, `GET /acceptance_rate` counts
+  the cards each decision module issued and the feedback that accepted or
+  overrode them, and `GET /operator_action` pages the signed journal's
+  entries with the person who took each step. Each needs
+  `user/admin-operator.r` and the operator role and carries no patient
+  identifier, clinical value, subject key, reason or CDR error body. The
+  artefact listing, approval records and load report of the REST API are
+  typed in `ferrotask-operator-api`, and the load report always carries its
+  `outputs`, `dispatches`, `a2b` and `refusals` members (#1046).
+- The operator API's four lists take `sort` and `order` query parameters, each from a closed key set the OpenAPI document names, and refuse any other key or direction with `400`: the executions by `created` or `status`, the deployments by `deployment`, `definition` or `time`, the acceptance rates by `definition`, `cards`, `accepted` or `overridden`, and the operator actions by `sequence` or `signing_role`. An execution listing's continuation names the execution's status beside its creation time and uid. The console's listings draw FerroUI's sortable headers and post the sort, which never reaches a browser URL (#1055).
+- `POST /definition?dry_run=true` validates a decision module as it
+  validates a work plan or task definition: every load check of the CDS
+  3.0.0 draft runs and the answer is the `VALIDATION_REPORT` of each
+  failing check's `L-` code, JSON pointer and message, with nothing stored
+  or journalled. The CDS draft defines the operation, `validate_module`,
+  its report and its REST binding (#1061).
+- The operator API lists each commit point in `commit pending` or `held` at `GET /ferrotask/operator/v1/commit_point`, filtered by `state` and paged by `offset` and `fetch`. Each point shows the CDR status, the typed refusal class and the request id of its last attempt, its attempt count and, for a pending point, its next attempt. No point names its EHR or composition, and none carries a CDR error body. The console's queues page lists the points under the queue depths, with a pager (#1066).
+- `DELETE /deployment/{version_uid}` withdraws a deployment at its latest
+  version under `If-Match`, with the `d` permission of the deployed
+  definition's `plan-` or `module-` scope, and answers `204`. The
+  withdrawal is the deployment's next version, written with its journal
+  entry and kept in its history as `deleted`; the deployment then serves no
+  evaluation, CDS Hooks service or re-evaluation, takes no further version,
+  and its read answers `204`. A deployment withdrawn already answers `400`,
+  a path naming a version that is not the latest `409`. A store made before
+  this change is recreated, since the `deployment` table gains a column (#1068).
+- `OPTIONS /ferrotask/rest/openehr/v1` answers the ITS-REST 1.1.0 System API conformance manifest (`Options`) with no token: the product, its running version, the vendor, the ITS-REST release, the drafts' revisions with the conformance classes claimed in `conformance_profile`, and the top-level resources the REST API serves in `endpoints`. It is the one route the access table opens without a token (#1069).
+- `ferrotask-console --version` reports the commit the build was made from, and the release lane refuses a console binary that does not carry it. The release plan holds the console crate to the product version, and `scripts/security/scan-images.sh` scans the console image beside the server's, skipping an image no release has published yet (#1146).
+- The quickstart's `console` profile runs FerroEHR 6.0.0-rc10, the reference CDR, over TLS 1.3 under the development CA, on its own PostgreSQL that it reaches over verified TLS 1.3 (#1158).
+- The operator API under `/ferrotask/operator/v1`, described by
+  `openapi-operator.json`: an operator lists the work plan executions, reads
+  one with its task plan and item executions, and reads its history, with
+  `user/admin-operator.r` and the operator role. No answer carries a patient
+  identifier, a clinical value or a context value, and each view stores an
+  access record naming the operator, the patient summary category and each
+  EHR it showed, or answers `503` and shows nothing. The documents and every
+  runtime settings group schema are the new `ferrotask-operator-api` crate,
+  which links serde alone (#85).
+- The operator console, the `ferrotask-console` binary on FerroUI with
+  sign-in through `ferrohealth-session`. An operator lists the work plan
+  executions, reads one with its plans, items and history, proposes,
+  approves, refuses and withdraws settings changes, names the operator role
+  at first start, and sets and lifts halts and releases or discards held
+  commit points. The operator also reads the artefacts with their approvals,
+  grants and load report, the deployments with the automation policy in
+  force, the work queues with the scheduler's health, the acceptance and
+  override rates per decision module, and the audit of operator actions.
+  Each call carries the operator's own token, so the server checks every
+  scope and role; no page shows a patient name, identifier, EHR id or
+  clinical value, or an error body of the server's. The halt and settings
+  change documents move to `ferrotask-operator-api`, which the server and
+  the console share (#87).
+- Each release publishes the console image `ghcr.io/ferrohealth/ferrotask-console` for `linux/amd64` and `linux/arm64` on distroless static, built from the attested musl `ferrotask-console` binaries, with SLSA provenance and an SBOM per platform. It is scanned by the same gates as the server image. The `ferrotask-console` binaries ship as release assets beside the server's. The quickstart `compose.yaml` starts the console under its `console` profile (#90).
+- The quickstart's `console` profile runs FerroSMART 0.12.2, pinned by digest, as the authorization server of the console and the server, with the console registered there as a confidential client. The quickstart adds no upstream OpenID Connect provider, so the console offers no sign-in until you add one and set its `[oidc]`, and no user holds patient access (#90).
+- The quickstart's `console` profile signs a person in end to end: Keycloak 26.8.2, at the image and in the mode FerroSMART's own quickstart pins, is FerroSMART's upstream login, with an invented user `operator` and no user with patient access, and the console runs with its `[oidc]` section pointed at FerroSMART (#90).
+
+### Changed
+
+- `fhir-types` 0.10.0, `ferrobridge-term` 0.37.0, `ferrobridge-fhirpath` 0.13.0, `ehds-logging` 0.49.0 and `ihe-atna` 0.49.0, which move together so the build links one `fhir-types`. The terminology adapter's and the audit lane's behaviour is unchanged (#1034).
+- The OpenAPI document lists every problem type a refusal answers with: the `Problem` schema's `oneOf` gives each type its URI under `https://ferrotask.eu/problems/`, its fixed title and its status, as RFC 9457 section 4 asks of a problem type definition (#1038).
+- The store wraps each per-EHR key through `ferrohealth-secret` 0.2.3's `KeyWrap` with AES-256 key wrap with padding (RFC 5649), over the key id followed by the key, and `subject_key.wrap_algorithm` names `aes-256-kwp`. A wrapped key in the earlier AES-256-GCM form no longer unwraps, so a store made before this change is recreated, as every store before v0.1.0 is (#1070).
+- `pgp` (rPGP) 0.22.1 and `ferrohealth-openpgp-pq` 0.2.0, which move together and are pinned exactly. Anchor, checkpoint, journal and fork record signatures made under rPGP 0.21 still verify, and signing is unchanged (#1071).
+- `ferrotask-engine` and `ferrotask-tp` no longer link the OpenPGP and ML-DSA stack (`pgp`, `rsa`, `aws-lc-rs`): the keyring moves from `ferrotask_tp::trust` to `ferrotask_cds::trust`, and `ferrotask-tp` verifies a published definition's signatures through its `signature::SignatureCheck` port. A `ferrotask-tp` caller passes the keyring to `Library::validate` and `Library::load`, which replace `Library::trusting`; the server passes its one keyring to both loaders (#1121).
+- Every time in a signed record and in the sink is RFC 3339 in UTC with six fractional digits, the form of a journal entry's `made_at`. This covers an anchor, a checkpoint, a restore epoch and its journal entry, a lost-instance record, a segment anchor entry and a sink segment record. A verifier and the sink reader refuse an integer time and any other spelling. A store or sink made before this change is recreated (#1132).
+
+### Fixed
+
+- Every control-plane journal entry names the time its change was made,
+  `made_at`, by the database clock, as RFC 3339 in UTC with six fractional
+  digits, inside the signed frame. A replay and the journal chain check
+  refuse an entry without it, and `GET /ferrotask/operator/v1/operator_action`
+  shows it on each action. A journal written before this release does not
+  read and its store is recreated (#1049).
+- `ferrotask verify` checks the sink's control-plane journal chain from the
+  segment anchor that opens its oldest remaining segment, each entry under
+  its role's journal certificate, and reports a segment missing out of
+  order, a remaining chain with no covering anchor, an entry that does not
+  verify or carries no time of its change, and a sink that lacks an entry
+  the store marked published. The job now needs
+  `[keys] journal_certificates_file` (#1058).
+- A decision module's routes answer the CDS codes: a contest of an act
+  contested already, or a review of a contest reviewed already, answers
+  `409` with `B-STATE`, and a module deployment with no approval in force or
+  held by a halt answers `409` with `B-NOT-DEPLOYABLE`. A work plan
+  deployment keeps `P-NOT-DEPLOYABLE` (#1067).
+- A `published` work plan or task definition loads only when one of its
+  signatures verifies over its canonical form under a key the deployment
+  trusts for the signer's namespace, as a decision module does. Each
+  signature of one that does not is refused with the code of the first
+  check it fails: `L-SIGNATURE-SIGNER` for a signer and key the deployment
+  does not trust, `L-SIGNATURE-FORM` for a value that is no signature of its
+  format, and `L-SIGNATURE` for a signature made over another digest, in the
+  load, the dry run and `ferrotask artefact check` alike. A decision module's
+  signatures are refused with the same three codes (#1080).
+- The trusted signing keys are one section for decision modules and Task
+  Planning definitions, `[[keys.artefact_trust]]`. A bootstrap file that
+  still names `[[keys.module_trust]]` is refused at start; rename the
+  section (#1080).
+- A decision module load answers the CDS codes when what its checks run
+  beside cannot be had: `502` with `B-CDR` when a template fetch from the
+  CDR fails, and `503` with `B-UNAVAILABLE` when the store cannot be read (#1100).
+- A work plan execution starts only through the live deployment of its definition. `POST /work_plan_execution` answers `P-NOT-DEPLOYABLE` (409) for a definition with no deployment or a withdrawn one, fills the parameters the body does not give from the deployment's values, and records the deployment version on the execution, whose history events take the deployment's data category. An execution that is already running continues after its deployment is withdrawn. A store created before this release is recreated, because `work_plan_execution` gains its deployment columns (#1109).
+- Every deployment route (`POST /deployment`, `GET`, `PUT` and `DELETE /deployment/{deployment_id}` and its history) is authorised under the scope of the deployed definition's kind: `module-` for a decision module, `plan-` for a work plan. A decision module's deployment answers the CDS binding's `B-` codes for every refusal once its module is known, `B-STALE`, `B-IF-MATCH`, `B-FORBIDDEN` and `B-NOT-DEPLOYABLE` among them. A token holding only the `plan-` scope no longer reaches a module's deployment (#1110).
+- Every operator API route accepts exactly the query parameters its OpenAPI document names and refuses any other, and a named-once parameter given twice, with `400` naming the parameter. `read_queues` and `get_execution` take none. Paging parameters are read percent-decoded, as every other query parameter is (#1112).
+- Every REST API route, the callback endpoint included, accepts exactly the query parameters `openapi.json` names for it. It refuses any other, and a single-use parameter given twice, with `400` naming the parameter (`B-REQUEST` on the routes of the CDS binding). A route that documents no query parameter refuses any. The REST API and the operator API share one check, which runs before the route's handler (#1120).
+- A CDS Hooks call or Feedback body that does not read is refused with the category and the place of the error. The refusal and its log line no longer quote a value from the body (#1127).
+- A replacement through `POST /work_plan_execution` with `replaces` takes its parameter values as a creation does: the values the body gives, then those of the newer definition's deployment. A missing mandatory parameter, an undeclared one, an ill-typed one or one given twice answers `P-PARAMETER` (422), and the running execution stays as it was (#1151).
+- `POST /deployment` and `PUT /deployment/{deployment_id}` check a work plan deployment's parameter values against the plan when the deployment is written. A parameter the plan doesn't declare, a value of the wrong type, a parameter stated without a value or stated twice answers `P-PARAMETER` (422), and nothing is written. Before this change such a value was refused only when an execution started (#1152).
+- A commit point's history (each attempt and each operator decision) is now retained under the data category of the record that owns it, so it follows the same retention as the rest of that record. For a work plan execution that is the category of the deployment it was created through. For an unattended act it is the decision record's category. Before, every such row was retained under the fixed category `default` (#1153).
+- A commit point's attempts and operator decisions are recorded in its
+  history under the artefact kind that owns the point: `cds` for a decision
+  record's unattended act, `tp` for a work plan execution (#1167).
+
+### Security
+
+Shipped with functional changes because: a VEX document describes the binary it ships with, so its corrections go out in the release they describe.
+
+- The OpenVEX judgements of RUSTSEC-2023-0071 (`rsa`), RUSTSEC-2026-0387 (`crypto-bigint`) and RUSTSEC-2026-0620 (`curve25519-dalek`) in `security/vex/rust-advisories.openvex.json` describe each product as built: the `ferrotask` binary and image link all three through `pgp`, and are `not_affected` with `vulnerable_code_not_in_execute_path`, because no RSA, ECDSA, ECDH or Ed448 operation over a secret and no Edwards scalar multiplication runs through rPGP in them. `ferrotask-tp` and `ferrotask-engine` link none of the three (#1104, #1121).
+
 ## [0.0.5] - 2026-12-15
 
 The REST API and the CDS binding. FerroTASK now serves the PROC 2.0.0 and CDS 3.0.0 drafts over an openEHR ITS-REST binding as a SMART App Launch resource server, and is a CDS Hooks 2.0.1 CDS Service. It adds the dispatch channel to external systems, event subscriptions, the runtime settings and approvals on the API, the access record lane, and the A2b re-evaluation of deployed modules. Its lanes rest until their work falls due, and the performance gate holds each change to the previous release's load.

@@ -1,1 +1,0 @@
-- A CDS Hooks call or Feedback body that does not read is refused with the category and the place of the error. The refusal and its log line no longer quote a value from the body.

@@ -1,1 +1,0 @@
-- The quickstart's `console` profile runs FerroEHR 6.0.0-rc10, the reference CDR, over TLS 1.3 under the development CA, on its own PostgreSQL that it reaches over verified TLS 1.3.
