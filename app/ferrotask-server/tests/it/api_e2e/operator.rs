@@ -38,8 +38,8 @@ async fn operator_api(
         case.service.clone(),
         (adapter(&case.cdr), Keyring::default()),
         log,
-        Person::new(NURSE, []),
-        Vec::new(),
+        (Person::new(NURSE, []), Vec::new()),
+        EVERY_SCOPE,
     )
     .await;
     let key = crate::smart::ml_dsa("operator-key");

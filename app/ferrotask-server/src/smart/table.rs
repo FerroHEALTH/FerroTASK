@@ -193,8 +193,8 @@ pub struct Rule {
     pub resource: Resource,
     /// Who, beside the scope, the route admits.
     pub roles: Roles,
-    /// The second family of a definition route, whose record is a work plan
-    /// definition or a decision module by its content.
+    /// The second family of a definition or deployment route, whose record
+    /// is or deploys a work plan definition or a decision module.
     pub also: Option<Family>,
 }
 
@@ -262,9 +262,9 @@ const fn rule(
     }
 }
 
-/// Returns the rule of a definition route, `method` on `route`, whose
-/// record is a work plan definition (`plan-`) or a decision module
-/// (`module-`) and is checked by its handler once it is read.
+/// Returns the rule of a definition or deployment route, `method` on
+/// `route`, whose record is or deploys a work plan definition (`plan-`) or a
+/// decision module (`module-`) and is checked by its handler once it is read.
 const fn artefact(method: Method, route: &'static str, permission: Permission) -> Rule {
     Rule {
         surface: Surface::Rest,
@@ -316,7 +316,7 @@ const fn operator(route: &'static str) -> Rule {
 /// Every route of the REST API and the operator API with what it needs
 /// (sections 11.1, 11.5 and 12).
 pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
-    use Family::{Evaluation, Execution, Plan, Task};
+    use Family::{Evaluation, Execution, Task};
     use Permission::{Create, Delete, Read, Search, Update};
     use Resource::{Every, Record};
     vec![
@@ -340,29 +340,11 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             "/definition/{definition_id}/lifecycle_state",
             Update,
         ),
-        rule(Method::POST, "/deployment", Plan, Update, Record),
-        rule(
-            Method::GET,
-            "/deployment/{deployment_id}",
-            Plan,
-            Read,
-            Record,
-        ),
-        rule(
-            Method::PUT,
-            "/deployment/{deployment_id}",
-            Plan,
-            Update,
-            Record,
-        ),
+        artefact(Method::POST, "/deployment", Update),
+        artefact(Method::GET, "/deployment/{deployment_id}", Read),
+        artefact(Method::PUT, "/deployment/{deployment_id}", Update),
         artefact(Method::DELETE, "/deployment/{deployment_id}", Delete),
-        rule(
-            Method::GET,
-            "/deployment/{deployment_id}/history",
-            Plan,
-            Read,
-            Record,
-        ),
+        artefact(Method::GET, "/deployment/{deployment_id}/history", Read),
         rule(
             Method::POST,
             "/work_plan_execution",

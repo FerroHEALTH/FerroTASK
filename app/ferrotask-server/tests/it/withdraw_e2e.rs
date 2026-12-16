@@ -31,7 +31,7 @@ async fn a_module_deployment_is_withdrawn_at_its_latest_version_and_serves_nothi
 }
 
 /// A `DEPLOYMENT` of the end-to-end note module.
-fn body() -> Value {
+pub(crate) fn body() -> Value {
     json!({
         "_type": "DEPLOYMENT",
         "definition": MODULE_ID,
