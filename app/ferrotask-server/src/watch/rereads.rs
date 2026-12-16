@@ -36,7 +36,6 @@ use openehr_proc::draft::proc_2_0::definition::external_variable::ExternalVariab
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 
 use crate::audit::cdr::Recorded;
-use crate::scheduler::DATA_CATEGORY;
 use crate::worklist::NoSystems;
 
 /// The most executions one drain reads again, so a backlog never starves
@@ -184,7 +183,6 @@ impl Rereader {
                     now,
                 },
                 Recording {
-                    data_category: DATA_CATEGORY,
                     subject: Some(&key),
                     service: Some(&self.client_id),
                     keyring: None,

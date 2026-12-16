@@ -7,6 +7,7 @@
 //! record holds a clinical value.
 
 use ferrotask_engine::history::Pending;
+use ferrotask_store::deployment::{Deployed, DeploymentId};
 use ferrotask_store::execution::{self, Change, Write};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
@@ -42,11 +43,38 @@ pub(crate) fn task_of(execution: Uuid) -> Uuid {
 #[must_use]
 pub(crate) fn recording(key: Option<&SubjectKey>) -> Recording<'_> {
     Recording {
-        data_category: "default",
         subject: key,
         service: Some(crate::support::SERVICE),
         keyring: None,
     }
+}
+
+/// A deployment of the artefact `hash` at its first version, retained as
+/// the data category `local|default`, as the `deployment` table holds it.
+pub(crate) async fn deployed(store: &Store, hash: &[u8; 32]) -> Deployed {
+    let id: String = sqlx::query_scalar(
+        "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) \
+         VALUES (gen_random_uuid(), 1, $1, $2::jsonb, 'deployer', decode(repeat('dd', 32), 'hex')) \
+         RETURNING deployment_id::text",
+    )
+    .bind(hash.as_slice())
+    .bind(
+        r#"{"_type": "DEPLOYMENT", "definition": "plan", "data_category": {"terminology_id": "local", "code_string": "default"}}"#,
+    )
+    .fetch_one(store.pool())
+    .await
+    .unwrap();
+    Deployed {
+        deployment: DeploymentId::new(id),
+        version: 1,
+    }
+}
+
+/// A deployment as [`deployed`] makes, of the artefact whose content hash
+/// is the hexadecimal `hash`.
+pub(crate) async fn deployed_hex(store: &Store, hash: &str) -> Deployed {
+    let hash: [u8; 32] = hex::decode(hash).unwrap().try_into().unwrap();
+    deployed(store, &hash).await
 }
 
 /// Stores `plan` as the Task Planning artefact `plan`, under the SHA-256 of
@@ -252,6 +280,7 @@ pub(crate) async fn seed_with(
     focused: bool,
 ) {
     let definition = definition(store).await;
+    let deployment = deployed(store, &definition).await;
     let plan = plan_of(execution);
     let task = task_of(execution);
     let mut tx = store.pool().begin().await.unwrap();
@@ -260,6 +289,7 @@ pub(crate) async fn seed_with(
         &definition,
         &work_plan(execution, "planned", individual),
         pending([created(execution, individual)]),
+        &deployment,
         recording(key),
     )
     .await
@@ -287,3 +317,16 @@ pub(crate) async fn seed_with(
     .unwrap();
     tx.commit().await.unwrap();
 }
+
+/// The deployment a work plan execution a case writes as a row names: the
+/// first artefact the database holds, deployed once.
+pub(crate) const DEPLOY: &str = "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) \
+     SELECT 'dddddddd-0000-4000-8000-0000000000d1', 1, content_hash, '{}', 'deployer', decode(repeat('dd', 32), 'hex') \
+     FROM artefact ORDER BY content_hash LIMIT 1 ON CONFLICT DO NOTHING; ";
+
+/// The columns of a work plan execution row that name its deployment.
+pub(crate) const DEPLOYED_COLUMNS: &str = "deployment_id, deployment_version, data_category";
+
+/// The values of [`DEPLOYED_COLUMNS`] for the deployment [`DEPLOY`] writes.
+pub(crate) const DEPLOYED_VALUES: &str =
+    "'dddddddd-0000-4000-8000-0000000000d1', 1, 'local|default'";

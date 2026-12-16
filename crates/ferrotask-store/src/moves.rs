@@ -96,7 +96,7 @@ async fn append(
 ) -> Result<Head, MoveError> {
     let target = EventTarget {
         instance_id: execution_id,
-        data_category: recording.data_category,
+        data_category: history::Category::Execution,
         subject: recording.subject,
     };
     let mut head = None;

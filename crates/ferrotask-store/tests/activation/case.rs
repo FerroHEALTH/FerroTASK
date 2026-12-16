@@ -10,6 +10,7 @@
 
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::phase::{Create, Supplied};
+use ferrotask_store::deployment::{Deployed, DeploymentId};
 use ferrotask_store::executor::{self, task::Transitioning};
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
 use ferrotask_store::store::Store;
@@ -136,6 +137,26 @@ fn fan_out(size: usize) -> WorkPlan {
     .unwrap()
 }
 
+/// A deployment of the artefact whose content hash is the hexadecimal
+/// `hash`, at its first version, as the `deployment` table holds it.
+async fn deployed(store: &Store, hash: &str) -> Deployed {
+    let id: String = sqlx::query_scalar(
+        "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) \
+         VALUES (gen_random_uuid(), 1, decode($1, 'hex'), $2::jsonb, 'deployer', decode(repeat('dd', 32), 'hex')) \
+         RETURNING deployment_id::text",
+    )
+    .bind(hash)
+    .bind(
+        r#"{"_type": "DEPLOYMENT", "definition": "plan", "data_category": {"terminology_id": "local", "code_string": "default"}}"#,
+    )
+    .fetch_one(store.pool())
+    .await
+    .unwrap();
+    Deployed {
+        deployment: DeploymentId::new(id),
+        version: 1,
+    }
+}
 /// Uploads and approves `plan` under its SHA-256, and returns the hash.
 async fn approved(owner: &Store, plan: &WorkPlan) -> String {
     let canonical = bytea(&serde_json::to_vec(plan).unwrap());
@@ -211,7 +232,6 @@ async fn activation(
         reason: None,
     };
     let recording = || Recording {
-        data_category: "default",
         subject: Some(key),
         service: Some(support::SERVICE),
         keyring: None,
@@ -237,6 +257,7 @@ async fn activation(
             history_head: Uuid::nil().into(),
             act: act(),
         },
+        &deployed(store, &hash).await,
         recording(),
     )
     .await
@@ -363,7 +384,6 @@ async fn transitions(
                 },
             },
             Recording {
-                data_category: "default",
                 subject: Some(key),
                 service: Some(support::SERVICE),
                 keyring: None,

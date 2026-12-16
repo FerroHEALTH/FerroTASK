@@ -45,7 +45,7 @@ use crate::api::binding::{self, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::executions::caller;
 use crate::api::tasks::event_created;
-use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
+use crate::api::{Api, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
 
 /// A group execution as a route reads it, with its key and its scope's row
@@ -293,7 +293,6 @@ pub async fn add_discretionary_item(
             },
         },
         Recording {
-            data_category: DATA_CATEGORY,
             subject: read.key.as_ref(),
             service: Some(api.service.client_id()),
             keyring: Some(&api.keyring),
@@ -410,7 +409,6 @@ pub async fn acknowledge_hold(
             comment: answer.comment.as_deref(),
         },
         Recording {
-            data_category: DATA_CATEGORY,
             subject: key.as_ref(),
             service: Some(api.service.client_id()),
             keyring: Some(&api.keyring),

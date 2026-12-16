@@ -5,13 +5,16 @@
 //! definition it runs, whether it may be used, and the records the engine
 //! makes from it.
 
-use super::{Identifier, authorised, caller, definition, ehr_of, supplied, time_zone};
+use super::{
+    Identifier, authorised, caller, definition, deployment_of, ehr_of, parameters, time_zone,
+};
 
 use axum::http::HeaderMap;
 use axum::response::Response;
 use ferrohealth_smart::openehr::smart_scopes::Permission;
 use ferrotask_engine::execution::{Act, Concept, Loaded};
 use ferrotask_engine::phase::{Create as Creating, Supplied};
+use ferrotask_store::deployment::Deployed;
 use ferrotask_store::execution::{self};
 use ferrotask_store::executor::ending::Replacing;
 use ferrotask_store::executor::{self};
@@ -32,7 +35,7 @@ use openehr_proc::draft::proc_2_0::binding::create_work_plan_execution::CreateWo
 
 use crate::api::binding::{Created, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
-use crate::api::{Api, DATA_CATEGORY, Principal, executor_error};
+use crate::api::{Api, Principal, executor_error};
 use crate::smart::table::Family;
 
 /// Where a new execution is made: under an individual subject's EHR, or
@@ -79,8 +82,8 @@ pub(super) async fn make(
             at: &at,
             reason: None,
         }),
+        &prepared.deployed,
         Recording {
-            data_category: DATA_CATEGORY,
             subject: prepared.key.as_ref(),
             service: Some(api.service.client_id()),
             keyring: Some(&api.keyring),
@@ -117,6 +120,8 @@ pub(crate) struct Prepared {
     encounter: Option<ObjectRef>,
     based_on: Option<Vec<LocatableRef>>,
     pub(crate) execution_id: Uuid,
+    /// The deployment the execution is created through.
+    pub(crate) deployed: Deployed,
 }
 
 impl Prepared {
@@ -156,6 +161,7 @@ pub(super) async fn prepare(
     (hash, plan): ([u8; 32], WorkPlan),
     target: Target,
 ) -> Result<Prepared, ApiError> {
+    let (deployed, deployment) = deployment_of(api, &hash).await?;
     let individual = plan.subject_kind != Some(SubjectKind::Group);
     let (ehr, key, subject) = match target {
         Target::Ehr(ehr, key) => {
@@ -196,7 +202,7 @@ pub(super) async fn prepare(
     Ok(Prepared {
         loaded: usable(&plan),
         time_zone: time_zone(api, body.time_zone)?,
-        parameters: supplied(body.parameters.unwrap_or_default()),
+        parameters: parameters(&plan, body.parameters.unwrap_or_default(), &deployment)?,
         content_hash: hex::encode(hash),
         plan,
         subject,
@@ -206,6 +212,7 @@ pub(super) async fn prepare(
         based_on: body.based_on,
         execution_id: ferrotask_store::seal::random_id()
             .map_err(|error| ApiError::store(&error))?,
+        deployed,
     })
 }
 
@@ -281,6 +288,7 @@ pub(super) async fn replace(
             "the replaced execution is no execution of the EHR openehr-ehr-id names",
         ));
     }
+    let (deployed, _deployment) = deployment_of(api, &hash).await?;
     let loaded = usable(&plan);
     let read = |value: &str| {
         ferrotask_tp::id::definition_id(value).map_err(|_unread| {
@@ -310,6 +318,7 @@ pub(super) async fn replace(
             concept,
             manifest: None,
             modules: None,
+            deployed: &deployed,
             act: Act {
                 caller: &who,
                 at: &at,

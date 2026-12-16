@@ -185,6 +185,7 @@ async fn replace_execution_abandons_the_old_execution_for_one_on_the_newer_versi
                 at: &at,
                 reason: None,
             },
+            deployed: &crate::records::deployed(&store, &crate::support::EMPTY_OBJECT).await,
         },
         &people,
         recording(&key),

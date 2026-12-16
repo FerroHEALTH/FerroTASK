@@ -211,19 +211,7 @@ async fn an_erasure_shreds_a_held_result_and_ends_the_execution_that_holds_it() 
     hold_result(&store, &key).await;
     // A group-subject execution, sealed under no subject's key, holds the
     // same result.
-    let definition = records::definition(&store).await;
-    run(
-        &owner,
-        format!(
-            "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, \
-             record) VALUES ('{GROUP}', {}, 'group', 'active', '{{}}'); \
-             INSERT INTO context_value (execution_id, variable, value_state, record, names_uid) \
-             VALUES ('{GROUP}', 'screen_result', 'present', '{{}}', '{RESULT}')",
-            crate::support::bytea(&definition)
-        ),
-    )
-    .await
-    .unwrap();
+    group_result(&owner, &records::definition(&store).await).await;
     approve_setting(&owner, "retention", r#"{"default_days":0}"#).await;
     assert!(
         !result_expired(&owner).await,
@@ -278,4 +266,24 @@ async fn an_erasure_shreds_a_held_result_and_ends_the_execution_that_holds_it() 
         result_expired(&owner).await,
         "nothing holds the shredded record, so its normal period applies"
     );
+}
+
+/// Stores the group-subject execution [`GROUP`] of `definition`, sealed
+/// under no subject's key, holding the result `RESULT`.
+async fn group_result(owner: &Store, definition: &[u8; 32]) {
+    run(
+        owner,
+        format!(
+            "{deploy}INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, \
+             record, {deployed_columns}) VALUES ('{GROUP}', {}, 'group', 'active', '{{}}', {deployed_values}); \
+             INSERT INTO context_value (execution_id, variable, value_state, record, names_uid) \
+             VALUES ('{GROUP}', 'screen_result', 'present', '{{}}', '{RESULT}')",
+            crate::support::bytea(definition),
+            deploy = records::DEPLOY,
+            deployed_columns = records::DEPLOYED_COLUMNS,
+            deployed_values = records::DEPLOYED_VALUES,
+        ),
+    )
+    .await
+    .unwrap();
 }

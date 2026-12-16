@@ -340,10 +340,13 @@ async fn the_executions_list_by_creation_or_status_in_either_direction_across_sl
         run(
             &owner,
             format!(
-                "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record, created_at) \
+                "{deploy}INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record, created_at, {deployed_columns}) \
                  VALUES ('{execution}', decode('{}', 'hex'), 'group', '{status}', '{{}}'::json, \
-                 timestamptz '2026-12-01T09:00:00Z' + interval '{minute} minutes')",
-                hex::encode(PLAN)
+                 timestamptz '2026-12-01T09:00:00Z' + interval '{minute} minutes', {deployed_values})",
+                hex::encode(PLAN),
+                deploy = crate::records::DEPLOY,
+                deployed_columns = crate::records::DEPLOYED_COLUMNS,
+                deployed_values = crate::records::DEPLOYED_VALUES,
             ),
         )
         .await

@@ -177,7 +177,6 @@ async fn fleet(
         // NOTE: docs/architecture.md section 8.5: a group execution has no key of its own; each patient's records are sealed under theirs.
         let individual = plan.subject_kind != Some(SubjectKind::Group);
         let recording = Recording {
-            data_category: "default",
             subject: individual.then_some(&key),
             service: Some(SERVICE),
             keyring: (!individual).then_some(&ring),
@@ -209,6 +208,7 @@ async fn fleet(
                     reason: None,
                 },
             },
+            &crate::support::deployed(stores.application.pool(), &hash).await,
             recording,
         )
         .await

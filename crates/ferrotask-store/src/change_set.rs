@@ -36,6 +36,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::allocation::{self, AllocationError, Request};
+use crate::deployment::Deployed;
 use crate::execution;
 use crate::executor::task::Transitioning;
 use crate::executor::{self, ExecutorError};
@@ -67,8 +68,9 @@ pub enum Change<'a> {
     },
     /// An `UPDATE_ALLOCATION` of the task.
     Allocation(Choose<'a>),
-    /// A `CREATE_WORK_PLAN_EXECUTION`.
-    Create(&'a Create<'a>),
+    /// A `CREATE_WORK_PLAN_EXECUTION`, through the deployment of its
+    /// definition.
+    Create(&'a Create<'a>, &'a Deployed),
 }
 
 impl std::fmt::Debug for Change<'_> {
@@ -76,7 +78,7 @@ impl std::fmt::Debug for Change<'_> {
         f.write_str(match self {
             Self::Transition { .. } => "Transition",
             Self::Allocation(_) => "Allocation",
-            Self::Create(_) => "Create",
+            Self::Create(..) => "Create",
         })
     }
 }
@@ -121,8 +123,6 @@ pub struct Header<'a> {
     pub at: &'a openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime,
     /// The same instant on the database clock.
     pub now: &'a ZonedDateTime,
-    /// The data category the events' retention follows.
-    pub data_category: &'a str,
     /// The `client_id` of FerroTASK's service identity.
     pub service: Option<&'a str>,
 }
@@ -290,14 +290,13 @@ async fn one<C: CdrPort + Sync>(
     member: &Applying<'_>,
 ) -> Result<Applied, MemberError> {
     let recording = Recording {
-        data_category: header.data_category,
         subject: member.subject,
         service: header.service,
         keyring: None,
     };
     let (target, change) = match (member.target, member.change) {
-        (None, Change::Create(create)) => {
-            executor::create_in(tx, create, recording).await?;
+        (None, Change::Create(create, deployed)) => {
+            executor::create_in(tx, create, deployed, recording).await?;
             let execution_id = execution::uuid(&create.uid).map_err(ExecutorError::from)?;
             return Ok(Applied {
                 execution_id,
@@ -360,7 +359,7 @@ async fn one<C: CdrPort + Sync>(
             )
             .await?;
         }
-        Change::Create(_) => return Err(ExecutorError::NotATask.into()),
+        Change::Create(..) => return Err(ExecutorError::NotATask.into()),
     }
     let sequence = before.checked_add(1).ok_or(ExecutorError::NotATask)?;
     Ok(Applied {

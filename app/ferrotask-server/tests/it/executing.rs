@@ -156,7 +156,6 @@ async fn executing_as(stores: &Stores, (id, ehr): (Uuid, &str), key: &SubjectKey
     let person = PartyProxy::PartySelf(PartySelf { external_ref: None });
     let plan = work_plan();
     let recording = ferrotask_store::transition::Recording {
-        data_category: "default",
         subject: Some(key),
         service: Some("ferrotask-service"),
         keyring: None,
@@ -186,6 +185,7 @@ async fn executing_as(stores: &Stores, (id, ehr): (Uuid, &str), key: &SubjectKey
                 reason: None,
             },
         },
+        &crate::support::deployed(stores.application.pool(), &hex::encode(plan_hash())).await,
         recording,
     )
     .await

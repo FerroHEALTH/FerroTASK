@@ -112,6 +112,7 @@ async fn granted() {
         let (status, loaded) = case.post("/definition", &prioritised(version)).await;
         assert_eq!(StatusCode::CREATED, status, "{loaded}");
         approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
+        case.deployed(version).await;
     }
     let rows = format!("/definition/{}/approval", definition_id("4.0.0"));
     let none = (None, None);

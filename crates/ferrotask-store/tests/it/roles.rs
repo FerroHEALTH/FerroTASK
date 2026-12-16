@@ -191,8 +191,8 @@ async fn two_subjects(application: &Store) {
                  ehr_index_algorithm, wrap_algorithm, seal_algorithm) \
                  VALUES ('{key}', decode(repeat('{index}', 32), 'hex'), '\\x01', 'kek-1', 'lookup-1', decode(repeat('dd', 40), 'hex'), \
                  'hmac-sha-256', 'aes-256-kwp', 'aes-256-gcm'); \
-                 INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm) \
-                 VALUES ('{instance}', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'individual', 'active', '{key}', decode(repeat('cc', 40), 'hex'), 'aes-256-gcm'); \
+                 {deploy}INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm, {deployed_columns}) \
+                 VALUES ('{instance}', decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), 'individual', 'active', '{key}', decode(repeat('cc', 40), 'hex'), 'aes-256-gcm', {deployed_values}); \
                  INSERT INTO task_plan_execution (plan_execution_id, execution_id, plan_id, execution_number, status, record) \
                  VALUES ('{instance}', '{instance}', 'p1', 1, 'active', '{{}}'); \
                  INSERT INTO item_execution (item_execution_id, execution_id, plan_execution_id, is_group, item_id, execution_number, state, record) \
@@ -201,7 +201,10 @@ async fn two_subjects(application: &Store) {
                  VALUES (gen_random_uuid(), '{instance}', 'work_plan', '{instance}'); \
                  INSERT INTO timer (timer_id, execution_id, scope_id, kind, due_at, idempotency_key) \
                  SELECT gen_random_uuid(), '{instance}', scope_id, 'wait', now(), '{instance}-t1' \
-                 FROM scope WHERE execution_id = '{instance}'"
+                 FROM scope WHERE execution_id = '{instance}'",
+                deploy = crate::records::DEPLOY,
+                deployed_columns = crate::records::DEPLOYED_COLUMNS,
+                deployed_values = crate::records::DEPLOYED_VALUES,
             ),
         )
         .await

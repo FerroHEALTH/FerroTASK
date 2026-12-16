@@ -16,6 +16,7 @@
 )]
 
 mod access;
+mod deployed;
 mod governance;
 mod journeys;
 mod operations;
@@ -329,6 +330,15 @@ impl Case {
             .await
             .unwrap();
         answer(response).await
+    }
+
+    /// Deploys [`work_plan`] at `version` through `POST /deployment`, as an
+    /// execution of it needs (the governance profile, "Deployments"), and
+    /// answers the deployment.
+    pub(crate) async fn deployed(&self, version: &str) -> Value {
+        let (status, deployed) = self.post("/deployment", &deploy(version)).await;
+        assert_eq!(StatusCode::CREATED, status, "{deployed}");
+        deployed
     }
 
     /// The entity tag a read of `path` answers.

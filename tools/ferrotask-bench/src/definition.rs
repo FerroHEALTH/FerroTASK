@@ -26,6 +26,7 @@ use ferrotask_cds::set::ModuleSet;
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_engine::phase::Create;
+use ferrotask_store::deployment::{Deployed, DeploymentId};
 use ferrotask_store::executor::{self, ExecutorError};
 use ferrotask_store::seal::{Kek, SealError, SubjectKey, random_id};
 use ferrotask_store::store::{Store, migrate};
@@ -337,11 +338,11 @@ pub(crate) async fn create_and_activate(
     key: &SubjectKey,
 ) -> Result<(Duration, Duration), DefinitionBenchError> {
     let recording = Recording {
-        data_category: "default",
         subject: Some(key),
         service: None,
         keyring: None,
     };
+    let deployment = deployed(store, hash).await?;
     let (caller, at) = (caller(), at());
     let subject = PartyProxy::PartySelf(PartySelf { external_ref: None });
     let act = || Act {
@@ -370,6 +371,7 @@ pub(crate) async fn create_and_activate(
             history_head: random_id()?.into(),
             act: act(),
         },
+        &deployment,
         recording,
     )
     .await?;
@@ -432,7 +434,37 @@ pub(crate) async fn artefact(owner: &Store, json: &str) -> Result<String, Defini
     .bind(&hash)
     .execute(owner.pool())
     .await?;
+    sqlx::query(DEPLOY)
+        .bind(&hash)
+        .execute(owner.pool())
+        .await?;
     Ok(hex::encode(hash))
+}
+
+/// Deploys the artefact `$1` once, as the deployment workflow leaves it
+/// (the governance profile, "Deployments").
+pub(crate) const DEPLOY: &str = "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) \
+     SELECT gen_random_uuid(), 1, $1, '{\"_type\": \"DEPLOYMENT\", \"definition\": \"bench\", \"data_category\": {\"terminology_id\": \"local\", \"code_string\": \"default\"}}'::jsonb, 'bench', decode(repeat('dd', 32), 'hex') \
+     WHERE NOT EXISTS (SELECT FROM deployment WHERE artefact_hash = $1)";
+
+/// The deployment of the artefact whose content hash is the hexadecimal
+/// `hash`, as [`artefact`] made it.
+///
+/// # Errors
+///
+/// Returns the [`sqlx::Error`] of the read, or of a hash with no deployment.
+pub(crate) async fn deployed(store: &Store, hash: &str) -> Result<Deployed, sqlx::Error> {
+    let id: String = sqlx::query_scalar(
+        "SELECT deployment_id::text FROM deployment WHERE artefact_hash = decode($1, 'hex') \
+         ORDER BY deployment_id LIMIT 1",
+    )
+    .bind(hash)
+    .fetch_one(store.pool())
+    .await?;
+    Ok(Deployed {
+        deployment: DeploymentId::new(id),
+        version: 1,
+    })
 }
 
 /// Creates and activates `count` executions of `plan` on `workers` tasks.

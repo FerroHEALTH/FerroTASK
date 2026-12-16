@@ -127,7 +127,7 @@ async fn abandoned(connection: &mut PgConnection, instance: Uuid) -> Result<(), 
         connection,
         EventTarget {
             instance_id: instance,
-            data_category: ERASURE_CATEGORY,
+            data_category: history::Category::Named(ERASURE_CATEGORY),
             subject: None,
         },
         |sequence| {

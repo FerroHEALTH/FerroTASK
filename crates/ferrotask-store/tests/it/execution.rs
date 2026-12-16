@@ -6,6 +6,7 @@
 //! with the events that record it (rule H1), and a terminal item execution
 //! never moves again (rule E5).
 
+use ferrotask_store::deployment::{Deployed, DeploymentId, Undeployed};
 use ferrotask_store::execution::{self, Change, ExecutionError, Write};
 use ferrotask_store::store::Store;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
@@ -175,8 +176,10 @@ async fn a_creation_whose_events_do_not_record_it_stores_nothing() {
     let (postgres, owner) = migrated().await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
     let definition = records::definition(&application).await;
+    let deployment = records::deployed(&application, &definition).await;
     let refused = |events, record_status: &'static str| {
         let application = application.clone();
+        let deployment = deployment.clone();
         async move {
             let mut tx = application.pool().begin().await.unwrap();
             execution::create(
@@ -184,6 +187,7 @@ async fn a_creation_whose_events_do_not_record_it_stores_nothing() {
                 &definition,
                 &records::work_plan(EXECUTION, record_status, false),
                 pending(events),
+                &deployment,
                 recording(None),
             )
             .await
@@ -211,6 +215,86 @@ async fn a_creation_whose_events_do_not_record_it_stores_nothing() {
         .await
         .unwrap();
     assert_eq!(0, count, "a refused creation stores nothing");
+}
+
+// NOTE: FerroHEALTH governance profile, "Deployments": a work plan execution starts only through the live, latest version of a deployment of its definition.
+#[tokio::test]
+async fn a_creation_through_no_live_deployment_of_its_definition_stores_nothing() {
+    if !admitted("a_creation_through_no_live_deployment_of_its_definition_stores_nothing") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let definition = records::definition(&application).await;
+    let other = records::definition_of(
+        &application,
+        &crate::executor::work_plan(&crate::executor::group(
+            "body",
+            "parallel",
+            &[crate::executor::task("t2")],
+        )),
+    )
+    .await;
+    let refused = |deployment: Deployed| {
+        let application = application.clone();
+        async move {
+            let mut tx = application.pool().begin().await.unwrap();
+            execution::create(
+                &mut tx,
+                &definition,
+                &records::work_plan(EXECUTION, "planned", false),
+                pending(vec![created(EXECUTION, false)]),
+                &deployment,
+                recording(None),
+            )
+            .await
+        }
+    };
+    let unknown = Deployed {
+        deployment: DeploymentId::new(Uuid::from_u128(0x0d0d).to_string()),
+        version: 1,
+    };
+    assert!(matches!(
+        refused(unknown).await,
+        Err(ExecutionError::NotDeployed(Undeployed::Unknown))
+    ));
+    let elsewhere = records::deployed(&application, &other).await;
+    assert!(matches!(
+        refused(elsewhere).await,
+        Err(ExecutionError::NotDeployed(Undeployed::OtherDefinition))
+    ));
+    let changed = records::deployed(&owner, &definition).await;
+    next_version(&owner, &changed, false).await;
+    assert!(matches!(
+        refused(changed).await,
+        Err(ExecutionError::NotDeployed(Undeployed::Changed))
+    ));
+    let withdrawn = records::deployed(&owner, &definition).await;
+    next_version(&owner, &withdrawn, true).await;
+    assert!(matches!(
+        refused(withdrawn).await,
+        Err(ExecutionError::NotDeployed(Undeployed::Withdrawn))
+    ));
+
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM work_plan_execution")
+        .fetch_one(owner.pool())
+        .await
+        .unwrap();
+    assert_eq!(0, count, "a refused creation stores nothing");
+}
+
+/// Writes version 2 of `deployment`, withdrawn when `withdrawn`.
+async fn next_version(owner: &Store, deployment: &Deployed, withdrawn: bool) {
+    sqlx::query(
+        "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, withdrawn, journal_entry) \
+         SELECT deployment_id, 2, artefact_hash, settings, set_by, $2, journal_entry \
+         FROM deployment WHERE deployment_id = $1::uuid AND version = 1",
+    )
+    .bind(deployment.deployment.as_str())
+    .bind(withdrawn)
+    .execute(owner.pool())
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
