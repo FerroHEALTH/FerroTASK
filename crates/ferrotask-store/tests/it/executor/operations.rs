@@ -169,12 +169,17 @@ async fn replace_execution_abandons_the_old_execution_for_one_on_the_newer_versi
         "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.1.0"
     }))
     .unwrap();
+    let definition = WorkPlan {
+        definition_id: newer.clone(),
+        ..sequential()
+    };
     let (caller, at) = (nurse(), at());
     let new = executor::ending::replace(
         store.pool(),
         Replacing {
             execution: EXECUTION,
-            definition: &newer,
+            definition: &definition,
+            parameters: &[volume()],
             artefact: &crate::support::EMPTY_OBJECT,
             loaded: Loaded::Usable,
             concept: Concept::Same,
@@ -204,6 +209,16 @@ async fn replace_execution_abandons_the_old_execution_for_one_on_the_newer_versi
     assert_eq!(ExecutionStatus::Planned, replacement.status);
     assert_eq!(Some(HierObjectId::from(EXECUTION)), replacement.replaces);
     assert_eq!(newer, replacement.definition);
+    assert_eq!(
+        vec![(volume().name, Some(Box::new(volume().value)))],
+        execution::values(&mut conn, new, Some(&key))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|value| (value.variable, value.value))
+            .collect::<Vec<_>>(),
+        "the new execution starts with the parameter value supplied"
+    );
     let holds: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM hold WHERE execution_id = $1 AND hold_state = 'open'",
     )
