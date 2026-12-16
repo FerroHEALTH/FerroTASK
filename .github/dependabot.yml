@@ -60,9 +60,11 @@ updates:
     commit-message:
       prefix: "deps"
 
-  # The distroless base of docker/Dockerfile, pinned by digest.
+  # The distroless base of the server and console images, pinned by digest.
   - package-ecosystem: "docker"
-    directory: "/docker"
+    directories:
+      - "/docker"
+      - "/docker/console"
     labels:
       - "dependencies"
     schedule:

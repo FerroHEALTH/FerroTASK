@@ -378,6 +378,19 @@ validates it and `ferrotask-console serve` runs it:
   memory, so run one replica, and a restart signs everyone out.
   `secure_cookie` may be off only for a plain-HTTP console on loopback.
 
+**Image.** Each release publishes `ghcr.io/ferrohealth/ferrotask-console`
+for `linux/amd64` and `linux/arm64` on distroless static, with the
+provenance and SBOM attestations of the server's image
+([`release.md`](release.md)). It runs as uid 65532, listens on
+`0.0.0.0:3000` and probes itself with `ferrotask-console healthcheck`; set
+its configuration as `FERROTASK_CONSOLE__<SECTION>__<KEY>` variables. The
+quickstart `compose.yaml` runs it beside the server under the `console`
+profile (`docker compose --profile console up --wait`), at
+`http://localhost:3000`, with `[ferrotask] base_url` the server on the
+compose network. The quickstart runs no authorization server, so its
+console offers no sign-in until you add the `[oidc]` section above and
+register the client.
+
 ## What each piece of the server runs on
 
 By the owner's direction of 2026-12-12, the server takes every piece of

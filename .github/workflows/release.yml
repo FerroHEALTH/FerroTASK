@@ -4,8 +4,9 @@
 # The release lane. One workflow owns the `v*` tag, and every ordering in it is
 # a `needs` edge:
 #
-#   plan ── github-release (draft) ── build-binaries ── build-image ── vulnerability-record ─┬─ finalize-release ── milestone
-#                                                                                           └─ scan-and-tag ──────┘
+#   plan ── github-release (draft) ── build-binaries ─┬─ build-image ─────────┬─ vulnerability-record ─┬─ finalize-release ─────── milestone
+#                                                     └─ build-console-image ─┘                        ├─ scan-and-tag ──────────┤
+#                                                                                                      └─ scan-and-tag-console ──┘
 #
 # plan refuses a tag whose milestone (titled exactly as the tag) is missing or
 # still holds an open item, whose changelog section breaks the structure or
@@ -19,25 +20,26 @@
 # never visible, and a published release is immutable, so the draft is the only
 # window the uploads have.
 #
-# build-binaries and build-image are `uses:` calls AND NOTHING ELSE, which is
-# the deliberate shape rather than an accident of tidiness. SLSA v1.2 Build
-# Level 3 requires the signing material to be out of reach of the user-defined
-# build steps, and every step of one job shares one runner VM; a reusable
-# workflow's job cannot carry `steps:` from its caller, which makes the
-# regression unrepresentable rather than merely discouraged
+# build-binaries and the two image jobs are `uses:` calls AND NOTHING ELSE,
+# which is the deliberate shape rather than an accident of tidiness. SLSA
+# v1.2 Build Level 3 requires the signing material to be out of reach of the
+# user-defined build steps, and every step of one job shares one runner VM; a
+# reusable workflow's job cannot carry `steps:` from its caller, which makes
+# the regression unrepresentable rather than merely discouraged
 # (https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-and-reusable-workflows-to-achieve-slsa-v1-build-level-3).
 #
-# The image is pushed by digest with no tag. vulnerability-record scans it
-# and the server tarballs with no severity floor and refuses the release while
-# a finding lacks an OpenVEX judgement under security/vex/; finalize-release
-# and scan-and-tag both wait on it, so a refused release is neither published
-# nor tagged. scan-and-tag runs the HIGH/CRITICAL gate on the digest and only
-# then applies the tags.
+# Each image, the server's and the console's, is pushed by digest with no
+# tag. vulnerability-record scans both, and the musl and gnu tarballs of both
+# binaries, with no severity floor, and refuses the release while a finding
+# lacks an OpenVEX judgement under security/vex/. finalize-release and the
+# two scan-and-tag calls wait on it, so a refused release is neither
+# published nor tagged. Each scan-and-tag runs the HIGH/CRITICAL gate on its
+# image's digest and only then applies its tags.
 #
 # No specification governs the lane: our own design, FerroBRIDGE's, adopted
 # unchanged (docs/architecture.md section 17). The perf leg runs the timed
-# gates on the release commit. The operator console's image joins with #90
-# and the crates.io leg with the first published crate.
+# gates on the release commit. The crates.io leg joins with the first
+# published crate.
 #
 # The workflow is dormant until a `v*` tag is pushed. It does not run on a push
 # to main, on a pull request, or in a merge group.
@@ -79,6 +81,7 @@ jobs:
       version: ${{ steps.tag.outputs.version }}
       is-prerelease: ${{ steps.tag.outputs.is_prerelease }}
       targets: ${{ steps.workspace.outputs.targets }}
+      builds: ${{ steps.workspace.outputs.builds }}
     steps:
       - id: tag
         name: Resolve and validate the release tag
@@ -141,13 +144,15 @@ jobs:
         run: bash scripts/release/plan.sh checks "$TAG" --notes release-notes.md
 
       - id: workspace
-        name: Name the binary targets
-        # The target set is emitted once, here, and read both by the
-        # build-binaries matrix and by the finalize asset check, so the two
-        # cannot drift apart. Linux only, because the deliverable is a server,
-        # and one native runner per architecture, so there is no
-        # cross-compilation and no emulation anywhere in this lane. No
-        # specification governs this: our own design.
+        name: Name the binaries and their targets
+        # The target set is emitted once, here, and read by the build-binaries
+        # matrix (as `builds`, each shipped binary on each target) and by the
+        # finalize asset check, so the two cannot drift apart. The binaries are
+        # the server, `ferrotask`, and the console, `ferrotask-console`. Linux
+        # only, because both are servers, and one native runner per
+        # architecture, so there is no cross-compilation and no emulation
+        # anywhere in this lane. No specification governs this: our own
+        # design.
         run: |
           set -euo pipefail
           targets='{"include":[
@@ -157,6 +162,8 @@ jobs:
             {"runner":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-musl"}
           ]}'
           echo "targets=$(printf '%s' "$targets" | tr -d '\n ')" >> "$GITHUB_OUTPUT"
+          builds="$(printf '%s' "$targets" | jq -c '{include: [.include[] as $t | ("ferrotask", "ferrotask-console") as $b | $t + {binary: $b}]}')"
+          echo "builds=$builds" >> "$GITHUB_OUTPUT"
 
       - name: Upload the release notes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -243,11 +250,11 @@ jobs:
   # the isolation is what makes the provenance unforgeable, and a job that
   # carries `uses:` cannot also carry `steps:`.
   build-binaries:
-    name: binaries (${{ matrix.target }})
+    name: binaries (${{ matrix.binary }}, ${{ matrix.target }})
     needs: [plan, github-release]
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.targets) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.builds) }}
     # Declared on both sides: a called workflow receives the caller's token
     # permissions, and GitHub's Build L3 guide asks for the same set in both
     # places.
@@ -257,6 +264,7 @@ jobs:
       attestations: write # store them against this repository
     uses: ./.github/workflows/release-build.yml
     with:
+      binary: ${{ matrix.binary }}
       tag: ${{ needs.plan.outputs.tag }}
       target: ${{ matrix.target }}
       runner: ${{ matrix.runner }}
@@ -273,6 +281,24 @@ jobs:
       attestations: write # store them against this repository
     uses: ./.github/workflows/release-image.yml
     with:
+      binary: ferrotask
+      tag: ${{ needs.plan.outputs.tag }}
+      version: ${{ needs.plan.outputs.version }}
+
+  # ---- build-console-image: the console's container, the same way ----------
+  # A separate call, not a matrix leg, because each image's digest and tags
+  # are outputs its own scan-and-tag reads.
+  build-console-image:
+    name: console image (linux/amd64, linux/arm64)
+    needs: [plan, build-binaries]
+    permissions:
+      contents: read # the attestations API, to verify the inputs
+      packages: write # push the image and its attestations to GHCR
+      id-token: write # Sigstore, for the provenance and SBOM attestations
+      attestations: write # store them against this repository
+    uses: ./.github/workflows/release-image.yml
+    with:
+      binary: ferrotask-console
       tag: ${{ needs.plan.outputs.tag }}
       version: ${{ needs.plan.outputs.version }}
 
@@ -280,14 +306,14 @@ jobs:
   # CRA Annex I Part I(2)(a) (Regulation (EU) 2024/2847): products are made
   # available without known exploitable vulnerabilities. The scan-and-tag gate
   # blocks HIGH and CRITICAL findings that have a fix; this job scans the same
-  # pushed digest and the four server tarballs with NO severity floor and NO
+  # pushed digests and the tarballs of both binaries with NO severity floor and NO
   # `ignore-unfixed`, and scripts/checks/vex-coverage.sh refuses the release
   # while any finding lacks an OpenVEX statement that judges it. It runs before
   # finalize-release and scan-and-tag, so a refused release stays a draft and
   # its images stay untagged.
   vulnerability-record:
     name: vulnerability record
-    needs: [plan, github-release, build-binaries, build-image]
+    needs: [plan, github-release, build-binaries, build-image, build-console-image]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -317,6 +343,7 @@ jobs:
           TAG: ${{ needs.plan.outputs.tag }}
           TARGETS: ${{ needs.plan.outputs.targets }}
           DIGEST: ${{ needs.build-image.outputs.digest }}
+          CONSOLE_DIGEST: ${{ needs.build-console-image.outputs.digest }}
         run: |
           set -euo pipefail
           # An explicit empty config and ignore file: trivy reads ./trivy.yaml
@@ -329,25 +356,30 @@ jobs:
             --ignore-unfixed=false --format json --quiet)
           mkdir -p reports binaries
           targets=()
-          case "$DIGEST" in
-            sha256:*) ;;
-            *) echo "::error::no pushed digest for ferrotask" >&2; exit 1 ;;
-          esac
-          for platform in linux/amd64 linux/arm64; do
-            report="reports/ferrotask-${platform##*/}.json"
-            trivy image "${scan[@]}" --platform "$platform" --output "$report" \
-              "ghcr.io/ferrohealth/ferrotask@${DIGEST}"
-            targets+=("pkg:oci/ferrotask=${report}")
+          # Each binary with its image's digest and the package its tarballs
+          # are judged as.
+          for shipped in "ferrotask ${DIGEST} ferrotask-server" "ferrotask-console ${CONSOLE_DIGEST} ferrotask-console"; do
+            read -r binary digest package <<< "$shipped"
+            case "$digest" in
+              sha256:*) ;;
+              *) echo "::error::no pushed digest for ${binary}" >&2; exit 1 ;;
+            esac
+            for platform in linux/amd64 linux/arm64; do
+              report="reports/${binary}-${platform##*/}.json"
+              trivy image "${scan[@]}" --platform "$platform" --output "$report" \
+                "ghcr.io/ferrohealth/${binary}@${digest}"
+              targets+=("pkg:oci/${binary}=${report}")
+            done
+            while IFS= read -r target; do
+              tarball="${binary}-${TAG}-${target}.tar.gz"
+              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$tarball" --dir binaries
+              mkdir -p "binaries/${binary}/${target}"
+              tar -C "binaries/${binary}/${target}" -xzf "binaries/${tarball}"
+              report="reports/${binary}-${target}.json"
+              trivy rootfs "${scan[@]}" --output "$report" "binaries/${binary}/${target}"
+              targets+=("pkg:cargo/${package}=${report}")
+            done < <(printf '%s' "$TARGETS" | jq -r '.include[].target')
           done
-          while IFS= read -r target; do
-            tarball="ferrotask-${TAG}-${target}.tar.gz"
-            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$tarball" --dir binaries
-            mkdir -p "binaries/${target}"
-            tar -C "binaries/${target}" -xzf "binaries/${tarball}"
-            report="reports/ferrotask-${target}.json"
-            trivy rootfs "${scan[@]}" --output "$report" "binaries/${target}"
-            targets+=("pkg:cargo/ferrotask-server=${report}")
-          done < <(printf '%s' "$TARGETS" | jq -r '.include[].target')
           printf '%s\n' "${targets[@]}" > targets.txt
       - name: Every finding carries an exploitability judgement
         env:
@@ -389,8 +421,21 @@ jobs:
       packages: write # pull the pushed digests, then tag them
     uses: ./.github/workflows/scan-and-tag.yml
     with:
+      binary: ferrotask
       digest: ${{ needs.build-image.outputs.digest }}
       tags: ${{ needs.build-image.outputs.tags }}
+
+  scan-and-tag-console:
+    name: scan + tag (console)
+    needs: [build-console-image, vulnerability-record]
+    permissions:
+      contents: read # check out trivy.yaml, verify the attestations
+      packages: write # pull the pushed digests, then tag them
+    uses: ./.github/workflows/scan-and-tag.yml
+    with:
+      binary: ferrotask-console
+      digest: ${{ needs.build-console-image.outputs.digest }}
+      tags: ${{ needs.build-console-image.outputs.tags }}
 
   # ---- perf: the timed gates on the release commit (#97) ---------------------
   # A call and nothing else: a breach of a time budget refuses the release.
@@ -405,7 +450,7 @@ jobs:
 
   finalize-release:
     name: github release (publish)
-    needs: [plan, github-release, build-binaries, build-image, vulnerability-record, perf]
+    needs: [plan, github-release, build-binaries, build-image, build-console-image, vulnerability-record, perf]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -422,23 +467,25 @@ jobs:
           echo "attached assets:"
           printf '%s\n' "$assets"
           missing=""
-          # Every suffix release-build.yml uploads, per target. `grep -Fxq` is
-          # a fixed string matched whole-line, so ".tar.gz" is not satisfied by
-          # ".tar.gz.sha256sum".
-          while IFS= read -r target; do
-            for suffix in \
-              ".tar.gz" \
-              ".tar.gz.sha256sum" \
-              ".tar.gz.sigstore.json" \
-              ".tar.gz.sbom.sigstore.json" \
-              ".tar.gz.build-sbom.sigstore.json" \
-              ".tar.gz.intoto.jsonl" \
-              ".cdx.json" \
-              ".spdx.json"; do
-              printf '%s\n' "$assets" | grep -Fxq "ferrotask-${TAG}-${target}${suffix}" \
-                || missing="$missing ferrotask-${TAG}-${target}${suffix}"
-            done
-          done < <(printf '%s' "$TARGETS" | jq -r '.include[].target')
+          # Every suffix release-build.yml uploads, per binary and target.
+          # `grep -Fxq` is a fixed string matched whole-line, so ".tar.gz" is
+          # not satisfied by ".tar.gz.sha256sum".
+          for binary in ferrotask ferrotask-console; do
+            while IFS= read -r target; do
+              for suffix in \
+                ".tar.gz" \
+                ".tar.gz.sha256sum" \
+                ".tar.gz.sigstore.json" \
+                ".tar.gz.sbom.sigstore.json" \
+                ".tar.gz.build-sbom.sigstore.json" \
+                ".tar.gz.intoto.jsonl" \
+                ".cdx.json" \
+                ".spdx.json"; do
+                printf '%s\n' "$assets" | grep -Fxq "${binary}-${TAG}-${target}${suffix}" \
+                  || missing="$missing ${binary}-${TAG}-${target}${suffix}"
+              done
+            done < <(printf '%s' "$TARGETS" | jq -r '.include[].target')
+          done
           for asset in compose.yaml compose.yaml.sha256sum; do
             printf '%s\n' "$assets" | grep -Fxq "$asset" || missing="$missing $asset"
           done
@@ -473,7 +520,7 @@ jobs:
   # already-closed milestone counts as done.
   milestone:
     name: close the milestone
-    needs: [plan, github-release, build-binaries, build-image, vulnerability-record, scan-and-tag, finalize-release]
+    needs: [plan, github-release, build-binaries, build-image, build-console-image, vulnerability-record, scan-and-tag, scan-and-tag-console, finalize-release]
     if: ${{ always() && needs.plan.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
