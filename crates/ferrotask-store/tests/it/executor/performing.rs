@@ -390,7 +390,7 @@ async fn a_replacement_takes_a_newer_version_of_the_complete_identifier_and_no_o
             (artefact, definition, true)
         },
     ] {
-        let deployment = records::deployed(&store, artefact).await;
+        let deployment = records::held_deployment(&store, artefact).await;
         let outcome = executor::ending::replace(
             store.pool(),
             Replacing {

@@ -12,7 +12,6 @@ use ferrotask_store::artefact::{
 };
 use std::sync::LazyLock;
 
-use ferrotask_store::deployment::{Deployed, DeploymentId};
 use ferrotask_store::execution::replace::Replacement;
 use ferrotask_store::execution::{self, Change, ExecutionError};
 use ferrotask_store::history;
@@ -95,25 +94,8 @@ async fn approve(store: &Store, hash: &[u8; 32]) {
 
 /// A deployment of `artefact` when the store holds it, else one that names
 /// no deployment, which an artefact the store does not hold never reaches.
-async fn deployment_of(store: &Store, artefact: &[u8; 32]) -> Deployed {
-    let held: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT FROM artefact WHERE content_hash = $1)")
-            .bind(artefact.as_slice())
-            .fetch_one(store.pool())
-            .await
-            .unwrap();
-    if held {
-        records::deployed(store, artefact).await
-    } else {
-        Deployed {
-            deployment: DeploymentId::new(Uuid::nil().to_string()),
-            version: 1,
-        }
-    }
-}
-
 async fn new_instance(store: &Store, id: Uuid, artefact: &[u8; 32]) -> Result<(), ExecutionError> {
-    let deployment = deployment_of(store, artefact).await;
+    let deployment = records::held_deployment(store, artefact).await;
     let mut tx = store.pool().begin().await.unwrap();
     execution::create(
         &mut tx,
@@ -193,7 +175,7 @@ async fn restart_with(
     artefact: &[u8; 32],
     ended: ExecutionEvent,
 ) -> Result<(), ExecutionError> {
-    let deployment = deployment_of(store, artefact).await;
+    let deployment = records::held_deployment(store, artefact).await;
     let mut tx = store.pool().begin().await.unwrap();
     let running = match execution::work_plan(&mut tx, old, Some(&SUBJECT)).await {
         Ok(running) => running,

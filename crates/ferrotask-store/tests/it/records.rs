@@ -70,6 +70,26 @@ pub(crate) async fn deployed(store: &Store, hash: &[u8; 32]) -> Deployed {
     }
 }
 
+/// A deployment as [`deployed`] makes when the store holds the artefact
+/// `artefact`, else one the store does not hold, for a case refused before
+/// the deployment is read.
+pub(crate) async fn held_deployment(store: &Store, artefact: &[u8; 32]) -> Deployed {
+    let held: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM artefact WHERE content_hash = $1)")
+            .bind(artefact.as_slice())
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+    if held {
+        deployed(store, artefact).await
+    } else {
+        Deployed {
+            deployment: DeploymentId::new(Uuid::nil().to_string()),
+            version: 1,
+        }
+    }
+}
+
 /// A deployment as [`deployed`] makes, of the artefact whose content hash
 /// is the hexadecimal `hash`.
 pub(crate) async fn deployed_hex(store: &Store, hash: &str) -> Deployed {
