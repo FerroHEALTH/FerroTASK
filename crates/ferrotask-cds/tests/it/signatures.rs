@@ -21,8 +21,8 @@ use ferrohealth_openpgp_pq::key::Key;
 use ferrohealth_openpgp_pq::mode::Mode;
 use ferrotask_cds::refusal::LoadCode;
 use ferrotask_cds::set::{LoadFailure, ModuleSet};
+use ferrotask_cds::trust::{Keyring, MlDsa, TrustedKey};
 use ferrotask_tp::canonical::{DigestAlgorithm, artefact_bytes};
-use ferrotask_tp::trust::{Keyring, MlDsa, TrustedKey};
 use serde_json::{Value, json};
 
 use crate::fixture::{example, load_into};

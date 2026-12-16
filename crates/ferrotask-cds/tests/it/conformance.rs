@@ -42,10 +42,10 @@ use std::path::{Path, PathBuf};
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::set::{LoadFailure, ModuleSet};
 use ferrotask_cds::suite;
+use ferrotask_cds::trust::{Keyring, TrustedKey};
 use ferrotask_engine::governance::Deployment;
 use ferrotask_testkit::pass_list::{self, Run};
 use ferrotask_tp::canonical::{DigestAlgorithm, artefact_bytes};
-use ferrotask_tp::trust::{Keyring, TrustedKey};
 use serde_json::{Value, json};
 
 use crate::evaluation::engine;

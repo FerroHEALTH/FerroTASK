@@ -29,13 +29,13 @@ use ferrotask_store::deployment::{
 use ferrotask_store::store::Store;
 
 use ferrotask_cds::refusal::LoadCode;
+use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::change::watch::specs;
 use ferrotask_engine::governance::Deployment;
 use ferrotask_engine::retrieve::templates::Templates;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::artefact::ArtefactError;
 use ferrotask_store::library;
-use ferrotask_tp::trust::Keyring;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 
 use crate::hooks::catalog::{Unloadable, deployable};

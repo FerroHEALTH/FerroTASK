@@ -26,9 +26,9 @@ use std::fmt;
 use ferrotask_cds::artefact::{ArtefactError, Artefacts};
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::set::{LoadFailure, ModuleSet};
+use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_tp::library::{Library, LoadError, Loaded};
-use ferrotask_tp::trust::Keyring;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 
 /// The OPTs a check reads, by the `template_id` each states, with the text
@@ -222,6 +222,7 @@ fn load(sets: &mut Sets<'_>, text: &str) -> Finding {
                 &sets.modules,
                 &ProcExpressions,
                 &sets.definition_templates,
+                sets.keyring,
             ) {
                 Ok(loaded) => Finding::Definition {
                     id: definition_id(loaded),
@@ -256,7 +257,7 @@ pub fn check(templates: &Templates, keyring: &Keyring, files: &[(String, String)
         Err(error) => return Report::Artefacts(error),
     };
     let mut sets = Sets {
-        definitions: Library::trusting(keyring.clone()),
+        definitions: Library::default(),
         definition_templates: ferrotask_tp::template::Templates::default(),
         modules: ModuleSet::default(),
         keyring,

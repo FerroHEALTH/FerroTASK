@@ -11,6 +11,8 @@ use ferrotask_tp::library::{Library, LoadError};
 use ferrotask_tp::refusal::Rule;
 use serde_json::json;
 
+use ferrotask_cds::trust::Keyring;
+
 use crate::support::{Modules, published, validate, validate_in};
 
 /// The one refusal `found` holds, which must be the signature check `code`
@@ -39,7 +41,12 @@ fn d9_a_published_definition_signed_by_a_trusted_key_loads() {
 fn d9_a_signer_the_deployment_does_not_trust_is_refused_with_l_signature_signer() {
     let document = published();
     assert_signature_refused(
-        validate_in(&Library::default(), &Modules::example(), &document),
+        validate_in(
+            &Library::default(),
+            &Keyring::default(),
+            &Modules::example(),
+            &document,
+        ),
         "L-SIGNATURE-SIGNER",
     );
 }

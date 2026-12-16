@@ -11,6 +11,7 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
+use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_testkit::signer::Signer;
 use ferrotask_tp::library::{Library, LoadError};
@@ -26,10 +27,8 @@ use serde_json::Value;
 pub(crate) static SIGNER: LazyLock<Signer> =
     LazyLock::new(|| Signer::new("org.example.hospital").expect("a signing key"));
 
-/// An empty library that trusts [`SIGNER`].
-pub(crate) fn library() -> Library {
-    Library::trusting(SIGNER.keyring())
-}
+/// The keys the cases trust: [`SIGNER`]'s alone.
+pub(crate) static TRUST: LazyLock<Keyring> = LazyLock::new(|| SIGNER.keyring());
 
 /// The PROC 2.0.0 draft's worked example.
 pub(crate) const EXAMPLE: &[u8] =
@@ -100,21 +99,28 @@ pub(crate) fn at<'v>(value: &'v mut Value, pointer: &str) -> &'v mut Value {
         .unwrap_or_else(|| panic!("the example has {pointer}"))
 }
 
-/// Validates `document` in `library` with `modules`.
+/// Validates `document` in `library` with `modules`, trusting `trust`.
 pub(crate) fn validate_in(
     library: &Library,
+    trust: &Keyring,
     modules: &Modules,
     document: &Value,
 ) -> Result<(), LoadError> {
     let bytes = serde_json::to_vec(document).expect("writes");
     library
-        .validate(&bytes, modules, &ProcExpressions, &Templates::default())
+        .validate(
+            &bytes,
+            modules,
+            &ProcExpressions,
+            &Templates::default(),
+            trust,
+        )
         .map(|_| ())
 }
 
 /// Validates `document` with the example's modules and no other definition.
 pub(crate) fn validate(document: &Value) -> Result<(), LoadError> {
-    validate_in(&library(), &Modules::example(), document)
+    validate_in(&Library::default(), &TRUST, &Modules::example(), document)
 }
 
 /// The refusals of `document`, which must be refused.

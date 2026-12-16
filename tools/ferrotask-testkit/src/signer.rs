@@ -16,8 +16,8 @@ use aws_lc_rs::error::Unspecified;
 use aws_lc_rs::signature::{KeyPair as _, ML_DSA_65_SIGNING, PqdsaKeyPair};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use ferrotask_cds::trust::{Keyring, MlDsa, TrustedKey};
 use ferrotask_tp::canonical::{DigestAlgorithm, NotCanonicalisable, artefact_bytes};
-use ferrotask_tp::trust::{Keyring, MlDsa, TrustedKey};
 
 /// The `kid` every test signer signs under.
 pub const KID: &str = "ferrotask-test-key";

@@ -69,7 +69,7 @@ impl Checker<'_> {
         let signatures = authentication.signatures.as_deref().unwrap_or_default();
         let mut faults = Vec::with_capacity(signatures.len());
         for signature in signatures {
-            match self.ports.keyring.verify(signature, &canonical) {
+            match self.ports.signatures.verify(signature, &canonical) {
                 Ok(()) => return,
                 Err(fault) => faults.push(fault),
             }

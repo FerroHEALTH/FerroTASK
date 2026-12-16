@@ -58,7 +58,7 @@ use std::path::{Path, PathBuf};
 
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_testkit::pass_list;
-use ferrotask_tp::library::LoadError;
+use ferrotask_tp::library::{Library, LoadError};
 use ferrotask_tp::template::Templates;
 use openehr_cds::draft::cds_3_0::module::module_kind::ModuleKind;
 use serde_json::Value;
@@ -83,7 +83,7 @@ use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecu
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 
-use crate::support::Modules;
+use crate::support::{Modules, TRUST};
 
 mod exits;
 mod group;
@@ -569,7 +569,7 @@ fn run(case: &Value) -> Result<(), String> {
     })?;
     let templates = Templates::load(sources.iter().map(String::as_str))
         .map_err(|refusal| format!("the templates do not load: {refusal:?}"))?;
-    let mut library = crate::support::library();
+    let mut library = Library::default();
     let mut execution = Run::default();
     for (index, step) in case["steps"]
         .as_array()
@@ -583,12 +583,14 @@ fn run(case: &Value) -> Result<(), String> {
                 &modules,
                 &ProcExpressions,
                 &templates,
+                &*TRUST,
             )),
             "validate" => outcome(library.validate(
                 &definition(&step["definition"])?,
                 &modules,
                 &ProcExpressions,
                 &templates,
+                &*TRUST,
             )),
             "decide" => {
                 let bytes = definition(&step["definition"])?;

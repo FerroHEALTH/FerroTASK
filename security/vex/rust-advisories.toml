@@ -59,8 +59,8 @@
 id = "https://github.com/FerroHEALTH/FerroTASK/blob/main/security/vex/rust-advisories.openvex.json"
 author = "Cadasto B.V."
 role = "vendor"
-timestamp = "2026-12-16T09:00:00Z"
-version = 5
+timestamp = "2026-12-16T12:00:00Z"
+version = 6
 
 # What the statements are about: the artefacts a release ships, the
 # `ferrotask` binary of the release tarballs (built from `ferrotask-server`)
@@ -131,7 +131,7 @@ The server signs and verifies OpenPGP signatures only through \
 `ferrohealth-openpgp-pq`: the journal and anchor keys \
 (`app/ferrotask-server/src/config/keys.rs`), the journal replay \
 (`crates/ferrotask-store/src/journal/replay.rs`) and a published artefact's \
-signature (`crates/ferrotask-tp/src/trust.rs`). Its `Key::read` refuses a \
+signature (`crates/ferrotask-cds/src/trust.rs`). Its `Key::read` refuses a \
 key whose primary key is not RFC 9980 algorithm 30 (ML-DSA-65+Ed25519), in \
 `CompositePublicKey::try_from`, before anything is unlocked, and \
 `Signer::sign` signs with a `CompositeSecretKey`, whose Ed25519 and \
@@ -170,7 +170,7 @@ operation over a secret is on its execute path. The server signs and \
 verifies OpenPGP signatures only through `ferrohealth-openpgp-pq` \
 (`app/ferrotask-server/src/config/keys.rs`, \
 `crates/ferrotask-store/src/journal/replay.rs`, \
-`crates/ferrotask-tp/src/trust.rs`). Its `Key::read` refuses a key whose \
+`crates/ferrotask-cds/src/trust.rs`). Its `Key::read` refuses a key whose \
 primary key is not RFC 9980 algorithm 30 (ML-DSA-65+Ed25519), in \
 `CompositePublicKey::try_from`, before anything is unlocked, and \
 `Signer::sign` signs with a `CompositeSecretKey` whose two halves run in \
