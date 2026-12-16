@@ -159,7 +159,7 @@ literals() {
           if (!allowed) print FILENAME ":" FNR ": \"" lit "\""
         }
       }
-    ' "${files[@]}"
+    ' ${files[@]+"${files[@]}"}
   )
 }
 
@@ -185,7 +185,7 @@ templates() {
         gsub(/&[a-z]+;|&#[0-9]+;/, " ", text)
         if (text ~ /[A-Za-z]/) print FILENAME ":" FNR ": \"" text "\""
       }
-    ' "${files[@]}"
+    ' ${files[@]+"${files[@]}"}
   )
 }
 
@@ -295,7 +295,7 @@ EOF
   for bad in \
     '    let words = "Running executions";' \
     '    let html = "<p>No executions</p>";' \
-    '    let html = format!("<button aria-label=\"close\">{x}</button>");' \
+    '    let html = format!("<button aria-label=\"close\">{x} </button>");' \
     '    let title = "Instances";' \
     '    let lead = format!("{count} executions shown");'; do
     drawn "$pages/bad.rs" "$bad"

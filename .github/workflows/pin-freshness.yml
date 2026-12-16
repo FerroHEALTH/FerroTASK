@@ -1,0 +1,89 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The freshness of the CI tool pins (no specification governs this: our own
+# design, after FerroSYS's lane of the same name).
+#
+# scripts/checks/pin-freshness.sh --tools reads every tool
+# taiki-e/install-action installs against the newest version the manifest of
+# the pinned action release lists, and every digest-pinned tool image against
+# its project's newest release, and every family script pinned in
+# docs/VERSIONS.md against its master's newest commit. Each pin behind gets
+# one issue, kept open and rewritten while the pin stays behind, filed by
+# scripts/checks/pin-freshness.sh --file. A pull request that changes the lane
+# runs the filing as a dry run that prints what it would file.
+#
+# It opens an issue rather than failing: a newer tool release is not a broken
+# build. It fails only when a manifest or a release could not be read.
+name: Pin freshness
+
+on:
+  schedule:
+    # Monday morning, off the hour.
+    - cron: "37 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/pin-freshness.yml
+      - scripts/checks/pin-freshness.sh
+      - scripts/checks/family-scripts.sh
+
+concurrency:
+  group: pin-freshness-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  tools:
+    name: CI tool pins
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The tool-pin readers over fixtures
+        run: bash scripts/checks/pin-freshness.sh --self-test
+
+      - name: Compare every CI tool pin with its install-action manifest or upstream release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          status=0
+          bash scripts/checks/pin-freshness.sh --tools > tools.txt || status=$?
+          cat tools.txt
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      # A pull request runs the same filing as a dry run, which prints each
+      # title and body and calls no gh.
+      - name: Open or update one issue per pin behind
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = pull_request ]; then
+            bash scripts/checks/pin-freshness.sh --file tools.txt --dry-run
+          else
+            bash scripts/checks/pin-freshness.sh --file tools.txt
+          fi
+
+      # 2 means a manifest or a release could not be read: the comparison is
+      # incomplete, so the job fails after filing what it could compare.
+      - name: Every CI tool pin was compared
+        env:
+          STATUS: ${{ steps.check.outputs.status }}
+        run: |
+          if [ "$STATUS" -eq 2 ]; then
+            echo "a manifest or a release could not be read; the comparison is incomplete" >&2
+            exit 1
+          fi

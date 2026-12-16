@@ -43,7 +43,7 @@ schema="schemas/report-envelope.v2.json"
 
 row="$(grep -F "| $item |" docs/VERSIONS.md | head -n1 || true)"
 [ -n "$row" ] || die "docs/VERSIONS.md has no '$item' row"
-repo="$(grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' <<< "$row" | grep -m1 '^FerroHEALTH/' || true)"
+repo="$(grep -m1 '^FerroHEALTH/' < <(grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' <<< "$row") || true)"
 sha="$(grep -oE '\b[0-9a-f]{40}\b' <<< "$row" | head -n1 || true)"
 want="$(grep -oE '\b[0-9a-f]{64}\b' <<< "$row" | head -n1 || true)"
 [ -n "$repo" ] && [ -n "$sha" ] && [ -n "$want" ] ||

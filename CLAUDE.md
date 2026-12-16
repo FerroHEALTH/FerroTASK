@@ -212,7 +212,7 @@ BY-ND 3.0 (text) and CC BY-SA 3.0 (schemas, examples) instead. Vendored specific
 - Rules: `writing-style`, `comments`, `reliability`, `rust-style`,
   `testing`, `spec-adherence`, `vendored-inputs`, `changelog`,
   `issue-workflow`, `issue-relationships`, `project-board`, `ci-cd`,
-  `worker-discipline`.
+  `worker-discipline`, `crates-publishing`, `console-ui`, `ai-code-review`.
 - Agents: `spec-researcher`, `implementer`. Skills: `/spec-lookup`,
   `/next-task`, `/phase-done`, `/phase-status`.
 - Hooks: `no_attribution_guard.sh`, `block_dangerous.sh`, `worker_discipline.sh`,

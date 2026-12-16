@@ -73,6 +73,10 @@ Every learning is a tracked file here with an index line below
   merge queue (since 2026-10-17) with signed commits required; the strict up-
   to-date rule is gone, and gh pr update-branch --rebase still strips the
   signature
+- [Merge queue light](merge-queue-light.md): the merge-group run is light (the
+  guards, rustfmt, cargo-deny, clippy, the crate-version guard and a unit-test
+  smoke set); the full suite runs on the pull request and on every push to
+  main (owner 2026-11-25, clippy again 2026-12-09)
 - [Mermaid diagrams](mermaid-diagrams.md): every diagram in every Ferro
   product is a mermaid block, never ASCII art; render each fence with mermaid-
   cli before a pull request (owner rule 2026-11-24, every family repo)
@@ -185,6 +189,9 @@ Every learning is a tracked file here with an index line below
 - [FerroUI in scope for components](ferroui-in-scope-for-components.md):
   Workers may change FerroUI to add or improve components a product needs;
   FerroUI is no longer excluded for that
+- [FerroUI](ferroui.md): every console draws in FerroUI, pinned exactly, in one
+  uniform design, server-rendered, moving in lockstep with every FerroUI
+  release, with screenshots read and reviewed (owner 2026-10-18)
 - [File upstream reports](file-upstream-reports.md): upstream reports are
   filed on the upstream's own tracker, after an independent check against the
   current spec text (owner 2026-12-08)

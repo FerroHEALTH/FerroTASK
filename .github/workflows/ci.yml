@@ -60,7 +60,7 @@ jobs:
       # ---- zizmor ------------------------------------------------------
       - name: zizmor
         if: ${{ !cancelled() }}
-        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: zizmor@1.33.1
       - name: zizmor / Audit .github
@@ -88,9 +88,9 @@ jobs:
       # ---- shellcheck --------------------------------------------------
       - name: shellcheck
         if: ${{ !cancelled() }}
-        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
-          tool: shellcheck@0.11.0
+          tool: shellcheck@0.12.0
       - name: shellcheck / Every tracked shell program is clean at severity=style
         if: ${{ !cancelled() }}
         run: git ls-files -z '*.sh' | xargs -0 -r shellcheck --severity=style
@@ -104,6 +104,7 @@ jobs:
     permissions:
       contents: read
       issues: read
+      pull-requests: read # the no-crate-bump label when the step runs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -125,7 +126,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard spec-pr changelog-released changelog-security changelog-structure release-window writing-style conflict-markers test-timing test-files generated-files one-form design-record doc-length ci-gates usage-report-off image-registry console-literals; do
+          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard spec-pr changelog-released changelog-security changelog-structure release-window writing-style conflict-markers test-timing test-files generated-files one-form design-record doc-length ci-gates usage-report-off image-registry family-scripts pin-freshness crate-version-guard semver console-literals; do
             bash "scripts/checks/$guard.sh" --self-test
           done
       - name: self-tests / The image mirror maps each Docker Hub source under GHCR and checks every copy's digest
@@ -367,6 +368,85 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/checks/ci-gates.sh
 
+      # ---- family-scripts ----------------------------------------------
+      # Every script another family repository owns is the copy the
+      # "Family scripts" table of docs/VERSIONS.md pins (FerroHEALTH/FerroSYS#584).
+      - name: family-scripts
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/family-scripts.sh --check
+
+      # ---- crate-version-guard -----------------------------------------
+      # A change to a published crate's packaged content moves its version
+      # (.claude/rules/crates-publishing.md), and cargo-semver-checks judges
+      # each crate that moved from a published line; the toolchain is
+      # installed only when a crate is to be judged. The base is the target
+      # branch as fetched now on a pull request and the queue base in a merge
+      # group, and the guard diffs from its merge base with the head.
+      - id: guard-pr
+        name: crate-version-guard / Packaged crate content moved with its version
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # Read when the step runs: a re-run replays the event payload.
+          if [ "$(gh api "repos/${GH_REPO}/pulls/${PR}" --jq 'any(.labels[].name; . == "no-crate-bump")')" = true ]; then
+            echo "crate-version-guard: #${PR} carries no-crate-bump."
+            exit 0
+          fi
+          bash scripts/checks/crate-version-guard.sh "origin/$BASE_REF" "$HEAD"
+      # The queue builds each entry onto the one ahead of it and names that as
+      # the base, so the diff is this entry's change alone. The group ref names
+      # the pull request, whose label is the same escape.
+      - id: guard-queue
+        name: crate-version-guard / Each changed crate is above its release and not below the queue base
+        if: ${{ !cancelled() && github.event_name == 'merge_group' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          GROUP_REF: ${{ github.event.merge_group.head_ref }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          pr="$(sed -nE 's|.*/pr-([0-9]+)-[0-9a-f]+$|\1|p' <<<"$GROUP_REF")"
+          if [[ -n "$pr" ]]; then
+            labels="$(gh pr view "$pr" --json labels --jq '.labels[].name')"
+            if grep -qx 'no-crate-bump' <<<"$labels"; then
+              echo "crate-version-guard: #$pr carries no-crate-bump."
+              exit 0
+            fi
+          fi
+          bash scripts/checks/crate-version-guard.sh "$BASE_SHA" "$HEAD_SHA"
+      - uses: ./.github/actions/setup-rust
+        if: ${{ !cancelled() && (steps.guard-pr.outputs.judged != '' || steps.guard-queue.outputs.judged != '') }}
+        with:
+          cache: "false"
+      - id: semver-pin
+        name: crate-version-guard / Read the cargo-semver-checks pin
+        if: ${{ !cancelled() && (steps.guard-pr.outputs.judged != '' || steps.guard-queue.outputs.judged != '') }}
+        run: echo "version=$(bash scripts/checks/semver.sh --pin)" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        if: ${{ !cancelled() && (steps.guard-pr.outputs.judged != '' || steps.guard-queue.outputs.judged != '') }}
+        with:
+          tool: cargo-semver-checks@${{ steps.semver-pin.outputs.version }}
+          fallback: none
+      # The checkout is the change merged onto its base, so the judge compares
+      # the base's public API with the one the merge would leave.
+      - name: crate-version-guard / Each moved crate's version answers its change (cargo-semver-checks)
+        if: ${{ !cancelled() && (steps.guard-pr.outputs.judged != '' || steps.guard-queue.outputs.judged != '') }}
+        env:
+          JUDGED: ${{ steps.guard-pr.outputs.judged }}${{ steps.guard-queue.outputs.judged }}
+          BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || format('origin/{0}', github.event.pull_request.base.ref) }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2086 # one crate name per word by construction
+          bash scripts/checks/semver.sh --baseline-rev "$BASE" $JUDGED
+
   # A pull request with a user-visible effect adds a fragment under
   # changelog.d/ (changelog.d/README.md), and no pull request writes under
   # CHANGELOG.md's [Unreleased], the lines open pull requests used to
@@ -518,8 +598,10 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       # Each member builds alone, so a feature a crate uses and never enables
-      # cannot hide behind the workspace's feature unification.
+      # cannot hide behind the workspace's feature unification. The pull
+      # request proved it, so a merge group skips it.
       - name: each member builds alone
+        if: github.event_name != 'merge_group'
         run: |
           set -euo pipefail
           for package in $(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[].name' | sort); do
@@ -544,16 +626,27 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-nextest@0.9.152
           # Installed against the pinned action's manifest checksum; a version
           # it does not list fails here instead of falling back to
           # cargo-binstall (taiki-e/install-action README, "Supported tools").
           fallback: none
-      - run: cargo nextest run --workspace --locked --no-tests=warn
-      - run: cargo nextest run --workspace --all-features --locked --no-tests=warn
-      - run: cargo test --doc --workspace --all-features --locked
+      - if: github.event_name != 'merge_group'
+        run: cargo nextest run --workspace --locked --no-tests=warn
+      - if: github.event_name != 'merge_group'
+        run: cargo nextest run --workspace --all-features --locked --no-tests=warn
+      - if: github.event_name != 'merge_group'
+        run: cargo test --doc --workspace --all-features --locked
+      # The merge group's smoke set (.claude/memory/merge-queue-light.md): the
+      # pull request ran every suite, so the queue compiles every test target
+      # with every feature and runs only the unit tests.
+      - if: github.event_name == 'merge_group'
+        run: |
+          set -euo pipefail
+          cargo nextest run --workspace --all-features --no-run --locked
+          cargo nextest run --workspace --lib --bins --all-features --locked --no-tests=pass
 
   # The container suites (#185): FERROTASK_E2E admits the cases that start
   # PostgreSQL and the reference CDR on the runner's Docker, each image
@@ -584,7 +677,7 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-nextest@0.9.152
           fallback: none
@@ -599,10 +692,12 @@ jobs:
           done
           cargo nextest run --locked --no-fail-fast "${selection[@]}"
 
+  # The pull request documented the change, so a merge group skips rustdoc
+  # (.claude/memory/merge-queue-light.md).
   doc:
     name: rustdoc
     needs: detect
-    if: needs.detect.outputs.rust == 'true'
+    if: github.event_name != 'merge_group' && needs.detect.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -635,19 +730,20 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache: "false"
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
-          tool: cargo-deny@0.22.2
+          tool: cargo-deny@0.22.3
           fallback: none
       - run: cargo deny check
 
   # The release rehearsal (release-dry-run.yml), when the change reaches the
   # shipped server or touches the release lane: a call and nothing else, and
-  # `conclusion` needs it, so a red rehearsal blocks the merge.
+  # `conclusion` needs it, so a red rehearsal blocks the merge. The pull
+  # request rehearsed the change, so a merge group skips it.
   release-dry-run:
     name: release dry run
     needs: detect
-    if: needs.detect.outputs.release == 'true'
+    if: github.event_name != 'merge_group' && needs.detect.outputs.release == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/release-dry-run.yml
@@ -670,9 +766,9 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache: "false"
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
-          tool: cargo-deny@0.22.2
+          tool: cargo-deny@0.22.3
           fallback: none
       - name: The generated document matches deny.toml
         if: ${{ !cancelled() }}

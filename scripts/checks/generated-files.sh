@@ -56,7 +56,7 @@ generated() {
   done < <(git -C "$tree" ls-files -- '*PROVENANCE.md' | xargs -n1 dirname 2> /dev/null | sort -u)
   git -C "$tree" grep -lIiE "$MARKER" -- . ':(exclude)scripts/checks/generated-files.sh' ':(exclude).claude/hooks/*' ':(exclude)*.md' ':(exclude)Cargo.lock' ':(exclude)*/Cargo.lock' ${skipped[@]+"${skipped[@]}"} 2> /dev/null |
     while IFS= read -r file; do
-      head -n 5 "$tree/$file" | grep -qiE "$MARKER" && printf '%s\n' "$file"
+      grep -qiE "$MARKER" < <(head -n 5 "$tree/$file") && printf '%s\n' "$file"
     done || true
 }
 
