@@ -21,24 +21,36 @@
 # Exit 0 = every tagged section agrees. Exit 1 = a section drifted.
 set -euo pipefail
 
+# shellcheck source=scripts/lib/tag-fetch.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/tag-fetch.sh"
+
 # The self-test builds a stub repository, its own origin, with a copy of this
 # script: a section that reads as it did at its tag passes, an untagged one is
-# skipped, and one edited after its tag fails.
+# skipped, and one edited after its tag fails. A full clone whose HEAD is a
+# tag pushed after the clone keeps HEAD^1 once the guard fetches that tag.
 self_test() {
-  local script work status
+  local script lib work status full
   script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+  lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/tag-fetch.sh"
   work="$(mktemp -d)"
-  mkdir -p "$work/scripts/checks"
+  mkdir -p "$work/scripts/checks" "$work/scripts/lib"
   cp "$script" "$work/scripts/checks/changelog-released.sh"
+  cp "$lib" "$work/scripts/lib/tag-fetch.sh"
+  # stub_git [-C DIR] ARGS: git as the self-test, in the stub or in DIR.
   stub_git() {
-    git -C "$work" -c user.name=self-test -c user.email=self-test@example.org \
+    local dir="$work"
+    if [[ "$1" == -C ]]; then
+      dir="$2"
+      shift 2
+    fi
+    git -C "$dir" -c user.name=self-test -c user.email=self-test@example.org \
       -c commit.gpgsign=false -c tag.gpgsign=false -c core.hooksPath=/dev/null "$@"
   }
-  # expect NAME WANT: the guard over the stub's tree exits WANT.
+  # expect NAME WANT [DIR]: the guard over the stub's tree, or DIR, exits WANT.
   expect() {
-    local name="$1" want="$2"
+    local name="$1" want="$2" dir="${3:-$work}"
     status=0
-    (cd "$work" && bash scripts/checks/changelog-released.sh) > "$work/out" 2>&1 || status=$?
+    (cd "$dir" && bash scripts/checks/changelog-released.sh) > "$work/out" 2>&1 || status=$?
     if [[ "$status" -ne "$want" ]]; then
       echo "changelog-released: self-test failed: $name exited $status, wanted $want." >&2
       cat "$work/out" >&2
@@ -56,6 +68,25 @@ self_test() {
   expect "a section not tagged yet" 0
   perl -0pi -e 's/- The setup\./- The setup.\n- A late entry./' "$work/CHANGELOG.md"
   expect "a section edited after its tag" 1
+  # A seed pushes two commits to a bare origin, the clone takes both with no
+  # tag, then the seed tags the clone's HEAD and pushes the tag.
+  full="$work/full"
+  stub_git init -q --bare -b main "$full/origin.git"
+  stub_git clone -q --no-tags "$work" "$full/seed"
+  stub_git -C "$full/seed" remote set-url origin "$full/origin.git"
+  perl -0pi -e 's/## \[0\.0\.1\]/## [0.0.2] - 2026-10-22\n\n### Added\n\n- Head.\n\n## [0.0.1]/' "$full/seed/CHANGELOG.md"
+  stub_git -C "$full/seed" commit -q -am "release: v0.0.2"
+  stub_git -C "$full/seed" push -q origin main
+  stub_git clone -q --no-tags "$full/origin.git" "$full/clone"
+  stub_git -C "$full/seed" tag v0.0.2
+  stub_git -C "$full/seed" push -q origin v0.0.2
+  mkdir -p "$full/clone/scripts"
+  cp -R "$work/scripts/checks" "$work/scripts/lib" "$full/clone/scripts/"
+  expect "a full clone whose HEAD is a tag it lacks" 0 "$full/clone"
+  if ! stub_git -C "$full/clone" rev-parse -q --verify "HEAD^1" > /dev/null; then
+    echo "changelog-released: self-test failed: the tag fetch cut HEAD^1 from a full clone." >&2
+    exit 1
+  fi
   rm -rf "$work"
   echo "changelog-released: self-test OK."
 }
@@ -104,7 +135,7 @@ while IFS= read -r v; do
       fail=1
       continue
     fi
-    if ! git fetch -q --depth=1 origin "refs/tags/$tag:refs/tags/$tag"; then
+    if ! fetch_tag "$tag"; then
       echo "  DRIFT: origin has $tag but the fetch failed" >&2
       fail=1
       continue
