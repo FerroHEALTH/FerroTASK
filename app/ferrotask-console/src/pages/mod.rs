@@ -16,13 +16,15 @@ use axum::response::{IntoResponse as _, Redirect, Response};
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::{Locale, Message};
 use ferrohealth_ui::icon::Glyph;
-use ferrohealth_ui::table::model::{Noun, OpenWindow, Paging};
+use ferrohealth_ui::table::model::{self, Noun, OpenWindow, Paging, StateSource};
 use ferrohealth_ui::table::pager::{Listing, PostTo, post_open_pager};
+use ferrohealth_ui::table::view::Sorting;
 use ferrohealth_ui::tone::Tone;
 use ferrohealth_ui::view::button::{Variant, label};
 use ferrohealth_ui::view::error_page::{ErrorPage, Status, Way, error_page};
 use ferrohealth_ui::view::session::sign_in_address;
 use ferrohealth_ui::view::toast::Flash;
+use ferrotask_operator_api::sort::{Direction, Key, Sort};
 use http::StatusCode;
 
 use crate::app::{Drawn, framed_page};
@@ -247,8 +249,9 @@ pub fn outcome(visit: &Visit, page: &str, result: Result<Done, CallError>) -> Re
     }
 }
 
-/// What a pager over a listing paged by offset posts: the page asked for
-/// and the rows a page shows, the first page when none.
+/// What a pager or a sortable header over a listing paged by offset posts:
+/// the page asked for, the rows a page shows and the sort, the first page
+/// in the list's default order when none.
 #[derive(Debug, Default, serde::Deserialize)]
 #[serde(default)]
 pub struct Paged {
@@ -256,6 +259,10 @@ pub struct Paged {
     page: Option<String>,
     /// The rows a page shows.
     size: Option<String>,
+    /// The key sorted by.
+    sort: Option<String>,
+    /// The direction of the sort.
+    order: Option<String>,
 }
 
 impl Paged {
@@ -266,17 +273,82 @@ impl Paged {
         let offset = paging.page.saturating_sub(1).saturating_mul(paging.size);
         (paging, offset)
     }
+
+    /// The sort the post names over the keys `K` sorts by.
+    #[must_use]
+    pub fn sorted<K: Key>(&self) -> Sorted<K> {
+        Sorted::posted(self.sort.as_deref(), self.order.as_deref())
+    }
+}
+
+/// A listing's sort, as the console asks the operator API for it and as
+/// FerroUI's sortable header draws it.
+///
+/// The sort travels in the posted form and in the call to the API, never in
+/// a browser URL (FerroUI `docs/consoles.md`, "How a console builds").
+#[derive(Debug, Clone)]
+pub struct Sorted<K> {
+    /// The sort the API is asked for.
+    pub asked: Sort<K>,
+    /// The sort the table's header draws.
+    pub shown: model::Sort,
+    /// The posted fields that keep the sort.
+    pub fields: [(String, String); 2],
+}
+
+impl<K: Key> Sorted<K> {
+    /// The sort the posted `column` and `order` name; a column the list
+    /// does not sort by is the list's default, and an order other than
+    /// `desc` is ascending.
+    #[must_use]
+    pub fn posted(column: Option<&str>, order: Option<&str>) -> Self {
+        // NOTE: no specification governs this: our own design; as FerroUI's table model reads a
+        // posted sort, a value the console's own forms never post is the value not given.
+        let asked = column.and_then(K::named).map_or(K::DEFAULT, |key| Sort {
+            key,
+            direction: order.and_then(Direction::named).unwrap_or_default(),
+        });
+        let shown = model::Sort {
+            column: asked.key.as_str().to_owned(),
+            direction: match asked.direction {
+                Direction::Ascending => model::Direction::Ascending,
+                Direction::Descending => model::Direction::Descending,
+            },
+        };
+        let fields = asked
+            .pairs()
+            .map(|(name, value)| (name.to_owned(), value.to_owned()));
+        Self {
+            asked,
+            shown,
+            fields,
+        }
+    }
+
+    /// How the sortable headers of a listing that posts to `action`
+    /// carrying `fields` sort: by a post, out of the URL.
+    #[must_use]
+    pub fn sorting<'a>(&'a self, action: &'a str, fields: &'a [(String, String)]) -> Sorting<'a> {
+        Sorting {
+            sort: Some(&self.shown),
+            source: StateSource::Session,
+            action: Some(action),
+            fields,
+            stated: None,
+        }
+    }
 }
 
 /// The open-ended pager of a listing paged by offset that holds `held`
-/// rows, named `label`, counting its rows as `noun`, its forms named `id`
-/// and posting to `action`.
+/// rows, named `label`, counting its rows as `noun`, its forms named `id`,
+/// posting to `action` and carrying `fields`.
 #[must_use]
 pub fn offset_pager(
     locale: &Locale,
     (paging, held): (Paging, usize),
     (listing, noun): (Msg, Msg),
     (id, action): (&str, &str),
+    fields: &[(String, String)],
 ) -> Html {
     let held = u32::try_from(held).unwrap_or(u32::MAX);
     let noun = Noun::new(Message::new(catalog(), noun.id()));
@@ -284,11 +356,7 @@ pub fn offset_pager(
         locale,
         Listing::new(tr(locale, listing)).noun(noun),
         OpenWindow::of(paging, held),
-        PostTo {
-            id,
-            action,
-            fields: &[],
-        },
+        PostTo { id, action, fields },
     )
 }
 

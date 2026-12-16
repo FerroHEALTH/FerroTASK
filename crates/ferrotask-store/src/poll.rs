@@ -23,6 +23,7 @@ use ferrotask_engine::change::ChangeEvent;
 use jiff::Timestamp;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
+use crate::clock;
 use crate::feed::{ChangeSink, FeedError};
 
 fn micros(instant: Timestamp) -> i64 {
@@ -65,17 +66,14 @@ async fn write(tx: &mut PgConnection, since: i64) -> Result<(), FeedError> {
 pub async fn since(pool: &PgPool) -> Result<Timestamp, FeedError> {
     let mut tx = pool.begin().await?;
     let since = if let Some(since) = read(&mut tx, true).await? {
-        since
+        instant(since)?
     } else {
-        let now: i64 =
-            sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
-                .fetch_one(&mut *tx)
-                .await?;
-        write(&mut tx, now).await?;
+        let now = clock::now(&mut *tx).await?;
+        write(&mut tx, now.as_microsecond()).await?;
         now
     };
     tx.commit().await?;
-    instant(since)
+    Ok(since)
 }
 
 /// Applies `events`, a poll page, through `sink`, and moves the position to

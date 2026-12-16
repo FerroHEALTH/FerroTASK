@@ -57,6 +57,7 @@ mod codec;
 mod expected;
 pub(crate) mod head;
 mod item;
+pub mod listing;
 pub mod replace;
 pub mod sealed;
 mod write;
@@ -520,113 +521,6 @@ pub async fn plan(
         record,
         row_version,
     }))
-}
-
-/// Where a listing continues: after the execution `execution_id`, created
-/// at `created_at_micros` microseconds since the Unix epoch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ListPlace {
-    /// When the execution was created.
-    pub created_at_micros: i64,
-    /// The execution.
-    pub execution_id: Uuid,
-}
-
-/// One work plan execution of a listing slice, its record not yet opened.
-#[derive(Debug)]
-pub struct Listed {
-    /// Where the listing continues after this execution.
-    pub place: ListPlace,
-    /// The subject key its record is sealed under; `None` for a group
-    /// subject's.
-    pub key_id: Option<Uuid>,
-    row: WorkPlanRow,
-}
-
-impl Listed {
-    /// Opens the record with `key`, the subject key it is sealed under.
-    ///
-    /// # Errors
-    ///
-    /// As [`work_plan`] for a record that does not open or disagrees with
-    /// its columns.
-    pub fn open(
-        self,
-        key: Option<&SubjectKey>,
-    ) -> Result<Stored<WorkPlanExecution>, ExecutionError> {
-        work_plan_from_row(self.place.execution_id, self.row, key)
-    }
-}
-
-/// A listing row: the place, the key id and the work plan row.
-type ListedRow = (
-    Uuid,
-    i64,
-    String,
-    Option<String>,
-    Option<Vec<u8>>,
-    Option<Uuid>,
-    Option<String>,
-    i64,
-    Option<Uuid>,
-);
-
-/// Names at most `limit` work plan executions after `after`, oldest first,
-/// whose status is one of `statuses`, or of any status when `statuses` is
-/// `None`, each with its row, in one statement over the listing index.
-///
-/// # Errors
-///
-/// Returns [`ExecutionError::Store`] when the read fails.
-pub async fn listed(
-    conn: &mut PgConnection,
-    statuses: Option<&[String]>,
-    after: Option<ListPlace>,
-    limit: usize,
-) -> Result<Vec<Listed>, ExecutionError> {
-    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-    let rows: Vec<ListedRow> = sqlx::query_as(
-        "SELECT w.execution_id, (extract(epoch FROM w.created_at) * 1000000)::bigint, \
-         w.status, w.record::text, w.record_sealed, w.key_id, w.seal_algorithm, w.row_version, \
-         (SELECT h.segment_id FROM history_segment h WHERE h.instance_id = w.execution_id \
-          ORDER BY h.first_seq DESC LIMIT 1) \
-         FROM work_plan_execution w \
-         WHERE ($1::text[] IS NULL OR w.status = ANY($1)) \
-           AND ($2::bigint IS NULL OR (w.created_at, w.execution_id) > \
-                (timestamptz 'epoch' + $2 * interval '1 microsecond', $3::uuid)) \
-         ORDER BY w.created_at, w.execution_id LIMIT $4",
-    )
-    .bind(statuses)
-    .bind(after.map(|place| place.created_at_micros))
-    .bind(after.map(|place| place.execution_id))
-    .bind(limit)
-    .fetch_all(&mut *conn)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(
-            |(
-                execution_id,
-                created_at_micros,
-                status,
-                clear,
-                sealed,
-                key_id,
-                seal,
-                version,
-                head,
-            )| {
-                Listed {
-                    place: ListPlace {
-                        created_at_micros,
-                        execution_id,
-                    },
-                    key_id,
-                    row: (status, clear, sealed, key_id, seal, version, head),
-                }
-            },
-        )
-        .collect())
 }
 
 /// The columns of a work plan execution row.

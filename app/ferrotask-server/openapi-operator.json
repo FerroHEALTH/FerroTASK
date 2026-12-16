@@ -19,7 +19,7 @@
       "get": {
         "operationId": "list_executions",
         "summary": "List work plan executions",
-        "description": "One page of the work plan executions, oldest first. An execution whose subject was erased is left out.",
+        "description": "One page of the work plan executions, oldest first unless sort and order name another order. An execution whose subject was erased is left out.",
         "tags": [
           "executions"
         ],
@@ -58,6 +58,32 @@
             "description": "The continuation of the previous page.",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The key the list sorts by, created ascending when absent; any other key is refused with 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "created",
+                "status"
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "The direction, asc or desc: ascending when a sort names no order, and the default sort's own when neither is named. Any other value is refused with 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
             }
           }
         ],
@@ -223,7 +249,7 @@
       "get": {
         "operationId": "list_deployments",
         "summary": "List deployments",
-        "description": "One page of the deployments by deployment id, each at its latest version with the automation ceiling in force; its parameters and trigger bindings stay at GET /deployment/{deployment_id} of the REST API.",
+        "description": "One page of the deployments, by deployment id unless sort and order name another order, each at its latest version with the automation ceiling in force; its parameters and trigger bindings stay at GET /deployment/{deployment_id} of the REST API.",
         "tags": [
           "governance"
         ],
@@ -253,6 +279,33 @@
             "schema": {
               "type": "integer",
               "minimum": 0
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The key the list sorts by, deployment ascending when absent; any other key is refused with 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "deployment",
+                "definition",
+                "time"
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "The direction, asc or desc: ascending when a sort names no order, and the default sort's own when neither is named. Any other value is refused with 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
             }
           }
         ],
@@ -324,7 +377,7 @@
       "get": {
         "operationId": "read_rates",
         "summary": "Read the acceptance and override counts",
-        "description": "The cards each decision module issued and how many drew an accepted or an overridden CDS Hooks feedback item (section 10.5).",
+        "description": "The cards each decision module issued and how many drew an accepted or an overridden CDS Hooks feedback item (section 10.5), by complete identifier unless sort and order name another order.",
         "tags": [
           "governance"
         ],
@@ -336,6 +389,9 @@
           }
         ],
         "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
           },
@@ -355,14 +411,44 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The key the list sorts by, definition ascending when absent; any other key is refused with 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "definition",
+                "cards",
+                "accepted",
+                "overridden"
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "The direction, asc or desc: ascending when a sort names no order, and the default sort's own when neither is named. Any other value is refused with 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          }
+        ]
       }
     },
     "/operator_action": {
       "get": {
         "operationId": "list_operator_actions",
         "summary": "List the operator actions",
-        "description": "One page of the signed control-plane journal's live entries, newest first, each with the person who took the step and what it touched; never its reason, a subject key or a sealed body.",
+        "description": "One page of the signed control-plane journal's live entries, newest first unless sort and order name another order, each with the person who took the step and what it touched; never its reason, a subject key or a sealed body.",
         "tags": [
           "governance"
         ],
@@ -392,6 +478,32 @@
             "schema": {
               "type": "integer",
               "minimum": 0
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The key the list sorts by, sequence descending when absent; any other key is refused with 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "sequence",
+                "signing_role"
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "The direction, asc or desc: ascending when a sort names no order, and the default sort's own when neither is named. Any other value is refused with 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
             }
           }
         ],

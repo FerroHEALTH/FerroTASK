@@ -225,7 +225,7 @@ pub fn router(state: ConsoleState) -> axum::Router {
             get(operations::deployments).post(operations::deployments),
         )
         .route(paths::QUEUES, get(operations::queues))
-        .route(paths::RATES, get(operations::rates))
+        .route(paths::RATES, get(operations::rates).post(operations::rates))
         .route(paths::AUDIT, get(operations::audit).post(operations::audit))
         .route(paths::SIGN_IN, get(crate::pages::sign_in::page))
         .route("/sign-in/{state}", get(crate::pages::sign_in::page))

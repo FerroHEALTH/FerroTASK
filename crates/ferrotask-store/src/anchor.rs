@@ -20,8 +20,9 @@
 //! design.
 
 use serde::{Deserialize, Serialize};
-use sqlx::{PgConnection, PgPool, Postgres, Transaction};
+use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Transaction};
 
+use crate::clock::NOW_MICROS;
 use crate::journal::check::{Restore, published_heads};
 use crate::merkle;
 use crate::restore::{self, StoredEpoch};
@@ -320,12 +321,11 @@ pub async fn checkpoint(pool: &PgPool, signer: &dyn RecordSigner) -> Result<i64,
 /// moved past the newest signed head so the heads' order is their signing
 /// order.
 pub(crate) async fn now(tx: &mut PgConnection) -> Result<i64, AnchorError> {
-    Ok(sqlx::query_scalar(
-        "SELECT greatest( \
-           (extract(epoch FROM date_trunc('microseconds', clock_timestamp())) * 1000000)::bigint, \
+    Ok(sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT greatest({NOW_MICROS}, \
            (SELECT (extract(epoch FROM max(signed_at)) * 1000000)::bigint + 1 FROM ( \
-              SELECT signed_at FROM head_checkpoint UNION ALL SELECT signed_at FROM restore_epoch) h))",
-    )
+              SELECT signed_at FROM head_checkpoint UNION ALL SELECT signed_at FROM restore_epoch) h))"
+    )))
     .fetch_one(&mut *tx)
     .await?)
 }

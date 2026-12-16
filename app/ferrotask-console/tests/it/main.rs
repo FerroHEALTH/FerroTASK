@@ -23,4 +23,6 @@ mod roles;
 #[cfg(test)]
 mod settings;
 #[cfg(test)]
+mod sorting;
+#[cfg(test)]
 mod support;
