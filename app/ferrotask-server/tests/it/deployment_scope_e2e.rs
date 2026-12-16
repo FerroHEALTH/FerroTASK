@@ -20,7 +20,7 @@ use crate::api_e2e::{
 use crate::cds_binding_e2e::served;
 use crate::commit_e2e::adapter;
 use crate::hooks_module::{MODULE_ID, signed, uploaded};
-use crate::settings_e2e::{admitted, deviates_on_ehrbase};
+use crate::settings_e2e::admitted;
 use crate::withdraw_e2e::body as module_body;
 
 // NOTE: FerroHEALTH governance profile, "Routes and codes": the module- scope's u covers deployment and its d withdrawal, so a plan- scope reaches no module's deployment.
@@ -30,8 +30,7 @@ async fn each_deployment_route_refuses_a_token_of_the_other_family() {
     if !admitted(CASE) {
         return;
     }
-    // NOTE: EHRbase's EHR answer has no ehr_access (#657), and its stored query name carries the version (#655).
-    deviates_on_ehrbase(&[655, 657], CASE, Box::pin(scoped())).await;
+    Box::pin(scoped()).await;
 }
 
 async fn scoped() {
