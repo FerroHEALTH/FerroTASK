@@ -6,8 +6,9 @@
 Vulnerability Exploitability eXchange documents, in
 [OpenVEX](https://openvex.dev) format, asserting the exploitability of
 specific findings in the artifacts FerroTASK publishes: the `ferrotask`
-server binary of the release tarballs and the `ferrotask` image built from
-it.
+server binary of the release tarballs, the `ferrotask` image built from
+it, and the library crates `ferrotask-tp` and `ferrotask-engine` once
+crates.io carries them.
 
 Each statement names the vulnerability, the product, a `status`, a
 controlled-vocabulary `justification` and an `impact_statement` a reader can
@@ -37,7 +38,8 @@ check, so the reasoning travels with the decision.
   while a finding has no statement here that judges it: `not_affected` with a
   `justification` or `impact_statement`, `affected` with an
   `action_statement`, or `fixed`. Products are named `pkg:oci/ferrotask`
-  and `pkg:cargo/ferrotask-server`, and a statement matches a finding by its
+  and `pkg:cargo/<crate>` (`ferrotask-server`, `ferrotask-tp`,
+  `ferrotask-engine`), and a statement matches a finding by its
   `vulnerability.name` or an `aliases` entry.
 
 ## Documents

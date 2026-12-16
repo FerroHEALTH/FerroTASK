@@ -45,7 +45,7 @@ ignore = [
   # security/vex/rust-advisories.toml. DELETING EVENT: a pgp release on
   # curve25519-dalek 5.1 taken by ferrohealth-openpgp-pq.
   # https://rustsec.org/advisories/RUSTSEC-2026-0620
-  { id = "RUSTSEC-2026-0620", reason = "4.1.3 compiles its AVX-512 backend only on a nightly rustc, and every build uses the pinned stable toolchain" },
+  { id = "RUSTSEC-2026-0620", reason = "no product runs an Edwards scalar multiplication through it, and the release builds on stable compile no AVX-512 backend" },
 ]
 
 [licenses]

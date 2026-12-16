@@ -16,7 +16,6 @@
 
 pub mod governance;
 pub mod project;
-pub mod query;
 pub mod record;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,10 +36,10 @@ use uuid::Uuid;
 
 use crate::api::binding::{self, Page};
 use crate::api::error::{ApiError, proc};
+use crate::api::query::Admits;
 use crate::api::{Api, Routes, Shared, not_found, uid};
 use crate::audit::AccessLog;
 use crate::smart::guard::Acting;
-use query::Admits;
 use record::{View, Viewed};
 
 /// The base path every operator route is mounted under.
@@ -95,58 +94,55 @@ pub struct Viewing {
 /// The routes of the operator API.
 #[must_use]
 pub fn routes() -> Routes {
-    Routes {
-        router: axum::Router::new(),
-        operations: Vec::new(),
-    }
-    .route(
-        &http::Method::GET,
-        "/work_plan_execution",
-        "list_executions",
-        list,
-    )
-    .route(
-        &http::Method::GET,
-        "/work_plan_execution/{uid}",
-        "get_execution",
-        get,
-    )
-    .route(
-        &http::Method::GET,
-        "/work_plan_execution/{uid}/history",
-        "read_history",
-        read_history,
-    )
-    .route(
-        &http::Method::GET,
-        "/deployment",
-        "list_deployments",
-        governance::list_deployments,
-    )
-    .route(
-        &http::Method::GET,
-        "/queue",
-        "read_queues",
-        governance::read_queues,
-    )
-    .route(
-        &http::Method::GET,
-        "/commit_point",
-        "list_commit_points",
-        governance::list_commit_points,
-    )
-    .route(
-        &http::Method::GET,
-        "/acceptance_rate",
-        "read_rates",
-        governance::read_rates,
-    )
-    .route(
-        &http::Method::GET,
-        "/operator_action",
-        "list_operator_actions",
-        governance::list_operator_actions,
-    )
+    Routes::new(&QUERIES)
+        .route(
+            &http::Method::GET,
+            "/work_plan_execution",
+            "list_executions",
+            list,
+        )
+        .route(
+            &http::Method::GET,
+            "/work_plan_execution/{uid}",
+            "get_execution",
+            get,
+        )
+        .route(
+            &http::Method::GET,
+            "/work_plan_execution/{uid}/history",
+            "read_history",
+            read_history,
+        )
+        .route(
+            &http::Method::GET,
+            "/deployment",
+            "list_deployments",
+            governance::list_deployments,
+        )
+        .route(
+            &http::Method::GET,
+            "/queue",
+            "read_queues",
+            governance::read_queues,
+        )
+        .route(
+            &http::Method::GET,
+            "/commit_point",
+            "list_commit_points",
+            governance::list_commit_points,
+        )
+        .route(
+            &http::Method::GET,
+            "/acceptance_rate",
+            "read_rates",
+            governance::read_rates,
+        )
+        .route(
+            &http::Method::GET,
+            "/operator_action",
+            "list_operator_actions",
+            governance::list_operator_actions,
+        )
 }
 
 impl Api {
@@ -232,7 +228,6 @@ struct Listing {
 
 /// Reads the listing parameters of `query`.
 fn listing(query: Option<&str>) -> Result<Listing, ApiError> {
-    LIST_EXECUTIONS.check(query)?;
     let (mut statuses, mut fetch, mut after) = (None::<Vec<String>>, binding::DEFAULT_FETCH, None);
     for (name, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
         match name.as_ref() {
@@ -254,7 +249,7 @@ fn listing(query: Option<&str>) -> Result<Listing, ApiError> {
                     })?;
             }
             "continuation" => after = Some(continuation(&value)?),
-            // `sorted` reads `sort` and `order`, and `check` refused every other name.
+            // `sorted` reads `sort` and `order`; the route's guard refused every other name.
             _ => {}
         }
     }
@@ -396,9 +391,7 @@ pub async fn get(
     api: Shared,
     acting: Acting,
     Path(text): Path<String>,
-    RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
-    GET_EXECUTION.check(query.as_deref())?;
     let execution_id = uid(&text)?;
     let (log, view) = api.view(&acting, "get_execution", Some(&text))?;
     let document = record::viewed(log, view, async {
@@ -462,7 +455,6 @@ pub async fn read_history(
     Path(text): Path<String>,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
-    READ_HISTORY.check(query.as_deref())?;
     let execution_id = uid(&text)?;
     let page = Page::of(query.as_deref())?;
     let (log, view) = api.view(&acting, "read_history", Some(&text))?;
@@ -540,10 +532,10 @@ mod tests {
     use ferrotask_operator_api::sort::{ActionKey, Direction, ExecutionKey, Key as _, Sort};
     use http::StatusCode;
 
-    use super::query::Admits;
     use super::{
         GET_EXECUTION, LIST_EXECUTIONS, READ_HISTORY, continuation, governance, listing, sorted,
     };
+    use crate::api::query::Admits;
 
     /// Asserts that `route` admits each of its parameters once, and refuses
     /// an unknown one and each named-once one given twice, by name.
@@ -572,8 +564,12 @@ mod tests {
     #[test]
     fn list_executions_refuses_an_unknown_or_repeated_parameter() {
         refuses_unknown_and_repeated(LIST_EXECUTIONS);
-        assert!(listing(Some("sort=created&page_size=3")).is_err());
-        assert!(listing(Some("fetch=2&fetch=3")).is_err());
+        assert!(
+            LIST_EXECUTIONS
+                .check(Some("sort=created&page_size=3"))
+                .is_err()
+        );
+        assert!(LIST_EXECUTIONS.check(Some("fetch=2&fetch=3")).is_err());
     }
 
     #[test]

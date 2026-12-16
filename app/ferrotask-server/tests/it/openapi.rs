@@ -10,6 +10,7 @@
 
 use std::collections::BTreeSet;
 
+use http::StatusCode;
 use serde_json::Value;
 
 use ferrotask_operator_api::sort::{
@@ -421,30 +422,93 @@ fn each_operator_list_names_the_keys_it_sorts_by_and_both_directions() {
 }
 
 #[test]
-fn each_operator_route_admits_exactly_the_query_parameters_it_documents() {
-    let [_, (_, document, served)] = surfaces();
-    let admits = ferrotask_server::api::operator::QUERIES;
-    assert_eq!(served.len(), admits.len());
-    for operation in served {
-        let described = &document["paths"][operation.path][operation.method];
-        let id = described["operationId"].as_str().unwrap();
-        let route = admits
-            .iter()
-            .find(|route| route.operation == id)
-            .unwrap_or_else(|| panic!("{id} names no admitted query parameters"));
-        let documented: BTreeSet<&str> = described["parameters"]
-            .as_array()
-            .map_or(&[][..], Vec::as_slice)
-            .iter()
-            .filter(|parameter| parameter["in"] == "query")
-            .map(|parameter| parameter["name"].as_str().unwrap())
-            .collect();
-        assert_eq!(documented, route.names().collect::<BTreeSet<_>>(), "{id}");
-        assert_eq!(
-            "#/components/responses/BadRequest", described["responses"]["400"]["$ref"],
-            "{id} documents the refusal of a parameter it does not admit"
-        );
+fn each_route_admits_exactly_the_query_parameters_it_documents() {
+    for (surface, document, served) in surfaces() {
+        for operation in served {
+            let described = &document["paths"][operation.path][operation.method];
+            let id = described["operationId"].as_str().unwrap();
+            assert_eq!(id, operation.admits.operation, "{surface:?} {id}");
+            let query: Vec<&Value> = described["parameters"]
+                .as_array()
+                .map_or(&[][..], Vec::as_slice)
+                .iter()
+                .filter(|parameter| parameter["in"] == "query")
+                .collect();
+            let named = |repeats: bool| -> BTreeSet<&str> {
+                query
+                    .iter()
+                    .filter(|parameter| {
+                        parameter["description"]
+                            .as_str()
+                            .is_some_and(|text| text.contains("repeat"))
+                            == repeats
+                    })
+                    .map(|parameter| parameter["name"].as_str().unwrap())
+                    .collect()
+            };
+            let admits = operation.admits;
+            assert_eq!(
+                named(false),
+                admits.once.iter().copied().collect::<BTreeSet<_>>(),
+                "{surface:?} {id}: the parameters read once"
+            );
+            assert_eq!(
+                named(true),
+                admits.repeated.iter().copied().collect::<BTreeSet<_>>(),
+                "{surface:?} {id}: the parameters that repeat"
+            );
+            assert!(
+                described["responses"]["400"]["$ref"].is_string(),
+                "{surface:?} {id} documents the refusal of a parameter it does not admit"
+            );
+        }
     }
+}
+
+#[test]
+fn each_route_refuses_an_unknown_and_a_repeated_single_use_parameter_by_name() {
+    for (surface, _, served) in surfaces() {
+        for operation in served {
+            let admits = operation.admits;
+            let id = admits.operation;
+            let every: Vec<String> = admits.names().map(|name| format!("{name}=1")).collect();
+            assert!(
+                admits.check(Some(&every.join("&"))).is_ok(),
+                "{surface:?} {id}"
+            );
+            let unknown = admits.check(Some("page_size=1")).unwrap_err();
+            assert_eq!(StatusCode::BAD_REQUEST, unknown.status(), "{id}");
+            assert!(unknown.message().contains("page_size"), "{id}");
+            for name in admits.once {
+                let twice = admits
+                    .check(Some(&format!("{name}=1&{name}=1")))
+                    .unwrap_err();
+                assert_eq!(StatusCode::BAD_REQUEST, twice.status(), "{id} {name}");
+                assert!(twice.message().contains(name), "{id} {name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_cds_binding_is_every_route_whose_refusal_takes_the_cds_codes() {
+    let document = document();
+    let documented: BTreeSet<&str> = document["paths"]
+        .as_object()
+        .unwrap()
+        .values()
+        .flat_map(|item| item.as_object().unwrap().values())
+        .filter(|operation| {
+            operation["responses"]["400"]["$ref"] == "#/components/responses/CdsBadRequest"
+        })
+        .map(|operation| operation["operationId"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        documented,
+        ferrotask_server::api::query::CDS_BINDING
+            .into_iter()
+            .collect::<BTreeSet<_>>()
+    );
 }
 
 #[test]

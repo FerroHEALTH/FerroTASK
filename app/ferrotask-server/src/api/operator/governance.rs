@@ -28,11 +28,11 @@ use ferrotask_store::commit::waiting;
 use ferrotask_store::deployment::{self, Listed};
 use ferrotask_store::{audit, hook, queue};
 
-use super::query::Admits;
 use super::sorted;
 use crate::api::Shared;
 use crate::api::binding::{self, Page};
 use crate::api::error::{ApiError, proc};
+use crate::api::query::Admits;
 use crate::smart::guard::Acting;
 
 /// The query parameters `list_deployments` admits.
@@ -108,7 +108,6 @@ pub async fn list_deployments(
     _acting: Acting,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
-    LIST_DEPLOYMENTS.check(query.as_deref())?;
     let page = Page::of(query.as_deref())?;
     let sort = sorted::<DeploymentKey>(query.as_deref())?;
     let mut conn = api
@@ -133,12 +132,7 @@ pub async fn list_deployments(
 ///
 /// [`crate::api::error::proc::REQUEST`] for any query parameter, and
 /// [`crate::api::error::proc::UNAVAILABLE`] when the store fails.
-pub async fn read_queues(
-    api: Shared,
-    _acting: Acting,
-    RawQuery(query): RawQuery,
-) -> Result<Response, ApiError> {
-    READ_QUEUES.check(query.as_deref())?;
+pub async fn read_queues(api: Shared, _acting: Acting) -> Result<Response, ApiError> {
     let report = queue::depths(api.store.pool())
         .await
         .map_err(|error| ApiError::store(&error))?;
@@ -186,7 +180,6 @@ pub async fn list_commit_points(
     _acting: Acting,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
-    LIST_COMMIT_POINTS.check(query.as_deref())?;
     let states = waiting_states(query.as_deref())?;
     let page = Page::of(query.as_deref())?;
     let commit_points = waiting::points(api.store.pool(), &states, page.window())
@@ -222,7 +215,6 @@ pub async fn read_rates(
     _acting: Acting,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
-    READ_RATES.check(query.as_deref())?;
     let sort = sorted::<RateKey>(query.as_deref())?;
     let rates = hook::rates(api.store.pool(), sort)
         .await
@@ -244,7 +236,6 @@ pub async fn list_operator_actions(
     _acting: Acting,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
-    LIST_OPERATOR_ACTIONS.check(query.as_deref())?;
     let page = Page::of(query.as_deref())?;
     let sort = sorted::<ActionKey>(query.as_deref())?;
     let actions = audit::actions(api.store.pool(), sort, page.window())
