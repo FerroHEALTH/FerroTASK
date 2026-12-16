@@ -58,9 +58,11 @@ jobs:
           # (.claude/rules/ci-cd.md).
           cache: false
           rustflags: ""
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
-        with:
-          tool: cargo-fuzz@0.13.2
+      # install-action has no cargo-fuzz manifest and would fall back to
+      # cargo-binstall with no checksum; cargo install checks the crate against
+      # the crates.io index checksum and builds it with its own lock file.
+      - name: Install cargo-fuzz
+        run: cargo +nightly install --locked cargo-fuzz --version 0.13.2
       - name: Run the target over its seeds
         env:
           TARGET: ${{ matrix.target }}
@@ -69,9 +71,9 @@ jobs:
           set -euo pipefail
           mkdir -p "fuzz/corpus/${TARGET}"
           cp "fuzz/seeds/${TARGET}"/* "fuzz/corpus/${TARGET}/"
-          # The prebuilt cargo-fuzz binary is a musl build and defaults to the
-          # triple it was compiled for; AddressSanitizer refuses a statically
-          # linked libc, so the runner's gnu triple is named explicitly. The
+          # cargo-fuzz defaults to the triple it was built for, and
+          # AddressSanitizer refuses a statically linked libc, so the runner's
+          # gnu triple is named explicitly whatever built the tool. The
           # repository's rust-toolchain.toml pins stable, so +nightly names
           # the toolchain the sanitizer flags need.
           cargo +nightly fuzz run --target x86_64-unknown-linux-gnu \
