@@ -170,7 +170,8 @@ compose_version() {
 # docs/VERSIONS.md and the image tag compose.yaml pulls.
 check_version() {
   local required fail=0
-  for required in Cargo.toml app/ferrotask-server/Cargo.toml docs/VERSIONS.md compose.yaml; do
+  local crate
+  for required in Cargo.toml app/ferrotask-server/Cargo.toml app/ferrotask-console/Cargo.toml docs/VERSIONS.md compose.yaml; do
     if [[ ! -f "$required" ]]; then
       echo "::error::${required} is missing at ${TAG}, so this release cannot be cut." >&2
       return 1
@@ -191,10 +192,12 @@ check_version() {
   declared "the root Cargo.toml [workspace.package] version" "$(workspace_version)"
   declared "the docs/VERSIONS.md product-version row" "$(matrix_version)"
   declared "the compose.yaml ghcr.io/ferrohealth/ferrotask and ferrotask-console tag defaults" "$(compose_version)"
-  if ! grep -qE '^version\.workspace[[:space:]]*=[[:space:]]*true' app/ferrotask-server/Cargo.toml; then
-    echo "::error::app/ferrotask-server/Cargo.toml does not take the workspace version, so the binary's --version would differ from the tag." >&2
-    fail=1
-  fi
+  for crate in app/ferrotask-server app/ferrotask-console; do
+    if ! grep -qE '^version\.workspace[[:space:]]*=[[:space:]]*true' "$crate/Cargo.toml"; then
+      echo "::error::$crate/Cargo.toml does not take the workspace version, so the binary's --version would differ from the tag." >&2
+      fail=1
+    fi
+  done
   [[ "$fail" -eq 0 ]]
 }
 
@@ -339,9 +342,10 @@ self_test_notes() {
 self_test_version() {
   local tmp
   tmp="$(mktemp -d)"
-  mkdir -p "$tmp/app/ferrotask-server" "$tmp/docs"
+  mkdir -p "$tmp/app/ferrotask-server" "$tmp/app/ferrotask-console" "$tmp/docs"
   printf '%s\n' '[workspace.package]' 'version = "1.2.3"' >"$tmp/Cargo.toml"
   printf '%s\n' '[package]' 'name = "ferrotask-server"' 'version.workspace = true' >"$tmp/app/ferrotask-server/Cargo.toml"
+  printf '%s\n' '[package]' 'name = "ferrotask-console"' 'version.workspace = true' >"$tmp/app/ferrotask-console/Cargo.toml"
   printf '%s\n' '| Item | Pin |' '|---|---|' '| Product version | `1.2.3` |' >"$tmp/docs/VERSIONS.md"
   printf '%s\n' 'services:' '  ferrotask:' '    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-1.2.3}' >"$tmp/compose.yaml"
   expect "every file at the tag's version passes" \
@@ -366,6 +370,13 @@ self_test_version() {
   printf '%s\n' 'services:' '  ferrotask:' '    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-1.2.3}' >"$tmp/compose.yaml"
   printf '%s\n' '[package]' 'name = "ferrotask-server"' 'version = "0.0.0"' >"$tmp/app/ferrotask-server/Cargo.toml"
   expect "a server crate with its own version is refused" \
+    "$( (cd "$tmp" && TAG=v1.2.3 VERSION=1.2.3 check_version) >/dev/null 2>&1 && echo passed || echo "$refused")" "$refused"
+  printf '%s\n' '[package]' 'name = "ferrotask-server"' 'version.workspace = true' >"$tmp/app/ferrotask-server/Cargo.toml"
+  printf '%s\n' '[package]' 'name = "ferrotask-console"' 'version = "0.0.0"' >"$tmp/app/ferrotask-console/Cargo.toml"
+  expect "a console crate with its own version is refused" \
+    "$( (cd "$tmp" && TAG=v1.2.3 VERSION=1.2.3 check_version) >/dev/null 2>&1 && echo passed || echo "$refused")" "$refused"
+  rm "$tmp/app/ferrotask-console/Cargo.toml"
+  expect "a missing console crate is refused" \
     "$( (cd "$tmp" && TAG=v1.2.3 VERSION=1.2.3 check_version) >/dev/null 2>&1 && echo passed || echo "$refused")" "$refused"
   rm -rf "$tmp"
 }

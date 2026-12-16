@@ -12,17 +12,17 @@
 #
 #   build.sh revision
 #       Prints the commit being built, the checkout's HEAD, and records it as
-#       FERROTASK_GIT_SHA for the later steps: the server reads it at compile
-#       time and names it as the usage report's git_sha.
+#       FERROTASK_GIT_SHA for the later steps: both binaries read it at
+#       compile time, the server to name it as the usage report's git_sha and
+#       the console to report it in `--version`.
 #   build.sh build <binary> <target>
 #       Builds <binary> for <target> with cargo auditable, --release and
 #       --locked, from the package its crate directory names.
 #   build.sh package <binary> <tag> <target>
 #       Packages target/<target>/release/<binary>, stripped, with LICENSE,
 #       NOTICE and README.md as <binary>-<tag>-<target>.tar.gz, a flat
-#       archive, and writes its sha256sum beside it. It refuses a server
-#       binary that does not carry the revision FERROTASK_GIT_SHA names; the
-#       console reports no revision, so it carries none to check.
+#       archive, and writes its sha256sum beside it. It refuses a binary that
+#       does not carry the revision FERROTASK_GIT_SHA names.
 #   build.sh sboms <binary> <tag> <target>
 #       Writes the two SBOMs of that tarball: the CycloneDX document of the
 #       binary's source graph (<binary>-<tag>-<target>.cdx.json) and the SPDX
@@ -104,13 +104,11 @@ package() {
   asset="${name}-${tag}-${target}.tar.gz"
   binary="target/${target}/release/${name}"
   [[ -x "$binary" ]] || die "$binary is missing: build it first"
-  # A release server reports the commit it was built from, never 0000000.
-  if [[ "$name" == ferrotask ]]; then
-    [[ "$revision" =~ $REVISION_RE ]] ||
-      die "FERROTASK_GIT_SHA does not name the commit being built: run build.sh revision before the build"
-    grep -qaF "$revision" "$binary" ||
-      die "$binary does not carry the revision $revision: build it with FERROTASK_GIT_SHA set"
-  fi
+  # A release binary reports the commit it was built from.
+  [[ "$revision" =~ $REVISION_RE ]] ||
+    die "FERROTASK_GIT_SHA does not name the commit being built: run build.sh revision before the build"
+  grep -qaF "$revision" "$binary" ||
+    die "$binary does not carry the revision $revision: build it with FERROTASK_GIT_SHA set"
   work="$(mktemp -d)"
   cp "$binary" "$work/$name"
   cp LICENSE NOTICE README.md "$work/"
@@ -229,15 +227,25 @@ self_test() {
     echo "self-test: a binary that does not carry the named revision was accepted" >&2
     failures=1
   fi
-  # The console reports no revision, so it packages with none named, and
-  # stages beside the server under its own name.
+  # The console carries the revision as the server does, and stages beside
+  # the server under its own name.
   printf '#!/bin/sh\necho console fixture\n' >"$tmp/repo/target/x86_64-unknown-linux-musl/release/ferrotask-console"
+  chmod +x "$tmp/repo/target/x86_64-unknown-linux-musl/release/ferrotask-console"
+  if (cd "$tmp/repo" && GITHUB_ENV="" FERROTASK_GIT_SHA="$commit" bash "$self" package ferrotask-console v9.9.9 x86_64-unknown-linux-musl) >/dev/null 2>&1; then
+    echo "self-test: a console that does not carry the named revision was accepted" >&2
+    failures=1
+  fi
+  if (cd "$tmp/repo" && GITHUB_ENV="" bash "$self" package ferrotask-console v9.9.9 x86_64-unknown-linux-musl) >/dev/null 2>&1; then
+    echo "self-test: a console packaged with no revision named was accepted" >&2
+    failures=1
+  fi
+  printf '#!/bin/sh\necho console fixture %s\n' "$commit" >"$tmp/repo/target/x86_64-unknown-linux-musl/release/ferrotask-console"
   cp "$tmp/repo/target/x86_64-unknown-linux-musl/release/ferrotask-console" "$tmp/repo/target/aarch64-unknown-linux-musl/release/ferrotask-console"
   chmod +x "$tmp/repo/target/"*/release/ferrotask-console
   (
     cd "$tmp/repo"
-    GITHUB_ENV="" bash "$self" package ferrotask-console v9.9.9 x86_64-unknown-linux-musl >/dev/null
-    GITHUB_ENV="" bash "$self" package ferrotask-console v9.9.9 aarch64-unknown-linux-musl >/dev/null
+    GITHUB_ENV="" FERROTASK_GIT_SHA="$commit" bash "$self" package ferrotask-console v9.9.9 x86_64-unknown-linux-musl >/dev/null
+    GITHUB_ENV="" FERROTASK_GIT_SHA="$commit" bash "$self" package ferrotask-console v9.9.9 aarch64-unknown-linux-musl >/dev/null
   ) || {
     echo "self-test: packaging the console was refused" >&2
     failures=1
