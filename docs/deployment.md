@@ -265,10 +265,13 @@ view of an instance writes an access record naming the operator,
 the patient summary category and each EHR it showed, at the CDR the `cdr`
 runtime setting names, with FerroTASK at `[auth] public_url` as the origin.
 Without `[auth] public_url`, or when the record cannot be stored, the view
-answers `503` and shows nothing. The settings (the `automation` group holds
-the deployment switch), halts, held commit points, change requests and
-artefacts with their approvals, grants and load reports stay at their one
-address in the REST API above, under their own scopes and roles.
+answers `503` and shows nothing. `/commit_point` lists the commit points
+in `commit pending` and `held` with the CDR status, the typed refusal class
+and the request id of each one's last attempt, never an error body. The
+settings (the `automation` group holds the deployment switch), halts, the
+release or discard of a held commit point, change requests and artefacts
+with their approvals, grants and load reports stay at their one address in
+the REST API above, under their own scopes and roles.
 
 | Method | Route | Scope | Resource | Who, beside the scope |
 |---|---|---|---|---|
@@ -277,6 +280,7 @@ address in the REST API above, under their own scopes and roles.
 | `GET` | `/work_plan_execution/{uid}/history` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/deployment` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/queue` | `user/admin-operator.r` | the area `operator` | an operator |
+| `GET` | `/commit_point` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/acceptance_rate` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/operator_action` | `user/admin-operator.r` | the area `operator` | an operator |
 
