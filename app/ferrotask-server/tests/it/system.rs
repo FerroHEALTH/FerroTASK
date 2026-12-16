@@ -111,14 +111,163 @@ fn the_proc_classes_claimed_are_those_its_passing_cases_show_and_the_rest_bindin
         };
         shown.extend(classes.iter().map(|class| (*class).to_owned()));
     }
-    // NOTE: no specification governs this: our own design; R is shown by this crate's REST cases (api_e2e, openapi), which the TP corpus does not hold.
-    assert!(
-        root()
-            .join("app/ferrotask-server/tests/it/api_e2e/mod.rs")
-            .exists()
+    shown.extend(Ci::read().shown(PROC));
+    assert_eq!(claimed(PROC), shown);
+}
+
+/// The PROC draft's name in the profile.
+const PROC: &str = "openehr_proc 2.0.0-draft";
+
+/// The CDS draft's name in the profile.
+const CDS: &str = "openehr_cds 3.0.0-draft";
+
+// NOTE: no specification governs this: our own design; the corpora hold no binding case, so each binding class is shown by one nextest suite of this crate's `it` binary.
+const BINDINGS: [(&str, &str, &str); 3] = [
+    (PROC, "R", "api_e2e"),
+    (CDS, "CDS-Hooks", "hooks_e2e"),
+    (CDS, "REST", "cds_binding_e2e"),
+];
+
+/// What CI's nextest run reads: the `it` binary's module list, each
+/// suite's sources, the workflow and the change detector.
+struct Ci {
+    /// `tests/it/main.rs`.
+    binary: String,
+    /// The sources of each module, by its name.
+    suites: std::collections::BTreeMap<String, String>,
+    /// `.github/workflows/ci.yml`.
+    workflow: String,
+    /// `scripts/checks/affected.sh`.
+    affected: String,
+}
+
+impl Ci {
+    /// The repository as it stands.
+    fn read() -> Self {
+        let it = root().join("app/ferrotask-server/tests/it");
+        let read = |path: std::path::PathBuf| std::fs::read_to_string(path).unwrap();
+        let mut suites = std::collections::BTreeMap::new();
+        for (_, _, suite) in BINDINGS {
+            let file = it.join(format!("{suite}.rs"));
+            let sources = if file.exists() {
+                read(file)
+            } else {
+                let folder = it.join(suite);
+                let mut text = String::new();
+                for entry in std::fs::read_dir(&folder).into_iter().flatten() {
+                    let path = entry.unwrap().path();
+                    if path.extension().is_some_and(|extension| extension == "rs") {
+                        text.push_str(&read(path));
+                    }
+                }
+                text
+            };
+            suites.insert(suite.to_owned(), sources);
+        }
+        Self {
+            binary: read(it.join("main.rs")),
+            suites,
+            workflow: read(root().join(".github/workflows/ci.yml")),
+            affected: read(root().join("scripts/checks/affected.sh")),
+        }
+    }
+
+    /// Whether CI's nextest run reaches `suite` and finds a test in it.
+    fn runs(&self, suite: &str) -> bool {
+        let declared = self
+            .binary
+            .lines()
+            .any(|line| line.trim() == format!("mod {suite};"));
+        let sources = self.suites.get(suite).map_or("", String::as_str);
+        let attribute = |line: &str| {
+            let line = line.trim();
+            line == "#[test]" || line == "#[tokio::test]"
+        };
+        let tests = sources.lines().filter(|line| attribute(line)).count();
+        let ignored = sources
+            .lines()
+            .filter(|line| line.trim().starts_with("#[ignore"))
+            .count();
+        // NOTE: no specification governs this: our own design; a suite behind `FERROTASK_E2E` runs only in CI's `e2e` job, over the packages `affected.sh` names.
+        let lane = if suite.ends_with("_e2e") {
+            self.workflow.contains("FERROTASK_E2E: \"1\"")
+                && self
+                    .affected
+                    .lines()
+                    .find_map(|line| line.strip_prefix("readonly E2E_PACKAGES="))
+                    .is_some_and(|packages| {
+                        packages
+                            .trim_matches('"')
+                            .split(' ')
+                            .any(|package| package == "ferrotask-server")
+                    })
+        } else {
+            true
+        };
+        declared
+            && tests > ignored
+            && lane
+            && self.workflow.contains("cargo nextest run --workspace")
+    }
+
+    /// The binding classes of `draft` whose suite CI runs.
+    fn shown(&self, draft: &str) -> BTreeSet<String> {
+        BINDINGS
+            .iter()
+            .filter(|(of, _, suite)| *of == draft && self.runs(suite))
+            .map(|(_, class, _)| (*class).to_owned())
+            .collect()
+    }
+}
+
+#[test]
+fn each_binding_class_is_shown_by_a_suite_ci_runs() {
+    let ci = Ci::read();
+    for (draft, class, suite) in BINDINGS {
+        assert!(
+            ci.runs(suite),
+            "{draft} {class}: CI runs no test of {suite}"
+        );
+    }
+}
+
+#[test]
+fn a_suite_the_binary_does_not_declare_drops_its_class() {
+    let mut ci = Ci::read();
+    ci.binary = ci.binary.replace("mod hooks_e2e;", "");
+    assert_eq!(
+        BTreeSet::from([String::from("REST")]),
+        ci.shown(CDS),
+        "CDS-Hooks leaves the profile with its suite"
     );
-    shown.insert(String::from("R"));
-    assert_eq!(claimed("openehr_proc 2.0.0-draft"), shown);
+}
+
+#[test]
+fn a_suite_with_no_test_drops_its_class() {
+    let mut ci = Ci::read();
+    ci.suites.insert(
+        String::from("cds_binding_e2e"),
+        String::from("fn no_test() {}\n"),
+    );
+    assert_eq!(BTreeSet::from([String::from("CDS-Hooks")]), ci.shown(CDS));
+}
+
+#[test]
+fn a_suite_whose_tests_are_all_ignored_drops_its_class() {
+    let mut ci = Ci::read();
+    ci.suites.insert(
+        String::from("api_e2e"),
+        String::from("#[test]\n#[ignore]\nfn ignored() {}\n"),
+    );
+    assert!(ci.shown(PROC).is_empty(), "R leaves the profile");
+}
+
+#[test]
+fn a_container_suite_ci_does_not_run_drops_its_class() {
+    let mut ci = Ci::read();
+    ci.workflow = ci.workflow.replace("FERROTASK_E2E: \"1\"", "");
+    assert!(ci.shown(PROC).is_empty(), "R leaves the profile");
+    assert!(ci.shown(CDS).is_empty(), "both CDS bindings leave it");
 }
 
 // NOTE: CDS 3.0.0 draft, master13 "Conformance classes": load, request and evaluation cases show Core, the retrieve service Data, the automation cases Automation.
@@ -134,15 +283,8 @@ fn the_cds_classes_claimed_are_those_its_passing_cases_show_and_the_bindings() {
         };
         shown.insert(class.to_owned());
     }
-    // NOTE: no specification governs this: our own design; CDS-Hooks and REST are shown by this crate's hooks and REST cases, which the CDS corpus does not hold.
-    for (class, witness) in [
-        ("CDS-Hooks", "app/ferrotask-server/tests/it/hooks_e2e.rs"),
-        ("REST", "app/ferrotask-server/tests/it/api_e2e/mod.rs"),
-    ] {
-        assert!(root().join(witness).exists(), "{class} by {witness}");
-        shown.insert(class.to_owned());
-    }
-    assert_eq!(claimed("openehr_cds 3.0.0-draft"), shown);
+    shown.extend(Ci::read().shown(CDS));
+    assert_eq!(claimed(CDS), shown);
 }
 
 // NOTE: ITS-REST 1.1.0 System API, "Options": the route declares `security: []`, so it answers without a token.
