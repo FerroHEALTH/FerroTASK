@@ -65,7 +65,7 @@ headers = { authorization = "Bearer @TOKEN@" }
 # A `patient-view` call of the arm's CDS client for one of the 200 seeded
 # patients, its JWT signed with the key the arm made (CDS Hooks 2.0.1,
 # "Calling a CDS Service", "Trusting CDS Clients"); the deployed module
-# reads the patient's notes and answers its card.
+# runs its stored query over the patient's notes, of which the seed holds none.
 [[requests]]
 group = "hooks"
 method = "POST"

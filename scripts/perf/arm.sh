@@ -17,9 +17,13 @@ if [ "$FERROHEALTH_PERF_ARM" = base ]; then
 fi
 release="$FERROHEALTH_PERF_DIR/target/release"
 dir="$FERROHEALTH_PERF_DIR/target/perf-arm"
+# The report upload carries the checkout's target/perf, so both arms write
+# their diagnostics there.
+diagnostics="${GITHUB_WORKSPACE:-$FERROHEALTH_PERF_DIR}/target/perf/arm-$FERROHEALTH_PERF_ARM"
 mkdir -p "$dir"
 FERROTASK_E2E=1 nohup "$release/ferrotask-bench" perf-arm --binary "$release/ferrotask" \
-  --dir "$dir" --port "$port" --values "$FERROHEALTH_PERF_VALUES" >"$dir/arm.log" 2>&1 &
+  --dir "$dir" --port "$port" --values "$FERROHEALTH_PERF_VALUES" \
+  --diagnostics "$diagnostics" >"$dir/arm.log" 2>&1 &
 arm=$!
 until [ -s "$FERROHEALTH_PERF_VALUES" ]; do
   if ! kill -0 "$arm" 2>/dev/null; then
