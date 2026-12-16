@@ -29,8 +29,9 @@ use tempfile::TempDir;
 
 use crate::hooks_e2e::{Bed, binding, registering, stub_adapter};
 use crate::hooks_module::uploaded;
-use crate::hooks_module::{MODULE_ID, SIGNER, Signed, signed};
+use crate::hooks_module::{Signed, signed};
 use crate::settings_e2e::{admitted, stores};
+use ferrotask_testkit::module::{MODULE_ID, SIGNER};
 
 struct NoPlans;
 

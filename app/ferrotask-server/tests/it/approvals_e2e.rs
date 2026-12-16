@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use reqwest::Method;
 
 use crate::api_e2e::{Case, case, code, trusting};
-use crate::hooks_module::{MODULE_ID as SIGNED_ID, Signed, signed};
+use crate::hooks_module::{Signed, signed};
 use crate::settings_e2e::admitted;
 
 /// The work plan the journey loads.
@@ -382,7 +382,12 @@ async fn a_published_module_loads_only_under_a_trusted_key() {
         refused.to_string().contains("L-SIGNATURE"),
         "the refusal names its load code: {refused}"
     );
-    let (status, _) = case.get(&format!("/definition/{SIGNED_ID}")).await;
+    let (status, _) = case
+        .get(&format!(
+            "/definition/{}",
+            ferrotask_testkit::module::MODULE_ID
+        ))
+        .await;
     assert_eq!(
         StatusCode::NOT_FOUND,
         status,
@@ -396,7 +401,11 @@ async fn a_published_module_loads_only_under_a_trusted_key() {
         status,
         "a module signed under the trusted key loads: {loaded}"
     );
-    assert_eq!(SIGNED_ID, loaded["declared_id"], "{loaded}");
+    assert_eq!(
+        ferrotask_testkit::module::MODULE_ID,
+        loaded["declared_id"],
+        "{loaded}"
+    );
 }
 
 #[tokio::test]
@@ -417,7 +426,12 @@ async fn a_published_module_uploaded_through_the_api_is_served_by_the_hooks_cata
     let body: Value = serde_json::from_str(&module.text).unwrap();
     let (status, loaded) = case.post("/definition", &body).await;
     assert_eq!(StatusCode::CREATED, status, "{loaded}");
-    let (status, read) = case.get(&format!("/definition/{SIGNED_ID}")).await;
+    let (status, read) = case
+        .get(&format!(
+            "/definition/{}",
+            ferrotask_testkit::module::MODULE_ID
+        ))
+        .await;
     assert_eq!(StatusCode::OK, status, "{read}");
     assert_eq!(
         body["authentication"], read["definition"]["authentication"],
@@ -426,7 +440,13 @@ async fn a_published_module_uploaded_through_the_api_is_served_by_the_hooks_cata
     let (status, _, approved) = case
         .act(
             Some("approver"),
-            (Method::POST, &format!("/definition/{SIGNED_ID}/approval")),
+            (
+                Method::POST,
+                &format!(
+                    "/definition/{}/approval",
+                    ferrotask_testkit::module::MODULE_ID
+                ),
+            ),
             (None, None),
             Some(&json!({
                 "_type": "APPROVAL",

@@ -16,8 +16,9 @@ use serde_json::{Value, json};
 use crate::api_e2e::{Case, case, code, send, serve_as};
 use crate::cds_binding_e2e::{request, served};
 use crate::commit_e2e::adapter;
-use crate::hooks_module::{MODULE_ID, signed, uploaded};
+use crate::hooks_module::{signed, uploaded};
 use crate::settings_e2e::{admitted, deviates_on_ehrbase};
+use ferrotask_testkit::module::MODULE_ID;
 
 // NOTE: FerroHEALTH governance profile, "Deployments": a DELETE of the latest version_uid withdraws the deployment, which then serves nothing.
 #[tokio::test]
