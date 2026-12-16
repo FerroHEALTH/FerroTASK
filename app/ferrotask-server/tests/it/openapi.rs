@@ -216,6 +216,7 @@ fn every_change_names_if_match_and_answers_a_missing_one_400_and_a_stale_one_412
         ("/task_execution/{uid}/transition", "post"),
         ("/work_plan_execution/{uid}/status", "post"),
         ("/deployment/{deployment_id}", "put"),
+        ("/deployment/{deployment_id}", "delete"),
     ] {
         let operation = &document["paths"][path][method];
         let parameters = operation["parameters"].as_array().unwrap();

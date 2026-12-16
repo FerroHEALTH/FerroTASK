@@ -227,6 +227,7 @@ mod tests {
 
     use super::Grant;
     use crate::api::BASE;
+    use crate::smart::table::Family;
 
     /// The grant of `scope` for a `method` request on `route`.
     fn grant(scope: &str, honoured: Honoured, method: &Method, route: &str) -> Grant {
@@ -302,6 +303,39 @@ mod tests {
             .authorise("org.example::sepsis.v1.0.0", Some("ehr-1"))
             .unwrap_err();
         assert_eq!("B-FORBIDDEN", refused.codes()[0].code());
+    }
+
+    // NOTE: FerroHEALTH governance profile, "Routes and codes": the d permission of the module- scope covers withdrawing a deployment.
+    #[test]
+    fn a_deployment_withdrawal_needs_the_d_permission_of_its_family() {
+        let route = "/deployment/{deployment_id}";
+        let module = "org.example::sepsis.v1.0.0";
+        let granted = grant(
+            "user/module-*.d",
+            Honoured::default(),
+            &Method::DELETE,
+            route,
+        );
+        assert!(granted.authorise_as(Family::Module, module).is_ok());
+        let refused = grant(
+            "user/module-*.crus",
+            Honoured::default(),
+            &Method::DELETE,
+            route,
+        )
+        .authorise_as(Family::Module, module)
+        .unwrap_err();
+        assert_eq!(http::StatusCode::FORBIDDEN, refused.status());
+        assert_eq!("B-FORBIDDEN", refused.codes()[0].code());
+        let plan = grant(
+            "user/plan-*.crus",
+            Honoured::default(),
+            &Method::DELETE,
+            route,
+        )
+        .authorise_as(Family::Plan, "org.example::plan.v1.0.0")
+        .unwrap_err();
+        assert_eq!("P-FORBIDDEN", plan.codes()[0].code());
     }
 
     #[test]

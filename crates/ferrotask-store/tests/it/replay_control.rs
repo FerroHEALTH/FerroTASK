@@ -182,6 +182,7 @@ async fn a_replayed_deployment_version_is_written_again_with_its_settings() {
                 artefact_hash: &ARTEFACT,
                 settings: &settings,
                 set_by: "operator",
+                withdrawn: false,
             },
             application(),
             UNREAD,

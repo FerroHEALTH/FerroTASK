@@ -16,14 +16,15 @@
 //! succeeded, so a failure leaves no current deployment. The readiness is
 //! read again under the deployment lock in the writing transaction, so an
 //! approval retired or a halt set while the queries were registered
-//! refuses the write. No specification governs deployment: our own design.
+//! refuses the write. [`Deployer::withdraw`] ends a deployment by a version
+//! that binds what its latest binds, marked withdrawn. refuses the write. No specification governs deployment: our own design.
 
 use std::sync::Arc;
 
 use ferrotask_engine::cdr::{CdrPort, Query, StoredQuery};
 use ferrotask_engine::change::watch::WatchSpec;
 use ferrotask_store::deployment::{
-    DeploymentError, DeploymentId, NewVersion, Unready, Written, lock, readiness, write,
+    DeploymentError, DeploymentId, NewVersion, Unready, Written, current, lock, readiness, write,
 };
 use ferrotask_store::store::Store;
 
@@ -402,12 +403,62 @@ impl Deployer {
                 artefact_hash: &request.artefact_hash,
                 settings: &settings,
                 set_by: request.set_by,
+                withdrawn: false,
             },
             self.lane.signer(),
             self.lane.view(),
         )
         .await?;
         tx.commit().await.map_err(DeploymentError::Store)?;
+        self.lane.committed();
+        Ok(written)
+    }
+
+    /// Withdraws the deployment `id`, whose latest version must be `latest`,
+    /// for `set_by`: writes the next version, binding the artefact and
+    /// settings of the latest one and marked withdrawn, with its journal
+    /// entry (the FerroHEALTH governance profile, "Deployments").
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DeploymentError::UnknownDeployment`] for no such
+    /// deployment, [`DeploymentError::Withdrawn`] for one withdrawn
+    /// already, [`DeploymentError::Stale`] when `latest` is not its latest
+    /// version, and [`DeploymentError::Store`] or
+    /// [`DeploymentError::Journal`] when the store refuses the write.
+    pub async fn withdraw(
+        &self,
+        id: &DeploymentId,
+        latest: i32,
+        set_by: &str,
+    ) -> Result<Written, DeploymentError> {
+        let mut tx = self.store.pool().begin().await?;
+        lock(&mut tx).await?;
+        let found = current(&mut tx, id)
+            .await?
+            .ok_or_else(|| DeploymentError::UnknownDeployment(id.clone()))?;
+        let artefact_hash: [u8; 32] = found
+            .artefact_hash
+            .as_slice()
+            .try_into()
+            .map_err(|_not_32_bytes| DeploymentError::ArtefactHash)?;
+        let settings = serde_json::value::RawValue::from_string(found.settings)
+            .map_err(|error| DeploymentError::Store(sqlx::Error::Decode(Box::new(error))))?;
+        let written = write(
+            &mut tx,
+            &NewVersion {
+                deployment: Some(id),
+                preceding: Some(latest),
+                artefact_hash: &artefact_hash,
+                settings: &settings,
+                set_by,
+                withdrawn: true,
+            },
+            self.lane.signer(),
+            self.lane.view(),
+        )
+        .await?;
+        tx.commit().await?;
         self.lane.committed();
         Ok(written)
     }

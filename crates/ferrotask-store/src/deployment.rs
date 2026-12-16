@@ -108,6 +108,9 @@ pub enum DeploymentError {
     /// The deployment id names no deployment.
     #[error("no deployment {0} exists")]
     UnknownDeployment(DeploymentId),
+    /// The deployment is withdrawn, so it takes no further version.
+    #[error("the deployment {0} is withdrawn")]
+    Withdrawn(DeploymentId),
     /// The deployment's latest version is not the one the change names.
     #[error("the deployment's latest version is {latest}, not {preceding}")]
     Stale {
@@ -180,6 +183,9 @@ pub struct NewVersion<'a> {
     pub settings: &'a RawValue,
     /// The subject of the person who set it.
     pub set_by: &'a str,
+    /// Whether the version withdraws the deployment, which then serves
+    /// nothing and takes no further version.
+    pub withdrawn: bool,
 }
 
 /// A written deployment version.
@@ -204,6 +210,7 @@ struct Entry<'a> {
     #[serde(borrow)]
     settings: &'a RawValue,
     set_by: &'a str,
+    withdrawn: bool,
 }
 
 /// The advisory lock that serialises the versions of every deployment.
@@ -229,7 +236,8 @@ pub async fn lock(tx: &mut Transaction<'_, Postgres>) -> Result<(), DeploymentEr
 /// # Errors
 ///
 /// Returns [`DeploymentError::UnknownDeployment`] when `new` names a
-/// deployment that does not exist, [`DeploymentError::Stale`] when its
+/// deployment that does not exist, [`DeploymentError::Withdrawn`] when it
+/// is withdrawn, [`DeploymentError::Stale`] when its
 /// latest version is not `new.preceding`, [`DeploymentError::Journal`] when the
 /// entry cannot be written, which refuses the change, and
 /// [`DeploymentError::Store`] when a statement fails.
@@ -247,14 +255,18 @@ pub async fn write(
             (DeploymentId::new(id), 1)
         }
         Some(existing) => {
-            let latest: Option<i32> = sqlx::query_scalar(
-                "SELECT max(version) FROM deployment WHERE deployment_id = $1::uuid",
+            let found: Option<(i32, bool)> = sqlx::query_as(
+                "SELECT version, withdrawn FROM deployment WHERE deployment_id = $1::uuid \
+                 ORDER BY version DESC LIMIT 1",
             )
             .bind(existing.as_str())
-            .fetch_one(&mut **tx)
+            .fetch_optional(&mut **tx)
             .await?;
-            let latest =
-                latest.ok_or_else(|| DeploymentError::UnknownDeployment(existing.clone()))?;
+            let (latest, withdrawn) =
+                found.ok_or_else(|| DeploymentError::UnknownDeployment(existing.clone()))?;
+            if withdrawn {
+                return Err(DeploymentError::Withdrawn(existing.clone()));
+            }
             if let Some(preceding) = new.preceding
                 && preceding != latest
             {
@@ -273,6 +285,7 @@ pub async fn write(
         artefact_hash: hex::encode(new.artefact_hash),
         settings: new.settings,
         set_by: new.set_by,
+        withdrawn: new.withdrawn,
     })
     .map_err(DeploymentError::Frame)?;
     let appended = append(tx, signer, &entry, view).await?;
@@ -295,13 +308,14 @@ async fn insert(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, \
-         journal_entry) VALUES ($1::uuid, $2, $3, $4::jsonb, $5, $6)",
+         withdrawn, journal_entry) VALUES ($1::uuid, $2, $3, $4::jsonb, $5, $6, $7)",
     )
     .bind(deployment.as_str())
     .bind(version)
     .bind(new.artefact_hash.as_slice())
     .bind(new.settings.get())
     .bind(new.set_by)
+    .bind(new.withdrawn)
     .bind(entry_hash.as_slice())
     .execute(conn)
     .await?;
@@ -349,6 +363,7 @@ pub async fn replay(
             artefact_hash: &artefact_hash,
             settings: read.settings,
             set_by: read.set_by,
+            withdrawn: read.withdrawn,
         },
         entry_hash,
     )
@@ -369,6 +384,8 @@ pub struct Current {
     pub set_by: String,
     /// When it was written, RFC 3339 in UTC.
     pub set_at: String,
+    /// Whether it withdraws the deployment.
+    pub withdrawn: bool,
 }
 
 /// Returns the current version of `deployment`, `None` when it has none.
@@ -380,21 +397,22 @@ pub async fn current(
     conn: &mut PgConnection,
     deployment: &DeploymentId,
 ) -> Result<Option<Current>, DeploymentError> {
-    let row: Option<(i32, Vec<u8>, String, String, String)> = sqlx::query_as(
+    let row: Option<(i32, Vec<u8>, String, String, String, bool)> = sqlx::query_as(
         "SELECT version, artefact_hash, settings::text, set_by, \
-         to_char(set_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
+         to_char(set_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), withdrawn \
          FROM deployment WHERE deployment_id = $1::uuid ORDER BY version DESC LIMIT 1",
     )
     .bind(deployment.as_str())
     .fetch_optional(&mut *conn)
     .await?;
     Ok(row.map(
-        |(version, artefact_hash, settings, set_by, set_at)| Current {
+        |(version, artefact_hash, settings, set_by, set_at, withdrawn)| Current {
             version,
             artefact_hash,
             settings,
             set_by,
             set_at,
+            withdrawn,
         },
     ))
 }
@@ -408,6 +426,8 @@ pub struct Revision {
     pub set_by: String,
     /// When it was written, RFC 3339 in UTC.
     pub set_at: String,
+    /// Whether it withdraws the deployment.
+    pub withdrawn: bool,
 }
 
 /// Returns every version of `deployment`, oldest first; empty when it has
@@ -420,9 +440,9 @@ pub async fn revisions(
     conn: &mut PgConnection,
     deployment: &DeploymentId,
 ) -> Result<Vec<Revision>, DeploymentError> {
-    let rows: Vec<(i32, String, String)> = sqlx::query_as(
+    let rows: Vec<(i32, String, String, bool)> = sqlx::query_as(
         "SELECT version, set_by, \
-         to_char(set_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
+         to_char(set_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), withdrawn \
          FROM deployment WHERE deployment_id = $1::uuid ORDER BY version",
     )
     .bind(deployment.as_str())
@@ -430,10 +450,11 @@ pub async fn revisions(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(version, set_by, set_at)| Revision {
+        .map(|(version, set_by, set_at, withdrawn)| Revision {
             version,
             set_by,
             set_at,
+            withdrawn,
         })
         .collect())
 }
@@ -451,8 +472,8 @@ pub struct Listed {
     pub current: Current,
 }
 
-/// Returns the deployments `window` selects, each at its latest version, in
-/// the order `sort` names, the deployment id last.
+/// Returns the deployments `window` selects that are not withdrawn, each at
+/// its latest version, in the order `sort` names, the deployment id last.
 ///
 /// The order is over the latest versions the statement chooses, so no
 /// index holds it; the deployments are one row for each artefact an
@@ -481,7 +502,7 @@ pub async fn listed(
              to_char(d.set_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
              FROM (SELECT DISTINCT ON (deployment_id) * FROM deployment \
                    ORDER BY deployment_id, version DESC) d \
-             JOIN artefact a ON a.content_hash = d.artefact_hash \
+             JOIN artefact a ON a.content_hash = d.artefact_hash WHERE NOT d.withdrawn \
              ORDER BY {lead}d.deployment_id {direction} OFFSET $1 LIMIT $2",
         ))))
         .fetch_all(&mut *conn)
@@ -503,6 +524,7 @@ pub async fn listed(
                         settings,
                         set_by,
                         set_at,
+                        withdrawn: false,
                     },
                 })
             },

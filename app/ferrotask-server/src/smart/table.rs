@@ -355,6 +355,7 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             Update,
             Record,
         ),
+        artefact(Method::DELETE, "/deployment/{deployment_id}", Delete),
         rule(
             Method::GET,
             "/deployment/{deployment_id}/history",

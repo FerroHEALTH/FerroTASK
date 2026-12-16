@@ -1707,6 +1707,9 @@
                 }
               }
             }
+          },
+          "204": {
+            "description": "The deployment is withdrawn (ITS-REST EHR API, 204_deleted)."
           }
         }
       },
@@ -1818,6 +1821,80 @@
                 }
               }
             }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "withdraw_deployment",
+        "summary": "Withdraw a deployment",
+        "description": "Withdraws the deployment at its latest version, which the path names as its version_uid <deployment_id>::ferrotask::<version>, under If-Match with its tag (the FerroHEALTH governance profile, Deployments and Routes and codes; ITS-REST EHR API, Delete COMPOSITION). The withdrawal is the deployment's next version, kept in its history; the deployment then serves no evaluation or execution, takes no further version, and its read answers 204. A deployment withdrawn already answers 400, a path naming a version that is not the latest 409 with the latest tag in ETag. The grant needs the d permission of the plan- or module- scope of the deployed definition; a module's deployment answers the openehr_cds counterpart of each code (B-REQUEST, B-IF-MATCH, B-FORBIDDEN, B-NOT-FOUND, B-STATE, B-STALE, B-UNAVAILABLE).",
+        "tags": [
+          "deployments"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/plan-*.d"
+            ]
+          },
+          {
+            "smart": [
+              "user/module-*.d"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deployment_id",
+            "in": "path",
+            "required": true,
+            "description": "The version_uid of the deployment's latest version, <deployment_id>::ferrotask::<version>.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The strong entity tag the record's read answered, \"<uid>::<row version>\"; a missing one answers 400, a stale or weak one 412.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The deployment is withdrawn.",
+            "headers": {
+              "ETag": {
+                "description": "The withdrawal version's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }

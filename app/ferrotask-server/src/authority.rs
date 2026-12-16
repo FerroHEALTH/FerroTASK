@@ -167,9 +167,9 @@ async fn deployment_ceilings(
     artefact: &[u8; 32],
 ) -> Result<Option<bool>, ServiceError> {
     let deployed: Vec<String> = sqlx::query_scalar(
-        "SELECT settings::text FROM (SELECT DISTINCT ON (deployment_id) artefact_hash, settings \
-           FROM deployment ORDER BY deployment_id, version DESC) current \
-         WHERE artefact_hash = $1",
+        "SELECT settings::text FROM (SELECT DISTINCT ON (deployment_id) artefact_hash, settings, \
+           withdrawn FROM deployment ORDER BY deployment_id, version DESC) current \
+         WHERE artefact_hash = $1 AND NOT withdrawn",
     )
     .bind(artefact.as_slice())
     .fetch_all(&mut *conn)
