@@ -55,7 +55,8 @@ struct Search {
 /// `definition` (repeated), `concept`, `status` (comma-separated
 /// `EXECUTION_STATUS` names), `location` (`<terminology>::<code>`),
 /// `created_after` and `group_by_location`, then `ehr_id`, `view`
-/// (`population` for the counts), `offset` and `fetch`.
+/// (`population` for the counts), `offset` and `fetch`. The route's guard
+/// has refused every other name.
 fn query_filter(query: Option<&str>) -> Result<Search, ApiError> {
     let mut filter = PopulationFilter {
         definitions: None,
@@ -83,6 +84,7 @@ fn query_filter(query: Option<&str>) -> Result<Search, ApiError> {
             }
             "ehr_id" => ehr = Some(value.into_owned()),
             "view" if value == "population" => population = true,
+            "view" => return Err(refused(name)),
             "status" => {
                 let statuses = value
                     .split(',')
@@ -107,12 +109,9 @@ fn query_filter(query: Option<&str>) -> Result<Search, ApiError> {
             }
             "offset" => page.offset = value.parse().map_err(|_not_a_count| refused(name))?,
             "fetch" => page.fetch = value.parse().map_err(|_not_a_count| refused(name))?,
-            _ => {
-                return Err(ApiError::new(
-                    proc::REQUEST,
-                    format!("the search takes no parameter {name}"),
-                ));
-            }
+            // NOTE: no specification governs this: our own design; the route's guard
+            // (`api::query::REST`) admits no name but the ones above.
+            _ => {}
         }
     }
     Ok(Search {
@@ -451,4 +450,18 @@ pub async fn get_plan(
         .await?;
     let tag = Tag::new(plan_id, plan.row_version);
     Ok(binding::read(&plan.record, Some(&tag)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::query_filter;
+
+    #[test]
+    fn a_view_other_than_population_is_refused() {
+        assert!(query_filter(Some("view=population")).unwrap().population);
+        let Err(refused) = query_filter(Some("view=table")) else {
+            panic!("a view other than population reads");
+        };
+        assert!(refused.message().contains("view"), "{}", refused.message());
+    }
 }

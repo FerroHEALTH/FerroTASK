@@ -125,13 +125,9 @@ pub(crate) async fn history(
                 from = from.max(segment.first_sequence);
                 to = to.min(segment.last_sequence.unwrap_or(i64::MAX));
             }
-            "offset" | "fetch" => {}
-            _ => {
-                return Err(ApiError::new(
-                    proc::REQUEST,
-                    format!("read_history takes no parameter {name}"),
-                ));
-            }
+            // NOTE: no specification governs this: our own design; `Page::of` read the
+            // paging, and the route's guard (`api::query::REST`) admits no other name.
+            _ => {}
         }
     }
     let events = events(&api, &principal, execution_id, (from, to), page).await?;
