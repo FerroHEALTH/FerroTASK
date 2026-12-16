@@ -328,9 +328,9 @@ of its own at FerroTASK and holds no key of the server's.
 
 **Client registration.** Register the console at the authorization server
 as a confidential client of the authorization code flow with PKCE (`S256`)
-and OpenID Connect. It authenticates at the token endpoint with its client
-secret by `client_secret_basic` (RFC 6749 §2.3.1); `private_key_jwt` is
-#1064. Its one redirect URI is the console's own address followed by
+and OpenID Connect. It authenticates at the token endpoint by
+`private_key_jwt` (RFC 7523), registered with its public key, or with its
+client secret by `client_secret_basic` (RFC 6749 §2.3.1). Its one redirect URI is the console's own address followed by
 `/auth/callback`, as `[oidc] redirect_uri` names it, and its post-logout
 redirect URI is the one `[oidc] post_logout_redirect_uri` names, where the
 authorization server supports RP-Initiated Logout. The access token it is
