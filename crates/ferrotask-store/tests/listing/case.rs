@@ -7,6 +7,7 @@
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_operator_api::sort::{ExecutionKey, Key as _};
+use ferrotask_store::deployment::{Deployed, DeploymentId};
 use ferrotask_store::execution;
 use ferrotask_store::executor;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
@@ -73,6 +74,26 @@ fn plan() -> WorkPlan {
     .unwrap()
 }
 
+/// A deployment of the artefact whose content hash is the hexadecimal
+/// `hash`, at its first version, as the `deployment` table holds it.
+async fn deployed(store: &Store, hash: &str) -> Deployed {
+    let id: String = sqlx::query_scalar(
+        "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) \
+         VALUES (gen_random_uuid(), 1, decode($1, 'hex'), $2::jsonb, 'deployer', decode(repeat('dd', 32), 'hex')) \
+         RETURNING deployment_id::text",
+    )
+    .bind(hash)
+    .bind(
+        r#"{"_type": "DEPLOYMENT", "definition": "plan", "data_category": {"terminology_id": "local", "code_string": "default"}}"#,
+    )
+    .fetch_one(store.pool())
+    .await
+    .unwrap();
+    Deployed {
+        deployment: DeploymentId::new(id),
+        version: 1,
+    }
+}
 /// Uploads and approves `plan`, and returns its hash in hexadecimal.
 async fn approved(owner: &Store, plan: &WorkPlan) -> String {
     let canonical = bytea(&serde_json::to_vec(plan).unwrap());
@@ -96,7 +117,12 @@ async fn approved(owner: &Store, plan: &WorkPlan) -> String {
 }
 
 /// Creates and activates execution `n` of `plan` under `key`.
-async fn execute(store: &Store, (plan, hash): (&WorkPlan, &str), key: &SubjectKey, n: u128) {
+async fn execute(
+    store: &Store,
+    (plan, hash, deployment): (&WorkPlan, &str, &Deployed),
+    key: &SubjectKey,
+    n: u128,
+) {
     let caller = Caller {
         source: Source::Performer,
         actor: PartyProxy::PartySelf(PartySelf { external_ref: None }),
@@ -110,7 +136,6 @@ async fn execute(store: &Store, (plan, hash): (&WorkPlan, &str), key: &SubjectKe
         reason: None,
     };
     let recording = || Recording {
-        data_category: "default",
         subject: Some(key),
         service: None,
         keyring: None,
@@ -137,6 +162,7 @@ async fn execute(store: &Store, (plan, hash): (&WorkPlan, &str), key: &SubjectKe
             history_head: Uuid::nil().into(),
             act: act(),
         },
+        deployment,
         recording(),
     )
     .await
@@ -202,17 +228,18 @@ async fn the_first_page_of_the_listing_costs_the_same_at_200_and_at_50_000_execu
         .unwrap();
     let plan = plan();
     let hash = approved(&owner, &plan).await;
+    let deployment = deployed(&owner, &hash).await;
     for n in 0..SEEDED {
-        execute(&store, (&plan, &hash), &key, n).await;
+        execute(&store, (&plan, &hash, &deployment), &key, n).await;
     }
     let _profiler = dhat::Profiler::builder().testing().build();
     let small = page((&owner, &store), &key).await;
     run(
         &owner,
         format!(
-            "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm, created_at) \
+            "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm, created_at, deployment_id, deployment_version, data_category) \
              SELECT gen_random_uuid(), w.artefact_hash, w.subject_kind, w.status, w.key_id, w.record_sealed, w.seal_algorithm, \
-                    clock_timestamp() + n * interval '1 millisecond' \
+                    clock_timestamp() + n * interval '1 millisecond', w.deployment_id, w.deployment_version, w.data_category \
              FROM (SELECT * FROM work_plan_execution LIMIT 1) w CROSS JOIN generate_series(1, {}) AS n; ANALYZE work_plan_execution",
             LOAD - i64::try_from(SEEDED).unwrap()
         ),

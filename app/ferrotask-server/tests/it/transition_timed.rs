@@ -104,6 +104,13 @@ async fn running<'a>(
             history_head: Uuid::nil().into(),
             act: act(),
         },
+        &crate::support::deployed(
+            stores.application.pool(),
+            &hex::encode(crate::deploy_e2e::content_hash(
+                &serde_json::to_vec(plan).unwrap(),
+            )),
+        )
+        .await,
         recording,
     )
     .await
@@ -148,7 +155,6 @@ async fn a_transition_at_64_tasks_stays_within_50_ms_at_p99() {
         reason: None,
     };
     let recording = Recording {
-        data_category: "default",
         subject: Some(&key),
         service: Some("ferrotask-service"),
         keyring: None,

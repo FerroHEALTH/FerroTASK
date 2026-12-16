@@ -5,29 +5,70 @@
 //! sections 10.5, 12, 25.8 and 25.10).
 //!
 //! They read the deployments with the ceiling in force, the depths of the
-//! work queues with the scheduler's state, the acceptance and override
-//! counts per artefact, and the operator actions the signed journal records.
+//! work queues with the scheduler's state, each commit point waiting in
+//! `commit pending` or `held`, the acceptance and override counts per
+//! artefact, and the operator actions the signed journal records.
 //!
 //! Each needs `admin-operator.r` and the operator role, as every operator
 //! route does, and writes no access record: none reaches a patient's data
 //! (section 11.5). The artefacts, their approvals, grants and load reports,
-//! the `automation` setting that holds the deployment switch, and the held
-//! commit points keep their one address in the REST API.
+//! the `automation` setting that holds the deployment switch, and the
+//! release or discard of a held commit point keep their one address in the
+//! REST API.
 
 use axum::extract::RawQuery;
 use axum::response::Response;
 use ferrotask_engine::governance::Deployment;
-use ferrotask_operator_api::governance::{DeploymentPage, DeploymentSummary};
+use ferrotask_operator_api::governance::{
+    CommitPointPage, DeploymentPage, DeploymentSummary, WaitingCommit, WaitingState,
+};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
-use ferrotask_operator_api::sort::{ActionKey, DeploymentKey, RateKey};
+use ferrotask_operator_api::sort::{self, ActionKey, DeploymentKey, RateKey};
+use ferrotask_store::commit::waiting;
 use ferrotask_store::deployment::{self, Listed};
 use ferrotask_store::{audit, hook, queue};
 
+use super::query::Admits;
 use super::sorted;
 use crate::api::Shared;
 use crate::api::binding::{self, Page};
-use crate::api::error::ApiError;
+use crate::api::error::{ApiError, proc};
 use crate::smart::guard::Acting;
+
+/// The query parameters `list_deployments` admits.
+pub const LIST_DEPLOYMENTS: Admits = Admits {
+    operation: "list_deployments",
+    once: &["offset", "fetch", sort::SORT, sort::ORDER],
+    repeated: &[],
+};
+
+/// The query parameters `read_queues` admits: none.
+pub const READ_QUEUES: Admits = Admits {
+    operation: "read_queues",
+    once: &[],
+    repeated: &[],
+};
+
+/// The query parameters `list_commit_points` admits.
+pub const LIST_COMMIT_POINTS: Admits = Admits {
+    operation: "list_commit_points",
+    once: &["offset", "fetch"],
+    repeated: &["state"],
+};
+
+/// The query parameters `read_rates` admits.
+pub const READ_RATES: Admits = Admits {
+    operation: "read_rates",
+    once: &[sort::SORT, sort::ORDER],
+    repeated: &[],
+};
+
+/// The query parameters `list_operator_actions` admits.
+pub const LIST_OPERATOR_ACTIONS: Admits = Admits {
+    operation: "list_operator_actions",
+    once: &["offset", "fetch", sort::SORT, sort::ORDER],
+    repeated: &[],
+};
 
 /// The deployment `listed` as an operator listing names it.
 fn summary(listed: Listed) -> Result<DeploymentSummary, ApiError> {
@@ -60,13 +101,14 @@ fn summary(listed: Listed) -> Result<DeploymentSummary, ApiError> {
 ///
 /// # Errors
 ///
-/// [`crate::api::error::proc::REQUEST`] for paging or a sort that does not
-/// read, and [`crate::api::error::proc::UNAVAILABLE`] when the store fails.
+/// [`crate::api::error::proc::REQUEST`] for a parameter it does not admit, or
+/// paging or a sort that does not read, and [`crate::api::error::proc::UNAVAILABLE`] when the store fails.
 pub async fn list_deployments(
     api: Shared,
     _acting: Acting,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
+    LIST_DEPLOYMENTS.check(query.as_deref())?;
     let page = Page::of(query.as_deref())?;
     let sort = sorted::<DeploymentKey>(query.as_deref())?;
     let mut conn = api
@@ -89,12 +131,81 @@ pub async fn list_deployments(
 ///
 /// # Errors
 ///
+/// [`crate::api::error::proc::REQUEST`] for any query parameter, and
 /// [`crate::api::error::proc::UNAVAILABLE`] when the store fails.
-pub async fn read_queues(api: Shared, _acting: Acting) -> Result<Response, ApiError> {
+pub async fn read_queues(
+    api: Shared,
+    _acting: Acting,
+    RawQuery(query): RawQuery,
+) -> Result<Response, ApiError> {
+    READ_QUEUES.check(query.as_deref())?;
     let report = queue::depths(api.store.pool())
         .await
         .map_err(|error| ApiError::store(&error))?;
     Ok(binding::read(&report, None))
+}
+
+/// Reads the states `query` lists, every waiting state when it names none.
+///
+/// # Errors
+///
+/// [`proc::REQUEST`] for a `state` that names no waiting state.
+fn waiting_states(query: Option<&str>) -> Result<Vec<WaitingState>, ApiError> {
+    let mut states = Vec::new();
+    for (name, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
+        if name == "state" {
+            let state = WaitingState::ALL
+                .into_iter()
+                .find(|state| state.as_str() == value)
+                .ok_or_else(|| ApiError::new(proc::REQUEST, "state is commit_pending or held"))?;
+            if !states.contains(&state) {
+                states.push(state);
+            }
+        }
+    }
+    if states.is_empty() {
+        states.extend(WaitingState::ALL);
+    }
+    Ok(states)
+}
+
+/// `list_commit_points`: one page of the commit points that wait.
+///
+/// It lists the states `state` names, `commit pending` and `held` when it
+/// names none, paged by `offset` and `fetch`, each point with what its
+/// last attempt brought back and never a CDR error body (sections 9.1,
+/// 25.8 and 25.10).
+///
+/// # Errors
+///
+/// [`proc::REQUEST`] for a parameter it does not admit, a state it does
+/// not list or paging that does not read, and [`proc::UNAVAILABLE`] when
+/// the store fails.
+pub async fn list_commit_points(
+    api: Shared,
+    _acting: Acting,
+    RawQuery(query): RawQuery,
+) -> Result<Response, ApiError> {
+    LIST_COMMIT_POINTS.check(query.as_deref())?;
+    let states = waiting_states(query.as_deref())?;
+    let page = Page::of(query.as_deref())?;
+    let commit_points = waiting::points(api.store.pool(), &states, page.window())
+        .await
+        .map_err(|error| ApiError::store(&error))?
+        .into_iter()
+        .map(|point| WaitingCommit {
+            commit_id: point.commit_id.to_string(),
+            state: point.state,
+            artefact: hex::encode(point.artefact_hash),
+            template_id: point.template_id,
+            attempts: point.attempts,
+            cdr_status: point.cdr_status,
+            refusal_class: point.refusal_class,
+            request_id: point.request_id,
+            next_attempt: point.next_attempt,
+        })
+        .collect();
+    Ok(binding::read(&CommitPointPage { commit_points }, None))
 }
 
 /// `read_rates`: the cards each decision module issued and how many drew
@@ -103,13 +214,15 @@ pub async fn read_queues(api: Shared, _acting: Acting) -> Result<Response, ApiEr
 ///
 /// # Errors
 ///
-/// [`crate::api::error::proc::REQUEST`] for a sort that does not read, and
+/// [`crate::api::error::proc::REQUEST`] for a parameter it does not admit or a
+/// sort that does not read, and
 /// [`crate::api::error::proc::UNAVAILABLE`] when the store fails.
 pub async fn read_rates(
     api: Shared,
     _acting: Acting,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
+    READ_RATES.check(query.as_deref())?;
     let sort = sorted::<RateKey>(query.as_deref())?;
     let rates = hook::rates(api.store.pool(), sort)
         .await
@@ -123,18 +236,64 @@ pub async fn read_rates(
 ///
 /// # Errors
 ///
-/// [`crate::api::error::proc::REQUEST`] for paging or a sort that does not
-/// read, and [`crate::api::error::proc::UNAVAILABLE`] when the store fails or an
+/// [`crate::api::error::proc::REQUEST`] for a parameter it does not admit, or
+/// paging or a sort that does not read, and [`crate::api::error::proc::UNAVAILABLE`] when the store fails or an
 /// entry does not read.
 pub async fn list_operator_actions(
     api: Shared,
     _acting: Acting,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
+    LIST_OPERATOR_ACTIONS.check(query.as_deref())?;
     let page = Page::of(query.as_deref())?;
     let sort = sorted::<ActionKey>(query.as_deref())?;
     let actions = audit::actions(api.store.pool(), sort, page.window())
         .await
         .map_err(|error| ApiError::store(&error))?;
     Ok(binding::read(&actions, None))
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrotask_operator_api::governance::WaitingState;
+    use http::StatusCode;
+
+    use super::waiting_states;
+
+    #[test]
+    fn a_listing_that_names_no_state_lists_both() {
+        assert_eq!(
+            WaitingState::ALL.to_vec(),
+            waiting_states(Some("offset=0")).unwrap()
+        );
+        assert_eq!(WaitingState::ALL.to_vec(), waiting_states(None).unwrap());
+    }
+
+    #[test]
+    fn each_named_state_is_listed_once() {
+        assert_eq!(
+            vec![WaitingState::Held],
+            waiting_states(Some("state=held&state=held")).unwrap()
+        );
+        assert_eq!(
+            vec![WaitingState::CommitPending],
+            waiting_states(Some("state=commit_pending")).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_state_that_does_not_wait_is_refused() {
+        for query in [
+            "state=intent",
+            "state=committed",
+            "state=commit+pending",
+            "state=",
+        ] {
+            assert_eq!(
+                StatusCode::BAD_REQUEST,
+                waiting_states(Some(query)).unwrap_err().status(),
+                "{query}"
+            );
+        }
+    }
 }

@@ -8,7 +8,8 @@
 //! states. It then loads each artefact file in the order given, so a file may
 //! depend on one before it: a PROC 2.0.0 `WORK_PLAN` or `TASK_DEFINITION`
 //! through `ferrotask-tp`, checked against the draft's definition rules with
-//! the engine's expression check, and a CDS 3.0.0 `DECISION_MODULE` through
+//! the engine's expression check and its signatures verified under the keys
+//! `--trust` names (PROC 2.0.0 draft, "Approval and publication"), and a CDS 3.0.0 `DECISION_MODULE` through
 //! `ferrotask-cds`'s module set, checked against the CDS draft's load checks
 //! with the OPT files as the served templates and the keys `--trust` names
 //! as the keys the deployment trusts (master12, Digests and signatures). A
@@ -25,9 +26,9 @@ use std::fmt;
 use ferrotask_cds::artefact::{ArtefactError, Artefacts};
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::set::{LoadFailure, ModuleSet};
-use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_tp::library::{Library, LoadError, Loaded};
+use ferrotask_tp::trust::Keyring;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 
 /// The OPTs a check reads, by the `template_id` each states, with the text
@@ -255,7 +256,7 @@ pub fn check(templates: &Templates, keyring: &Keyring, files: &[(String, String)
         Err(error) => return Report::Artefacts(error),
     };
     let mut sets = Sets {
-        definitions: Library::default(),
+        definitions: Library::trusting(keyring.clone()),
         definition_templates: ferrotask_tp::template::Templates::default(),
         modules: ModuleSet::default(),
         keyring,

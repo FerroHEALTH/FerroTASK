@@ -265,10 +265,13 @@ view of an instance writes an access record naming the operator,
 the patient summary category and each EHR it showed, at the CDR the `cdr`
 runtime setting names, with FerroTASK at `[auth] public_url` as the origin.
 Without `[auth] public_url`, or when the record cannot be stored, the view
-answers `503` and shows nothing. The settings (the `automation` group holds
-the deployment switch), halts, held commit points, change requests and
-artefacts with their approvals, grants and load reports stay at their one
-address in the REST API above, under their own scopes and roles.
+answers `503` and shows nothing. `/commit_point` lists the commit points
+in `commit pending` and `held` with the CDR status, the typed refusal class
+and the request id of each one's last attempt, never an error body. The
+settings (the `automation` group holds the deployment switch), halts, the
+release or discard of a held commit point, change requests and artefacts
+with their approvals, grants and load reports stay at their one address in
+the REST API above, under their own scopes and roles.
 
 | Method | Route | Scope | Resource | Who, beside the scope |
 |---|---|---|---|---|
@@ -277,6 +280,7 @@ address in the REST API above, under their own scopes and roles.
 | `GET` | `/work_plan_execution/{uid}/history` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/deployment` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/queue` | `user/admin-operator.r` | the area `operator` | an operator |
+| `GET` | `/commit_point` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/acceptance_rate` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/operator_action` | `user/admin-operator.r` | the area `operator` | an operator |
 
@@ -292,6 +296,26 @@ runtime setting by its `iss`, with its `jku` allow-list or the `jwks_uri` of
 the key set it handed over, and set `[auth] public_url`, which every JWT's
 `aud` names. A JWT is signed ES384, RS384 or ML-DSA, and each `jti` is
 accepted once across every replica.
+
+## Whose signatures the server trusts
+
+A `published` work plan, task definition or decision module loads only when
+one of its signatures verifies under a key you trust for its signer's
+namespace. List each key in the bootstrap file, one `[[keys.artefact_trust]]`
+entry per namespace and key, its `file` an ML-DSA public key as a JSON Web
+Key of key type `AKP` (RFC 9964), the same file `ferrotask artefact check
+--trust` reads:
+
+```toml
+[[keys.artefact_trust]]
+namespace = "org.example.hospital"
+file = "/etc/ferrotask/trust/hospital-content.jwk.json"
+```
+
+A load the keys do not admit answers `422` with `L-SIGNATURE-SIGNER` (no
+trusted key of the signer and key id), `L-SIGNATURE-FORM` (no signature of
+its format) or `L-SIGNATURE` (a signature over another digest). The server
+holds no publication key: the publisher signs outside it.
 
 ## What each piece of the server runs on
 

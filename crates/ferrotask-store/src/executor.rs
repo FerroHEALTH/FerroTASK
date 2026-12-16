@@ -48,6 +48,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::appointment::Booked;
+use crate::deployment::Deployed;
 use crate::execution::{self, Change, ExecutionError, Write};
 use crate::halt::{self, HaltError};
 use crate::history::{self, Head};
@@ -280,9 +281,9 @@ fn content_hash(hex_hash: &str) -> Result<[u8; 32], ExecutorError> {
         .ok_or(ExecutorError::ContentHash)
 }
 
-/// Runs `create_execution` for one subject and stores the new execution,
-/// its first events and its parameter values, unless a halt in force halts
-/// the definition.
+/// Runs `create_execution` for one subject and stores the new execution
+/// through the deployment `deployed`, its first events and its parameter
+/// values, unless a halt in force halts the definition.
 ///
 /// The execution and its values are sealed under `recording.subject` for an
 /// individual subject.
@@ -296,10 +297,11 @@ fn content_hash(hex_hash: &str) -> Result<[u8; 32], ExecutorError> {
 pub async fn create(
     pool: &PgPool,
     create: &Create<'_>,
+    deployed: &Deployed,
     recording: Recording<'_>,
 ) -> Result<Head, ExecutorError> {
     let mut tx = pool.begin().await?;
-    let head = create_in(&mut tx, create, recording).await?;
+    let head = create_in(&mut tx, create, deployed, recording).await?;
     tx.commit().await?;
     Ok(head)
 }
@@ -314,6 +316,7 @@ pub async fn create(
 pub async fn create_in(
     tx: &mut PgConnection,
     create: &Create<'_>,
+    deployed: &Deployed,
     recording: Recording<'_>,
 ) -> Result<Head, ExecutorError> {
     let artefact = content_hash(create.content_hash)?;
@@ -322,7 +325,15 @@ pub async fn create_in(
     let execution_id = execution::uuid(&created.execution.uid)?;
     let mut events = created.events.into_iter();
     let first: Vec<Pending> = events.by_ref().take(1).collect();
-    let mut head = execution::create(tx, &artefact, &created.execution, first, recording).await?;
+    let mut head = execution::create(
+        tx,
+        &artefact,
+        &created.execution,
+        first,
+        deployed,
+        recording,
+    )
+    .await?;
     let values = created.values;
     let rest: Vec<Pending> = events.collect();
     if !rest.is_empty() {

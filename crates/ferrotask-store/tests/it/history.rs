@@ -34,7 +34,6 @@ async fn instance(owner: &Store) {
 const ITEM_NAMED: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_00d1);
 
 const RECORDING: Recording<'static> = Recording {
-    data_category: "default",
     subject: None,
     service: None,
     keyring: None,
@@ -205,19 +204,22 @@ async fn a_refused_or_failed_transition_stores_nothing() {
     .await;
     assert!(matches!(refused, Err(TransitionError::Refused(_))));
     // A history row the store refuses rolls the state change back.
-    let failed = transition::apply(
-        application.pool(),
-        task,
-        0,
-        Recording {
-            data_category: "",
-            subject: None,
-            service: None,
-            keyring: None,
-        },
-        |_| Ok::<_, std::io::Error>(step("commence", "underway")),
+    run(
+        &owner,
+        "ALTER TABLE history ADD CONSTRAINT refuse_every_row CHECK (false) NOT VALID",
     )
+    .await
+    .unwrap();
+    let failed = transition::apply(application.pool(), task, 0, RECORDING, |_| {
+        Ok::<_, std::io::Error>(step("commence", "underway"))
+    })
     .await;
+    run(
+        &owner,
+        "ALTER TABLE history DROP CONSTRAINT refuse_every_row",
+    )
+    .await
+    .unwrap();
     assert!(matches!(
         failed,
         Err(TransitionError::Write(ExecutionError::History(_)))
@@ -302,7 +304,7 @@ async fn an_event_built_for_another_sequence_number_is_refused() {
         &mut tx,
         EventTarget {
             instance_id: INSTANCE,
-            data_category: "default",
+            data_category: history::Category::Named("default"),
             subject: None,
         },
         |sequence| events::context(sequence + 1, "lactate"),
@@ -325,7 +327,7 @@ async fn three_rows(application: &Store, key: &SubjectKey) {
     let mut tx = application.pool().begin().await.unwrap();
     let target = EventTarget {
         instance_id: INSTANCE,
-        data_category: "default",
+        data_category: history::Category::Named("default"),
         subject: Some(key),
     };
     history::append_event(&mut tx, target, |sequence| {

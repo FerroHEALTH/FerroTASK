@@ -330,6 +330,8 @@ fn each_operator_document_schema_has_exactly_the_members_its_type_writes() {
         ),
         ("QueueReport", fields::<governance::QueueReport>()),
         ("CommitQueue", fields::<governance::CommitQueue>()),
+        ("CommitPointPage", fields::<governance::CommitPointPage>()),
+        ("WaitingCommit", fields::<governance::WaitingCommit>()),
         ("DispatchQueue", fields::<governance::DispatchQueue>()),
         ("DeliveryQueue", fields::<governance::DeliveryQueue>()),
         ("JournalQueue", fields::<governance::JournalQueue>()),
@@ -414,6 +416,62 @@ fn each_operator_list_names_the_keys_it_sorts_by_and_both_directions() {
         assert!(
             document["paths"][path]["get"]["responses"]["400"].is_object(),
             "{path} documents the refusal of a sort"
+        );
+    }
+}
+
+#[test]
+fn each_operator_route_admits_exactly_the_query_parameters_it_documents() {
+    let [_, (_, document, served)] = surfaces();
+    let admits = ferrotask_server::api::operator::QUERIES;
+    assert_eq!(served.len(), admits.len());
+    for operation in served {
+        let described = &document["paths"][operation.path][operation.method];
+        let id = described["operationId"].as_str().unwrap();
+        let route = admits
+            .iter()
+            .find(|route| route.operation == id)
+            .unwrap_or_else(|| panic!("{id} names no admitted query parameters"));
+        let documented: BTreeSet<&str> = described["parameters"]
+            .as_array()
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .filter(|parameter| parameter["in"] == "query")
+            .map(|parameter| parameter["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(documented, route.names().collect::<BTreeSet<_>>(), "{id}");
+        assert_eq!(
+            "#/components/responses/BadRequest", described["responses"]["400"]["$ref"],
+            "{id} documents the refusal of a parameter it does not admit"
+        );
+    }
+}
+
+#[test]
+fn the_waiting_commit_states_are_the_ones_the_document_names() {
+    use ferrotask_operator_api::governance::WaitingState;
+    let [_, (_, document, _)] = surfaces();
+    let named: Vec<&str> = WaitingState::ALL.map(WaitingState::as_str).to_vec();
+    let listed = |value: &Value| -> Vec<String> {
+        value
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|state| state.as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        named,
+        listed(&document["components"]["schemas"]["WaitingCommit"]["properties"]["state"]["enum"])
+    );
+    assert_eq!(
+        named,
+        listed(&document["paths"]["/commit_point"]["get"]["parameters"][0]["schema"]["enum"])
+    );
+    for state in WaitingState::ALL {
+        assert_eq!(
+            serde_json::json!(state.as_str()),
+            serde_json::to_value(state).unwrap()
         );
     }
 }

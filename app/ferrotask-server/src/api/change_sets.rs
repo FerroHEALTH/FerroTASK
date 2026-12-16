@@ -42,7 +42,7 @@ use crate::api::error::{ApiError, proc};
 use crate::api::executions::caller;
 use crate::api::executions::prepared::{Prepared, prepare_member};
 use crate::api::task_ops::{allocation_refused, operation};
-use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
+use crate::api::{Api, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
 use crate::smart::table::Family;
 use openehr_proc::draft::proc_2_0::binding::update_allocation::UpdateAllocation;
@@ -281,6 +281,7 @@ fn applying<'a>(
                         .get(index)
                         .and_then(Option::as_ref)
                         .ok_or_else(not_found)?,
+                    &prepared.deployed,
                 ),
                 subject: prepared.key.as_ref(),
                 record,
@@ -383,7 +384,6 @@ pub async fn post(
             allocator: &allocator,
             at: &at,
             now: &now,
-            data_category: DATA_CATEGORY,
             service: Some(api.service.client_id()),
         },
         &members,

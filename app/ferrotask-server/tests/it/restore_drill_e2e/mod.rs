@@ -235,7 +235,6 @@ fn nurse() -> Caller {
 
 fn recording(key: &SubjectKey) -> Recording<'_> {
     Recording {
-        data_category: "default",
         subject: Some(key),
         service: Some("ferrotask"),
         keyring: None,
@@ -295,6 +294,7 @@ pub(crate) async fn activated(stores: &Stores, ehr: &EhrId, key: &SubjectKey, cd
                 reason: None,
             },
         },
+        &crate::support::deployed(stores.application.pool(), &hex::encode(artefact())).await,
         recording(key),
     )
     .await

@@ -6,8 +6,9 @@
 Vulnerability Exploitability eXchange documents, in
 [OpenVEX](https://openvex.dev) format, asserting the exploitability of
 specific findings in the artifacts FerroTASK publishes: the `ferrotask`
-server binary of the release tarballs and the `ferrotask` image built from
-it.
+server binary of the release tarballs, the `ferrotask` image built from
+it, and the library crates `ferrotask-tp` and `ferrotask-engine` once
+crates.io carries them.
 
 Each statement names the vulnerability, the product, a `status`, a
 controlled-vocabulary `justification` and an `impact_statement` a reader can
@@ -37,7 +38,8 @@ check, so the reasoning travels with the decision.
   while a finding has no statement here that judges it: `not_affected` with a
   `justification` or `impact_statement`, `affected` with an
   `action_statement`, or `fixed`. Products are named `pkg:oci/ferrotask`
-  and `pkg:cargo/ferrotask-server`, and a statement matches a finding by its
+  and `pkg:cargo/<crate>` (`ferrotask-server`, `ferrotask-tp`,
+  `ferrotask-engine`), and a statement matches a finding by its
   `vulnerability.name` or an `aliases` entry.
 
 ## Documents
@@ -70,8 +72,8 @@ hand:
 
 The generator refuses to emit anything unless the two sets match in **both**
 directions, and `scripts/checks/vex-advisories.sh`, in the same job,
-regenerates the document and fails on any difference (the `cargo-deny` job
-of `ci.yml`). Adding an ignore to
+regenerates the document and fails on any difference (the `vex` job of
+`ci.yml`). Adding an ignore to
 `deny.toml` without publishing its justification is a red build.
 
 Agreement is not truth: an ignore and its justification stay in agreement
@@ -87,6 +89,12 @@ path as data (`carriers`, `workspace_roots`) and
 resolves, in both directions. They travel into the published document as the
 `ferrotask:reachability` block, so a consumer reads the claim the gate
 checks.
+
+That graph holds dev-dependencies, so it cannot tell which crates a released
+binary links. `scripts/checks/vex-shipped.sh`, in the same job, refuses a
+`component_not_present` statement while
+`cargo tree -p <product> -e normal,build --all-features --target all` finds
+the crate in a product the statement names as `pkg:cargo/<product>`.
 
 To change a statement, edit `rust-advisories.toml` (and `deny.toml` if the id
 set changes), bump the document's `version` and `timestamp`, then run

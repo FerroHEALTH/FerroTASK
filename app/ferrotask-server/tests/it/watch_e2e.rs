@@ -66,8 +66,8 @@ async fn watched(stores: &Stores) -> Uuid {
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
          VALUES (sha256('{execution}'::bytea), 'tp', 'plan', '1.0.0', '{execution}'::bytea, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
-         INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
-         VALUES ('{execution}', sha256('{execution}'::bytea), 'group', 'active', '{{}}')"
+         {deploy}INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record, {deployed_columns}) \
+         VALUES ('{execution}', sha256('{execution}'::bytea), 'group', 'active', '{{}}', {deployed_values})", deploy = crate::support::DEPLOY, deployed_columns = crate::support::DEPLOYED_COLUMNS, deployed_values = crate::support::DEPLOYED_VALUES
     )))
     .execute(stores.owner.pool())
     .await

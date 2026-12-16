@@ -249,7 +249,6 @@ pub(crate) struct Case {
 impl Case {
     pub(crate) fn recording(&self) -> Recording<'_> {
         Recording {
-            data_category: "default",
             subject: Some(&self.subject),
             service: Some("ferrotask"),
             keyring: None,
@@ -392,6 +391,7 @@ pub(crate) async fn case() -> Case {
                 reason: None,
             },
         },
+        &crate::support::deployed(case.stores.application.pool(), &definition).await,
         case.recording(),
     )
     .await

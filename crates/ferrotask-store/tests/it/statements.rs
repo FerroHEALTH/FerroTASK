@@ -98,6 +98,7 @@ async fn started(store: &Store, plan: &WorkPlan, hash: &str, (id, key): (Uuid, &
             history_head: Uuid::nil().into(),
             act: act(),
         },
+        &crate::records::deployed_hex(store, hash).await,
         recording(key),
     )
     .await

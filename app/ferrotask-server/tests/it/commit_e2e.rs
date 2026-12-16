@@ -117,8 +117,8 @@ pub(crate) async fn execution(stores: &Stores) {
     run(
         &stores.owner,
         format!(
-            "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
-             VALUES ('{EXECUTION}', decode('{artefact}', 'hex'), 'group', 'planned', '{{}}'::jsonb)"
+            "{deploy}INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record, {deployed_columns}) \
+             VALUES ('{EXECUTION}', decode('{artefact}', 'hex'), 'group', 'planned', '{{}}'::jsonb, {deployed_values})", deploy = crate::support::DEPLOY, deployed_columns = crate::support::DEPLOYED_COLUMNS, deployed_values = crate::support::DEPLOYED_VALUES
         ),
     )
     .await;

@@ -126,7 +126,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard spec-pr changelog-released changelog-security changelog-structure release-window writing-style conflict-markers test-timing test-files generated-files one-form design-record doc-length ci-gates usage-report-off image-registry family-scripts pin-freshness crate-version-guard semver console-literals; do
+          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard spec-pr changelog-released changelog-security changelog-structure release-window writing-style conflict-markers test-timing test-files generated-files one-form design-record doc-length ci-gates usage-report-off image-registry family-scripts pin-freshness crate-version-guard semver console-literals vex-shipped; do
             bash "scripts/checks/$guard.sh" --self-test
           done
       - name: self-tests / The image mirror maps each Docker Hub source under GHCR and checks every copy's digest
@@ -776,6 +776,9 @@ jobs:
       - name: Each statement names the path cargo resolves
         if: ${{ !cancelled() }}
         run: bash scripts/checks/vex-reachability.sh
+      - name: No component_not_present statement names a crate a shipped binary links
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/vex-shipped.sh
       - name: No exception outlives its finding
         if: ${{ !cancelled() }}
         run: bash scripts/checks/advisory-exceptions.sh

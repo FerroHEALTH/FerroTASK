@@ -38,9 +38,6 @@ use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use uuid::Uuid;
 
-/// The data category a recovered completion's event follows.
-const DATA_CATEGORY: &str = "default";
-
 /// The comment a recovered completion's event carries.
 const COMMENT: &str = "recorded from the CDR after a restore";
 
@@ -152,7 +149,6 @@ pub async fn record(
             None => None,
         };
         let recording = Recording {
-            data_category: DATA_CATEGORY,
             subject: subject.as_ref(),
             service: None,
             keyring: None,
