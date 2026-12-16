@@ -15,7 +15,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use ferrotask_operator_api::artefact::{ApprovalRecord, Artefact, LoadReport};
+use ferrotask_operator_api::artefact::{ApprovalRecord, Artefact, Described, LoadReport};
 use ferrotask_operator_api::execution::{ExecutionPage, WorkPlanExecution};
 use ferrotask_operator_api::governance::{
     ActionPage, CommitPointPage, DeploymentPage, QueueReport, RatePage,
@@ -288,6 +288,16 @@ impl Ferrotask {
             "{REST}/definition/{}?view=load_report",
             crate::paths::segment(id)
         );
+        self.read(token, &route).await
+    }
+
+    /// `get_definition`: the artefact loaded under `id` with its definition.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`CallError`] of a call that brought back no artefact.
+    pub async fn definition(&self, token: &AccessToken, id: &str) -> Result<Described, CallError> {
+        let route = format!("{REST}/definition/{}", crate::paths::segment(id));
         self.read(token, &route).await
     }
 

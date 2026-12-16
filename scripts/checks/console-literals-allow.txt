@@ -6,3 +6,4 @@ skip app/ferrotask-console/src/cli.rs        # the command line's help, read at 
 skip app/ferrotask-console/src/command.rs    # the subcommands' terminal and log lines, never drawn on a page
 skip app/ferrotask-console/src/config/       # configuration errors and environment names, read by the deployer at start
 allow ^[A-Z][A-Z0-9_]+$                      # an upper-case code: an environment variable or a draft class name such as RECORD_EVENT
+allow ^openEHR-PROC-WORK_PLAN\.$                 # the class part of a work plan's DEFINITION_ID, matched and never drawn

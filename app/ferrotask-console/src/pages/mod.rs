@@ -38,6 +38,7 @@ pub mod artefacts;
 pub mod halts;
 pub mod instances;
 pub mod operations;
+pub mod plan_graph;
 pub mod preferences;
 pub mod settings;
 pub mod sign_in;
