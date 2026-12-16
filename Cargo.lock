@@ -104,6 +104,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3ca8d1551af9c10613a1d38022524dc2ea76206f87b36e9d273bbe8e3e8d05"
 dependencies = [
  "cfg-if",
+ "getrandom 0.3.4",
  "getrandom 0.4.4",
  "once_cell",
  "serde",
@@ -1730,9 +1731,9 @@ dependencies = [
 
 [[package]]
 name = "ehds-logging"
-version = "0.49.0"
+version = "0.50.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a0140636f8cd8339c4ed693e8820e16df269f71ddb5b5108a58efc84e4e7802a"
+checksum = "3eec993220232793e2d9072db1a9cbeb2728f1fda2e207f8db3d2a8d3c785af1"
 dependencies = [
  "async-trait",
  "ihe-atna",
@@ -1818,7 +1819,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1891,9 +1892,9 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-term"
-version = "0.37.0"
+version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2fc70448ea3d762cd66be4f05bb069dd95b2447d4c60713427c28bc149e61be7"
+checksum = "6418e18f4770be1dec3ec550370d5514f378f782eddc29c34bd208149cbf1095"
 dependencies = [
  "async-trait",
  "backon",
@@ -3347,9 +3348,9 @@ dependencies = [
 
 [[package]]
 name = "ihe-atna"
-version = "0.49.0"
+version = "0.50.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b207f3be4a099c866600db358cf95cde8f5e99d2aa895cef00cdd1447fc7d82f"
+checksum = "63f73821ea0ff05939373c63dbe832a36070c6914c2bed7a7336562995551f4e"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4962,7 +4963,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5448,7 +5449,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5506,7 +5507,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6378,10 +6379,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7245,7 +7246,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
