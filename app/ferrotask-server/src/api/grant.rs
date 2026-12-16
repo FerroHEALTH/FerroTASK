@@ -338,6 +338,42 @@ mod tests {
         assert_eq!("P-FORBIDDEN", plan.codes()[0].code());
     }
 
+    // NOTE: FerroHEALTH governance profile, "Routes and codes": a module's deployment is reached under its module- scope, a work plan's under plan-.
+    #[test]
+    fn each_deployment_route_grants_only_the_family_of_the_deployed_definition() {
+        let (module, plan) = ("org.example::sepsis.v1.0.0", "org.example::plan.v1.0.0");
+        for (method, route, letter) in [
+            (Method::POST, "/deployment", 'u'),
+            (Method::GET, "/deployment/{deployment_id}", 'r'),
+            (Method::PUT, "/deployment/{deployment_id}", 'u'),
+            (Method::DELETE, "/deployment/{deployment_id}", 'd'),
+            (Method::GET, "/deployment/{deployment_id}/history", 'r'),
+        ] {
+            let held = |family: &str| {
+                grant(
+                    &format!("user/{family}-*.{letter}"),
+                    Honoured::default(),
+                    &method,
+                    route,
+                )
+            };
+            assert!(
+                held("module").authorise_as(Family::Module, module).is_ok(),
+                "{method} {route}"
+            );
+            assert!(
+                held("plan").authorise_as(Family::Plan, plan).is_ok(),
+                "{method} {route}"
+            );
+            let refused = held("plan")
+                .authorise_as(Family::Module, module)
+                .unwrap_err();
+            assert_eq!("B-FORBIDDEN", refused.codes()[0].code(), "{method} {route}");
+            let refused = held("module").authorise_as(Family::Plan, plan).unwrap_err();
+            assert_eq!("P-FORBIDDEN", refused.codes()[0].code(), "{method} {route}");
+        }
+    }
+
     #[test]
     fn a_route_with_no_rule_grants_nothing() {
         let unknown = grant(

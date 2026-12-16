@@ -34,6 +34,7 @@ use crate::api::binding::{self, Created, Prefer, Return, Tag};
 use crate::api::error::{ApiError, Terminology, cds, proc};
 use crate::api::{Principal, Shared};
 use crate::deploy::{Definition, DefinitionError, DeployError, Deployer};
+use crate::smart::table::Family;
 
 /// A deployment version, as a read and a representation answer it.
 #[derive(Debug, Serialize)]
@@ -121,16 +122,52 @@ fn deployment_id(text: &str) -> Result<DeploymentId, ApiError> {
         .map_err(|_not_uuid| ApiError::new(proc::REQUEST, "the deployment id is no UUID"))
 }
 
-/// Deploys the definition `body` names as a new deployment, or as the
-/// version after `preceding` of `existing`, and reads the version written.
+/// Refuses `principal` unless its grant covers the route on `definition`
+/// in the family of its `kind`.
+fn authorised(
+    principal: &Principal,
+    definition: &str,
+    kind: Option<ArtefactKind>,
+) -> Result<(), ApiError> {
+    // NOTE: no specification governs this: our own design; a definition none is loaded under is checked as a work plan and then answers P-DEFINITION.
+    principal.authorise_as(kind.map_or(Family::Plan, family), definition)
+}
+
+/// The deployment `id` at its latest version and the kind of the definition
+/// it deploys, once `principal`'s grant covers the route on that definition
+/// in its kind's family.
+///
+/// # Errors
+///
+/// [`proc::NOT_FOUND`] for no such deployment, the forbidden code of the
+/// definition's family when the grant does not cover it, and
+/// [`proc::UNAVAILABLE`].
+async fn addressed(
+    api: &Shared,
+    principal: &Principal,
+    id: &DeploymentId,
+) -> Result<(Deployed, ArtefactKind), ApiError> {
+    let current = latest(api, id).await?;
+    let kind = loaded(api, &current.deployment.definition)
+        .await?
+        .map(|stored| stored.kind)
+        .ok_or_else(|| ApiError::new(proc::NOT_FOUND, "no such deployment"))?;
+    // NOTE: FerroHEALTH governance profile, "Routes and codes": a module's deployment is reached under its module- scope, a work plan's under plan-.
+    principal.authorise_as(family(kind), &current.deployment.definition)?;
+    Ok((current, kind))
+}
+
+/// Deploys the definition `body` names, of `kind`, as a new deployment, or
+/// as the version after `preceding` of `existing`, and reads the version
+/// written.
 async fn run(
     api: &Shared,
     principal: &Principal,
-    body: &Deployment,
+    (body, kind): (&Deployment, Option<ArtefactKind>),
     existing: Option<(&DeploymentId, i32)>,
 ) -> Result<Deployed, ApiError> {
     let deployer = Deployer::new(api.store.clone(), std::sync::Arc::clone(&api.lane));
-    let outcome = deployer
+    let (written, _hash) = deployer
         .deploy_definition(
             &principal.cdr,
             &api.artefact_trust,
@@ -140,59 +177,58 @@ async fn run(
                 set_by: principal.person.subject(),
             },
         )
-        .await;
-    let (written, _hash) = match outcome {
-        Ok(made) => made,
-        Err(error) => {
-            let kind = loaded(api, &body.definition)
-                .await?
-                .map(|stored| stored.kind);
-            return Err(refusal(error, kind));
-        }
-    };
-    latest(api, &written.deployment).await
+        .await
+        .map_err(|error| refusal(error, kind))?;
+    latest(api, &written.deployment)
+        .await
+        .map_err(|error| in_terminology(error, kind))
 }
 
-/// The refusal that answers a failed deployment of an artefact of `kind`.
+/// The refusal that answers a failed deployment of an artefact of `kind`,
+/// in the terminology of its kind.
 fn refusal(error: DefinitionError<CdrError>, kind: Option<ArtefactKind>) -> ApiError {
-    // NOTE: FerroHEALTH governance profile, "Routes and codes": a module that may not be deployed answers B-NOT-DEPLOYABLE.
-    let not_deployable = match kind {
-        Some(ArtefactKind::Cds) => cds::NOT_DEPLOYABLE,
-        Some(ArtefactKind::Tp) | None => proc::NOT_DEPLOYABLE,
+    let module = kind == Some(ArtefactKind::Cds);
+    // NOTE: no specification governs this: our own design; the CDS binding has no code for a definition that does not load, so a module's answers B-NOT-FOUND or B-STATE.
+    let (unloaded, unreadable) = if module {
+        (cds::NOT_FOUND, cds::STATE)
+    } else {
+        (proc::DEFINITION, proc::DEFINITION)
     };
-    match error {
-        DefinitionError::NotLoaded => ApiError::new(
-            proc::DEFINITION,
-            "no definition is loaded under the identifier",
-        ),
+    let refused = match error {
+        DefinitionError::NotLoaded => {
+            ApiError::new(unloaded, "no definition is loaded under the identifier")
+        }
         DefinitionError::NotApproved => {
-            ApiError::new(not_deployable, "the definition is not approved")
+            ApiError::new(proc::NOT_DEPLOYABLE, "the definition is not approved")
         }
-        DefinitionError::Unstored => {
-            ApiError::new(not_deployable, "an OPT the approval names is not stored")
-        }
-        DefinitionError::Definition(why) => ApiError::new(proc::DEFINITION, why),
+        DefinitionError::Unstored => ApiError::new(
+            proc::NOT_DEPLOYABLE,
+            "an OPT the approval names is not stored",
+        ),
+        DefinitionError::Definition(why) => ApiError::new(unreadable, why),
         DefinitionError::Refused(refusals) => ApiError::checks(
             Terminology::Cds,
             "the deployment fails one or more load checks",
             refusals,
         ),
         DefinitionError::Deploy(DeployError::Unready(unready)) => {
-            ApiError::new(not_deployable, unready.to_string())
+            ApiError::new(proc::NOT_DEPLOYABLE, unready.to_string())
         }
         DefinitionError::Deploy(DeployError::Unregistered(unregistered)) => {
-            ApiError::new(proc::DEFINITION, unregistered.to_string())
+            ApiError::new(unreadable, unregistered.to_string())
         }
         DefinitionError::Deploy(DeployError::Register { source, .. }) => ApiError::cdr(&source),
         DefinitionError::Deploy(DeployError::Store(DeploymentError::Stale { .. })) => {
             ApiError::new(proc::STALE, "the deployment changed since it was read")
         }
         DefinitionError::Deploy(DeployError::Store(DeploymentError::Withdrawn(_))) => {
-            in_terminology(ApiError::new(proc::STATE, WITHDRAWN), kind)
+            ApiError::new(proc::STATE, WITHDRAWN)
         }
         DefinitionError::Deploy(DeployError::Store(error)) => ApiError::store(&error),
         DefinitionError::Store(error) => ApiError::store(&*error),
-    }
+    };
+    // NOTE: FerroHEALTH governance profile, "Routes and codes": a module that may not be deployed answers B-NOT-DEPLOYABLE.
+    in_terminology(refused, kind)
 }
 
 /// The answer for `deployed`, `201` for a new deployment and `200` or
@@ -213,26 +249,31 @@ fn answer(deployed: Deployed, status: StatusCode, prefer: Prefer) -> Response {
 }
 
 /// `POST /deployment`: deploys the approved decision module or work plan
-/// the body names as a new deployment.
+/// the body names as a new deployment, under the `module-` scope for a
+/// module and the `plan-` scope for a work plan.
 ///
 /// # Errors
 ///
 /// [`proc::REQUEST`] for a body that does not read, [`proc::DEFINITION`]
 /// for no such definition, one that does not load or whose requirements do
 /// not compile, the CDS load codes for a deployment failing a load check,
-/// [`proc::NOT_DEPLOYABLE`] when a work plan may not be deployed and
-/// [`cds::NOT_DEPLOYABLE`] when a module may not, [`proc::CDR`] when a
-/// registration fails, and [`proc::UNAVAILABLE`].
+/// [`proc::NOT_DEPLOYABLE`] when a work plan may not be deployed,
+/// [`proc::CDR`] when a registration fails, and [`proc::UNAVAILABLE`]. A
+/// module's deployment answers each refusal after the body reads in the
+/// CDS binding's codes, [`cds::NOT_DEPLOYABLE`] among them.
 pub async fn deploy(
     api: Shared,
     principal: Principal,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    binding::no_committer(&headers)?;
     let body: Deployment = binding::json(&body)?;
-    principal.authorise(&body.definition, None)?;
-    let deployed = run(&api, &principal, &body, None).await?;
+    let kind = loaded(&api, &body.definition)
+        .await?
+        .map(|stored| stored.kind);
+    authorised(&principal, &body.definition, kind)?;
+    binding::no_committer(&headers).map_err(|error| in_terminology(error, kind))?;
+    let deployed = run(&api, &principal, (&body, kind), None).await?;
     Ok(answer(deployed, StatusCode::CREATED, Prefer::of(&headers)))
 }
 
@@ -242,8 +283,9 @@ pub async fn deploy(
 /// # Errors
 ///
 /// As [`deploy`], and [`proc::NOT_FOUND`] for no such deployment,
-/// [`proc::IF_MATCH`] without `If-Match` and [`proc::STALE`] for a version
-/// that is not the latest.
+/// [`proc::IF_MATCH`] without `If-Match`, [`proc::STALE`] for a version
+/// that is not the latest and [`proc::STATE`] for a withdrawn deployment,
+/// each in the CDS binding's codes for a module's deployment.
 pub async fn redeploy(
     api: Shared,
     principal: Principal,
@@ -252,19 +294,28 @@ pub async fn redeploy(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     let id = deployment_id(&text)?;
-    binding::no_committer(&headers)?;
-    let current = latest(&api, &id).await?;
-    Tag::new(id.as_str(), current.version).check(&headers)?;
-    let body: Deployment = binding::json(&body)?;
-    principal.authorise(&current.deployment.definition, None)?;
-    principal.authorise(&body.definition, None)?;
+    let (current, kind) = addressed(&api, &principal, &id).await?;
+    let refused = |error: ApiError| in_terminology(error, Some(kind));
+    binding::no_committer(&headers).map_err(refused)?;
+    Tag::new(id.as_str(), current.version)
+        .check(&headers)
+        .map_err(refused)?;
+    let body: Deployment = binding::json(&body).map_err(refused)?;
+    let named = loaded(&api, &body.definition)
+        .await
+        .map_err(refused)?
+        .map(|stored| stored.kind);
+    authorised(&principal, &body.definition, named).map_err(refused)?;
     if current.withdrawn {
-        let kind = loaded(&api, &current.deployment.definition)
-            .await?
-            .map(|stored| stored.kind);
-        return Err(in_terminology(ApiError::new(proc::STATE, WITHDRAWN), kind));
+        return Err(refused(ApiError::new(proc::STATE, WITHDRAWN)));
     }
-    let deployed = run(&api, &principal, &body, Some((&id, current.version))).await?;
+    let deployed = run(
+        &api,
+        &principal,
+        (&body, Some(kind)),
+        Some((&id, current.version)),
+    )
+    .await?;
     Ok(answer(deployed, StatusCode::OK, Prefer::of(&headers)))
 }
 
@@ -272,15 +323,15 @@ pub async fn redeploy(
 ///
 /// # Errors
 ///
-/// [`proc::NOT_FOUND`] for no such deployment and [`proc::UNAVAILABLE`].
+/// [`proc::NOT_FOUND`] for no such deployment, the forbidden code of its
+/// definition's family, and [`proc::UNAVAILABLE`].
 pub async fn get(
     api: Shared,
     principal: Principal,
     Path(text): Path<String>,
 ) -> Result<Response, ApiError> {
     let id = deployment_id(&text)?;
-    let current = latest(&api, &id).await?;
-    principal.authorise(&current.deployment.definition, None)?;
+    let (current, _) = addressed(&api, &principal, &id).await?;
     if current.withdrawn {
         // NOTE: ITS-REST 1.1.0 EHR API, "204_deleted": a read of a deleted record answers 204.
         return Ok(StatusCode::NO_CONTENT.into_response());
@@ -313,15 +364,9 @@ pub async fn withdraw(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let (id, named) = version_uid(&text)?;
-    binding::no_committer(&headers)?;
-    let current = latest(&api, &id).await?;
-    let definition = &current.deployment.definition;
-    let kind = loaded(&api, definition)
-        .await?
-        .map(|stored| stored.kind)
-        .ok_or_else(|| ApiError::new(proc::NOT_FOUND, "no such deployment"))?;
-    principal.authorise_as(family(kind), definition)?;
+    let (current, kind) = addressed(&api, &principal, &id).await?;
     let refused = |error: ApiError| in_terminology(error, Some(kind));
+    binding::no_committer(&headers).map_err(refused)?;
     // NOTE: ITS-REST 1.1.0 EHR API, "Delete COMPOSITION": a resource deleted already answers 400.
     if current.withdrawn {
         return Err(refused(ApiError::new(proc::REQUEST, WITHDRAWN)));
@@ -373,17 +418,19 @@ pub async fn revision_history(
     Path(text): Path<String>,
 ) -> Result<Response, ApiError> {
     let id = deployment_id(&text)?;
-    let current = latest(&api, &id).await?;
-    principal.authorise(&current.deployment.definition, None)?;
+    let (_, kind) = addressed(&api, &principal, &id).await?;
+    let unavailable = |error: &(dyn std::error::Error + 'static)| {
+        in_terminology(ApiError::store(error), Some(kind))
+    };
     let mut conn = api
         .store
         .pool()
         .acquire()
         .await
-        .map_err(|error| ApiError::store(&error))?;
+        .map_err(|error| unavailable(&error))?;
     let revisions = deployment::revisions(&mut conn, &id)
         .await
-        .map_err(|error| ApiError::store(&error))?;
+        .map_err(|error| unavailable(&error))?;
     let items: Vec<serde_json::Value> = revisions
         .iter()
         .map(|revision| {
@@ -413,7 +460,7 @@ pub async fn revision_history(
         .collect();
     let history: RevisionHistory =
         serde_json::from_value(serde_json::json!({"_type": "REVISION_HISTORY", "items": items}))
-            .map_err(|error| ApiError::store(&error))?;
+            .map_err(|error| unavailable(&error))?;
     Ok(binding::read(&history, None))
 }
 
@@ -463,6 +510,9 @@ mod tests {
 
     const ID: &str = "0196f1f4-8c3a-7d2e-9b1a-3c5d7e9fe801";
 
+    /// A failed deployment, made fresh for each kind a case checks.
+    type Failure = fn() -> DefinitionError<CdrError>;
+
     #[test]
     fn a_version_uid_names_its_deployment_and_version() {
         let (id, version) = version_uid(&format!("{ID}::ferrotask::3")).unwrap();
@@ -502,6 +552,34 @@ mod tests {
     fn refused(error: DefinitionError<CdrError>, kind: ArtefactKind) -> (String, StatusCode) {
         let refused = refusal(error, Some(kind));
         (refused.codes()[0].code().to_owned(), refused.status())
+    }
+
+    // NOTE: FerroHEALTH governance profile, "Routes and codes": a module's deployment answers the CDS binding's codes.
+    #[test]
+    fn a_module_deployment_answers_the_b_form_of_each_refusal() {
+        let cases: [(Failure, &str, &str); 3] = [
+            (
+                || {
+                    DefinitionError::Deploy(DeployError::Store(DeploymentError::Stale {
+                        preceding: 1,
+                        latest: 2,
+                    }))
+                },
+                "B-STALE",
+                "P-STALE",
+            ),
+            (|| DefinitionError::NotLoaded, "B-NOT-FOUND", "P-DEFINITION"),
+            (
+                || DefinitionError::Definition(String::from("unread")),
+                "B-STATE",
+                "P-DEFINITION",
+            ),
+        ];
+        for (error, module, plan) in cases {
+            let text = error().to_string();
+            assert_eq!(module, refused(error(), ArtefactKind::Cds).0, "{text}");
+            assert_eq!(plan, refused(error(), ArtefactKind::Tp).0, "{text}");
+        }
     }
 
     // NOTE: FerroHEALTH governance profile, "Routes and codes": a module with no approval in force may not be deployed.
