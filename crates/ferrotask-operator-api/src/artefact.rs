@@ -49,6 +49,42 @@ pub struct Artefact {
     pub uploaded_at: String,
 }
 
+/// One artefact as `GET /definition/{id}` answers it: its listing's
+/// members and its definition, the draft's JSON as the server holds it.
+///
+/// A reader refuses a member neither names, as [`Artefact`] does.
+#[derive(Debug, Clone, Serialize)]
+pub struct Described {
+    /// The artefact's listing.
+    #[serde(flatten)]
+    pub artefact: Artefact,
+    /// The work plan, task definition or decision module, as JSON.
+    pub definition: Box<serde_json::value::RawValue>,
+}
+
+impl<'de> Deserialize<'de> for Described {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the wire seam: the members are held as JSON until the listing's are read"
+    )]
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error as _;
+        // NOTE: <https://serde.rs/container-attrs.html#deny_unknown_fields>: it does not
+        // combine with `flatten`, so the listing is read alone once `definition` is out.
+        let mut members = serde_json::Map::<String, serde_json::Value>::deserialize(deserializer)?;
+        let definition = members
+            .remove("definition")
+            .ok_or_else(|| D::Error::missing_field("definition"))?;
+        let definition = serde_json::value::to_raw_value(&definition).map_err(D::Error::custom)?;
+        let artefact =
+            Artefact::deserialize(serde_json::Value::Object(members)).map_err(D::Error::custom)?;
+        Ok(Self {
+            artefact,
+            definition,
+        })
+    }
+}
+
 /// One of an artefact's approval records, by its `_type`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "_type")]

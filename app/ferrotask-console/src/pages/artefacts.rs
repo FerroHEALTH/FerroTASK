@@ -131,8 +131,8 @@ fn artefact_row(locale: &Locale, columns: &[Column; 7], artefact: &Artefact) -> 
     ))
 }
 
-/// `GET /artefacts/{id}`: one artefact's approval records and its load
-/// report.
+/// `GET /artefacts/{id}`: one artefact's approval records, its load report
+/// and, for a work plan, its plan graph.
 pub async fn artefact(visit: Visit, Path(id): Path<String>) -> Response {
     let locale = visit.locale();
     let client = visit.state().ferrotask();
@@ -143,6 +143,15 @@ pub async fn artefact(visit: Visit, Path(id): Path<String>) -> Response {
     let report = match client.load_report(&visit.token, &id).await {
         Ok(report) => report,
         Err(error) => return refused(&visit, &error),
+    };
+    let graph = if crate::pages::plan_graph::is_work_plan(&id) {
+        crate::pages::plan_graph::graph_panel(
+            locale,
+            client.definition(&visit.token, &id).await,
+            None,
+        )
+    } else {
+        Html::empty()
     };
     let heading = page_heading(
         locale,
@@ -157,6 +166,7 @@ pub async fn artefact(visit: Visit, Path(id): Path<String>) -> Response {
     let content = stack_at(
         Gap::Loose,
         heading
+            .then(graph)
             .then(records_table(locale, &records))
             .then(report_view(locale, &report)),
     );

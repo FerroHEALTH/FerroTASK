@@ -2271,6 +2271,8 @@ dependencies = [
  "fluent-templates",
  "http",
  "jiff 1.1.1",
+ "openehr-proc",
+ "openehr-rm",
  "rcgen",
  "reqwest",
  "secrecy",
