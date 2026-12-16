@@ -9,6 +9,7 @@
 //! `Default` is its safe default. No specification governs this: our own
 //! design.
 
+use ferrohealth_smart::jws::algorithm::Algorithm;
 use serde::{Deserialize, Serialize};
 
 /// `terminology`: the FHIR terminology server every CDS terminology
@@ -174,11 +175,12 @@ pub struct CdsClient {
     /// The card language, a BCP 47 tag.
     #[serde(default)]
     pub language: Option<String>,
-    /// The JWS `alg` names the client's JWT may be signed with, a narrowing
-    /// of the server's default list, which the server checks; that whole
-    /// list when absent (owner decision 17, sections 11.2 and 26.4).
+    /// The JWS algorithms the client's JWT may be signed with, each by its
+    /// registered `alg` name, a narrowing of the server's default list, which
+    /// the server checks; that whole list when absent (owner decision 17,
+    /// sections 11.2 and 26.4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub algorithms: Option<Vec<String>>,
+    pub algorithms: Option<Vec<Algorithm>>,
 }
 
 /// `cdr`: the CDR the engine reads and commits to (sections 9.3, 9.5,
