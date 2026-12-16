@@ -133,7 +133,7 @@ docker compose up --wait
 curl http://localhost:8080/health/readiness
 ```
 
-The `console` profile adds the console on port 3000 and FerroSMART on 8081.
+The `console` profile adds the console on port 3000, FerroSMART on 8081 and Keycloak on 8180.
 `ferrotask config check` validates a configuration without starting the
 server. The bootstrap file holds what a process needs before it reaches its
 store; every other setting is a runtime setting changed through the API
