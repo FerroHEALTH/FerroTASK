@@ -32,9 +32,11 @@ The linters the `lint` job of `.github/workflows/ci.yml` installs or runs,
 and the cargo tools of the Rust tier and the coverage run of
 `.github/workflows/sonar.yml`. actionlint runs from the GHCR mirror of its
 official image (the container images section below), pinned by tag and
-digest; the others come through `taiki-e/install-action`,
-which checks each download against its manifest, with no fallback to a
-build from source. The workflow actions themselves are pinned by
+digest. cargo-fuzz, which no `taiki-e/install-action` manifest lists, is
+built by `cargo install --locked` at its pin, checked against the crates.io
+index checksum; the others come through `taiki-e/install-action`, which
+checks each download against its manifest, with no fallback to a build from
+source. The workflow actions themselves are pinned by
 commit digest in each workflow and moved by Dependabot.
 
 | Item | Pin | Repeated in |

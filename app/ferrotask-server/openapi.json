@@ -1508,7 +1508,7 @@
       "post": {
         "operationId": "deploy",
         "summary": "Deploy a definition",
-        "description": "An approved decision module or work plan bound for use, as the first version of a new deployment (the FerroHEALTH governance profile, DEPLOYMENT; docs/architecture.md section 8.1).",
+        "description": "An approved decision module or work plan bound for use, as the first version of a new deployment (the FerroHEALTH governance profile, DEPLOYMENT; docs/architecture.md section 8.1). Every deployment route is authorised under the scope of the deployed definition's kind, module- for a decision module and plan- for a work plan, and a module's deployment answers the CDS binding's codes.",
         "tags": [
           "deployments"
         ],
@@ -1516,6 +1516,11 @@
           {
             "smart": [
               "user/plan-*.u"
+            ]
+          },
+          {
+            "smart": [
+              "user/module-*.u"
             ]
           }
         ],
@@ -1663,6 +1668,11 @@
             "smart": [
               "user/plan-*.r"
             ]
+          },
+          {
+            "smart": [
+              "user/module-*.r"
+            ]
           }
         ],
         "parameters": [
@@ -1727,6 +1737,11 @@
           {
             "smart": [
               "user/plan-*.u"
+            ]
+          },
+          {
+            "smart": [
+              "user/module-*.u"
             ]
           }
         ],
@@ -1914,6 +1929,11 @@
           {
             "smart": [
               "user/plan-*.r"
+            ]
+          },
+          {
+            "smart": [
+              "user/module-*.r"
             ]
           }
         ],
