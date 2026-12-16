@@ -1,0 +1,1 @@
+- FerroTASK takes `ehds-logging` and `ihe-atna` 0.50.0 and `ferrobridge-term` 0.38.0, so its audit crates and its terminology client build on the same `ferrohealth-openpgp-pq` 0.2 and `ferrohealth-smart` 0.45 lines as the rest of the server, with one rPGP in the build. What an audit record carries and what a terminology query sends do not change.
