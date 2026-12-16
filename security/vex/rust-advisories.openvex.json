@@ -21,11 +21,27 @@
           "ferrotask-tp"
         ]
       },
-      "impact_statement": "The Marvin attack recovers an RSA private key from the timing of RSA private-key operations, decryption and signing, that an attacker can trigger and observe. `rsa` 0.9.10 is a non-optional dependency of `pgp` 0.22.1 (rPGP), which `ferrotask-server` links as a normal dependency, directly and through `ferrohealth-openpgp-pq` 0.2.0, so the shipped binary contains the crate. No RSA private-key operation is on its execute path. The server signs and verifies OpenPGP signatures only through `ferrohealth-openpgp-pq`: the journal and anchor keys (`app/ferrotask-server/src/config/keys.rs`), the journal replay (`crates/ferrotask-store/src/journal/replay.rs`) and a published artefact's signature (`crates/ferrotask-tp/src/trust.rs`). Its `Key::read` refuses a key whose primary key is not RFC 9980 algorithm 30 (ML-DSA-65+Ed25519), in `CompositePublicKey::try_from`, before anything is unlocked, and `Signer::sign` signs with a `CompositeSecretKey`, whose Ed25519 and ML-DSA-65 halves run in `aws-lc-rs`, so no rPGP signing key is ever built. `Certificate::verify` refuses a signature of any other algorithm before rPGP verifies anything, and an RSA verification would use a public key in any case. FerroTASK decrypts no OpenPGP message. The one `rsa` code a server can run is key construction (`RsaPrivateKey::from_components`) when rPGP parses an unencrypted RSA secret key or subkey in a key file the operator configured: it runs once at the start, over the operator's own file, takes no attacker input and is no decryption or signing oracle, and an RSA primary key then stops the start. `an_rsa_anchor_key_is_refused` and `an_rsa_signature_does_not_verify` in `app/ferrotask-server/tests/it/anchor_keys.rs` pin both refusals. Re-evaluate when a `pgp` release moves to rsa 0.10, or if FerroTASK signs or decrypts outside `ferrohealth-openpgp-pq`.",
+      "impact_statement": "The Marvin attack recovers an RSA private key from the timing of RSA private-key operations, decryption and signing, that an attacker can trigger and observe. `rsa` 0.9.10 is a non-optional dependency of `pgp` 0.22.1 (rPGP), which `ferrotask-server`, `ferrotask-tp` and, through `ferrotask-tp`, `ferrotask-engine` link as a normal dependency through `ferrohealth-openpgp-pq` 0.2.0, so each product contains the crate. No RSA private-key operation is on the execute path of any. `ferrotask-tp` and `ferrotask-engine` read no key: their one OpenPGP use is `Keyring::verify` (`crates/ferrotask-tp/src/trust.rs`), which verifies a published artefact through `Certificate::verify`, below. The server signs and verifies OpenPGP signatures only through `ferrohealth-openpgp-pq`: the journal and anchor keys (`app/ferrotask-server/src/config/keys.rs`), the journal replay (`crates/ferrotask-store/src/journal/replay.rs`) and a published artefact's signature (`crates/ferrotask-tp/src/trust.rs`). Its `Key::read` refuses a key whose primary key is not RFC 9980 algorithm 30 (ML-DSA-65+Ed25519), in `CompositePublicKey::try_from`, before anything is unlocked, and `Signer::sign` signs with a `CompositeSecretKey`, whose Ed25519 and ML-DSA-65 halves run in `aws-lc-rs`, so no rPGP signing key is ever built. `Certificate::verify` refuses a signature of any other algorithm before rPGP verifies anything, and an RSA verification would use a public key in any case. FerroTASK decrypts no OpenPGP message. The one `rsa` code a server can run is key construction (`RsaPrivateKey::from_components`) when rPGP parses an unencrypted RSA secret key or subkey in a key file the operator configured: it runs once at the start, over the operator's own file, takes no attacker input and is no decryption or signing oracle, and an RSA primary key then stops the start. `an_rsa_anchor_key_is_refused` and `an_rsa_signature_does_not_verify` in `app/ferrotask-server/tests/it/anchor_keys.rs` pin both refusals. Re-evaluate when a `pgp` release moves to rsa 0.10, or if FerroTASK signs or decrypts outside `ferrohealth-openpgp-pq`.",
       "justification": "vulnerable_code_not_in_execute_path",
       "products": [
         {
+          "@id": "pkg:cargo/ferrotask-engine",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/rsa"
+            }
+          ]
+        },
+        {
           "@id": "pkg:cargo/ferrotask-server",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/rsa"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:cargo/ferrotask-tp",
           "subcomponents": [
             {
               "@id": "pkg:cargo/rsa"
@@ -69,11 +85,27 @@
           "ferrotask-tp"
         ]
       },
-      "impact_statement": "The advisory concerns crypto-bigint operations meant to be constant-time that can branch on their operands, which leaks only when an operand is secret. crypto-bigint 0.5.5 is reached through `cx448` (Ed448) and `elliptic-curve` 0.13 (ECDSA and ECDH over P-256, P-384, P-521 and secp256k1), all carried by `pgp` 0.22.1, which `ferrotask-server` links as a normal dependency, directly and through `ferrohealth-openpgp-pq` 0.2.0, so the shipped binary contains the crate. No Ed448, ECDSA or ECDH operation over a secret is on its execute path. The server signs and verifies OpenPGP signatures only through `ferrohealth-openpgp-pq` (`app/ferrotask-server/src/config/keys.rs`, `crates/ferrotask-store/src/journal/replay.rs`, `crates/ferrotask-tp/src/trust.rs`). Its `Key::read` refuses a key whose primary key is not RFC 9980 algorithm 30 (ML-DSA-65+Ed25519), in `CompositePublicKey::try_from`, before anything is unlocked, and `Signer::sign` signs with a `CompositeSecretKey` whose two halves run in `aws-lc-rs`, so no rPGP signing key is ever built. `Certificate::verify` refuses a signature of any other algorithm before rPGP verifies anything, and an ECDSA or Ed448 verification would run over public values in any case. FerroTASK decrypts no OpenPGP message, so no ECDH runs. The one such code a server can run is key parsing (`p256::SecretKey::from_slice` and its kin, `cx448::SigningKey::from`) when rPGP parses an unencrypted ECDSA, ECDH or Ed448 secret key or subkey in a key file the operator configured: it runs once at the start, over the operator's own file, takes no attacker input, and a primary key of those algorithms then stops the start. `an_ecdsa_anchor_key_is_refused`, `an_ed448_anchor_key_is_refused`, `an_ecdsa_signature_does_not_verify` and `an_ed448_signature_does_not_verify` in `app/ferrotask-server/tests/it/anchor_keys.rs` pin the refusals. Re-evaluate when `pgp` releases on crypto-bigint 0.7.6 or later, or if FerroTASK signs or decrypts outside `ferrohealth-openpgp-pq`.",
+      "impact_statement": "The advisory concerns crypto-bigint operations meant to be constant-time that can branch on their operands, which leaks only when an operand is secret. crypto-bigint 0.5.5 is reached through `cx448` (Ed448) and `elliptic-curve` 0.13 (ECDSA and ECDH over P-256, P-384, P-521 and secp256k1), all carried by `pgp` 0.22.1, which `ferrotask-server`, `ferrotask-tp` and, through `ferrotask-tp`, `ferrotask-engine` link as a normal dependency through `ferrohealth-openpgp-pq` 0.2.0, so each product contains the crate. No Ed448, ECDSA or ECDH operation over a secret is on the execute path of any. `ferrotask-tp` and `ferrotask-engine` read no key: their one OpenPGP use is `Keyring::verify` (`crates/ferrotask-tp/src/trust.rs`), through `Certificate::verify`, below. The server signs and verifies OpenPGP signatures only through `ferrohealth-openpgp-pq` (`app/ferrotask-server/src/config/keys.rs`, `crates/ferrotask-store/src/journal/replay.rs`, `crates/ferrotask-tp/src/trust.rs`). Its `Key::read` refuses a key whose primary key is not RFC 9980 algorithm 30 (ML-DSA-65+Ed25519), in `CompositePublicKey::try_from`, before anything is unlocked, and `Signer::sign` signs with a `CompositeSecretKey` whose two halves run in `aws-lc-rs`, so no rPGP signing key is ever built. `Certificate::verify` refuses a signature of any other algorithm before rPGP verifies anything, and an ECDSA or Ed448 verification would run over public values in any case. FerroTASK decrypts no OpenPGP message, so no ECDH runs. The one such code a server can run is key parsing (`p256::SecretKey::from_slice` and its kin, `cx448::SigningKey::from`) when rPGP parses an unencrypted ECDSA, ECDH or Ed448 secret key or subkey in a key file the operator configured: it runs once at the start, over the operator's own file, takes no attacker input, and a primary key of those algorithms then stops the start. `an_ecdsa_anchor_key_is_refused`, `an_ed448_anchor_key_is_refused`, `an_ecdsa_signature_does_not_verify` and `an_ed448_signature_does_not_verify` in `app/ferrotask-server/tests/it/anchor_keys.rs` pin the refusals. Re-evaluate when `pgp` releases on crypto-bigint 0.7.6 or later, or if FerroTASK signs or decrypts outside `ferrohealth-openpgp-pq`.",
       "justification": "vulnerable_code_not_in_execute_path",
       "products": [
         {
+          "@id": "pkg:cargo/ferrotask-engine",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/crypto-bigint"
+            }
+          ]
+        },
+        {
           "@id": "pkg:cargo/ferrotask-server",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/crypto-bigint"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:cargo/ferrotask-tp",
           "subcomponents": [
             {
               "@id": "pkg:cargo/crypto-bigint"
@@ -111,11 +143,27 @@
           "ferrotask-tp"
         ]
       },
-      "impact_statement": "The advisory is informational: Astral ended maintenance of `astral-tokio-tar` on 2026-11-03 and no version is patched. Its one carrier is `testcontainers` 0.28.0, which `ferrotask-testkit`, the test-support crate (`publish = false`), uses to start the containers the integration tests run against. `ferrotask-cdr`, `ferrotask-engine`, `ferrotask-server` and `ferrotask-store` reach it only through a dev-dependency on `ferrotask-testkit`, and `ferrotask-tp` only through its dev-dependency on `ferrotask-engine`. `ferrotask-cds` links `ferrotask-engine` and `ferrotask-tp` as normal dependencies, whose dev-dependencies it does not build, so the crate is in no product: `cargo tree -p ferrotask-server -e normal,build --target all` finds no `astral-tokio-tar` node, and the image carries that binary alone. `ferrotask-bench`, the store benchmark tool (`publish = false`), links `ferrotask-testkit` to start its PostgreSQL and is never shipped. No release of `testcontainers` leaves the crate (0.28.0 requires ^0.6.1). Re-evaluate when a `testcontainers` release drops the dependency, or if `ferrotask-testkit` ever becomes a normal dependency of a shipped crate.",
+      "impact_statement": "The advisory is informational: Astral ended maintenance of `astral-tokio-tar` on 2026-11-03 and no version is patched. Its one carrier is `testcontainers` 0.28.0, which `ferrotask-testkit`, the test-support crate (`publish = false`), uses to start the containers the integration tests run against. `ferrotask-cdr`, `ferrotask-engine`, `ferrotask-server` and `ferrotask-store` reach it only through a dev-dependency on `ferrotask-testkit`, and `ferrotask-tp` only through its dev-dependency on `ferrotask-engine`. `ferrotask-cds` links `ferrotask-engine` and `ferrotask-tp` as normal dependencies, whose dev-dependencies it does not build, so the crate is in no product: `cargo tree -p <product> -e normal,build --target all` finds no `astral-tokio-tar` node for `ferrotask-server`, `ferrotask-tp` or `ferrotask-engine`, and the image carries the server binary alone. `ferrotask-bench`, the store benchmark tool (`publish = false`), links `ferrotask-testkit` to start its PostgreSQL and is never shipped. No release of `testcontainers` leaves the crate (0.28.0 requires ^0.6.1). Re-evaluate when a `testcontainers` release drops the dependency, or if `ferrotask-testkit` ever becomes a normal dependency of a shipped crate.",
       "justification": "component_not_present",
       "products": [
         {
+          "@id": "pkg:cargo/ferrotask-engine",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/astral-tokio-tar"
+            }
+          ]
+        },
+        {
           "@id": "pkg:cargo/ferrotask-server",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/astral-tokio-tar"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:cargo/ferrotask-tp",
           "subcomponents": [
             {
               "@id": "pkg:cargo/astral-tokio-tar"
@@ -155,11 +203,27 @@
           "ferrotask-tp"
         ]
       },
-      "impact_statement": "The advisory concerns scalar multiplication in the AVX-512 backend of `curve25519-dalek` 1.1.0 to 5.0.0; the serial and AVX2 backends are correct. curve25519-dalek 4.1.3 is a non-optional dependency of `pgp` 0.22.1 (rPGP), directly and through `ed25519-dalek` 2 and `x25519-dalek` 2, so the fixed 5.1.0 cannot be reached, and `ferrotask-server` links `pgp` as a normal dependency, so the shipped binary contains the crate. 4.1.3 compiles its AVX-512 backend only under `cfg(nightly)` (`get_selected_backend` and every `BackendKind::Avx512` arm in `src/backend/mod.rs`), which its build script sets only when `rustc` reports the nightly channel. Every release build uses the stable toolchain `rust-toolchain.toml` pins and sets no `curve25519_dalek_backend` cfg, so the binary carries the serial and AVX2 backends alone; the nightly build of the fuzz lane ships nothing. The server would not reach the scalar multiplication either: it verifies only through `ferrohealth-openpgp-pq`, whose `Certificate::verify` refuses an Ed25519 signature (algorithm 22 or 27) before rPGP verifies anything and checks the composite key's Ed25519 half in `aws-lc-rs`. DELETING EVENT: an rPGP release on `curve25519-dalek` 5.1 taken by `ferrohealth-openpgp-pq`.",
-      "justification": "vulnerable_code_not_present",
+      "impact_statement": "The advisory concerns scalar multiplication on an attacker-chosen Edwards or Ristretto point in the AVX-512 backend of `curve25519-dalek` 1.1.0 to 5.0.0; the serial and AVX2 backends are correct, and the x-only multiplication of `x25519-dalek` is unaffected. curve25519-dalek 4.1.3 is a non-optional dependency of `pgp` 0.22.1 (rPGP), directly and through `ed25519-dalek` 2 and `x25519-dalek` 2, so the fixed 5.1.0 cannot be reached, and `ferrotask-server`, `ferrotask-tp` and, through `ferrotask-tp`, `ferrotask-engine` link `pgp` as a normal dependency, so each product contains the crate. No product runs an Edwards scalar multiplication through it: every OpenPGP verification goes through `ferrohealth-openpgp-pq`, whose `Certificate::verify` refuses an Ed25519 signature (algorithm 22 or 27) before rPGP verifies anything and checks the composite key's Ed25519 half in `aws-lc-rs`, and whose `Certificate::from_signed` verifies self-signatures only under algorithm 30; signing runs in `aws-lc-rs` alone, and no X25519 decryption runs. In the server binary and the image the backend is absent besides: 4.1.3 compiles it only under `cfg(nightly)` (`get_selected_backend` and every `BackendKind::Avx512` arm in `src/backend/mod.rs`), which its build script sets only when `rustc` reports the nightly channel, and every release build uses the stable toolchain `rust-toolchain.toml` pins with no `curve25519_dalek_backend` cfg. A crate user who builds `ferrotask-tp` or `ferrotask-engine` on nightly compiles the backend, and the execute-path argument above is what holds there. DELETING EVENT: an rPGP release on `curve25519-dalek` 5.1 taken by `ferrohealth-openpgp-pq`.",
+      "justification": "vulnerable_code_not_in_execute_path",
       "products": [
         {
+          "@id": "pkg:cargo/ferrotask-engine",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/curve25519-dalek"
+            }
+          ]
+        },
+        {
           "@id": "pkg:cargo/ferrotask-server",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/curve25519-dalek"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:cargo/ferrotask-tp",
           "subcomponents": [
             {
               "@id": "pkg:cargo/curve25519-dalek"
@@ -181,7 +245,7 @@
       }
     }
   ],
-  "timestamp": "2026-12-16T09:00:00Z",
+  "timestamp": "2026-12-16T12:00:00Z",
   "tooling": "scripts/security/vex-generate.sh from security/vex/rust-advisories.toml + deny.toml",
-  "version": 5
+  "version": 6
 }
