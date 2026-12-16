@@ -25,6 +25,10 @@ use serde::{Deserialize, Serialize};
 use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
 
 use crate::automation::unattended::{self, Act, Authorisation, CoreRefusal, Module, bound};
+use crate::condition::context::{PlanContext, PlanContextError};
+use crate::condition::values::ContextValues;
+use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 
 /// The grounds of GDPR Art 22(2) (profile, `ART22_GROUND`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -346,6 +350,46 @@ impl Deployment {
         .collect()
     }
 
+    /// Checks each parameter value of a work plan's deployment against the
+    /// parameters `plan` declares, as `create_execution` checks a supplied
+    /// value (PROC 2.0.0 draft, `P-PARAMETER`: missing, unknown or
+    /// ill-typed).
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`ParameterRefusal`] of the first value `plan` refuses.
+    pub fn check_parameters(&self, plan: &WorkPlan) -> Result<(), ParameterRefusal> {
+        let context = PlanContext::of(plan).map_err(ParameterRefusal::Context)?;
+        let mut bound = ContextValues::new(&context);
+        for (index, stated) in self.parameters.iter().enumerate() {
+            let name = || stated.name.clone();
+            if self
+                .parameters
+                .iter()
+                .take(index)
+                .any(|earlier| earlier.name == stated.name)
+            {
+                return Err(ParameterRefusal::Twice(name()));
+            }
+            let declared = plan.context.iter().flatten().any(|variable| {
+                matches!(
+                    variable,
+                    ContextVariable::ParameterVariable(parameter) if parameter.name == stated.name
+                )
+            });
+            if !declared {
+                return Err(ParameterRefusal::Undeclared(name()));
+            }
+            if stated.value.is_null() {
+                return Err(ParameterRefusal::Missing(name()));
+            }
+            bound
+                .set_json(&stated.name, &stated.value)
+                .map_err(|_not_its_type| ParameterRefusal::IllTyped(name()))?;
+        }
+        Ok(())
+    }
+
     /// Returns the key its results are retained under: the whole data
     /// category, `terminology_id|code_string` as a FHIR token writes a
     /// system and code (FHIR R4, search, token), so the same code in two
@@ -442,4 +486,27 @@ pub struct ContestReview {
     /// When it was given; assigned by the engine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_time: Option<Iso8601DateTime>,
+}
+
+/// A parameter value of a work plan's deployment that the plan refuses
+/// (PROC 2.0.0 draft, `P-PARAMETER`). It names the parameter, never its
+/// value.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ParameterRefusal {
+    /// The plan declares no parameter of the name.
+    #[error("the definition declares no parameter {0:?}")]
+    Undeclared(String),
+    /// The parameter is stated with no value.
+    #[error("parameter {0:?} is stated with no value")]
+    Missing(String),
+    /// The value is no value of the parameter's type.
+    #[error("the value of parameter {0:?} is no value of its type")]
+    IllTyped(String),
+    /// The parameter is stated twice.
+    #[error("parameter {0:?} is stated twice")]
+    Twice(String),
+    /// The plan's context cannot be built to read the values by.
+    #[error("the definition's context cannot be built")]
+    Context(#[source] PlanContextError),
 }
