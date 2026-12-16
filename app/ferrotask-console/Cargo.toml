@@ -32,6 +32,10 @@ ferrotask-operator-api = { path = "../../crates/ferrotask-operator-api" }
 # router serves its stylesheet, its themes and its script modules (FerroUI
 # `docs/consoles.md`, "How a console builds").
 ferrohealth-ui.workspace = true
+# The plan graph reads a work plan onto the PROC 2.0.0 draft's definition
+# model and its names as the RM's DV_TEXT (docs/architecture.md section 12).
+openehr-proc.workspace = true
+openehr-rm.workspace = true
 fluent-templates.workspace = true
 # The sign-in by the code flow with PKCE and the session it keeps.
 ferrohealth-session = { workspace = true, features = ["axum"] }

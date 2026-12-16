@@ -39,7 +39,7 @@ use axum::extract::{Path, RawQuery};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use ferrotask_engine::automation::load::classify;
-use ferrotask_operator_api::artefact::{ApprovalState, Artefact, LoadReport};
+use ferrotask_operator_api::artefact::{ApprovalState, Artefact, Described, LoadReport};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::library::{self, StoredArtefact, by_declared_id, lock_declared_id};
 use ferrotask_store::lifecycle;
@@ -164,14 +164,6 @@ fn described(stored: &StoredArtefact) -> Result<Artefact, ApiError> {
         },
         uploaded_at: uploaded_at.to_string(),
     })
-}
-
-/// An artefact with its definition.
-#[derive(Debug, Serialize)]
-struct Read {
-    #[serde(flatten)]
-    described: Artefact,
-    definition: Box<serde_json::value::RawValue>,
 }
 
 /// The Task Planning definitions the store holds, by complete
@@ -412,15 +404,15 @@ struct Identifier<'a> {
 /// An artefact with its definition, as `get_definition` and a load under
 /// `Prefer: return=representation` answer it: a decision module with its
 /// `authentication`.
-fn represented(stored: &StoredArtefact) -> Result<Read, ApiError> {
+fn represented(stored: &StoredArtefact) -> Result<Described, ApiError> {
     let form = signed_form(&stored.canonical, stored.authentication.as_deref())
         .map_err(|error| ApiError::store(&error))?;
     let definition = serde_json::value::RawValue::from_string(
         String::from_utf8(form).map_err(|error| ApiError::store(&error))?,
     )
     .map_err(|error| ApiError::store(&error))?;
-    Ok(Read {
-        described: described(stored)?,
+    Ok(Described {
+        artefact: described(stored)?,
         definition,
     })
 }

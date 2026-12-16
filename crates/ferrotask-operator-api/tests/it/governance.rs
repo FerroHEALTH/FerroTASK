@@ -14,7 +14,8 @@
 use std::collections::BTreeMap;
 
 use ferrotask_operator_api::artefact::{
-    Approval, ApprovalRecord, ApprovalState, Artefact, Grant, Handled, Handling, LoadReport,
+    Approval, ApprovalRecord, ApprovalState, Artefact, Described, Grant, Handled, Handling,
+    LoadReport,
 };
 use ferrotask_operator_api::governance::{
     ActionPage, ArtefactRate, CommitQueue, DeliveryQueue, DeploymentPage, DeploymentSummary,
@@ -296,4 +297,33 @@ fn an_operator_action_names_when_its_change_was_made_and_is_refused_without_it()
         .unwrap()
         .remove("made_at");
     assert!(serde_json::from_value::<ActionPage>(written).is_err());
+}
+
+/// The synthetic artefact with a definition of one member.
+fn described() -> Described {
+    Described {
+        artefact: artefact(),
+        definition: serde_json::value::to_raw_value(&serde_json::json!({"_type": "WORK_PLAN"}))
+            .unwrap(),
+    }
+}
+
+#[test]
+fn a_described_artefact_reads_back_with_its_definition() {
+    let written = serde_json::to_string(&described()).unwrap();
+    let read: Described = serde_json::from_str(&written).unwrap();
+    assert_eq!(artefact(), read.artefact);
+    assert_eq!(r#"{"_type":"WORK_PLAN"}"#, read.definition.get());
+}
+
+#[test]
+fn a_described_artefact_naming_a_left_out_member_is_refused() {
+    refuses(&described(), "");
+}
+
+#[test]
+fn a_described_artefact_without_its_definition_is_refused() {
+    let mut written = serde_json::to_value(described()).unwrap();
+    written.as_object_mut().unwrap().remove("definition");
+    assert!(serde_json::from_value::<Described>(written).is_err());
 }

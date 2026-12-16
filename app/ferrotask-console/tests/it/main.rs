@@ -23,6 +23,8 @@ mod launch;
 #[cfg(test)]
 mod leakage;
 #[cfg(test)]
+mod plan_graph;
+#[cfg(test)]
 mod roles;
 #[cfg(test)]
 mod settings;

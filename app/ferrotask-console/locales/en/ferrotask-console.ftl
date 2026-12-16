@@ -625,3 +625,66 @@ touched-deployment = deployment { $value }
 touched-group = settings group { $value }
 # A halt an action touched.
 touched-halt = halt { $value }
+
+# The panel of a work plan's graph.
+plan-graph = Plan graph
+# The accessible name of a work plan's graph.
+plan-graph-label = The work plan { $value }
+# The accessible name of a work plan's graph, plan by plan.
+plan-graph-list-label = The work plan { $value }, plan by plan
+# A graph whose work plan the server did not give.
+plan-graph-refused = The plan graph cannot be drawn: the work plan could not be read with your access.
+# A graph whose definition is no work plan the draft's model reads.
+plan-graph-unreadable = The plan graph cannot be drawn: the definition is not a work plan the Task Planning model reads.
+# The closing paragraph of the dialog that explains the plan graph.
+plan-graph-note = A task opens the definition it carries out, and a plan's name leads to its place in the list.
+# A branch taken when no other branch's guard holds.
+branch-otherwise = Otherwise
+# A branch taken when its event occurs first.
+branch-event = When its event occurs first
+# A branch a performer chooses.
+branch-performer = When a performer chooses it
+# The branch an execution chose.
+branch-chosen = Chosen
+# A branch an execution did not choose.
+branch-not-chosen = Not chosen
+# A repeat with one instance per element of a list.
+repeat-instances = one instance per { $value }
+# A repeat whose iterations run at once.
+repeat-parallel = all at once
+# A repeat with a period between iterations.
+repeat-every = every { $value }
+# A repeat on a calendar schedule.
+repeat-schedule = on its schedule
+# The fewest iterations of a repeat.
+repeat-at-least = at least { $value } times
+# The most iterations of a repeat.
+repeat-at-most = at most { $value } times
+# A repeat that ends when its condition holds.
+repeat-until = until { $value }
+# A repeat that ends after an event.
+repeat-until-event = until its event occurs
+# A repeat bounded only by its scope.
+repeat-again = again until its scope ends
+# An exit when a condition becomes true.
+exit-when = when { $value }
+# An exit on one of its events.
+exit-event = on one of its events
+# The meaning of the state planned.
+state-planned-meaning = not available yet: its start conditions do not hold
+# The meaning of the state available.
+state-available-meaning = offered to performers
+# The meaning of the state underway.
+state-underway-meaning = the work has started
+# The meaning of the state suspended.
+state-suspended-meaning = started work is paused
+# The meaning of the state completed.
+state-completed-meaning = the work was done
+# The meaning of the state cancelled.
+state-cancelled-meaning = the work was not needed
+# The meaning of the state abandoned.
+state-abandoned-meaning = the work could not be done or finished
+# The meaning of the state failed.
+state-failed-meaning = a system or performer failure stopped the work
+# The meaning of the state entered in error.
+state-entered-in-error-meaning = recorded in error; it counts as no outcome

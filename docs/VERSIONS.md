@@ -204,10 +204,10 @@ dependency line that names a crate of this table with another version. `ferrohea
 | `ferrohealth-smart` | `0.45.0` | FerroSMART |
 | `ferrohealth-session` | `0.43.0` | FerroSMART |
 | `ferrohealth-ui` | `=0.6.12` | FerroUI |
-| `ehds-logging` | `0.49.0` | FerroAUDIT |
-| `ihe-atna` | `0.49.0` | FerroAUDIT |
+| `ehds-logging` | `0.50.0` | FerroAUDIT |
+| `ihe-atna` | `0.50.0` | FerroAUDIT |
 | `fhir-types` | `0.10.0` | FerroBRIDGE |
-| `ferrobridge-term` | `0.37.0` | FerroBRIDGE |
+| `ferrobridge-term` | `0.38.0` | FerroBRIDGE |
 | `ferrobridge-fhirpath` | `0.13.0` | FerroBRIDGE |
 
 ## Contracts
