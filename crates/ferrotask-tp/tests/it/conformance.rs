@@ -58,7 +58,7 @@ use std::path::{Path, PathBuf};
 
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_testkit::pass_list;
-use ferrotask_tp::library::{Library, LoadError};
+use ferrotask_tp::library::LoadError;
 use ferrotask_tp::template::Templates;
 use openehr_cds::draft::cds_3_0::module::module_kind::ModuleKind;
 use serde_json::Value;
@@ -569,7 +569,7 @@ fn run(case: &Value) -> Result<(), String> {
     })?;
     let templates = Templates::load(sources.iter().map(String::as_str))
         .map_err(|refusal| format!("the templates do not load: {refusal:?}"))?;
-    let mut library = Library::default();
+    let mut library = crate::support::library();
     let mut execution = Run::default();
     for (index, step) in case["steps"]
         .as_array()

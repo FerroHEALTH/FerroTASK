@@ -31,6 +31,8 @@ mod approvals_e2e;
 #[cfg(test)]
 mod artefact;
 #[cfg(test)]
+mod artefact_trust;
+#[cfg(test)]
 mod callback_e2e;
 #[cfg(test)]
 mod cdr;
@@ -96,8 +98,6 @@ mod lane_wake_e2e;
 mod limits;
 #[cfg(test)]
 mod module_dry_run_e2e;
-#[cfg(test)]
-mod module_trust;
 #[cfg(test)]
 mod openapi;
 #[cfg(test)]

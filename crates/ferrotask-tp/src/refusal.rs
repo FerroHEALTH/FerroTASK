@@ -10,6 +10,7 @@ use std::fmt;
 use openehr_adl::instance::InstanceFinding;
 
 use crate::id::{DefinitionClass, IdError};
+use crate::trust::SignatureFault;
 
 /// A definition rule of the PROC 2.0.0 draft's Conformance chapter
 /// ("Definition rules (D, L)").
@@ -41,9 +42,11 @@ pub enum Rule {
     D10,
 }
 
-impl fmt::Display for Rule {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+impl Rule {
+    /// Returns the rule as the draft names it, such as `D4`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
             Self::D1 => "D1",
             Self::D2 => "D2",
             Self::D3 => "D3",
@@ -54,7 +57,13 @@ impl fmt::Display for Rule {
             Self::D8 => "D8",
             Self::D9 => "D9",
             Self::D10 => "D10",
-        })
+        }
+    }
+}
+
+impl fmt::Display for Rule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -209,6 +218,11 @@ pub enum AuthenticationFault {
     /// names an algorithm the CDS draft does not admit.
     #[error("the authentication's digest is not the digest of the definition's canonical form")]
     Digest,
+    /// No signature of a `published` definition verifies under a key the
+    /// deployment trusts, and this one fails the check named (CDS 3.0.0
+    /// draft, master12, Digests and signatures).
+    #[error("the signature does not verify: {0}")]
+    Signature(SignatureFault),
 }
 
 /// A load-time check of the PROC 2.0.0 draft's "Decision calls" that a call
@@ -270,7 +284,7 @@ pub enum DecisionCallFault {
 
 /// One refusal: the rule, what breaks it and where.
 #[derive(Debug, thiserror::Error)]
-#[error("{rule} at {path:?}: {fault}", rule = fault.rule())]
+#[error("{code} at {path:?}: {fault}", code = self.code())]
 pub struct Refusal {
     /// The JSON pointer (RFC 6901) of the member at fault, empty for the
     /// definition itself.
@@ -285,6 +299,26 @@ impl Refusal {
     #[must_use]
     pub fn rule(&self) -> Rule {
         self.fault.rule()
+    }
+
+    /// Returns the code the refusal is reported with: the CDS load code of a
+    /// signature check of rule D9 (PROC 2.0.0 draft, "Approval and
+    /// publication"), else the rule.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self.signature() {
+            Some(fault) => fault.code(),
+            None => self.rule().as_str(),
+        }
+    }
+
+    /// Returns the signature check a D9 refusal fails, when it is one.
+    #[must_use]
+    pub fn signature(&self) -> Option<SignatureFault> {
+        match self.fault {
+            Fault::Authentication(AuthenticationFault::Signature(fault)) => Some(fault),
+            _ => None,
+        }
     }
 
     /// Returns the invariant's name when the refusal is one, such as

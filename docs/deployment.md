@@ -297,6 +297,26 @@ the key set it handed over, and set `[auth] public_url`, which every JWT's
 `aud` names. A JWT is signed ES384, RS384 or ML-DSA, and each `jti` is
 accepted once across every replica.
 
+## Whose signatures the server trusts
+
+A `published` work plan, task definition or decision module loads only when
+one of its signatures verifies under a key you trust for its signer's
+namespace. List each key in the bootstrap file, one `[[keys.artefact_trust]]`
+entry per namespace and key, its `file` an ML-DSA public key as a JSON Web
+Key of key type `AKP` (RFC 9964), the same file `ferrotask artefact check
+--trust` reads:
+
+```toml
+[[keys.artefact_trust]]
+namespace = "org.example.hospital"
+file = "/etc/ferrotask/trust/hospital-content.jwk.json"
+```
+
+A load the keys do not admit answers `422` with `L-SIGNATURE-SIGNER` (no
+trusted key of the signer and key id), `L-SIGNATURE-FORM` (no signature of
+its format) or `L-SIGNATURE` (a signature over another digest). The server
+holds no publication key: the publisher signs outside it.
+
 ## What each piece of the server runs on
 
 By the owner's direction of 2026-12-12, the server takes every piece of

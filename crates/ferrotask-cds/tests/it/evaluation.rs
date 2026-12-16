@@ -8,7 +8,7 @@
 use ferrotask_cds::evaluate::Engine;
 use ferrotask_cds::set::{LoadedModule, ModuleSet};
 use ferrotask_cds::suite;
-use ferrotask_cds::trust::Keyring;
+use ferrotask_tp::trust::Keyring;
 use openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult;
 use std::sync::Arc;
 use uuid::Uuid;
