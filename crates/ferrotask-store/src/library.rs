@@ -25,8 +25,9 @@ use serde::de::DeserializeOwned;
 use sqlx::PgConnection;
 
 use crate::artefact::{ApprovalState, ArtefactError, state};
-use crate::page::Window;
+use crate::page::{self, Window};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
+use ferrotask_operator_api::sort::{DefinitionKey, Sort};
 
 /// An artefact as its upload stored it, with its approval state.
 #[derive(Clone, PartialEq, Eq)]
@@ -141,8 +142,8 @@ pub async fn read(
     }
 }
 
-/// Returns the stored artefacts of `kind` that `window` selects, in upload
-/// order.
+/// Returns the stored artefacts of `kind` that `window` selects, in the
+/// order `sort` names, then in upload order and by content hash.
 ///
 /// # Errors
 ///
@@ -150,13 +151,20 @@ pub async fn read(
 pub async fn list(
     conn: &mut PgConnection,
     kind: Option<ArtefactKind>,
+    sort: Sort<DefinitionKey>,
     window: Window,
 ) -> Result<Vec<StoredArtefact>, ArtefactError> {
+    let direction = page::keyword(sort.direction);
+    let lead = match sort.key {
+        DefinitionKey::Uploaded => String::new(),
+        DefinitionKey::Definition => format!("declared_id {direction}, "),
+        DefinitionKey::Kind => format!("kind {direction}, "),
+    };
     let rows: Vec<ArtefactRow> = window
         .bind(
             sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "SELECT {COLUMNS} FROM artefact WHERE $1::text IS NULL OR kind = $1 \
-                 ORDER BY uploaded_at, content_hash OFFSET $2 LIMIT $3"
+                 ORDER BY {lead}uploaded_at {direction}, content_hash {direction} OFFSET $2 LIMIT $3"
             )))
             .bind(kind.map(ArtefactKind::name)),
         )

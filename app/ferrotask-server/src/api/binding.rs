@@ -16,6 +16,7 @@
 use axum::Json;
 use axum::body::Bytes;
 use axum::response::{IntoResponse, Response};
+use ferrotask_operator_api::sort::{self, Key, Sort};
 use ferrotask_store::page::Window;
 use http::{HeaderMap, HeaderValue, StatusCode, header};
 use serde::Serialize;
@@ -228,6 +229,31 @@ impl Page {
             .take(self.fetch)
             .collect()
     }
+}
+
+/// Reads the sort of `query`, the list's default when it names none.
+///
+/// # Errors
+///
+/// [`proc::REQUEST`] for a key outside the list's set, an order that names
+/// no direction, or either named twice.
+pub fn sorted<K: Key>(query: Option<&str>) -> Result<Sort<K>, ApiError> {
+    let (mut key, mut order) = (None, None);
+    for (name, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
+        let slot = match name.as_ref() {
+            sort::SORT => &mut key,
+            sort::ORDER => &mut order,
+            _ => continue,
+        };
+        if slot.replace(value).is_some() {
+            return Err(ApiError::new(
+                proc::REQUEST,
+                format!("{name} is named once"),
+            ));
+        }
+    }
+    Sort::read(key.as_deref(), order.as_deref())
+        .map_err(|error| ApiError::new(proc::REQUEST, error.to_string()))
 }
 
 /// Refuses an `openehr-audit-details` header that names a committer: on

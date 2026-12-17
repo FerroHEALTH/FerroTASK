@@ -26,7 +26,9 @@ use ferrotask_operator_api::paths::{OPERATOR, REST};
 use ferrotask_operator_api::settings::change::{
     ChangeKind, Current, Decided, Decision, Kinded, Outcome, Proposal, SettingChange,
 };
-use ferrotask_operator_api::sort::{ActionKey, DeploymentKey, ExecutionKey, Key, RateKey, Sort};
+use ferrotask_operator_api::sort::{
+    ActionKey, DefinitionKey, DeploymentKey, ExecutionKey, Key, RateKey, Sort,
+};
 use http::{HeaderMap, HeaderValue, Method, StatusCode};
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::Serialize;
@@ -232,8 +234,8 @@ impl Ferrotask {
         self.read(token, &route).await
     }
 
-    /// `list_definitions`: the artefacts the operator's grant covers, in
-    /// upload order, `fetch` of them from `offset`.
+    /// `list_definitions`: the artefacts the person's grant covers, in the
+    /// order `sort` names, `fetch` of them from `offset`.
     ///
     /// # Errors
     ///
@@ -241,14 +243,16 @@ impl Ferrotask {
     pub async fn artefacts(
         &self,
         token: &AccessToken,
+        sort: Sort<DefinitionKey>,
         offset: u32,
         fetch: u32,
     ) -> Result<Vec<Artefact>, CallError> {
-        self.read(
-            token,
-            &format!("{REST}/definition?{}", window(offset, fetch)),
-        )
-        .await
+        let route = format!(
+            "{REST}/definition?{}&{}",
+            sorted(sort),
+            window(offset, fetch)
+        );
+        self.read(token, &route).await
     }
 
     /// `GET /definition/{id}/approval`: the approval and grant records of

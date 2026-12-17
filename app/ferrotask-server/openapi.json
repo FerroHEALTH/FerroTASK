@@ -792,7 +792,7 @@
       "get": {
         "operationId": "list_definitions",
         "summary": "List the work plan or task definitions",
-        "description": "The PROC 2.0.0 draft's list_definitions: the definitions and modules the caller's grant covers in their kind's family, in upload order, without their content.",
+        "description": "The PROC 2.0.0 draft's list_definitions: the definitions and modules the caller's grant covers in their kind's family, in the order sort and order name, upload order by default, without their content.",
         "tags": [
           "artefacts"
         ],
@@ -827,6 +827,33 @@
             "schema": {
               "type": "integer",
               "minimum": 0
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The key the list sorts by, uploaded ascending when absent; any other key is refused with 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "uploaded",
+                "definition",
+                "kind"
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "The direction, asc or desc: ascending when a sort names no order, and the default sort's own when neither is named. Any other value is refused with 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
             }
           }
         ],

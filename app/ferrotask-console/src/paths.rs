@@ -46,11 +46,12 @@ pub const HALT_LIFT: &str = "/halts/lift";
 /// The form that releases or discards a held commit point.
 pub const HELD_DECISION: &str = "/halts/held";
 
-/// The artefacts with their approval state.
-pub const ARTEFACTS: &str = "/artefacts";
+/// The definitions area's artefacts with their approval state.
+pub const ARTEFACTS: &str = "/definitions";
 
-/// One artefact with its approval records and its load report.
-pub const ARTEFACT: &str = "/artefacts/{id}";
+/// One artefact of the definitions area with its approval records and its
+/// load report, `/definitions/{id}`.
+pub const ARTEFACT: &str = "/definitions/{id}";
 
 /// The deployments and the automation policy in force.
 pub const DEPLOYMENTS: &str = "/deployments";
@@ -113,7 +114,7 @@ pub fn history(uid: &str) -> String {
 /// The address of the artefact loaded under `id`.
 #[must_use]
 pub fn artefact(id: &str) -> String {
-    format!("/artefacts/{}", segment(id))
+    format!("/definitions/{}", segment(id))
 }
 
 /// The address of the settings group `group`.

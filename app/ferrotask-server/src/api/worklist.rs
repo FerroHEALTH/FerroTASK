@@ -238,7 +238,10 @@ async fn page(
         },
     )
     .await
-    .map_err(|error| ApiError::store(&error))?;
+    .map_err(|error| {
+        ferrotask_cdr::onward::refusal_in(&error)
+            .map_or_else(|| ApiError::store(&error), ApiError::onward)
+    })?;
     let number = |value: usize| {
         i32::try_from(value)
             .map_err(|_too_large| ApiError::new(proc::REQUEST, "the page is too large"))

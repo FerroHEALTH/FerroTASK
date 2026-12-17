@@ -131,7 +131,8 @@ pub fn centred_page(guest: &Guest, drawn: Drawn) -> Response {
     answer(drawn.status, &whole(guest, &drawn.title, body))
 }
 
-/// The navigation's groups, each the pages of one part of section 12.
+/// The navigation's groups: the definitions area's, then the operations
+/// area's, each the pages of one part of section 12.
 fn navigation(visit: &Visit) -> Vec<Group> {
     let locale = visit.locale();
     let entry = |href: &'static str, label: Msg, glyph: Glyph, exact: bool| Entry {
@@ -142,6 +143,11 @@ fn navigation(visit: &Visit) -> Vec<Group> {
         count: None,
     };
     vec![
+        Group {
+            id: "nav-definitions",
+            title: tr(locale, Msg::NavDefinitions).into(),
+            entries: vec![entry(ARTEFACTS, Msg::Artefacts, Glyph::FILE_CODE, false)],
+        },
         Group {
             id: "nav-run",
             title: tr(locale, Msg::NavRun).into(),
@@ -155,7 +161,6 @@ fn navigation(visit: &Visit) -> Vec<Group> {
             id: "nav-configure",
             title: tr(locale, Msg::NavConfigure).into(),
             entries: vec![
-                entry(ARTEFACTS, Msg::Artefacts, Glyph::FILE_CODE, false),
                 entry(DEPLOYMENTS, Msg::Deployments, Glyph::LAYERS, false),
                 entry(SETTINGS, Msg::Settings, Glyph::SLIDERS_HORIZONTAL, false),
             ],

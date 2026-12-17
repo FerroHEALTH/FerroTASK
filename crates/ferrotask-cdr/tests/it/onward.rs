@@ -24,7 +24,7 @@ use ferrohealth_smart::profile::{Profile, ProfileKeys};
 use ferrohealth_smart::resource::{Caller, Settings};
 use ferrohealth_smart::scope::ScopeSet;
 use ferrotask_cdr::adapter::ItsRestCdr;
-use ferrotask_cdr::onward::{CdrOnward, OnwardRefusal};
+use ferrotask_cdr::onward::{CdrOnward, OnwardRefusal, refusal_in};
 use ferrotask_engine::cdr::{CdrPort, Subject};
 use http::StatusCode;
 use serde_json::{Map, Value, json};
@@ -374,6 +374,96 @@ async fn no_ceiling_asks_for_nothing() {
     let refused = case.lane.for_caller(&caller, token).await.unwrap_err();
     assert!(matches!(refused, OnwardRefusal::NoCeiling), "{refused:?}");
     assert_eq!(0, case.exchanges().await.len());
+}
+
+/// Mounts a CDR that knows no EHR of any subject.
+async fn no_ehr(case: &Case) {
+    Mock::given(method("GET"))
+        .and(path("/openehr/v1/ehr"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&case.server)
+        .await;
+}
+
+#[tokio::test]
+async fn a_deferred_identity_exchanges_on_its_first_call_and_reuses_it_after() {
+    let case = Case::start(Some("user/composition-*.r")).await;
+    case.issuing().await;
+    no_ehr(&case).await;
+    let (caller, token) = case.caller(ISSUER);
+    let cdr = case.adapter(case.lane.deferred(&caller, token));
+    assert_eq!(0, case.exchanges().await.len(), "nothing before a call");
+    cdr.ehr_of(&subject()).await.unwrap();
+    cdr.ehr_of(&subject()).await.unwrap();
+    assert_eq!(1, case.exchanges().await.len(), "one exchange for both");
+    for call in case.cdr_calls().await {
+        let bearer = call.headers.get("authorization").unwrap().to_str().unwrap();
+        let claims = claims_of(bearer.strip_prefix("Bearer ").unwrap());
+        assert_eq!(
+            Some(PERSON),
+            claims["sub"].as_str(),
+            "the CDR sees the clinician"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_deferred_identity_with_no_ceiling_fails_its_call_with_the_typed_refusal() {
+    let case = Case::start(None).await;
+    case.issuing().await;
+    no_ehr(&case).await;
+    let (caller, token) = case.caller(ISSUER);
+    let cdr = case.adapter(case.lane.deferred(&caller, token));
+    let failed = cdr.ehr_of(&subject()).await.unwrap_err();
+    assert!(
+        matches!(refusal_in(&failed), Some(OnwardRefusal::NoCeiling)),
+        "{failed:?}"
+    );
+    assert_eq!(0, case.exchanges().await.len());
+    assert!(case.cdr_calls().await.is_empty(), "nothing reaches the CDR");
+}
+
+#[tokio::test]
+async fn a_deferred_identity_of_another_issuer_fails_its_call_before_anything_is_sent() {
+    let case = Case::start(Some("user/composition-*.r")).await;
+    case.issuing().await;
+    no_ehr(&case).await;
+    let (caller, token) = case.caller("https://elsewhere.ferrotask.test");
+    let cdr = case.adapter(case.lane.deferred(&caller, token));
+    let failed = cdr.ehr_of(&subject()).await.unwrap_err();
+    assert!(
+        matches!(refusal_in(&failed), Some(OnwardRefusal::ForeignIssuer)),
+        "{failed:?}"
+    );
+    assert_eq!(0, case.exchanges().await.len());
+    assert!(case.cdr_calls().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_deferred_identity_keeps_a_refused_exchange_with_its_upstream_status() {
+    let case = Case::start(Some("user/composition-*.r")).await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({"error": "invalid_grant"})))
+        .mount(&case.server)
+        .await;
+    no_ehr(&case).await;
+    let (caller, token) = case.caller(ISSUER);
+    let cdr = case.adapter(case.lane.deferred(&caller, token));
+    for _ in 0..2 {
+        let failed = cdr.ehr_of(&subject()).await.unwrap_err();
+        let refusal = refusal_in(&failed).unwrap();
+        assert!(matches!(refusal, OnwardRefusal::Exchange(_)), "{refusal:?}");
+        assert_eq!(Some(StatusCode::BAD_REQUEST), refusal.status());
+    }
+    assert_eq!(1, case.exchanges().await.len(), "the refusal is kept");
+    assert!(case.cdr_calls().await.is_empty());
+}
+
+#[test]
+fn an_error_with_no_exchange_refusal_names_none() {
+    let failed = ferrotask_cdr::error::CdrError::Unset;
+    assert!(refusal_in(&failed).is_none());
 }
 
 #[tokio::test]
