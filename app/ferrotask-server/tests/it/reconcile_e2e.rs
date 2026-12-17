@@ -10,7 +10,6 @@
 use ferrohealth_secret::secret_url::SecretUrl;
 use ferrotask_server::reconcile::{CONFIRMED_EVENT, DISMISSED_EVENT};
 use ferrotask_store::reconcile::{self, Status, UNWRAP_EVENT};
-use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::store::Store;
 use ferrotask_store::subject;
 use ferrotask_store::transport::StoreOptions;
@@ -18,18 +17,11 @@ use ferrotask_testkit::containers::{E2E_GATE, E2E_GATE_VALUE, e2e_enabled, postg
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
+use crate::executing::{kek_1, lookup};
 use crate::support::{JobUrls, Journal, file, job, job_stores, job_urls, published};
 
 const EHR: &str = "4c3b2a19-0807-4f6e-9d5c-4b3a2f1e0d9c";
 const OTHER_EHR: &str = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
-
-fn lookup() -> LookupKeys {
-    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
-}
-
-fn kek() -> Kek {
-    Kek::new("kek-1", &[0x4b; 32]).unwrap()
-}
 
 async fn count(owner: &Store, statement: &str) -> i64 {
     sqlx::query_scalar(AssertSqlSafe(statement.to_owned()))
@@ -108,7 +100,7 @@ async fn keys(app: &Store) -> Vec<Uuid> {
     let mut keys = Vec::new();
     for ehr in [EHR, OTHER_EHR] {
         keys.push(
-            subject::key_for(app.pool(), ehr, &lookup(), &kek())
+            subject::key_for(app.pool(), ehr, &lookup(), &kek_1())
                 .await
                 .unwrap()
                 .key_id(),

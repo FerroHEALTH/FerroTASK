@@ -22,7 +22,7 @@ use ferrotask_server::worklist::reads::Readable;
 use ferrotask_server::worklist::{self, Compartment, Continuation, Page, Query, Recheck};
 use ferrotask_store::executor;
 use ferrotask_store::moves;
-use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
+use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use ferrotask_store::subject;
 use ferrotask_store::transition::Recording;
@@ -44,6 +44,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::deploy_e2e::run_sql;
+use crate::executing::{kek, lookup};
 use crate::settings_e2e::{Stores, admitted, stores};
 
 /// The content hash of the work plan definition `plan`.
@@ -63,14 +64,6 @@ pub(crate) const EHRS: [&str; 3] = [
 
 pub(crate) fn execution_of(index: usize) -> Uuid {
     Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_d700 + u128::try_from(index).unwrap())
-}
-
-pub(crate) fn kek() -> Kek {
-    Kek::new("kek-a", &[0x4b; 32]).unwrap()
-}
-
-fn lookup() -> LookupKeys {
-    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
 }
 
 #[expect(

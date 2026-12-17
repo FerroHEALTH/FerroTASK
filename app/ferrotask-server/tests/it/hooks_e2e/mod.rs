@@ -42,7 +42,7 @@ use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::smart::cds::{CdsTrust, Clients};
 use ferrotask_server::smart::user::CdsUsers;
 use ferrotask_server::user_mapping::UserMappings;
-use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
+use ferrotask_store::seal::{Kek, LookupKeys};
 use ferrotask_testkit::containers::cdr;
 use ferrotask_testkit::seed::{SUBJECT_NAMESPACE, TEMPLATE_ID};
 use ferrotask_testkit::statements;
@@ -92,11 +92,11 @@ impl Clients for Listed {
 }
 
 fn lookup() -> Arc<LookupKeys> {
-    Arc::new(LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap())
+    Arc::new(crate::executing::lookup())
 }
 
 fn kek() -> Arc<Kek> {
-    Arc::new(Kek::new("kek-a", &[0x4b; 32]).unwrap())
+    Arc::new(crate::executing::kek())
 }
 
 /// Proposes `value` for `group` and approves it by a second administrator
@@ -614,15 +614,7 @@ pub(crate) fn stub_adapter(server: &MockServer) -> ItsRestCdr {
 
 /// The adapter of the CDR whose base URL `at` holds when each call is made.
 fn switchable(at: Arc<std::sync::Mutex<url::Url>>) -> ItsRestCdr {
-    let config = ferrotask_cdr::adapter::Config::new(
-        ferrotask_cdr::adapter::client_tls(rustls::RootCertStore::empty()).unwrap(),
-    )
-    .with_timeout(Duration::from_secs(5))
-    .with_retry(openehr_its::rest::client::RetryPolicy {
-        max_attempts: 1,
-        initial_backoff: Duration::from_millis(1),
-        max_backoff: Duration::from_millis(1),
-    });
+    let config = crate::cdr::one_try_config();
     ItsRestCdr::new(
         &config,
         move || Some(at.lock().unwrap().clone()),

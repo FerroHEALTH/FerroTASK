@@ -37,6 +37,12 @@ pub(crate) fn kek() -> Kek {
     Kek::new("kek-a", &[0x4b; 32]).unwrap()
 }
 
+/// The key-encryption key under the id `kek-1`, the id the server
+/// configurations of the binary's cases name.
+pub(crate) fn kek_1() -> Kek {
+    Kek::new("kek-1", &[0x4b; 32]).unwrap()
+}
+
 pub(crate) fn lookup() -> LookupKeys {
     LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
 }

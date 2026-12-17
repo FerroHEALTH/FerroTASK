@@ -16,11 +16,13 @@ use ferrotask_engine::change::{ChangeEvent, ChangedVersion, EventKind, FeedDomai
 use ferrotask_server::watch::Watches;
 use ferrotask_store::feed::ChangeSink;
 use ferrotask_store::scope::{self, NewScope, ScopeKind};
-use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
+use ferrotask_store::seal::Kek;
 use ferrotask_store::subject;
 use ferrotask_store::watch::{self, NewWatch};
 use uuid::Uuid;
 
+use crate::deploy_e2e::run_sql;
+use crate::executing::lookup;
 use crate::settings_e2e::{Stores, admitted, stores};
 
 const EHR: &str = "7d44b88c-4199-4bad-97dc-d78268e01398";
@@ -28,10 +30,6 @@ const READING: &str = "openEHR-EHR-OBSERVATION.ferrotask_reading.v1";
 const PROCEDURE: &str = "openEHR-EHR-ACTION.ferrotask_procedure.v1";
 const READINGS: &str = "ferrotask.readings.v1";
 const PROCEDURES: &str = "ferrotask.procedures.v1";
-
-fn lookup() -> LookupKeys {
-    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
-}
 
 /// An OPT 1.4 document `id` whose composition roots `archetype`.
 fn template(id: &str, rm_type: &str, archetype: &str) -> String {
@@ -63,15 +61,12 @@ async fn watched(stores: &Stores) -> Uuid {
         .unwrap();
     }
     let execution = Uuid::from_u128(0x0a7c_e001);
-    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+    run_sql(&stores.owner, format!(
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
          VALUES (sha256('{execution}'::bytea), 'tp', 'plan', '1.0.0', '{execution}'::bytea, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
          {deploy}INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record, {deployed_columns}) \
          VALUES ('{execution}', sha256('{execution}'::bytea), 'group', 'active', '{{}}', {deployed_values})", deploy = crate::support::DEPLOY, deployed_columns = crate::support::DEPLOYED_COLUMNS, deployed_values = crate::support::DEPLOYED_VALUES
-    )))
-    .execute(stores.owner.pool())
-    .await
-    .unwrap();
+    )).await;
     let pool = stores.application.pool();
     let kek = Kek::new("kek-1", &[0x4b; 32]).unwrap();
     let key = subject::key_for(pool, EHR, &lookup(), &kek).await.unwrap();
