@@ -200,28 +200,21 @@ fn json_value(ty: &ElType, value: &serde_json::Value) -> Option<ElValue> {
     })
 }
 
-/// Returns the EL text `[terminology::code]` of a `Terminology_code`
-/// written as a `TERMINOLOGY_CODE` or, as ITS-JSON writes one, a
-/// `CODE_PHRASE`; `None` for any other JSON.
+/// Returns the EL text `[terminology::code]`, or
+/// `[terminology(version)::code]`, of a `Terminology_code` in its one form;
+/// `None` for any other JSON, a `CODE_PHRASE` included.
 #[expect(
     clippy::disallowed_types,
     reason = "a CONTEXT_VALUE holds its value as JSON, read here by the declared type"
 )]
 fn term_code(value: &serde_json::Value) -> Option<String> {
-    let terminology = value.get("terminology_id")?;
-    let terminology = terminology
-        .as_str()
-        .or_else(|| terminology.get("value")?.as_str())?;
-    let code = value.get("code_string")?.as_str()?;
-    Some(
-        match value
-            .get("terminology_version")
-            .and_then(serde_json::Value::as_str)
-        {
-            Some(version) => format!("[{terminology}({version})::{code}]"),
-            None => format!("[{terminology}::{code}]"),
-        },
-    )
+    // NOTE: PROC Serialisation and CDS master12, Terminology codes: only the BASE class form reads, and a failed read is the refusal.
+    let code = ferrotask_tp::terminology_code::read(value).ok()?;
+    let (terminology, code_string) = (code.terminology_id, code.code_string);
+    Some(match code.terminology_version {
+        Some(version) => format!("[{terminology}({version})::{code_string}]"),
+        None => format!("[{terminology}::{code_string}]"),
+    })
 }
 
 /// Returns the 32-bit float `number`'s decimal text rounds to, or `None`
@@ -431,6 +424,56 @@ mod tests {
             read(&context, &json!("1.5")),
             Err(ValueError::Json { .. })
         ));
+    }
+
+    fn read_priority(value: &serde_json::Value) -> Result<Option<ElValue>, ValueError> {
+        let mut builder = PlanContext::builder();
+        let declared = builder.variable("priority", ElType::TerminologyCode, Origin::Patient);
+        declared.expect("the variable is declared");
+        let context = builder.build().expect("one variable builds");
+        let mut values = ContextValues::new(&context);
+        values.set_json("priority", value)?;
+        let key = VariableName::new("priority").expect("an identifier");
+        Ok(values.values.get(&key).cloned())
+    }
+
+    // NOTE: PROC 2.0.0 draft, Serialisation, and CDS 3.0.0 draft master12, Terminology codes.
+    #[test]
+    fn a_terminology_code_reads_only_in_the_base_class_form() {
+        assert_eq!(
+            Some(ElValue::TerminologyCode("[openehr(1.0)::stat]".to_owned())),
+            read_priority(&json!({
+                "_type": "Terminology_code",
+                "terminology_id": "openehr",
+                "terminology_version": "1.0",
+                "code_string": "stat"
+            }))
+            .expect("the class form reads")
+        );
+    }
+
+    #[test]
+    fn a_code_phrase_where_a_terminology_code_is_declared_is_refused() {
+        let phrase = json!({
+            "_type": "CODE_PHRASE",
+            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"},
+            "code_string": "stat"
+        });
+        assert!(matches!(
+            read_priority(&phrase),
+            Err(ValueError::Json { .. })
+        ));
+    }
+
+    #[test]
+    fn a_terminology_code_with_a_broken_uri_is_refused() {
+        let code = json!({
+            "_type": "Terminology_code",
+            "terminology_id": "openehr",
+            "code_string": "stat",
+            "uri": "openehr|stat"
+        });
+        assert!(matches!(read_priority(&code), Err(ValueError::Json { .. })));
     }
 
     /// A context with one variable of each temporal type, named for it.

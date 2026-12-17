@@ -12,6 +12,7 @@
 //! holds that the writer omits is a `null` or an empty list, and a `_type`
 //! the writer adds is one the input lacked.
 
+use ferrotask_tp::terminology_code::CLASS;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 
 use crate::refusal::{Findings, LoadCode, pointer};
@@ -69,6 +70,7 @@ pub(crate) fn read(text: &str, findings: &mut Findings) -> Option<Read> {
         }
     };
     compare(&form, &written, "", findings);
+    codes(&form, "", findings);
     findings.is_clean().then_some(Read { module, form })
 }
 
@@ -151,6 +153,36 @@ fn compare(
             at,
             "the value is not in its serialised form",
         ),
+    }
+}
+
+/// Records `L-JSON-SHAPE` at each `Terminology_code` of the form that
+/// breaks a rule of its one form its class does not hold: a terminology
+/// name with white space or a version part, or a `uri` that is no RFC 3986
+/// URI (master12, "Terminology codes" and "URIs").
+#[expect(
+    clippy::disallowed_types,
+    reason = "the JSON form of a module is the wire seam the codec reads (master12)"
+)]
+fn codes(form: &serde_json::Value, at: &str, findings: &mut Findings) {
+    match form {
+        serde_json::Value::Object(members) => {
+            if members.get("_type").and_then(serde_json::Value::as_str) == Some(CLASS)
+                && let Err(fault) = ferrotask_tp::terminology_code::read(form)
+            {
+                findings.refuse(LoadCode::JsonShape, at, fault.to_string());
+                return;
+            }
+            for (key, member) in members {
+                codes(member, &pointer(at, key), findings);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                codes(item, &pointer(at, index), findings);
+            }
+        }
+        _ => {}
     }
 }
 

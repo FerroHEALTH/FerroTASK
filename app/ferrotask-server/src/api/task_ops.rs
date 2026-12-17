@@ -357,6 +357,15 @@ pub async fn patch(
             ));
         }
     };
+    if let Coded::Priority(Some(code)) = &coded
+        && ferrotask_tp::terminology_code::check(code).is_err()
+    {
+        // NOTE: CDS 3.0.0 draft master12, Terminology codes and URIs: a priority holds a terminology name and an RFC 3986 `uri`.
+        return Err(ApiError::new(
+            proc::REQUEST,
+            "the priority is no Terminology_code in its one form",
+        ));
+    }
     let now = zoned(&api.now().await?)?;
     let tx = api
         .store

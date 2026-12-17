@@ -12,6 +12,7 @@
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 
 use crate::depth::{MAX_DEPTH, Shape, scan};
+use crate::terminology_code::{CodeFault, check};
 
 /// A definition the reader refuses, with the JSON pointer of the member at
 /// fault.
@@ -62,6 +63,12 @@ pub enum ReadErrorKind {
     /// omitted (PROC 2.0.0 draft, "Serialisation").
     #[error("a member is an empty list")]
     EmptyList,
+    /// A `Terminology_code` breaks a rule of its one form: a terminology
+    /// name with white space or a version part, or a `uri` that is no RFC
+    /// 3986 URI (PROC 2.0.0 draft, "Serialisation"; CDS 3.0.0 draft,
+    /// master12, "Terminology codes").
+    #[error("a Terminology_code is not in its one form")]
+    TerminologyCode(#[source] CodeFault),
 }
 
 /// Reads one `WORK_PLAN` or `TASK_DEFINITION` from canonical JSON.
@@ -72,7 +79,8 @@ pub enum ReadErrorKind {
 /// [`MAX_DEPTH`] levels, [`ReadErrorKind::Null`] and
 /// [`ReadErrorKind::EmptyList`] for a `null` or a `[]`, [`ReadErrorKind::NotJson`] when the bytes are not
 /// JSON, and [`ReadErrorKind::Model`] when the `openehr-proc` model refuses
-/// a member, each with the JSON pointer of the member at fault.
+/// a member, [`ReadErrorKind::TerminologyCode`] for a
+/// `Terminology_code` that breaks its one form, each with the JSON pointer of the member at fault.
 pub fn read(json: &[u8]) -> Result<ProcDefinition, ReadError> {
     if let Some((pointer, shape)) = scan(json) {
         let kind = match shape {
@@ -98,7 +106,50 @@ pub fn read(json: &[u8]) -> Result<ProcDefinition, ReadError> {
         pointer: String::new(),
         kind: ReadErrorKind::NotJson(error),
     })?;
+    codes(&definition)?;
     Ok(definition)
+}
+
+/// Checks the `Terminology_code` members of a read definition, its
+/// `original_language` and the `language` of each description item and
+/// translation, each at the pointer its serialised form gives it.
+fn codes(definition: &ProcDefinition) -> Result<(), ReadError> {
+    let (original, description, translations) = match definition {
+        ProcDefinition::WorkPlan(plan) => (
+            &plan.original_language,
+            plan.description.as_deref(),
+            plan.translations.as_ref(),
+        ),
+        ProcDefinition::TaskDefinition(task) => (
+            &task.original_language,
+            task.description.as_deref(),
+            task.translations.as_ref(),
+        ),
+    };
+    let details = description.and_then(|description| description.details.as_ref());
+    // NOTE: PROC 2.0.0 draft, Serialisation: `details` and `translations` are JSON arrays in key order, so the index is the place in the map.
+    let at = std::iter::once((String::from("/original_language"), original))
+        .chain(details.into_iter().flat_map(|details| {
+            details.values().enumerate().map(|(index, item)| {
+                (
+                    format!("/description/details/{index}/language"),
+                    &item.language,
+                )
+            })
+        }))
+        .chain(translations.into_iter().flat_map(|translations| {
+            translations
+                .values()
+                .enumerate()
+                .map(|(index, item)| (format!("/translations/{index}/language"), &item.language))
+        }));
+    for (pointer, code) in at {
+        check(code).map_err(|fault| ReadError {
+            pointer,
+            kind: ReadErrorKind::TerminologyCode(fault),
+        })?;
+    }
+    Ok(())
 }
 
 /// The RFC 6901 JSON pointer of a deserialisation path.

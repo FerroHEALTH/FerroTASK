@@ -146,6 +146,25 @@ async fn operations() {
         status,
         "TASK_EXECUTION.priority is a Terminology_code, not a DV_CODED_TEXT: {set}"
     );
+    // NOTE: CDS 3.0.0 draft master12, Terminology codes and URIs: a CODE_PHRASE and a broken `uri` are refused.
+    for wrong in [
+        json!({"_type": "CODE_PHRASE",
+            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"},
+            "code_string": "urgent"}),
+        json!({"_type": "Terminology_code", "terminology_id": "openehr",
+            "code_string": "urgent", "uri": "openehr|urgent"}),
+    ] {
+        let (status, refused, _) = call(
+            &case,
+            &base,
+            Method::PATCH,
+            &task,
+            Some(&tag),
+            Some(&json!({"priority": wrong})),
+        )
+        .await;
+        assert_eq!(StatusCode::BAD_REQUEST, status, "{wrong}: {refused}");
+    }
     let (status, set, _) = call(
         &case,
         &base,

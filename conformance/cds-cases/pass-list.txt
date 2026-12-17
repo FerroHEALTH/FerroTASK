@@ -63,6 +63,7 @@ cases/invalid/term-ref.case.json
 cases/invalid/term-text.case.json
 cases/invalid/term-version.case.json
 cases/request/effective.case.json
+cases/request/input-code-phrase.case.json
 cases/request/input.case.json
 cases/request/instant.case.json
 cases/request/not-clinical.case.json
@@ -82,4 +83,4 @@ cases/valid/status-completed.case.json
 cases/valid/status-data-required.case.json
 cases/valid/status-failed.case.json
 cases/valid/status-not-applicable.case.json
-total 82
+total 83

@@ -53,3 +53,47 @@ fn a_document_deeper_than_the_bound_is_refused_before_the_typed_read() {
     let error = read(deep.as_bytes()).expect_err("refused");
     assert!(matches!(error.kind(), ReadErrorKind::TooDeep), "{error}");
 }
+
+// NOTE: PROC 2.0.0 draft, Serialisation, and CDS 3.0.0 draft master12, Terminology codes.
+#[test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the case writes the language as the JSON a definition holds"
+)]
+fn a_language_written_as_a_code_phrase_is_refused() {
+    let mut document = example();
+    document["original_language"] = serde_json::json!({
+        "_type": "CODE_PHRASE",
+        "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "ISO_639-1"},
+        "code_string": "en"
+    });
+    let error = read(&serde_json::to_vec(&document).unwrap()).expect_err("refused");
+    assert!(matches!(error.kind(), ReadErrorKind::Model(_)), "{error}");
+    assert!(error.pointer().starts_with("/original_language"), "{error}");
+}
+
+#[test]
+fn a_language_out_of_its_one_form_is_refused_at_its_place() {
+    for (place, member, text) in [
+        ("/original_language", "uri", "ISO_639-1|en"),
+        ("/original_language", "terminology_id", "ISO_639-1(2002)"),
+        ("/description/details/0/language", "uri", "no scheme"),
+    ] {
+        let mut document = example();
+        at(&mut document, place)[member] = text.into();
+        let error = read(&serde_json::to_vec(&document).unwrap()).expect_err("refused");
+        assert!(
+            matches!(error.kind(), ReadErrorKind::TerminologyCode(_)),
+            "{place}: {error}"
+        );
+        assert_eq!(error.pointer(), place, "the code's place");
+    }
+}
+
+#[test]
+fn a_language_with_a_version_and_a_uri_reads() {
+    let mut document = example();
+    at(&mut document, "/original_language")["terminology_version"] = "2002".into();
+    at(&mut document, "/original_language")["uri"] = "urn:ietf:bcp:47:en".into();
+    read(&serde_json::to_vec(&document).unwrap()).expect("the class form with every member reads");
+}
