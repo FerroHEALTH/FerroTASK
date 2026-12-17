@@ -86,9 +86,14 @@ async fn authored_through_the_api() {
     assert_eq!("available", task["state"], "the authored plan runs");
 }
 
-/// The work plan and the task definition that use every construct of the
-/// console's forms, as the console's own test holds its forms to send them.
-const EVERY: [&str; 2] = [
+/// The decision module, the work plan and the task definition that use
+/// every construct of the console's forms, as the console's own test holds
+/// its forms to send them; the module imports the notes module and the plan
+/// calls it.
+const EVERY: [&str; 3] = [
+    include_str!(
+        "../../../../ferrotask-console/tests/fixtures/every_construct_decision_module.json"
+    ),
     include_str!("../../../../ferrotask-console/tests/fixtures/every_construct_work_plan.json"),
     include_str!(
         "../../../../ferrotask-console/tests/fixtures/every_construct_task_definition.json"
@@ -101,7 +106,7 @@ async fn definitions_using_every_construct_of_the_forms_are_valid_and_load() {
     if !admitted(CASE) {
         return;
     }
-    deviates_on_ehrbase(&[655], CASE, Box::pin(every_construct_through_the_api())).await;
+    Box::pin(every_construct_through_the_api()).await;
 }
 
 async fn every_construct_through_the_api() {
@@ -121,6 +126,9 @@ async fn every_construct_through_the_api() {
         let (status, loaded) = case.post("/definition", &definition).await;
         assert_eq!(StatusCode::CREATED, status, "{loaded}");
         assert_eq!(json!(["Synthetic Author"]), loaded["authors"]);
-        assert_eq!(definition["definition_id"]["value"], loaded["declared_id"]);
+        let id = definition
+            .get("definition_id")
+            .unwrap_or_else(|| &definition["id"]);
+        assert_eq!(id["value"], loaded["declared_id"]);
     }
 }

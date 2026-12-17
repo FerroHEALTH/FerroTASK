@@ -1542,6 +1542,402 @@ authoring-timeout-abandon = Abandon
 authoring-timeout-fail = Fail
 # The timeout outcome notify.
 authoring-timeout-notify = Notify
+# The action kind draft entry.
+authoring-action-draft-entry = Draft entry
+# The action kind plan activation.
+authoring-action-plan-activation = Plan activation
+# The aggregation count.
+authoring-aggregation-count = Count
+# The aggregation maximum.
+authoring-aggregation-max = Maximum
+# The aggregation minimum.
+authoring-aggregation-min = Minimum
+# The aggregation sum.
+authoring-aggregation-sum = Sum
+# The fixture answer failure.
+authoring-answer-failure = Failure
+# The fixture answer false.
+authoring-answer-false = False
+# The fixture answer true.
+authoring-answer-true = True
+# The empty line of a list.
+authoring-empty-list = Nothing added yet.
+# The empty line of a member that is not set.
+authoring-empty-member = Not set.
+# The RM entry class ACTION.
+authoring-entry-action = Action
+# The RM entry class of an administrative entry.
+authoring-entry-admin-entry = Admin entry
+# The RM entry class EVALUATION.
+authoring-entry-evaluation = Evaluation
+# The RM entry class INSTRUCTION.
+authoring-entry-instruction = Instruction
+# The RM entry class OBSERVATION.
+authoring-entry-observation = Observation
+# The label of an action's kind.
+authoring-field-action-kind = Action kind
+# The label of the actions a suggestion takes.
+authoring-field-actions = Actions
+# The label of a table's aggregation.
+authoring-field-aggregation = Aggregation
+# The label of a digest's algorithm.
+authoring-field-algorithm = Algorithm
+# The label of an import's alias.
+authoring-field-alias = Alias
+# The label of a table input's allowed values.
+authoring-field-allowed-values = Allowed values
+# The label of a fixture's answer.
+authoring-field-answer = Answer
+# The label of a module's applicability conditions.
+authoring-field-applicability = Applicability
+# The label of the outputs a case authorises.
+authoring-field-authorised-outputs = Authorised outputs
+# The label of a function's body.
+authoring-field-body = Body
+# The label of an evidence citation.
+authoring-field-citation = Citation
+# The label of whether a case is for clinical use.
+authoring-field-clinical-use = Clinical use
+# The label of a fixture's first code.
+authoring-field-code-a = First code
+# The label of a fixture's second code.
+authoring-field-code-b = Second code
+# The label of whether a table is complete.
+authoring-field-complete = Complete
+# The label of a rule's condition.
+authoring-field-condition = Condition
+# The label of a parameter's constraint.
+authoring-field-constraint = Constraint
+# The label of the data requirement an input reads.
+authoring-field-data-requirement = Data requirement
+# The help under a date.
+authoring-field-date-help = An ISO 8601 date, such as 2027-01-31.
+# The help under a date and time.
+authoring-field-date-time-help = An ISO 8601 date and time, such as 2027-01-31T10:00:00+01:00.
+# The label of a parameter's default value.
+authoring-field-default-value = Default value
+# The label of a case's deployment ceiling.
+authoring-field-deployment-ceiling = Deployment ceiling
+# The label of a card's detail term.
+authoring-field-detail = Detail term
+# The label of a code's display text.
+authoring-field-display = Display
+# The label of the first effective date.
+authoring-field-effective-from = Effective from
+# The label of the last effective date.
+authoring-field-effective-to = Effective to
+# The label of what a rule emits.
+authoring-field-emits = Emits
+# The label of a module's endorsers.
+authoring-field-endorsers = Endorsers
+# The label of evidence references by name.
+authoring-field-evidence = Evidence
+# The label of a case's expected actions.
+authoring-field-expected-actions = Expected actions
+# The label of a case's expected cards.
+authoring-field-expected-cards = Expected cards
+# The label of a case's expected refusal.
+authoring-field-expected-refusal = Expected refusal
+# The label of a case's expected status.
+authoring-field-expected-status = Expected status
+# The label of a case's expected unattended acts.
+authoring-field-expected-unattended = Expected unattended acts
+# The label of a terminology function.
+authoring-field-function = Function
+# The label of a table's hit policy.
+authoring-field-hit-policy = Hit policy
+# The label of a card's indicator.
+authoring-field-indicator = Indicator
+# The label of a row's input entries.
+authoring-field-input-entries = Input entries
+# The label of a case's instant.
+authoring-field-instant = Instant
+# The label of a label term.
+authoring-field-label = Label term
+# The label of the last review date.
+authoring-field-last-review-date = Last reviewed
+# The label of a link's kind.
+authoring-field-link-kind = Link kind
+# The label of a most count.
+authoring-field-max = Most
+# The label of a least count.
+authoring-field-min = Fewest
+# The help under a list of names.
+authoring-field-names-help = Names separated by spaces.
+# The label of the next review date.
+authoring-field-next-review-date = Next review
+# The label of a code system's openEHR ids.
+authoring-field-openehr-ids = openEHR terminology ids
+# The label of a row's output entries.
+authoring-field-output-entries = Output entries
+# The label of a card's override reason terms.
+authoring-field-override-reasons = Override reason terms
+# The label of the work plan an action activates.
+authoring-field-plan-id = Work plan
+# The label of a rule set's policy.
+authoring-field-policy = Policy
+# The label of an output's precision.
+authoring-field-precision = Precision
+# The label of a table output's priority values.
+authoring-field-priority-values = Priority values
+# The label of whether an importing module may read a member.
+authoring-field-public = Public
+# The label of evidence quality.
+authoring-field-quality = Quality
+# The label of reasons.
+authoring-field-reasons = Reasons
+# The label of whether a suggestion is recommended.
+authoring-field-recommended = Recommended
+# The label of a function's result type.
+authoring-field-result-type = Result type
+# The label of a module's reviewers.
+authoring-field-reviewers = Reviewers
+# The label of an RM entry class.
+authoring-field-rm-class = RM entry class
+# The label of table rows by name.
+authoring-field-rows = Rows
+# The label of a rule by name.
+authoring-field-rule = Rule
+# The label of a rule's priority.
+authoring-field-rule-priority = Priority
+# The label of a rule set by name.
+authoring-field-rule-set = Rule set
+# The label of a card's selection behavior.
+authoring-field-selection-behavior = Selection
+# The label of a card's source term.
+authoring-field-source-label = Source term
+# The label of a card's source address.
+authoring-field-source-url = Source address
+# The label of a value's state.
+authoring-field-state = State
+# The label of a recommendation's strength.
+authoring-field-strength = Strength
+# The label of a card's summary term.
+authoring-field-summary = Summary term
+# The label of a code system.
+authoring-field-system = System
+# The label of a table by name.
+authoring-field-table = Table
+# The label of a binding's target.
+authoring-field-target = Target
+# The label of an output's target path.
+authoring-field-target-path = Target path
+# The label of an output's target template.
+authoring-field-target-template-id = Target template
+# The label of a time zone.
+authoring-field-time-zone = Time zone
+# The label of a time zone database version.
+authoring-field-tzdb-version = Time zone database version
+# The label of rows whose match is unknown.
+authoring-field-unknown-rows = Unknown rows
+# The label of an address.
+authoring-field-uri = Address
+# The label of a value set by name.
+authoring-field-value-set = Value set
+# The label of a version.
+authoring-field-version = Version
+# A number that does not read.
+authoring-finding-real = Give a number.
+# The terminology function equivalent.
+authoring-function-equivalent = Equivalent
+# The terminology function in value set.
+authoring-function-in-value-set = In value set
+# The terminology function subsumed by.
+authoring-function-subsumed-by = Subsumed by
+# The terminology function subsumes.
+authoring-function-subsumes = Subsumes
+# The hit policy any.
+authoring-hit-any = Any
+# The hit policy collect.
+authoring-hit-collect = Collect
+# The hit policy first.
+authoring-hit-first = First
+# The hit policy priority.
+authoring-hit-priority = Priority
+# The hit policy unique.
+authoring-hit-unique = Unique
+# The card indicator critical.
+authoring-indicator-critical = Critical
+# The card indicator info.
+authoring-indicator-info = Information
+# The card indicator warning.
+authoring-indicator-warning = Warning
+# The kind action definition.
+authoring-kind-action-definition = Action
+# The value kind Boolean.
+authoring-kind-boolean = Yes or no
+# The kind card definition.
+authoring-kind-card-definition = Card
+# The kind card link.
+authoring-kind-card-link = Card link
+# The kind code reference.
+authoring-kind-code-ref = Code reference
+# The kind code system reference.
+authoring-kind-code-system-ref = Code system
+# The kind content digest.
+authoring-kind-content-digest = Digest
+# The value kind date.
+authoring-kind-date = Date
+# The value kind date and time.
+authoring-kind-date-time = Date and time
+# The kind decision table.
+authoring-kind-decision-table = Decision table
+# The kind named definition.
+authoring-kind-definition = Definition
+# The value kind duration.
+authoring-kind-duration = Duration
+# The kind evidence reference.
+authoring-kind-evidence-reference = Evidence reference
+# The kind function definition.
+authoring-kind-function-definition = Function
+# The kind function parameter.
+authoring-kind-function-parameter = Function parameter
+# The kind input definition.
+authoring-kind-input-definition = Input
+# The value kind integer.
+authoring-kind-integer = Whole number
+# The kind module import.
+authoring-kind-module-import = Import
+# The kind named value.
+authoring-kind-named-value = Named value
+# The kind expected output value.
+authoring-kind-output-value = Expected output
+# The kind parameter definition.
+authoring-kind-parameter-definition = Parameter
+# The value kind real number.
+authoring-kind-real = Number
+# The kind rule.
+authoring-kind-rule = Rule
+# The kind expected rule outcome.
+authoring-kind-rule-outcome = Expected rule outcome
+# The kind rule set.
+authoring-kind-rule-set = Rule set
+# The value kind string.
+authoring-kind-string = Text value
+# The kind suggestion.
+authoring-kind-suggestion-definition = Suggestion
+# The kind table input.
+authoring-kind-table-input = Table input
+# The kind expected table outcome.
+authoring-kind-table-outcome = Expected table outcome
+# The kind table output.
+authoring-kind-table-output = Table output
+# The kind table row.
+authoring-kind-table-row = Table row
+# The value kind terminology code.
+authoring-kind-terminology-code = Terminology code
+# The kind terminology fixture.
+authoring-kind-terminology-fixture = Terminology answer
+# The kind test case.
+authoring-kind-test-case = Test case
+# The value kind time.
+authoring-kind-time = Time
+# The kind value binding.
+authoring-kind-value-binding = Value binding
+# The kind value set reference.
+authoring-kind-value-set-ref = Value set
+# The link kind absolute.
+authoring-link-absolute = Absolute
+# The link kind SMART.
+authoring-link-smart = SMART app
+# The rule set policy all.
+authoring-policy-all = All rules
+# The rule set policy first.
+authoring-policy-first = First rule that fires
+# The evidence quality high.
+authoring-quality-high = High
+# The evidence quality low.
+authoring-quality-low = Low
+# The evidence quality moderate.
+authoring-quality-moderate = Moderate
+# The evidence quality very low.
+authoring-quality-very-low = Very low
+# The rule outcome fired.
+authoring-rule-fired = Fired
+# The rule outcome not fired.
+authoring-rule-not-fired = Not fired
+# The rule outcome not reached.
+authoring-rule-not-reached = Not reached
+# The rule outcome unknown.
+authoring-rule-unknown = Unknown
+# The section of a module's actions.
+authoring-section-actions = Actions
+# The section of a module's cards.
+authoring-section-cards = Cards
+# The section of code systems.
+authoring-section-code-systems = Code systems
+# The section of codes.
+authoring-section-codes = Codes
+# The section of decision tables.
+authoring-section-decision-tables = Decision tables
+# The section of named definitions.
+authoring-section-definitions = Definitions
+# The section of a pin's digest.
+authoring-section-digest = Digest
+# The section of evidence references.
+authoring-section-evidence = Evidence
+# The section of a case's expected outputs.
+authoring-section-expected-outputs = Expected outputs
+# The section of a case's expected rule outcomes.
+authoring-section-expected-rule-outcomes = Expected rule outcomes
+# The section of a case's expected table outcomes.
+authoring-section-expected-table-outcomes = Expected table outcomes
+# The section of functions.
+authoring-section-functions = Functions
+# The section of imports.
+authoring-section-imports = Imports
+# The section of an import's input bindings.
+authoring-section-input-bindings = Input bindings
+# The section of inputs.
+authoring-section-inputs = Inputs
+# The section of a card's links.
+authoring-section-links = Links
+# The section of parameters.
+authoring-section-parameters = Parameters
+# The section of a table's rows.
+authoring-section-rows = Rows
+# The section of rule sets.
+authoring-section-rule-sets = Rule sets
+# The section of a rule set's rules.
+authoring-section-rules = Rules
+# The section of a card's suggestions.
+authoring-section-suggestions = Suggestions
+# The section of a table's inputs.
+authoring-section-table-inputs = Inputs
+# The section of a table's outputs.
+authoring-section-table-outputs = Outputs
+# The section of a case's terminology answers.
+authoring-section-terminology-fixtures = Terminology answers
+# The section of a module's test cases.
+authoring-section-test-cases = Test cases
+# The section of a value.
+authoring-section-value = Value
+# The section of value sets.
+authoring-section-value-sets = Value sets
+# The section of an action's values.
+authoring-section-values = Values
+# The selection behavior any.
+authoring-selection-any = Any number
+# The selection behavior at most one.
+authoring-selection-at-most-one = At most one
+# The value state absent.
+authoring-state-absent = Absent
+# The value state present.
+authoring-state-present = Present
+# The value state unknown.
+authoring-state-unknown = Unknown
+# The evaluation status completed.
+authoring-status-completed = Completed
+# The evaluation status data required.
+authoring-status-data-required = Data required
+# The evaluation status failed.
+authoring-status-failed = Failed
+# The evaluation status not applicable.
+authoring-status-not-applicable = Not applicable
+# The recommendation strength strong.
+authoring-strength-strong = Strong
+# The recommendation strength weak.
+authoring-strength-weak = Weak
 # The card of a retirement.
 retire-title = Retire this version
 # The line above a retirement.

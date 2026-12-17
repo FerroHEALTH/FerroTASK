@@ -51,6 +51,8 @@ pub enum Encoding {
     Language,
     /// A JSON integer.
     Integer,
+    /// A JSON number that may hold a fraction.
+    Real,
     /// A JSON boolean, posted as `true` or `false`.
     Flag,
     /// A list of strings, posted separated by white space.
@@ -93,6 +95,12 @@ impl FieldSpec {
             required: true,
             default: "",
         }
+    }
+
+    /// The required identifier `key`, labelled `label`, written as text.
+    #[must_use]
+    pub const fn identifier(key: &'static str, label: Msg) -> Self {
+        Self::required(key, label, Shape::Identifier, Encoding::Text)
     }
 
     /// The optional field `key`, labelled `label`, drawn as `shape` and
