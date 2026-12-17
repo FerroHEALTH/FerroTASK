@@ -154,6 +154,37 @@ fn a_workflow_priority_applies_and_an_absent_one_sets_none() {
     );
 }
 
+// NOTE: CDS 3.0.0 draft master12, Terminology codes: an engine writes `uri` only on a value that it read with one.
+#[test]
+fn a_code_read_with_a_uri_is_written_back_with_it_and_one_read_without_with_none() {
+    let mut coded = stat();
+    coded["uri"] = json!("https://terminology.example.org/openehr/stat");
+    let read = value("screen_priority", "present", Some(coded));
+    let evaluated = priority::evaluate(&plan(), &expression("$screen_priority"), &[&read]).unwrap();
+    let code = evaluated.code.clone().unwrap();
+    assert_eq!(
+        Some("https://terminology.example.org/openehr/stat"),
+        code.uri.as_deref()
+    );
+    let header = Header::new(
+        &"2027-01-04T12:00:00Z[UTC]".parse().unwrap(),
+        Attribution::system(),
+    );
+    let (written, _) = priority::set(header, &task(None, false), Some(code), false).unwrap();
+    assert_eq!(
+        Some("https://terminology.example.org/openehr/stat"),
+        written
+            .priority
+            .and_then(|priority| priority.uri)
+            .as_deref(),
+        "the task keeps the uri"
+    );
+    let plain = value("screen_priority", "present", Some(stat()));
+    let evaluated =
+        priority::evaluate(&plan(), &expression("$screen_priority"), &[&plain]).unwrap();
+    assert_eq!(None, evaluated.code.unwrap().uri, "no uri is made up");
+}
+
 #[test]
 fn a_constant_is_read_without_a_context_and_an_expression_over_a_variable_is_not() {
     let urgent = priority::constant(&expression("[openehr::urgent]")).unwrap();
