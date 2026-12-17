@@ -80,7 +80,6 @@ mod operator_reads;
 #[cfg(test)]
 mod populate;
 #[cfg(test)]
-#[cfg(test)]
 mod privacy;
 #[cfg(test)]
 mod proc_history;
@@ -90,6 +89,8 @@ mod reach;
 mod reconcile;
 #[cfg(test)]
 mod records;
+#[cfg(test)]
+mod reevaluation_marks;
 #[cfg(test)]
 mod replay_control;
 #[cfg(test)]
@@ -124,7 +125,6 @@ mod timers;
 mod timing;
 #[cfg(test)]
 mod tp_cases;
-#[cfg(test)]
 #[cfg(test)]
 mod transport;
 #[cfg(test)]

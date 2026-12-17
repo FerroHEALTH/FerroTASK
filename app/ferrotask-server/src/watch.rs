@@ -15,7 +15,8 @@
 //! those archetypes, so the scheduler evaluates it again for its A2b outputs
 //! (`docs/architecture.md` section 10.1, Recomputation). The subject keys a
 //! run of commits needs are made inside its transaction, in one statement
-//! for the run, so a page that rolls back leaves no key.
+//! for the run, and its marks in one more, so a page that rolls back leaves
+//! no key and no mark.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -74,7 +75,8 @@ impl Watches {
 
     /// Marks, inside `tx`, for each EHR of `changed`, every deployed module
     /// a data requirement of which names one of the EHR's changed
-    /// archetypes, making the subject keys of those EHRs in one statement.
+    /// archetypes, making the subject keys of those EHRs in one statement
+    /// and the marks in another.
     async fn mark(
         &self,
         tx: &mut PgConnection,
@@ -106,14 +108,14 @@ impl Watches {
         let keys = subject::make::keys_for(&mut *tx, &ehrs, &self.lookup, kek)
             .await
             .map_err(|error| FeedError::Sink(Box::new(error)))?;
+        let mut marks = Vec::new();
         for (ehr, modules) in touched {
             let key = keys
                 .get(ehr)
                 .ok_or_else(|| FeedError::Sink(Box::new(SubjectError::Unanswered)))?;
-            for artefact in modules {
-                reevaluation::mark(&mut *tx, key.key_id(), artefact).await?;
-            }
+            marks.extend(modules.into_iter().map(|artefact| (key.key_id(), artefact)));
         }
+        reevaluation::mark(&mut *tx, &marks).await?;
         Ok(())
     }
 

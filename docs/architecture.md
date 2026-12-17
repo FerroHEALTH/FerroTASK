@@ -2506,8 +2506,8 @@ an EHR only on new inputs: a change event or a poll that touches one of its
 data requirements for that EHR (section 9.3), or a new open task execution
 of that EHR. Each such input leaves a durable mark in `reevaluation`
 (section 8.1) in the transaction that sees it: the change lane marks every
-deployed module whose data requirements name a touched archetype, and a
-trigger on `item_execution` marks every module of the task's subject.
+deployed module whose data requirements name a touched archetype, a run of
+commits in one statement, and a trigger on `item_execution` marks every module of the task's subject.
 `ferrotask_server::reevaluate` takes the marks on the scheduler tick a mark wakes, and
 evaluates each marked module under the service identity alone (section
 11.3); a value goes through the run-time checks of section 10.3, a present
