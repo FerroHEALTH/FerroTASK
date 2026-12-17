@@ -598,6 +598,7 @@ fn build(
     if review.is_some_and(|review| today > review) {
         warnings.push(warning("review_date_passed"));
     }
+    // NOTE: CDS 3.0.0 draft master03, "Lifecycle", and master10: a deprecated module, declared or moved, is evaluated and every result records `module_deprecated`.
     if module.state() == ferrotask_operator_api::lifecycle::LifecycleState::Deprecated {
         warnings.push(warning("module_deprecated"));
     }

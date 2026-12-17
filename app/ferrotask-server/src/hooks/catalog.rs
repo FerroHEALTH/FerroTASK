@@ -25,11 +25,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::load::{LoadContext, deployed_literals};
 use ferrotask_cds::refusal::LoadError;
-use ferrotask_cds::set::{LoadedModule, ModuleSet};
+use ferrotask_cds::set::{LoadFailure, LoadedModule, ModuleSet, MovedFailure};
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::governance::{Deployment, TriggerBinding};
 use ferrotask_operator_api::lifecycle::LifecycleState;
+use ferrotask_store::artefact::ArtefactError;
 use ferrotask_store::hook::{self, Serving};
+use ferrotask_store::lifecycle;
 use ferrotask_store::store::Store;
 use ferrotask_tp::canonical::{NoArtefactObject, signed_form};
 use ferrotask_tp::source::DefinitionSource;
@@ -148,7 +150,13 @@ pub type Services = Arc<Vec<Service>>;
 /// A catalog that could not be read.
 #[derive(Debug, thiserror::Error)]
 #[error("the CDS Services could not be read")]
-pub struct CatalogError(#[source] pub sqlx::Error);
+pub struct CatalogError(#[source] pub ArtefactError);
+
+impl From<sqlx::Error> for CatalogError {
+    fn from(error: sqlx::Error) -> Self {
+        Self(ArtefactError::Store(error))
+    }
+}
 
 /// Where the CDS Services come from.
 pub trait Catalog: Send + Sync + 'static {
@@ -170,9 +178,13 @@ impl Catalog for Fixed {
     }
 }
 
-/// The deployment versions a loaded catalog was read at, with its services
-/// and its deployed modules.
-type Held = Option<(Vec<(String, i32)>, Services, Arc<Vec<Deployed>>)>;
+/// The deployment versions and the lifecycle moves a loaded catalog was
+/// read at, with its services and its deployed modules.
+type Held = Option<(Read, Services, Arc<Vec<Deployed>>)>;
+
+/// What a loaded catalog depends on: each serving deployment's version and
+/// the store's latest lifecycle move.
+type Read = (Vec<(String, i32)>, i64);
 
 /// The catalog of the deployments the store holds.
 pub struct StoreCatalog {
@@ -210,12 +222,18 @@ impl StoreCatalog {
     }
 
     async fn read(&self) -> Result<(Services, Arc<Vec<Deployed>>), CatalogError> {
-        let mut conn = self.store.pool().acquire().await.map_err(CatalogError)?;
-        let serving = hook::serving(&mut conn).await.map_err(CatalogError)?;
-        let versions: Vec<(String, i32)> = serving
-            .iter()
-            .map(|deployment| (deployment.deployment_id.clone(), deployment.version))
-            .collect();
+        let mut conn = self.store.pool().acquire().await?;
+        let serving = hook::serving(&mut conn).await?;
+        // NOTE: CDS 3.0.0 draft master03, "Lifecycle": a move changes what is evaluated, so the loaded set is read again after one.
+        let versions: Read = (
+            serving
+                .iter()
+                .map(|deployment| (deployment.deployment_id.clone(), deployment.version))
+                .collect(),
+            serving
+                .first()
+                .map_or(0, |deployment| deployment.latest_move),
+        );
         if let Some((held, services, deployed)) = self
             .held
             .lock()
@@ -225,17 +243,8 @@ impl StoreCatalog {
         {
             return Ok((Arc::clone(services), Arc::clone(deployed)));
         }
-        let modules: Forms = hook::modules(&mut conn)
-            .await
-            .map_err(CatalogError)?
-            .into_iter()
-            .map(|(id, canonical, authentication)| {
-                let form = signed_form(&canonical, authentication.as_deref());
-                (id, form)
-            })
-            .collect();
-        let definitions =
-            Definitions::read(&hook::definitions(&mut conn).await.map_err(CatalogError)?);
+        let modules = forms(&mut conn).await?;
+        let definitions = Definitions::read(&hook::definitions(&mut conn).await?);
         drop(conn);
         let mut services = Vec::new();
         let mut deployed = Vec::new();
@@ -297,9 +306,27 @@ impl DefinitionSource for Definitions {
     }
 }
 
-/// Each stored decision module's JSON form with its `authentication`, by
-/// its complete identifier.
-type Forms = BTreeMap<String, Result<Vec<u8>, NoArtefactObject>>;
+/// Each stored decision module's JSON form with its `authentication`, and
+/// the lifecycle state it is in, by its complete identifier.
+type Forms = BTreeMap<String, (Result<Vec<u8>, NoArtefactObject>, Option<LifecycleState>)>;
+
+/// Reads every stored decision module's form, each in the lifecycle state
+/// its latest move set or its description declares.
+async fn forms(conn: &mut sqlx::PgConnection) -> Result<Forms, sqlx::Error> {
+    Ok(hook::modules(conn)
+        .await?
+        .into_iter()
+        .map(|module| {
+            let form = signed_form(&module.canonical, module.authentication.as_deref());
+            // NOTE: no specification governs this: our own design; a form whose state does not read is refused at its load, so it is in no state.
+            let state = lifecycle::effective(module.moved, &module.canonical)
+                .ok()
+                .as_deref()
+                .and_then(LifecycleState::named);
+            (module.declared_id, (form, state))
+        })
+        .collect())
+}
 
 /// The module names a decision module imports, read before it loads.
 #[derive(Deserialize)]
@@ -325,11 +352,12 @@ fn load(
     modules: &Forms,
     definitions: &Definitions,
     keyring: &Keyring,
-) -> Result<Deployed, String> {
+) -> Result<Deployed, Unloadable> {
+    let unread = |why: String| Unloadable::Unread(why);
     let profile: Deployment =
-        serde_json::from_str(&deployment.settings).map_err(|error| error.to_string())?;
-    let artefacts =
-        Artefacts::new(deployment.templates.iter().cloned()).map_err(|error| error.to_string())?;
+        serde_json::from_str(&deployment.settings).map_err(|error| unread(error.to_string()))?;
+    let artefacts = Artefacts::new(deployment.templates.iter().cloned())
+        .map_err(|error| unread(error.to_string()))?;
     let context = LoadContext {
         keyring,
         artefacts: &artefacts,
@@ -338,16 +366,20 @@ fn load(
     let mut set = ModuleSet::default();
     let module = load_with_imports(&mut set, &deployment.declared_id, modules, &context, 0)?;
     if module.content_hash().as_slice() != deployment.artefact_hash.as_slice() {
-        return Err("the stored module under its identifier is another upload".to_owned());
+        return Err(unread(
+            "the stored module under its identifier is another upload".to_owned(),
+        ));
     }
     let parameters = deployed_literals(&module, &profile.parameters)
-        .map_err(|name| format!("the deployed value of `{name}` does not read"))?;
+        .map_err(|name| unread(format!("the deployed value of `{name}` does not read")))?;
     let template_hashes = deployment
         .template_hashes
         .iter()
         .map(|hash| <[u8; 32]>::try_from(hash.as_slice()))
         .collect::<Result<_, _>>()
-        .map_err(|_short| "an approval names a template hash of another length".to_owned())?;
+        .map_err(|_short| {
+            unread("an approval names a template hash of another length".to_owned())
+        })?;
     Ok(Deployed {
         deployment_id: deployment.deployment_id.clone(),
         module,
@@ -357,16 +389,19 @@ fn load(
     })
 }
 
-/// Why a deployment of a decision module was refused.
-#[derive(Debug)]
+/// Why a deployment of a decision module was refused, or serves nothing.
+#[derive(Debug, thiserror::Error)]
 pub enum Unloadable {
     /// The deployment fails one or more load checks (CDS 3.0.0 draft
     /// master13; the governance profile, "Deployments").
+    #[error(transparent)]
     Refused(LoadError),
     /// The module, an import or a template does not load.
+    #[error("{0}")]
     Unread(String),
     /// The store could not be read.
-    Store(sqlx::Error),
+    #[error("the store could not be read")]
+    Store(#[source] ArtefactError),
 }
 
 /// Loads the stored module `id` with its imports against `templates`, the
@@ -385,16 +420,14 @@ pub async fn deployable(
     state: LifecycleState,
     (deployment, new): (&Deployment, bool),
 ) -> Result<Arc<LoadedModule>, Unloadable> {
-    let modules: Forms = hook::modules(conn)
+    let modules = forms(conn)
         .await
-        .map_err(Unloadable::Store)?
-        .into_iter()
-        .map(|(id, canonical, authentication)| {
-            let form = signed_form(&canonical, authentication.as_deref());
-            (id, form)
-        })
-        .collect();
-    let definitions = Definitions::read(&hook::definitions(conn).await.map_err(Unloadable::Store)?);
+        .map_err(|error| Unloadable::Store(error.into()))?;
+    let definitions = Definitions::read(
+        &hook::definitions(conn)
+            .await
+            .map_err(|error| Unloadable::Store(error.into()))?,
+    );
     let artefacts =
         Artefacts::new(templates).map_err(|error| Unloadable::Unread(error.to_string()))?;
     let context = LoadContext {
@@ -403,8 +436,7 @@ pub async fn deployable(
         definitions: &definitions,
     };
     let mut set = ModuleSet::default();
-    let module =
-        load_with_imports(&mut set, id, &modules, &context, 0).map_err(Unloadable::Unread)?;
+    let module = load_with_imports(&mut set, id, &modules, &context, 0)?;
     set.check_deployment(&module, state, (deployment, new), &context)
         .map_err(Unloadable::Refused)?;
     Ok(module)
@@ -438,25 +470,30 @@ fn load_with_imports(
     modules: &Forms,
     context: &LoadContext<'_>,
     depth: usize,
-) -> Result<Arc<LoadedModule>, String> {
+) -> Result<Arc<LoadedModule>, Unloadable> {
+    let unread = |why: String| Unloadable::Unread(why);
     if let Some(loaded) = set.get(id) {
         return Ok(Arc::clone(loaded));
     }
     if depth > IMPORT_DEPTH {
-        return Err(format!(
+        return Err(unread(format!(
             "the imports of `{id}` go deeper than {IMPORT_DEPTH}"
-        ));
+        )));
     }
-    let bytes = modules
+    let (form, state) = modules
         .get(id)
-        .ok_or_else(|| format!("no stored module is `{id}`"))?
-        .as_ref()
-        .map_err(ToString::to_string)?;
-    let text = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
-    let imports: Imports = serde_json::from_str(text).map_err(|error| error.to_string())?;
+        .ok_or_else(|| unread(format!("no stored module is `{id}`")))?;
+    let bytes = form.as_ref().map_err(|error| unread(error.to_string()))?;
+    let state =
+        state.ok_or_else(|| unread(format!("the lifecycle state of `{id}` does not read")))?;
+    let text = std::str::from_utf8(bytes).map_err(|error| unread(error.to_string()))?;
+    let imports: Imports = serde_json::from_str(text).map_err(|error| unread(error.to_string()))?;
     for import in imports.imports {
         load_with_imports(set, &import.module.value, modules, context, depth + 1)?;
     }
-    set.load(text, context)
-        .map_err(|failure| format!("{failure:?}"))
+    set.load_moved(text, context, state)
+        .map_err(|failure| match failure {
+            MovedFailure::Load(LoadFailure::Refused(error)) => Unloadable::Refused(error),
+            other => unread(other.to_string()),
+        })
 }

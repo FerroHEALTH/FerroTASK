@@ -101,6 +101,8 @@ mod limits;
 #[cfg(test)]
 mod module_dry_run_e2e;
 #[cfg(test)]
+mod module_lifecycle_e2e;
+#[cfg(test)]
 mod module_load_e2e;
 #[cfg(test)]
 mod onward;
