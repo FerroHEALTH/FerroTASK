@@ -170,14 +170,15 @@ impl Console {
     /// Signs the operator `name` in from the launch at `start`, the
     /// provider granting the access token `token` with the further token
     /// answer members `context`, and answers the session cookie's
-    /// `name=value` pair and the authorization request's query.
+    /// `name=value` pair, the authorization request's query and the
+    /// address the sign-in lands on.
     pub(crate) async fn sign_in_through(
         &self,
         start: &str,
         name: &str,
         token: &str,
         context: &str,
-    ) -> (String, BTreeMap<String, String>) {
+    ) -> (String, BTreeMap<String, String>, String) {
         let (begun, _) = self
             .send(
                 Request::get(start)
@@ -250,7 +251,7 @@ impl Console {
             .and_then(|cookie| cookie.split(';').next())
             .map(str::to_owned)
             .expect("a session cookie");
-        (cookie, query)
+        (cookie, query, header(&completed, "location").to_owned())
     }
 
     /// Whether the session of `cookie` keeps a launch context.
@@ -466,4 +467,33 @@ pub(crate) fn marked_entries(body: &str) -> Vec<&str> {
                 .flatten()
         })
         .collect()
+}
+
+/// The SMART configuration of a FHIR server (SMART App Launch 2.2.0,
+/// Conformance), the members the console reads.
+#[derive(Serialize)]
+struct SmartConfiguration {
+    issuer: String,
+    authorization_endpoint: String,
+    token_endpoint: String,
+    jwks_uri: String,
+}
+
+/// Serves at `base` a SMART configuration naming the authorization server
+/// at `server`.
+pub(crate) async fn smart_configuration(base: &MockServer, server: &str) {
+    let document = SmartConfiguration {
+        issuer: server.to_owned(),
+        authorization_endpoint: format!("{server}/authorize"),
+        token_endpoint: format!("{server}/token"),
+        jwks_uri: format!("{server}/jwks"),
+    };
+    Mock::given(method("GET"))
+        .and(path("/.well-known/smart-configuration"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_string(serde_json::to_string(&document).expect("a document")),
+        )
+        .mount(base)
+        .await;
 }

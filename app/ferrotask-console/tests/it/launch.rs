@@ -13,46 +13,15 @@ use axum::body::Body;
 use ferrotask_console::config::Config;
 use ferrotask_console::config::error::Error;
 use http::{Request, StatusCode};
-use serde::Serialize;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::MockServer;
 
-use crate::support::{Console, FIRST_TOKEN, header};
+use crate::support::{Console, FIRST_TOKEN, header, smart_configuration};
 
 /// The opaque launch value an EHR sends.
 const LAUNCH: &str = "synthetic-launch-1";
 
 /// A launch context a token answer may carry, every value invented.
 const CONTEXT: &str = r#","patient":"synthetic-patient-1","encounter":"synthetic-encounter-1","ehrId":"synthetic-ehr-1","fhirContext":[{"reference":"ImagingStudy/synthetic-study-1"}]"#;
-
-/// The SMART configuration of a FHIR server (SMART App Launch 2.2.0,
-/// Conformance), the members the console reads.
-#[derive(Serialize)]
-struct SmartConfiguration {
-    issuer: String,
-    authorization_endpoint: String,
-    token_endpoint: String,
-    jwks_uri: String,
-}
-
-/// Serves at `base` a SMART configuration naming the authorization server
-/// at `server`.
-async fn smart_configuration(base: &MockServer, server: &str) {
-    let document = SmartConfiguration {
-        issuer: server.to_owned(),
-        authorization_endpoint: format!("{server}/authorize"),
-        token_endpoint: format!("{server}/token"),
-        jwks_uri: format!("{server}/jwks"),
-    };
-    Mock::given(method("GET"))
-        .and(path("/.well-known/smart-configuration"))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_string(serde_json::to_string(&document).expect("a document")),
-        )
-        .mount(base)
-        .await;
-}
 
 /// The scopes of an authorization request's `scope`.
 fn scopes(query: &BTreeMap<String, String>) -> Vec<String> {
@@ -103,7 +72,7 @@ async fn open(console: &Console, target: &str) -> (StatusCode, String, String) {
 #[tokio::test]
 async fn the_standalone_launch_signs_in_with_ferrotask_as_aud_and_no_patient_context() {
     let console = Console::start().await;
-    let (cookie, query) = console
+    let (cookie, query, _) = console
         .sign_in_through("/login", "Operator One", FIRST_TOKEN, CONTEXT)
         .await;
     assert_eq!(Some(&audience(&console)), query.get("aud"));
@@ -131,7 +100,7 @@ async fn the_ehr_launch_from_ferrotask_signs_in_with_no_patient_context() {
     smart_configuration(&console.ferrotask, &console.issuer()).await;
     let iss = console.ferrotask.uri();
     let start = format!("/launch?iss={iss}&launch={LAUNCH}");
-    let (cookie, query) = console
+    let (cookie, query, _) = console
         .sign_in_through(&start, "Operator One", FIRST_TOKEN, CONTEXT)
         .await;
     assert_eq!(Some(&audience(&console)), query.get("aud"), "aud is iss");

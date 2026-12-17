@@ -221,15 +221,15 @@ impl Browser {
     }
 
     /// Hands the browser the session cookie `cookie` (`name=value`) for the
-    /// console at `origin`, or takes it away.
-    pub(crate) async fn session(&self, origin: &str, cookie: Option<&str>) {
+    /// console at `origin`, or takes it away when `cookie` is empty.
+    pub(crate) async fn session(&self, origin: &str, cookie: &str) {
         let url = format!("{origin}/");
         self.devtools(
             "Network.deleteCookies",
             json!({ "name": SESSION_COOKIE, "url": url }),
         )
         .await;
-        if let Some((name, value)) = cookie.and_then(|cookie| cookie.split_once('=')) {
+        if let Some((name, value)) = cookie.split_once('=') {
             self.devtools(
                 "Network.setCookie",
                 json!({ "name": name, "value": value, "url": url, "httpOnly": true }),

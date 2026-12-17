@@ -6,15 +6,16 @@
 //! to the console's own list of its pages, [`Page::ALL`], so a page the
 //! router serves with no journey or no screenshot fails the suite.
 
+use ferrohealth_session::paths::{LAUNCH, LOGIN};
 use ferrotask_console::paths::Page;
 use http::StatusCode;
 
 use crate::seed::{self, EXECUTION, SEPSIS, SETTING, WORK_PLAN, encoded};
-use crate::support::{Console, FIRST_TOKEN, marked_entries};
+use crate::support::{Console, FIRST_TOKEN, marked_entries, smart_configuration};
 
 /// One screen: its image's name, without the theme suffix and the
 /// extension, the page it shows (`None` for the fallback), the address the
-/// browser opens, whether it opens it signed in, the status the page
+/// browser opens, how the browser enters it, the status the page
 /// answers and the navigation entry it marks current.
 #[derive(Debug)]
 pub(crate) struct Screen {
@@ -24,13 +25,104 @@ pub(crate) struct Screen {
     pub(crate) page: Option<Page>,
     /// The address the browser opens.
     pub(crate) address: String,
-    /// Whether the browser carries the session cookie.
-    pub(crate) signed_in: bool,
+    /// How the browser enters it.
+    pub(crate) entry: Entry,
     /// The status the page answers.
     pub(crate) status: StatusCode,
     /// The address of the one navigation entry the page marks current,
     /// `None` for a page outside the navigation.
     pub(crate) marked: Option<&'static str>,
+}
+
+/// The opaque launch value the EHR launch screen sends.
+const LAUNCH_VALUE: &str = "synthetic-launch-screen";
+
+/// How the browser enters a screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Entry {
+    /// With the seeded operator's session.
+    Operator,
+    /// With no session.
+    Guest,
+    /// Through a SMART App Launch 2.2.0 sign-in at the `wiremock` OpenID
+    /// Provider, the screen being the page it lands on.
+    Launch(Launch),
+}
+
+/// A SMART App Launch 2.2.0 launch the console signs in through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Launch {
+    /// The standalone launch.
+    Standalone,
+    /// The EHR launch from FerroTASK's own address.
+    Ehr,
+}
+
+impl Launch {
+    /// Every launch the console signs in through.
+    pub(crate) const ALL: [Self; 2] = [Self::Standalone, Self::Ehr];
+
+    /// The console's route the launch starts at.
+    pub(crate) const fn route(self) -> &'static str {
+        match self {
+            Self::Standalone => LOGIN,
+            Self::Ehr => LAUNCH,
+        }
+    }
+
+    /// The address the launch starts at for `console`: the EHR launch
+    /// names FerroTASK as `iss` (SMART App Launch 2.2.0, App Launch, Launch
+    /// App: EHR Launch).
+    fn start(self, console: &Console) -> String {
+        match self {
+            Self::Standalone => String::from(LOGIN),
+            Self::Ehr => format!(
+                "{LAUNCH}?iss={}&launch={LAUNCH_VALUE}",
+                console.ferrotask.uri()
+            ),
+        }
+    }
+}
+
+impl Entry {
+    /// The session cookie the browser carries into the screen at
+    /// `address`, empty for a guest: `operator` for the operator, and the
+    /// cookie a launch through `console` ends with, which lands on
+    /// `address`.
+    pub(crate) async fn cookie(self, console: &Console, operator: &str, address: &str) -> String {
+        match self {
+            Self::Operator => operator.to_owned(),
+            Self::Guest => String::new(),
+            Self::Launch(launch) => {
+                let (cookie, _, landing) = console
+                    .sign_in_through(&launch.start(console), "Example Operator", FIRST_TOKEN, "")
+                    .await;
+                assert_eq!(
+                    address, landing,
+                    "the {launch:?} launch lands on its screen"
+                );
+                cookie
+            }
+        }
+    }
+}
+
+/// The screens of the two launches, each the page it lands on.
+fn launch_screens() -> Vec<Screen> {
+    Launch::ALL
+        .into_iter()
+        .map(|launch| Screen {
+            image: match launch {
+                Launch::Standalone => "launch-standalone",
+                Launch::Ehr => "launch-ehr",
+            },
+            page: Some(Page::Instances),
+            address: String::from("/"),
+            entry: Entry::Launch(launch),
+            status: StatusCode::OK,
+            marked: Some("/"),
+        })
+        .collect()
 }
 
 /// A page an operator opens signed in, which marks the navigation entry
@@ -45,7 +137,7 @@ fn signed_in(
         image,
         page: Some(page),
         address,
-        signed_in: true,
+        entry: Entry::Operator,
         status: StatusCode::OK,
         marked,
     }
@@ -171,7 +263,7 @@ pub(crate) fn screens() -> Vec<Screen> {
             image: "not-found",
             page: None,
             address: String::from("/no-such-page"),
-            signed_in: true,
+            entry: Entry::Operator,
             status: StatusCode::NOT_FOUND,
             marked: None,
         },
@@ -184,11 +276,12 @@ pub(crate) fn screens() -> Vec<Screen> {
             image,
             page: Some(page),
             address: String::from(address),
-            signed_in: false,
+            entry: Entry::Guest,
             status: StatusCode::OK,
             marked: None,
         });
     }
+    screens.extend(launch_screens());
     screens
 }
 
@@ -197,6 +290,7 @@ pub(crate) fn screens() -> Vec<Screen> {
 pub(crate) async fn seeded() -> (Console, String) {
     let console = Console::start().await;
     seed::mount(&console.ferrotask).await;
+    smart_configuration(&console.ferrotask, &console.issuer()).await;
     let cookie = console.sign_in("Example Operator", FIRST_TOKEN).await;
     (console, cookie)
 }
@@ -233,6 +327,37 @@ fn a_page_with_no_screen_is_named() {
     assert_eq!(vec![Page::Audit], unscreened(&screens));
 }
 
+/// The launch routes of the console no screen of `screens` enters through.
+fn unlaunched(screens: &[Screen]) -> Vec<&'static str> {
+    Launch::ALL
+        .into_iter()
+        .filter(|launch| {
+            !screens
+                .iter()
+                .any(|screen| screen.entry == Entry::Launch(*launch))
+        })
+        .map(Launch::route)
+        .collect()
+}
+
+#[test]
+fn every_launch_route_of_the_console_has_a_screen() {
+    assert_eq!(
+        Vec::<&str>::new(),
+        unlaunched(&screens()),
+        "each launch route named has no screen in screens::screens"
+    );
+}
+
+#[test]
+fn a_launch_route_with_no_screen_is_named() {
+    let screens: Vec<Screen> = screens()
+        .into_iter()
+        .filter(|screen| screen.entry != Entry::Launch(Launch::Ehr))
+        .collect();
+    assert_eq!(vec![LAUNCH], unlaunched(&screens));
+}
+
 #[test]
 fn every_page_is_served_at_its_own_route() {
     let mut routes: Vec<&str> = Page::ALL.iter().map(|page| page.route()).collect();
@@ -246,12 +371,11 @@ fn every_page_is_served_at_its_own_route() {
 async fn every_screen_draws_its_page_from_the_seed() {
     let (console, cookie) = seeded().await;
     for screen in screens() {
-        let session = if screen.signed_in {
-            cookie.as_str()
-        } else {
-            ""
-        };
-        let (response, body) = console.get(&screen.address, session).await;
+        let session = screen
+            .entry
+            .cookie(&console, &cookie, &screen.address)
+            .await;
+        let (response, body) = console.get(&screen.address, &session).await;
         assert_eq!(screen.status, response.status(), "{}", screen.address);
         assert!(body.contains("<h1"), "{} draws no heading", screen.address);
         assert!(
@@ -266,12 +390,11 @@ async fn every_screen_draws_its_page_from_the_seed() {
 async fn every_screen_marks_one_navigation_entry_or_none_outside_it() {
     let (console, cookie) = seeded().await;
     for screen in screens() {
-        let session = if screen.signed_in {
-            cookie.as_str()
-        } else {
-            ""
-        };
-        let (_, body) = console.get(&screen.address, session).await;
+        let session = screen
+            .entry
+            .cookie(&console, &cookie, &screen.address)
+            .await;
+        let (_, body) = console.get(&screen.address, &session).await;
         let marked: Vec<&str> = screen.marked.into_iter().collect();
         assert_eq!(
             marked,
