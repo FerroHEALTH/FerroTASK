@@ -157,6 +157,7 @@ async fn viewed() {
         );
         assert!(body.is_object(), "{path}");
     }
+    attention_listed(&case, &base, &token).await;
     let (_, listed, _) = read(&case, &base, "/work_plan_execution", &token).await;
     assert!(
         listed["executions"]
@@ -239,6 +240,7 @@ async fn governance() {
     let (base, _server, token, _keys) = operator_api(&case, &log).await;
     let mut answers = BTreeMap::new();
     for path in [
+        "/execution_count",
         "/deployment",
         "/queue",
         "/acceptance_rate",
@@ -258,6 +260,19 @@ async fn governance() {
         records.records().is_empty(),
         "a view that shows no instance stores no access record"
     );
+    let counts = answers["/execution_count"].as_object().unwrap();
+    assert_eq!(
+        std::collections::BTreeSet::from([
+            "active",
+            "attention",
+            "ended",
+            "ended_since",
+            "measured_at"
+        ]),
+        counts.keys().map(String::as_str).collect(),
+        "the counts carry no member that names an execution"
+    );
+    assert!(counts["active"].as_i64().is_some_and(|active| active >= 1));
     assert!(answers["/deployment"]["deployments"].is_array());
     assert!(answers["/queue"]["scheduler"]["armed"].is_i64());
     assert!(answers["/acceptance_rate"]["artefacts"].is_array());
@@ -539,4 +554,33 @@ async fn waiting_points() {
         records.records().is_empty(),
         "the listing shows no instance and stores no access record"
     );
+}
+
+/// Lists the executions that need attention as `operator_api`'s operator
+/// with `token`, and asserts each names only the summary members and no
+/// patient; `attention=false` is refused.
+async fn attention_listed(case: &Case, base: &str, token: &str) {
+    let (status, attention, text) =
+        read(case, base, "/work_plan_execution?attention=true", token).await;
+    assert_eq!(StatusCode::OK, status, "{text}");
+    for patient in [&case.ehr_id, &case.subject_id, &case.namespace] {
+        assert!(
+            !text.contains(patient.as_str()),
+            "the attention list names the patient: {text}"
+        );
+    }
+    for entry in attention["executions"].as_array().unwrap() {
+        assert_eq!(
+            std::collections::BTreeSet::from(["created_time", "definition", "status", "uid"]),
+            entry
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect(),
+            "{entry}"
+        );
+    }
+    let (status, _, text) = read(case, base, "/work_plan_execution?attention=false", token).await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "{text}");
 }

@@ -51,7 +51,13 @@ pub const MAX_FETCH: usize = 200;
 /// The query parameters `list_executions` admits.
 pub const LIST_EXECUTIONS: Admits = Admits {
     operation: "list_executions",
-    once: &["fetch", "continuation", sort::SORT, sort::ORDER],
+    once: &[
+        "fetch",
+        "continuation",
+        sort::SORT,
+        sort::ORDER,
+        "attention",
+    ],
     repeated: &["status"],
 };
 
@@ -70,8 +76,9 @@ pub const READ_HISTORY: Admits = Admits {
 };
 
 /// What every operator route admits, one entry per route.
-pub const QUERIES: [Admits; 8] = [
+pub const QUERIES: [Admits; 9] = [
     LIST_EXECUTIONS,
+    governance::COUNT_EXECUTIONS,
     GET_EXECUTION,
     READ_HISTORY,
     governance::LIST_DEPLOYMENTS,
@@ -112,6 +119,12 @@ pub fn routes() -> Routes {
             "/work_plan_execution/{uid}/history",
             "read_history",
             read_history,
+        )
+        .route(
+            &http::Method::GET,
+            "/execution_count",
+            "count_executions",
+            governance::count_executions,
         )
         .route(
             &http::Method::GET,
@@ -218,6 +231,8 @@ impl Held {
 struct Listing {
     /// The statuses listed, every status when `None`.
     statuses: Option<Vec<String>>,
+    /// Only the executions that need attention.
+    attention: bool,
     /// The most executions.
     fetch: usize,
     /// The order of the page.
@@ -228,7 +243,8 @@ struct Listing {
 
 /// Reads the listing parameters of `query`.
 fn listing(query: Option<&str>) -> Result<Listing, ApiError> {
-    let (mut statuses, mut fetch, mut after) = (None::<Vec<String>>, binding::DEFAULT_FETCH, None);
+    let (mut statuses, mut fetch, mut after, mut attention) =
+        (None::<Vec<String>>, binding::DEFAULT_FETCH, None, false);
     for (name, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
         match name.as_ref() {
             "status" => {
@@ -249,12 +265,21 @@ fn listing(query: Option<&str>) -> Result<Listing, ApiError> {
                     })?;
             }
             "continuation" => after = Some(continuation(&value)?),
+            // NOTE: no specification governs the filter: our own design, with one form, so any value but `true` is refused.
+            "attention" if value == "true" => attention = true,
+            "attention" => {
+                return Err(ApiError::new(
+                    proc::REQUEST,
+                    "attention takes the value true",
+                ));
+            }
             // `sorted` reads `sort` and `order`; the route's guard refused every other name.
             _ => {}
         }
     }
     Ok(Listing {
         statuses,
+        attention,
         fetch,
         sort: binding::sorted(query)?,
         after,
@@ -278,9 +303,11 @@ fn continuation(text: &str) -> Result<ListPlace, ApiError> {
     })
 }
 
-/// `list_executions`: one page of the work plan executions in the order
-/// `sort` and `order` name, of the statuses `status` names, at most
-/// `fetch`, after `continuation`.
+/// `list_executions`: one page of the work plan executions.
+///
+/// The page holds at most `fetch` executions after `continuation`, in the
+/// order `sort` and `order` name, of the statuses `status` names, and only
+/// those that need attention with `attention=true`.
 ///
 /// An execution whose subject was erased is left out.
 ///
@@ -296,6 +323,7 @@ pub async fn list(
 ) -> Result<Response, ApiError> {
     let Listing {
         statuses,
+        attention,
         fetch,
         sort,
         after,
@@ -308,9 +336,18 @@ pub async fn list(
             .acquire()
             .await
             .map_err(|error| ApiError::store(&error))?;
-        let rows = execution::listing::listed(&mut conn, statuses.as_deref(), sort, after, fetch)
-            .await
-            .map_err(|error| ApiError::store(&error))?;
+        let rows = execution::listing::listed(
+            &mut conn,
+            execution::listing::Selection {
+                statuses: statuses.as_deref(),
+                attention,
+            },
+            sort,
+            after,
+            fetch,
+        )
+        .await
+        .map_err(|error| ApiError::store(&error))?;
         drop(conn);
         let key_ids: Vec<Uuid> = rows.iter().filter_map(|row| row.key_id).collect();
         let keys = api.held_keys(&key_ids).await?;
@@ -544,6 +581,33 @@ mod tests {
                 .is_err()
         );
         assert!(LIST_EXECUTIONS.check(Some("fetch=2&fetch=3")).is_err());
+    }
+
+    #[test]
+    fn the_attention_filter_takes_true_and_refuses_any_other_value() {
+        assert!(
+            listing(Some("attention=true&status=active"))
+                .unwrap()
+                .attention
+        );
+        assert!(!listing(None).unwrap().attention);
+        for refused in ["attention=false", "attention=1", "attention="] {
+            assert_eq!(
+                StatusCode::BAD_REQUEST,
+                listing(Some(refused)).unwrap_err().status(),
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn count_executions_refuses_an_unknown_or_repeated_parameter() {
+        refuses_unknown_and_repeated(governance::COUNT_EXECUTIONS);
+        assert!(
+            governance::COUNT_EXECUTIONS
+                .check(Some("status=active"))
+                .is_err()
+        );
     }
 
     #[test]

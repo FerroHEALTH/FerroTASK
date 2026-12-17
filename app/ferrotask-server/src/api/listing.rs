@@ -206,7 +206,10 @@ impl Api {
                 .map_err(|error| ApiError::store(&error))?;
             let slice = execution::listing::listed(
                 &mut conn,
-                statuses.as_deref(),
+                execution::listing::Selection {
+                    statuses: statuses.as_deref(),
+                    attention: false,
+                },
                 ExecutionKey::DEFAULT,
                 from,
                 needed,

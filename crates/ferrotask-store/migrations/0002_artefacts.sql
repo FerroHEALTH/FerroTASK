@@ -58,6 +58,16 @@ CREATE TABLE artefact_template (
   PRIMARY KEY (artefact_hash, template_hash)
 );
 
+-- Each definition a Task Planning definition's dependencies () names (PROC
+-- 2.0.0 draft, "`PROC_DEFINITION` class"), written with its upload; insert
+-- only. list_definitions finds the definitions that reference one by it.
+CREATE TABLE artefact_dependency (
+  artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
+  dependency text NOT NULL CHECK (dependency <> ''),
+  PRIMARY KEY (artefact_hash, dependency)
+);
+CREATE INDEX artefact_dependency_by_dependency ON artefact_dependency (dependency, artefact_hash);
+
 -- Append only; a Task Planning definition's lifecycle state is the latest
 -- row, its description's state while it has none. Only the moves that keep
 -- its identifier valid are recorded (PROC 2.0.0 draft, "Versioning").

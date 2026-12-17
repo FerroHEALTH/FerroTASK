@@ -400,6 +400,7 @@ pub(super) fn every() -> Vec<Rule> {
         operator("/work_plan_execution"),
         operator("/work_plan_execution/{uid}"),
         operator("/work_plan_execution/{uid}/history"),
+        operator("/execution_count"),
         operator("/deployment"),
         operator("/queue"),
         operator("/commit_point"),

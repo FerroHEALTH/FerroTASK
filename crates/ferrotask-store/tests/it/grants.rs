@@ -43,6 +43,7 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("appointment", &["INSERT", "SELECT", "UPDATE"]),
     ("approval", &["INSERT", "SELECT"]),
     ("artefact", &["INSERT", "SELECT"]),
+    ("artefact_dependency", &["INSERT", "SELECT"]),
     ("artefact_lifecycle", &["INSERT", "SELECT"]),
     ("artefact_template", &["INSERT", "SELECT"]),
     ("automation_grant", &["INSERT", "SELECT"]),

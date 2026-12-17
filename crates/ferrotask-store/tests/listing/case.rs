@@ -199,9 +199,15 @@ async fn page((owner, store): (&Store, &Store), key: &SubjectKey) -> (i64, u64) 
         .unwrap();
     let before = dhat::HeapStats::get().total_blocks;
     let mut conn = store.pool().acquire().await.unwrap();
-    let rows = execution::listing::listed(&mut conn, None, ExecutionKey::DEFAULT, None, PAGE)
-        .await
-        .unwrap();
+    let rows = execution::listing::listed(
+        &mut conn,
+        execution::listing::Selection::default(),
+        ExecutionKey::DEFAULT,
+        None,
+        PAGE,
+    )
+    .await
+    .unwrap();
     drop(conn);
     assert_eq!(PAGE, rows.len());
     for row in rows {

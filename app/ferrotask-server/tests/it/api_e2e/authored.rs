@@ -219,3 +219,63 @@ async fn every_rm_member_through_the_api() {
         valid_and_loaded(&case, text).await;
     }
 }
+
+/// A task definition the dependency case's work plan uses, invented for it.
+const REVIEW_ID: &str = "org.example.hospital::openEHR-PROC-TASK_DEFINITION.review.v1.0.0-rc.1";
+
+#[tokio::test]
+async fn the_definitions_list_names_the_work_plans_that_use_a_task_definition() {
+    const CASE: &str = "the_definitions_list_names_the_work_plans_that_use_a_task_definition";
+    if !admitted(CASE) {
+        return;
+    }
+    Box::pin(dependents_through_the_api()).await;
+}
+
+async fn dependents_through_the_api() {
+    let case = Box::pin(case()).await;
+    let review = json!({
+        "_type": "TASK_DEFINITION",
+        "definition_id": {"_type": "DEFINITION_ID", "value": REVIEW_ID},
+        "archetype_node_id": "id1",
+        "name": {"_type": "DV_TEXT", "value": "Review"},
+        "original_language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"},
+        "description": {
+            "_type": "RESOURCE_DESCRIPTION",
+            "original_author": {"name": "author"},
+            "lifecycle_state": "release_candidate"
+        },
+        "task_kind": "PERFORMABLE_TASK"
+    });
+    let (status, loaded) = case.post("/definition", &review).await;
+    assert_eq!(StatusCode::CREATED, status, "{loaded}");
+    let mut plan = work_plan("1.0.0", "Uses review");
+    plan["plans"][0]["body"]["members"][1]["definition_ref"] =
+        json!({"_type": "DEFINITION_ID", "value": REVIEW_ID});
+    let (status, loaded) = case.post("/definition", &plan).await;
+    assert_eq!(StatusCode::CREATED, status, "{loaded}");
+    let (status, other) = case
+        .post("/definition", &work_plan("2.0.0", "Uses nothing"))
+        .await;
+    assert_eq!(StatusCode::CREATED, status, "{other}");
+
+    let encoded: String = url::form_urlencoded::byte_serialize(REVIEW_ID.as_bytes()).collect();
+    let (status, listed) = case.get(&format!("/definition?dependency={encoded}")).await;
+    assert_eq!(StatusCode::OK, status, "{listed}");
+    let named: Vec<&str> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|described| described["declared_id"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(vec![definition_id("1.0.0").as_str()], named, "{listed}");
+
+    let plan_id: String =
+        url::form_urlencoded::byte_serialize(definition_id("1.0.0").as_bytes()).collect();
+    let (status, none) = case.get(&format!("/definition?dependency={plan_id}")).await;
+    assert_eq!(StatusCode::OK, status, "{none}");
+    assert_eq!(json!([]), none, "no definition uses the work plan");
+
+    let (status, refused) = case.get("/definition?dependency=review").await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "{refused}");
+}

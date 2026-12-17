@@ -13,6 +13,7 @@
 //! patient focus, a variable whose `initial` or `default` reads one of
 //! them, and a variable declared `patient_derived = True`. A declared False
 //! never makes a variable less patient-derived than the derivation gives.
+//! [`dependencies`] gives the definitions a definition references.
 
 use std::collections::BTreeSet;
 
@@ -20,6 +21,7 @@ use openehr_proc::draft::proc_2_0::definition::call::Call;
 use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
+use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use openehr_proc::draft::proc_2_0::definition::repeat_spec::RepeatSpec;
 use openehr_proc::draft::proc_2_0::definition::start_spec::StartSpec;
 use openehr_proc::draft::proc_2_0::definition::task_group::TaskGroup;
@@ -74,6 +76,39 @@ pub fn each_item<'a>(plan: &'a WorkPlan, visit: &mut dyn FnMut(&'a PlanItem)) {
     for task_plan in &plan.plans {
         group(&task_plan.body, visit);
     }
+}
+
+/// Returns `dependencies ()` of `definition`: every definition it references
+/// through `TASK.definition_ref` and `HAND_OFF_TASK.target_definition`,
+/// without repeats (PROC 2.0.0 draft, "`PROC_DEFINITION` class").
+///
+/// A `TASK_DEFINITION` holds no task, so it has none.
+#[must_use]
+pub fn dependencies(definition: &ProcDefinition) -> BTreeSet<&str> {
+    let mut named = BTreeSet::new();
+    if let ProcDefinition::WorkPlan(plan) = definition {
+        each_item(plan, &mut |item| {
+            let (reference, target) = match item {
+                PlanItem::PerformableTask(task) => (task.definition_ref.as_ref(), None),
+                PlanItem::SubPlanTask(task) => (task.definition_ref.as_ref(), None),
+                PlanItem::DecisionTask(task) => (task.definition_ref.as_ref(), None),
+                PlanItem::HandOffTask(task) => (
+                    task.definition_ref.as_ref(),
+                    task.target_definition.as_ref(),
+                ),
+                PlanItem::ExternalRequestTask(task) => (task.definition_ref.as_ref(), None),
+                PlanItem::SystemRequestTask(task) => (task.definition_ref.as_ref(), None),
+                PlanItem::TaskGroup(_) | PlanItem::ChoiceGroup(_) => (None, None),
+            };
+            named.extend(
+                reference
+                    .into_iter()
+                    .chain(target)
+                    .map(|id| id.value.as_str()),
+            );
+        });
+    }
+    named
 }
 
 /// The names of the variables of `plan` that are patient-derived, where

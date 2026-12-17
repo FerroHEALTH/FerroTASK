@@ -102,6 +102,13 @@ CREATE TABLE work_plan_execution (
   seal_algorithm text,
   row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  -- When the store recorded the status becoming terminal, by the database
+  -- clock, which the operator's count of executions ended since an instant
+  -- reads; set by work_plan_execution_records_end.
+  ended_at timestamptz,
+  CONSTRAINT work_plan_execution_ended_when_terminal CHECK (
+    (ended_at IS NOT NULL) = (status IN ('completed', 'cancelled', 'abandoned', 'failed', 'entered_in_error'))
+  ),
   CONSTRAINT work_plan_execution_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm')),
   CONSTRAINT work_plan_execution_one_record CHECK ((record IS NULL) <> (record_sealed IS NULL)),
   CONSTRAINT work_plan_execution_sealed_under_key CHECK (
@@ -118,6 +125,27 @@ CREATE INDEX work_plan_execution_by_artefact ON work_plan_execution (artefact_ha
 -- continues after (ferrotask_store::execution::listing::listed).
 CREATE INDEX work_plan_execution_listing ON work_plan_execution (created_at, execution_id);
 CREATE INDEX work_plan_execution_by_status ON work_plan_execution (status, created_at, execution_id);
+-- The executions ended since an instant, which the operator counts.
+CREATE INDEX work_plan_execution_ended ON work_plan_execution (ended_at) WHERE ended_at IS NOT NULL;
+
+-- A status that becomes terminal records when; a terminal status that
+-- moves to another terminal one keeps the first end. No specification
+-- governs this: our own design.
+CREATE FUNCTION record_execution_end() RETURNS trigger
+LANGUAGE plpgsql AS $ended$
+BEGIN
+  IF NEW.status IN ('completed', 'cancelled', 'abandoned', 'failed', 'entered_in_error') THEN
+    NEW.ended_at := CASE WHEN TG_OP = 'UPDATE' THEN coalesce(OLD.ended_at, clock_timestamp())
+      ELSE clock_timestamp() END;
+  ELSE
+    NEW.ended_at := NULL;
+  END IF;
+  RETURN NEW;
+END
+$ended$;
+
+CREATE TRIGGER work_plan_execution_records_end BEFORE INSERT OR UPDATE ON work_plan_execution
+  FOR EACH ROW EXECUTE FUNCTION record_execution_end();
 
 -- An execution keeps the definition version it was created for, its
 -- subject and its key for its whole life (PROC 2.0.0 draft, "Running
@@ -237,6 +265,10 @@ CREATE TABLE item_execution (
   )
 );
 CREATE INDEX item_execution_by_execution ON item_execution (execution_id);
+-- The failed items and the retries that answer them, which the operator's
+-- needs-attention filter reads (ferrotask_store::execution::listing).
+CREATE INDEX item_execution_failed ON item_execution (execution_id) WHERE state = 'failed';
+CREATE INDEX item_execution_by_retried ON item_execution (retry_of) WHERE retry_of IS NOT NULL;
 -- The task executions query_worklist reads, by state.
 CREATE INDEX item_execution_tasks_by_state ON item_execution (state, execution_id)
   WHERE NOT is_group;
@@ -454,6 +486,10 @@ CREATE INDEX commit_point_by_artefact ON commit_point (artefact_hash)
   WHERE commit_state IN ('intent', 'commit pending');
 CREATE INDEX commit_point_waiting ON commit_point (next_attempt_at, commit_id)
   WHERE commit_state IN ('intent', 'commit pending');
+-- The executions with a point held or in commit pending, which the
+-- operator's needs-attention filter reads.
+CREATE INDEX commit_point_attention ON commit_point (execution_id)
+  WHERE commit_state IN ('held', 'commit pending');
 
 -- The AQL poll watermarks of an execution and the expressions each change
 -- re-evaluates, moved by the scheduler, each armed in a live scope and
