@@ -14,8 +14,9 @@
 # checksums and both SBOMs per target, the musl binaries staged for
 # docker/Dockerfile and docker/console/Dockerfile, and the two two-platform
 # images come out of the same steps. In place of publishing it loads the
-# linux/amd64 images, starts compose.yaml on them with its `console` profile
-# against PostgreSQL over verified TLS, and writes the vulnerability record
+# linux/amd64 images, starts compose.yaml on them with its `family` profile
+# against PostgreSQL over verified TLS, checks that the server's REST API
+# answers the console's signed-in operator, and writes the vulnerability record
 # the release refuses to ship without (scripts/checks/vex-coverage.sh). The
 # attestations need the release's OIDC identity and are made only by the
 # tag's run; this lane holds a read-only token and pushes nothing. No
@@ -195,8 +196,8 @@ jobs:
           provenance: false
           sbom: false
       # The quickstart's own commands (compose.yaml, its header), over the
-      # images loaded above, with the `console` profile.
-      - name: Start the quickstart and its console on the images, over verified TLS
+      # images loaded above, with the `family` profile.
+      - name: Start the quickstart and its family stack on the images, over verified TLS
         env:
           # A rehearsal is no installation, so it sends no FerroPULSE report.
           FERROTASK__USAGE_REPORT__ENABLED: "false"
@@ -223,6 +224,13 @@ jobs:
             secrets/ferrotask-signer-journal-key \
             | docker run --rm -i "ghcr.io/ferrohealth/ferrotask:${version}" keys journal-certificates \
             > secrets/ferrotask-journal-certificates
+          # The server's credentials, as the header gives them; the runner's
+          # OpenSSL predates ML-DSA, so the dev-tls image's makes the key.
+          openssl rand -hex 32 | tr -d '\n' > secrets/ferrotask-kek
+          openssl rand -hex 32 | tr -d '\n' > secrets/ferrotask-lookup-key
+          openssl_ml_dsa="$(yq '.services["dev-tls"].image' compose.yaml)"
+          docker run --rm --entrypoint openssl "$openssl_ml_dsa" genpkey -algorithm ML-DSA-65 \
+            > secrets/ferrotask-service-key
           ferrosmart="$(yq '.services.ferrosmart.image' compose.yaml)"
           openssl rand -hex 16 > secrets/ferrosmart-password
           printf 'postgresql://ferrosmart:%s@postgres:5432/ferrosmart?%s' \
@@ -237,27 +245,64 @@ jobs:
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out secrets/ferrosmart-upstream-key
           openssl rand -hex 16 | tr -d '\n' > secrets/keycloak-operator-password
           chmod 0644 secrets/ferrosmart-rs256-key secrets/ferrosmart-upstream-key secrets/ferrosmart-ml-dsa-key
-          docker compose --profile console config --quiet
-          # The console's registration at FerroSMART, as the header gives it.
-          if ! docker compose --profile console run --rm -T ferrosmart-client > /dev/null \
-            || ! docker compose --profile console run --rm -T ferrosmart-client client secret ferrotask-console \
+          # The server's client document at FerroSMART, with the public half
+          # of its key, as the header writes it.
+          public="$(docker run --rm -i --entrypoint openssl "$openssl_ml_dsa" pkey -pubout -outform DER \
+            < secrets/ferrotask-service-key | tail -c 1952 | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
+          printf '%s\n' '{"client_id": "ferrotask", "client_name": "FerroTASK",' \
+            '"token_endpoint_auth_method": "private_key_jwt",' \
+            '"jwks": {"keys": [{"kty": "AKP", "kid": "ferrotask", "alg": "ML-DSA-65", "use": "sig",' \
+            "\"pub\": \"$public\"}]}," \
+            '"scope": "__ferroehr.outbox user/composition-*.r user/aql-*.s",' \
+            '"grant_types": ["client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange"],' \
+            '"resources": ["http://localhost:8080/", "https://localhost:8082/ferroehr/rest/openehr/v1"]}' \
+            > secrets/ferrotask-service-client
+          jq -e '.jwks.keys[0].pub | length > 2000' secrets/ferrotask-service-client > /dev/null
+          docker compose --profile family config --quiet
+          # The console's and the server's registration at FerroSMART, as the
+          # header gives it.
+          if ! docker compose --profile family run --rm -T ferrosmart-client > /dev/null \
+            || ! docker compose --profile family run --rm -T ferrosmart-client client secret ferrotask-console \
               > secrets/ferrotask-console-client-secret; then
-            docker compose --profile console ps --all
-            docker compose --profile console logs
+            docker compose --profile family ps --all
+            docker compose --profile family logs
             exit 1
           fi
-          if ! docker compose --profile console up --wait --wait-timeout 180; then
-            docker compose --profile console ps --all
-            docker compose --profile console logs
+          if ! docker compose --profile family up --wait --wait-timeout 240; then
+            docker compose --profile family ps --all
+            docker compose --profile family logs
+            exit 1
+          fi
+          # The service identity's grants at the CDR, as the header gives them.
+          if ! docker compose --profile family run --rm -T ferroehr-grant party-binding grant \
+            --issuer https://localhost:8081 --client-id ferrotask \
+            --operation read_change_feed --element reader=ferrotask \
+            || ! docker compose --profile family run --rm -T ferroehr-grant party-binding grant \
+              --issuer https://localhost:8081 --client-id ferrotask --operation query_system_wide; then
+            docker compose --profile family logs ferroehr ferroehr-postgres
+            echo "::error::the CDR refused a grant of the server's service identity"
             exit 1
           fi
           curl --fail --silent --show-error http://127.0.0.1:8080/health/readiness
           echo
           curl --fail --silent --show-error http://127.0.0.1:3000/health/readiness
           echo
-          # FerroSMART answers as the issuer the server names.
-          curl --fail --silent --show-error http://127.0.0.1:8081/.well-known/smart-configuration \
-            | jq -e '.jwks_uri | startswith("http://localhost:8081/")'
+          # The development CA, which signs FerroSMART's certificate, as the
+          # header writes it out for a browser.
+          ca="$RUNNER_TEMP/dev-ca.pem"
+          docker run --rm -v ferrotask_dev-ca:/ca:ro --entrypoint cat "$openssl_ml_dsa" /ca/ca.pem > "$ca"
+          # FerroSMART answers over TLS as the issuer the server names.
+          curl --fail --silent --show-error --cacert "$ca" https://localhost:8081/.well-known/smart-configuration \
+            | jq -e '.jwks_uri | startswith("https://localhost:8081/")'
+          # The server serves its REST API: it needs the service identity, the
+          # token exchange, the access record lane and the key-encryption key,
+          # and answers a caller without a token 401 where it serves none 404.
+          if docker compose logs ferrotask | grep -F 'the REST API is not served'; then
+            echo "::error::the server serves no REST API"
+            exit 1
+          fi
+          status="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/ferrotask/rest/openehr/v1/setting)"
+          [[ "$status" == 401 ]] || { echo "::error::the REST API answered $status to a caller without a token"; exit 1; }
           # A sign-in at the console as a browser without script takes it, after
           # FerroSMART's scripts/idp/authorize.sh: the console's /login,
           # FerroSMART, Keycloak's login form as `operator`, FerroSMART's consent
@@ -265,12 +310,12 @@ jobs:
           # the session watch then answers for.
           jar="$RUNNER_TEMP/sign-in.cookies"
           signed_out() {
-            docker compose --profile console logs keycloak ferrosmart console
+            docker compose --profile family logs keycloak ferrosmart console
             echo "::error::the console sign-in failed: $1"
             exit 1
           }
           redirect() {
-            curl -sS -c "$jar" -b "$jar" -o /dev/null -w '%{redirect_url}' "$@"
+            curl -sS --cacert "$ca" -c "$jar" -b "$jar" -o /dev/null -w '%{redirect_url}' "$@"
           }
           attribute() {
             grep -oE "$2" <<< "$1" | head -1 | grep -oE "$3=\"[^\"]*\"" | head -1 \
@@ -279,7 +324,7 @@ jobs:
           status="$(curl -sS -o /dev/null -w '%{http_code}' -b "$jar" http://localhost:3000/session)"
           [[ "$status" == 401 ]] || signed_out "the session watch answered $status before the sign-in"
           location="$(redirect http://localhost:3000/login)"
-          [[ "$location" == http://localhost:8081/authorize* ]] || signed_out "the console sent the browser to $location"
+          [[ "$location" == https://localhost:8081/authorize* ]] || signed_out "the console sent the browser to $location"
           location="$(redirect "$location")"
           [[ "$location" == http://localhost:8180/realms/ferrotask/* ]] || signed_out "FerroSMART sent the browser to $location"
           page="$(curl -sS -c "$jar" -b "$jar" "$location")"
@@ -287,17 +332,17 @@ jobs:
           [[ -n "$action" ]] || signed_out "Keycloak showed no login form"
           location="$(redirect --data-urlencode username=operator \
             --data-urlencode password@secrets/keycloak-operator-password "$action")"
-          [[ "$location" == http://localhost:8081/callback* ]] || signed_out "Keycloak sent the browser to $location"
+          [[ "$location" == https://localhost:8081/callback* ]] || signed_out "Keycloak sent the browser to $location"
           location="$(redirect "$location")"
-          if [[ "$location" == http://localhost:8081/consent* ]]; then
-            page="$(curl -sS -c "$jar" -b "$jar" "$location")"
+          if [[ "$location" == https://localhost:8081/consent* ]]; then
+            page="$(curl -sS --cacert "$ca" -c "$jar" -b "$jar" "$location")"
             form_token="$(attribute "$page" '<input[^>]*name="form_token"[^>]*>' value)"
             [[ -n "$form_token" ]] || signed_out "FerroSMART's consent page has no form token"
             approve=(--data-urlencode "form_token=$form_token" --data-urlencode decision=approve)
             while IFS= read -r offered; do
               approve+=(--data-urlencode "scope=$offered")
             done < <(grep -oE '<input[^>]*name="scope"[^>]*>' <<< "$page" | grep -oE 'value="[^"]*"' | sed -E 's/^value="//; s/"$//')
-            location="$(redirect "${approve[@]}" http://localhost:8081/consent)"
+            location="$(redirect "${approve[@]}" https://localhost:8081/consent)"
           fi
           [[ "$location" == http://localhost:3000/auth/callback* ]] || signed_out "FerroSMART sent the browser to $location"
           location="$(redirect "$location")"
@@ -305,6 +350,23 @@ jobs:
           status="$(curl -sS -o /dev/null -w '%{http_code}' -b "$jar" http://localhost:3000/session)"
           [[ "$status" == 200 ]] || signed_out "the session watch answered $status after the sign-in"
           echo "the console signed in operator through FerroSMART and Keycloak"
+          # The console's operations area loads against the REST API: the
+          # settings page reads GET /setting under the operator's token, as
+          # the bootstrap administrator, and draws any refusal as a page that
+          # is not 200. At first start it offers the form that names the
+          # operator role.
+          page="$RUNNER_TEMP/settings.html"
+          status="$(curl -sS -o "$page" -w '%{http_code}' -b "$jar" http://localhost:3000/settings)"
+          if [[ "$status" != 200 ]] || ! grep -qF 'action="/settings/roles/operator"' "$page"; then
+            docker compose --profile family logs ferrotask console
+            echo "::error::the console's settings page answered $status without the first-start form"
+            exit 1
+          fi
+          echo "the console's settings page read the REST API under the operator's token"
+          # The audit record repository answers, and holds what the server
+          # delivered.
+          docker compose exec -T audit-repository curl -fsS 'http://localhost:8083/fhir/AuditEvent?_summary=count' \
+            | jq -e '.resourceType == "Bundle"'
           # The store refuses a session that is not TLS 1.3; the server being
           # ready is the proof, and the database confirms it from its side.
           docker compose exec -T postgres psql -U postgres -d ferrotask -tAc \
@@ -313,20 +375,26 @@ jobs:
           # certificate for `localhost` that chains to the development CA,
           # read from inside the namespace it shares with the server.
           docker run --rm --network "container:$(docker compose ps -q ferrotask)" \
-            -v ferrotask_dev-ca:/ca:ro --entrypoint openssl "$(yq '.services["dev-tls"].image' compose.yaml)" \
+            -v ferrotask_dev-ca:/ca:ro --entrypoint openssl "$openssl_ml_dsa" \
             s_client -connect localhost:8082 -servername localhost -tls1_3 \
             -CAfile /ca/ca.pem -verify_hostname localhost -verify_return_error < /dev/null > /dev/null \
             || { echo "::error::FerroEHR's listener does not verify against the development CA"; exit 1; }
+          # FerroEHR takes FerroSMART's tokens alone: a read without one is 401.
+          status="$(docker run --rm --network "container:$(docker compose ps -q ferrotask)" \
+            -v ferrotask_dev-ca:/ca:ro --entrypoint curl "$(yq '.services["audit-repository"].image' compose.yaml)" \
+            -sS -o /dev/null -w '%{http_code}' --cacert /ca/ca.pem \
+            https://localhost:8082/ferroehr/rest/openehr/v1/ehr/00000000-0000-4000-8000-000000000000)"
+          [[ "$status" == 401 ]] || { echo "::error::FerroEHR answered $status to a read without a token"; exit 1; }
           # The CDR's database refuses a session that is not TLS 1.3, and it
           # confirms each of FerroEHR's sessions from its side.
-          sessions="$(docker compose --profile console exec -T ferroehr-postgres psql -U postgres -d ferroehr -tAc \
+          sessions="$(docker compose --profile family exec -T ferroehr-postgres psql -U postgres -d ferroehr -tAc \
             "SELECT ssl, version FROM pg_stat_ssl JOIN pg_stat_activity USING (pid) WHERE usename = 'ferroehr' AND client_addr IS NOT NULL")"
           [[ -n "$sessions" ]] || { echo "::error::FerroEHR holds no database session over the network"; exit 1; }
           if grep -vxF 't|TLSv1.3' <<< "$sessions" > /dev/null; then
             echo "::error::a database session of FerroEHR is not TLS 1.3: $sessions"
             exit 1
           fi
-          docker compose --profile console down --volumes
+          docker compose --profile family down --volumes
       - name: Install Trivy from its GitHub release, checked by sha256
         run: bash scripts/release/install-trivy.sh "$TRIVY_VERSION" "$RUNNER_TEMP/trivy-bin"
       # The release's record, over the loaded images and the musl tarballs:
