@@ -25,8 +25,8 @@ use crate::evaluate::expr::literal_value;
 use crate::evaluate::terminology::{Code, code};
 use crate::evaluate::time;
 use crate::evaluate::value::{State, canonical, from_canonical, rm_class, rm_object};
-use crate::lifecycle::LifecycleState;
 use crate::set::LoadedModule;
+use ferrotask_operator_api::lifecycle::LifecycleState;
 
 /// A request refusal of master13 the engine decides.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

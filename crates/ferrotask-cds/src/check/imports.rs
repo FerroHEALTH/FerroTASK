@@ -15,8 +15,8 @@ use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_cds::draft::cds_3_0::output::action_kind::ActionKind;
 
 use crate::check::{Ctx, items};
-use crate::lifecycle::LifecycleState;
 use crate::refusal::LoadCode;
+use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_tp::canonical::digest_matches;
 use ferrotask_tp::id::{DefinitionClass, definition_id, module_id};
 

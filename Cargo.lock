@@ -2220,6 +2220,7 @@ dependencies = [
  "ferrohealth-openpgp-pq",
  "ferrotask-cds-hooks",
  "ferrotask-engine",
+ "ferrotask-operator-api",
  "ferrotask-testkit",
  "ferrotask-tp",
  "hex",

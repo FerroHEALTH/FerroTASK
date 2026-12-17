@@ -598,7 +598,7 @@ fn build(
     if review.is_some_and(|review| today > review) {
         warnings.push(warning("review_date_passed"));
     }
-    if module.state() == crate::lifecycle::LifecycleState::Deprecated {
+    if module.state() == ferrotask_operator_api::lifecycle::LifecycleState::Deprecated {
         warnings.push(warning("module_deprecated"));
     }
     let (outcome, status) = match outcome {
