@@ -223,7 +223,7 @@ async fn definition(
     ) {
         return Err(ApiError::new(
             proc::NOT_APPROVED,
-            "the published definition carries no approval of its digest",
+            "the definition carries no approval of its digest",
         ));
     }
     Ok((stored.content_hash, plan.as_ref().clone()))

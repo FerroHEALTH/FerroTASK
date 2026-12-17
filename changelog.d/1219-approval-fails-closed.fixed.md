@@ -1,0 +1,1 @@
+- An execution of a definition whose lifecycle state is none of the five is refused with `P-NOT-APPROVED`: the approval check fails closed on a state it cannot name.
