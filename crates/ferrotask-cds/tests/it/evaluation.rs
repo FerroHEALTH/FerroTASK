@@ -194,3 +194,57 @@ async fn an_expected_refusal_is_honoured() {
         "a clinical request for a release candidate is refused"
     );
 }
+
+// NOTE: FerroTASK #1244, CDS 3.0.0 draft master12, Foundation types: an output of type
+// Terminology_code is written as a CODE_PHRASE with a TERMINOLOGY_ID.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "an output value is compared on its JSON form"
+)]
+async fn a_terminology_code_output_is_written_as_a_code_phrase() {
+    let module = crate::fixture::variant(|module| {
+        for (name, code) in [("risk_code", "#bleeding_risk"), ("sex_code", "#male")] {
+            crate::fixture::add_term(module, name);
+            crate::fixture::push(
+                module,
+                "outputs",
+                serde_json::json!({
+                    "_type": "OUTPUT_DEFINITION",
+                    "name": name,
+                    "type": "Terminology_code",
+                    "expression": code
+                }),
+            );
+        }
+    });
+    let result = evaluate_case(&loaded(&module), 0).await;
+    let written = |name: &str| {
+        let output = result
+            .outputs
+            .iter()
+            .flatten()
+            .find(|output| output.name == name)
+            .expect("the output");
+        serde_json::to_value(output.value.as_deref().expect("a value")).expect("JSON")
+    };
+    assert_eq!(
+        serde_json::json!({
+            "_type": "CODE_PHRASE",
+            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "SNOMED-CT"},
+            "code_string": "282186006"
+        }),
+        written("risk_code")
+    );
+    assert_eq!(
+        serde_json::json!({
+            "_type": "CODE_PHRASE",
+            "terminology_id": {
+                "_type": "TERMINOLOGY_ID",
+                "value": "http://hl7.org/fhir/administrative-gender"
+            },
+            "code_string": "male"
+        }),
+        written("sex_code")
+    );
+}

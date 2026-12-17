@@ -843,10 +843,12 @@
           "_type": "NAMED_VALUE",
           "name": "sex",
           "value": {
-            "_type": "Terminology_code",
-            "terminology_id": "urn:example:synthetic-codes",
-            "code_string": "declined",
-            "uri": "urn:example:synthetic-codes|declined"
+            "_type": "CODE_PHRASE",
+            "terminology_id": {
+              "_type": "TERMINOLOGY_ID",
+              "value": "urn:example:synthetic-codes"
+            },
+            "code_string": "declined"
           }
         },
         {

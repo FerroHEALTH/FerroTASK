@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! One serialised form per value (CDS 3.0.0 draft master12): a value of type
-//! `Terminology_code` is the BASE foundation type, never the RM
-//! `CODE_PHRASE`, in every input, parameter and output value of the worked
-//! modules and the corpus cases.
+//! One serialised form per value (CDS 3.0.0 draft master12, "Foundation
+//! types"): a value of type `Terminology_code` is written as a `CODE_PHRASE`,
+//! never with `_type` `Terminology_code`, in every input, parameter and
+//! output value of the worked modules and the corpus cases.
 
 #![expect(
     clippy::disallowed_types,
@@ -35,25 +35,31 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The JSON pointers of every `NAMED_VALUE` or `OUTPUT_VALUE` whose value is
-/// a `CODE_PHRASE`.
-fn code_phrases(value: &Value, at: &str, found: &mut Vec<String>) {
+/// The JSON pointers of every `NAMED_VALUE` or `OUTPUT_VALUE` whose value
+/// carries `_type` `Terminology_code`, outside a test case that expects the
+/// request refused, which holds a wrong form on purpose.
+fn terminology_codes(value: &Value, at: &str, found: &mut Vec<String>) {
     match value {
         Value::Object(members) => {
+            if members.get("_type").and_then(Value::as_str) == Some("TEST_CASE")
+                && members.contains_key("expected_refusal")
+            {
+                return;
+            }
             let valued = matches!(
                 members.get("_type").and_then(Value::as_str),
                 Some("NAMED_VALUE" | "OUTPUT_VALUE")
             );
-            if valued && value["value"]["_type"] == "CODE_PHRASE" {
+            if valued && value["value"]["_type"] == "Terminology_code" {
                 found.push(format!("{at}/value"));
             }
             for (key, member) in members {
-                code_phrases(member, &format!("{at}/{key}"), found);
+                terminology_codes(member, &format!("{at}/{key}"), found);
             }
         }
         Value::Array(items) => {
             for (index, item) in items.iter().enumerate() {
-                code_phrases(item, &format!("{at}/{index}"), found);
+                terminology_codes(item, &format!("{at}/{index}"), found);
             }
         }
         _ => {}
@@ -61,7 +67,7 @@ fn code_phrases(value: &Value, at: &str, found: &mut Vec<String>) {
 }
 
 #[test]
-fn no_value_of_the_examples_or_the_corpus_is_a_code_phrase() {
+fn no_value_of_the_examples_or_the_corpus_carries_type_terminology_code() {
     let mut paths = Vec::new();
     files(&root().join("docs/drafts/cds/examples"), &mut paths);
     files(&root().join("conformance/cds-cases/cases"), &mut paths);
@@ -71,7 +77,7 @@ fn no_value_of_the_examples_or_the_corpus_is_a_code_phrase() {
         let document: Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap_or(Value::Null);
         let mut here = Vec::new();
-        code_phrases(&document, "", &mut here);
+        terminology_codes(&document, "", &mut here);
         found.extend(
             here.into_iter()
                 .map(|at| format!("{}#{at}", path.display())),

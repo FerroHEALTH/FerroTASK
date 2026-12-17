@@ -1895,7 +1895,6 @@ authoring-kind-table-output = Table output
 # The kind table row.
 authoring-kind-table-row = Table row
 # The value kind terminology code.
-authoring-kind-terminology-code = Terminology code
 # The kind terminology fixture.
 authoring-kind-terminology-fixture = Terminology answer
 # The kind test case.

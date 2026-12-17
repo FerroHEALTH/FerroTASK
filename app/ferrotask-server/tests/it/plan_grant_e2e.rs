@@ -75,7 +75,11 @@ async fn running(case: &Case, version: &str) -> String {
     let stat = json!([{
         "name": "screen_priority",
         "type": "Terminology_code",
-        "value": {"_type": "Terminology_code", "terminology_id": "openehr", "code_string": "stat"}
+        "value": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"},
+            "code_string": "stat"
+        }
     }]);
     let (status, created) = case
         .create(&definition_id(version), json!({"parameters": stat}))

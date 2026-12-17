@@ -18,6 +18,7 @@ use openehr_lang::v1_1::el::value::{
     ElEvalError, ElEvalErrorKind, ElIntervalValue, ElValue, ValueEnv, ValueScope,
 };
 use openehr_rm::v1_1::data_types::basic::data_value::DataValue;
+use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
 
 use crate::condition::context::{ContextError, Declared, PlanContext, VariableName};
 use crate::condition::rm;
@@ -199,28 +200,22 @@ fn json_value(ty: &ElType, value: &serde_json::Value) -> Option<ElValue> {
     })
 }
 
-/// Returns the EL text `[terminology::code]` of a `Terminology_code`
-/// written as a `TERMINOLOGY_CODE` or, as ITS-JSON writes one, a
-/// `CODE_PHRASE`; `None` for any other JSON.
+/// Returns the EL text `[terminology::code]` of a `Terminology_code`, which
+/// is written as a `CODE_PHRASE`; `None` for any other JSON.
 #[expect(
     clippy::disallowed_types,
     reason = "a CONTEXT_VALUE holds its value as JSON, read here by the declared type"
 )]
 fn term_code(value: &serde_json::Value) -> Option<String> {
-    let terminology = value.get("terminology_id")?;
-    let terminology = terminology
-        .as_str()
-        .or_else(|| terminology.get("value")?.as_str())?;
-    let code = value.get("code_string")?.as_str()?;
-    Some(
-        match value
-            .get("terminology_version")
-            .and_then(serde_json::Value::as_str)
-        {
-            Some(version) => format!("[{terminology}({version})::{code}]"),
-            None => format!("[{terminology}::{code}]"),
-        },
-    )
+    // NOTE: FerroTASK #1244, PROC Serialisation, and CDS master12, Foundation types: a Terminology_code is a CODE_PHRASE, and a failed read is the refusal.
+    if value.get("_type")?.as_str()? != "CODE_PHRASE" {
+        return None;
+    }
+    let phrase: CodePhrase = serde_json::from_value(value.clone()).ok()?;
+    Some(format!(
+        "[{}::{}]",
+        phrase.terminology_id.value, phrase.code_string
+    ))
 }
 
 /// Returns the 32-bit float `number`'s decimal text rounds to, or `None`
@@ -339,7 +334,12 @@ mod tests {
                 .variable("lactate", ElType::Real, Origin::Patient)
                 .is_ok()
         );
-        builder.build().expect("one variable builds")
+        assert!(
+            builder
+                .variable("priority", ElType::TerminologyCode, Origin::Patient)
+                .is_ok()
+        );
+        builder.build().expect("the variables build")
     }
 
     #[expect(
@@ -350,9 +350,21 @@ mod tests {
         context: &PlanContext,
         value: &serde_json::Value,
     ) -> Result<Option<ElValue>, ValueError> {
+        read_as(context, "lactate", value)
+    }
+
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a CONTEXT_VALUE holds its value as JSON, the seam set_json reads"
+    )]
+    fn read_as(
+        context: &PlanContext,
+        variable: &str,
+        value: &serde_json::Value,
+    ) -> Result<Option<ElValue>, ValueError> {
         let mut values = ContextValues::new(context);
-        values.set_json("lactate", value)?;
-        let name = VariableName::new("lactate").expect("an identifier");
+        values.set_json(variable, value)?;
+        let name = VariableName::new(variable).expect("an identifier");
         Ok(values.values.get(&name).cloned())
     }
 
@@ -382,6 +394,44 @@ mod tests {
         ));
         assert!(matches!(
             read(&context, &json!("1.5")),
+            Err(ValueError::Json { .. })
+        ));
+    }
+
+    // NOTE: FerroTASK #1244, PROC Serialisation and CDS master12, Foundation types: a
+    // Terminology_code is read only as a CODE_PHRASE.
+    #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a CONTEXT_VALUE holds its value as JSON, the seam set_json reads"
+    )]
+    fn a_terminology_code_reads_only_as_a_code_phrase() {
+        let context = context();
+        let phrase = json!({
+            "_type": "CODE_PHRASE",
+            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"},
+            "code_string": "urgent"
+        });
+        assert_eq!(
+            Some(ElValue::TerminologyCode("[local::urgent]".to_owned())),
+            read_as(&context, "priority", &phrase).expect("a CODE_PHRASE reads")
+        );
+        let foundation = json!({
+            "_type": "Terminology_code",
+            "terminology_id": "local",
+            "code_string": "urgent"
+        });
+        assert!(matches!(
+            read_as(&context, "priority", &foundation),
+            Err(ValueError::Json { .. })
+        ));
+        let unwrapped_id = json!({
+            "_type": "CODE_PHRASE",
+            "terminology_id": "local",
+            "code_string": "urgent"
+        });
+        assert!(matches!(
+            read_as(&context, "priority", &unwrapped_id),
             Err(ValueError::Json { .. })
         ));
     }

@@ -109,10 +109,7 @@ fn ordinal(value: &ElValue) -> Option<i64> {
 fn equality(run: &Run<'_>, a: &ElValue, b: &ElValue) -> Compared {
     let coded = |v: &ElValue| {
         matches!(v, ElValue::TerminologyCode(_))
-            || matches!(
-                rm_class(v),
-                Some("DV_CODED_TEXT" | "CODE_PHRASE" | "Terminology_code")
-            )
+            || matches!(rm_class(v), Some("DV_CODED_TEXT" | "CODE_PHRASE"))
     };
     if coded(a) && coded(b) {
         return codes_equal(run, a, b);

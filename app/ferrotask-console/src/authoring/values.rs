@@ -283,12 +283,16 @@ pub const BARE: &[&str] = &["Boolean", "Integer", "Real", "String"];
 /// Every kind a value of type `Any` takes in the forms, the one a new
 /// place holds first; an RM object is drawn once FerroUI's tree form can
 /// draw one against its template.
+///
+/// A `Terminology_code` takes the
+/// `CODE_PHRASE` kind, the form CDS 3.0.0 draft master12, "Foundation
+/// types", writes it in.
 pub const VALUE_KINDS: &[&str] = &[
     "Integer",
     "Real",
     "Boolean",
     "String",
-    "Terminology_code",
+    "CODE_PHRASE",
     "Iso8601_date",
     "Iso8601_date_time",
     "Iso8601_time",
@@ -381,33 +385,12 @@ valued!(
     FieldSpec::identifier("value", Msg::AuthoringFieldValue).help(Msg::AuthoringFieldDurationHelp)
 );
 
-/// BASE `Terminology_code`, a coded value.
-pub static TERMINOLOGY_CODE: NodeSpec = NodeSpec {
-    class: "Terminology_code",
-    label: Msg::AuthoringKindTerminologyCode,
-    title: Some("code_string"),
-    parts: &[&Part {
-        fields: &[
-            FieldSpec::identifier("terminology_id", Msg::AuthoringFieldTerminologyId),
-            FieldSpec::identifier("code_string", Msg::AuthoringFieldCode),
-            FieldSpec::optional(
-                "uri",
-                Msg::AuthoringFieldUri,
-                Shape::Identifier,
-                Encoding::Text,
-            ),
-        ],
-        sections: &[],
-    }],
-};
-
 /// Every value kind.
 pub const VALUES: &[&NodeSpec] = &[
     &BOOLEAN,
     &INTEGER,
     &REAL,
     &STRING,
-    &TERMINOLOGY_CODE,
     &ISO8601_DATE,
     &ISO8601_DATE_TIME,
     &ISO8601_TIME,
