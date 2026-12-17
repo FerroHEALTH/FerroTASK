@@ -55,6 +55,8 @@ pub enum Encoding {
     Flag,
     /// A list of strings, posted separated by white space.
     Words,
+    /// A list of strings that may hold white space, posted one to a line.
+    Lines,
 }
 
 /// One field of a node.
@@ -108,6 +110,15 @@ impl FieldSpec {
     pub const fn help(self, help: Msg) -> Self {
         Self {
             help: Some(help),
+            ..self
+        }
+    }
+
+    /// This field, which the draft requires.
+    #[must_use]
+    pub const fn mandatory(self) -> Self {
+        Self {
+            required: true,
             ..self
         }
     }
@@ -198,8 +209,18 @@ impl SectionSpec {
     }
 }
 
+/// The fields and child sections one draft class declares, drawn by every
+/// class that inherits them.
+#[derive(Debug)]
+pub struct Part {
+    /// The fields, in order.
+    pub fields: &'static [FieldSpec],
+    /// The child sections, in order.
+    pub sections: &'static [SectionSpec],
+}
+
 /// One node: its draft class, its words, the field its heading names it
-/// by, its fields and its child sections.
+/// by, and the parts its class declares and inherits.
 #[derive(Debug)]
 pub struct NodeSpec {
     /// The draft class, the node's kind and its JSON `_type`.
@@ -208,35 +229,48 @@ pub struct NodeSpec {
     pub label: Msg,
     /// The field whose value names the node in its heading.
     pub title: Option<&'static str>,
-    /// The fields, in order.
-    pub fields: &'static [FieldSpec],
-    /// The child sections, in order.
-    pub sections: &'static [SectionSpec],
+    /// The parts of its ancestors, the most general first, then its own.
+    pub parts: &'static [&'static Part],
 }
 
 impl NodeSpec {
+    /// Every field, in order.
+    pub fn fields(&self) -> impl Iterator<Item = &'static FieldSpec> + use<> {
+        self.parts.iter().flat_map(|part| part.fields.iter())
+    }
+
+    /// Every child section, in order.
+    pub fn sections(&self) -> impl Iterator<Item = &'static SectionSpec> + use<> {
+        self.parts.iter().flat_map(|part| part.sections.iter())
+    }
+
     /// The field `key`, if the node has it.
     #[must_use]
     pub fn field(&self, key: &str) -> Option<&'static FieldSpec> {
-        self.fields.iter().find(|field| field.key == key)
+        self.fields().find(|field| field.key == key)
     }
 
     /// The section `key`, if the node has it.
     #[must_use]
     pub fn section(&self, key: &str) -> Option<&'static SectionSpec> {
-        self.sections.iter().find(|section| section.key == key)
+        self.sections().find(|section| section.key == key)
     }
 }
 
-/// Every node class one form draws.
+/// Every node class one form draws, in groups by the module that holds them.
 #[derive(Debug, Clone, Copy)]
-pub struct Specs(pub &'static [&'static NodeSpec]);
+pub struct Specs(pub &'static [&'static [&'static NodeSpec]]);
 
 impl Specs {
+    /// Every node class the form draws.
+    pub fn nodes(self) -> impl Iterator<Item = &'static NodeSpec> {
+        self.0.iter().flat_map(|group| group.iter().copied())
+    }
+
     /// The node class `class`, if the form draws it.
     #[must_use]
     pub fn node(self, class: &str) -> Option<&'static NodeSpec> {
-        self.0.iter().copied().find(|spec| spec.class == class)
+        self.nodes().find(|spec| spec.class == class)
     }
 }
 
@@ -261,8 +295,7 @@ pub fn kind(class: &str) -> Kind {
 pub fn blank(specs: Specs, spec: &NodeSpec) -> PostedNode {
     let mut node = PostedNode::new(kind(spec.class));
     node.values = spec
-        .fields
-        .iter()
+        .fields()
         .map(|field| (field.key.to_owned(), field.default.to_owned()))
         .collect();
     fill(specs, &mut node);
@@ -276,7 +309,7 @@ pub fn fill(specs: Specs, node: &mut PostedNode) {
     let Some(spec) = specs.node(node.kind.as_str()) else {
         return;
     };
-    for section in spec.sections {
+    for section in spec.sections() {
         let held = node.children.iter().any(|(key, _)| key == section.key);
         let first = section.admits.first().and_then(|class| specs.node(class));
         if let (false, true, Some(first)) = (held, section.min > 0, first) {
@@ -350,10 +383,10 @@ pub fn draw(locale: &Locale, specs: Specs, node: &PostedNode) -> Node {
     if let Some(title) = spec.title.and_then(|key| node.value(key)) {
         drawn = drawn.title(title);
     }
-    for field in spec.fields {
+    for field in spec.fields() {
         drawn = drawn.field(control(locale, field, value(node, field)));
     }
-    for section in spec.sections {
+    for section in spec.sections() {
         drawn = drawn.child(child(locale, specs, section, node));
     }
     drawn

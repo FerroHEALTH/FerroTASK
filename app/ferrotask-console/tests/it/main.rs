@@ -13,6 +13,10 @@ mod approvals;
 #[cfg(test)]
 mod authoring;
 #[cfg(test)]
+mod authoring_constructs;
+#[cfg(test)]
+mod authoring_coverage;
+#[cfg(test)]
 mod authoring_kinds;
 #[cfg(test)]
 mod boundary;

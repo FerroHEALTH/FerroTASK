@@ -69,7 +69,7 @@ fn object(specs: Specs, node: &PostedNode, at: &Pointer, unread: &mut Vec<Unread
     };
     let mut members = Map::new();
     members.insert(TYPE.to_owned(), Value::from(spec.class));
-    for field in spec.fields {
+    for field in spec.fields() {
         match encode(field, value(node, field)) {
             Ok(Some(json)) => {
                 members.insert(field.key.to_owned(), json);
@@ -81,7 +81,7 @@ fn object(specs: Specs, node: &PostedNode, at: &Pointer, unread: &mut Vec<Unread
             }),
         }
     }
-    for section in spec.sections {
+    for section in spec.sections() {
         let here = at.child(section.key);
         match node.child(section.key) {
             Some(PostedChild::List(items)) if !items.is_empty() || section.min > 0 => {
@@ -124,6 +124,12 @@ fn encode(field: &FieldSpec, text: &str) -> Result<Option<Value>, Msg> {
             .map_err(|_unparsed| Msg::AuthoringFindingNumber)?,
         Encoding::Flag => Value::Bool(text == "true"),
         Encoding::Words => Value::Array(text.split_whitespace().map(Value::from).collect()),
+        Encoding::Lines => Value::Array(
+            text.lines()
+                .filter(|line| !line.trim().is_empty())
+                .map(Value::from)
+                .collect(),
+        ),
     }))
 }
 
@@ -169,8 +175,7 @@ pub fn from_json(
         .ok_or_else(uncovered)?;
     let mut node = PostedNode::new(kind(spec.class));
     node.values = spec
-        .fields
-        .iter()
+        .fields()
         .map(|field| (field.key.to_owned(), String::new()))
         .collect();
     for (key, member) in members.iter().filter(|(key, _)| *key != TYPE) {
@@ -235,6 +240,15 @@ fn decode(field: &FieldSpec, json: &Value) -> Option<String> {
             })
             .collect::<Option<Vec<_>>>()
             .map(|words| words.join(" ")),
+        Encoding::Lines => json
+            .as_array()?
+            .iter()
+            .map(|line| {
+                line.as_str()
+                    .filter(|line| !line.trim().is_empty() && !line.contains(['\n', '\r']))
+            })
+            .collect::<Option<Vec<_>>>()
+            .map(|lines| lines.join("\n")),
     }?;
     field
         .choices()

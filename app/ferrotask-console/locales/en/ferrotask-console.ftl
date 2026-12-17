@@ -1140,6 +1140,408 @@ authoring-pin-operational-template = Operational template
 authoring-pin-work-plan = Work plan
 # A pinned module.
 authoring-pin-module = Module
+# The choice kind by condition.
+authoring-choice-condition = By condition
+# The choice kind by event.
+authoring-choice-event = By event
+# The choice kind by performer.
+authoring-choice-performer = By performer
+# The choice kind by value.
+authoring-choice-value = By value
+# The confirmation policy none.
+authoring-confirmation-none = No confirmation
+# The confirmation policy required.
+authoring-confirmation-required = Confirmation required
+# The trigger edge becomes true.
+authoring-edge-becomes-true = When it becomes true
+# The trigger edge is true.
+authoring-edge-is-true = While it is true
+# The empty line of a task's action.
+authoring-empty-action = No action recorded.
+# The empty line of archetype details.
+authoring-empty-archetype-details = No archetype details.
+# The empty line of a choice group's branches.
+authoring-empty-branches = No branch yet.
+# The empty line of one coded text.
+authoring-empty-code = No code.
+# The empty line of a list of coded texts.
+authoring-empty-codes = No code yet.
+# The empty line of a data set.
+authoring-empty-data-set = No data set.
+# The empty line of a group's discretionary items.
+authoring-empty-discretionary-items = No discretionary item.
+# The empty line of events.
+authoring-empty-events = No event.
+# The empty line of an exit specification.
+authoring-empty-exit = No exit specification.
+# The empty line of one expression.
+authoring-empty-expression = No expression.
+# The empty line of a list of expressions.
+authoring-empty-expressions = No expression yet.
+# The empty line of parameter mappings.
+authoring-empty-mappings = No parameter mapped.
+# The empty line of an object identifier.
+authoring-empty-object-id = No identifier.
+# The empty line of order keys.
+authoring-empty-order = No order key.
+# The empty line of an organisation reference.
+authoring-empty-organisation = No organisation.
+# The empty line of a performer specification.
+authoring-empty-performer = No performer specification.
+# The empty line of related timings.
+authoring-empty-related = No related timing.
+# The empty line of a repeat specification.
+authoring-empty-repeat = No repeat specification.
+# The empty line of a schedule.
+authoring-empty-schedule = No schedule.
+# The empty line of a schedule's value.
+authoring-empty-schedule-value = No schedule value.
+# The empty line of a start specification.
+authoring-empty-start = No start specification.
+# The empty line of a list of texts.
+authoring-empty-texts = No entry yet.
+# The empty line of a timeout specification.
+authoring-empty-timeout = No timeout.
+# The empty line of a time window.
+authoring-empty-window = No time window.
+# The exit outcome abandoned.
+authoring-exit-abandoned = Abandoned
+# The exit outcome cancelled.
+authoring-exit-cancelled = Cancelled
+# The exit outcome completed.
+authoring-exit-completed = Completed
+# The label of a timeout's delay.
+authoring-field-after = After
+# The label of a time window's anchor path.
+authoring-field-anchor-path = Anchor path
+# The label of whether a task waits for its callback.
+authoring-field-blocking = Blocking
+# The label of a choice group's kind.
+authoring-field-choice-kind = Choice kind
+# The label of a confirmation policy.
+authoring-field-confirmation = Confirmation
+# The label of how recent data must be.
+authoring-field-currency = Currency
+# The label of whether an order is descending.
+authoring-field-descending = Descending
+# The label of a duration.
+authoring-field-duration = Duration
+# The label of a trigger's edge.
+authoring-field-edge = Edge
+# The label of an element name.
+authoring-field-element = Element
+# The label of a window's end offset.
+authoring-field-end-offset = End offset
+# The label of a library definition's name.
+authoring-field-expression-name = Library definition
+# The label of a form id.
+authoring-field-form-id = Form id
+# The label of a parsable value's formalism.
+authoring-field-formalism = Formalism
+# The label of an exit's hold.
+authoring-field-hold = Hold
+# The label of whether each instance is the focus.
+authoring-field-instance-is-focus = Instance is the focus
+# The label of a repeat's instance variable.
+authoring-field-instance-variable = Instance variable
+# The label of whether an exit interrupts.
+authoring-field-interrupting = Interrupting
+# The label of whether a branch is the default.
+authoring-field-is-default = Default branch
+# The label of a plan item id.
+authoring-field-item-id = Plan item id
+# The label of a decision library.
+authoring-field-library-ref = Decision library
+# The help under a list of entries, one to a line.
+authoring-field-lines-help = One entry to a line.
+# The label of how often an item may be added.
+authoring-field-max-additions = Most additions
+# The label of a repeat's most count.
+authoring-field-max-count = Most repeats
+# The label of how old a read may be.
+authoring-field-max-read-age = Most read age
+# The label of a repeat's least count.
+authoring-field-min-count = Fewest repeats
+# The label of a reference's namespace.
+authoring-field-namespace = Namespace
+# The label of an offset.
+authoring-field-offset = Offset
+# The label of a timing's most offset.
+authoring-field-offset-max = Most offset
+# The label of a timing's least offset.
+authoring-field-offset-min = Least offset
+# The label of a service operation.
+authoring-field-operation = Operation
+# The label of an outcome.
+authoring-field-outcome = Outcome
+# The label of a call output.
+authoring-field-output = Output
+# The label of an override policy.
+authoring-field-override = Override
+# The label of whether repeats run in parallel.
+authoring-field-parallel = Parallel
+# The label of a repeat's period.
+authoring-field-period = Period
+# The label of the point of an appointment.
+authoring-field-point = Point
+# The label of a stored query's name.
+authoring-field-query-name = Query name
+# The label of a stored query's version.
+authoring-field-query-version = Query version
+# The label of a data requirement's reduction.
+authoring-field-reduction = Reduction
+# The label of a variable's refresh policy.
+authoring-field-refresh = Refresh
+# The label of a temporal relationship.
+authoring-field-relationship = Relationship
+# The label of an RM version.
+authoring-field-rm-version = RM version
+# The label of an identifier's scheme.
+authoring-field-scheme = Scheme
+# The label of a data requirement's selection.
+authoring-field-selection = Selection
+# The label of a service address.
+authoring-field-service = Service
+# The label of a window's start offset.
+authoring-field-start-offset = Start offset
+# The label of task states.
+authoring-field-states = States
+# The help under a list of task states.
+authoring-field-states-help = Task states separated by spaces, such as completed cancelled.
+# The label of a target definition.
+authoring-field-target-definition = Target definition
+# The label of a timing's target item.
+authoring-field-target-id = Target item
+# The label of a target task plan.
+authoring-field-target-plan = Target task plan
+# The label of a terminology.
+authoring-field-terminology-id = Terminology
+# The help under a time of day.
+authoring-field-time-help = An ISO 8601 time, such as 08:00:00.
+# The label of a time of day.
+authoring-field-time-of-day = Time of day
+# The label of a value.
+authoring-field-value = Value
+# The kind appointment event.
+authoring-kind-appointment-event = Appointment event
+# The kind archetype details.
+authoring-kind-archetyped = Archetype details
+# The kind choice branch.
+authoring-kind-choice-branch = Branch
+# The kind choice group.
+authoring-kind-choice-group = Choice group
+# The kind clock event.
+authoring-kind-clock-event = Clock event
+# The kind code phrase.
+authoring-kind-code-phrase = Code
+# The kind coded text.
+authoring-kind-coded-text = Coded text
+# The kind data set specification.
+authoring-kind-data-set-spec = Data set
+# The kind discretionary item.
+authoring-kind-discretionary-item = Discretionary item
+# The kind duration event.
+authoring-kind-duration-event = Duration event
+# The kind entry action.
+authoring-kind-entry-action = Entry action
+# The kind exit specification.
+authoring-kind-exit-spec = Exit specification
+# The kind context expression.
+authoring-kind-expression = Expression
+# The kind external variable.
+authoring-kind-external-variable = External variable
+# The kind generic identifier.
+authoring-kind-generic-id = Generic identifier
+# The kind hierarchical identifier.
+authoring-kind-hier-object-id = Hierarchical identifier
+# The kind item event.
+authoring-kind-item-event = Item event
+# The kind notification event.
+authoring-kind-notification-event = Notification event
+# The kind order key.
+authoring-kind-order-key = Order key
+# The kind parsable value.
+authoring-kind-parsable = Parsable value
+# The kind party reference.
+authoring-kind-party-ref = Party reference
+# The kind performer specification.
+authoring-kind-performer-spec = Performer specification
+# The kind query call.
+authoring-kind-query-call = Query call
+# The kind related timing.
+authoring-kind-related-timing = Related timing
+# The kind repeat specification.
+authoring-kind-repeat-spec = Repeat specification
+# The kind periodic schedule.
+authoring-kind-schedule = Schedule
+# The kind start specification.
+authoring-kind-start-spec = Start specification
+# The kind state trigger.
+authoring-kind-state-trigger = State trigger
+# The kind system call.
+authoring-kind-system-call = System call
+# The kind text.
+authoring-kind-text = Text
+# The kind time window.
+authoring-kind-time-window = Time window
+# The kind timeline event.
+authoring-kind-timeline-event = Timeline event
+# The kind timeout specification.
+authoring-kind-timeout-spec = Timeout
+# The kind URI.
+authoring-kind-uri = URI
+# The override policy allowed.
+authoring-override-allowed = Allowed
+# The override policy prohibited.
+authoring-override-prohibited = Prohibited
+# The override policy with a reason.
+authoring-override-with-reason = Allowed with a reason
+# The appointment point end.
+authoring-point-end = End
+# The appointment point start.
+authoring-point-start = Start
+# The reduction earliest.
+authoring-reduction-earliest = Earliest
+# The reduction first.
+authoring-reduction-first = First
+# The reduction latest.
+authoring-reduction-latest = Latest
+# The refresh policy on activation.
+authoring-refresh-on-activation = On activation
+# The refresh policy on change.
+authoring-refresh-on-change = On change
+# The refresh policy on use.
+authoring-refresh-on-use = On use
+# The temporal relationship after the end.
+authoring-relation-after-end = After the end
+# The temporal relationship after the start.
+authoring-relation-after-start = After the start
+# The temporal relationship before the end.
+authoring-relation-before-end = Before the end
+# The temporal relationship before the start.
+authoring-relation-before-start = Before the start
+# The temporal relationship with the end.
+authoring-relation-with-end = With the end
+# The temporal relationship with the start.
+authoring-relation-with-start = With the start
+# The section of a task's action.
+authoring-section-action = Action
+# The section of an action's activity.
+authoring-section-activity = Activity
+# The section of an item's applicability.
+authoring-section-applicability = Applicability
+# The section of an event's appointment.
+authoring-section-appointment = Appointment
+# The section of archetype details.
+authoring-section-archetype-details = Archetype details
+# The section of the event a timeout falls at.
+authoring-section-at = At
+# The section of authorised roles.
+authoring-section-authorised-roles = Authorised roles
+# The section of a choice group's branches.
+authoring-section-branches = Branches
+# The section of a callback timeout.
+authoring-section-callback-timeout = Callback timeout
+# The section of a task's capture data set.
+authoring-section-capture = Capture
+# The section of a condition.
+authoring-section-condition = Condition
+# The section of a parameter's default.
+authoring-section-default = Default
+# The section of a coded text's code.
+authoring-section-defining-code = Defining code
+# The section of a group's discretionary items.
+authoring-section-discretionary-items = Discretionary items
+# The section of a task's display data set.
+authoring-section-display = Display
+# The section of a branch's event.
+authoring-section-event = Event
+# The section of events.
+authoring-section-events = Events
+# The section of an exit specification.
+authoring-section-exit = Exit
+# The section of a mapping's expression.
+authoring-section-expression = Expression
+# The section of a task's focus.
+authoring-section-focus = Focus
+# The section of who a notification comes from.
+authoring-section-from = From
+# The section of a performer's function.
+authoring-section-function = Function
+# The section of guideline references.
+authoring-section-guideline-references = Guideline references
+# The section of indications.
+authoring-section-indications = Indications
+# The section of a variable's initial value.
+authoring-section-initial = Initial value
+# The section of a repeat's instances.
+authoring-section-instances = Instances
+# The section of an action's ISM transition.
+authoring-section-ism-transition = ISM transition
+# The section of a discretionary item's plan item.
+authoring-section-item = Item
+# The section of a performer's location.
+authoring-section-location = Location
+# The section of a notification's kind.
+authoring-section-notification-kind = Notification kind
+# The section of whom a timeout notifies.
+authoring-section-notify = Notify
+# The section of an object identifier.
+authoring-section-object-id = Identifier
+# The section of order keys.
+authoring-section-order = Order
+# The section of a request's order.
+authoring-section-order-expression = Order
+# The section of an organisation.
+authoring-section-organisation = Organisation
+# The section of a performer's party.
+authoring-section-party = Party
+# The section of a performer.
+authoring-section-performer = Performer
+# The section of a variable's populating call.
+authoring-section-populating-call = Populating call
+# The section of preconditions.
+authoring-section-preconditions = Preconditions
+# The section of a priority.
+authoring-section-priority = Priority
+# The section of a request's recipient.
+authoring-section-recipient = Recipient
+# The section of related timings.
+authoring-section-related = Related timings
+# The section of a repeat specification.
+authoring-section-repeat = Repeat
+# The section of a request kind.
+authoring-section-request-kind = Request kind
+# The section of roles.
+authoring-section-roles = Roles
+# The section of a schedule.
+authoring-section-schedule = Schedule
+# The section of a schedule's value.
+authoring-section-schedule-value = Schedule value
+# The section of a choice group's selector.
+authoring-section-selector = Selector
+# The section of a start specification.
+authoring-section-start = Start
+# The section of a work plan's timeline origin.
+authoring-section-timeline-origin = Timeline origin
+# The section of a timeout.
+authoring-section-timeout = Timeout
+# The section of whom a hand-off goes to.
+authoring-section-to = To
+# The section of the event a repeat runs until.
+authoring-section-until = Until
+# The section of the condition a repeat runs until.
+authoring-section-until-condition = Until condition
+# The section of a branch's value constraint.
+authoring-section-value-constraint = Value constraint
+# The section of a time window.
+authoring-section-window = Time window
+# The timeout outcome abandon.
+authoring-timeout-abandon = Abandon
+# The timeout outcome fail.
+authoring-timeout-fail = Fail
+# The timeout outcome notify.
+authoring-timeout-notify = Notify
 # The card of a retirement.
 retire-title = Retire this version
 # The line above a retirement.

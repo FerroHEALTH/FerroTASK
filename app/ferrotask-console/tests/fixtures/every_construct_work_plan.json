@@ -1,0 +1,348 @@
+{
+  "_type": "WORK_PLAN",
+  "original_language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"},
+  "description": {
+    "_type": "RESOURCE_DESCRIPTION",
+    "original_author": {"name": "Synthetic Author"},
+    "lifecycle_state": "development",
+    "details": [{
+      "_type": "RESOURCE_DESCRIPTION_ITEM",
+      "language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"},
+      "purpose": "Use every construct of the work plan form, for tests only.",
+      "use": "Tests of the console's authoring forms.",
+      "misuse": "Not for clinical use."
+    }]
+  },
+  "definition_id": {"_type": "DEFINITION_ID", "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.every_construct.v1.0.0-alpha.1"},
+  "name": {"_type": "DV_TEXT", "value": "Every construct"},
+  "archetype_node_id": "id1",
+  "context": [
+    {
+      "_type": "LOCAL_VARIABLE",
+      "name": "screened",
+      "type": "Boolean",
+      "description": "Whether the synthetic screen ran.",
+      "patient_derived": false,
+      "initial": {"_type": "CONTEXT_EXPRESSION", "expression": "false", "type": "Boolean"}
+    },
+    {"_type": "LOCAL_VARIABLE", "name": "note_count", "type": "Integer", "patient_derived": true},
+    {"_type": "LOCAL_VARIABLE", "name": "review_result", "type": "HIER_OBJECT_ID"},
+    {"_type": "LOCAL_VARIABLE", "name": "clinic_visit", "type": "OBJECT_REF"},
+    {
+      "_type": "PARAMETER_VARIABLE",
+      "name": "rounds",
+      "type": "Integer",
+      "is_mandatory": false,
+      "default": {"_type": "CONTEXT_EXPRESSION", "expression": "2"}
+    },
+    {"_type": "PARAMETER_VARIABLE", "name": "admitted", "type": "Iso8601_date_time", "is_mandatory": true},
+    {
+      "_type": "EXTERNAL_VARIABLE",
+      "name": "notes_ready",
+      "type": "Boolean",
+      "patient_derived": true,
+      "populating_call": {
+        "_type": "QUERY_CALL",
+        "query_name": "org.example::notes_ready",
+        "query_version": "1.0.0",
+        "input_map": [{"_type": "PARAMETER_MAPPING", "parameter": "rounds", "expression": {"_type": "CONTEXT_EXPRESSION", "expression": "rounds", "type": "Integer"}}],
+        "output_map": [{"_type": "PARAMETER_MAPPING", "parameter": "ready", "variable": "notes_ready"}]
+      },
+      "output": "ready",
+      "data_requirements": [{
+        "_type": "DATA_REQUIREMENT",
+        "name": "notes",
+        "archetype_id": "openEHR-EHR-EVALUATION.ferrotask_note.v1",
+        "template_id": "ferrotask.e2e_note.v1",
+        "elements": [{"_type": "ELEMENT_BINDING", "name": "text", "path": "/data[at0001]/items[at0002]/value", "rm_type": "DV_TEXT"}],
+        "window": {"_type": "TIME_WINDOW", "start_offset": {"_type": "Iso8601_duration", "value": "-P1D"}},
+        "currency": {"_type": "Iso8601_duration", "value": "PT12H"},
+        "order": [{"_type": "ORDER_KEY", "element": "text", "descending": true}],
+        "cardinality": "many"
+      }],
+      "refresh": "on_change"
+    }
+  ],
+  "subject_kind": "individual",
+  "timeline_origin": {"_type": "CONTEXT_EXPRESSION", "expression": "admitted", "type": "Iso8601_date_time"},
+  "indications": [{"_type": "DV_TEXT", "value": "A synthetic indication"}],
+  "guideline_references": [{"_type": "DV_URI", "value": "https://guideline.example.org/synthetic"}],
+  "plans": [
+    {
+      "_type": "TASK_PLAN",
+      "name": {"_type": "DV_TEXT", "value": "Main"},
+      "archetype_node_id": "id2",
+      "id": "main",
+      "performer": {
+        "_type": "PERFORMER_SPEC",
+        "roles": [{
+          "_type": "DV_CODED_TEXT",
+          "value": "Synthetic role",
+          "defining_code": {"_type": "CODE_PHRASE", "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"}, "code_string": "at20"}
+        }]
+      },
+      "body": {
+        "_type": "TASK_GROUP",
+        "name": {"_type": "DV_TEXT", "value": "Body"},
+        "archetype_node_id": "id3",
+        "id": "body",
+        "required": true,
+        "members": [
+          {
+            "_type": "DECISION_TASK",
+            "name": {"_type": "DV_TEXT", "value": "Count the notes"},
+            "archetype_node_id": "id4",
+            "id": "count",
+            "required": true,
+            "call": {
+              "_type": "DECISION_CALL",
+              "module": {"_type": "MODULE_ID", "value": "org.ferrotask::e2e_notes.v0.1.0-alpha.1"},
+              "output_map": [{"_type": "PARAMETER_MAPPING", "parameter": "note_count", "variable": "note_count"}],
+              "result_variable": "review_result"
+            }
+          },
+          {
+            "_type": "PERFORMABLE_TASK",
+            "name": {"_type": "DV_TEXT", "value": "Record"},
+            "archetype_node_id": "id5",
+            "id": "record",
+            "required": true,
+            "description": {"_type": "DV_TEXT", "value": "Record the synthetic note."},
+            "performer": {
+              "_type": "PERFORMER_SPEC",
+              "function": {
+                "_type": "DV_CODED_TEXT",
+                "value": "Synthetic function",
+                "defining_code": {"_type": "CODE_PHRASE", "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"}, "code_string": "at21"}
+              },
+              "location": {
+                "_type": "DV_CODED_TEXT",
+                "value": "Synthetic ward",
+                "defining_code": {"_type": "CODE_PHRASE", "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"}, "code_string": "at22"}
+              },
+              "organisation": {
+                "_type": "PARTY_REF",
+                "id": {"_type": "GENERIC_ID", "value": "synthetic-org-1", "scheme": "local"},
+                "namespace": "local",
+                "type": "ORGANISATION"
+              }
+            },
+            "priority": {"_type": "CONTEXT_EXPRESSION", "expression": "note_count"},
+            "capture": {"_type": "DATA_SET_SPEC", "template_id": {"_type": "TEMPLATE_ID", "value": "ferrotask.e2e_note.v1"}, "form_id": "synthetic_form"},
+            "display": {"_type": "DATA_SET_SPEC", "template_id": {"_type": "TEMPLATE_ID", "value": "ferrotask.e2e_note.v1"}},
+            "expected_duration": {"_type": "Iso8601_duration", "value": "PT10M"},
+            "start": {
+              "_type": "START_SPEC",
+              "events": [
+                {"_type": "ITEM_EVENT", "item_id": "count", "states": ["completed"]}
+              ],
+              "preconditions": [{"_type": "CONTEXT_EXPRESSION", "expression": "notes_ready"}],
+              "override": "with_reason",
+              "confirmation": "required"
+            },
+            "exit": {
+              "_type": "EXIT_SPEC",
+              "events": [{
+                "_type": "STATE_TRIGGER",
+                "condition": {"_type": "CONTEXT_EXPRESSION", "expression": "screened"},
+                "edge": "becomes_true",
+                "confirmation": "required"
+              }],
+              "interrupting": true,
+              "outcome": "cancelled",
+              "hold": {"_type": "Iso8601_duration", "value": "PT5M"}
+            },
+            "repeat": {
+              "_type": "REPEAT_SPEC",
+              "min_count": 1,
+              "max_count": 3,
+              "period": {"_type": "Iso8601_duration", "value": "PT8H"}
+            },
+            "timeout": {
+              "_type": "TIMEOUT_SPEC",
+              "after": {"_type": "Iso8601_duration", "value": "PT1H"},
+              "outcome": "notify",
+              "notify": {
+                "_type": "PERFORMER_SPEC",
+                "roles": [{
+                  "_type": "DV_CODED_TEXT",
+                  "value": "Synthetic role",
+                  "defining_code": {"_type": "CODE_PHRASE", "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"}, "code_string": "at20"}
+                }]
+              }
+            },
+            "action": {
+              "_type": "ENTRY_ACTION",
+              "template_id": {"_type": "TEMPLATE_ID", "value": "ferrotask.e2e_note.v1"}
+            }
+          },
+          {
+            "_type": "CHOICE_GROUP",
+            "name": {"_type": "DV_TEXT", "value": "Choose"},
+            "archetype_node_id": "id6",
+            "id": "choose",
+            "required": false,
+            "choice_kind": "condition",
+            "branches": [
+              {
+                "_type": "CHOICE_BRANCH",
+                "id": "screened_branch",
+                "condition": {"_type": "CONTEXT_EXPRESSION", "expression": "screened"},
+                "body": {
+                  "_type": "SUB_PLAN_TASK",
+                  "name": {"_type": "DV_TEXT", "value": "Follow up"},
+                  "archetype_node_id": "id7",
+                  "id": "follow_up",
+                  "target_plan": "follow"
+                }
+              },
+              {
+                "_type": "CHOICE_BRANCH",
+                "id": "otherwise",
+                "is_default": true,
+                "body": {
+                  "_type": "HAND_OFF_TASK",
+                  "name": {"_type": "DV_TEXT", "value": "Hand off"},
+                  "archetype_node_id": "id8",
+                  "id": "hand_off",
+                  "target_plan": "follow",
+                  "blocking": false,
+                  "to": {
+                    "_type": "PERFORMER_SPEC",
+                    "roles": [{
+                      "_type": "DV_CODED_TEXT",
+                      "value": "Synthetic receiver",
+                      "defining_code": {"_type": "CODE_PHRASE", "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"}, "code_string": "at23"}
+                    }]
+                  }
+                }
+              }
+            ],
+            "override": "prohibited"
+          },
+          {
+            "_type": "EXTERNAL_REQUEST_TASK",
+            "name": {"_type": "DV_TEXT", "value": "Request"},
+            "archetype_node_id": "id9",
+            "id": "request",
+            "required": false,
+            "request_kind": {
+              "_type": "DV_CODED_TEXT",
+              "value": "Synthetic request",
+              "defining_code": {"_type": "CODE_PHRASE", "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"}, "code_string": "at24"}
+            },
+            "blocking": false
+          },
+          {
+            "_type": "SYSTEM_REQUEST_TASK",
+            "name": {"_type": "DV_TEXT", "value": "Order"},
+            "archetype_node_id": "id10",
+            "id": "order",
+            "required": false,
+            "blocking": true,
+            "callback_timeout": {"_type": "TIMEOUT_SPEC", "after": {"_type": "Iso8601_duration", "value": "PT2H"}, "outcome": "fail"},
+            "call": {
+              "_type": "SYSTEM_CALL",
+              "service": {"_type": "DV_URI", "value": "urn:example:synthetic-lab"},
+              "operation": "order",
+              "input_map": [{
+                "_type": "PARAMETER_MAPPING",
+                "parameter": "count",
+                "expression": {"_type": "CONTEXT_EXPRESSION", "expression": "rounds", "type": "Integer"}
+              }]
+            }
+          }
+        ],
+        "ordering": "parallel",
+        "join": "all",
+        "discretionary_items": [{
+          "_type": "DISCRETIONARY_ITEM",
+          "item": {
+            "_type": "PERFORMABLE_TASK",
+            "name": {"_type": "DV_TEXT", "value": "Extra"},
+            "archetype_node_id": "id11",
+            "id": "extra",
+            "required": false
+          },
+          "applicability": {"_type": "CONTEXT_EXPRESSION", "expression": "screened"},
+          "authorised_roles": [{
+            "_type": "DV_CODED_TEXT",
+            "value": "Synthetic role",
+            "defining_code": {"_type": "CODE_PHRASE", "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"}, "code_string": "at20"}
+          }],
+          "max_additions": 2
+        }]
+      },
+      "timeout": {
+        "_type": "TIMEOUT_SPEC",
+        "at": {"_type": "TIMELINE_EVENT", "offset": {"_type": "Iso8601_duration", "value": "P2D"}},
+        "outcome": "abandon"
+      }
+    },
+    {
+      "_type": "TASK_PLAN",
+      "name": {"_type": "DV_TEXT", "value": "Follow"},
+      "archetype_node_id": "id12",
+      "id": "follow",
+      "body": {
+        "_type": "TASK_GROUP",
+        "name": {"_type": "DV_TEXT", "value": "Follow body"},
+        "archetype_node_id": "id13",
+        "id": "follow_body",
+        "members": [
+          {
+            "_type": "PERFORMABLE_TASK",
+            "name": {"_type": "DV_TEXT", "value": "Daily check"},
+            "archetype_node_id": "id14",
+            "id": "daily_check",
+            "start": {
+              "_type": "START_SPEC",
+              "events": [
+                {
+                  "_type": "CLOCK_EVENT",
+                  "schedule": {
+                    "_type": "DV_PERIODIC_TIME_SPECIFICATION",
+                    "value": {"_type": "DV_PARSABLE", "value": "[20000101T0800]/(1d)", "formalism": "HL7:PIVL"}
+                  }
+                },
+                {"_type": "DURATION_EVENT", "duration": {"_type": "Iso8601_duration", "value": "PT30M"}},
+                {
+                  "_type": "APPOINTMENT_EVENT",
+                  "appointment": {"_type": "CONTEXT_EXPRESSION", "expression": "clinic_visit", "type": "OBJECT_REF"},
+                  "point": "start",
+                  "offset": {"_type": "Iso8601_duration", "value": "-PT1H"}
+                },
+                {
+                  "_type": "NOTIFICATION_EVENT",
+                  "kind": {
+                    "_type": "DV_CODED_TEXT",
+                    "value": "Synthetic arrival",
+                    "defining_code": {"_type": "CODE_PHRASE", "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"}, "code_string": "at25"}
+                  }
+                },
+                {
+                  "_type": "TIMELINE_EVENT",
+                  "offset": {"_type": "Iso8601_duration", "value": "P1D"},
+                  "time_of_day": {"_type": "Iso8601_time", "value": "08:00:00"}
+                }
+              ],
+              "related": [{
+                "_type": "RELATED_TIMING",
+                "target_id": "follow_first",
+                "relationship": "after_end",
+                "offset_min": {"_type": "Iso8601_duration", "value": "PT10M"},
+                "offset_max": {"_type": "Iso8601_duration", "value": "PT1H"}
+              }]
+            }
+          },
+          {
+            "_type": "PERFORMABLE_TASK",
+            "name": {"_type": "DV_TEXT", "value": "First follow-up"},
+            "archetype_node_id": "id15",
+            "id": "follow_first"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -222,7 +222,12 @@ async fn a_module_load_check_refusal_is_drawn_on_its_field() {
 }
 
 /// Mounts the read of the artefact `id` of `kind` holding `definition`.
-async fn mount_artefact(console: &Console, id: &str, kind: ArtefactKind, definition: &str) {
+pub(crate) async fn mount_artefact(
+    console: &Console,
+    id: &str,
+    kind: ArtefactKind,
+    definition: &str,
+) {
     let label = id.rsplit_once(".v").map_or("", |(_, label)| label);
     let described = Described {
         artefact: Artefact {
@@ -293,8 +298,9 @@ async fn a_new_version_opens_under_the_next_identifier_and_names_its_editor() {
 async fn a_version_with_parts_no_form_draws_opens_in_no_form() {
     let console = Console::start().await;
     let mut more: Value = serde_json::from_str(AUTHORED).expect("the fixture is JSON");
-    more["timeline_origin"] = serde_json::json!({
-        "_type": "CONTEXT_EXPRESSION", "expression": "surgery", "type": "Iso8601_date_time"
+    more["plans"][0]["body"]["members"][0]["name"] = serde_json::json!({
+        "_type": "DV_CODED_TEXT", "value": "Record",
+        "defining_code": {"terminology_id": {"value": "local"}, "code_string": "at1"}
     });
     mount_artefact(&console, PLAN_ID, ArtefactKind::Tp, &more.to_string()).await;
     let cookie = console.sign_in(AUTHOR, FIRST_TOKEN).await;
