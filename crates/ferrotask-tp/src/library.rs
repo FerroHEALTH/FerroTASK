@@ -16,6 +16,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use ferrotask_operator_api::lifecycle::LifecycleState;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use sha2::{Digest, Sha256};
 
@@ -236,8 +237,14 @@ pub fn admits_move(from: &str, to: &str) -> bool {
     // NOTE: PROC 2.0.0 draft, "Versioning": only the moves that keep the
     // identifier valid are made on a loaded definition.
     matches!(
-        (from, to),
-        ("published", "deprecated") | ("development" | "release_candidate", "rejected")
+        (LifecycleState::named(from), LifecycleState::named(to)),
+        (
+            Some(LifecycleState::Published),
+            Some(LifecycleState::Deprecated)
+        ) | (
+            Some(LifecycleState::Development | LifecycleState::ReleaseCandidate),
+            Some(LifecycleState::Rejected)
+        )
     )
 }
 

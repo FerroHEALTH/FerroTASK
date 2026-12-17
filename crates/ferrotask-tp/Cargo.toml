@@ -20,6 +20,8 @@ homepage.workspace = true
 authors.workspace = true
 
 [dependencies]
+# The five lifecycle states a definition's description names.
+ferrotask-operator-api = { path = "../ferrotask-operator-api", version = "0.0.0" }
 hex.workspace = true
 openehr-adl.workspace = true
 openehr-am.workspace = true

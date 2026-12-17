@@ -29,6 +29,7 @@ mod timing;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 
+use ferrotask_operator_api::lifecycle::LifecycleState;
 use openehr_proc::draft::proc_2_0::definition::confirmation_policy::ConfirmationPolicy;
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
@@ -77,7 +78,7 @@ pub fn check(definition: &ProcDefinition, ports: Ports<'_>) -> Vec<Refusal> {
     };
     checker.authentication(
         definition,
-        description.map(|description| description.lifecycle_state.as_str()),
+        description.and_then(|description| LifecycleState::named(&description.lifecycle_state)),
     );
     checker.refusals
 }
@@ -266,28 +267,28 @@ impl<'a> Checker<'a> {
         let modifier = parts.and_then(|parts| parts.version.modifier.as_deref());
         // NOTE: PROC 2.0.0 draft, PROC_DEFINITION.Inv_identifier_matches_state,
         // over the lifecycle states of BASE Artefact Identification.
-        let matches = match state {
-            "published" | "deprecated" => modifier.is_none(),
-            "release_candidate" => modifier.is_some_and(|m| m.starts_with("rc")),
-            "development" => {
+        let Some(named) = LifecycleState::named(state) else {
+            let value = state.to_owned();
+            self.at("description", |checker| {
+                checker.refuse_at(
+                    "lifecycle_state",
+                    Fault::Enumeration {
+                        enumeration: "lifecycle state",
+                        value,
+                    },
+                );
+            });
+            return;
+        };
+        let matches = match named {
+            LifecycleState::Published | LifecycleState::Deprecated => modifier.is_none(),
+            LifecycleState::ReleaseCandidate => modifier.is_some_and(|m| m.starts_with("rc")),
+            LifecycleState::Development => {
                 modifier.is_some_and(|m| m.starts_with("alpha") || m.starts_with("beta"))
             }
-            "rejected" => true,
-            other => {
-                let value = other.to_owned();
-                self.at("description", |checker| {
-                    checker.refuse_at(
-                        "lifecycle_state",
-                        Fault::Enumeration {
-                            enumeration: "lifecycle state",
-                            value,
-                        },
-                    );
-                });
-                return;
-            }
+            LifecycleState::Rejected => true,
         };
-        self.published = state == "published";
+        self.published = named == LifecycleState::Published;
         if parts.is_some() && !matches {
             self.invariant_at(
                 "definition_id",

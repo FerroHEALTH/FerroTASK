@@ -11,6 +11,7 @@
 //! signature verifies under the deployment's trusted keys, and an approval
 //! of another digest is refused when an execution is created ([`approved`]).
 
+use ferrotask_operator_api::lifecycle::LifecycleState;
 use openehr_cds::draft::cds_3_0::module::artefact_authentication::ArtefactAuthentication;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 
@@ -20,8 +21,12 @@ use crate::refusal::{AuthenticationFault, Fault};
 
 impl Checker<'_> {
     /// Checks rule D9 for `definition`, whose lifecycle state is `state`.
-    pub(super) fn authentication(&mut self, definition: &ProcDefinition, state: Option<&str>) {
-        if state == Some("rejected") {
+    pub(super) fn authentication(
+        &mut self,
+        definition: &ProcDefinition,
+        state: Option<LifecycleState>,
+    ) {
+        if state == Some(LifecycleState::Rejected) {
             self.at("description", |checker| {
                 checker.refuse_at(
                     "lifecycle_state",
@@ -31,7 +36,7 @@ impl Checker<'_> {
             return;
         }
         let Some(authentication) = authentication(definition) else {
-            if state == Some("published") {
+            if state == Some(LifecycleState::Published) {
                 self.refuse(Fault::Authentication(AuthenticationFault::Missing));
             }
             return;
@@ -45,7 +50,7 @@ impl Checker<'_> {
                 .approvals
                 .as_ref()
                 .is_some_and(|all| !all.is_empty());
-            if state == Some("published") && !(signed && approved) {
+            if state == Some(LifecycleState::Published) && !(signed && approved) {
                 checker.refuse(Fault::Authentication(AuthenticationFault::Missing));
             }
             if digest(definition).as_deref() != Some(authentication.digest.value.as_str())
@@ -53,7 +58,7 @@ impl Checker<'_> {
             {
                 checker.refuse_at("digest", Fault::Authentication(AuthenticationFault::Digest));
             }
-            if state == Some("published") && signed {
+            if state == Some(LifecycleState::Published) && signed {
                 checker.signatures(definition, authentication);
             }
         });
@@ -110,7 +115,7 @@ fn canonical_bytes(definition: &ProcDefinition) -> Option<Vec<u8>> {
 /// (PROC 2.0.0 draft, "Approval and publication"; `P-NOT-APPROVED`).
 #[must_use]
 pub fn approved(state: Option<&str>, canonical: &[u8], authentication: Option<&[u8]>) -> bool {
-    if state != Some("published") {
+    if state.and_then(LifecycleState::named) != Some(LifecycleState::Published) {
         return true;
     }
     let Some(authentication) = authentication

@@ -258,6 +258,13 @@ fn only_a_published_or_deprecated_plan_makes_a_clinical_call() {
     assert!(!clinical_use("development"));
 }
 
+#[test]
+fn a_spelling_outside_the_five_states_makes_no_clinical_call() {
+    for state in ["Published", "DEPRECATED", "unmanaged", ""] {
+        assert!(!clinical_use(state), "{state}");
+    }
+}
+
 // NOTE: PROC 2.0.0 draft, Decision calls, Evaluation: `completed` finishes the task,
 // sets each mapped output, and `result_variable` receives the uid.
 #[tokio::test]
