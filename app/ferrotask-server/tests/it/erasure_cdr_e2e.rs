@@ -9,7 +9,7 @@
 //! nothing. Each case says it skipped and returns at
 //! once without `FERROTASK_E2E=1`.
 
-use ferrotask_cdr::feed::{ItsRestFeed, Reader as FeedReader};
+use ferrotask_cdr::feed::ItsRestFeed;
 use ferrotask_engine::change::FeedDomain;
 use ferrotask_server::reconcile;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
@@ -77,7 +77,10 @@ async fn a_deletion_reaches_the_feed_and_the_existence_check_tells_each_status()
 
     let adapter = adapter(&cdr);
     let lane = lane(&stores, adapter.clone());
-    let source = ItsRestFeed::new(adapter.clone(), FeedReader::new(READER).unwrap());
+    let source = ItsRestFeed::new(
+        adapter.clone(),
+        ferrotask_cdr::feed::Reader::new(READER).unwrap(),
+    );
     let round = lane.round(&source, FeedDomain::Clinical).await.unwrap();
     assert_eq!(None, round.stopped, "the granted feed is served");
     assert_eq!(

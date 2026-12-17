@@ -30,7 +30,7 @@ use std::sync::Mutex;
 
 use ferrotask_cds::trust::Keyring;
 use ferrotask_server::scheduler::Service;
-use ferrotask_server::settings::migrate::run as seed_settings;
+use ferrotask_server::settings::migrate;
 use ferrotask_server::settings::rights::Person;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use serde_json::{Value, json};
@@ -140,7 +140,7 @@ async fn start(case: &Value) -> Run {
         let endpoint = format!("{}/orders/order", peer.base);
         crate::callback_e2e::configure_at(&stores, &endpoint).await;
     } else {
-        seed_settings(&stores.owner, &stores.lane(&stores.owner))
+        migrate::run(&stores.owner, &stores.lane(&stores.owner))
             .await
             .unwrap();
     }

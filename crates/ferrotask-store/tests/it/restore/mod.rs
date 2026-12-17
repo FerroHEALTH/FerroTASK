@@ -11,7 +11,7 @@
 use ferrotask_store::anchor::{self, AnchorError, HeadId};
 use ferrotask_store::decision::lost_in_restore;
 use ferrotask_store::feed::{ChangeSink, FeedError};
-use ferrotask_store::journal::check::{self as journal_check, Restore};
+use ferrotask_store::journal::check::{self, Restore};
 use ferrotask_store::journal::safe_mode::{EnteredBy, enter_safe_mode, lift_safe_mode, safe_mode};
 use ferrotask_store::journal::{JournalError, SinkView};
 use ferrotask_store::poll;
@@ -112,8 +112,8 @@ async fn the_epoch_supersedes_the_lost_heads_enters_safe_mode_and_chains_on() {
     let (c1, c2_head) = restored_behind(&roles, &sink, &key).await;
 
     assert_eq!(
-        journal_check::Finding::Restore(Restore::CheckpointMissing),
-        journal_check::check(roles.application.pool(), None, Some(&c2_head))
+        check::Finding::Restore(Restore::CheckpointMissing),
+        check::check(roles.application.pool(), None, Some(&c2_head))
             .await
             .unwrap(),
         "the store behind its published head is a restore"
@@ -166,10 +166,10 @@ async fn the_epoch_supersedes_the_lost_heads_enters_safe_mode_and_chains_on() {
         fields.superseded_roots
     );
     assert!(matches!(
-        journal_check::check(roles.application.pool(), None, Some(&epoch_head))
+        check::check(roles.application.pool(), None, Some(&epoch_head))
             .await
             .unwrap(),
-        journal_check::Finding::SafeMode(_)
+        check::Finding::SafeMode(_)
     ));
 
     let report = crate::journal_sink::verified(roles.signer.pool(), &sink, &verifier).await;
@@ -317,8 +317,8 @@ async fn an_epoch_on_a_store_that_kept_its_identity_enters_safe_mode() {
     anchor::run(roles.signer.pool(), &key, &sink).await.unwrap();
     let newest = sink.latest_head().await.unwrap();
     assert_eq!(
-        journal_check::Finding::Consistent,
-        journal_check::check(roles.application.pool(), None, newest.as_ref())
+        check::Finding::Consistent,
+        check::check(roles.application.pool(), None, newest.as_ref())
             .await
             .unwrap(),
         "a snapshot that kept the identity and left nothing behind looks consistent"
@@ -331,10 +331,10 @@ async fn an_epoch_on_a_store_that_kept_its_identity_enters_safe_mode() {
     let newest = sink.latest_head().await.unwrap();
     assert!(
         matches!(
-            journal_check::check(roles.application.pool(), None, newest.as_ref())
+            check::check(roles.application.pool(), None, newest.as_ref())
                 .await
                 .unwrap(),
-            journal_check::Finding::SafeMode(_)
+            check::Finding::SafeMode(_)
         ),
         "the server then starts in safe mode"
     );

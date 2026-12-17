@@ -48,7 +48,8 @@ ferrohealth-config.workspace = true
 ferrohealth-health = { workspace = true, features = ["registry"] }
 ferrohealth-server = { workspace = true, features = ["console"] }
 ferrohealth-telemetry.workspace = true
-axum.workspace = true
+# The router matches each page to its route, which marks its navigation entry.
+axum = { workspace = true, features = ["matched-path"] }
 clap.workspace = true
 http.workspace = true
 # The calls to the FerroTASK server.

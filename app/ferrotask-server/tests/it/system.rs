@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use axum::Router;
 use axum::routing::{get, options};
 use ferrotask_server::api::BASE;
-use ferrotask_server::api::system::{CONFORMANCE_PROFILE, manifest, options as answer};
+use ferrotask_server::api::system::{CONFORMANCE_PROFILE, manifest};
 use http::StatusCode;
 use serde_json::Value;
 
@@ -294,8 +294,11 @@ async fn options_on_the_base_answers_the_manifest_without_a_token() {
     let routes = Router::new().nest(
         BASE,
         Router::new()
-            .route("/", options(answer))
-            .route("/work_plan_execution", get(answer)),
+            .route("/", options(ferrotask_server::api::system::options))
+            .route(
+                "/work_plan_execution",
+                get(ferrotask_server::api::system::options),
+            ),
     );
     let (app, _claims, _keys) = guarded(routes, &[&key], "", "");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

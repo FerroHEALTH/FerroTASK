@@ -51,7 +51,7 @@ use openehr_sdt::flat::webtemplate::builder::build_web_template;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::deploy_e2e::run;
+use crate::deploy_e2e::run_sql;
 
 /// Checks the system task output `output` and writes its commit point under
 /// `subject` in a transaction of its own, as the callback lane does in its
@@ -340,7 +340,7 @@ pub(crate) async fn case() -> Case {
     let stores = stores().await;
     let definition = hex::encode(definition());
     let canonical = hex::encode(serde_json::to_vec(&work_plan()).unwrap());
-    run(
+    run_sql(
         &stores.owner,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
