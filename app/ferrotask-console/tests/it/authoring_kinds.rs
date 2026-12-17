@@ -218,7 +218,7 @@ async fn a_module_load_check_refusal_is_drawn_on_its_field() {
     assert!(placed.contains(">L-TERM-TEXT<"));
     assert!(placed.contains("Refused under the load check its code names."));
     assert!(!body.contains(SERVER_MESSAGE));
-    assert!(sent(&console, false).await.is_empty());
+    assert_eq!(Vec::<Value>::new(), sent(&console, false).await);
 }
 
 /// Mounts the read of the artefact `id` of `kind` holding `definition`.
@@ -328,5 +328,5 @@ async fn a_new_version_the_grant_does_not_reach_is_refused() {
         "the source is read first"
     );
     assert_no_error_body(&body);
-    assert!(sent(&console, true).await.is_empty());
+    assert_eq!(Vec::<Value>::new(), sent(&console, true).await);
 }

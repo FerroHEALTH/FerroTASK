@@ -153,8 +153,9 @@ pub(crate) fn field_findings<'a>(body: &'a str, pointer: &str) -> &'a str {
     let start = body
         .find(&id)
         .unwrap_or_else(|| panic!("no findings under {pointer}"));
-    let rest = &body[start..];
-    &rest[..rest.find("</ul>").expect("the list ends")]
+    let rest = body.get(start..).expect("the list starts on a character");
+    rest.get(..rest.find("</ul>").expect("the list ends"))
+        .expect("the list ends on a character")
 }
 
 #[tokio::test]
@@ -180,8 +181,9 @@ async fn each_kind_draws_its_blank_form_and_an_unknown_kind_is_not_found() {
     }
     let (response, _) = console.get("/authoring/unknown-kind", &cookie).await;
     assert_eq!(StatusCode::NOT_FOUND, response.status());
-    assert!(
-        sent(&console, true).await.is_empty(),
+    assert_eq!(
+        Vec::<Value>::new(),
+        sent(&console, true).await,
         "drawing calls nothing"
     );
 }
@@ -225,13 +227,14 @@ async fn adding_a_group_draws_it_with_its_first_member_and_calls_nothing() {
     let (response, body) = console.post("/authoring/work-plan", &cookie, &post).await;
     assert_eq!(StatusCode::OK, response.status());
     assert!(!body.contains("name=\"/plans/0/body/members/0/id\""));
-    assert!(
+    assert_eq!(
+        0,
         console
             .ferrotask
             .received_requests()
             .await
             .unwrap_or_default()
-            .is_empty(),
+            .len(),
         "a change of the tree calls nothing"
     );
 }
@@ -264,8 +267,9 @@ async fn a_work_plan_is_checked_by_the_dry_run_and_saved() {
     );
     let expected: Value = serde_json::from_str(AUTHORED).expect("the fixture is JSON");
     assert_eq!(vec![expected.clone()], sent(&console, true).await);
-    assert!(
-        sent(&console, false).await.is_empty(),
+    assert_eq!(
+        Vec::<Value>::new(),
+        sent(&console, false).await,
         "a check loads nothing"
     );
 
@@ -321,8 +325,9 @@ async fn each_refusal_is_drawn_on_its_field_and_one_naming_no_field_at_the_top()
         assert!(body.contains(">D5<"), "{intent}: with its code");
         assert!(!body.contains(SERVER_MESSAGE), "{intent}: no server prose");
     }
-    assert!(
-        sent(&console, false).await.is_empty(),
+    assert_eq!(
+        Vec::<Value>::new(),
+        sent(&console, false).await,
         "a refused save loads nothing"
     );
 }
@@ -349,8 +354,9 @@ async fn the_console_refuses_what_does_not_read_before_any_call() {
         .await;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, response.status());
     assert!(field_findings(&body, "/plans/0/body/join_count").contains("Give a whole number."));
-    assert!(
-        sent(&console, true).await.is_empty(),
+    assert_eq!(
+        Vec::<Value>::new(),
+        sent(&console, true).await,
         "nothing reaches the server"
     );
 }
@@ -382,8 +388,9 @@ async fn a_post_the_form_never_makes_is_refused() {
         .post("/authoring/work-plan", &cookie, &module_root)
         .await;
     assert_eq!(StatusCode::BAD_REQUEST, response.status());
-    assert!(
-        sent(&console, true).await.is_empty(),
+    assert_eq!(
+        Vec::<Value>::new(),
+        sent(&console, true).await,
         "nothing reaches the server"
     );
 }
@@ -456,5 +463,5 @@ async fn a_sign_in_with_no_name_records_no_author_and_calls_nothing() {
         .await;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, response.status());
     assert!(body.contains("Your sign-in carries no name"));
-    assert!(sent(&console, true).await.is_empty());
+    assert_eq!(Vec::<Value>::new(), sent(&console, true).await);
 }

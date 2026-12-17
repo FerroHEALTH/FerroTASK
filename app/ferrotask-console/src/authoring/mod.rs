@@ -687,6 +687,9 @@ mod tests {
             ],
             findings(&report)
         );
-        assert!(findings(&serde_json::from_str("{}").expect("an empty report")).is_empty());
+        assert_eq!(
+            Vec::<(String, String, Msg)>::new(),
+            findings(&serde_json::from_str("{}").expect("an empty report"))
+        );
     }
 }
