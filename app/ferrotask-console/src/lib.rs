@@ -13,6 +13,7 @@
 #![doc(test(attr(deny(warnings))))]
 
 pub mod app;
+pub mod authoring;
 pub mod cli;
 pub mod client;
 pub mod command;

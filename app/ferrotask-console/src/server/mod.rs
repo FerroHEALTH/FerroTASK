@@ -45,7 +45,7 @@ use crate::config::settings::Settings;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
 use crate::pages::{
-    approvals, artefacts, halts, instances, lifecycle, operations, preferences, settings,
+    approvals, artefacts, authoring, halts, instances, lifecycle, operations, preferences, settings,
 };
 use crate::paths;
 
@@ -229,6 +229,11 @@ pub fn router(state: ConsoleState) -> axum::Router {
         .route(paths::HELD_DECISION, post(halts::decide))
         .route(paths::ARTEFACTS, get(artefacts::list).post(artefacts::list))
         .route(paths::ARTEFACT, get(artefacts::artefact))
+        .route(paths::ARTEFACT_EDIT, get(authoring::edit))
+        .route(
+            paths::AUTHORING,
+            get(authoring::blank).post(authoring::post),
+        )
         .route(paths::ARTEFACT_LIFECYCLE, post(lifecycle::set_state))
         .route(paths::ARTEFACT_VERSION, post(lifecycle::new_version))
         .route(paths::ARTEFACT_PUBLICATION, post(lifecycle::publish))

@@ -20,10 +20,12 @@ use axum::extract::{Form, Path};
 use axum::response::Response;
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
+use ferrohealth_ui::icon::Glyph;
 use ferrohealth_ui::query::SIZE_KEY;
 use ferrohealth_ui::table::view::{Body, Column, DataTable, Shape, cell, data_table, title_cell};
 use ferrohealth_ui::tone::Tone;
 use ferrohealth_ui::view::action::ActionGroup;
+use ferrohealth_ui::view::action_menu::{Act, Action, Item, Menu};
 use ferrohealth_ui::view::layout::{Gap, stack_at};
 use ferrohealth_ui::view::notice::{Announce, notice_text};
 use ferrohealth_ui::view::refusal::{Issue, Severity, issue_list};
@@ -37,6 +39,7 @@ use ferrotask_operator_api::sort::DefinitionKey;
 use http::StatusCode;
 
 use crate::app::{Drawn, framed_page};
+use crate::authoring::Authored;
 use crate::client::CallError;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
@@ -111,7 +114,7 @@ pub async fn list(visit: Visit, Form(asked): Form<Paged>) -> Response {
             subtitle: Some(tr(locale, Msg::ArtefactsLead).into()),
             ..Header::default()
         },
-        ActionGroup::default(),
+        new_definitions(locale),
     );
     let size = [(String::from(SIZE_KEY), paging.size.to_string())];
     let table = data_table(
@@ -124,6 +127,39 @@ pub async fn list(visit: Visit, Form(asked): Form<Paged>) -> Response {
         &visit,
         Drawn::new(caption, content).with_flash(crate::pages::flash(&visit.guest)),
     )
+}
+
+/// The actions that open the form of a new definition: a work plan first,
+/// the other kinds in its menu.
+fn new_definitions(locale: &Locale) -> ActionGroup {
+    let link = |form: Authored, words: Msg, glyph: Glyph| {
+        Action::new(
+            Some(glyph),
+            tr(locale, words),
+            Act::Link(crate::paths::authoring(form.segment())),
+        )
+    };
+    ActionGroup::primary(link(
+        Authored::WorkPlan,
+        Msg::AuthoringNewWorkPlan,
+        Glyph::FILE_PLUS,
+    ))
+    .variants(Menu::new(
+        "authoring-new",
+        tr(locale, Msg::AuthoringNewMenu),
+        vec![
+            Item::new(link(
+                Authored::TaskDefinition,
+                Msg::AuthoringNewTaskDefinition,
+                Glyph::PLUS,
+            )),
+            Item::new(link(
+                Authored::DecisionModule,
+                Msg::AuthoringNewDecisionModule,
+                Glyph::PLUS,
+            )),
+        ],
+    ))
 }
 
 /// The row of one artefact.
@@ -295,7 +331,11 @@ pub async fn draw(visit: &Visit, id: &str, refusal: Option<Refusal>) -> Response
             crumbs: vec![Crumb::new(tr(locale, Msg::Artefacts), ARTEFACTS)],
             ..Header::default()
         },
-        ActionGroup::default(),
+        ActionGroup::primary(Action::new(
+            Some(Glyph::PENCIL),
+            tr(locale, Msg::AuthoringEditVersion),
+            Act::Link(crate::paths::artefact_edit(id)),
+        )),
     );
     let refusal_view = refusal
         .as_ref()

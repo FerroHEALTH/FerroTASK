@@ -9,6 +9,7 @@ use ferrotask_operator_api::artefact_change::{ApprovalPost, LifecycleMove};
 use ferrotask_operator_api::paths::REST;
 use ferrotask_operator_api::sort::{DefinitionKey, Sort};
 use http::Method;
+use openehr_proc::draft::proc_2_0::binding::validation_report::ValidationReport;
 use serde_json::value::RawValue;
 
 use super::{AccessToken, CallError, Ferrotask, MAX_FETCH, PREFER, document, sorted, tag, window};
@@ -159,6 +160,31 @@ impl Ferrotask {
             )
             .await?;
         Ok(document::<Identified>(&answer.text)?.uid)
+    }
+
+    /// `validate_definition` or `validate_module`, the dry run of a load:
+    /// the `VALIDATION_REPORT` of `definition`, the draft's JSON of a work
+    /// plan or task definition or a decision module, which loads nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`CallError`] of a refused call, such as a grant that
+    /// does not cover the definition's kind.
+    pub async fn validate(
+        &self,
+        token: &AccessToken,
+        definition: &RawValue,
+    ) -> Result<ValidationReport, CallError> {
+        let answer = self
+            .send(
+                token,
+                Method::POST,
+                &format!("{REST}/definition?dry_run=true"),
+                Some(definition),
+                &[],
+            )
+            .await?;
+        document(&answer.text)
     }
 
     /// `POST /definition/{id}/approval`: adds `row` to the approval records

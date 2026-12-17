@@ -7,3 +7,6 @@ skip app/ferrotask-console/src/command.rs    # the subcommands' terminal and log
 skip app/ferrotask-console/src/config/       # configuration errors and environment names, read by the deployer at start
 allow ^[A-Z][A-Z0-9_]+$                      # an upper-case code: an environment variable or a draft class name such as RECORD_EVENT
 allow ^openEHR-PROC-WORK_PLAN\.$                 # the class part of a work plan's DEFINITION_ID, matched and never drawn
+allow ^L-$                                       # the prefix of a CDS load refusal code, matched and never drawn
+allow ^(Iso8601_duration|Terminology_code)$      # a BASE class name the authoring forms write as a JSON _type, never drawn
+allow ^ISO_639-1$                                # the terminology id of a language code the authoring forms write, never drawn

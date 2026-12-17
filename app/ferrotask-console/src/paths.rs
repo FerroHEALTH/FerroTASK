@@ -72,6 +72,13 @@ pub const ARTEFACT_GRANT: &str = "/definitions/{id}/grant";
 /// The withdrawal of a grant on an artefact, `/definitions/{id}/withdrawal`.
 pub const ARTEFACT_WITHDRAWAL: &str = "/definitions/{id}/withdrawal";
 
+/// The authoring form of a new definition of one kind, `/authoring/{form}`.
+pub const AUTHORING: &str = "/authoring/{form}";
+
+/// The authoring form of a new version of an artefact,
+/// `/definitions/{id}/edit`.
+pub const ARTEFACT_EDIT: &str = "/definitions/{id}/edit";
+
 /// The deployments and the automation policy in force.
 pub const DEPLOYMENTS: &str = "/deployments";
 
@@ -134,6 +141,19 @@ pub fn history(uid: &str) -> String {
 #[must_use]
 pub fn artefact(id: &str) -> String {
     format!("/definitions/{}", segment(id))
+}
+
+/// The address of the authoring form whose segment is `form`.
+#[must_use]
+pub fn authoring(form: &str) -> String {
+    format!("/authoring/{}", segment(form))
+}
+
+/// The address of the form of a new version of the artefact loaded under
+/// `id`.
+#[must_use]
+pub fn artefact_edit(id: &str) -> String {
+    format!("/definitions/{}/edit", segment(id))
 }
 
 /// The address the change `action` on the artefact loaded under `id`
