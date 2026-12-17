@@ -435,3 +435,25 @@ fn cdr_tls(section: &CdrClientSection, table: &str) -> Result<PresentedTls, Erro
         client.certificate().cloned(),
     ))
 }
+
+#[cfg(test)]
+impl PrivacyCdr {
+    /// Returns an identity invented for a test: a client secret grant at a
+    /// token endpoint no test reaches, over TLS 1.3 with no roots.
+    pub(crate) fn invented() -> Self {
+        let endpoint = ferrohealth_smart::client::Endpoint::Token(
+            url::Url::parse("https://auth.example/token").unwrap(),
+        );
+        Self {
+            grant: ClientCredentials::new(
+                endpoint,
+                "ferrotask-test".to_owned(),
+                "invented-secret".to_owned().into(),
+            ),
+            tls: Box::new(
+                ferrotask_cdr::adapter::client_tls(rustls::RootCertStore::empty()).unwrap(),
+            ),
+            mutual_tls: false,
+        }
+    }
+}

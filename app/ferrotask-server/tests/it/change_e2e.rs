@@ -427,10 +427,22 @@ async fn a_poll_never_runs_a_query_beyond_the_deployment_s_in_flight_bound() {
         .mount(&server)
         .await;
     let (lane, _source) = lane(&stores, &server).await;
-    let held = ferrotask_store::poll::slot(stores.owner.pool(), 1)
+    // The lane's settings are unserved, so the schema's default bound is in force.
+    let bound = ferrotask_operator_api::settings::schema::Cdr::default().poll_in_flight;
+    let replicas = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(bound)
+        .connect_with((*stores.owner.pool().connect_options()).clone())
         .await
-        .unwrap()
-        .expect("the one slot is free");
+        .unwrap();
+    let mut held = Vec::new();
+    for _ in 0..bound {
+        held.push(
+            ferrotask_store::poll::slot(&replicas, bound)
+                .await
+                .unwrap()
+                .expect("a slot is free"),
+        );
+    }
     let polled = lane.poll().await.unwrap();
     assert!(polled.slots_full, "every slot is held by another replica");
     assert_eq!(0, polled.applied);
@@ -445,7 +457,9 @@ async fn a_poll_never_runs_a_query_beyond_the_deployment_s_in_flight_bound() {
         runs(&server.received_requests().await.unwrap()),
         "no query beyond the bound"
     );
-    held.release().await.unwrap();
+    for slot in held {
+        slot.release().await.unwrap();
+    }
     let polled = lane.poll().await.unwrap();
     assert!(!polled.slots_full);
     assert_eq!(1, polled.applied, "a freed slot lets the next poll run");

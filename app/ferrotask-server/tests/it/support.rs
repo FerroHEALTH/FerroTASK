@@ -302,3 +302,13 @@ pub(crate) const DEPLOYED_COLUMNS: &str = "deployment_id, deployment_version, da
 /// The values of [`DEPLOYED_COLUMNS`] for the deployment [`DEPLOY`] writes.
 pub(crate) const DEPLOYED_VALUES: &str =
     "'dddddddd-0000-4000-8000-0000000000d1', 1, 'local|default'";
+
+/// The settings of `store`, read once, as `serve` reads them before its
+/// lanes run their first round.
+pub(crate) async fn read_settings(
+    store: &Store,
+) -> std::sync::Arc<ferrotask_server::settings::snapshot::SettingsCache> {
+    let settings = ferrotask_server::settings::snapshot::SettingsCache::new(store.clone());
+    settings.refresh().await;
+    settings
+}

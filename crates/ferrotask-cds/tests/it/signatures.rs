@@ -196,3 +196,30 @@ fn a_value_by_a_trusted_key_that_is_no_openpgp_signature_is_refused_with_l_signa
         LoadCode::SignatureForm
     ));
 }
+
+/// The example as a published module signed with a key generated for the
+/// case, and the keyring that trusts it.
+pub(crate) fn signed_published() -> (Value, Keyring) {
+    let mut module = publishable();
+    let canonical = artefact_bytes(&module).expect("integers only");
+    let pair = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING).expect("a key");
+    let header = URL_SAFE_NO_PAD
+        .encode(br#"{"alg":"ML-DSA-65","kid":"content-2027","b64":false,"crit":["b64"]}"#);
+    let mut input = header.as_bytes().to_vec();
+    input.push(b'.');
+    input.extend_from_slice(&canonical);
+    let mut raw = vec![0; ML_DSA_65_SIGNING.signature_len()];
+    let length = pair.sign(&input, &mut raw).expect("signed");
+    raw.truncate(length);
+    let jws = format!("{header}..{}", URL_SAFE_NO_PAD.encode(&raw));
+    authenticate(&mut module, &signature("jws", "content-2027", &jws));
+    let keyring = Keyring::default().with_key(
+        "org.example",
+        TrustedKey::Jws {
+            kid: "content-2027".to_owned(),
+            algorithm: MlDsa::MlDsa65,
+            public: pair.public_key().as_ref().to_vec(),
+        },
+    );
+    (module, keyring)
+}

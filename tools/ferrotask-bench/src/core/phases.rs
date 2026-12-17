@@ -64,7 +64,7 @@ pub(super) async fn burst(owner: &Store, replicas: [Replica; 2]) -> Result<Burst
     let (stop, running) = watch::channel(false);
     let loops: Vec<_> = replicas
         .into_iter()
-        .map(|replica| tokio::spawn(replica.scheduler.run(running.clone())))
+        .map(|replica| tokio::spawn(replica.scheduler.run(replica.settings, running.clone())))
         .collect();
     let waited = all_fired(owner, 1, timers).await;
     let _sent = stop.send(true);
@@ -112,8 +112,8 @@ pub(super) async fn kill(owner: &Store, replicas: [Replica; 2]) -> Result<Kill, 
         .await?;
     let (stop, running) = watch::channel(false);
     let killed_pool = one.store.clone();
-    let first = tokio::spawn(one.scheduler.run(running.clone()));
-    let second = tokio::spawn(other.scheduler.run(running));
+    let first = tokio::spawn(one.scheduler.run(one.settings, running.clone()));
+    let second = tokio::spawn(other.scheduler.run(other.settings, running));
     let count = "SELECT count(*) FROM bench_firing f JOIN timer t USING (timer_id) \
                  JOIN bench_burst b USING (execution_id) WHERE b.burst = 2";
     let killed_after = loop {

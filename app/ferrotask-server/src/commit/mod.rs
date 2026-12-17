@@ -429,6 +429,9 @@ pub enum LaneError {
     /// A pass failed.
     #[error(transparent)]
     Pass(#[from] CommitError),
+    /// The `cdr` settings in force form no commit backoff.
+    #[error("the cdr settings form no commit backoff")]
+    Backoff(#[source] ferrotask_engine::backoff::BackoffError),
 }
 
 /// Starts the commit lane under the service identity, when `serve` has one

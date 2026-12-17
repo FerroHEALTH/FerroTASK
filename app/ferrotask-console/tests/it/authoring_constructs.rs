@@ -34,19 +34,23 @@ const EVERY_PLAN: &str = include_str!("../fixtures/every_construct_work_plan.jso
 /// A task definition that uses every construct of its form.
 const EVERY_TASK: &str = include_str!("../fixtures/every_construct_task_definition.json");
 
+/// A decision module that uses every construct of its form.
+const EVERY_MODULE: &str = include_str!("../fixtures/every_construct_decision_module.json");
+
 /// The empty report of a definition that would load.
 const CLEAN: &str = r#"{"_type":"VALIDATION_REPORT"}"#;
 
 /// Each form with the definition that uses every construct of it and its
 /// complete identifier.
-fn every() -> [(Authored, &'static str, String); 2] {
+fn every() -> [(Authored, &'static str, String); 3] {
     [
         (Authored::WorkPlan, EVERY_PLAN),
         (Authored::TaskDefinition, EVERY_TASK),
+        (Authored::DecisionModule, EVERY_MODULE),
     ]
     .map(|(form, text)| {
         let json: Value = serde_json::from_str(text).expect("the fixture is JSON");
-        let id = json["definition_id"]["value"]
+        let id = json[form.id_member()]["value"]
             .as_str()
             .expect("the fixture has its identifier")
             .to_owned();
@@ -110,7 +114,10 @@ fn borrowed(pairs: &[(String, String)]) -> Vec<(&str, &str)> {
 async fn a_definition_using_every_construct_opens_with_a_field_for_each_value() {
     for (form, text, id) in every() {
         let console = Console::start().await;
-        let kind = ArtefactKind::Tp;
+        let kind = match form {
+            Authored::DecisionModule => ArtefactKind::Cds,
+            Authored::WorkPlan | Authored::TaskDefinition => ArtefactKind::Tp,
+        };
         mount_artefact(&console, &id, kind, text).await;
         let cookie = console.sign_in(AUTHOR, FIRST_TOKEN).await;
         let (response, body) = console
@@ -223,19 +230,16 @@ const TASK_FIELDS: &[&str] = &[
 #[tokio::test]
 async fn a_refusal_on_a_field_of_each_construct_is_drawn_on_that_field() {
     for (form, text, _) in every() {
-        let fields = match form {
-            Authored::TaskDefinition => TASK_FIELDS,
-            Authored::WorkPlan | Authored::DecisionModule => PLAN_FIELDS,
+        let (fields, code, terminology) = match form {
+            Authored::WorkPlan => (PLAN_FIELDS, "D1", "openehr_proc"),
+            Authored::TaskDefinition => (TASK_FIELDS, "D1", "openehr_proc"),
+            Authored::DecisionModule => (MODULE_FIELDS, "L-EXPR-TYPE", "openehr_cds"),
         };
         for pointer in fields {
             let console = Console::start().await;
             mount_dry_run(
                 &console,
-                ResponseTemplate::new(200).set_body_string(report(&[(
-                    "D1",
-                    "openehr_proc",
-                    pointer,
-                )])),
+                ResponseTemplate::new(200).set_body_string(report(&[(code, terminology, pointer)])),
             )
             .await;
             let cookie = console.sign_in(AUTHOR, FIRST_TOKEN).await;
@@ -247,7 +251,49 @@ async fn a_refusal_on_a_field_of_each_construct_is_drawn_on_that_field() {
                 response.status(),
                 "{pointer}"
             );
-            assert!(field_findings(&body, pointer).contains(">D1<"), "{pointer}");
+            assert!(
+                field_findings(&body, pointer).contains(&format!(">{code}<")),
+                "{pointer}"
+            );
         }
     }
 }
+
+/// A field of each construct of the decision module form that the other
+/// forms do not hold, in the definition that uses every construct.
+const MODULE_FIELDS: &[&str] = &[
+    "/applicability",
+    "/lifecycle/next_review_date",
+    "/lifecycle/reviewers",
+    "/inputs/1/max",
+    "/parameters/0/constraint",
+    "/imports/0/alias",
+    "/definitions/0/public",
+    "/functions/0/body",
+    "/functions/0/parameters/0/type",
+    "/decision_tables/0/hit_policy",
+    "/decision_tables/0/inputs/0/allowed_values",
+    "/decision_tables/0/outputs/0/type",
+    "/decision_tables/0/rows/0/input_entries",
+    "/rule_sets/0/policy",
+    "/rule_sets/0/rules/0/condition",
+    "/outputs/0/expression",
+    "/actions/0/rm_class",
+    "/actions/0/values/0/target",
+    "/cards/0/indicator",
+    "/cards/0/suggestions/0/label",
+    "/cards/0/links/0/kind",
+    "/evidence/0/quality",
+    "/terminology/term_definitions/0/terms/1/text",
+    "/terminology/code_systems/0/openehr_ids",
+    "/terminology/value_sets/0/url",
+    "/terminology/codes/0/display",
+    "/dependencies/artefacts/2/digest/value",
+    "/test_cases/0/time_zone",
+    "/test_cases/0/inputs/4/value/code_string",
+    "/test_cases/0/inputs/5/value/value",
+    "/test_cases/0/terminology/0/answer",
+    "/test_cases/0/expected_outputs/0/state",
+    "/test_cases/0/expected_rule_outcomes/0/outcome",
+    "/test_cases/0/expected_table_outcomes/0/rows",
+];
