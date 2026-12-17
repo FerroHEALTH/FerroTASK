@@ -23,7 +23,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ferrotask_engine::arm::{self, ArmError, LiveItem, Slot, Timeline};
-use ferrotask_engine::history as event_history;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
@@ -285,12 +284,12 @@ pub(crate) async fn reached(
     let mut reached = BTreeMap::new();
     for event in rebuild::events(tx, execution_id, keys, read).await? {
         // NOTE: PROC 2.0.0 draft, "History model", rule 5: an item execution is created by the event whose change carries every attribute, its plan_execution among them.
-        if let Some(target) = event_history::read::target(&event)
-            && event_history::read::change(&event).is_some_and(|change| {
+        if let Some(target) = ferrotask_engine::history::read::target(&event)
+            && ferrotask_engine::history::read::change(&event).is_some_and(|change| {
                 change.contains_key("plan_execution") && change.contains_key("item_id")
             })
         {
-            let at = arm::instant(event_history::read::time(&event))
+            let at = arm::instant(ferrotask_engine::history::read::time(&event))
                 .map_err(|error| RearmError::Arm(execution_id, error))?;
             reached.entry(execution::uuid(target)?).or_insert(at);
         }

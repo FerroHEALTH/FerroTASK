@@ -18,7 +18,7 @@ use std::sync::Arc;
 use ferrotask_engine::cdr::{CdrPort, EhrId, VersionUid};
 
 use ferrotask_engine::retrieve::compile::CompiledRequirement;
-use ferrotask_engine::retrieve::rows::{self, Anchor, Selection, Value};
+use ferrotask_engine::retrieve::rows::{self, Anchor, Selection};
 use jiff::Timestamp;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_cds::draft::cds_3_0::module::content_digest::ContentDigest;
@@ -32,7 +32,7 @@ use openehr_rm::v1_2::composition::composition::Composition;
     clippy::disallowed_types,
     reason = "an entry is read by archetype path from its canonical ITS-JSON, the seam to openehr-rm"
 )]
-use serde_json::Value as Json;
+use serde_json::Value;
 
 use crate::evaluate::expr::{Fault, Locals, Reasons, Run, truth};
 use crate::evaluate::time::Point;
@@ -84,7 +84,7 @@ struct Candidate {
         clippy::disallowed_types,
         reason = "an entry is read by archetype path from its canonical ITS-JSON, the seam to openehr-rm"
     )]
-    entry: Json,
+    entry: Value,
 }
 
 /// The subject's EHR as an evaluation reads it: the entries of the latest
@@ -374,10 +374,10 @@ fn key(state: &State, run: &Run<'_>) -> Option<Key> {
         };
     }
     let json = crate::evaluate::value::rm_json(value)?;
-    if let Some(magnitude) = json.get("magnitude").and_then(Json::as_f64) {
+    if let Some(magnitude) = json.get("magnitude").and_then(Value::as_f64) {
         return Some(Key::Number(magnitude));
     }
-    if let Some(ordinal) = json.get("value").and_then(Json::as_i64) {
+    if let Some(ordinal) = json.get("value").and_then(Value::as_i64) {
         #[expect(
             clippy::as_conversions,
             clippy::cast_precision_loss,
@@ -386,7 +386,7 @@ fn key(state: &State, run: &Run<'_>) -> Option<Key> {
         return Some(Key::Number(ordinal as f64));
     }
     json.get("value")
-        .and_then(Json::as_str)
+        .and_then(Value::as_str)
         .map(|text| Key::Text(text.to_owned()))
 }
 
@@ -440,7 +440,7 @@ pub(crate) fn retrieve(
 ) -> Result<Retrieved, Fault> {
     let mut built = Vec::new();
     for candidate in run.ehr.candidates.iter().filter(|c| {
-        c.entry.get("archetype_node_id").and_then(Json::as_str) == Some(requirement.archetype_id())
+        c.entry.get("archetype_node_id").and_then(Value::as_str) == Some(requirement.archetype_id())
             && requirement
                 .template_id()
                 .is_none_or(|t| c.template_id.as_deref() == Some(t))
@@ -483,13 +483,13 @@ pub(crate) fn retrieve(
         Some(b.record.clone().into_value())
     };
     let (state, reason) = match &retrieved.value {
-        Value::Absent => (State::Absent, None),
-        Value::One(row) => (State::or_unknown(kept(row)), None),
-        Value::Many(rows) => {
+        rows::Value::Absent => (State::Absent, None),
+        rows::Value::One(row) => (State::or_unknown(kept(row)), None),
+        rows::Value::Many(rows) => {
             let records: Option<Vec<ElValue>> = rows.iter().map(&mut kept).collect();
             (State::or_unknown(records.map(ElValue::List)), None)
         }
-        Value::Unknown(reason) => (State::Unknown, Some(reason.clone())),
+        rows::Value::Unknown(reason) => (State::Unknown, Some(reason.clone())),
     };
     let exclusions = retrieved
         .exclusions
@@ -540,7 +540,7 @@ fn rows_of(
             &jcs_data(entry).map_err(|_unread| Fault::engine("an entry with no canonical form"))?,
         ),
     };
-    let events: Vec<(Option<&Json>, u32, &str)> = match requirement.events() {
+    let events: Vec<(Option<&Value>, u32, &str)> = match requirement.events() {
         Some(path) => reach(entry, path)
             .into_iter()
             .map(|(event, position)| (Some(event), position, path))
@@ -612,12 +612,12 @@ fn rows_of(
 )]
 fn default_anchor(
     class: &str,
-    entry: &Json,
-    event: Option<&Json>,
+    entry: &Value,
+    event: Option<&Value>,
     candidate: &Candidate,
 ) -> Option<String> {
     let text =
-        |node: &Json, member: &str| node.get(member)?.get("value")?.as_str().map(str::to_owned);
+        |node: &Value, member: &str| node.get(member)?.get("value")?.as_str().map(str::to_owned);
     match (class, event) {
         ("OBSERVATION", Some(event)) => text(event, "time"),
         ("OBSERVATION", None) => text(entry.get("data")?, "origin"),

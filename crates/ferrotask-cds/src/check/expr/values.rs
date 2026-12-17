@@ -5,7 +5,6 @@
 //! literals checked against their type and constraint, and dynamic values
 //! against the template node or the work plan's parameter variable.
 
-use ferrotask_engine::expression::check as check_expression;
 use ferrotask_engine::expression::check;
 use ferrotask_engine::expression::scope::Scope;
 use ferrotask_engine::expression::types::parse_type;
@@ -93,7 +92,7 @@ pub(crate) fn accepts(parameter: &ParameterDefinition, value: &str) -> Accepted 
         return Accepted::NotALiteral;
     };
     let empty = Scope::default();
-    if literal(value).is_none() || check_expression(value, &empty, &t).is_err() {
+    if literal(value).is_none() || check(value, &empty, &t).is_err() {
         return Accepted::NotALiteral;
     }
     let value = literal(value).and_then(|expr| evaluate(&expr, &ParameterEnv(None)).ok().flatten());

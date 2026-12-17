@@ -15,7 +15,7 @@
 //! No specification governs the store: our own design.
 
 use ferrotask_engine::cdr::CdrPort;
-use ferrotask_engine::history::{self, Attribution, Header, Move as HistoryMove, Pending};
+use ferrotask_engine::history::{self, Attribution, Header, Pending};
 use ferrotask_engine::lifecycle::{Item, Task};
 use ferrotask_engine::moves::hold::{self, Answerer, HoldRefusal};
 use ferrotask_engine::moves::{Move, Stamp};
@@ -31,7 +31,7 @@ use crate::execution::{self, Change, ExecutionError, Stored, Write};
 use crate::executor::ExecutorError;
 use crate::executor::task::{Moved, after_move};
 use crate::history::Head;
-use crate::moves::{self as store_moves, MoveError};
+use crate::moves::MoveError;
 use crate::transition::Recording;
 use crate::unit::Unit;
 
@@ -107,7 +107,7 @@ pub async fn acknowledge<C: CdrPort + Sync>(
         .begin()
         .await
         .map_err(|error| AcknowledgeError::from(ExecutorError::Store(error)))?;
-    let stored = store_moves::hold(&mut tx, acknowledging.hold)
+    let stored = crate::moves::hold(&mut tx, acknowledging.hold)
         .await
         .map_err(AcknowledgeError::Hold)?
         .ok_or(AcknowledgeError::NotFound)?;
@@ -221,7 +221,7 @@ where
     let state = tx.state(item.execution_id, ending.recording.keys()).await?;
     let facts = state.facts(&task)?;
     let ended = decide(&task, facts).map_err(AcknowledgeError::Refused)?;
-    let head = match store_moves::end_hold(
+    let head = match crate::moves::end_hold(
         tx,
         &ended.hold,
         stored.row_version,
@@ -284,7 +284,7 @@ fn outcome(
 ) -> Result<(TaskExecution, Pending), ExecutorError> {
     let header = Header::new(ending.now, ending.attribution.clone());
     let step = history::transition(
-        &HistoryMove {
+        &history::Move {
             item: Item::Task(facts),
             from: &task.state,
             verb: &applied.verb,

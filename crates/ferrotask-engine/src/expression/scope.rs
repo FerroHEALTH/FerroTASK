@@ -11,10 +11,11 @@
 
 use std::collections::BTreeMap;
 
+use openehr_lang::v1_1::el;
 use openehr_lang::v1_1::el::ElOperator;
 use openehr_lang::v1_1::el::check::conforms;
-use openehr_lang::v1_1::el::types::{ElType, Operands, Scope as ElScope, TypeEnv};
-use openehr_rm::v1_2::model::{self as rm, Container, RmAttribute};
+use openehr_lang::v1_1::el::types::{ElType, Operands, TypeEnv};
+use openehr_rm::v1_2::model::{Container, RmAttribute};
 use openehr_rm::v1_2::typing::{RmType, attribute_type};
 
 use crate::expression::types::parse_type;
@@ -144,9 +145,14 @@ impl<'a> Env<'a> {
 }
 
 impl TypeEnv for Env<'_> {
-    fn feature(&self, scope: ElScope<'_>, name: &str, args: Option<&[ElType]>) -> Option<ElType> {
+    fn feature(
+        &self,
+        scope: el::types::Scope<'_>,
+        name: &str,
+        args: Option<&[ElType]>,
+    ) -> Option<ElType> {
         match scope {
-            ElScope::Context => {
+            el::types::Scope::Context => {
                 if self.scope.has_feature(name) {
                     return self.scope.lookup(name, args, self);
                 }
@@ -157,7 +163,7 @@ impl TypeEnv for Env<'_> {
                 // feature without parameters reads with or without `()`.
                 context::call(name, args.unwrap_or_default(), self)
             }
-            ElScope::Value(ElType::Model(model)) => {
+            el::types::Scope::Value(ElType::Model(model)) => {
                 if let Some(alias) = model.strip_prefix(ALIAS_PREFIX) {
                     return self.scope.alias(alias)?.lookup(name, args, self);
                 }
@@ -170,7 +176,7 @@ impl TypeEnv for Env<'_> {
                 let found = attribute_type(&RmType::simple(model.as_str()), name).ok()?;
                 attribute_el_type(found.attribute, &found.item.to_string())
             }
-            ElScope::Value(_) | ElScope::Type(_) => None,
+            el::types::Scope::Value(_) | el::types::Scope::Type(_) => None,
         }
     }
 
@@ -183,11 +189,13 @@ impl TypeEnv for Env<'_> {
     }
 
     fn is_type(&self, name: &str) -> bool {
-        rm::class(name).is_some()
+        openehr_rm::v1_2::model::class(name).is_some()
     }
 
     fn model_conforms(&self, sub: &str, sup: &str) -> bool {
-        !sub.starts_with(ALIAS_PREFIX) && !sub.ends_with(RECORD_SUFFIX) && rm::is_a(sub, sup)
+        !sub.starts_with(ALIAS_PREFIX)
+            && !sub.ends_with(RECORD_SUFFIX)
+            && openehr_rm::v1_2::model::is_a(sub, sup)
     }
 }
 

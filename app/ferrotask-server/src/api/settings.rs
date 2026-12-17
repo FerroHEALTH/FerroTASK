@@ -20,7 +20,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, RawQuery};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use ferrotask_store::settings::{self as stored, Row, State};
+use ferrotask_store::settings::{Row, State};
 use serde::Serialize;
 use serde_json::value::RawValue;
 
@@ -90,7 +90,7 @@ pub async fn list(
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
-    let groups = stored::current(api.store.pool())
+    let groups = ferrotask_store::settings::current(api.store.pool())
         .await
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
@@ -107,7 +107,7 @@ async fn current(api: &Shared, group: Group) -> Result<Row, ApiError> {
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    stored::current_in(&mut conn, group.name())
+    ferrotask_store::settings::current_in(&mut conn, group.name())
         .await
         .map_err(|error| ApiError::store(&error))?
         .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the group is not seeded"))
@@ -203,7 +203,7 @@ pub async fn propose(
 
 /// The open change request `id`.
 async fn pending(api: &Shared, id: i64) -> Result<SettingChange, ApiError> {
-    let row = stored::pending(api.store.pool())
+    let row = ferrotask_store::settings::pending(api.store.pool())
         .await
         .map_err(|error| ApiError::store(&error))?
         .into_iter()
@@ -225,7 +225,7 @@ pub async fn requests(
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
-    let requests = stored::pending(api.store.pool())
+    let requests = ferrotask_store::settings::pending(api.store.pool())
         .await
         .map_err(|error| ApiError::store(&error))?
         .into_iter()

@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use super::ExecutionError;
 use super::expected::Expected;
-use crate::history::{self as store_history, Category, EventTarget, Head};
+use crate::history::{Category, EventTarget, Head};
 use crate::transition::Recording;
 
 /// Appends `events` to the history of `execution_id` and checks that they
@@ -49,7 +49,7 @@ pub(super) async fn append(
             data_category: Category::Execution,
             subject: recording.subject.or(patient),
         };
-        let (appended, _) = store_history::append_event(tx, into, |seq| pending.at(seq)).await?;
+        let (appended, _) = crate::history::append_event(tx, into, |seq| pending.at(seq)).await?;
         head = Some(appended);
     }
     head.ok_or(ExecutionError::Unrecorded)

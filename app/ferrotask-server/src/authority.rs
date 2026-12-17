@@ -13,7 +13,7 @@
 
 use ferrotask_store::artefact::{self, ApprovalState, ArtefactError, HeldGrant};
 use ferrotask_store::halt::{self, HaltError};
-use ferrotask_store::settings::{self as stored_settings, SettingsError};
+use ferrotask_store::settings::SettingsError;
 use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
 use sqlx::PgConnection;
 
@@ -140,7 +140,7 @@ impl Authority {
         {
             unmet.push(Unmet::Ceiling);
         }
-        let switch = match stored_settings::current_in(&mut *tx, "automation").await? {
+        let switch = match ferrotask_store::settings::current_in(&mut *tx, "automation").await? {
             Some(row) => serde_json::from_str::<Automation>(&row.value)?.unattended_clinical,
             None => false,
         };

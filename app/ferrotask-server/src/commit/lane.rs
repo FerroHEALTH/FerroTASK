@@ -15,7 +15,7 @@ use crate::wake::Wake;
 use ferrohealth_smart::scope::ScopeSet;
 use ferrotask_cdr::commit::point::{self};
 use ferrotask_engine::backoff::Backoff;
-use ferrotask_store::commit::{self as store};
+use ferrotask_store::commit;
 use ferrotask_store::seal::Kek;
 use ferrotask_store::store::Store;
 use std::collections::BTreeSet;
@@ -102,7 +102,7 @@ impl CommitLane {
     /// Returns [`LaneError`] when the waiting templates do not read, the
     /// token or client does not build, or the pass fails.
     pub async fn tick(&self) -> Result<Vec<Attempted>, LaneError> {
-        let templates = store::waiting_templates(self.store.pool()).await?;
+        let templates = commit::waiting_templates(self.store.pool()).await?;
         if templates.is_empty() {
             return Ok(Vec::new());
         }

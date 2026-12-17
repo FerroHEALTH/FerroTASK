@@ -32,7 +32,7 @@ use ferrotask_store::store::Store;
 use http::StatusCode;
 
 use crate::settings::snapshot::SettingsCache;
-use ferrotask_operator_api::settings::schema::CdsClient as TrustedClient;
+use ferrotask_operator_api::settings::schema;
 
 /// The algorithms a CDS client's JWT may use: ES384 and RS384, the two CDS
 /// Hooks 2.0.1 recommends, and the three ML-DSA parameter sets (RFC 9964
@@ -51,7 +51,7 @@ pub const ALGORITHMS: [Algorithm; 5] = [
 /// A name outside [`ALGORITHMS`] admits nothing, so a client's list only
 /// ever narrows the default one (owner decision 17, section 26.4).
 #[must_use]
-pub fn algorithms(client: &TrustedClient) -> Vec<Algorithm> {
+pub fn algorithms(client: &schema::CdsClient) -> Vec<Algorithm> {
     match &client.algorithms {
         None => ALGORITHMS.to_vec(),
         Some(names) => ALGORITHMS
@@ -65,11 +65,11 @@ pub fn algorithms(client: &TrustedClient) -> Vec<Algorithm> {
 pub trait Clients: Send + Sync + 'static {
     /// Returns the trusted clients; none while the settings cannot be
     /// served.
-    fn clients(&self) -> Vec<TrustedClient>;
+    fn clients(&self) -> Vec<schema::CdsClient>;
 }
 
 impl Clients for SettingsCache {
-    fn clients(&self) -> Vec<TrustedClient> {
+    fn clients(&self) -> Vec<schema::CdsClient> {
         // NOTE: docs/architecture.md section 25.11: settings that cannot be served trust no client.
         self.current()
             .map_or_default(|snapshot| snapshot.groups().cds_clients.clone())
@@ -118,7 +118,7 @@ pub struct CdsTrust {
     /// Where each `jti` is recorded.
     replay: Arc<dyn ReplayStore>,
     /// The checks of the client list last read, rebuilt when it changes.
-    built: Mutex<Option<(Vec<TrustedClient>, Arc<Checks>)>>,
+    built: Mutex<Option<(Vec<schema::CdsClient>, Arc<Checks>)>>,
 }
 
 impl std::fmt::Debug for CdsTrust {
@@ -215,7 +215,7 @@ impl CdsTrust {
 
 /// Returns the check of the one client `client`, its endpoint URLs under
 /// `base`.
-fn build(base: &str, client: &TrustedClient) -> Result<CdsHooks, CdsConfigError> {
+fn build(base: &str, client: &schema::CdsClient) -> Result<CdsHooks, CdsConfigError> {
     let entry = CdsClientEntry {
         iss: client.iss.clone(),
         jku: client.jku.clone(),

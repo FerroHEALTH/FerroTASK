@@ -52,7 +52,6 @@ use ferrotask_store::store::{Store, migrate};
 use ferrotask_store::subject;
 use ferrotask_store::subject::Keyring;
 use ferrotask_store::timer::{self, ClaimInstant, DueTimer};
-use ferrotask_store::transition::Recording as StoreRecording;
 use ferrotask_store::unit::Kept;
 use ferrotask_testkit::containers::{Postgres, postgres};
 use jiff::{SignedDuration, Timestamp};
@@ -454,7 +453,7 @@ async fn seed_one(seeding: &Seeding, at: &str) -> Result<Uuid, CoreBenchError> {
     )
     .await
     .map_err(|error| CoreBenchError::Seed(Box::new(error)))?;
-    let recording = StoreRecording {
+    let recording = ferrotask_store::transition::Recording {
         subject: Some(&key),
         service: Some("ferrotask-bench"),
         keyring: None,

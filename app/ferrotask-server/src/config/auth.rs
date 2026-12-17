@@ -18,9 +18,7 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use ferrohealth_smart::config::{
-    AuthMode, AuthSection as SmartSection, IssuerEntry, Resolved, ServerTls,
-};
+use ferrohealth_smart::config::{self, AuthMode, IssuerEntry, Resolved, ServerTls};
 use ferrohealth_smart::jws::algorithm::Algorithm;
 use ferrohealth_smart::kind::IssuerKind;
 use serde::de::value::{MapAccessDeserializer, StringDeserializer};
@@ -49,7 +47,7 @@ pub struct AuthSection {
     pub public_url: Option<String>,
     /// Every key `ferrohealth-smart` reads, `post_quantum_only` among them.
     #[serde(flatten)]
-    pub smart: SmartSection,
+    pub smart: config::AuthSection,
 }
 
 impl Default for AuthSection {
@@ -58,9 +56,9 @@ impl Default for AuthSection {
             administrator_claim: None,
             public_url: None,
             // NOTE: docs/architecture.md section 26.4: a token verifies with ML-DSA alone unless the operator turns it off.
-            smart: SmartSection {
+            smart: config::AuthSection {
                 post_quantum_only: true,
-                ..SmartSection::default()
+                ..config::AuthSection::default()
             },
         }
     }
@@ -130,7 +128,7 @@ impl AuthSection {
 /// issuer's default algorithm list when `post_quantum_only` is off, so
 /// turning it off admits classical tokens beside ML-DSA ones and never in
 /// their place; an explicit list stays as written.
-fn with_ml_dsa(section: &SmartSection) -> SmartSection {
+fn with_ml_dsa(section: &config::AuthSection) -> config::AuthSection {
     let mut section = section.clone();
     if section.post_quantum_only {
         return section;
@@ -178,7 +176,7 @@ fn public_url(text: &str) -> Result<String, Error> {
 /// FerroTASK keeps none of, a `federation` issuer names another party's
 /// professionals, and an introspected token's signature is never checked
 /// here, so `post_quantum_only` could not hold for it.
-fn unapplied(section: &SmartSection) -> Result<(), Error> {
+fn unapplied(section: &config::AuthSection) -> Result<(), Error> {
     // NOTE: no specification governs this: our own design; a key that would be read and
     // never applied is refused, so an operator never believes it is in force.
     if section.basic.is_some() {
@@ -243,7 +241,7 @@ impl<'de> Visitor<'de> for SectionVisitor {
 
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<AuthSection, A::Error> {
         let mut own = Own::default();
-        let mut smart = SmartSection::deserialize(MapAccessDeserializer::new(WithoutOwn {
+        let mut smart = config::AuthSection::deserialize(MapAccessDeserializer::new(WithoutOwn {
             inner: map,
             own: &mut own,
         }))?;

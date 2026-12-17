@@ -33,7 +33,7 @@ use std::sync::{Arc, PoisonError};
 
 use ferrohealth_smart::client::ClientCredentials;
 use ferrohealth_smart::scope::{ScopeError, ScopeSet};
-use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
+use ferrotask_cdr::adapter::{self, ItsRestCdr};
 use ferrotask_cdr::credentials::ServiceToken;
 use ferrotask_cdr::error::CdrError;
 use ferrotask_cdr::feed::ItsRestFeed;
@@ -279,7 +279,7 @@ pub struct Ticked {
 /// scope set.
 struct Identity {
     grant: ClientCredentials,
-    config: CdrConfig,
+    config: adapter::Config,
     cached: Mutex<Option<(ScopeSet, ItsRestCdr, ServiceToken)>>,
 }
 
@@ -348,7 +348,7 @@ impl<S: ChangeSink> ChangeLane<S> {
             crate::cdr::location(Arc::clone(&settings)),
         );
         let cdr = crate::cdr::service_cdr(&identity, &settings, None)?.into_cdr();
-        let config = CdrConfig::new(*identity.tls);
+        let config = adapter::Config::new(*identity.tls);
         let poller = Poller::Identity(Box::new(Identity {
             grant: identity.grant,
             config,
@@ -620,7 +620,7 @@ pub enum RoundError {
     Token(#[source] Box<dyn std::error::Error + Send + Sync>),
     /// The poller's client does not build.
     #[error("the poller's CDR client does not build")]
-    Client(#[source] ferrotask_cdr::adapter::BuildError),
+    Client(#[source] adapter::BuildError),
     /// A watched template id is no RFC 6749 §3.3 scope token.
     #[error("a watched template id is no OAuth 2.0 scope token")]
     Scope(#[source] ScopeError),

@@ -26,9 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use ferrotask_engine::artefact::{ContentHash, ProgramKey};
-use ferrotask_engine::automation::approval::{
-    Author, BasisRequest, Grant, GrantRequest, approve as policy,
-};
+use ferrotask_engine::automation::approval::{Author, BasisRequest, Grant, GrantRequest};
 use ferrotask_engine::automation::class::A2bAction;
 use ferrotask_engine::automation::load::{Handling, LoadReport};
 use ferrotask_operator_api::artefact::ApprovalRecord;
@@ -144,7 +142,7 @@ async fn checked(
     let decl = crate::approval::declared(stored.kind, &stored.canonical)
         .map_err(|error| ApiError::store(&error))?;
     let settings = api.settings()?;
-    let approved = policy(
+    let approved = ferrotask_engine::automation::approval::approve(
         &decl,
         &crate::approval::confirmation_of(&decl, &classes),
         &settings.groups().systems,

@@ -94,7 +94,7 @@ classify() {
     scripts/checks/vex-advisories.sh | scripts/checks/vex-reachability.sh | scripts/checks/vex-shipped.sh) echo inert ;;
     scripts/checks/advisory-exceptions.sh) echo inert ;;
     scripts/checks/test-timing.sh | scripts/checks/test-files.sh) echo inert ;;
-    scripts/checks/one-form.sh) echo inert ;;
+    scripts/checks/one-form.sh | scripts/checks/renaming-import.sh) echo inert ;;
     scripts/checks/generated-files.sh | scripts/checks/generated.list) echo inert ;;
     scripts/checks/design-record.sh | scripts/checks/ci-gates.sh) echo inert ;;
     scripts/checks/doc-length.sh | scripts/checks/doc-length.txt) echo inert ;;

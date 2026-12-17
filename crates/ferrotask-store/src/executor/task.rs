@@ -15,7 +15,6 @@ use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::execution::Act;
 use ferrotask_engine::lifecycle::{self};
 use ferrotask_engine::moves::Stamp;
-use ferrotask_engine::moves::hold as engine_hold;
 use ferrotask_engine::patient;
 use ferrotask_engine::perform::{self, Rights};
 use ferrotask_engine::phase::Place;
@@ -35,7 +34,6 @@ use uuid::Uuid;
 use crate::execution::head::item_head;
 use crate::execution::{self, Change, ExecutionError, Stored, Write};
 use crate::history::{self, Head};
-use crate::moves::{self as store_moves};
 use crate::seal::SubjectKey;
 use crate::transition::{Applied, Recording};
 use crate::unit::{State, Unit};
@@ -522,13 +520,13 @@ pub(crate) async fn release_hold(
     let Some(hold_id) = hold_id else {
         return Ok(None);
     };
-    let hold = store_moves::hold(tx, &hold_id)
+    let hold = crate::moves::hold(tx, &hold_id)
         .await
         .map_err(|error| ExecutorError::Hold(Box::new(error)))?
         .ok_or(ExecutionError::Inconsistent)?;
-    let released = engine_hold::release(&hold.record, Stamp { sequence: 0, now })
+    let released = ferrotask_engine::moves::hold::release(&hold.record, Stamp { sequence: 0, now })
         .map_err(|_refused| ExecutionError::Inconsistent)?;
-    let head = store_moves::end_hold(
+    let head = crate::moves::end_hold(
         tx,
         &released.hold,
         hold.row_version,

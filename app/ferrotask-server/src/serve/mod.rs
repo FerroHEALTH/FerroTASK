@@ -18,7 +18,7 @@ use ferrohealth_health::registry::Registry;
 use ferrohealth_server::build_info::BuildInfo;
 use ferrohealth_server::health::Health;
 use ferrohealth_server::section::ServerSection;
-use ferrohealth_server::serve::{ServeError as StackError, run, shutdown_signal};
+use ferrohealth_server::serve::{self, run, shutdown_signal};
 use ferrohealth_server::stack::{self, StackPolicy};
 use ferrohealth_telemetry::request_log::RequestLog;
 use ferrohealth_telemetry::telemetry::Telemetry;
@@ -61,7 +61,7 @@ pub enum ServeError {
     Bind(#[source] std::io::Error),
     /// The TLS files could not be read or serving failed.
     #[error("serving failed")]
-    Serve(#[source] StackError),
+    Serve(#[source] serve::ServeError),
     /// The access record lane could not open.
     #[error("the access record lane could not open")]
     Audit(#[source] crate::audit::OpenError),

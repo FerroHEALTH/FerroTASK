@@ -20,7 +20,7 @@ use axum::extract::Path;
 use axum::http::HeaderMap;
 use axum::response::Response;
 use ferrohealth_smart::openehr::smart_scopes::Permission;
-use ferrotask_engine::allocation::{Caller, Operation, Rights as AllocationRights};
+use ferrotask_engine::allocation::{Caller, Operation};
 use ferrotask_engine::bulk::{BulkRefusal, Member};
 use ferrotask_engine::perform::Rights;
 use ferrotask_store::change_set::{self, Applying, Change, ChangeSetError, Header, MemberError};
@@ -344,7 +344,7 @@ pub async fn post(
     let assigner = principal.person.holds(Role::Assigner);
     let allocator = Caller::Person {
         party: principal.actor.clone(),
-        rights: AllocationRights {
+        rights: ferrotask_engine::allocation::Rights {
             assign: assigner,
             reassign: assigner,
         },

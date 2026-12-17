@@ -9,10 +9,7 @@
 
 use super::{Classify, ExecutorError, leave_scopes, minter, open_tasks};
 
-use ferrotask_engine::execution::{
-    self as execution_ops, Act, Concept, Ending, Loaded, Replace as ExecutionReplace,
-    Retry as ExecutionRetry,
-};
+use ferrotask_engine::execution::{Act, Concept, Ending, Loaded};
 use ferrotask_engine::phase::Supplied;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
@@ -61,7 +58,7 @@ pub async fn retry(
     }
     let place = crate::recreate::retry_place(&mut tx, stored.execution_id, old, key).await?;
     let new_id = random_id().map_err(ExecutorError::Mint)?;
-    let retried = execution_ops::retry(&ExecutionRetry {
+    let retried = ferrotask_engine::execution::retry(&ferrotask_engine::execution::Retry {
         old,
         execution: &place.status,
         enclosing: place.enclosing,
@@ -115,7 +112,7 @@ pub async fn end(
     let state = Unit::new(&mut tx).state(execution_id, key).await?;
     let open = open_tasks(&state, classify)?;
     let mut mint = minter()?;
-    let ended = execution_ops::end(
+    let ended = ferrotask_engine::execution::end(
         &state.work_plan.record,
         &state.plan_records(),
         &open,
@@ -200,8 +197,8 @@ pub async fn replace(
     let new_id = random_id().map_err(ExecutorError::Mint)?;
     let plans = state.plan_records();
     let mut mint = minter()?;
-    let replaced = execution_ops::replace(
-        &ExecutionReplace {
+    let replaced = ferrotask_engine::execution::replace(
+        &ferrotask_engine::execution::Replace {
             old: &state.work_plan.record,
             plans: &plans,
             tasks: &open,
