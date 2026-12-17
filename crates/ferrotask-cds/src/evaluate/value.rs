@@ -214,9 +214,10 @@ pub(crate) fn rm_class(value: &ElValue) -> Option<&str> {
     }
 }
 
-/// Returns the terminology identifier and code string of a
-/// `Terminology_code`, of a `CODE_PHRASE`, or of a `DV_CODED_TEXT`'s
-/// `defining_code`.
+/// Returns the terminology name and code string of a `Terminology_code`,
+/// of an RM `CODE_PHRASE`, or of a `DV_CODED_TEXT`'s `defining_code`: the
+/// name of a `TERMINOLOGY_ID` is its `value` up to any parenthesised
+/// version (master04, "The type environment").
 pub(crate) fn code_phrase(value: &ElValue) -> Option<(&str, &str)> {
     let json = rm_json(value)?;
     let phrase = match rm_class(value)? {
@@ -229,10 +230,12 @@ pub(crate) fn code_phrase(value: &ElValue) -> Option<(&str, &str)> {
         "CODE_PHRASE" => json,
         _ => json.get("defining_code")?,
     };
-    Some((
-        phrase.get("terminology_id")?.get("value")?.as_str()?,
-        phrase.get("code_string")?.as_str()?,
-    ))
+    let identifier = phrase.get("terminology_id")?.get("value")?.as_str()?;
+    // NOTE: BASE Base Types, TERMINOLOGY_ID.name(): the lexical form is `name(version)`, and CDS master07 matches a code by the name.
+    let name = identifier
+        .split_once('(')
+        .map_or(identifier, |(name, _)| name);
+    Some((name, phrase.get("code_string")?.as_str()?))
 }
 
 /// The foundation types written as an object with `_type` and `value`
@@ -280,20 +283,19 @@ pub(crate) fn canonical(
             let system = items(&module.terminology.code_systems)
                 .iter()
                 .find(|system| system.name == coding.reference)?;
-            // NOTE: master12, Foundation types: a Terminology_code; a system with no openEHR id is named by its canonical URI and the code's `uri` (FerroTASK's own design).
-            match items(&system.openehr_ids).first() {
-                Some(terminology) => serde_json::json!({
-                    "_type": "Terminology_code",
-                    "terminology_id": terminology,
-                    "code_string": coding.code,
-                }),
-                None => serde_json::json!({
-                    "_type": "Terminology_code",
-                    "terminology_id": system.system,
-                    "code_string": coding.code,
-                    "uri": format!("{}|{}", system.system, coding.code),
-                }),
+            // NOTE: CDS master07, Terminology references: `#name` names its terminology by the first `openehr_ids` value and the reference's version, with no `uri`.
+            let mut code = serde_json::json!({
+                "_type": TERMINOLOGY_CODE,
+                "terminology_id": items(&system.openehr_ids).first()?,
+                "code_string": coding.code,
+            });
+            if let Some(version) = &system.version {
+                code.as_object_mut()?.insert(
+                    "terminology_version".to_owned(),
+                    Value::from(version.as_str()),
+                );
             }
+            code
         }
         ElValue::Object(_) => {
             let mut json = rm_json(value)?.clone();
@@ -357,8 +359,9 @@ pub(crate) fn from_canonical(json: &Value, ty: &ElType) -> Option<ElValue> {
         ElType::Time => ElValue::Time(foundation("Iso8601_time")?),
         ElType::Duration => ElValue::Duration(foundation("Iso8601_duration")?),
         ElType::TerminologyCode => {
-            let value = rm_object(json)?;
-            (rm_class(&value)? == TERMINOLOGY_CODE).then_some(value)?
+            // NOTE: CDS master12, Terminology codes: only the class form reads, so a CODE_PHRASE or a broken member is no value of the type.
+            ferrotask_tp::terminology_code::read(json).ok()?;
+            rm_object(json)?
         }
         ElType::Model(class) => {
             let value = rm_object(json)?;
@@ -452,4 +455,55 @@ fn decimal(x: f64, precision: Option<u32>) -> Option<String> {
         }
         _ => text,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #![expect(
+        clippy::disallowed_types,
+        reason = "the tests write each value as the canonical JSON a slot holds"
+    )]
+
+    use serde_json::json;
+
+    use super::{code_phrase, from_canonical, rm_object};
+    use openehr_lang::v1_1::el::types::ElType;
+
+    #[test]
+    fn a_versioned_terminology_id_is_matched_by_its_name() {
+        let coded = rm_object(&json!({
+            "_type": "DV_CODED_TEXT",
+            "value": "Atrial fibrillation",
+            "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "SNOMED-CT(20260101)"},
+                "code_string": "49436004"
+            }
+        }))
+        .unwrap();
+        assert_eq!(Some(("SNOMED-CT", "49436004")), code_phrase(&coded));
+    }
+
+    #[test]
+    fn a_terminology_code_value_reads_only_in_the_class_form() {
+        let class = json!({
+            "_type": "Terminology_code",
+            "terminology_id": "administrative_gender",
+            "code_string": "male"
+        });
+        assert!(from_canonical(&class, &ElType::TerminologyCode).is_some());
+        let phrase = json!({
+            "_type": "CODE_PHRASE",
+            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "administrative_gender"},
+            "code_string": "male"
+        });
+        assert!(from_canonical(&phrase, &ElType::TerminologyCode).is_none());
+        let broken = json!({
+            "_type": "Terminology_code",
+            "terminology_id": "administrative_gender",
+            "code_string": "male",
+            "uri": "administrative_gender|male"
+        });
+        assert!(from_canonical(&broken, &ElType::TerminologyCode).is_none());
+    }
 }

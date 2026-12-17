@@ -194,3 +194,56 @@ async fn an_expected_refusal_is_honoured() {
         "a clinical request for a release candidate is refused"
     );
 }
+
+// NOTE: CDS 3.0.0 draft master07, Terminology references, and master12, Terminology codes: an output
+// of type Terminology_code is the BASE class with the first `openehr_ids` value and the reference's version.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "an output value is compared on its JSON form"
+)]
+async fn a_terminology_code_output_is_written_as_the_base_class() {
+    let module = crate::fixture::variant(|module| {
+        for (name, code) in [("risk_code", "#bleeding_risk"), ("sex_code", "#male")] {
+            crate::fixture::add_term(module, name);
+            crate::fixture::push(
+                module,
+                "outputs",
+                serde_json::json!({
+                    "_type": "OUTPUT_DEFINITION",
+                    "name": name,
+                    "type": "Terminology_code",
+                    "expression": code
+                }),
+            );
+        }
+    });
+    let result = evaluate_case(&loaded(&module), 0).await;
+    let written = |name: &str| {
+        let output = result
+            .outputs
+            .iter()
+            .flatten()
+            .find(|output| output.name == name)
+            .expect("the output");
+        serde_json::to_value(output.value.as_deref().expect("a value")).expect("JSON")
+    };
+    assert_eq!(
+        serde_json::json!({
+            "_type": "Terminology_code",
+            "terminology_id": "SNOMED-CT",
+            "terminology_version": "http://snomed.info/sct/900000000000207008/version/20260101",
+            "code_string": "282186006"
+        }),
+        written("risk_code")
+    );
+    assert_eq!(
+        serde_json::json!({
+            "_type": "Terminology_code",
+            "terminology_id": "administrative_gender",
+            "terminology_version": "4.0.1",
+            "code_string": "male"
+        }),
+        written("sex_code")
+    );
+}

@@ -64,9 +64,7 @@ fn value(variable: &str, state: &str, value: Option<Value>) -> ContextValue {
 }
 
 fn stat() -> Value {
-    json!({"_type": "CODE_PHRASE",
-        "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"},
-        "code_string": "stat"})
+    json!({"_type": "Terminology_code", "terminology_id": "openehr", "code_string": "stat"})
 }
 
 fn task(priority: Option<&str>, pinned: bool) -> TaskExecution {

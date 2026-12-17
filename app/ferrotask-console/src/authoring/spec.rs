@@ -50,8 +50,6 @@ pub enum Encoding {
     /// An object of the class named here holding the text in `value`, such
     /// as a `DV_TEXT` or a `DEFINITION_ID`.
     Wrapped(&'static str),
-    /// A `Terminology_code` of the ISO 639-1 terminology.
-    Language,
     /// A JSON integer.
     Integer,
     /// A JSON number that may hold a fraction.
