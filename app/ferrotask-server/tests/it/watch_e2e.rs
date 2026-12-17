@@ -110,11 +110,15 @@ async fn watched(stores: &Stores) -> Uuid {
 }
 
 fn commit(contribution: &str, template: &str) -> ChangeEvent {
+    commit_of(EHR, contribution, template)
+}
+
+fn commit_of(ehr: &str, contribution: &str, template: &str) -> ChangeEvent {
     ChangeEvent {
         domain: FeedDomain::Clinical,
         seq: Some(1),
         kind: EventKind::Commit,
-        ehr_id: Some(EhrId::new(EHR)),
+        ehr_id: Some(EhrId::new(ehr)),
         contribution: Some(ContributionUid::new(contribution)),
         committed_at: Some("2027-01-04T12:00:00Z".to_owned()),
         versions: vec![ChangedVersion {
@@ -128,7 +132,9 @@ fn commit(contribution: &str, template: &str) -> ChangeEvent {
 
 async fn apply(stores: &Stores, sink: &Watches, event: &ChangeEvent) {
     let mut tx = stores.application.pool().begin().await.unwrap();
-    sink.apply(&mut tx, event).await.unwrap();
+    sink.apply(&mut tx, std::slice::from_ref(event))
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -175,4 +181,116 @@ async fn a_change_to_a_watched_archetype_records_one_read_per_contribution() {
         ],
         rereads(&stores, execution).await
     );
+}
+
+/// The EHRs of the reevaluation cases, none holding a subject key yet.
+const PAGE_EHRS: [&str; 3] = [
+    "1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5",
+    "2d3e4f5a-6b7c-4d8e-9fa0-b1c2d3e4f506",
+    "3e4f5a6b-7c8d-4e9f-a0b1-c2d3e4f50617",
+];
+
+/// Stores the readings template and deploys a decision module a data
+/// requirement of which names the readings archetype.
+async fn reading_module(stores: &Stores) {
+    let xml = template(READINGS, "OBSERVATION", READING);
+    sqlx::query(
+        "INSERT INTO template (content_hash, template_id, content) VALUES (sha256($2), $1, $2)",
+    )
+    .bind(READINGS)
+    .bind(xml.as_bytes())
+    .execute(stores.owner.pool())
+    .await
+    .unwrap();
+    let canonical = format!(r#"{{"data_requirements":[{{"archetype_id":"{READING}"}}]}}"#);
+    sqlx::query(
+        "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+         VALUES (sha256($1), 'cds', 'reading_module', '1.0.0', $1, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
+    )
+    .bind(canonical.as_bytes())
+    .execute(stores.owner.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) \
+         VALUES ('dddddddd-0000-4000-8000-0000000000d7', 1, sha256($1), '{}', 'deployer', decode(repeat('dd', 32), 'hex'))",
+    )
+    .bind(canonical.as_bytes())
+    .execute(stores.owner.pool())
+    .await
+    .unwrap();
+}
+
+/// A page of one readings commit for each EHR of [`PAGE_EHRS`].
+fn reading_page() -> Vec<ChangeEvent> {
+    PAGE_EHRS
+        .iter()
+        .zip(1_u64..)
+        .map(|(ehr, seq)| ChangeEvent {
+            seq: Some(seq),
+            ..commit_of(ehr, &format!("c{seq}::ferroehr.test::1"), READINGS)
+        })
+        .collect()
+}
+
+fn reevaluating() -> Watches {
+    Watches::new(Arc::new(lookup())).reevaluating(Arc::new(Kek::new("kek-1", &[0x4b; 32]).unwrap()))
+}
+
+/// The rows of `table` in all, and those written by the transaction `tx`.
+async fn written(tx: &mut sqlx::PgConnection, table: &str) -> (i64, i64) {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT count(*), count(*) FILTER (WHERE xmin::text::bigint = \
+         pg_current_xact_id()::text::bigint % 4294967296) FROM {table}"
+    )))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_page_makes_its_subject_keys_and_marks_in_its_own_transaction() {
+    if !admitted("a_page_makes_its_subject_keys_and_marks_in_its_own_transaction") {
+        return;
+    }
+    let stores = stores().await;
+    reading_module(&stores).await;
+    let sink = reevaluating();
+    let mut tx = stores.application.pool().begin().await.unwrap();
+    sink.apply(&mut tx, &reading_page()).await.unwrap();
+    assert_eq!(
+        (3, 3),
+        written(&mut tx, "subject_key").await,
+        "the page's transaction writes every key of its three events, and no other transaction writes one"
+    );
+    assert_eq!((3, 3), written(&mut tx, "reevaluation").await);
+    tx.commit().await.unwrap();
+    let writers: i64 = sqlx::query_scalar("SELECT count(DISTINCT xmin::text) FROM subject_key")
+        .fetch_one(stores.application.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        1, writers,
+        "a page of three events writes its keys in one transaction"
+    );
+}
+
+#[tokio::test]
+async fn a_page_that_rolls_back_leaves_no_subject_key() {
+    if !admitted("a_page_that_rolls_back_leaves_no_subject_key") {
+        return;
+    }
+    let stores = stores().await;
+    reading_module(&stores).await;
+    let sink = reevaluating();
+    let mut tx = stores.application.pool().begin().await.unwrap();
+    sink.apply(&mut tx, &reading_page()).await.unwrap();
+    tx.rollback().await.unwrap();
+    let left: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM subject_key), (SELECT count(*) FROM reevaluation)",
+    )
+    .fetch_one(stores.application.pool())
+    .await
+    .unwrap();
+    assert_eq!((0, 0), left, "a rolled-back page leaves no key and no mark");
 }

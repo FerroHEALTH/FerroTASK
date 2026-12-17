@@ -92,9 +92,7 @@ pub async fn apply(
 ) -> Result<Timestamp, FeedError> {
     let mut tx = pool.begin().await?;
     let mut since = read(&mut tx, true).await?.unwrap_or(i64::MIN);
-    for event in events {
-        sink.apply(&mut tx, event).await?;
-    }
+    sink.apply(&mut tx, events).await?;
     if let Some(latest) = latest.map(micros)
         && latest > since
     {
