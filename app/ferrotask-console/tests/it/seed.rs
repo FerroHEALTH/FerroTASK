@@ -35,15 +35,15 @@ use crate::governance::json;
 
 /// The PROC 2.0.0 draft's worked example work plan.
 const WORK_PLAN_JSON: &str =
-    include_str!("../../../../../docs/drafts/proc/examples/sepsis_screening.work_plan.json");
+    include_str!("../../../../docs/drafts/proc/examples/sepsis_screening.work_plan.json");
 
 /// The CDS 3.0.0 draft's worked sepsis screening module.
 const SEPSIS_JSON: &str =
-    include_str!("../../../../../docs/drafts/cds/examples/sepsis_screen.module.json");
+    include_str!("../../../../docs/drafts/cds/examples/sepsis_screen.module.json");
 
 /// The CDS 3.0.0 draft's worked stroke risk module.
 const STROKE_JSON: &str =
-    include_str!("../../../../../docs/drafts/cds/examples/cha2ds2_vasc.module.json");
+    include_str!("../../../../docs/drafts/cds/examples/cha2ds2_vasc.module.json");
 
 /// The example work plan's identifier.
 pub(crate) const WORK_PLAN: &str =

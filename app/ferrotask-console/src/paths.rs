@@ -96,6 +96,9 @@ pub const AUDIT: &str = "/audit";
 /// The sign-in page.
 pub const SIGN_IN: &str = "/sign-in";
 
+/// The sign-in page in one of its states, `/sign-in/{state}`.
+pub const SIGN_IN_STATE: &str = "/sign-in/{state}";
+
 /// The sign-in page a request whose session has ended is sent to.
 pub const EXPIRED: &str = "/sign-in/expired";
 
@@ -278,5 +281,122 @@ mod tests {
         assert!(is_sign_in("/sign-in"));
         assert!(is_sign_in("/sign-in/expired"));
         assert!(!is_sign_in("/sign-inside"));
+    }
+}
+
+/// A page of the console: a route at which the router draws a whole page
+/// on a `GET`.
+///
+/// [`Page::ALL`] is the one list of them: the router serves each, the
+/// navigation marks each page's entry by it, and the console's journeys
+/// and screenshots are held to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Page {
+    /// [`INSTANCES`].
+    Instances,
+    /// [`INSTANCE`].
+    Instance,
+    /// [`HISTORY`].
+    History,
+    /// [`SETTINGS`].
+    Settings,
+    /// [`SETTING`].
+    Setting,
+    /// [`HALTS`].
+    Halts,
+    /// [`ARTEFACTS`].
+    Artefacts,
+    /// [`ARTEFACT`].
+    Artefact,
+    /// [`ARTEFACT_EDIT`].
+    ArtefactEdit,
+    /// [`AUTHORING`].
+    Authoring,
+    /// [`DEPLOYMENTS`].
+    Deployments,
+    /// [`QUEUES`].
+    Queues,
+    /// [`RATES`].
+    Rates,
+    /// [`AUDIT`].
+    Audit,
+    /// [`SIGN_IN`].
+    SignIn,
+    /// [`SIGN_IN_STATE`].
+    SignInState,
+    /// [`PREFERENCES`].
+    Preferences,
+    /// [`PREFERENCES_SECTION`].
+    PreferencesSection,
+}
+
+impl Page {
+    /// Every page of the console.
+    pub const ALL: [Self; 18] = [
+        Self::Instances,
+        Self::Instance,
+        Self::History,
+        Self::Settings,
+        Self::Setting,
+        Self::Halts,
+        Self::Artefacts,
+        Self::Artefact,
+        Self::ArtefactEdit,
+        Self::Authoring,
+        Self::Deployments,
+        Self::Queues,
+        Self::Rates,
+        Self::Audit,
+        Self::SignIn,
+        Self::SignInState,
+        Self::Preferences,
+        Self::PreferencesSection,
+    ];
+
+    /// The route the router serves the page at.
+    #[must_use]
+    pub const fn route(self) -> &'static str {
+        match self {
+            Self::Instances => INSTANCES,
+            Self::Instance => INSTANCE,
+            Self::History => HISTORY,
+            Self::Settings => SETTINGS,
+            Self::Setting => SETTING,
+            Self::Halts => HALTS,
+            Self::Artefacts => ARTEFACTS,
+            Self::Artefact => ARTEFACT,
+            Self::ArtefactEdit => ARTEFACT_EDIT,
+            Self::Authoring => AUTHORING,
+            Self::Deployments => DEPLOYMENTS,
+            Self::Queues => QUEUES,
+            Self::Rates => RATES,
+            Self::Audit => AUDIT,
+            Self::SignIn => SIGN_IN,
+            Self::SignInState => SIGN_IN_STATE,
+            Self::Preferences => PREFERENCES,
+            Self::PreferencesSection => PREFERENCES_SECTION,
+        }
+    }
+
+    /// The page whose navigation entry this page marks as current, `None`
+    /// for a page outside the navigation: an execution and its history are
+    /// the instances', an artefact's pages and the authoring forms (whose
+    /// breadcrumb is Artefacts) the artefacts', and a settings group the
+    /// settings'.
+    #[must_use]
+    pub const fn section(self) -> Option<Self> {
+        match self {
+            Self::Instances | Self::Instance | Self::History => Some(Self::Instances),
+            Self::Artefacts | Self::Artefact | Self::ArtefactEdit | Self::Authoring => {
+                Some(Self::Artefacts)
+            }
+            Self::Settings | Self::Setting => Some(Self::Settings),
+            Self::Halts => Some(Self::Halts),
+            Self::Deployments => Some(Self::Deployments),
+            Self::Queues => Some(Self::Queues),
+            Self::Rates => Some(Self::Rates),
+            Self::Audit => Some(Self::Audit),
+            Self::SignIn | Self::SignInState | Self::Preferences | Self::PreferencesSection => None,
+        }
     }
 }
