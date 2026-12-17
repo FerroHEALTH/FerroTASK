@@ -32,6 +32,7 @@ pub mod dry_run;
 pub mod modules;
 pub mod plans;
 pub mod resource;
+pub mod rm;
 pub mod spec;
 pub mod values;
 pub mod wire;

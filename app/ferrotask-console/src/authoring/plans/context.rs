@@ -243,21 +243,18 @@ static SYSTEM_CALL: NodeSpec = NodeSpec {
     title: Some("operation"),
     parts: &[
         &Part {
-            fields: &[
-                FieldSpec::required(
-                    "service",
-                    Msg::AuthoringFieldService,
-                    Shape::Identifier,
-                    Encoding::Wrapped("DV_URI"),
-                ),
-                FieldSpec::required(
-                    "operation",
-                    Msg::AuthoringFieldOperation,
-                    Shape::Identifier,
-                    Encoding::Text,
-                ),
-            ],
-            sections: &[],
+            fields: &[FieldSpec::required(
+                "operation",
+                Msg::AuthoringFieldOperation,
+                Shape::Identifier,
+                Encoding::Text,
+            )],
+            sections: &[SectionSpec::rm(
+                "service",
+                (Msg::AuthoringFieldService, Msg::AuthoringEmptyMember),
+                "DV_URI",
+                (false, 1),
+            )],
         },
         &CALL,
     ],

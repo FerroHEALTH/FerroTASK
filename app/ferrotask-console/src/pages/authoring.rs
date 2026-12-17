@@ -24,6 +24,7 @@ use ferrohealth_ui::view::button::Variant;
 use ferrohealth_ui::view::layout::{Gap, stack_at};
 use ferrohealth_ui::view::notice::{Announce, notice_text};
 use ferrohealth_ui::view::surface::{Crumb, Header, page_heading};
+use ferrohealth_ui::view::tree_form::pointer::Pointer;
 use ferrohealth_ui::view::tree_form::posted::{PostedNode, Submitted};
 use ferrohealth_ui::view::tree_form::{Focus, TreeFinding, TreeForm, tree_form};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
@@ -31,7 +32,7 @@ use http::StatusCode;
 
 use crate::app::{Drawn, framed_page};
 use crate::authoring::authorship::{Authorship, next_version};
-use crate::authoring::{Authored, definition, dry_run, spec};
+use crate::authoring::{Authored, definition, dry_run, spec, wire};
 use crate::client::CallError;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
@@ -128,6 +129,9 @@ fn page(visit: &Visit, sheet: Sheet<'_>) -> Response {
         &tr(locale, Msg::AuthoringSave),
         Some((INTENT, "save")),
     ));
+    let Ok(root) = spec::draw(locale, sheet.form.specs(), sheet.root, &Pointer::root()) else {
+        return unreadable(visit, Msg::AuthoringPostUnread, StatusCode::BAD_REQUEST);
+    };
     let form = tree_form(
         locale,
         &TreeForm {
@@ -140,7 +144,7 @@ fn page(visit: &Visit, sheet: Sheet<'_>) -> Response {
                 .map(|source| (String::from(SOURCE), source.to_owned()))
                 .into_iter()
                 .collect(),
-            root: spec::draw(locale, sheet.form.specs(), sheet.root),
+            root,
             findings: sheet.findings,
             focus: sheet.focus,
             actions,
@@ -195,33 +199,28 @@ pub async fn edit(visit: Visit, Path(id): Path<String>) -> Response {
     let opened = form.map(|form| (form, definition::open(form, json, Some(&next))));
     match opened {
         Some((form, Ok(root))) => page(&visit, Sheet::new(form, &root, Some(&id))),
-        Some((_, Err(_))) | None => uncovered(&visit, &id),
+        Some((_, Err(_))) | None => {
+            unreadable(&visit, Msg::AuthoringUnreadable, StatusCode::BAD_GATEWAY)
+        }
     }
 }
 
-/// The page of an artefact the forms cannot open.
-fn uncovered(visit: &Visit, id: &str) -> Response {
+/// The page that says, in `words`, why no form is drawn, answered with
+/// `status`.
+fn unreadable(visit: &Visit, words: Msg, status: StatusCode) -> Response {
     let locale = visit.locale();
     let title = tr(locale, Msg::AuthoringTitleVersion);
     let heading = page_heading(
         locale,
         Header {
             title: title.clone().into(),
-            crumbs: vec![
-                Crumb::new(tr(locale, Msg::Artefacts), ARTEFACTS),
-                Crumb::new(id, crate::paths::artefact(id)),
-            ],
+            crumbs: vec![Crumb::new(tr(locale, Msg::Artefacts), ARTEFACTS)],
             ..Header::default()
         },
         ActionGroup::default(),
     );
-    let notice = notice_text(
-        Tone::Warn,
-        Announce::Status,
-        tr(locale, Msg::AuthoringUncovered),
-    );
-    let drawn = Drawn::new(title, stack_at(Gap::Loose, heading.then(notice)))
-        .with_status(StatusCode::UNPROCESSABLE_ENTITY);
+    let notice = notice_text(Tone::Bad, Announce::Alert, tr(locale, words));
+    let drawn = Drawn::new(title, stack_at(Gap::Loose, heading.then(notice))).with_status(status);
     framed_page(visit, drawn)
 }
 
@@ -308,7 +307,9 @@ async fn checked(
         Some(source_id) => match client.definition(&visit.token, source_id).await {
             Ok(read) => match Authorship::of(form, read.definition.get()) {
                 Some(original) => Authorship::continued(original, person),
-                None => return uncovered(visit, source_id),
+                None => {
+                    return unreadable(visit, Msg::AuthoringUnreadable, StatusCode::BAD_GATEWAY);
+                }
             },
             Err(error) => return refused(visit, &error),
         },
@@ -328,7 +329,11 @@ async fn checked(
             let findings = unplaced
                 .into_iter()
                 .map(|place| {
-                    dry_run::finding(place.pointer.to_string(), "", tr(locale, place.words))
+                    dry_run::finding(
+                        wire::form_pointer(root, &place.pointer.to_string()),
+                        "",
+                        tr(locale, place.words),
+                    )
                 })
                 .collect();
             return refusing(findings, root);
@@ -342,7 +347,13 @@ async fn checked(
     };
     let findings: Vec<TreeFinding> = dry_run::findings(&report)
         .into_iter()
-        .map(|(pointer, code, words)| dry_run::finding(pointer, &code, tr(locale, words)))
+        .map(|(pointer, code, words)| {
+            dry_run::finding(
+                wire::form_pointer(&canonical, &pointer),
+                &code,
+                tr(locale, words),
+            )
+        })
         .collect();
     if !findings.is_empty() {
         return refusing(findings, &canonical);

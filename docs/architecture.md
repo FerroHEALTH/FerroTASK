@@ -3472,22 +3472,22 @@ branches, discretionary items and task definitions, each item's `repeat` and
 `exit`); TP-VML iconography waits until the draft adopts it (Q12). An author
 writes a definition or a new version of one in forms over the same model
 (#1036), which fill `description.original_author` from the signed-in person
-and add each later editor to `other_contributors`. The console authors
-`development` and `release_candidate` versions only. A loaded definition
-never changes (PROC 2.0.0 draft, "Versioning"), so a save of changed
-content and a move that changes the identifier's modifier are each a new
-load, under the next modifier of its state (`alpha.N`, `beta.N`, `rc.N`);
-`set_lifecycle_state` serves only the moves from `development` or
-`release_candidate` to `rejected` and from `published` to `deprecated`. The
-dry run (`POST /definition?dry_run=true`, 11.1) validates a plan or a
-module, each refusal's rule or `L-` code drawn on the field its JSON
-pointer names, and `POST /definition` saves it. **Publication is signed
-outside FerroTASK** (#1062): a signature a deployment trusts for D9 and
-`Inv_published_authenticated` is the publisher's, so FerroTASK holds no
-publication key. A trusted signer runs `ferrotask artefact sign` on the
-release candidate whose digest the console shows. It refuses any other input
-and a module with no test case or a failing one (CDS master03, "Approval and
-publication", `Inv_published_complete`), and writes the published
+and add each later editor to `other_contributors`, and draw an RM member
+against its RM 1.2.0 class in `openehr-rm`. The console authors `development`
+and `release_candidate` versions only. A loaded definition never changes (PROC
+2.0.0 draft, "Versioning"), so a save of changed content and a move that
+changes the identifier's modifier are each a new load, under the next modifier
+of its state (`alpha.N`, `beta.N`, `rc.N`); `set_lifecycle_state` serves only
+the moves from `development` or `release_candidate` to `rejected` and from
+`published` to `deprecated`. The dry run (`POST /definition?dry_run=true`,
+11.1) validates a plan or a module, each refusal's rule or `L-` code drawn on
+the field its JSON pointer names, and `POST /definition` saves it.
+**Publication is signed outside FerroTASK** (#1062): a signature a deployment
+trusts for D9 and `Inv_published_authenticated` is the publisher's, so
+FerroTASK holds no publication key. A trusted signer runs `ferrotask artefact
+sign` on the release candidate whose digest the console shows. It refuses any
+other input and a module with no test case or a failing one (CDS master03,
+"Approval and publication", `Inv_published_complete`), and writes the published
 identifier, the published form's canonical digest, the signature and the
 approval of that digest, whose approver is no author `description` names
 (10.2). The result is uploaded here or by `POST /definition`, and the loader
@@ -3712,7 +3712,7 @@ server binary carries no example; only the testkit loads them.
 | `openEHR/specifications-LANG` | `46406fe57c606aba7c0c7a9fd60a31bc7749c175` | CC BY-ND 3.0 (documents), CC BY-SA 3.0 (repository) | the EL text |
 | `openEHR/openEHR-antlr4`, `reader_common/src/main/antlr/` | `767ce2137eef5fbf4e74251280244a831c2c874c`, the commit `openehr-lang` parses (section 3) | Apache-2.0 | not vendored by FerroTASK: the grammar lives in `openehr-lang`, which vendors it, and FerroTASK records only the pin, which moves with `openehr-lang` |
 | `openEHR/specifications-ITS-REST` | `24058992d5fa96e8dfbd855d9c133f328387fc09` | CC BY-ND 3.0 (documents' `info.license`), Apache-2.0 (repository `LICENSE`) | the CDR wire, as FerroBRIDGE vendors it |
-| `openEHR/specifications-BASE`, `computable/BMM/openehr_base_1.3.0.bmm.json` | `8c3b8514af0718c6e64360321cea2f4e95121443`, the drafts' pin | CC BY-SA 3.0 (repository and computable artefacts), CC BY-ND 3.0 governing (section 2.2) | the BASE resource classes both definition roots inherit, read by the console's authoring coverage test |
+| `openEHR/specifications-BASE`, `computable/BMM/openehr_base_1.3.0.bmm.json`; `openEHR/specifications-RM`, `computable/BMM/openehr_rm_1.2.0.bmm.json` | `8c3b8514af0718c6e64360321cea2f4e95121443` and `86bdc8c0bdf80e840a8a8e67a93c1c2b63680bb3`, the drafts' pins | CC BY-SA 3.0 (repository and computable artefacts), CC BY-ND 3.0 governing (section 2.2) | the BASE and RM classes a definition holds, read by the console's authoring coverage test |
 | `conformance/tp-cases/bases/` | FerroTASK's own commit | FerroTASK's own | the base definitions the TP corpus cases edit, for development and tests only; the CDS corpus edits the worked modules under `docs/drafts/cds/examples/` |
 
 **Conformance cases.** `conformance/tp-cases/` holds FerroTASK's own

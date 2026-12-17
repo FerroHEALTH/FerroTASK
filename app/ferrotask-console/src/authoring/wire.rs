@@ -8,8 +8,8 @@
 //! definition read from the server becomes the tree that draws it. The
 //! JSON is read through the draft's generated model before it is sent
 //! (`crate::authoring`), so this module decides only where each value goes.
-//! A definition holding a member the form does not draw opens in no form,
-//! so a new version never drops what the form cannot show. No
+//! A member no field, section or RM shape describes is refused at its
+//! place, so a new version never drops what the form does not show. No
 //! specification governs the form's wire: our own design.
 
 #![expect(
@@ -17,12 +17,17 @@
     reason = "the wire seam: a posted tree form becomes the draft's JSON, which the generated model then reads"
 )]
 
+use ferrohealth_ui::i18n::Locale;
 use ferrohealth_ui::view::tree_form::pointer::Pointer;
 use ferrohealth_ui::view::tree_form::posted::{PostedChild, PostedNode};
+use ferrohealth_ui::view::tree_form::shape::{Expected, ReadError};
+use openehr_rm::v1_2::model;
 use serde_json::{Map, Value};
 
+use super::rm::Seen;
+
 use super::spec::{Encoding, FieldSpec, NodeSpec, SectionSpec, Specs, kind, value};
-use super::values::BARE;
+use super::values::{BARE, RM_VALUE};
 use crate::locale::messages::Msg;
 
 /// The member every draft object names its class in.
@@ -77,6 +82,23 @@ fn object(specs: Specs, node: &PostedNode, at: &Pointer, unread: &mut Vec<Unread
     if BARE.contains(&spec.class) {
         return bare_json(spec, node, at, unread);
     }
+    if spec.class == RM_VALUE {
+        let held = node.child(VALUE);
+        let before = unread.len();
+        return spec
+            .section(VALUE)
+            .and_then(|section| shaped_json(section, held, at, unread))
+            .unwrap_or_else(|| {
+                if unread.len() > before {
+                    return Value::Null;
+                }
+                unread.push(Unread {
+                    pointer: at.clone(),
+                    words: Msg::AuthoringFindingUnread,
+                });
+                Value::Null
+            });
+    }
     let mut members = Map::new();
     members.insert(TYPE.to_owned(), Value::from(spec.class));
     for field in spec.fields() {
@@ -93,6 +115,13 @@ fn object(specs: Specs, node: &PostedNode, at: &Pointer, unread: &mut Vec<Unread
     }
     for section in spec.sections() {
         let here = at.child(section.key);
+        let held = node.child(section.key);
+        if section.rm.is_some() {
+            if let Some(json) = shaped_json(section, held, &here, unread) {
+                members.insert(section.key.to_owned(), json);
+            }
+            continue;
+        }
         match node.child(section.key) {
             Some(PostedChild::List(items))
                 if section.keyed && (!items.is_empty() || section.min > 0) =>
@@ -194,6 +223,19 @@ pub fn from_json(
     let Some(members) = json.as_object() else {
         return bare_node(specs, json, admits).ok_or_else(uncovered);
     };
+    let class = members.get(TYPE).and_then(Value::as_str);
+    if class.is_some_and(|class| {
+        !admits.contains(&class) && admits.contains(&RM_VALUE) && model::is_a(class, RM_VALUE)
+    }) {
+        let section = specs
+            .node(RM_VALUE)
+            .and_then(|spec| spec.section(VALUE))
+            .ok_or_else(uncovered)?;
+        let mut node = PostedNode::new(kind(RM_VALUE));
+        node.children
+            .push((VALUE.to_owned(), children(specs, section, json, at)?));
+        return Ok(node);
+    }
     let spec: &NodeSpec = members
         .get(TYPE)
         .and_then(Value::as_str)
@@ -229,6 +271,12 @@ fn children(
     json: &Value,
     at: &Pointer,
 ) -> Result<PostedChild, Pointer> {
+    if let Some(shaped) = section.shaped(&Locale::default(), &Seen::of_json(Some(json))) {
+        return shaped
+            .posted(Some(json), at)
+            .map_err(|refused| refused.pointer().clone())?
+            .ok_or_else(|| at.clone());
+    }
     if section.keyed {
         return hash_children(specs, section, json, at).map(PostedChild::List);
     }
@@ -446,4 +494,71 @@ fn hash_children(
             Ok(node)
         })
         .collect()
+}
+
+/// The JSON of the RM objects the posted `held` of the RM section
+/// `section` carries at `at`, `None` for none; each place that does not
+/// read is added to `unread`.
+fn shaped_json(
+    section: &SectionSpec,
+    held: Option<&PostedChild>,
+    at: &Pointer,
+    unread: &mut Vec<Unread>,
+) -> Option<Value> {
+    let shaped = section.shaped(&Locale::default(), &Seen::of_posted(held))?;
+    match shaped.read(held, at) {
+        Ok(json) => json,
+        Err(ReadError::Unread(places)) => {
+            unread.extend(places.into_iter().map(|place| Unread {
+                pointer: place.pointer,
+                words: match place.expected {
+                    Expected::Integer => Msg::AuthoringFindingNumber,
+                    Expected::Number => Msg::AuthoringFindingReal,
+                },
+            }));
+            None
+        }
+        Err(ReadError::Shape(refused)) => {
+            unread.push(Unread {
+                pointer: refused.pointer().clone(),
+                words: Msg::AuthoringFindingUnread,
+            });
+            None
+        }
+    }
+}
+
+/// The form's pointer of the place the JSON Pointer `pointer` names in the
+/// definition that `root` draws.
+///
+/// The two differ only through an RM value used as a value of type `Any`,
+/// whose node holds the value one member below the place the definition
+/// writes it; a pointer that does not read is answered as it is.
+#[must_use]
+pub fn form_pointer(root: &PostedNode, pointer: &str) -> String {
+    let Ok(parsed) = Pointer::parse(pointer) else {
+        return pointer.to_owned();
+    };
+    let mut placed = Pointer::root();
+    let mut node = Some(root);
+    let mut tokens = parsed.tokens().iter();
+    while let Some(token) = tokens.next() {
+        if let Some(value) = node.filter(|held| held.kind.as_str() == RM_VALUE) {
+            placed = placed.child(VALUE);
+            node = match value.child(VALUE) {
+                Some(PostedChild::One(one)) => Some(one),
+                _ => None,
+            };
+        }
+        placed = placed.child(token.clone());
+        node = match node.and_then(|held| held.child(token)) {
+            Some(PostedChild::One(one)) => Some(one),
+            Some(PostedChild::List(items)) => tokens.next().and_then(|index| {
+                placed = placed.child(index.clone());
+                items.get(index.parse::<usize>().ok()?)
+            }),
+            None => None,
+        };
+    }
+    placed.to_string()
 }

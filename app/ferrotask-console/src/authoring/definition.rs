@@ -192,6 +192,13 @@ mod tests {
     const EVERY_MODULE: &str =
         include_str!("../../tests/fixtures/every_construct_decision_module.json");
 
+    /// A work plan that holds every RM member its form draws.
+    const EVERY_RM_PLAN: &str = include_str!("../../tests/fixtures/every_rm_member_work_plan.json");
+
+    /// A decision module that holds every RM member its form draws.
+    const EVERY_RM_MODULE: &str =
+        include_str!("../../tests/fixtures/every_rm_member_decision_module.json");
+
     fn json(text: &str) -> Value {
         serde_json::from_str(text).expect("the text is JSON")
     }
@@ -230,6 +237,8 @@ mod tests {
             (Authored::WorkPlan, EVERY_PLAN),
             (Authored::TaskDefinition, EVERY_TASK),
             (Authored::DecisionModule, EVERY_MODULE),
+            (Authored::WorkPlan, EVERY_RM_PLAN),
+            (Authored::DecisionModule, EVERY_RM_MODULE),
         ] {
             let root = open(form, text, None).expect("the form draws every construct");
             assert!(spec::drawn_by(form.specs(), &root), "{form:?}");
@@ -240,13 +249,40 @@ mod tests {
     }
 
     #[test]
-    fn a_value_no_field_holds_opens_in_no_form() {
+    fn a_coded_name_opens_and_composes_to_the_same_json() {
         let mut coded = json(AUTHORED);
         coded["plans"][0]["body"]["members"][0]["name"] = serde_json::json!({
             "_type": "DV_CODED_TEXT", "value": "Record",
-            "defining_code": {"terminology_id": {"value": "local"}, "code_string": "at1"}
+            "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"},
+                "code_string": "at1"
+            }
         });
-        assert!(open(Authored::WorkPlan, &coded.to_string(), None).is_err());
+        let root = open(Authored::WorkPlan, &coded.to_string(), None)
+            .expect("the form draws a coded name");
+        let body = compose(
+            Authored::WorkPlan,
+            &root,
+            &Authorship::new("Synthetic Author"),
+        )
+        .expect("the plan composes");
+        assert_eq!(coded, json(body.get()));
+    }
+
+    #[test]
+    fn an_rm_member_no_shape_describes_is_named_by_its_place() {
+        let mut task = json(AUTHORED)["plans"][0]["body"]["members"][0].take();
+        task["name"]["colour"] = serde_json::json!("synthetic");
+        let class = task["_type"].as_str().expect("a class").to_owned();
+        let refused = wire::from_json(
+            Authored::WorkPlan.specs(),
+            &task,
+            &[class.as_str()],
+            &Pointer::root(),
+        )
+        .expect_err("a member the RM does not hold is refused");
+        assert_eq!("/name/colour", refused.to_string());
     }
 
     #[test]

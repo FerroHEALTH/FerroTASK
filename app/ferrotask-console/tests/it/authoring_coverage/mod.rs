@@ -3,28 +3,29 @@
 
 //! The authoring forms draw the whole of the drafts' definition models: a
 //! walk of the PROC 2.0.0 and CDS 3.0.0 drafts' BMM schemas
-//! (`docs/drafts/`), with the BASE resource classes both definition roots
-//! inherit (`docs/specs/base/`), from each form's root class finds a node for every
-//! concrete class it reaches and, on that node, a field or a section keyed
-//! by every attribute the class declares or inherits. A section admits
-//! exactly the concrete classes of its attribute's type, a choice offers
-//! exactly the values of its enumeration, and a member the draft requires
-//! is required in the form. A `Hash<String, V>` the drafts write as a JSON
-//! object is a keyed section of entries of the hash's own type. The only
-//! attributes no form draws are listed below with their ground.
+//! (`docs/drafts/`), with the BASE and RM schemas they include
+//! (`docs/specs/base/`, `docs/specs/rm/`), from each form's root class
+//! finds a node for every concrete draft class it reaches and, on that
+//! node, a field or a section keyed by every attribute the class declares
+//! or inherits. A section admits exactly the concrete classes of its
+//! attribute's type, a choice offers exactly the values of its enumeration,
+//! and a member the draft requires is required in the form. A `Hash<String,
+//! V>` the drafts write as a JSON object is a keyed section of entries of
+//! the hash's own type. An attribute typed by an RM or BASE class is a
+//! shaped member of that type, and the walk goes on through the shape of
+//! every RM and BASE class it reaches (`rm`). The only attributes no form
+//! draws are listed below with their ground.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the drafts' BMM schemas are read as the JSON they are published in"
-)]
-
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::collections::BTreeSet;
 
 use ferrotask_console::authoring::Authored;
 use ferrotask_console::authoring::spec::{Encoding, NodeSpec, SectionSpec, Shape, Specs};
 use ferrotask_console::authoring::values::VALUE_KINDS;
-use serde_json::Value;
+
+use model::{Attribute, Model, Typed};
+
+mod model;
+mod rm;
 
 /// The attributes the server writes and no author does, by the class that
 /// declares them.
@@ -56,224 +57,19 @@ const ARRAYS: &[(&str, &str)] = &[
     ("AUTHORED_RESOURCE", "translations"),
 ];
 
-/// The attributes whose values are RM objects the tree form cannot draw
-/// yet, by the class that declares them.
-const AWAITING_FERROUI: &[(&str, &str)] = &[
-    // TODO(#1216): FerroHEALTH/FerroUI#738 draws an RM entry against its template, and the prototype entries of an `ENTRY_ACTION` are written there.
-    ("ENTRY_ACTION", "prototype"),
-    // TODO(#1216): FerroHEALTH/FerroUI#738 draws an RM composition against its template, and the compositions a module's test case reads are written there.
-    ("TEST_CASE", "compositions"),
-];
-
-/// The schema at `path` below the repository root.
-fn schema(path: &str) -> Value {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let text = std::fs::read_to_string(root.join(path)).expect("the schema");
-    serde_json::from_str(&text).expect("the schema is JSON")
+/// Whether `attribute` is a hash the drafts write as a JSON array.
+fn array(attribute: &Attribute) -> bool {
+    ARRAYS
+        .iter()
+        .any(|(class, name)| *class == attribute.declared_by && *name == attribute.name)
 }
 
-/// The classes `schema` defines, by name.
-fn defined(schema: &Value) -> serde_json::Map<String, Value> {
-    let Some(Value::Object(defined)) = schema.get("class_definitions").cloned() else {
-        panic!("the schema defines its classes");
-    };
-    defined
-}
-
-/// Every class of both drafts and of the BASE resource package, by name.
-///
-/// Both drafts' schemas include `openehr_base_1.3.0`, and its resource
-/// package holds `AUTHORED_RESOURCE` and every class of its closure, which
-/// the drafts take from BASE (PROC 2.0.0 draft, "Archetypes and templates
-/// of definitions"; CDS 3.0.0 draft master12, "JSON form").
-fn classes() -> BTreeMap<String, Value> {
-    let mut classes = BTreeMap::new();
-    let base = schema("docs/specs/base/computable/BMM/openehr_base_1.3.0.bmm.json");
-    let resource = base
-        .pointer("/packages/org.openehr.base.resource/classes")
-        .and_then(Value::as_array)
-        .expect("BASE has its resource package");
-    let base_classes = defined(&base);
-    for name in resource.iter().filter_map(Value::as_str) {
-        let class = base_classes.get(name).expect("the package's class");
-        classes.insert(name.to_owned(), class.clone());
-    }
-    for draft in [
-        "docs/drafts/proc/openehr_proc_2.0.0-draft.bmm.json",
-        "docs/drafts/cds/openehr_cds_3.0.0-draft.bmm.json",
-    ] {
-        classes.extend(defined(&schema(draft)));
-    }
-    classes
-}
-
-/// The type of an attribute: a class, or a `Hash<String, V>` of its value
-/// type.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Typed {
-    Class(String),
-    Hash(Box<Typed>),
-}
-
-impl Typed {
-    /// The type the `P_BMM` type definition `def` gives.
-    fn of(def: &Value) -> Self {
-        if def.get("root_type").and_then(Value::as_str) != Some("Hash") {
-            let named = def
-                .get("type")
-                .and_then(Value::as_str)
-                .or_else(|| def.as_str());
-            return Self::Class(named.unwrap_or("Any").to_owned());
-        }
-        let value = def
-            .pointer("/generic_parameters/1")
-            .or_else(|| def.pointer("/generic_parameter_defs/V"))
-            .expect("a hash names its value type");
-        Self::Hash(Box::new(Self::of(value)))
-    }
-
-    /// The BMM name of the type, the kind of a hash's entries.
-    fn name(&self) -> String {
-        match self {
-            Self::Class(name) => name.clone(),
-            Self::Hash(value) => format!("Hash<String,{}>", value.name()),
-        }
-    }
-}
-
-/// The draft schemas, read once per test.
-struct Model {
-    classes: BTreeMap<String, Value>,
-}
-
-/// One attribute of a class: the class that declares it, its name, its
-/// type, whether it is a list and whether the draft requires it.
-struct Attribute {
-    declared_by: String,
-    name: String,
-    class: String,
-    list: bool,
-    mandatory: bool,
-    /// The value type of a `Hash<String, V>`, `None` for any other type.
-    hash: Option<Typed>,
-}
-
-impl Model {
-    fn ancestors(&self, class: &str) -> Vec<String> {
-        self.classes
-            .get(class)
-            .and_then(|defined| defined.get("ancestors"))
-            .and_then(Value::as_array)
-            .map_or_else(Vec::new, |ancestors| {
-                ancestors
-                    .iter()
-                    .filter_map(|name| name.as_str().map(str::to_owned))
-                    .collect()
-            })
-    }
-
-    /// The values of the enumeration `class`, `None` for a class that is
-    /// none.
-    fn enumeration(&self, class: &str) -> Option<BTreeSet<String>> {
-        if !self.ancestors(class).iter().any(|name| name == "String") {
-            return None;
-        }
-        let names = self.classes.get(class)?.get("item_names")?.as_array()?;
-        Some(
-            names
-                .iter()
-                .filter_map(|name| name.as_str().map(str::to_owned))
-                .collect(),
-        )
-    }
-
-    fn is_abstract(&self, class: &str) -> bool {
-        self.classes
-            .get(class)
-            .and_then(|defined| defined.get("is_abstract"))
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-    }
-
-    /// Whether the drafts define `class` as a class with attributes.
-    fn defines(&self, class: &str) -> bool {
-        self.classes.contains_key(class) && self.enumeration(class).is_none()
-    }
-
-    /// The concrete classes of the type `class`: itself and every class
-    /// below it that is not abstract.
-    fn concrete(&self, class: &str) -> BTreeSet<String> {
-        let mut found = BTreeSet::new();
-        let mut todo = vec![class.to_owned()];
-        while let Some(next) = todo.pop() {
-            if !self.is_abstract(&next) {
-                found.insert(next.clone());
-            }
-            todo.extend(
-                self.classes
-                    .keys()
-                    .filter(|named| self.ancestors(named).contains(&next))
-                    .cloned(),
-            );
-        }
-        found
-    }
-
-    /// Every attribute of `class`, its ancestors' first.
-    fn attributes(&self, class: &str) -> Vec<Attribute> {
-        let mut all = Vec::new();
-        for ancestor in self.ancestors(class) {
-            all.extend(self.attributes(&ancestor));
-        }
-        let Some(Value::Object(properties)) = self
-            .classes
-            .get(class)
-            .and_then(|defined| defined.get("properties"))
-        else {
-            return all;
-        };
-        for (name, property) in properties {
-            let typed = property.get("type").and_then(Value::as_str).or_else(|| {
-                property
-                    .get("type_def")
-                    .and_then(|def| def.get("type"))
-                    .and_then(Value::as_str)
-            });
-            let hash = property
-                .get("type_def")
-                .map(Typed::of)
-                .and_then(|typed| match typed {
-                    Typed::Hash(value) => Some(*value),
-                    Typed::Class(_) => None,
-                });
-            all.push(Attribute {
-                declared_by: class.to_owned(),
-                name: name.clone(),
-                hash,
-                class: typed.unwrap_or("Any").to_owned(),
-                list: property.get("_type").and_then(Value::as_str)
-                    == Some("P_BMM_CONTAINER_PROPERTY"),
-                mandatory: property.get("is_mandatory").and_then(Value::as_bool) == Some(true),
-            });
-        }
-        all
-    }
-
-    /// Whether `attribute` is a hash the drafts write as a JSON array.
-    fn array(attribute: &Attribute) -> bool {
-        ARRAYS
-            .iter()
-            .any(|(class, name)| *class == attribute.declared_by && *name == attribute.name)
-    }
-
-    /// Whether no form draws `attribute`, by the lists above.
-    fn excluded(attribute: &Attribute) -> bool {
-        SERVER_WRITTEN
-            .iter()
-            .chain(CONSOLE_WRITTEN)
-            .chain(AWAITING_FERROUI)
-            .any(|(class, name)| *class == attribute.declared_by && *name == attribute.name)
-    }
+/// Whether no form draws `attribute`, by the lists above.
+fn excluded(attribute: &Attribute) -> bool {
+    SERVER_WRITTEN
+        .iter()
+        .chain(CONSOLE_WRITTEN)
+        .any(|(class, name)| *class == attribute.declared_by && *name == attribute.name)
 }
 
 /// What the form gets wrong about `attribute` of the class `node` draws,
@@ -289,7 +85,7 @@ fn mismatch(model: &Model, specs: Specs, node: &NodeSpec, attribute: &Attribute)
                 "{at} is required in only one of the form and the draft"
             ));
         }
-        return if Model::array(attribute) {
+        return if array(attribute) {
             let Typed::Class(class) = value else {
                 return Some(format!("{at} holds no class"));
             };
@@ -303,6 +99,12 @@ fn mismatch(model: &Model, specs: Specs, node: &NodeSpec, attribute: &Attribute)
         } else {
             hash_mismatch(specs, &at, section, value)
         };
+    }
+    if let Some((section, held)) = node
+        .section(&attribute.name)
+        .and_then(|section| Some((section, section.rm?)))
+    {
+        return rm_mismatch(&at, section, held.class, attribute);
     }
     if let Some(section) = node.section(&attribute.name) {
         let expected = if attribute.class == "Any" {
@@ -368,6 +170,29 @@ fn mismatch(model: &Model, specs: Specs, node: &NodeSpec, attribute: &Attribute)
     None
 }
 
+/// What the RM section `section` at `at`, holding objects of `class`, gets
+/// wrong about `attribute`, if anything.
+fn rm_mismatch(
+    at: &str,
+    section: &SectionSpec,
+    class: &str,
+    attribute: &Attribute,
+) -> Option<String> {
+    if class != attribute.class {
+        Some(format!("{at} holds {class}, the draft {}", attribute.class))
+    } else if section.list != attribute.list {
+        Some(format!(
+            "{at} is a list in only one of the form and the draft"
+        ))
+    } else if (section.min > 0) != attribute.mandatory {
+        Some(format!(
+            "{at} is required in only one of the form and the draft"
+        ))
+    } else {
+        None
+    }
+}
+
 /// What the form gets wrong about the keyed section `section` at `at`, a
 /// `Hash<String, V>` of `value`, and the entries below it, if anything.
 fn hash_mismatch(specs: Specs, at: &str, section: &SectionSpec, value: &Typed) -> Option<String> {
@@ -404,6 +229,7 @@ fn walk(model: &Model, form: Authored) -> (BTreeSet<String>, Vec<String>) {
     let mut reached = BTreeSet::new();
     let mut gaps = Vec::new();
     let mut todo = vec![form.class().to_owned()];
+    let mut held_rm = BTreeSet::new();
     while let Some(class) = todo.pop() {
         if !reached.insert(class.clone()) {
             continue;
@@ -413,18 +239,28 @@ fn walk(model: &Model, form: Authored) -> (BTreeSet<String>, Vec<String>) {
             continue;
         };
         for attribute in model.attributes(&class) {
-            if Model::excluded(&attribute) {
+            if excluded(&attribute) {
                 continue;
             }
             gaps.extend(mismatch(model, specs, node, &attribute));
-            if let (Some(Typed::Class(value)), true) = (&attribute.hash, Model::array(&attribute)) {
+            if let (Some(Typed::Class(value)), true) = (&attribute.hash, array(&attribute)) {
                 todo.extend(model.concrete(value));
             }
             if !model.defines(&attribute.class) {
                 continue;
             }
-            if node.section(&attribute.name).is_some() {
-                todo.extend(model.concrete(&attribute.class));
+            if let Some(section) = node.section(&attribute.name) {
+                let classes = model.concrete(&attribute.class);
+                if section.rm.is_some() {
+                    held_rm.extend(classes);
+                } else if model.drafted(&attribute.class) {
+                    todo.extend(classes);
+                } else {
+                    gaps.push(format!(
+                        "{class}.{} draws the RM class {} with the form's own nodes",
+                        attribute.name, attribute.class
+                    ));
+                }
             } else if let Some(field) = node.field(&attribute.name) {
                 let held: Vec<String> = model
                     .attributes(&attribute.class)
@@ -432,7 +268,9 @@ fn walk(model: &Model, form: Authored) -> (BTreeSet<String>, Vec<String>) {
                     .map(|held| held.name)
                     .collect();
                 let wrapped = matches!(field.encoding, Encoding::Wrapped(wrapper) if wrapper == attribute.class);
-                if !wrapped || held != ["value"] {
+                let one =
+                    model.concrete(&attribute.class) == BTreeSet::from([attribute.class.clone()]);
+                if !wrapped || !one || held != ["value"] {
                     gaps.push(format!(
                         "{class}.{} draws {} as one field",
                         attribute.name, attribute.class
@@ -441,12 +279,15 @@ fn walk(model: &Model, form: Authored) -> (BTreeSet<String>, Vec<String>) {
             }
         }
     }
+    let (rm_reached, rm_gaps) = rm::walk(model, held_rm);
+    reached.extend(rm_reached);
+    gaps.extend(rm_gaps);
     (reached, gaps)
 }
 
 #[test]
 fn every_form_draws_the_whole_of_its_drafts_model() {
-    let model = Model { classes: classes() };
+    let model = Model::read();
     for form in [
         Authored::WorkPlan,
         Authored::TaskDefinition,
@@ -458,7 +299,7 @@ fn every_form_draws_the_whole_of_its_drafts_model() {
 
 #[test]
 fn the_walk_reaches_the_drafts_classes_and_finds_a_missing_attribute() {
-    let model = Model { classes: classes() };
+    let model = Model::read();
     let (reached, _) = walk(&model, Authored::WorkPlan);
     for class in [
         "TASK_GROUP",
@@ -470,6 +311,19 @@ fn the_walk_reaches_the_drafts_classes_and_finds_a_missing_attribute() {
         "RESOURCE_DESCRIPTION_ITEM",
         "TRANSLATION_DETAILS",
         "RESOURCE_ANNOTATIONS",
+        "DV_CODED_TEXT",
+        "ARCHETYPED",
+        "LINK",
+        "FEEDER_AUDIT",
+        "FEEDER_AUDIT_DETAILS",
+        "PARTY_IDENTIFIED",
+        "DV_EHR_URI",
+        "HIER_OBJECT_ID",
+        "OBJECT_VERSION_ID",
+        "ARCHETYPE_ID",
+        "TEMPLATE_ID",
+        "TERMINOLOGY_ID",
+        "GENERIC_ID",
     ] {
         assert!(reached.contains(class), "{class}");
     }
@@ -500,7 +354,7 @@ fn the_walk_reaches_the_drafts_classes_and_finds_a_missing_attribute() {
 
 #[test]
 fn the_walk_finds_a_hash_drawn_in_no_section_or_as_another_hash() {
-    let model = Model { classes: classes() };
+    let model = Model::read();
     let specs = Authored::WorkPlan.specs();
     let attribute = |class: &str, name: &str| {
         model
@@ -542,5 +396,40 @@ fn the_walk_finds_a_hash_drawn_in_no_section_or_as_another_hash() {
             "RESOURCE_DESCRIPTION_ITEM.details has no section"
         )),
         mismatch(&model, specs, item, &details)
+    );
+}
+
+#[test]
+fn the_rm_walk_finds_a_member_a_shape_leaves_out_or_draws_as_the_wrong_thing() {
+    use ferrohealth_ui::view::tree_form::shape::{FieldShape, Leaf, Member};
+    let model = Model::read();
+    let attribute = |name: &str| {
+        model
+            .attributes("DV_QUANTITY")
+            .into_iter()
+            .find(|attribute| attribute.name == name)
+            .expect("the RM attribute")
+    };
+    assert_eq!(
+        Some(String::from("DV_QUANTITY.magnitude has no member")),
+        rm::mismatch(&model, "DV_QUANTITY", None, &attribute("magnitude")).0
+    );
+    let flat = Member::Field(FieldShape::new("normal_range", "Range", Leaf::Text));
+    assert_eq!(
+        Some(String::from(
+            "DV_QUANTITY.normal_range holds objects, drawn as one field"
+        )),
+        rm::mismatch(
+            &model,
+            "DV_QUANTITY",
+            Some(&flat),
+            &attribute("normal_range")
+        )
+        .0
+    );
+    let text = Member::Field(FieldShape::new("magnitude", "Magnitude", Leaf::Text).required());
+    assert_eq!(
+        Some(String::from("DV_QUANTITY.magnitude is drawn as Text")),
+        rm::mismatch(&model, "DV_QUANTITY", Some(&text), &attribute("magnitude")).0
     );
 }

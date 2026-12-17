@@ -11,11 +11,12 @@
 use super::context::{expression, mappings};
 use super::timing::{EXIT, REPEAT, START, TIMEOUT, timeout};
 use super::{
-    CONFIRMATION, DURATION, ID, NAME, NODE_ID, OVERRIDE, REQUIRED, TEMPLATE, choice, definition,
-    flag,
+    CONFIRMATION, DURATION, ID, NODE_ID, OVERRIDE, REQUIRED, TEMPLATE, choice, definition, flag,
 };
 use crate::authoring::spec::{Encoding, FieldSpec, NodeSpec, Part, SectionSpec, Shape};
-use crate::authoring::values::{coded, coded_list};
+use crate::authoring::values::{
+    ARCHETYPE_DETAILS, FEEDER_AUDIT, LINKS, NAME, UID, coded, coded_list, text,
+};
 use crate::locale::messages::Msg;
 
 /// Every concrete `PLAN_ITEM`, the one a new place holds first.
@@ -70,23 +71,28 @@ const TARGET_PLAN: FieldSpec = FieldSpec::optional(
 
 /// `PLAN_ITEM` with the `LOCATABLE` members the form draws.
 static PLAN_ITEM: Part = Part {
-    fields: &[ID, NAME, NODE_ID, REQUIRED],
-    sections: &[START, EXIT, REPEAT, TIMEOUT],
+    fields: &[ID, NODE_ID, REQUIRED],
+    sections: &[
+        NAME,
+        UID,
+        LINKS,
+        ARCHETYPE_DETAILS,
+        FEEDER_AUDIT,
+        START,
+        EXIT,
+        REPEAT,
+        TIMEOUT,
+    ],
 };
 
 /// `TASK`.
 static TASK: Part = Part {
     fields: &[
-        FieldSpec::optional(
-            "description",
-            Msg::AuthoringFieldInstructions,
-            Shape::Prose,
-            Encoding::Wrapped("DV_TEXT"),
-        ),
         definition("definition_ref", Msg::AuthoringFieldDefinitionRef),
         DURATION,
     ],
     sections: &[
+        text("description", Msg::AuthoringFieldInstructions, false).prose(),
         mappings("input_map", Msg::AuthoringSectionInputMap),
         performer("performer", Msg::AuthoringSectionPerformer),
         expression("focus", Msg::AuthoringSectionFocus),
@@ -111,8 +117,13 @@ static TASK_PLAN: NodeSpec = NodeSpec {
     label: Msg::AuthoringKindTaskPlan,
     title: Some("id"),
     parts: &[&Part {
-        fields: &[ID, NAME, NODE_ID],
+        fields: &[ID, NODE_ID],
         sections: &[
+            NAME,
+            UID,
+            LINKS,
+            ARCHETYPE_DETAILS,
+            FEEDER_AUDIT,
             performer("performer", Msg::AuthoringSectionPerformer),
             SectionSpec::member(
                 "body",
@@ -387,6 +398,12 @@ static ENTRY_ACTION: NodeSpec = NodeSpec {
     parts: &[&Part {
         fields: &[TEMPLATE],
         sections: &[
+            SectionSpec::rm(
+                "prototype",
+                (Msg::AuthoringSectionPrototype, Msg::AuthoringEmptyList),
+                "ENTRY",
+                (true, 0),
+            ),
             coded("ism_transition", Msg::AuthoringSectionIsmTransition, false),
             expression("activity", Msg::AuthoringSectionActivity),
         ],
@@ -404,14 +421,14 @@ static PERFORMER_SPEC: NodeSpec = NodeSpec {
             coded_list("roles", Msg::AuthoringSectionRoles),
             coded("function", Msg::AuthoringSectionFunction, false),
             coded("location", Msg::AuthoringSectionLocation, false),
-            SectionSpec::member(
+            SectionSpec::rm(
                 "organisation",
                 (
                     Msg::AuthoringSectionOrganisation,
                     Msg::AuthoringEmptyOrganisation,
                 ),
-                &["PARTY_REF"],
-                false,
+                "PARTY_REF",
+                (false, 0),
             ),
             expression("party", Msg::AuthoringSectionParty),
         ],

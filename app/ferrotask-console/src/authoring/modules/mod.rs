@@ -469,7 +469,6 @@ pub const DECISION_MODULE_SPECS: Specs = Specs(&[
     terminology::NODES,
     cases::NODES,
     super::data::NODES,
-    super::values::NODES,
     super::resource::NODES,
     super::values::VALUES,
 ]);
