@@ -228,3 +228,21 @@ fn d1_a_task_definition_for_a_hand_off_is_refused() {
     );
     assert_eq!(refused_rule(result), Rule::D1);
 }
+
+#[test]
+fn d8_a_move_named_outside_the_five_states_is_refused() {
+    use ferrotask_tp::library::admits_move;
+    assert!(admits_move("published", "deprecated"));
+    assert!(admits_move("development", "rejected"));
+    assert!(admits_move("release_candidate", "rejected"));
+    for (from, to) in [
+        ("Published", "deprecated"),
+        ("published", "Deprecated"),
+        ("release-candidate", "rejected"),
+        ("development", "abandoned"),
+        ("unmanaged", "rejected"),
+        ("", "rejected"),
+    ] {
+        assert!(!admits_move(from, to), "{from} to {to}");
+    }
+}

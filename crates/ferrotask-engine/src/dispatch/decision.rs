@@ -13,6 +13,7 @@
 
 use std::future::Future;
 
+use ferrotask_operator_api::lifecycle::LifecycleState;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -91,7 +92,7 @@ pub struct Call<'a> {
 /// its definition is deprecated.
 #[must_use]
 pub fn clinical_use(lifecycle_state: &str) -> bool {
-    matches!(lifecycle_state, "published" | "deprecated")
+    LifecycleState::named(lifecycle_state).is_some_and(LifecycleState::is_released)
 }
 
 /// Returns the call's one `EVALUATION_REQUEST`.

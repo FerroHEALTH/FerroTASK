@@ -2476,6 +2476,7 @@ version = "0.0.0"
 dependencies = [
  "ferrotask-cds",
  "ferrotask-engine",
+ "ferrotask-operator-api",
  "ferrotask-testkit",
  "hex",
  "jiff 1.1.1",

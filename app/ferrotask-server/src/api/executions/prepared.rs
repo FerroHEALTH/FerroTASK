@@ -14,6 +14,7 @@ use axum::response::Response;
 use ferrohealth_smart::openehr::smart_scopes::Permission;
 use ferrotask_engine::execution::{Act, Concept, Loaded};
 use ferrotask_engine::phase::{Create as Creating, Supplied};
+use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_store::deployment::Deployed;
 use ferrotask_store::execution::{self};
 use ferrotask_store::executor::ending::Replacing;
@@ -54,9 +55,9 @@ pub(super) fn usable(plan: &WorkPlan) -> Loaded {
     match plan
         .description
         .as_deref()
-        .map(|d| d.lifecycle_state.as_str())
+        .and_then(|d| LifecycleState::named(&d.lifecycle_state))
     {
-        Some("published" | "release_candidate") => Loaded::Usable,
+        Some(LifecycleState::Published | LifecycleState::ReleaseCandidate) => Loaded::Usable,
         _ => Loaded::NotUsable,
     }
 }
@@ -345,4 +346,51 @@ pub(super) async fn replace(
         representation: stored.record,
     }
     .answer(Prefer::of(headers)))
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrotask_engine::execution::Loaded;
+    use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+
+    use super::usable;
+
+    /// A one-task plan whose description names `state`.
+    fn plan(state: &str) -> WorkPlan {
+        serde_json::from_str(&format!(
+            r#"{{"_type":"WORK_PLAN",
+            "definition_id":{{"_type":"DEFINITION_ID","value":"org.example::openEHR-PROC-WORK_PLAN.ward_round.v1.0.0"}},
+            "name":{{"_type":"DV_TEXT","value":"Ward round"}},
+            "archetype_node_id":"id1",
+            "original_language":{{"_type":"Terminology_code","terminology_id":"ISO_639-1","code_string":"en"}},
+            "description":{{"_type":"RESOURCE_DESCRIPTION","original_author":{{"name":"FerroTASK test author"}},
+                "lifecycle_state":"{state}",
+                "details":[{{"_type":"RESOURCE_DESCRIPTION_ITEM","language":{{"_type":"Terminology_code","terminology_id":"ISO_639-1","code_string":"en"}},"purpose":"Synthetic test plan."}}]}},
+            "subject_kind":"individual",
+            "plans":[{{"_type":"TASK_PLAN","id":"p1","archetype_node_id":"id2",
+                "name":{{"_type":"DV_TEXT","value":"plan"}},
+                "body":{{"_type":"TASK_GROUP","id":"body","archetype_node_id":"id8",
+                    "name":{{"_type":"DV_TEXT","value":"body"}},"required":true,
+                    "ordering":"parallel","join":"all",
+                    "members":[{{"_type":"PERFORMABLE_TASK","id":"t1","archetype_node_id":"id9",
+                        "name":{{"_type":"DV_TEXT","value":"t1"}},"required":true}}]}}}}]}}"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn only_a_published_or_candidate_plan_is_usable() {
+        assert_eq!(Loaded::Usable, usable(&plan("published")));
+        assert_eq!(Loaded::Usable, usable(&plan("release_candidate")));
+        for state in ["development", "deprecated", "rejected"] {
+            assert_eq!(Loaded::NotUsable, usable(&plan(state)), "{state}");
+        }
+    }
+
+    #[test]
+    fn a_spelling_outside_the_five_states_is_not_usable() {
+        for state in ["Published", "release-candidate", "unmanaged", ""] {
+            assert_eq!(Loaded::NotUsable, usable(&plan(state)), "{state}");
+        }
+    }
 }
