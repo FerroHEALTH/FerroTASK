@@ -3,24 +3,32 @@
 
 //! The pages the console draws around `ferrohealth-session`'s sign-in.
 //!
-//! A stopped sign-in is answered in the request's locale with the
-//! catalog's words alone, never the provider's, and the sign-in and the
-//! sign-out land on the console's own pages. No specification governs the
-//! console: our own design.
+//! A stopped sign-in or launch is answered in the request's locale with
+//! the catalog's words alone, never the provider's, as a FerroUI error
+//! page with its status and the way back to the sign-in, and the sign-in
+//! and the sign-out land on the console's own pages. No specification
+//! governs the console: our own design.
 
 use axum::response::{IntoResponse as _, Response};
 use ferrohealth_session::routes::{Pages, Stopped};
 use ferrohealth_smart::oidc::OidcError;
+use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
+use ferrohealth_ui::icon::Glyph;
+use ferrohealth_ui::view::error_page::{ErrorPage, Status, Way, error_page};
 use http::header::CACHE_CONTROL;
 use http::request::Parts;
+use http::{HeaderValue, StatusCode};
 
+use super::ConsoleState;
+use super::visit::Guest;
+use crate::app::{Drawn, centred_page};
 use crate::locale::messages::Msg;
 use crate::locale::{negotiated, tr};
 use crate::paths::{INSTANCES, SIGN_IN, SIGNED_OUT};
 
-/// The console's [`Pages`]: a stopped sign-in answered in plain text from
-/// the catalog, in the locale the request negotiates.
+/// The console's [`Pages`]: a stopped sign-in drawn as a page from the
+/// catalog, in the locale the request negotiates.
 #[derive(Debug, Clone)]
 pub struct SignInPages {
     /// The locale a request falls back to.
@@ -37,7 +45,6 @@ impl SignInPages {
 
 impl Pages for SignInPages {
     fn stopped(&self, parts: Parts, why: Stopped) -> impl Future<Output = Response> + Send {
-        let locale = negotiated(&parts.headers, self.locale.clone());
         let msg = match &why {
             Stopped::NotConfigured => Msg::SignInNotConfigured,
             Stopped::NoSignInPending => Msg::NoSignInPending,
@@ -51,8 +58,23 @@ impl Pages for SignInPages {
             Stopped::Full => Msg::SessionsFull,
             _ => Msg::SessionUnreadable,
         };
-        let text = tr(&locale, msg);
-        std::future::ready((why.status(), [(CACHE_CONTROL, "no-store")], text).into_response())
+        let status = why.status();
+        let page = parts
+            .extensions
+            .get::<ConsoleState>()
+            .cloned()
+            .zip(error_status(status))
+            .map(|(state, shown)| stopped_page(&Guest::of(state, &parts), (shown, status), msg));
+        // NOTE: FerroUI 0.6.14 `error_page::Status` draws 400, 403, 404 and 500 alone, so a 401,
+        // 502 or 503 stop keeps its status and the catalog's words as plain text.
+        let mut answer = page.unwrap_or_else(|| {
+            let locale = negotiated(&parts.headers, self.locale.clone());
+            (status, tr(&locale, msg)).into_response()
+        });
+        answer
+            .headers_mut()
+            .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        std::future::ready(answer)
     }
 
     fn session_gone(&self, parts: &Parts) -> String {
@@ -73,4 +95,36 @@ impl Pages for SignInPages {
     fn home(&self) -> &'static str {
         INSTANCES
     }
+}
+
+/// The FerroUI error status that draws the HTTP status `status`, `None`
+/// for one FerroUI draws no page for.
+fn error_status(status: StatusCode) -> Option<Status> {
+    [Status::BadRequest, Status::Forbidden, Status::Fault]
+        .into_iter()
+        .find(|shown| StatusCode::from_u16(shown.code()).is_ok_and(|code| code == status))
+}
+
+/// The page of a sign-in or a launch that stopped, in FerroUI's centred
+/// layout for `guest`: its status `shown` and why in the catalog's words
+/// `msg`, with the way back to the sign-in, answered with `answered`.
+fn stopped_page(guest: &Guest, (shown, answered): (Status, StatusCode), msg: Msg) -> Response {
+    let locale = &guest.locale;
+    let title = tr(locale, Msg::SignInStoppedTitle);
+    let drawn = error_page(
+        locale,
+        ErrorPage {
+            status: shown,
+            title: title.clone(),
+            body: Html::text(tr(locale, msg)),
+            hint: None,
+            ways: vec![Way {
+                label: tr(locale, Msg::BackToSignIn),
+                href: String::from(SIGN_IN),
+                glyph: Some(Glyph::LOG_IN),
+            }],
+            detail: None,
+        },
+    );
+    centred_page(guest, Drawn::new(title, drawn).with_status(answered))
 }

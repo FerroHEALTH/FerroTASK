@@ -497,3 +497,19 @@ pub(crate) async fn smart_configuration(base: &MockServer, server: &str) {
         .mount(base)
         .await;
 }
+
+impl Console {
+    /// Starts a standalone sign-in and answers the cookie of the sign-in it
+    /// leaves pending, as `name=value`.
+    pub(crate) async fn begin_sign_in(&self) -> String {
+        let (begun, _) = self
+            .send(
+                Request::get(ferrohealth_session::paths::LOGIN)
+                    .body(Body::empty())
+                    .expect("the test step succeeds"),
+            )
+            .await;
+        assert_eq!(StatusCode::SEE_OTHER, begun.status(), "the sign-in begins");
+        first_cookie(&begun)
+    }
+}

@@ -389,6 +389,10 @@ provider-did-not-sign-in = The provider did not sign you in.
 launch-incomplete = The launch carried no EHR address or no launch value. Open the console again from the EHR.
 # An EHR launch from an EHR the console does not take a launch from.
 launch-not-trusted = The console does not take a launch from this EHR.
+# The heading of a sign-in or a launch that stopped.
+sign-in-stopped-title = The sign-in stopped
+# The way from a stopped sign-in back to the sign-in page.
+back-to-sign-in = Back to the sign-in
 # The ID Token did not verify.
 id-token-did-not-verify = The provider's answer did not pass the console's checks.
 # The code exchange did not complete.
