@@ -36,6 +36,7 @@ use crate::locale::messages::Msg;
 pub mod data;
 pub mod modules;
 pub mod plans;
+pub mod resource;
 pub mod spec;
 pub mod values;
 pub mod wire;
@@ -455,12 +456,13 @@ mod tests {
         reason = "the tests compare the draft's JSON the forms write"
     )]
 
+    use ferrohealth_ui::view::tree_form::pointer::Pointer;
     use ferrohealth_ui::view::tree_form::posted::PostedChild;
     use openehr_proc::draft::proc_2_0::binding::validation_report::ValidationReport;
     use serde_json::Value;
 
     use super::{
-        Authored, Authorship, authored_state, compose, findings, next_version, open, spec,
+        Authored, Authorship, authored_state, compose, findings, next_version, open, spec, wire,
     };
     use crate::locale::messages::Msg;
 
@@ -581,6 +583,70 @@ mod tests {
             "defining_code": {"terminology_id": {"value": "local"}, "code_string": "at1"}
         });
         assert!(open(Authored::WorkPlan, &coded.to_string(), None).is_err());
+    }
+
+    #[test]
+    fn a_hash_member_that_does_not_read_is_named_by_its_place() {
+        let specs = Authored::WorkPlan.specs();
+        let mut numbered = json(EVERY_PLAN);
+        numbered["description"]["other_details"]["audience"] = serde_json::json!(3);
+        assert!(open(Authored::WorkPlan, &numbered.to_string(), None).is_err());
+        let description = |mut plan: Value| {
+            let mut described = plan["description"].take();
+            if let Some(members) = described.as_object_mut() {
+                members.retain(|key, _| key != "original_author" && key != "lifecycle_state");
+            }
+            described
+        };
+        let at = Pointer::root().child("description");
+        let refused = wire::from_json(
+            specs,
+            &description(numbered),
+            &["RESOURCE_DESCRIPTION"],
+            &at,
+        )
+        .expect_err("a number is no text");
+        assert_eq!("/description/other_details/audience", refused.to_string());
+        let mut listed = json(EVERY_PLAN);
+        listed["description"]["references"] = serde_json::json!(["A synthetic reference."]);
+        let refused = wire::from_json(specs, &description(listed), &["RESOURCE_DESCRIPTION"], &at)
+            .expect_err("a list is no hash");
+        assert_eq!("/description/references", refused.to_string());
+    }
+
+    #[test]
+    fn two_entries_of_one_hash_with_the_same_key_are_refused_on_the_second() {
+        let mut root = open(Authored::WorkPlan, EVERY_PLAN, None).expect("the form draws the plan");
+        let Some((_, PostedChild::One(description))) = root
+            .children
+            .iter_mut()
+            .find(|(key, _)| key == "description")
+        else {
+            panic!("the plan has its description");
+        };
+        let Some((_, PostedChild::List(entries))) = description
+            .children
+            .iter_mut()
+            .find(|(key, _)| key == "references")
+        else {
+            panic!("the description has its references");
+        };
+        let mut twin = entries[1].clone();
+        twin.values.retain(|(key, _)| key != "key");
+        twin.values.push((String::from("key"), String::from("1")));
+        entries[1] = twin;
+        let refused = compose(
+            Authored::WorkPlan,
+            &root,
+            &Authorship::new("Synthetic Author"),
+        )
+        .expect_err("a key used twice is refused");
+        assert_eq!(1, refused.len());
+        assert_eq!(
+            "/description/references/1/key",
+            refused[0].pointer.to_string()
+        );
+        assert_eq!(Msg::AuthoringFindingDuplicateKey, refused[0].words);
     }
 
     #[test]
