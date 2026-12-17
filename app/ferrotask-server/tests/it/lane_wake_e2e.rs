@@ -16,7 +16,7 @@ use ferrotask_store::wake;
 use sqlx::postgres::PgListener;
 use uuid::Uuid;
 
-use crate::deploy_e2e::run as sql;
+use crate::deploy_e2e::run_sql;
 use crate::settings_e2e::{admitted, stores};
 
 /// A listener on `channel` of `store`.
@@ -44,7 +44,7 @@ async fn a_point_made_or_released_while_the_commit_lane_rests_wakes_it_and_its_c
     assert_eq!(None, at_rest.at, "no point waits");
 
     let id = Uuid::now_v7();
-    sql(
+    run_sql(
         &stores.owner,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
@@ -61,7 +61,7 @@ async fn a_point_made_or_released_while_the_commit_lane_rests_wakes_it_and_its_c
         "a point made wakes the lane"
     );
 
-    sql(
+    run_sql(
         &stores.owner,
         format!(
             "UPDATE commit_point SET claimed_by = 'replica-a', \
@@ -77,7 +77,7 @@ async fn a_point_made_or_released_while_the_commit_lane_rests_wakes_it_and_its_c
     let left = leased.at.unwrap().duration_since(leased.now).as_secs_f64();
     assert!((50.0..=60.0).contains(&left), "the lease holds it: {left}");
 
-    sql(
+    run_sql(
         &stores.owner,
         format!(
             "UPDATE commit_point SET claimed_by = NULL, claimed_until = NULL, attempts = 1, \

@@ -13,9 +13,7 @@ use ferrotask_engine::exit::{self, Exit, Exited, Settled, SettledItem};
 use ferrotask_engine::group::aggregate::{Member, Progress};
 use ferrotask_engine::history::Attribution;
 use ferrotask_engine::lifecycle::Necessity;
-use ferrotask_engine::lifecycle::{
-    self, Cause, Commits, EngineMove, Item as LifecycleItem, Task, WorkedBy,
-};
+use ferrotask_engine::lifecycle::{self, Cause, Commits, EngineMove, Task, WorkedBy};
 use ferrotask_engine::moves::Stamp;
 use ferrotask_engine::moves::hold::{self, Answerer};
 use ferrotask_engine::phase::{plan_item, repeat_of};
@@ -191,7 +189,7 @@ pub(super) fn join_step(run: &mut Run, step: &Value) -> Result<Value, String> {
         Ok(joined) => joined,
         Err(error) => return Ok(serde_json::json!({ "error": error.to_string() })),
     };
-    let person = LifecycleItem::Task(Task {
+    let person = lifecycle::Item::Task(Task {
         worked_by: WorkedBy::Person,
         commits: Commits::NotToEhr,
     });

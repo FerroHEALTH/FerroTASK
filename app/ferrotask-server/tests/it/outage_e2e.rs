@@ -10,7 +10,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ferrotask_cdr::adapter::ItsRestCdr;
-use ferrotask_cdr::feed::{ItsRestFeed, Reader as FeedReader};
+use ferrotask_cdr::feed::ItsRestFeed;
 use ferrotask_engine::change::FeedDomain;
 use ferrotask_store::feed;
 use ferrotask_testkit::containers::cdr;
@@ -49,7 +49,7 @@ async fn events_committed_during_an_outage_are_processed_after_it_by_the_feed_an
     let at = Arc::new(Mutex::new(Some(up.clone())));
     let adapter = switchable(&at);
     let lane = lane(&stores, adapter.clone());
-    let source = ItsRestFeed::new(adapter, FeedReader::new(READER).unwrap());
+    let source = ItsRestFeed::new(adapter, ferrotask_cdr::feed::Reader::new(READER).unwrap());
     lane.poll().await.unwrap();
     lane.round(&source, FeedDomain::Clinical).await.unwrap();
     let before = feed::position(stores.application.pool(), FeedDomain::Clinical)

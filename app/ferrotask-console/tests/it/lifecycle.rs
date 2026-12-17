@@ -21,9 +21,7 @@ use wiremock::matchers::{
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::governance::json;
-use crate::support::{
-    Console, FIRST_TOKEN, assert_no_error_body, bearer, coded_problem, header as answered,
-};
+use crate::support::{Console, FIRST_TOKEN, assert_no_error_body, bearer, coded_problem};
 
 /// The namespace and concept of the synthetic decision module.
 pub(crate) const MODULE_BASE: &str = "org.example::synthetic_module.v";
@@ -188,7 +186,7 @@ pub(crate) fn report() -> LoadReport {
 
 /// The location `response` redirects to.
 pub(crate) fn location(response: &http::Response<()>) -> &str {
-    answered(response, "location")
+    crate::support::header(response, "location")
 }
 
 #[tokio::test]

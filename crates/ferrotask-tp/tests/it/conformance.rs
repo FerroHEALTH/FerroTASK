@@ -64,9 +64,7 @@ use openehr_cds::draft::cds_3_0::module::module_kind::ModuleKind;
 use serde_json::Value;
 
 use ferrotask_engine::execution::{Act, Caller, Source};
-use ferrotask_engine::lifecycle::{
-    self, Cause, Commits, EngineMove, Item as LifecycleItem, Task, WorkedBy,
-};
+use ferrotask_engine::lifecycle::{self, Cause, Commits, EngineMove, Task, WorkedBy};
 use ferrotask_engine::phase::Supplied;
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -506,7 +504,7 @@ fn transition_step(run: &mut Run, step: &Value) -> Result<Value, String> {
             .ok_or_else(|| format!("no execution {number} of {item}"))?,
         None => latest(run, item)?,
     };
-    let person = LifecycleItem::Task(Task {
+    let person = lifecycle::Item::Task(Task {
         worked_by: WorkedBy::Person,
         commits: Commits::NotToEhr,
     });

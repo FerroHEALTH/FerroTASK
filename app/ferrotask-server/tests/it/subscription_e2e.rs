@@ -31,7 +31,7 @@ use uuid::Uuid;
 use reqwest::Method;
 
 use crate::api_e2e::{case, code};
-use crate::deploy_e2e::run as sql;
+use crate::deploy_e2e::run_sql;
 use crate::settings_e2e::{Stores, admitted, stores};
 
 /// The definition the execution runs.
@@ -82,7 +82,7 @@ async fn append(stores: &Stores, execution: Uuid, events: &[&dyn Fn(i64) -> Exec
 /// A group execution of [`DEFINITION`].
 async fn execution(stores: &Stores) -> Uuid {
     let id = Uuid::now_v7();
-    sql(
+    run_sql(
         &stores.owner,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
@@ -97,7 +97,7 @@ async fn execution(stores: &Stores) -> Uuid {
 
 /// Makes every delivery due now, as the time a retry waits for passing.
 async fn due_now(stores: &Stores) {
-    sql(
+    run_sql(
         &stores.owner,
         "UPDATE event_delivery SET next_attempt_at = clock_timestamp()".to_owned(),
     )

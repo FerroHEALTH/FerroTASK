@@ -12,7 +12,7 @@ use ferrotask_engine::execution::Act;
 use ferrotask_engine::group::aggregate::{self, Member, Progress, Shape};
 use ferrotask_engine::group::{choice, discretionary};
 use ferrotask_engine::lifecycle::{
-    self, Cause, Commits, Enclosing, EngineMove, Item as LifecycleItem, Necessity, Task, WorkedBy,
+    self, Cause, Commits, Enclosing, EngineMove, Necessity, Task, WorkedBy,
 };
 use ferrotask_engine::perform;
 use ferrotask_engine::phase::plan_item;
@@ -142,7 +142,7 @@ pub(super) fn aggregate_step(run: &mut Run, step: &Value) -> Result<Value, Strin
             Shape::Parallel(join) => aggregate::parallel(join, &members),
         }
         .map_err(|e| e.to_string())?;
-        let person = LifecycleItem::Task(Task {
+        let person = lifecycle::Item::Task(Task {
             worked_by: WorkedBy::Person,
             commits: Commits::NotToEhr,
         });

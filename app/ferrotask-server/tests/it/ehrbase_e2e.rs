@@ -20,7 +20,7 @@ use ferrohealth_smart::client::{ClientCredentials, Endpoint};
 use ferrotask_cdr::adapter::{Config, client_tls};
 use ferrotask_cdr::capability::RESTRICTION_BINDS_SYSTEM;
 use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
-use ferrotask_cdr::feed::{ItsRestFeed, Reader as FeedReader};
+use ferrotask_cdr::feed::ItsRestFeed;
 use ferrotask_engine::change::FeedDomain;
 use ferrotask_server::change::Stopped;
 use ferrotask_server::declaration::{CdrDeclaration, Declaration, outcome};
@@ -62,7 +62,7 @@ async fn without_a_change_feed_a_round_stops_with_the_feed_unavailable() {
     let adapter = adapter(&cdr);
     let lane = reading(&stores, adapter.clone()).await;
     seeded(&cdr, 1, 2).await;
-    let source = ItsRestFeed::new(adapter, FeedReader::new(READER).unwrap());
+    let source = ItsRestFeed::new(adapter, ferrotask_cdr::feed::Reader::new(READER).unwrap());
     for domain in FeedDomain::ALL {
         let round = lane.round(&source, domain).await.unwrap();
         assert_eq!(

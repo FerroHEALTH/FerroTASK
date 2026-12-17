@@ -28,7 +28,7 @@ use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_server::scheduler::{FIRINGS_PER_TICK, Scheduler, Service};
-use ferrotask_server::settings::migrate::run as seed_settings;
+use ferrotask_server::settings::migrate;
 use ferrotask_store::executor;
 use ferrotask_store::store::Store;
 use ferrotask_store::subject::{self, Keyring};
@@ -46,7 +46,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use crate::deploy_e2e::run as sql;
+use crate::deploy_e2e::run_sql;
 use crate::executing::{kek, lookup};
 use crate::settings_e2e::{Stores, admitted, stores};
 
@@ -128,7 +128,7 @@ fn focused(subject_kind: &str) -> WorkPlan {
 /// hexadecimal.
 async fn approved(stores: &Stores, plan: &WorkPlan) -> String {
     let canonical = hex::encode(serde_json::to_vec(plan).unwrap());
-    sql(
+    run_sql(
         &stores.owner,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
@@ -273,7 +273,7 @@ fn replica(stores: &Stores, cdr: &str, token: &str) -> Scheduler {
 
 async fn seeded() -> Stores {
     let stores = stores().await;
-    seed_settings(&stores.owner, &stores.lane(&stores.owner))
+    migrate::run(&stores.owner, &stores.lane(&stores.owner))
         .await
         .unwrap();
     stores
@@ -334,7 +334,7 @@ async fn a_firing_s_statements_stay_flat_and_a_batch_opens_its_keys_once() {
         return;
     }
     let stores = seeded().await;
-    sql(
+    run_sql(
         &stores.owner,
         "CREATE EXTENSION IF NOT EXISTS pg_stat_statements".to_owned(),
     )

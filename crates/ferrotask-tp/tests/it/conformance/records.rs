@@ -11,9 +11,7 @@ use serde_json::Value;
 use ferrotask_engine::execution::{
     Act, Attempt, Concept, Loaded, OpenTask, Replace, Retry, Work, replace, retry,
 };
-use ferrotask_engine::lifecycle::{
-    self, Cause, Commits, Enclosing, Item as LifecycleItem, Task, WorkedBy,
-};
+use ferrotask_engine::lifecycle::{self, Cause, Commits, Enclosing, Task, WorkedBy};
 use ferrotask_engine::patient;
 use ferrotask_testkit::cdr::FixtureCdr;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -62,7 +60,7 @@ pub(super) fn commit_step(run: &mut Run, step: &Value) -> Result<Value, String> 
         Ok(entries) => entries,
         Err(refusal) => return Ok(serde_json::json!({ "error": refusal.to_string() })),
     };
-    let person = LifecycleItem::Task(Task {
+    let person = lifecycle::Item::Task(Task {
         worked_by: WorkedBy::Person,
         commits: Commits::ToEhr,
     });
