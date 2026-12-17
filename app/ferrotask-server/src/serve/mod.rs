@@ -496,12 +496,18 @@ fn policy(
     }
 }
 
-/// Lets each of `lanes` finish within `bound`, the scheduler first and the
-/// journal publisher last.
+/// Lets each lane finish within `bound`: the `scheduler` first, then the
+/// `cdr_lanes`, and the journal `publisher` last, each ending the round or
+/// pass in hand once the stop is set.
 async fn finish_lanes(
-    lanes: Vec<(tokio::task::JoinHandle<()>, &'static str)>,
+    scheduler: tokio::task::JoinHandle<()>,
+    cdr_lanes: Vec<(tokio::task::JoinHandle<()>, &'static str)>,
+    publisher: tokio::task::JoinHandle<()>,
     bound: std::time::Duration,
 ) {
+    let lanes = std::iter::once((scheduler, "the scheduler"))
+        .chain(cdr_lanes)
+        .chain(std::iter::once((publisher, "the journal publisher")));
     // NOTE: docs/architecture.md section 9.4: an attempt cut off rolls its claim back, and the next claim asks the CDR for the key first.
     for (task, what) in lanes {
         let _finished = finish(task, bound, what).await;
@@ -643,10 +649,7 @@ pub async fn serve(
         .await
         .map(|_drained| ())
         .map_err(ServeError::Serve);
-    let lanes = std::iter::once((scheduler, "the scheduler"))
-        .chain(cdr_lanes)
-        .chain(std::iter::once((publisher, "the journal publisher")));
-    finish_lanes(lanes.collect(), shutdown_timeout).await;
+    finish_lanes(scheduler, cdr_lanes, publisher, shutdown_timeout).await;
     for task in std::iter::once(follower).chain(report) {
         task.abort();
     }
