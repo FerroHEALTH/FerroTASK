@@ -27,22 +27,29 @@ pub struct Mark {
     pub artefact_hash: Option<Vec<u8>>,
 }
 
-/// Marks the module `artefact_hash` of the subject `key_id`, inside `tx`;
-/// a mark already standing stays one.
+/// Marks, in one statement inside `tx`, each module of `marks` for its subject.
+///
+/// Each mark is a subject key and the module's content hash. A mark
+/// already standing, or named twice, stays one, and the new marks take
+/// their ids in the order of `marks`. An empty run runs no statement.
 ///
 /// # Errors
 ///
 /// Returns the failing statement's error.
-pub async fn mark(
-    tx: &mut PgConnection,
-    key_id: Uuid,
-    artefact_hash: &[u8],
-) -> Result<(), sqlx::Error> {
+pub async fn mark(tx: &mut PgConnection, marks: &[(Uuid, &[u8])]) -> Result<(), sqlx::Error> {
+    if marks.is_empty() {
+        return Ok(());
+    }
+    let (key_ids, artefact_hashes): (Vec<Uuid>, Vec<&[u8]>) = marks.iter().copied().unzip();
     sqlx::query(
-        "INSERT INTO reevaluation (key_id, artefact_hash) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        "INSERT INTO reevaluation (key_id, artefact_hash) \
+         SELECT key_id, artefact_hash \
+         FROM unnest($1::uuid[], $2::bytea[]) WITH ORDINALITY AS run (key_id, artefact_hash, place) \
+         ORDER BY place \
+         ON CONFLICT DO NOTHING",
     )
-    .bind(key_id)
-    .bind(artefact_hash)
+    .bind(key_ids)
+    .bind(artefact_hashes)
     .execute(&mut *tx)
     .await?;
     Ok(())

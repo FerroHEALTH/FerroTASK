@@ -264,6 +264,14 @@ async fn a_page_makes_its_subject_keys_and_marks_in_its_own_transaction() {
         "the page's transaction writes every key of its three events, and no other transaction writes one"
     );
     assert_eq!((3, 3), written(&mut tx, "reevaluation").await);
+    let statements: i64 = sqlx::query_scalar("SELECT count(DISTINCT cmin::text) FROM reevaluation")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        1, statements,
+        "the page's transaction writes the marks of its three events in one statement"
+    );
     tx.commit().await.unwrap();
     let writers: i64 = sqlx::query_scalar("SELECT count(DISTINCT xmin::text) FROM subject_key")
         .fetch_one(stores.application.pool())
