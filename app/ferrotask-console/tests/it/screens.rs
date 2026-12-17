@@ -6,7 +6,7 @@
 //! to the console's own list of its pages, [`Page::ALL`], so a page the
 //! router serves with no journey or no screenshot fails the suite.
 
-use ferrohealth_session::paths::{LAUNCH, LOGIN};
+use ferrohealth_session::paths::{CALLBACK, LAUNCH, LOGIN};
 use ferrotask_console::paths::Page;
 use http::StatusCode;
 
@@ -44,6 +44,8 @@ pub(crate) enum Entry {
     Operator,
     /// With no session.
     Guest,
+    /// With a standalone sign-in pending and no session.
+    SignInPending,
     /// Through a SMART App Launch 2.2.0 sign-in at the `wiremock` OpenID
     /// Provider, the screen being the page it lands on.
     Launch(Launch),
@@ -93,6 +95,7 @@ impl Entry {
         match self {
             Self::Operator => operator.to_owned(),
             Self::Guest => String::new(),
+            Self::SignInPending => console.begin_sign_in().await,
             Self::Launch(launch) => {
                 let (cookie, _, landing) = console
                     .sign_in_through(&launch.start(console), "Example Operator", FIRST_TOKEN, "")
@@ -105,6 +108,44 @@ impl Entry {
             }
         }
     }
+}
+
+/// The screens of a sign-in or a launch the console stops, each the page
+/// that says why with its status: an EHR launch with no `iss` or `launch`,
+/// one from an `iss` FerroTASK does not trust (SMART App Launch 2.2.0, App
+/// Launch, Launch App: EHR Launch), and a callback whose `state` is not
+/// the pending sign-in's.
+fn refusal_screens() -> Vec<Screen> {
+    [
+        (
+            "launch-incomplete",
+            String::from(LAUNCH),
+            Entry::Guest,
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "launch-untrusted",
+            format!("{LAUNCH}?iss=https://ehr.example.org/fhir&launch={LAUNCH_VALUE}"),
+            Entry::Guest,
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            "sign-in-state-mismatch",
+            format!("{CALLBACK}?code=synthetic-code&state=synthetic-other-state"),
+            Entry::SignInPending,
+            StatusCode::BAD_REQUEST,
+        ),
+    ]
+    .into_iter()
+    .map(|(image, address, entry, status)| Screen {
+        image,
+        page: None,
+        address,
+        entry,
+        status,
+        marked: None,
+    })
+    .collect()
 }
 
 /// The screens of the two launches, each the page it lands on.
@@ -282,6 +323,7 @@ pub(crate) fn screens() -> Vec<Screen> {
         });
     }
     screens.extend(launch_screens());
+    screens.extend(refusal_screens());
     screens
 }
 

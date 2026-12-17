@@ -252,3 +252,28 @@ fn a_patient_or_launch_scope_is_refused() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_refused_launch_is_a_page_with_its_status_and_the_way_back_to_the_sign_in() {
+    let console = Console::start().await;
+    for (target, status) in [
+        (String::from("/launch"), StatusCode::BAD_REQUEST),
+        (
+            format!("/launch?iss=https://ehr.example.org/fhir&launch={LAUNCH}"),
+            StatusCode::FORBIDDEN,
+        ),
+    ] {
+        let (answered, _, body) = open(&console, &target).await;
+        assert_eq!(status, answered, "{target}");
+        assert!(body.contains("<h1"), "{target} draws its heading");
+        assert!(body.contains("The sign-in stopped"), "{target}: {body}");
+        assert!(
+            body.contains(&format!("· {}", status.as_u16())),
+            "{target} names its status"
+        );
+        assert!(
+            body.contains("href=\"/sign-in\""),
+            "{target} leads back to the sign-in"
+        );
+    }
+}

@@ -27,9 +27,9 @@ use serde_json::json;
 
 use crate::browser::chromedriver::{CHROME_ENV, Chromedriver, installed};
 
-/// The session cookie the console sets, without the `__Host-` prefix of a
-/// console on HTTPS.
-const SESSION_COOKIE: &str = "ferrotask_console_session";
+/// The cookies of a session and of a pending sign-in the console sets,
+/// without the `__Host-` prefix of a console on HTTPS.
+const SESSION_COOKIES: [&str; 2] = ["ferrotask_console_session", "ferrotask_console_sign_in"];
 
 /// How long a wait keeps trying before the journey fails.
 pub(crate) const WAIT: Duration = Duration::from_secs(30);
@@ -220,15 +220,15 @@ impl Browser {
         .await;
     }
 
-    /// Hands the browser the session cookie `cookie` (`name=value`) for the
-    /// console at `origin`, or takes it away when `cookie` is empty.
+    /// Hands the browser the session or pending sign-in cookie `cookie`
+    /// (`name=value`) for the console at `origin`, after taking away any it
+    /// held, and holds none when `cookie` is empty.
     pub(crate) async fn session(&self, origin: &str, cookie: &str) {
         let url = format!("{origin}/");
-        self.devtools(
-            "Network.deleteCookies",
-            json!({ "name": SESSION_COOKIE, "url": url }),
-        )
-        .await;
+        for name in SESSION_COOKIES {
+            self.devtools("Network.deleteCookies", json!({ "name": name, "url": url }))
+                .await;
+        }
         if let Some((name, value)) = cookie.split_once('=') {
             self.devtools(
                 "Network.setCookie",
