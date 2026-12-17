@@ -17,7 +17,7 @@ use ferrohealth_ui::view::tree_form::pointer::Pointer;
 use ferrohealth_ui::view::tree_form::posted::{PostedChild, PostedNode};
 use ferrohealth_ui::view::tree_form::{CHECK, LIST, NODE};
 use ferrotask_console::authoring::spec::Shape;
-use ferrotask_console::authoring::{self, Authored};
+use ferrotask_console::authoring::{Authored, definition};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use http::StatusCode;
 use serde_json::Value;
@@ -95,7 +95,7 @@ fn posted(form: Authored, node: &PostedNode, at: &Pointer, pairs: &mut Vec<(Stri
 /// The post of the form of `form` holding the definition `text`, then the
 /// button `intent`.
 fn post_of(form: Authored, text: &str, intent: &str) -> Vec<(String, String)> {
-    let root = authoring::open(form, text, None).expect("the form draws the definition");
+    let root = definition::open(form, text, None).expect("the form draws the definition");
     let mut pairs = Vec::new();
     posted(form, &root, &Pointer::root(), &mut pairs);
     pairs.push((String::from("intent"), intent.to_owned()));
