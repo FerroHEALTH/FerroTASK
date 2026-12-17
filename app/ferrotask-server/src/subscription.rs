@@ -120,10 +120,10 @@ impl Deliveries {
         mut stop: tokio::sync::watch::Receiver<bool>,
     ) {
         let Some(wake) = Wake::after_first_read(
+            ferrotask_store::wake::DELIVERY,
             settings.read(),
             &mut stop,
             &self.store,
-            ferrotask_store::wake::DELIVERY,
         )
         .await
         else {

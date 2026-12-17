@@ -241,10 +241,10 @@ impl Lane {
         mut stop: tokio::sync::watch::Receiver<bool>,
     ) {
         let Some(written) = Wake::after_first_read(
+            ferrotask_store::wake::JOURNAL,
             settings.read(),
             &mut stop,
             &self.store,
-            ferrotask_store::wake::JOURNAL,
         )
         .await
         else {

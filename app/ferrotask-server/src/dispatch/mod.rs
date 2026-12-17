@@ -549,10 +549,10 @@ async fn run<C: CdrPort<Error = CdrError> + Sync>(
     mut stop: tokio::sync::watch::Receiver<bool>,
 ) {
     let Some(wake) = Wake::after_first_read(
+        ferrotask_store::wake::DISPATCH,
         cancellations.channel.cache.read(),
         &mut stop,
         &cancellations.store,
-        ferrotask_store::wake::DISPATCH,
     )
     .await
     else {

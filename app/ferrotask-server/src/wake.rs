@@ -52,10 +52,10 @@ impl Wake {
     /// while the listener cannot connect; `None` when `stop` is set first,
     /// so the lane ends having run no round ([`first_read`]).
     pub(crate) async fn after_first_read(
+        channel: &'static str,
         read: impl Future<Output = ()>,
         stop: &mut watch::Receiver<bool>,
         store: &Store,
-        channel: &'static str,
     ) -> Option<Self> {
         if !first_read(read, stop).await {
             return None;

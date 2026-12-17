@@ -154,10 +154,10 @@ impl CommitLane {
     /// after [`crate::scheduler::TICK`].
     pub async fn run(self, mut stop: watch::Receiver<bool>) {
         let Some(wake) = Wake::after_first_read(
+            ferrotask_store::wake::COMMIT,
             self.settings.read(),
             &mut stop,
             &self.store,
-            ferrotask_store::wake::COMMIT,
         )
         .await
         else {

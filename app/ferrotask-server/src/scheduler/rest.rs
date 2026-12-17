@@ -25,7 +25,7 @@ impl Scheduler {
     /// when the store notifies a change.
     pub async fn run(self, settings: Arc<SettingsCache>, mut stop: watch::Receiver<bool>) {
         let Some(wake) =
-            Wake::after_first_read(settings.read(), &mut stop, &self.store, timer::DUE_CHANNEL)
+            Wake::after_first_read(timer::DUE_CHANNEL, settings.read(), &mut stop, &self.store)
                 .await
         else {
             return;
