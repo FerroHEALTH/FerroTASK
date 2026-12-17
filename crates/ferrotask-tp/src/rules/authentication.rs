@@ -112,11 +112,22 @@ fn canonical_bytes(definition: &ProcDefinition) -> Option<Vec<u8>> {
 /// `canonical` is its canonical bytes and `authentication` its
 /// `authentication` member as RFC 8785 JSON. A definition not `published`
 /// may be executed, and a published one only with an approval of its digest
-/// (PROC 2.0.0 draft, "Approval and publication"; `P-NOT-APPROVED`).
+/// (PROC 2.0.0 draft, "Approval and publication"; `P-NOT-APPROVED`). A
+/// state outside the five of "Definition identifiers" is not approved.
 #[must_use]
 pub fn approved(state: Option<&str>, canonical: &[u8], authentication: Option<&[u8]>) -> bool {
-    if state.and_then(LifecycleState::named) != Some(LifecycleState::Published) {
-        return true;
+    match state.map(LifecycleState::named) {
+        None
+        | Some(Some(
+            LifecycleState::Development
+            | LifecycleState::ReleaseCandidate
+            | LifecycleState::Deprecated
+            | LifecycleState::Rejected,
+        )) => return true,
+        // NOTE: PROC 2.0.0 draft, "Definition identifiers": a spelling outside the
+        // five lifecycle states names no state, so it fails closed.
+        Some(None) => return false,
+        Some(Some(LifecycleState::Published)) => {}
     }
     let Some(authentication) = authentication
         .and_then(|bytes| serde_json::from_slice::<ArtefactAuthentication>(bytes).ok())

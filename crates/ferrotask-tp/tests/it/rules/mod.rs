@@ -569,3 +569,55 @@ fn d9_an_execution_needs_an_approval_of_the_published_digest() {
         "a candidate needs none"
     );
 }
+
+#[test]
+fn d9_each_state_but_published_needs_no_approval_to_execute() {
+    use ferrotask_operator_api::lifecycle::LifecycleState;
+    use ferrotask_tp::canonical::artefact_bytes;
+    use ferrotask_tp::rules::authentication::approved;
+    let canonical = artefact_bytes(&crate::support::published()).unwrap();
+    for state in [
+        LifecycleState::Development,
+        LifecycleState::ReleaseCandidate,
+        LifecycleState::Deprecated,
+        LifecycleState::Rejected,
+    ] {
+        assert!(
+            approved(Some(state.as_str()), &canonical, None),
+            "{} needs no approval",
+            state.as_str()
+        );
+    }
+}
+
+#[test]
+fn d9_a_published_definition_executes_only_with_its_approval() {
+    use ferrotask_operator_api::lifecycle::LifecycleState;
+    use ferrotask_tp::canonical::{artefact_bytes, authentication_bytes};
+    use ferrotask_tp::rules::authentication::approved;
+    let document = crate::support::published();
+    let canonical = artefact_bytes(&document).unwrap();
+    let authentication = authentication_bytes(&document).unwrap();
+    let published = Some(LifecycleState::Published.as_str());
+    assert!(approved(published, &canonical, authentication.as_deref()));
+    assert!(!approved(published, &canonical, None), "no authentication");
+}
+
+#[test]
+fn d9_a_state_outside_the_five_is_not_approved() {
+    use ferrotask_tp::canonical::{artefact_bytes, authentication_bytes};
+    use ferrotask_tp::rules::authentication::approved;
+    let document = crate::support::published();
+    let canonical = artefact_bytes(&document).unwrap();
+    let authentication = authentication_bytes(&document).unwrap();
+    for spelling in ["retired", "Published", "draft", ""] {
+        assert!(
+            !approved(Some(spelling), &canonical, None),
+            "{spelling:?} names no state, so no approval"
+        );
+        assert!(
+            !approved(Some(spelling), &canonical, authentication.as_deref()),
+            "{spelling:?} names no state, even with an approval of the digest"
+        );
+    }
+}
