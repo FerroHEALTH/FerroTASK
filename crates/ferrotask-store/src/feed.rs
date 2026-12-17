@@ -5,7 +5,7 @@
 //! events up to it (`docs/architecture.md` sections 8.1, 8.5 and 9.3).
 //!
 //! [`apply`] takes a page of one feed domain in one transaction: it hands
-//! each commit to the [`ChangeSink`], turns each `erase` event into an
+//! each run of consecutive commits to the [`ChangeSink`], turns each `erase` event into an
 //! erasure request journalled under the application key (or, while the
 //! sink cannot be written, into an `erase_event_pending` row, which is no
 //! control-plane change), and moves `feed_position` to the page's last
@@ -106,12 +106,13 @@ impl Position {
 /// which re-evaluates the subscriptions an event can affect, inside the
 /// transaction that moves the position.
 pub trait ChangeSink: Sync {
-    /// Applies the commit `event` inside `tx`; delivery is at least once, so
-    /// an event applied again has no further effect.
+    /// Applies `events`, consecutive commits of one page in page order,
+    /// inside `tx`; delivery is at least once, so an event applied again has
+    /// no further effect.
     fn apply(
         &self,
         tx: &mut PgConnection,
-        event: &ChangeEvent,
+        events: &[ChangeEvent],
     ) -> impl Future<Output = Result<(), FeedError>> + Send;
 }
 
@@ -242,8 +243,9 @@ async fn queue(tx: &mut PgConnection, key_id: Uuid, appended: &Appended) -> Resu
 /// and moves the position to its last `seq`, in one transaction; returns
 /// the new position.
 ///
-/// Party events are taken without action. A clinical commit goes to
-/// `sink`. An `erase` event for an EHR FerroTASK holds a key for becomes an
+/// Party events are taken without action. Each run of consecutive
+/// clinical commits goes to `sink` as one call, in page order with the
+/// `erase` events between the runs. An `erase` event for an EHR FerroTASK holds a key for becomes an
 /// erasure request journalled under the application key while the journal
 /// takes it, and an `erase_event_pending` row while it does not, so a sink
 /// outage never holds the feed back; one for an EHR with no key queues
@@ -298,15 +300,21 @@ pub async fn apply(
         if event.domain != domain || last.is_some_and(|p| seq <= p) {
             return Err(FeedError::OutOfOrder);
         }
-        match (domain, event.kind) {
-            (FeedDomain::Party, _) => {}
-            (FeedDomain::Clinical, EventKind::Commit) if scanning => {}
-            (FeedDomain::Clinical, EventKind::Commit) => sink.apply(&mut tx, event).await?,
-            (FeedDomain::Clinical, EventKind::Erase) => {
-                erase(&mut tx, event, erasures, journal_open, domain.as_str(), seq).await?;
+        last = Some(seq);
+    }
+    for run in events.chunk_by(|one, next| one.kind == next.kind) {
+        let kind = run.first().map(|event| event.kind);
+        match (domain, kind) {
+            (FeedDomain::Party, _) | (FeedDomain::Clinical, None) => {}
+            (FeedDomain::Clinical, Some(EventKind::Commit)) if scanning => {}
+            (FeedDomain::Clinical, Some(EventKind::Commit)) => sink.apply(&mut tx, run).await?,
+            (FeedDomain::Clinical, Some(EventKind::Erase)) => {
+                for event in run {
+                    let seq = to_i64(event.seq.ok_or(FeedError::OutOfOrder)?)?;
+                    erase(&mut tx, event, erasures, journal_open, domain.as_str(), seq).await?;
+                }
             }
         }
-        last = Some(seq);
     }
     let moved = if scanning {
         "UPDATE feed_position SET scanned_seq = $2, floor_pending = (ack_floor IS NULL) \

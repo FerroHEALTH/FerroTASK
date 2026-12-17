@@ -1875,20 +1875,20 @@ identifier that resolves to the subject (8.1) is stored encrypted under
 that EHR's own key from `subject_key` (AES-256-GCM, a fresh 256-bit key
 per EHR on first use, each sealed value naming its algorithm, section 26).
 The key row is found by an HMAC of the EHR id under the lookup key, a
-deployment secret, and records that lookup key's id. Before it creates a
-row, the application role opens a short transaction of its own, before the
-evaluation's CDR calls. In it the role takes the subject-key lock in
-shared mode (`pg_advisory_xact_lock_shared`), reads the current lookup key
-id from the `lookup_key` row, and takes a per-subject advisory lock keyed
-by the first 64 bits of the EHR id's HMAC under that key. It then searches
-under every retained lookup key, so one EHR never gets two rows across key
-versions, and two evaluations of one new EHR on two replicas create one
-row. A lookup-key rotation takes the subject-key lock in exclusive mode
-(section 25.9), so the current key never changes under an insert; a
-replica that does not hold the named key refuses with a typed error. Two
-EHRs whose lock keys collide only wait for each other. FerroTASK's own
-design. The row also holds the EHR id encrypted under its own key. Every
-other row names the key by its random key id.
+deployment secret, and records that lookup key's id. An evaluation makes a
+row in a short transaction of its own before its CDR calls, the change lane
+the keys of a page of commits in the page's transaction, so a page that
+rolls back leaves none. Either takes the subject-key lock in shared mode
+(`pg_advisory_xact_lock_shared`), reads the current lookup key id from the
+`lookup_key` row, takes the per-subject advisory lock of each EHR (the
+first 64 bits of its HMAC under that key) in lock-key order, and finds or
+makes every key in one statement that searches under every retained lookup
+key, so one EHR never gets two rows, across key versions or replicas. A
+lookup-key rotation takes the subject-key lock in exclusive mode (section
+25.9), so the current key never changes under an insert; a replica that
+does not hold the named key refuses with a typed error. Two EHRs whose
+lock keys collide only wait for each other. FerroTASK's own design. The
+row seals its EHR id under its own key; other rows name the key by id.
 
 The per-EHR keys are stored wrapped under a key-encryption key that is
 never in the database or its backups. FerroTASK takes it through
