@@ -237,10 +237,13 @@ pub fn router(state: ConsoleState) -> axum::Router {
         .route(paths::ARTEFACT_LIFECYCLE, post(lifecycle::set_state))
         .route(paths::ARTEFACT_VERSION, post(lifecycle::new_version))
         .route(paths::ARTEFACT_PUBLICATION, post(lifecycle::publish))
-        .route(paths::ARTEFACT_APPROVAL, post(approvals::approve))
-        .route(paths::ARTEFACT_GRANT, post(approvals::grant))
-        .route(paths::ARTEFACT_WITHDRAWAL, post(approvals::withdraw))
-        .route(paths::ARTEFACT_RETIREMENT, post(approvals::retire))
+        .route(paths::ARTEFACT_APPROVAL, post(approvals::posting::approve))
+        .route(paths::ARTEFACT_GRANT, post(approvals::posting::grant))
+        .route(
+            paths::ARTEFACT_WITHDRAWAL,
+            post(approvals::posting::withdraw),
+        )
+        .route(paths::ARTEFACT_RETIREMENT, post(approvals::posting::retire))
         .route(
             paths::DEPLOYMENTS,
             get(operations::deployments).post(operations::deployments),

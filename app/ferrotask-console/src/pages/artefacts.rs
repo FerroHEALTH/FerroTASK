@@ -316,7 +316,7 @@ pub async fn draw(visit: &Visit, id: &str, refusal: Option<Refusal>) -> Response
     let kept = refusal.as_ref();
     let lifecycle = crate::pages::lifecycle::card(locale, id, artefact, tag.as_deref(), kept);
     let approvals = artefact.map_or_else(Html::empty, |artefact| {
-        crate::pages::approvals::forms(locale, id, artefact, (&records, &report), kept)
+        crate::pages::approvals::cards::forms(locale, id, artefact, (&records, &report), kept)
     });
     let graph = if crate::pages::plan_graph::is_work_plan(id) {
         crate::pages::plan_graph::graph_panel(locale, read, None)

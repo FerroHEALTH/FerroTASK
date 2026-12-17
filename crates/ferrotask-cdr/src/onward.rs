@@ -38,14 +38,25 @@ const BEARER: &str = "Bearer ";
 /// change of the `cdr` runtime setting bounds the next.
 pub trait Ceiling: Send + Sync {
     /// Returns the ceiling, or `None` while none is set.
-    fn scope(&self) -> Option<ScopeSet>;
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CeilingUnread`] while the settings that name the ceiling
+    /// cannot be read, so whether one is set is not known.
+    fn scope(&self) -> Result<Option<ScopeSet>, CeilingUnread>;
 }
 
-impl<F: Fn() -> Option<ScopeSet> + Send + Sync> Ceiling for F {
-    fn scope(&self) -> Option<ScopeSet> {
+impl<F: Fn() -> Result<Option<ScopeSet>, CeilingUnread> + Send + Sync> Ceiling for F {
+    fn scope(&self) -> Result<Option<ScopeSet>, CeilingUnread> {
         self()
     }
 }
+
+/// The scope ceiling cannot be read: the settings that name it cannot be
+/// served now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the settings that name the scope ceiling cannot be read")]
+pub struct CeilingUnread;
 
 /// The onward lane to the CDR: the client of the CDR authorization server's
 /// token exchange, the CDR as its target, and the scope ceiling.
@@ -96,6 +107,10 @@ pub enum OnwardRefusal {
     /// asked for.
     #[error("the cdr setting names no scope ceiling for the token exchange")]
     NoCeiling,
+    /// The settings that name the scope ceiling cannot be read now, so
+    /// whether a ceiling is set is not known and nothing is asked for.
+    #[error("the settings that name the scope ceiling cannot be read")]
+    CeilingUnread,
     /// The authorization server refused the exchange, could not be reached,
     /// or issued a token that fails the onward check.
     #[error("the token exchange for the CDR failed")]
@@ -109,7 +124,9 @@ impl OnwardRefusal {
     pub fn status(&self) -> Option<StatusCode> {
         match self {
             Self::Exchange(error) => error.status(),
-            Self::NoSubjectToken | Self::ForeignIssuer | Self::NoCeiling => None,
+            Self::NoSubjectToken | Self::ForeignIssuer | Self::NoCeiling | Self::CeilingUnread => {
+                None
+            }
         }
     }
 }
@@ -159,6 +176,7 @@ impl CdrOnward {
         let scope = self
             .ceiling
             .scope()
+            .map_err(|CeilingUnread| OnwardRefusal::CeilingUnread)?
             .filter(|scope| !scope.is_empty())
             .ok_or(OnwardRefusal::NoCeiling)?;
         let mut target = Target::new(self.target.audiences().iter().cloned());
@@ -176,7 +194,8 @@ impl CdrOnward {
     ///
     /// [`OnwardRefusal::NoSubjectToken`] for a caller without a verified
     /// bearer token, [`OnwardRefusal::ForeignIssuer`] for a token of
-    /// another issuer, [`OnwardRefusal::NoCeiling`] with no ceiling set, and
+    /// another issuer, [`OnwardRefusal::NoCeiling`] with no ceiling set,
+    /// [`OnwardRefusal::CeilingUnread`] while the settings cannot be read, and
     /// [`OnwardRefusal::Exchange`] with the upstream status when the
     /// exchange fails.
     pub async fn for_caller(
@@ -216,7 +235,8 @@ impl CdrOnward {
     ///
     /// # Errors
     ///
-    /// [`OnwardRefusal::NoCeiling`] with no ceiling set, and
+    /// [`OnwardRefusal::NoCeiling`] with no ceiling set,
+    /// [`OnwardRefusal::CeilingUnread`] while the settings cannot be read, and
     /// [`OnwardRefusal::Exchange`] with the upstream status when the
     /// assertion cannot be signed or the exchange fails.
     pub async fn for_user(&self, user: AssertedUser) -> Result<ActingFor, OnwardRefusal> {
