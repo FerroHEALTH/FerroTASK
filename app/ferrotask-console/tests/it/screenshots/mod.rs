@@ -454,6 +454,18 @@ async fn the_seeded_work_plan_draws_its_graph() {
     }
 }
 
+#[tokio::test]
+async fn the_seeded_module_shows_its_grant_in_force() {
+    let (console, cookie) = seeded().await;
+    let (_, body) = console
+        .get(&format!("/definitions/{}", encoded(SEPSIS)), &cookie)
+        .await;
+    assert!(
+        !body.contains("No grant is in force"),
+        "the module page draws its grant in force"
+    );
+}
+
 #[test]
 fn every_shot_has_its_light_and_dark_image_and_no_other_file_is_there() {
     let folder = workspace().join(IMAGES);

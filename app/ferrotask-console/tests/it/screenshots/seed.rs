@@ -11,8 +11,6 @@
 //! 3.0.0 draft's `examples/sepsis_screen.module.json` and
 //! `examples/cha2ds2_vasc.module.json`, read whole from `docs/drafts/`.
 
-use std::collections::BTreeMap;
-
 use ferrotask_operator_api::artefact::{
     Approval, ApprovalRecord, ApprovalState, Artefact, Described, Grant, Handled, Handling,
     LoadReport,
@@ -142,8 +140,14 @@ fn described(id: &str, text: &str) -> String {
     })
 }
 
-/// The approval of the artefact `id` by an invented approver.
+/// The approval of the artefact `id` by an invented approver, confirming
+/// the action class of each output of its load report.
 fn approval(id: &str, uid: &str, at: &str) -> ApprovalRecord {
+    let action_classes = report(id)
+        .outputs
+        .into_iter()
+        .filter_map(|handled| handled.output.zip(handled.class))
+        .collect();
     ApprovalRecord::Approval(Approval {
         uid: uid.to_owned(),
         artefact: hash(id),
@@ -153,7 +157,7 @@ fn approval(id: &str, uid: &str, at: &str) -> ApprovalRecord {
         at: at.to_owned(),
         reason: String::from("Example approval for the screenshots"),
         risk_reference: String::from("RISK-2026-014"),
-        action_classes: BTreeMap::new(),
+        action_classes,
         templates: Vec::new(),
     })
 }
@@ -166,7 +170,7 @@ fn records(id: &str) -> Vec<ApprovalRecord> {
             ApprovalRecord::Grant(Grant {
                 uid: String::from("grant-3"),
                 artefact: hash(id),
-                state: String::from("granted"),
+                state: String::from("enabled"),
                 withdraws: None,
                 outputs: vec![String::from("qsofa_score")],
                 tasks: Vec::new(),
