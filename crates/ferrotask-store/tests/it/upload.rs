@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 
 use ferrotask_operator_api::settings::schema::ArtefactKind;
+use ferrotask_operator_api::sort::{DefinitionKey, Key as _};
 use ferrotask_store::journal::publish::{Outcome, publish};
 use ferrotask_store::journal::replay::{Refusal, Replayed, replay};
 use ferrotask_store::journal::safe_mode::enter_safe_mode;
@@ -38,6 +39,7 @@ async fn uploaded(store: &Store) -> [u8; 32] {
             authentication: Some(AUTHENTICATION),
             authors: &["author-1".to_owned()],
             uploader: "uploader-1",
+            dependencies: &[],
             templates: &[UploadedTemplate {
                 template_id: TEMPLATE_ID,
                 format: TemplateFormat::Adl14,
@@ -165,5 +167,83 @@ async fn a_replayed_upload_applies_again_only_when_the_cdr_serves_the_same_templ
             .entries
             .iter()
             .any(|(_, replayed)| *replayed == Replayed::Refused(Refusal::ChangedOpt))
+    );
+}
+
+/// A work plan and a task definition it uses, invented for the case.
+const USING_PLAN: &str = "org.example::openEHR-PROC-WORK_PLAN.round.v1.0.0";
+const USED_TASK: &str = "org.example::openEHR-PROC-TASK_DEFINITION.observe.v1.0.0";
+
+/// Lists the declared ids of the artefacts whose dependencies name
+/// `dependency`.
+async fn dependents(store: &Store, dependency: &str) -> Vec<String> {
+    let mut conn = store.pool().acquire().await.unwrap();
+    ferrotask_store::library::list(
+        &mut conn,
+        None,
+        Some(dependency),
+        DefinitionKey::DEFAULT,
+        ferrotask_store::page::Window::ALL,
+    )
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|stored| stored.declared_id)
+    .collect()
+}
+
+#[tokio::test]
+async fn a_definition_is_listed_by_each_dependency_its_upload_and_its_replay_record() {
+    if !admitted("a_definition_is_listed_by_each_dependency_its_upload_and_its_replay_record") {
+        return;
+    }
+    let (_postgres, _owner, store) = application_store().await;
+    let (_directory, sink) = sink();
+    let mut tx = store.pool().begin().await.unwrap();
+    upload(
+        &mut tx,
+        application(),
+        UNREAD,
+        &Upload {
+            kind: ArtefactKind::Tp,
+            declared_id: USING_PLAN,
+            version_label: "1.0.0",
+            canonical: br#"{"_type":"WORK_PLAN"}"#,
+            authentication: None,
+            authors: &["author-1".to_owned()],
+            uploader: "uploader-1",
+            dependencies: &[USED_TASK.to_owned()],
+            templates: &[],
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    uploaded(&store).await;
+    assert_eq!(
+        vec![USING_PLAN.to_owned()],
+        dependents(&store, USED_TASK).await
+    );
+    assert!(
+        dependents(&store, USING_PLAN).await.is_empty(),
+        "a definition names no definition that uses it"
+    );
+    assert_eq!(
+        Outcome::Clean,
+        publish(store.pool(), &sink, POLICY).await.unwrap().outcome
+    );
+    let (restored_postgres, restored_owner) = migrated().await;
+    let restored = login_as(&restored_postgres, &restored_owner, "ferrotask_application").await;
+    enter_safe_mode(restored.pool(), application(), highest(&sink).await)
+        .await
+        .unwrap();
+    let served = Served(BTreeMap::from([(TEMPLATE_ID.to_owned(), OPT.to_vec())]));
+    replay(restored.pool(), &sink, &keyring(), &served)
+        .await
+        .unwrap();
+    assert_eq!(
+        vec![USING_PLAN.to_owned()],
+        dependents(&restored, USED_TASK).await,
+        "the replayed entry records the dependencies it names"
     );
 }

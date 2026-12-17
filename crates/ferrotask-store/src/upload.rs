@@ -8,7 +8,8 @@
 //! with a decision module's `authentication` beside them, and each
 //! operational template it compiled against under its own, in one
 //! transaction with the `artefact_upload` entry. The entry carries the
-//! canonical bytes, the `authentication` and each template's id, format and
+//! canonical bytes, the `authentication`, the definitions a Task Planning
+//! definition's `dependencies ()` names and each template's id, format and
 //! hash, and never the template itself, which the CDR serves. A replay applies the upload again
 //! only when the CDR serves every template with the hash the entry names;
 //! otherwise the upload is refused with the reason `changed_opt` and applied
@@ -79,6 +80,10 @@ pub struct Upload<'a> {
     pub uploader: &'a str,
     /// Every operational template it compiled against.
     pub templates: &'a [UploadedTemplate<'a>],
+    /// Every definition a Task Planning definition names in its
+    /// `dependencies ()` (PROC 2.0.0 draft, "`PROC_DEFINITION` class"); none
+    /// for a decision module.
+    pub dependencies: &'a [String],
 }
 
 /// An upload or its replay that failed.
@@ -132,6 +137,7 @@ struct UploadEntry<'a> {
     uploader: &'a str,
     #[serde(borrow)]
     templates: Vec<TemplateRef<'a>>,
+    dependencies: Vec<String>,
 }
 
 /// Stores `upload` with its signed journal entry inside `tx`, checked
@@ -170,6 +176,7 @@ pub async fn upload(
         authors: upload.authors.to_vec(),
         uploader: upload.uploader,
         templates,
+        dependencies: upload.dependencies.to_vec(),
     })
     .map_err(UploadError::Entry)?;
     let appended = append(tx, signer, &entry, view).await?;
@@ -197,6 +204,7 @@ pub async fn upload(
     )
     .await?;
     link_templates(tx, &content_hash, &hashes).await?;
+    link_dependencies(tx, &content_hash, upload.dependencies).await?;
     Ok(content_hash)
 }
 
@@ -270,6 +278,24 @@ async fn link_templates(
         .execute(&mut *tx)
         .await?;
     }
+    Ok(())
+}
+
+/// Records that the artefact `artefact` names each definition of
+/// `dependencies` in its `dependencies ()`.
+async fn link_dependencies(
+    tx: &mut PgConnection,
+    artefact: &[u8; 32],
+    dependencies: &[String],
+) -> Result<(), UploadError> {
+    sqlx::query(
+        "INSERT INTO artefact_dependency (artefact_hash, dependency) \
+         SELECT $1, dependency FROM unnest($2::text[]) AS dependency",
+    )
+    .bind(artefact.as_slice())
+    .bind(dependencies)
+    .execute(&mut *tx)
+    .await?;
     Ok(())
 }
 
@@ -365,5 +391,6 @@ pub async fn replay<S: ServedTemplates + Sync>(
         .map(|(_, bytes)| <[u8; 32]>::from(Sha256::digest(bytes)))
         .collect();
     link_templates(tx, &content_hash, &hashes).await?;
+    link_dependencies(tx, &content_hash, &read.dependencies).await?;
     Ok(Replayed::Applied(content_hash))
 }

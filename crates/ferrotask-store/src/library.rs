@@ -145,12 +145,17 @@ pub async fn read(
 /// Returns the stored artefacts of `kind` that `window` selects, in the
 /// order `sort` names, then in upload order and by content hash.
 ///
+/// With `dependency`, only the Task Planning definitions whose
+/// `dependencies ()` name that complete `DEFINITION_ID` (PROC 2.0.0 draft,
+/// "`PROC_DEFINITION` class"), as their uploads recorded them.
+///
 /// # Errors
 ///
 /// As [`read`].
 pub async fn list(
     conn: &mut PgConnection,
     kind: Option<ArtefactKind>,
+    dependency: Option<&str>,
     sort: Sort<DefinitionKey>,
     window: Window,
 ) -> Result<Vec<StoredArtefact>, ArtefactError> {
@@ -163,10 +168,13 @@ pub async fn list(
     let rows: Vec<ArtefactRow> = window
         .bind(
             sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                "SELECT {COLUMNS} FROM artefact WHERE $1::text IS NULL OR kind = $1 \
-                 ORDER BY {lead}uploaded_at {direction}, content_hash {direction} OFFSET $2 LIMIT $3"
+                "SELECT {COLUMNS} FROM artefact WHERE ($1::text IS NULL OR kind = $1) \
+                 AND ($2::text IS NULL OR content_hash IN \
+                   (SELECT artefact_hash FROM artefact_dependency WHERE dependency = $2)) \
+                 ORDER BY {lead}uploaded_at {direction}, content_hash {direction} OFFSET $3 LIMIT $4"
             )))
-            .bind(kind.map(ArtefactKind::name)),
+            .bind(kind.map(ArtefactKind::name))
+            .bind(dependency),
         )
         .fetch_all(&mut *conn)
         .await?;

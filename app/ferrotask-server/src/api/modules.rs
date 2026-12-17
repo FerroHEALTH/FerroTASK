@@ -191,6 +191,7 @@ async fn load_module(
         authentication: loaded.authentication().map(<[u8]>::to_vec),
         authors: crate::approval::authors(module.description.as_deref()),
         templates: beside.templates,
+        dependencies: Vec::new(),
     })
 }
 

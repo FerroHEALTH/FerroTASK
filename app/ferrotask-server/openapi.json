@@ -858,6 +858,15 @@
                 "desc"
               ]
             }
+          },
+          {
+            "name": "dependency",
+            "in": "query",
+            "required": false,
+            "description": "A complete DEFINITION_ID: only the definitions whose dependencies () name it, as their loads recorded them, such as the work plans that use a task definition. A value that is no DEFINITION_ID is refused with 400.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

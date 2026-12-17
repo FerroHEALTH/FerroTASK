@@ -210,6 +210,8 @@ async fn serve(keys: &[&AssertionKey], extra: &str, base: &str) -> Api {
             "/ferrotask/operator/v1/work_plan_execution/{uid}",
             get(whoami),
         )
+        .route("/ferrotask/operator/v1/work_plan_execution", get(whoami))
+        .route("/ferrotask/operator/v1/execution_count", get(whoami))
         .route("/ferrotask/operator/v1/deployment", get(whoami))
         .route("/ferrotask/operator/v1/queue", get(whoami))
         .route("/ferrotask/operator/v1/commit_point", get(whoami))
@@ -528,9 +530,12 @@ fn the_deployment_page_lists_every_rule_the_table_enforces() {
     }
 }
 
-/// An operator instance view, by a uid invented for the case.
-const INSTANCE: &str =
-    "/ferrotask/operator/v1/work_plan_execution/0b5a6f1e-7c2d-4e8a-9f10-3c4d5e6f7a8b";
+/// The operator instance views: one execution, by a uid invented for the
+/// case, and the executions that need attention.
+const INSTANCES: [&str; 2] = [
+    "/ferrotask/operator/v1/work_plan_execution/0b5a6f1e-7c2d-4e8a-9f10-3c4d5e6f7a8b",
+    "/ferrotask/operator/v1/work_plan_execution?attention=true",
+];
 
 #[tokio::test]
 async fn an_operator_instance_view_needs_admin_operator_read_and_the_operator_role() {
@@ -546,51 +551,55 @@ async fn an_operator_instance_view_needs_admin_operator_read_and_the_operator_ro
         "user/admin-operator.r",
         &["ward-operator"],
     );
-    let response = api.get(INSTANCE, Some(&operator)).await;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.text().await.unwrap(), "operator-1 operator");
-    for (scope, roles, why) in [
-        (
-            "user/admin-operator.r",
-            &[][..],
-            "the scope without the operator role",
-        ),
-        (
-            "user/admin-operator.r",
-            &["ferrotask-admin"][..],
-            "an administrator is no operator",
-        ),
-        (
-            "user/execution-*.r",
-            &["ward-operator"][..],
-            "the REST read scope reads no operator view",
-        ),
-        (
-            "user/admin-halt.cruds",
-            &["ward-operator"][..],
-            "another area grants nothing",
-        ),
-        (
-            "user/admin-operator.s",
-            &["ward-operator"][..],
-            "a search grant reads no instance",
-        ),
-    ] {
-        let refused = token(&key, "operator-1", scope, roles);
+    for instance in INSTANCES {
+        let response = api.get(instance, Some(&operator)).await;
+        assert_eq!(response.status(), StatusCode::OK, "{instance}");
+        assert_eq!(response.text().await.unwrap(), "operator-1 operator");
+        for (scope, roles, why) in [
+            (
+                "user/admin-operator.r",
+                &[][..],
+                "the scope without the operator role",
+            ),
+            (
+                "user/admin-operator.r",
+                &["ferrotask-admin"][..],
+                "an administrator is no operator",
+            ),
+            (
+                "user/execution-*.r",
+                &["ward-operator"][..],
+                "the REST read scope reads no operator view",
+            ),
+            (
+                "user/admin-halt.cruds",
+                &["ward-operator"][..],
+                "another area grants nothing",
+            ),
+            (
+                "user/admin-operator.s",
+                &["ward-operator"][..],
+                "a search grant reads no instance",
+            ),
+        ] {
+            let refused = token(&key, "operator-1", scope, roles);
+            assert_eq!(
+                api.get(instance, Some(&refused)).await.status(),
+                StatusCode::FORBIDDEN,
+                "{instance}: {why}"
+            );
+        }
         assert_eq!(
-            api.get(INSTANCE, Some(&refused)).await.status(),
-            StatusCode::FORBIDDEN,
-            "{why}"
+            api.get(instance, None).await.status(),
+            StatusCode::UNAUTHORIZED,
+            "{instance}"
         );
     }
-    assert_eq!(
-        api.get(INSTANCE, None).await.status(),
-        StatusCode::UNAUTHORIZED
-    );
 }
 
 /// The operator reads that show no instance.
-const GOVERNANCE: [&str; 5] = [
+const GOVERNANCE: [&str; 6] = [
+    "/ferrotask/operator/v1/execution_count",
     "/ferrotask/operator/v1/deployment",
     "/ferrotask/operator/v1/queue",
     "/ferrotask/operator/v1/commit_point",

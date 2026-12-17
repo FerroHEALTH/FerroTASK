@@ -250,6 +250,10 @@ pub async fn load(
     let form = serde_json::to_value(&definition).map_err(|error| ApiError::store(&error))?;
     let canonical = artefact_bytes(&form).map_err(|error| ApiError::store(&error))?;
     let authentication = authentication_bytes(&form).map_err(|error| ApiError::store(&error))?;
+    let dependencies = ferrotask_tp::derived::dependencies(&definition)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     let loading = Loading {
         kind: ArtefactKind::Tp,
         authors: authors(&definition),
@@ -258,6 +262,7 @@ pub async fn load(
         canonical,
         authentication,
         templates,
+        dependencies,
     };
     store(&api, &principal, loading, &headers).await
 }
@@ -271,6 +276,8 @@ pub(super) struct Loading {
     pub(super) authentication: Option<Vec<u8>>,
     pub(super) authors: Vec<String>,
     pub(super) templates: Vec<(String, Vec<u8>)>,
+    /// What a definition's `dependencies ()` names; none for a module.
+    pub(super) dependencies: Vec<String>,
 }
 
 /// Stores `loading` with its journal entry and answers it: `201` for a new
@@ -329,6 +336,7 @@ pub(super) async fn store(
                     authors: &loading.authors,
                     uploader: principal.person.subject(),
                     templates: &uploaded,
+                    dependencies: &loading.dependencies,
                 },
             )
             .await
@@ -477,12 +485,16 @@ async fn tagged(
 /// Each is listed when the caller's grant covers it in its kind's family,
 /// in the order `sort` and `order` name, upload order by default, and
 /// without its content, paged by `offset` and `fetch` before the grant is
-/// applied, so a page carries no artefact the caller may not list.
+/// applied, so a page carries no artefact the caller may not list. With
+/// `dependency`, a complete `DEFINITION_ID`, only the definitions whose
+/// `dependencies ()` name it are listed: the work plans that use a task
+/// definition, or that hand off to a work plan.
 ///
 /// # Errors
 ///
-/// The request code for paging or a sort that does not read, and the
-/// unavailable code when the artefacts cannot be read.
+/// The request code for paging or a sort that does not read, or a
+/// `dependency` that is no `DEFINITION_ID`, and the unavailable code when
+/// the artefacts cannot be read.
 pub async fn list(
     api: Shared,
     principal: Principal,
@@ -490,13 +502,14 @@ pub async fn list(
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
     let sort = binding::sorted::<DefinitionKey>(query.as_deref())?;
+    let dependency = dependency(query.as_deref())?;
     let mut conn = api
         .store
         .pool()
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let artefacts = library::list(&mut conn, None, sort, page.window())
+    let artefacts = library::list(&mut conn, None, dependency.as_deref(), sort, page.window())
         .await
         .map_err(|error| ApiError::store(&error))?
         .iter()
@@ -508,6 +521,22 @@ pub async fn list(
         .map(described)
         .collect::<Result<Vec<_>, _>>()?;
     Ok(binding::read(&artefacts, None))
+}
+
+/// Reads `dependency` from `query`, a complete `DEFINITION_ID`, `None` when
+/// it is absent.
+fn dependency(query: Option<&str>) -> Result<Option<String>, ApiError> {
+    url::form_urlencoded::parse(query.unwrap_or_default().as_bytes())
+        .find(|(name, _)| name == "dependency")
+        .map(|(_, value)| {
+            // NOTE: PROC 2.0.0 draft, "PROC_DEFINITION class": `dependencies ()` holds `DEFINITION_ID`s, so a value of no such form is refused.
+            ferrotask_tp::id::definition_id(&value)
+                .map(|_parts| value.into_owned())
+                .map_err(|_unread| {
+                    ApiError::new(proc::REQUEST, "dependency names no DEFINITION_ID")
+                })
+        })
+        .transpose()
 }
 
 /// `GET /definition/{id}?view=load_report`: the automation policy's load
@@ -601,4 +630,42 @@ pub async fn set_lifecycle(
         *response.status_mut() = StatusCode::NO_CONTENT;
     }
     Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use http::StatusCode;
+
+    use super::dependency;
+
+    #[test]
+    fn a_dependency_filter_names_a_definition_id() {
+        assert_eq!(None, dependency(Some("offset=0")).unwrap());
+        assert_eq!(
+            Some(String::from(
+                "org.example::openEHR-PROC-TASK_DEFINITION.observe.v1.0.0"
+            )),
+            dependency(Some(
+                "dependency=org.example%3A%3AopenEHR-PROC-TASK_DEFINITION.observe.v1.0.0"
+            ))
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn a_dependency_that_is_no_definition_id_is_refused() {
+        for refused in [
+            "observe",
+            "org.example::openEHR-PROC-TASK_DEFINITION",
+            "org.example::openEHR-CDS-MODULE.observe.v1.0.0",
+            "",
+        ] {
+            let query = format!("dependency={refused}");
+            assert_eq!(
+                StatusCode::BAD_REQUEST,
+                dependency(Some(&query)).unwrap_err().status(),
+                "{refused}"
+            );
+        }
+    }
 }

@@ -312,6 +312,7 @@ fn each_operator_document_schema_has_exactly_the_members_its_type_writes() {
     for (name, written) in [
         ("ExecutionPage", fields::<execution::ExecutionPage>()),
         ("ExecutionSummary", fields::<execution::ExecutionSummary>()),
+        ("ExecutionCounts", fields::<execution::ExecutionCounts>()),
         (
             "WorkPlanExecution",
             fields::<execution::WorkPlanExecution>(),

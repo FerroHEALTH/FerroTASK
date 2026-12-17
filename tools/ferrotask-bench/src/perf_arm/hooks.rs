@@ -148,6 +148,7 @@ pub(super) async fn deploy(
             authentication: loaded.authentication(),
             authors: &["perf-author".to_owned()],
             uploader: "perf-uploader",
+            dependencies: &[],
             templates: &[UploadedTemplate {
                 template_id: TEMPLATE_ID,
                 format: TemplateFormat::Adl14,

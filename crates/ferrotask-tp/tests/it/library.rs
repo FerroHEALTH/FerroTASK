@@ -246,3 +246,32 @@ fn d8_a_move_named_outside_the_five_states_is_refused() {
         assert!(!admits_move(from, to), "{from} to {to}");
     }
 }
+
+#[test]
+fn a_work_plan_depends_on_each_definition_its_tasks_name_once() {
+    let mut plan = example();
+    for task in [
+        CULTURES,
+        "/plans/0/body/members/1/branches/0/body/members/1",
+    ] {
+        at(&mut plan, task).as_object_mut().unwrap().insert(
+            String::from("definition_ref"),
+            json!({"_type": "DEFINITION_ID", "value": TAKE_BLOODS}),
+        );
+    }
+    let read = ferrotask_tp::read::read(&bytes(&plan)).unwrap();
+    assert_eq!(
+        vec![TAKE_BLOODS],
+        ferrotask_tp::derived::dependencies(&read)
+            .into_iter()
+            .collect::<Vec<_>>()
+    );
+    let unreferenced = ferrotask_tp::read::read(EXAMPLE).unwrap();
+    assert!(ferrotask_tp::derived::dependencies(&unreferenced).is_empty());
+}
+
+#[test]
+fn a_task_definition_depends_on_nothing() {
+    let read = ferrotask_tp::read::read(&bytes(&task_definition("PERFORMABLE_TASK"))).unwrap();
+    assert!(ferrotask_tp::derived::dependencies(&read).is_empty());
+}

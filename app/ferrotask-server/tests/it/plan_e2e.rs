@@ -388,6 +388,7 @@ async fn loaded(stores: &Stores, plan: &WorkPlan, opt: &str) -> [u8; 32] {
             authentication: None,
             authors: &["author".to_owned()],
             uploader: "uploader",
+            dependencies: &[],
             templates: &[UploadedTemplate {
                 template_id: TEMPLATE_ID,
                 format: TemplateFormat::Adl14,
