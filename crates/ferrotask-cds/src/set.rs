@@ -21,11 +21,11 @@ use openehr_cds::draft::cds_3_0::module::signature_item::SignatureItem;
 
 use crate::check::expr::Expressions;
 use crate::check::{Ctx, items, run};
-use crate::lifecycle::LifecycleState;
 use crate::load::{LoadContext, deployed_literal};
 use crate::read::read;
 use crate::refusal::{Findings, LoadCode, LoadError};
 use ferrotask_engine::governance::Deployment;
+use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_tp::canonical::{DigestAlgorithm, artefact_bytes, authentication_bytes};
 use ferrotask_tp::id::ModuleIdParts;
 

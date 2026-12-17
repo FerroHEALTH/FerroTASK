@@ -335,9 +335,9 @@ pub async fn propose(
         Err(CallError::Refused { status, .. }) if status == StatusCode::PRECONDITION_FAILED => {
             done(&setting(group.name()), Done::Stale)
         }
-        Err(CallError::Refused { status, violations })
-            if status == StatusCode::UNPROCESSABLE_ENTITY || status == StatusCode::BAD_REQUEST =>
-        {
+        Err(CallError::Refused {
+            status, violations, ..
+        }) if status == StatusCode::UNPROCESSABLE_ENTITY || status == StatusCode::BAD_REQUEST => {
             refuse(violations).await
         }
         Err(error) => refused(&visit, &error),
@@ -575,6 +575,7 @@ pub async fn decide(
                 &CallError::Refused {
                     status: StatusCode::BAD_REQUEST,
                     violations: Vec::new(),
+                    codes: Vec::new(),
                 },
             );
         }
@@ -661,9 +662,9 @@ pub async fn name_operator(visit: Visit, Form(naming): Form<Naming>) -> Response
         Err(CallError::Refused { status, .. }) if status == StatusCode::PRECONDITION_FAILED => {
             done(SETTINGS, Done::Stale)
         }
-        Err(CallError::Refused { status, violations })
-            if status == StatusCode::UNPROCESSABLE_ENTITY =>
-        {
+        Err(CallError::Refused {
+            status, violations, ..
+        }) if status == StatusCode::UNPROCESSABLE_ENTITY => {
             let posted = serde_json::to_string_pretty(&named).unwrap_or_default();
             draw_group(
                 &visit,

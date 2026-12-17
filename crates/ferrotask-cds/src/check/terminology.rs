@@ -177,7 +177,7 @@ fn references(ctx: &mut Ctx<'_>) {
             );
         }
     }
-    if ctx.state == Some(crate::lifecycle::LifecycleState::Published) {
+    if ctx.state == Some(ferrotask_operator_api::lifecycle::LifecycleState::Published) {
         for (index, system) in items(&terminology.code_systems).iter().enumerate() {
             if system.version.is_none() {
                 ctx.refuse(

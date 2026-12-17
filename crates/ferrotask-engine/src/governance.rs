@@ -12,6 +12,7 @@
 //! Each class is a plain typed struct whose JSON form is the profile's
 //! class table with its `_type`; no part is generated.
 
+use ferrotask_operator_api::artefact_change::{Art9Ground, Art22Ground};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -29,51 +30,6 @@ use crate::condition::context::{PlanContext, PlanContextError};
 use crate::condition::values::ContextValues;
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
-
-/// The grounds of GDPR Art 22(2) (profile, `ART22_GROUND`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Art22Ground {
-    /// Art 22(2)(a), necessary for a contract.
-    Contract,
-    /// Art 22(2)(b), authorised by Union or Member State law.
-    Law,
-    /// Art 22(2)(c), the data subject's explicit consent.
-    ExplicitConsent,
-}
-
-impl Art22Ground {
-    /// Returns the ground as the profile spells it.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Contract => "contract",
-            Self::Law => "law",
-            Self::ExplicitConsent => "explicit_consent",
-        }
-    }
-}
-
-/// The GDPR Art 9(2) grounds Art 22(4) admits (profile, `ART9_GROUND`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Art9Ground {
-    /// Art 9(2)(a).
-    ExplicitConsent,
-    /// Art 9(2)(g).
-    SubstantialPublicInterest,
-}
-
-impl Art9Ground {
-    /// Returns the ground as the profile spells it.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ExplicitConsent => "explicit_consent",
-            Self::SubstantialPublicInterest => "substantial_public_interest",
-        }
-    }
-}
 
 /// A deployment's recorded permission for named `score` outputs of one
 /// module version to act without a person (profile, `AUTOMATION_GRANT`).

@@ -188,8 +188,9 @@ names, the console the one its `--version` reports, and the packaging
 refuses a binary that does not, the four tarballs
 of each binary with their checksums and both SBOMs, the two two-platform
 images from the staged musl binaries, then the quickstart with its
-`console` profile on the linux/amd64 images against PostgreSQL over
-verified TLS, and the vulnerability record over the images and the musl
+`family` profile on the linux/amd64 images against PostgreSQL over
+verified TLS, where the console's signed-in operator reads the server's
+REST API, and the vulnerability record over the images and the musl
 tarballs. It holds a read-only token and publishes nothing; the attestations
 need the release's OIDC identity and are made only by the tag's run.
 

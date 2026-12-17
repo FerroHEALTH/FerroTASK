@@ -100,7 +100,7 @@ and decision support to run over them, and for vendors of openEHR worklists and 
 | The record | openEHR ITS-REST 1.1.0 | Reads by stored AQL, learns of changes from the CDR's change feed or an AQL poll, and commits each result as a contribution | built |
 | The worklist | Task Planning 2.0.0 draft | Who may claim, start and finish which task: filtered for each caller, held to the EHRs the caller's own token reads in the CDR, paged by a keyset continuation | built |
 | The operator API | none (FerroHEALTH's own design) | Reads the running work plan executions, their records and their history for an operator, with an access record of every instance view, and the deployments, the work queues, each commit point waiting in `commit pending` or `held` with its CDR status, refusal class and request id, the acceptance and override counts per decision module and the audit of operator actions, each list sorted by a key of its own closed set, with no patient identifier or clinical value in any answer; its documents, the artefact answers of the REST API and the runtime settings schemas are the `ferrotask-operator-api` crate | built |
-| The console | none (FerroHEALTH's own design) | The `ferrotask-console` binary on FerroUI, in two areas, with no patient data on any page. A person signs in by SMART App Launch 2.2.0, standalone or from an EHR or portal, with no patient context. Definitions: an author with the `plan-` or `module-` scope and no operator role reads the artefacts with their approvals, grants and load report, sorted by upload time, identifier or kind, and a work plan as its plan graph. Operations: the work plan executions with their states over the plan graph, and their history, settings changes proposed, approved, refused and withdrawn, the operator role named at first start, halts set and lifted, held commit points released or discarded, the deployments with the automation policy, the work queues with the scheduler and the waiting commit points, the acceptance and override rates and the audit of operator actions. Planned: authoring in the definitions area, where an author writes, validates and saves work plans, task definitions and decision modules (#1036) | built |
+| The console | none (FerroHEALTH's own design) | The `ferrotask-console` binary on FerroUI, in two areas, with no patient data on any page. A person signs in by SMART App Launch 2.2.0, standalone or from an EHR or portal, with no patient context. Definitions: an author with the `plan-` or `module-` scope and no operator role reads the artefacts with their approvals, grants and load report, sorted by upload time, identifier or kind, and a work plan as its plan graph. On an artefact's page a person moves it to `rejected` or `deprecated`, loads it again as a new release candidate or development version, loads the published version a trusted signer made of a release candidate, approves a draft by confirming each action class, and records or withdraws an automation grant, each refusal shown with its code. Operations: the work plan executions with their states over the plan graph, and their history, settings changes proposed, approved, refused and withdrawn, the operator role named at first start, halts set and lifted, held commit points released or discarded, the deployments with the automation policy, the work queues with the scheduler and the waiting commit points, the acceptance and override rates and the audit of operator actions. Planned: authoring forms in the definitions area, where an author writes, validates and saves work plans, task definitions and decision modules (#1036) | built |
 
 The REST API is an openEHR ITS-REST binding under `/ferrotask/rest/openehr/v1`:
 49 resources, one address each, and 62 operations, described by its
@@ -124,16 +124,16 @@ checkout. Every release attaches it as one self-contained `compose.yaml`:
 curl -fsSLO https://github.com/FerroHEALTH/FerroTASK/releases/latest/download/compose.yaml
 ```
 
-Make the secret files the header of `compose.yaml` lists (the database
-passwords and URLs, and the three journal keys with their certificates),
-then start the server and ask for readiness:
+Make the secret files the header of `compose.yaml` lists (database
+passwords and URLs, journal keys, the key-encryption, lookup and service
+keys), then start the server and Blaze, its audit record repository:
 
 ```sh
 docker compose up --wait
 curl http://localhost:8080/health/readiness
 ```
 
-The `console` profile adds the console on port 3000, FerroSMART on 8081, Keycloak on 8180 and FerroEHR, the reference CDR, over TLS.
+The `family` profile adds the stack the REST API works against: the console on 3000, FerroSMART over TLS on 8081, Keycloak on 8180 and FerroEHR, the reference CDR, over TLS.
 `ferrotask config check` validates a configuration without starting the
 server. The bootstrap file holds what a process needs before it reaches its
 store; every other setting is a runtime setting changed through the API

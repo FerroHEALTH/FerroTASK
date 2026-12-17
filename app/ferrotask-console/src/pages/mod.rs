@@ -12,6 +12,8 @@
 //! console's own words: no page draws the server's error body. No
 //! specification governs the console's pages: our own design.
 
+use std::fmt::Write as _;
+
 use axum::response::{IntoResponse as _, Redirect, Response};
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::{Locale, Message};
@@ -34,9 +36,11 @@ use crate::locale::{catalog, tr};
 use crate::paths::{ARTEFACTS, INSTANCES, UNRENEWED};
 use crate::server::visit::{Guest, Visit};
 
+pub mod approvals;
 pub mod artefacts;
 pub mod halts;
 pub mod instances;
+pub mod lifecycle;
 pub mod operations;
 pub mod plan_graph;
 pub mod preferences;
@@ -69,11 +73,21 @@ pub enum Done {
     Discarded,
     /// The CDR already held a commit point, so it is recorded as committed.
     Committed,
+    /// An artefact moved to another lifecycle state.
+    Moved,
+    /// A version of an artefact was loaded.
+    Loaded,
+    /// An artefact was approved.
+    Recorded,
+    /// A grant was recorded on an artefact.
+    Granted,
+    /// A grant was withdrawn.
+    Ungranted,
 }
 
 impl Done {
     /// Every outcome, with the key its redirect names it by.
-    const ALL: [(Self, &'static str); 11] = [
+    const ALL: [(Self, &'static str); 16] = [
         (Self::Applied, "applied"),
         (Self::Proposed, "proposed"),
         (Self::Approved, "approved"),
@@ -85,6 +99,11 @@ impl Done {
         (Self::Released, "released"),
         (Self::Discarded, "discarded"),
         (Self::Committed, "committed"),
+        (Self::Moved, "moved"),
+        (Self::Loaded, "loaded"),
+        (Self::Recorded, "recorded"),
+        (Self::Granted, "granted"),
+        (Self::Ungranted, "ungranted"),
     ];
 
     /// The key the redirect names the outcome by.
@@ -117,6 +136,11 @@ impl Done {
             Self::Released => (Tone::Ok, Msg::DoneReleased),
             Self::Discarded => (Tone::Ok, Msg::DoneDiscarded),
             Self::Committed => (Tone::Info, Msg::DoneCommitted),
+            Self::Moved => (Tone::Ok, Msg::DoneMoved),
+            Self::Loaded => (Tone::Ok, Msg::DoneLoaded),
+            Self::Recorded => (Tone::Ok, Msg::DoneRecorded),
+            Self::Granted => (Tone::Ok, Msg::DoneGranted),
+            Self::Ungranted => (Tone::Ok, Msg::DoneUngranted),
         };
         Flash::new(tone, tr(&guest.locale, msg))
     }
@@ -418,6 +442,28 @@ pub fn text_input(id: &str, name: &str, value: &str, required: bool) -> Html {
         Html::text(name),
         ferrohealth_ui::view::form::INPUT,
         Html::text(value)
+    ))
+}
+
+/// A choice `id`, named `name`, of `options`, each a value and its words,
+/// with `chosen` selected; an empty value first stands for no choice.
+#[must_use]
+pub fn select_input(id: &str, name: &str, options: &[(&str, String)], chosen: &str) -> Html {
+    let mut drawn = String::new();
+    for (value, words) in options {
+        let selected = if *value == chosen { " selected" } else { "" };
+        let _written = write!(
+            drawn,
+            "<option value=\"{}\"{selected}>{}</option>",
+            Html::text(*value),
+            Html::text(words)
+        );
+    }
+    Html::raw(format!(
+        "<select id=\"{}\" name=\"{}\" class=\"{}\">{drawn}</select>",
+        Html::text(id),
+        Html::text(name),
+        ferrohealth_ui::view::form::SELECT
     ))
 }
 

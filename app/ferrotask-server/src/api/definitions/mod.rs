@@ -558,13 +558,6 @@ fn report(api: &Shared, stored: &StoredArtefact) -> Result<Response, ApiError> {
     Ok(binding::read(&answer, None))
 }
 
-/// A lifecycle move: the state to move to, `deprecated` or `rejected`.
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LifecycleState {
-    lifecycle_state: String,
-}
-
 /// `PUT /definition/{definition_id}/lifecycle_state`: moves a definition's
 /// or a module's lifecycle state.
 ///
@@ -594,7 +587,7 @@ pub async fn set_lifecycle(
     )?;
     let (stored, tag) = tagged(&api, &principal, &definition_id).await?;
     tag.check(&headers)?;
-    let body: LifecycleState = binding::json(&body)?;
+    let body: ferrotask_operator_api::artefact_change::LifecycleMove = binding::json(&body)?;
     let mut tx = api
         .store
         .pool()

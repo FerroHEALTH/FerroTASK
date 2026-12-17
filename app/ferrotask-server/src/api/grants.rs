@@ -31,8 +31,8 @@ use ferrotask_engine::automation::approval::{
 };
 use ferrotask_engine::automation::class::A2bAction;
 use ferrotask_engine::automation::load::{Handling, LoadReport};
-use ferrotask_engine::governance::{Art9Ground, Art22Ground};
 use ferrotask_operator_api::artefact::ApprovalRecord;
+use ferrotask_operator_api::artefact_change::{Enable, Withdraw};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::approval::{self, Enabling, GrantRow, Withdrawal};
 use ferrotask_store::artefact::ApprovalState;
@@ -40,58 +40,13 @@ use ferrotask_store::library::{self, StoredArtefact};
 use ferrotask_store::page::Window;
 use ferrotask_store::timing;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::api::approvals::{holding, policy_refusal, refusal};
 use crate::api::binding::{self, Created, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::{Principal, Shared};
 use crate::settings::rights::Role;
-
-/// The controller's basis a grant records (section 10.2).
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Basis {
-    /// The GDPR Art 22(2) ground (profile, `ART22_GROUND`).
-    pub art22: Option<Art22Ground>,
-    /// The GDPR Art 9(2) ground (profile, `ART9_GROUND`).
-    pub art9: Option<Art9Ground>,
-    /// The reference to the suitable measures.
-    pub measures_reference: Option<String>,
-    /// The reference to the controller's Art 35 assessment.
-    pub assessment_reference: Option<String>,
-}
-
-/// A grant the caller asks for: the profile's `AUTOMATION_GRANT` without
-/// what the service assigns.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Enable {
-    /// On a module, the outputs granted, each of class `score`.
-    #[serde(default)]
-    pub outputs: Vec<String>,
-    /// On a work plan definition, the plan items whose patient-derived
-    /// priority is granted.
-    #[serde(default)]
-    pub tasks: Vec<String>,
-    /// Why it is granted.
-    pub reason: String,
-    /// The customer's risk assessment reference.
-    pub risk_reference: String,
-    /// The controller's recorded basis.
-    #[serde(default)]
-    pub basis: Basis,
-}
-
-/// A withdrawal the caller asks for: the grant it ends and why.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Withdraw {
-    /// The grant's row, `grant-{n}`.
-    pub grant: String,
-    /// Why it is withdrawn.
-    pub reason: String,
-}
 
 /// The prefix of a grant row's uid among an artefact's approval rows.
 pub(crate) const ROW: &str = "grant-";
