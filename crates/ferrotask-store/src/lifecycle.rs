@@ -58,6 +58,37 @@ pub async fn moved(
     .await?)
 }
 
+/// Returns the lifecycle state the stored artefact `artefact` is in: its
+/// latest move, or the state its canonical form `canonical` declares while
+/// it has none, empty when it declares none.
+///
+/// # Errors
+///
+/// Returns [`ArtefactError::Store`] when the read fails and
+/// [`ArtefactError::Description`] when `canonical` does not read.
+pub async fn state(
+    conn: &mut PgConnection,
+    artefact: &[u8; 32],
+    canonical: &[u8],
+) -> Result<String, ArtefactError> {
+    #[derive(serde::Deserialize)]
+    struct Head {
+        description: Option<Description>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Description {
+        lifecycle_state: Option<String>,
+    }
+    if let Some(moved) = moved(conn, artefact).await? {
+        return Ok(moved);
+    }
+    let head: Head = serde_json::from_slice(canonical).map_err(ArtefactError::Description)?;
+    Ok(head
+        .description
+        .and_then(|description| description.lifecycle_state)
+        .unwrap_or_default())
+}
+
 /// Records `change` inside `tx` and returns the entry's sequence.
 ///
 /// # Errors

@@ -361,39 +361,13 @@ pub(super) async fn store(
 /// The entity tag of the artefact `stored`: its identifier, content hash and
 /// lifecycle state, which is all that changes of a loaded artefact (rule D8).
 async fn tag_of(conn: &mut PgConnection, stored: &StoredArtefact) -> Result<Tag, ApiError> {
-    let state = lifecycle_state(conn, stored).await?;
+    let state = lifecycle::state(conn, &stored.content_hash, &stored.canonical)
+        .await
+        .map_err(|error| ApiError::store(&error))?;
     Ok(Tag::new(
         &stored.declared_id,
         format!("{}:{state}", hex::encode(stored.content_hash)),
     ))
-}
-
-/// The lifecycle state of the artefact `stored`: its last move, or the
-/// state its description declares.
-async fn lifecycle_state(
-    conn: &mut PgConnection,
-    stored: &StoredArtefact,
-) -> Result<String, ApiError> {
-    #[derive(serde::Deserialize)]
-    struct Head {
-        description: Option<Description>,
-    }
-    #[derive(serde::Deserialize)]
-    struct Description {
-        lifecycle_state: Option<String>,
-    }
-    if let Some(moved) = lifecycle::moved(conn, &stored.content_hash)
-        .await
-        .map_err(|error| ApiError::store(&error))?
-    {
-        return Ok(moved);
-    }
-    let head: Head =
-        serde_json::from_slice(&stored.canonical).map_err(|error| ApiError::store(&error))?;
-    Ok(head
-        .description
-        .and_then(|description| description.lifecycle_state)
-        .unwrap_or_default())
 }
 
 /// The body of a definition under `Prefer: return=identifier`.
@@ -594,7 +568,9 @@ pub async fn set_lifecycle(
         .begin()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let from = lifecycle_state(&mut tx, &stored).await?;
+    let from = lifecycle::state(&mut tx, &stored.content_hash, &stored.canonical)
+        .await
+        .map_err(|error| ApiError::store(&error))?;
     if !ferrotask_tp::library::admits_move(&from, &body.lifecycle_state) {
         return Err(ApiError::new(
             proc::STATE,

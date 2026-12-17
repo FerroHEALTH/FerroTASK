@@ -62,6 +62,14 @@ impl LifecycleState {
     pub const fn is_released(self) -> bool {
         matches!(self, Self::Published | Self::Deprecated)
     }
+
+    /// True for `published` and `release_candidate`, the states a work plan
+    /// runs in: `create_execution` and `replace_execution` refuse every
+    /// other (PROC 2.0.0 draft, "Execution operations").
+    #[must_use]
+    pub const fn admits_execution(self) -> bool {
+        matches!(self, Self::Published | Self::ReleaseCandidate)
+    }
 }
 
 #[cfg(test)]
@@ -105,5 +113,18 @@ mod tests {
             vec![LifecycleState::Published, LifecycleState::Deprecated],
             released
         );
+    }
+
+    #[test]
+    fn a_work_plan_runs_only_when_published_or_a_release_candidate() {
+        for (state, runs) in [
+            (LifecycleState::Development, false),
+            (LifecycleState::ReleaseCandidate, true),
+            (LifecycleState::Published, true),
+            (LifecycleState::Deprecated, false),
+            (LifecycleState::Rejected, false),
+        ] {
+            assert_eq!(runs, state.admits_execution(), "{}", state.as_str());
+        }
     }
 }

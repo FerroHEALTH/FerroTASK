@@ -348,7 +348,7 @@ fn deploy(set: &ModuleSet, id: &str, spec: &Value) -> Result<Vec<Value>, String>
         definitions: &plans,
     };
     Ok(
-        match set.check_deployment(loaded, (&deployment, new), &context) {
+        match set.check_deployment(loaded, loaded.state(), (&deployment, new), &context) {
             Ok(()) => Vec::new(),
             Err(error) => error
                 .refusals()
