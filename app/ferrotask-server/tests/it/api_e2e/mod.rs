@@ -37,7 +37,7 @@ use ferrotask_server::api::{Admission, Admit, Api, BASE, Keys, Principal, routes
 use ferrotask_server::audit::AccessLog;
 use ferrotask_server::audit::cdr::Recorder;
 use ferrotask_server::scheduler::Service;
-use ferrotask_server::settings::migrate::run as seed_settings;
+use ferrotask_server::settings::migrate;
 use ferrotask_server::settings::rights::Person;
 use ferrotask_server::settings::rights::Role;
 use ferrotask_server::settings::snapshot::SettingsCache;
@@ -74,7 +74,7 @@ pub(crate) fn adapter_at(url: &str) -> ItsRestCdr {
     )
     .unwrap()
 }
-use crate::deploy_e2e::run as sql;
+use crate::deploy_e2e::run_sql;
 use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase, stores};
 
 /// The person every request of a case is made for.
@@ -564,7 +564,7 @@ pub(crate) async fn prepared(
     let (service, token) =
         crate::reference_cdr_auth_e2e::adapter(&cdr, "unchecked".to_owned()).await;
     let stores = stores().await;
-    seed_settings(&stores.owner, &stores.lane(&stores.owner))
+    migrate::run(&stores.owner, &stores.lane(&stores.owner))
         .await
         .unwrap();
     prepare(&stores).await;
@@ -647,7 +647,7 @@ pub(crate) async fn prepared(
 /// Approves the artefact `hash` for the OPTs its upload stored, as the
 /// `approval` table holds it: the store has no approval operation yet.
 pub(crate) async fn approve(stores: &Stores, hash: &str) {
-    sql(
+    run_sql(
         &stores.owner,
         format!(
             "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \

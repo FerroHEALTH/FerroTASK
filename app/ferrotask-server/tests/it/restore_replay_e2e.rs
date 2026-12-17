@@ -32,8 +32,8 @@ use ferrotask_store::user_mapping::{self, Proposal};
 use uuid::Uuid;
 use wiremock::MockServer;
 
-use crate::deploy_e2e::run as sql;
-use crate::recovery_e2e::adapter as stub_adapter;
+use crate::deploy_e2e::run_sql;
+use crate::recovery_e2e::stub_adapter;
 use crate::restore_drill_e2e::{
     POLICY, anchored, count, file_sink, kek, keyring, kinds, lookup, privacy_key, signer,
 };
@@ -100,7 +100,7 @@ pub(crate) fn artefact() -> [u8; 32] {
 
 /// Stores [`DRAFT`] as an upload leaves it.
 async fn draft(stores: &Stores) {
-    sql(
+    run_sql(
         &stores.owner,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \

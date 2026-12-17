@@ -69,7 +69,7 @@ async fn an_older_store_restored_recovers_in_safe_mode_and_lifts() {
     for key in [&done, &dropped] {
         commits.intend(&stores.application, EXECUTION, key).await;
     }
-    sql(
+    run_sql(
         &stores.owner,
         format!(
             "{deploy}INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record, {deployed_columns}) \
@@ -222,7 +222,7 @@ async fn an_older_store_restored_recovers_in_safe_mode_and_lifts() {
     );
     assert_eq!(
         State::Committed,
-        store_commit::point(stores.application.pool(), again)
+        ferrotask_store::commit::point(stores.application.pool(), again)
             .await
             .unwrap()
             .state

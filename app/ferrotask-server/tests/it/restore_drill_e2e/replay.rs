@@ -106,7 +106,10 @@ async fn a_halt_a_retirement_and_an_upload_of_the_lost_window_are_replayed_befor
         crate::access::memory().0,
     );
     let refused = halts.lift_safe_mode(&admin("admin-1")).await.unwrap_err();
-    assert!(matches!(refused, HaltRefusal::ReplayPending), "{refused:?}");
+    assert!(
+        matches!(refused, ferrotask_server::halt::Refusal::ReplayPending),
+        "{refused:?}"
+    );
 
     // The recovery lane replays the window from the sink, the upload
     // checked against the template the CDR serves.
@@ -210,7 +213,7 @@ async fn an_erasure_of_the_lost_window_is_replayed_and_its_subject_never_committ
         privacy_store.pool(),
         commits.ehr.as_str(),
         &lookup(),
-        PrivacyJournal {
+        privacy::Journal {
             signer: erasing.signer(),
             view: erasing.view(),
         },

@@ -14,7 +14,7 @@ use ferrohealth_openpgp_pq::mode::Mode;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::anchor::{self, RecordSigner};
 use ferrotask_store::history::{self, Body, Record};
-use ferrotask_store::journal::check::{self as journal_check, Restore};
+use ferrotask_store::journal::check::{self, Restore};
 use ferrotask_store::journal::safe_mode::lift_safe_mode;
 use ferrotask_store::journal::{JournalError, SinkView};
 use ferrotask_store::signed_time::SignedTime;
@@ -421,8 +421,8 @@ async fn the_journal_check_finds_a_chain_cut_behind_the_newest_published_checkpo
     anchor::publish(signer.pool(), &sink).await.unwrap();
     let newest = sink.latest_head().await.unwrap().unwrap();
     assert_eq!(
-        journal_check::Finding::Consistent,
-        journal_check::check(application.pool(), None, Some(&newest))
+        check::Finding::Consistent,
+        check::check(application.pool(), None, Some(&newest))
             .await
             .unwrap(),
         "the store holds every chain head the newest checkpoint names"
@@ -437,11 +437,11 @@ async fn the_journal_check_finds_a_chain_cut_behind_the_newest_published_checkpo
     .await
     .unwrap();
     assert_eq!(
-        journal_check::Finding::Restore(Restore::HeadsMissing {
+        check::Finding::Restore(Restore::HeadsMissing {
             checkpoint_id: checkpoint,
             missing: 1
         }),
-        journal_check::check(application.pool(), None, Some(&newest))
+        check::check(application.pool(), None, Some(&newest))
             .await
             .unwrap(),
         "the cut chain is a restore"
@@ -487,8 +487,8 @@ async fn the_journal_check_finds_a_chain_cut_behind_the_newest_published_checkpo
     .await
     .unwrap();
     assert_eq!(
-        journal_check::Finding::Consistent,
-        journal_check::check(application.pool(), None, Some(&newest))
+        check::Finding::Consistent,
+        check::check(application.pool(), None, Some(&newest))
             .await
             .unwrap(),
         "a superseded checkpoint is no longer compared"
@@ -498,8 +498,8 @@ async fn the_journal_check_finds_a_chain_cut_behind_the_newest_published_checkpo
     let mut stranger = newest.clone();
     stranger.merkle_root = [0x5a; 32];
     assert_eq!(
-        journal_check::Finding::Restore(Restore::CheckpointMissing),
-        journal_check::check(application.pool(), None, Some(&stranger))
+        check::Finding::Restore(Restore::CheckpointMissing),
+        check::check(application.pool(), None, Some(&stranger))
             .await
             .unwrap()
     );
