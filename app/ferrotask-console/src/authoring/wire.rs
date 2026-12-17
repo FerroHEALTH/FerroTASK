@@ -22,6 +22,7 @@ use ferrohealth_ui::view::tree_form::posted::{PostedChild, PostedNode};
 use serde_json::{Map, Value};
 
 use super::spec::{Encoding, FieldSpec, NodeSpec, SectionSpec, Specs, kind, value};
+use super::values::BARE;
 use crate::locale::messages::Msg;
 
 /// The member every draft object names its class in.
@@ -46,7 +47,7 @@ pub struct Unread {
 /// # Errors
 ///
 /// Every [`Unread`] place: a node of a class the form does not draw, a
-/// whole number that is none, and a choice of no value of its list.
+/// number that is none, and a choice of no value of its list.
 pub fn to_json(specs: Specs, node: &PostedNode, at: &Pointer) -> Result<Value, Vec<Unread>> {
     let mut unread = Vec::new();
     let json = object(specs, node, at, &mut unread);
@@ -67,6 +68,9 @@ fn object(specs: Specs, node: &PostedNode, at: &Pointer, unread: &mut Vec<Unread
         });
         return Value::Null;
     };
+    if BARE.contains(&spec.class) {
+        return bare_json(spec, node, at, unread);
+    }
     let mut members = Map::new();
     members.insert(TYPE.to_owned(), Value::from(spec.class));
     for field in spec.fields() {
@@ -122,6 +126,13 @@ fn encode(field: &FieldSpec, text: &str) -> Result<Option<Value>, Msg> {
             .parse::<i64>()
             .map(Value::from)
             .map_err(|_unparsed| Msg::AuthoringFindingNumber)?,
+        Encoding::Real => text
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|number| number.is_finite())
+            .map(Value::from)
+            .ok_or(Msg::AuthoringFindingReal)?,
         Encoding::Flag => Value::Bool(text == "true"),
         Encoding::Words => Value::Array(text.split_whitespace().map(Value::from).collect()),
         Encoding::Lines => Value::Array(
@@ -166,7 +177,9 @@ pub fn from_json(
     at: &Pointer,
 ) -> Result<PostedNode, Pointer> {
     let uncovered = || at.clone();
-    let members = json.as_object().ok_or_else(uncovered)?;
+    let Some(members) = json.as_object() else {
+        return bare_node(specs, json, admits).ok_or_else(uncovered);
+    };
     let spec: &NodeSpec = members
         .get(TYPE)
         .and_then(Value::as_str)
@@ -230,6 +243,10 @@ fn decode(field: &FieldSpec, json: &Value) -> Option<String> {
                 .and_then(|members| members.get("code_string")?.as_str().map(str::to_owned))
         }
         Encoding::Integer => json.as_i64().map(|number| number.to_string()),
+        Encoding::Real => json
+            .as_f64()
+            .filter(|_| !json.is_i64() && !json.is_u64())
+            .map(|number| number.to_string()),
         Encoding::Flag => json.as_bool().map(|flag| flag.to_string()),
         Encoding::Words => json
             .as_array()?
@@ -285,4 +302,44 @@ pub fn pointer_of(path: &serde_path_to_error::Path) -> Pointer {
                 pointer
             }
         })
+}
+
+/// The JSON of `node`, a value kind whose JSON is its `value` alone, at
+/// `at`, the place that does not read added to `unread`.
+fn bare_json(spec: &NodeSpec, node: &PostedNode, at: &Pointer, unread: &mut Vec<Unread>) -> Value {
+    let Some(field) = spec.field("value") else {
+        unread.push(Unread {
+            pointer: at.clone(),
+            words: Msg::AuthoringFindingUnread,
+        });
+        return Value::Null;
+    };
+    match encode(field, value(node, field)) {
+        Ok(Some(json)) => json,
+        Ok(None) => Value::Null,
+        Err(words) => {
+            unread.push(Unread {
+                pointer: at.child(field.key),
+                words,
+            });
+            Value::Null
+        }
+    }
+}
+
+/// The node of the value kind of the JSON literal `json`, when `admits`
+/// holds that kind and its field can hold the literal.
+fn bare_node(specs: Specs, json: &Value, admits: &[&str]) -> Option<PostedNode> {
+    let class = match json {
+        Value::Bool(_) => "Boolean",
+        Value::Number(number) if number.is_i64() || number.is_u64() => "Integer",
+        Value::Number(_) => "Real",
+        Value::String(_) => "String",
+        Value::Null | Value::Array(_) | Value::Object(_) => return None,
+    };
+    let spec = specs.node(class).filter(|_| admits.contains(&class))?;
+    let field = spec.field("value")?;
+    let mut node = PostedNode::new(kind(spec.class));
+    node.values = vec![(field.key.to_owned(), decode(field, json)?)];
+    Some(node)
 }

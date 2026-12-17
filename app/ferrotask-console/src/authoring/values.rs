@@ -338,3 +338,143 @@ pub const NODES: &[&NodeSpec] = &[
     &DV_PARSABLE,
     &ARCHETYPED,
 ];
+
+/// The value kinds whose JSON is their value alone, with no `_type`.
+///
+/// Booleans, integers, reals and strings are JSON literals (CDS 3.0.0 draft
+/// master12, "JSON form").
+pub const BARE: &[&str] = &["Boolean", "Integer", "Real", "String"];
+
+/// Every kind a value of type `Any` takes in the forms, the one a new
+/// place holds first; an RM object is drawn once FerroUI's tree form can
+/// draw one against its template.
+pub const VALUE_KINDS: &[&str] = &[
+    "Integer",
+    "Real",
+    "Boolean",
+    "String",
+    "Terminology_code",
+    "Iso8601_date",
+    "Iso8601_date_time",
+    "Iso8601_time",
+    "Iso8601_duration",
+];
+
+/// A value kind `class`, labelled `label`, holding its text in `value`.
+macro_rules! valued {
+    ($name:ident, $class:literal, $label:ident, $field:expr) => {
+        #[doc = concat!("The value kind `", $class, "`.")]
+        pub static $name: NodeSpec = NodeSpec {
+            class: $class,
+            label: Msg::$label,
+            title: Some("value"),
+            parts: &[&Part {
+                fields: &[$field],
+                sections: &[],
+            }],
+        };
+    };
+}
+
+valued!(
+    BOOLEAN,
+    "Boolean",
+    AuthoringKindBoolean,
+    FieldSpec::required(
+        "value",
+        Msg::AuthoringFieldValue,
+        Shape::Check,
+        Encoding::Flag
+    )
+    .starting("false")
+);
+valued!(
+    INTEGER,
+    "Integer",
+    AuthoringKindInteger,
+    FieldSpec::required(
+        "value",
+        Msg::AuthoringFieldValue,
+        Shape::Number,
+        Encoding::Integer
+    )
+);
+valued!(
+    REAL,
+    "Real",
+    AuthoringKindReal,
+    FieldSpec::required(
+        "value",
+        Msg::AuthoringFieldValue,
+        Shape::Number,
+        Encoding::Real
+    )
+);
+valued!(
+    STRING,
+    "String",
+    AuthoringKindString,
+    FieldSpec::required(
+        "value",
+        Msg::AuthoringFieldValue,
+        Shape::Line,
+        Encoding::Text
+    )
+);
+valued!(
+    ISO8601_DATE,
+    "Iso8601_date",
+    AuthoringKindDate,
+    FieldSpec::identifier("value", Msg::AuthoringFieldValue).help(Msg::AuthoringFieldDateHelp)
+);
+valued!(
+    ISO8601_DATE_TIME,
+    "Iso8601_date_time",
+    AuthoringKindDateTime,
+    FieldSpec::identifier("value", Msg::AuthoringFieldValue).help(Msg::AuthoringFieldDateTimeHelp)
+);
+valued!(
+    ISO8601_TIME,
+    "Iso8601_time",
+    AuthoringKindTime,
+    FieldSpec::identifier("value", Msg::AuthoringFieldValue).help(Msg::AuthoringFieldTimeHelp)
+);
+valued!(
+    ISO8601_DURATION,
+    "Iso8601_duration",
+    AuthoringKindDuration,
+    FieldSpec::identifier("value", Msg::AuthoringFieldValue).help(Msg::AuthoringFieldDurationHelp)
+);
+
+/// BASE `Terminology_code`, a coded value.
+pub static TERMINOLOGY_CODE: NodeSpec = NodeSpec {
+    class: "Terminology_code",
+    label: Msg::AuthoringKindTerminologyCode,
+    title: Some("code_string"),
+    parts: &[&Part {
+        fields: &[
+            FieldSpec::identifier("terminology_id", Msg::AuthoringFieldTerminologyId),
+            FieldSpec::identifier("code_string", Msg::AuthoringFieldCode),
+            FieldSpec::optional(
+                "uri",
+                Msg::AuthoringFieldUri,
+                Shape::Identifier,
+                Encoding::Text,
+            ),
+        ],
+        sections: &[],
+    }],
+};
+
+/// Every value kind.
+pub const VALUES: &[&NodeSpec] = &[
+    &BOOLEAN,
+    &INTEGER,
+    &REAL,
+    &STRING,
+    &TERMINOLOGY_CODE,
+    &ISO8601_DATE,
+    &ISO8601_DATE_TIME,
+    &ISO8601_TIME,
+    &ISO8601_DURATION,
+];

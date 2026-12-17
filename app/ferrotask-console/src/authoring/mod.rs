@@ -474,6 +474,10 @@ mod tests {
     const EVERY_TASK: &str =
         include_str!("../../tests/fixtures/every_construct_task_definition.json");
 
+    /// A decision module that uses every construct of its form.
+    const EVERY_MODULE: &str =
+        include_str!("../../tests/fixtures/every_construct_decision_module.json");
+
     fn json(text: &str) -> Value {
         serde_json::from_str(text).expect("the text is JSON")
     }
@@ -559,6 +563,7 @@ mod tests {
         for (form, text) in [
             (Authored::WorkPlan, EVERY_PLAN),
             (Authored::TaskDefinition, EVERY_TASK),
+            (Authored::DecisionModule, EVERY_MODULE),
         ] {
             let root = open(form, text, None).expect("the form draws every construct");
             assert!(spec::drawn_by(form.specs(), &root), "{form:?}");
