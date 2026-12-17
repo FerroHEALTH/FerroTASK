@@ -519,20 +519,34 @@ fn operations() -> (DeploymentPage, QueueReport, RatePage, ActionPage) {
     (deployments, queues, rates, actions)
 }
 
-/// The commit points waiting on the CDR.
+/// The commit points waiting on the CDR or an operator: one in `commit
+/// pending` and the one the halts page shows held.
 fn waiting() -> CommitPointPage {
     CommitPointPage {
-        commit_points: vec![WaitingCommit {
-            commit_id: String::from("3f1d2c4b-0000-4000-8000-0000000c0001"),
-            state: WaitingState::CommitPending,
-            artefact: hash(SEPSIS),
-            template_id: String::from("example.sepsis_screen.v1"),
-            attempts: 2,
-            cdr_status: Some(503),
-            refusal_class: Some(String::from("unavailable")),
-            request_id: Some(String::from("example-request-0001")),
-            next_attempt: Some(String::from("2026-12-16T08:35:00.000000Z")),
-        }],
+        commit_points: vec![
+            WaitingCommit {
+                commit_id: String::from("3f1d2c4b-0000-4000-8000-0000000c0001"),
+                state: WaitingState::CommitPending,
+                artefact: hash(SEPSIS),
+                template_id: String::from("example.sepsis_screen.v1"),
+                attempts: 2,
+                cdr_status: Some(503),
+                refusal_class: Some(String::from("unavailable")),
+                request_id: Some(String::from("example-request-0001")),
+                next_attempt: Some(String::from("2026-12-16T08:35:00.000000Z")),
+            },
+            WaitingCommit {
+                commit_id: String::from("3f1d2c4b-0000-4000-8000-0000000c0002"),
+                state: WaitingState::Held,
+                artefact: hash(SEPSIS),
+                template_id: String::from("example.sepsis_screen.v1"),
+                attempts: 1,
+                cdr_status: Some(409),
+                refusal_class: Some(String::from("conflict")),
+                request_id: Some(String::from("example-request-0002")),
+                next_attempt: None,
+            },
+        ],
     }
 }
 

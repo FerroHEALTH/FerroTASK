@@ -286,6 +286,19 @@ pub async fn release(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
+/// Reads the commit point id `text` of a step on a commit point whose
+/// `headers` name no committer.
+///
+/// # Errors
+///
+/// [`proc::REQUEST`] for a header naming a committer or an id that is no
+/// UUID.
+pub(super) fn commit_id(headers: &HeaderMap, text: &str) -> Result<Uuid, ApiError> {
+    binding::no_committer(headers)?;
+    Uuid::try_parse(text)
+        .map_err(|_not_uuid| ApiError::new(proc::REQUEST, "the commit id is no UUID"))
+}
+
 /// `POST /held_commit/{commit_id}/decision`: releases or discards a point.
 ///
 /// A released point is committed by the commit lane after reconciling it by
@@ -305,9 +318,7 @@ pub async fn decide(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    binding::no_committer(&headers)?;
-    let id = Uuid::try_parse(&text)
-        .map_err(|_not_uuid| ApiError::new(proc::REQUEST, "the commit id is no UUID"))?;
+    let id = commit_id(&headers, &text)?;
     let decision: PointDecision = binding::json(&body)?;
     let points = &api.operations()?.held;
     let decided = match decision.outcome {

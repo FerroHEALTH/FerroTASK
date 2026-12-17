@@ -43,8 +43,11 @@ pub const HALT_SET: &str = "/halts/set";
 /// The form that lifts a halt.
 pub const HALT_LIFT: &str = "/halts/lift";
 
-/// The form that releases or discards a held commit point.
-pub const HELD_DECISION: &str = "/halts/held";
+/// The form that releases or discards the selected held commit points.
+pub const HELD_DECISION: &str = "/queues/held";
+
+/// The retry now of a commit point in `commit pending`.
+pub const PENDING_RETRY: &str = "/queues/retry";
 
 /// The definitions area's artefacts with their approval state.
 pub const ARTEFACTS: &str = "/definitions";

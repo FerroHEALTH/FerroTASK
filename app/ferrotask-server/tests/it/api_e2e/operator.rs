@@ -584,3 +584,63 @@ async fn attention_listed(case: &Case, base: &str, token: &str) {
     let (status, _, text) = read(case, base, "/work_plan_execution?attention=false", token).await;
     assert_eq!(StatusCode::BAD_REQUEST, status, "{text}");
 }
+
+#[tokio::test]
+async fn a_retry_now_makes_only_a_commit_pending_point_due() {
+    const CASE: &str = "a_retry_now_makes_only_a_commit_pending_point_due";
+    if !admitted(CASE) {
+        return;
+    }
+    Box::pin(retried()).await;
+}
+
+/// The status and body of a retry of `id` on the case's REST API.
+async fn retry(case: &Case, id: &str) -> (StatusCode, Value) {
+    let response = case
+        .client
+        .post(case.url(&format!("/pending_commit/{id}/retry")))
+        .send()
+        .await
+        .unwrap();
+    answer(response).await
+}
+
+async fn retried() {
+    let case = Box::pin(case()).await;
+    let [intent, pending, held, discarded] = waiting_points_stored(&case).await;
+    run_sql(
+        &case.stores.owner,
+        format!(
+            "UPDATE commit_point SET next_attempt_at = clock_timestamp() + interval '1 day' \
+             WHERE commit_id = '{pending}';"
+        ),
+    )
+    .await;
+    let (status, body) = retry(&case, &pending).await;
+    assert_eq!(StatusCode::NO_CONTENT, status, "{body}");
+    let (log, _records) = crate::access::memory();
+    let (base, _server, token, _keys) = operator_api(&case, &log).await;
+    let (_, listed, text) = read(&case, &base, "/commit_point?state=commit_pending", &token).await;
+    let point = &listed["commit_points"][0];
+    assert_eq!(pending.as_str(), point["commit_id"], "{text}");
+    assert_eq!(
+        "commit_pending", point["state"],
+        "the retry keeps its state: {text}"
+    );
+    let next: jiff::Timestamp = point["next_attempt"].as_str().unwrap().parse().unwrap();
+    assert!(
+        next < jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1),
+        "the point is due now, not tomorrow: {text}"
+    );
+    for refused in [intent.as_str(), held.as_str(), discarded.as_str()] {
+        let (status, body) = retry(&case, refused).await;
+        assert_eq!(StatusCode::CONFLICT, status, "{refused}: {body}");
+        assert_eq!("P-STATE", code(&body), "{refused}");
+    }
+    let (status, body) = retry(&case, "0c0a0000-0000-4000-8000-00000000c0ff").await;
+    assert_eq!(StatusCode::NOT_FOUND, status, "{body}");
+    assert_eq!("P-NOT-FOUND", code(&body));
+    let (status, body) = retry(&case, "not-a-uuid").await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "{body}");
+    assert_eq!("P-REQUEST", code(&body));
+}

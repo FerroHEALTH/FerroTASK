@@ -3103,6 +3103,58 @@
         }
       }
     },
+    "/pending_commit/{commit_id}/retry": {
+      "post": {
+        "operationId": "retry_pending_commit",
+        "summary": "Retry a commit pending point now",
+        "description": "Makes a commit point in commit pending due now, so the commit lane attempts it at once after reconciling it by its key; the point keeps its state until that attempt. It takes no body and writes no journal entry.",
+        "tags": [
+          "governance"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-operator.u"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "commit_id",
+            "in": "path",
+            "required": true,
+            "description": "The commit point's id, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The point is due now."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
     "/proposal/{uid}": {
       "get": {
         "operationId": "get_proposal",
@@ -5688,6 +5740,7 @@
               "user/admin-halt.r": "Read the halt governance records.",
               "user/admin-halt.s": "List the halt governance records.",
               "user/admin-halt.u": "Decide the halt governance records.",
+              "user/admin-operator.u": "Retry a commit point in commit pending now.",
               "user/admin-setting.r": "Read the setting governance records.",
               "user/admin-setting.s": "List the setting governance records.",
               "user/admin-subscription.c": "Make an event subscription.",
