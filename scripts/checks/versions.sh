@@ -78,6 +78,12 @@ readonly REPEATED_ROWS=(
   "cargo-cyclonedx"
   "Container base image"
   "Quickstart PostgreSQL image"
+  "thirtyfour"
+  "Chrome for Testing"
+  "Chrome for Testing chrome-linux64.zip"
+  "Chrome for Testing chrome-mac-arm64.zip"
+  "Chrome for Testing chromedriver-linux64.zip"
+  "Chrome for Testing chromedriver-mac-arm64.zip"
 )
 
 # Every backticked value of the Pin cell of the row whose first cell is $1,

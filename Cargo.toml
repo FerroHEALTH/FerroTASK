@@ -67,6 +67,10 @@ ferrohealth-telemetry = { version = "0.6.5", default-features = false }
 # 2026-12-09.
 rustix = { version = "1.1.6", default-features = false, features = ["std", "process"] }
 tempfile = "3.27.0"
+# The console's screenshot capture drives headless Chrome over WebDriver and
+# the Chrome DevTools Protocol, at the pin of docs/VERSIONS.md. Verified
+# against crates.io on 2026-12-17.
+thirtyfour = { version = "0.38.3", default-features = false, features = ["reqwest", "cdp"] }
 # The FHIR R4 resources CDS Hooks 2.0.1 carries in hook context
 # (docs/architecture.md section 24.4), at the version ferrobridge-term links.
 # Verified against crates.io on 2026-12-15.
