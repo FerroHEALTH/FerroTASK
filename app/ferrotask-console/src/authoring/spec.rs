@@ -12,11 +12,14 @@
 //! draws. No specification governs the form's layout: our own design.
 
 use ferrohealth_ui::i18n::Locale;
+use ferrohealth_ui::view::tree_form::pointer::Pointer;
 use ferrohealth_ui::view::tree_form::posted::{PostedChild, PostedNode};
+use ferrohealth_ui::view::tree_form::shape::{ChildShape, ReadError};
 use ferrohealth_ui::view::tree_form::{
     Admitted, Child, ChildList, ChildSlot, Control, Kind, Node, Section, TreeField,
 };
 
+use super::rm::{RmSpec, Seen};
 use crate::locale::messages::Msg;
 use crate::locale::tr;
 
@@ -180,6 +183,9 @@ pub struct SectionSpec {
     /// object, each child giving its key in its `key` field and its value
     /// in its `value` member.
     pub keyed: bool,
+    /// For a section that holds RM objects, their RM type; such a section
+    /// is a shaped member and admits no node of the form's own.
+    pub rm: Option<RmSpec>,
 }
 
 impl SectionSpec {
@@ -199,6 +205,7 @@ impl SectionSpec {
             list: true,
             min,
             keyed: false,
+            rm: None,
         }
     }
 
@@ -219,7 +226,59 @@ impl SectionSpec {
             list: false,
             min: if required { 1 } else { 0 },
             keyed: false,
+            rm: None,
         }
+    }
+
+    /// The member `key` holding RM objects of the type `class`, a list
+    /// keeping at least `min` when `list`, else one that must hold one
+    /// when `min` is greater than zero.
+    #[must_use]
+    pub const fn rm(
+        key: &'static str,
+        (label, empty): (Msg, Msg),
+        class: &'static str,
+        (list, min): (bool, usize),
+    ) -> Self {
+        Self {
+            key,
+            label,
+            empty,
+            admits: &[],
+            list,
+            min,
+            keyed: false,
+            rm: Some(RmSpec {
+                class,
+                prose: false,
+            }),
+        }
+    }
+
+    /// This RM section, whose texts hold prose.
+    #[must_use]
+    pub const fn prose(self) -> Self {
+        match self.rm {
+            Some(RmSpec { class, .. }) => Self {
+                rm: Some(RmSpec { class, prose: true }),
+                ..self
+            },
+            None => self,
+        }
+    }
+
+    /// The shaped member of this RM section, expanded along `seen`;
+    /// `None` for a section of the form's own nodes.
+    #[must_use]
+    pub fn shaped(&self, locale: &Locale, seen: &Seen) -> Option<ChildShape> {
+        let rm = self.rm?;
+        Some(super::rm::member(
+            locale,
+            (self.key, self.label, self.empty),
+            rm,
+            (self.list, self.min),
+            seen,
+        ))
     }
 
     /// The hash `key` of the entry class `entry`, which must hold an entry
@@ -341,24 +400,40 @@ pub fn fill(specs: Specs, node: &mut PostedNode) {
     };
     for section in spec.sections() {
         let held = node.children.iter().any(|(key, _)| key == section.key);
-        let first = section.admits.first().and_then(|class| specs.node(class));
-        if let (false, true, Some(first)) = (held, section.min > 0, first) {
+        if held || section.min == 0 {
+            continue;
+        }
+        let made = match section.rm {
+            Some(rm) => super::rm::blank(rm.class),
+            None => section
+                .admits
+                .first()
+                .and_then(|class| specs.node(class))
+                .map(|first| blank(specs, first)),
+        };
+        if let Some(made) = made {
             let child = if section.list {
-                PostedChild::List(
-                    std::iter::repeat_with(|| blank(specs, first))
-                        .take(section.min)
-                        .collect(),
-                )
+                PostedChild::List(vec![made; section.min])
             } else {
-                PostedChild::One(blank(specs, first))
+                PostedChild::One(made)
             };
             node.children.push((section.key.to_owned(), child));
         }
     }
-    for (_, child) in &mut node.children {
-        match child {
-            PostedChild::One(one) => fill(specs, one),
-            PostedChild::List(items) => items.iter_mut().for_each(|item| fill(specs, item)),
+    for (key, child) in &mut node.children {
+        let shaped = spec
+            .section(key)
+            .is_some_and(|section| section.rm.is_some());
+        let nodes = match child {
+            PostedChild::One(one) => std::slice::from_mut(one),
+            PostedChild::List(items) => items.as_mut_slice(),
+        };
+        for each in nodes {
+            if shaped {
+                super::rm::fill(each);
+            } else {
+                fill(specs, each);
+            }
         }
     }
 }
@@ -383,14 +458,23 @@ pub fn drawn_by(specs: Specs, node: &PostedNode) -> bool {
         section.admits.contains(&child.kind.as_str()) && drawn_by(specs, child)
     };
     let children = node.children.iter().all(|(key, child)| {
-        spec.section(key)
-            .is_some_and(|section| match (section.list, child) {
+        spec.section(key).is_some_and(|section| {
+            if let Some(shaped) = section.shaped(&Locale::default(), &Seen::of_posted(Some(child)))
+            {
+                // NOTE: no specification governs this: our own design; a number that does not read is a finding, so only a post the form never makes is not drawn by it.
+                return !matches!(
+                    shaped.read(Some(child), &Pointer::root().child(key.clone())),
+                    Err(ReadError::Shape(_))
+                );
+            }
+            match (section.list, child) {
                 (true, PostedChild::List(items)) => {
                     items.iter().all(|item| admitted(section, item))
                 }
                 (false, PostedChild::One(one)) => admitted(section, one),
                 _ => false,
-            })
+            }
+        })
     });
     values && children
 }
@@ -402,24 +486,42 @@ pub fn value<'a>(node: &'a PostedNode, field: &'a FieldSpec) -> &'a str {
     node.value(field.key).unwrap_or(field.default)
 }
 
-/// Draws `node` in `locale` as the tree form's node of its class; a node
-/// of a class the form does not draw is drawn with no field and no child.
-#[must_use]
-pub fn draw(locale: &Locale, specs: Specs, node: &PostedNode) -> Node {
+/// Draws `node`, at `at`, in `locale` as the tree form's node of its
+/// class; a node of a class the form does not draw is drawn with no field
+/// and no child.
+///
+/// A node whose title names a text member is titled by the text's value.
+///
+/// # Errors
+///
+/// The pointer of an RM member whose post its shape does not describe,
+/// which [`drawn_by`] refuses first.
+pub fn draw(
+    locale: &Locale,
+    specs: Specs,
+    node: &PostedNode,
+    at: &Pointer,
+) -> Result<Node, Pointer> {
     let Some(spec) = specs.node(node.kind.as_str()) else {
-        return Node::new(node.kind.clone(), node.kind.as_str());
+        return Ok(Node::new(node.kind.clone(), node.kind.as_str()));
     };
     let mut drawn = Node::new(node.kind.clone(), tr(locale, spec.label));
-    if let Some(title) = spec.title.and_then(|key| node.value(key)) {
+    let title = spec.title.and_then(|key| {
+        node.value(key).or_else(|| match node.child(key) {
+            Some(PostedChild::One(text)) => text.value("value"),
+            _ => None,
+        })
+    });
+    if let Some(title) = title {
         drawn = drawn.title(title);
     }
     for field in spec.fields() {
         drawn = drawn.field(control(locale, field, value(node, field)));
     }
     for section in spec.sections() {
-        drawn = drawn.child(child(locale, specs, section, node));
+        drawn = drawn.child(child(locale, specs, section, node, &at.child(section.key))?);
     }
-    drawn
+    Ok(drawn)
 }
 
 /// The control of `field` holding `value`.
@@ -454,8 +556,21 @@ fn control(locale: &Locale, field: &FieldSpec, value: &str) -> TreeField {
     }
 }
 
-/// The child section `section` of `node`, with the children it holds.
-fn child(locale: &Locale, specs: Specs, section: &SectionSpec, node: &PostedNode) -> Child {
+/// The child section `section` of `node`, at `at`, with the children it
+/// holds.
+fn child(
+    locale: &Locale,
+    specs: Specs,
+    section: &SectionSpec,
+    node: &PostedNode,
+    at: &Pointer,
+) -> Result<Child, Pointer> {
+    let held = node.child(section.key);
+    if let Some(shaped) = section.shaped(locale, &Seen::of_posted(held)) {
+        return shaped
+            .child(locale, held, at)
+            .map_err(|refused| refused.pointer().clone());
+    }
     let admits = section
         .admits
         .iter()
@@ -468,15 +583,18 @@ fn child(locale: &Locale, specs: Specs, section: &SectionSpec, node: &PostedNode
         tr(locale, section.empty),
     )
     .admits(admits);
-    let held = node.child(section.key);
     if section.list {
         let items = match held {
-            Some(PostedChild::List(items)) => {
-                items.iter().map(|item| draw(locale, specs, item)).collect()
-            }
+            Some(PostedChild::List(items)) => items
+                .iter()
+                .enumerate()
+                .map(|(index, item)| draw(locale, specs, item, &at.index(index)))
+                .collect::<Result<_, _>>()?,
             _ => Vec::new(),
         };
-        Child::List(ChildList::new(drawn).items(items).bounds(section.min, None))
+        Ok(Child::List(
+            ChildList::new(drawn).items(items).bounds(section.min, None),
+        ))
     } else {
         let slot = ChildSlot::new(drawn);
         let slot = if section.min > 0 {
@@ -484,9 +602,9 @@ fn child(locale: &Locale, specs: Specs, section: &SectionSpec, node: &PostedNode
         } else {
             slot
         };
-        Child::Slot(match held {
-            Some(PostedChild::One(one)) => slot.node(draw(locale, specs, one)),
+        Ok(Child::Slot(match held {
+            Some(PostedChild::One(one)) => slot.node(draw(locale, specs, one, at)?),
             _ => slot,
-        })
+        }))
     }
 }

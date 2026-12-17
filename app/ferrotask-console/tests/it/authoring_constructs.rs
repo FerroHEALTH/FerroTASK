@@ -13,9 +13,12 @@
     reason = "the tests compare the draft's JSON the console sends"
 )]
 
+use ferrohealth_ui::i18n::Locale;
 use ferrohealth_ui::view::tree_form::pointer::Pointer;
 use ferrohealth_ui::view::tree_form::posted::{PostedChild, PostedNode};
+use ferrohealth_ui::view::tree_form::shape::{Leaf, Member};
 use ferrohealth_ui::view::tree_form::{CHECK, LIST, NODE};
+use ferrotask_console::authoring::rm::class_shape;
 use ferrotask_console::authoring::spec::Shape;
 use ferrotask_console::authoring::{Authored, definition};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
@@ -37,24 +40,32 @@ const EVERY_TASK: &str = include_str!("../fixtures/every_construct_task_definiti
 /// A decision module that uses every construct of its form.
 const EVERY_MODULE: &str = include_str!("../fixtures/every_construct_decision_module.json");
 
+/// A work plan that holds every RM member its form draws.
+const EVERY_RM_PLAN: &str = include_str!("../fixtures/every_rm_member_work_plan.json");
+
+/// A decision module that holds every RM member its form draws.
+const EVERY_RM_MODULE: &str = include_str!("../fixtures/every_rm_member_decision_module.json");
+
 /// The empty report of a definition that would load.
 const CLEAN: &str = r#"{"_type":"VALIDATION_REPORT"}"#;
 
-/// Each form with the definition that uses every construct of it and its
-/// complete identifier.
-fn every() -> [(Authored, &'static str, String); 3] {
+/// Each form with a definition that uses every construct of it, the
+/// fields a refusal is drawn on, and its complete identifier.
+fn every() -> [(Authored, &'static str, &'static [&'static str], String); 5] {
     [
-        (Authored::WorkPlan, EVERY_PLAN),
-        (Authored::TaskDefinition, EVERY_TASK),
-        (Authored::DecisionModule, EVERY_MODULE),
+        (Authored::WorkPlan, EVERY_PLAN, PLAN_FIELDS),
+        (Authored::TaskDefinition, EVERY_TASK, TASK_FIELDS),
+        (Authored::DecisionModule, EVERY_MODULE, MODULE_FIELDS),
+        (Authored::WorkPlan, EVERY_RM_PLAN, RM_PLAN_FIELDS),
+        (Authored::DecisionModule, EVERY_RM_MODULE, RM_MODULE_FIELDS),
     ]
-    .map(|(form, text)| {
+    .map(|(form, text, fields)| {
         let json: Value = serde_json::from_str(text).expect("the fixture is JSON");
         let id = json[form.id_member()]["value"]
             .as_str()
             .expect("the fixture has its identifier")
             .to_owned();
-        (form, text, id)
+        (form, text, fields, id)
     })
 }
 
@@ -63,20 +74,41 @@ fn every() -> [(Authored, &'static str, String); 3] {
 /// list's marker before its items.
 fn posted(form: Authored, node: &PostedNode, at: &Pointer, pairs: &mut Vec<(String, String)>) {
     pairs.push((NODE.to_owned(), format!("{} {at}", node.kind.as_str())));
-    let spec = form
-        .specs()
-        .node(node.kind.as_str())
-        .expect("the form draws the node");
-    for field in spec.fields() {
-        let here = at.child(field.key).to_string();
-        let value = node.value(field.key).unwrap_or(field.default);
-        if matches!(field.shape, Shape::Check) {
+    let fields: Vec<(String, bool, String)> = match form.specs().node(node.kind.as_str()) {
+        Some(spec) => spec
+            .fields()
+            .map(|field| {
+                let value = node.value(field.key).unwrap_or(field.default);
+                (
+                    field.key.to_owned(),
+                    matches!(field.shape, Shape::Check),
+                    value.to_owned(),
+                )
+            })
+            .collect(),
+        None => class_shape(&Locale::default(), node.kind.as_str())
+            .expect("an RM node the form draws")
+            .members
+            .iter()
+            .filter_map(|member| match member {
+                Member::Field(field) => Some((
+                    field.key.clone(),
+                    matches!(field.leaf, Leaf::Boolean),
+                    node.value(&field.key).unwrap_or_default().to_owned(),
+                )),
+                Member::Child(_) => None,
+            })
+            .collect(),
+    };
+    for (key, check, value) in fields {
+        let here = at.child(key).to_string();
+        if check {
             pairs.push((CHECK.to_owned(), here.clone()));
             if value != "true" {
                 continue;
             }
         }
-        pairs.push((here, value.to_owned()));
+        pairs.push((here, value));
     }
     for (key, child) in &node.children {
         let here = at.child(key.clone());
@@ -112,7 +144,7 @@ fn borrowed(pairs: &[(String, String)]) -> Vec<(&str, &str)> {
 
 #[tokio::test]
 async fn a_definition_using_every_construct_opens_with_a_field_for_each_value() {
-    for (form, text, id) in every() {
+    for (form, text, _, id) in every() {
         let console = Console::start().await;
         let kind = match form {
             Authored::DecisionModule => ArtefactKind::Cds,
@@ -137,7 +169,7 @@ async fn a_definition_using_every_construct_opens_with_a_field_for_each_value() 
 
 #[tokio::test]
 async fn a_definition_using_every_construct_composes_to_its_json_and_saves() {
-    for (form, text, id) in every() {
+    for (form, text, _, id) in every() {
         let console = Console::start().await;
         mount_dry_run(&console, ResponseTemplate::new(200).set_body_string(CLEAN)).await;
         mount_load(
@@ -230,16 +262,15 @@ const TASK_FIELDS: &[&str] = &[
     "/action/ism_transition/value",
     "/action/activity/type",
     "/preconditions/0/expression",
-    "/call/service",
+    "/call/service/value",
 ];
 
 #[tokio::test]
 async fn a_refusal_on_a_field_of_each_construct_is_drawn_on_that_field() {
-    for (form, text, _) in every() {
-        let (fields, code, terminology) = match form {
-            Authored::WorkPlan => (PLAN_FIELDS, "D1", "openehr_proc"),
-            Authored::TaskDefinition => (TASK_FIELDS, "D1", "openehr_proc"),
-            Authored::DecisionModule => (MODULE_FIELDS, "L-EXPR-TYPE", "openehr_cds"),
+    for (form, text, fields, _) in every() {
+        let (code, terminology) = match form {
+            Authored::WorkPlan | Authored::TaskDefinition => ("D1", "openehr_proc"),
+            Authored::DecisionModule => ("L-EXPR-TYPE", "openehr_cds"),
         };
         for pointer in fields {
             let console = Console::start().await;
@@ -303,3 +334,56 @@ const MODULE_FIELDS: &[&str] = &[
     "/test_cases/0/expected_rule_outcomes/0/outcome",
     "/test_cases/0/expected_table_outcomes/0/rows",
 ];
+
+/// A field of each RM member of the work plan form, in the work plan that
+/// holds every one.
+const RM_PLAN_FIELDS: &[&str] = &[
+    "/guideline_references/0/value",
+    "/plans/0/name/mappings/0/match",
+    "/plans/0/name/language/code_string",
+    "/plans/0/uid/value",
+    "/plans/0/links/0/target/value",
+    "/plans/0/archetype_details/rm_version",
+    "/plans/0/feeder_audit/originating_system_audit/provider/name",
+    "/plans/0/feeder_audit/originating_system_item_ids/0/issuer",
+    "/plans/0/body/members/0/performer/organisation/id/value",
+    "/plans/0/body/members/0/action/prototype/0/language/code_string",
+    "/plans/0/body/members/0/action/prototype/0/data/events/0/time/value",
+    "/plans/0/body/members/0/action/prototype/0/data/events/0/data/items/0/value/magnitude",
+    "/plans/0/body/members/0/action/prototype/0/data/events/0/data/items/0/value/normal_range/upper/units",
+];
+
+/// A field of each RM member of the decision module form, in the module
+/// that holds every one, the RM value of a test case input among them.
+const RM_MODULE_FIELDS: &[&str] = &[
+    "/test_cases/0/compositions/0/composer/name",
+    "/test_cases/0/compositions/0/context/setting/defining_code/code_string",
+    "/test_cases/0/compositions/0/content/0/data/origin/value",
+    "/test_cases/0/inputs/4/value/terminology_version",
+];
+
+#[tokio::test]
+async fn a_refusal_inside_an_rm_value_of_type_any_is_drawn_on_its_field() {
+    let console = Console::start().await;
+    let pointer = "/test_cases/0/inputs/1/value/magnitude";
+    mount_dry_run(
+        &console,
+        ResponseTemplate::new(200).set_body_string(report(&[(
+            "L-EXPR-TYPE",
+            "openehr_cds",
+            pointer,
+        )])),
+    )
+    .await;
+    let cookie = console.sign_in(AUTHOR, FIRST_TOKEN).await;
+    let form = Authored::DecisionModule;
+    let check = post_of(form, EVERY_RM_MODULE, "check");
+    let path = format!("/authoring/{}", form.segment());
+    let (response, body) = console.post(&path, &cookie, &borrowed(&check)).await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, response.status());
+    assert!(
+        field_findings(&body, "/test_cases/0/inputs/1/value/value/magnitude")
+            .contains(">L-EXPR-TYPE<"),
+        "the node of an RM value holds it one member below its place"
+    );
+}

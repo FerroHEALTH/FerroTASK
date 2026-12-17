@@ -1,250 +1,82 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The nodes of the BASE and RM classes both drafts' definitions hold.
+//! The members of both drafts' definitions that hold RM and BASE objects,
+//! and the value kinds a value of type `Any` takes.
 //!
-//! Coded and plain texts and URIs (RM `DV_CODED_TEXT`, `DV_TEXT`, `DV_URI`), a party
-//! reference (BASE `PARTY_REF`), a periodic schedule (RM
-//! `DV_PERIODIC_TIME_SPECIFICATION`) and archetype details (RM
-//! `ARCHETYPED`). Each key is the class's attribute name, so a field's
-//! pointer is its member's.
+//! An RM or BASE member is a shaped member of its type
+//! (`crate::authoring::rm`); each key is the attribute's name, so a
+//! field's pointer is its member's.
 
 use super::spec::{Encoding, FieldSpec, NodeSpec, Part, SectionSpec, Shape};
 use crate::locale::messages::Msg;
 
-/// A `value` held as text.
-const VALUE: FieldSpec = FieldSpec::required(
-    "value",
-    Msg::AuthoringFieldValue,
-    Shape::Line,
-    Encoding::Text,
+/// The section of the RM attribute `key` holding objects of `class`,
+/// labelled by the attribute's words.
+const fn located(key: &'static str, label: Msg, class: &'static str, list: bool) -> SectionSpec {
+    let empty = if list {
+        Msg::AuthoringEmptyList
+    } else {
+        Msg::AuthoringEmptyMember
+    };
+    SectionSpec::rm(key, (label, empty), class, (list, 0))
+}
+
+/// A `LOCATABLE`'s `name`, a `DV_TEXT` or a `DV_CODED_TEXT`.
+pub const NAME: SectionSpec = SectionSpec::rm(
+    "name",
+    (Msg::AuthoringFieldName, Msg::AuthoringEmptyMember),
+    "DV_TEXT",
+    (false, 1),
 );
 
-/// RM `DV_TEXT`, an item of a list of texts.
-pub static DV_TEXT: NodeSpec = NodeSpec {
-    class: "DV_TEXT",
-    label: Msg::AuthoringKindText,
-    title: Some("value"),
-    parts: &[&Part {
-        fields: &[VALUE],
-        sections: &[],
-    }],
-};
+/// A `LOCATABLE`'s `uid`.
+pub const UID: SectionSpec = located("uid", Msg::AuthoringRmMemberUid, "UID_BASED_ID", false);
 
-/// RM `DV_URI`, an item of a list of references.
-pub static DV_URI: NodeSpec = NodeSpec {
-    class: "DV_URI",
-    label: Msg::AuthoringKindUri,
-    title: Some("value"),
-    parts: &[&Part {
-        fields: &[VALUE],
-        sections: &[],
-    }],
-};
+/// A `LOCATABLE`'s `links`.
+pub const LINKS: SectionSpec = located("links", Msg::AuthoringRmMemberLinks, "LINK", true);
 
-/// RM `DV_CODED_TEXT`.
-pub static DV_CODED_TEXT: NodeSpec = NodeSpec {
-    class: "DV_CODED_TEXT",
-    label: Msg::AuthoringKindCodedText,
-    title: Some("value"),
-    parts: &[&Part {
-        fields: &[VALUE],
-        sections: &[SectionSpec::member(
-            "defining_code",
-            (Msg::AuthoringSectionDefiningCode, Msg::AuthoringEmptyCode),
-            &["CODE_PHRASE"],
-            true,
-        )],
-    }],
-};
-
-/// RM `CODE_PHRASE`.
-pub static CODE_PHRASE: NodeSpec = NodeSpec {
-    class: "CODE_PHRASE",
-    label: Msg::AuthoringKindCodePhrase,
-    title: Some("code_string"),
-    parts: &[&Part {
-        fields: &[
-            FieldSpec::required(
-                "terminology_id",
-                Msg::AuthoringFieldTerminologyId,
-                Shape::Identifier,
-                Encoding::Wrapped("TERMINOLOGY_ID"),
-            ),
-            FieldSpec::required(
-                "code_string",
-                Msg::AuthoringFieldCode,
-                Shape::Identifier,
-                Encoding::Text,
-            ),
-        ],
-        sections: &[],
-    }],
-};
-
-/// BASE `PARTY_REF`.
-pub static PARTY_REF: NodeSpec = NodeSpec {
-    class: "PARTY_REF",
-    label: Msg::AuthoringKindPartyRef,
-    title: None,
-    parts: &[&Part {
-        fields: &[
-            FieldSpec::required(
-                "namespace",
-                Msg::AuthoringFieldNamespace,
-                Shape::Identifier,
-                Encoding::Text,
-            ),
-            FieldSpec::required(
-                "type",
-                Msg::AuthoringFieldType,
-                Shape::Identifier,
-                Encoding::Text,
-            )
-            .starting("ORGANISATION"),
-        ],
-        sections: &[SectionSpec::member(
-            "id",
-            (Msg::AuthoringSectionObjectId, Msg::AuthoringEmptyObjectId),
-            &["HIER_OBJECT_ID", "GENERIC_ID"],
-            true,
-        )],
-    }],
-};
-
-/// BASE `HIER_OBJECT_ID`.
-pub static HIER_OBJECT_ID: NodeSpec = NodeSpec {
-    class: "HIER_OBJECT_ID",
-    label: Msg::AuthoringKindHierObjectId,
-    title: Some("value"),
-    parts: &[&Part {
-        fields: &[FieldSpec::required(
-            "value",
-            Msg::AuthoringFieldValue,
-            Shape::Identifier,
-            Encoding::Text,
-        )],
-        sections: &[],
-    }],
-};
-
-/// BASE `GENERIC_ID`.
-pub static GENERIC_ID: NodeSpec = NodeSpec {
-    class: "GENERIC_ID",
-    label: Msg::AuthoringKindGenericId,
-    title: Some("value"),
-    parts: &[&Part {
-        fields: &[
-            FieldSpec::required(
-                "value",
-                Msg::AuthoringFieldValue,
-                Shape::Identifier,
-                Encoding::Text,
-            ),
-            FieldSpec::required(
-                "scheme",
-                Msg::AuthoringFieldScheme,
-                Shape::Identifier,
-                Encoding::Text,
-            ),
-        ],
-        sections: &[],
-    }],
-};
-
-/// RM `DV_PERIODIC_TIME_SPECIFICATION`.
-pub static DV_PERIODIC_TIME_SPECIFICATION: NodeSpec = NodeSpec {
-    class: "DV_PERIODIC_TIME_SPECIFICATION",
-    label: Msg::AuthoringKindSchedule,
-    title: None,
-    parts: &[&Part {
-        fields: &[],
-        sections: &[SectionSpec::member(
-            "value",
-            (
-                Msg::AuthoringSectionScheduleValue,
-                Msg::AuthoringEmptyScheduleValue,
-            ),
-            &["DV_PARSABLE"],
-            true,
-        )],
-    }],
-};
-
-/// RM `DV_PARSABLE`, the schedule in its formalism.
-pub static DV_PARSABLE: NodeSpec = NodeSpec {
-    class: "DV_PARSABLE",
-    label: Msg::AuthoringKindParsable,
-    title: Some("value"),
-    parts: &[&Part {
-        fields: &[
-            FieldSpec::required(
-                "value",
-                Msg::AuthoringFieldValue,
-                Shape::Code,
-                Encoding::Text,
-            ),
-            FieldSpec::required(
-                "formalism",
-                Msg::AuthoringFieldFormalism,
-                Shape::Identifier,
-                Encoding::Text,
-            ),
-        ],
-        sections: &[],
-    }],
-};
-
-/// RM `ARCHETYPED`.
-pub static ARCHETYPED: NodeSpec = NodeSpec {
-    class: "ARCHETYPED",
-    label: Msg::AuthoringKindArchetyped,
-    title: None,
-    parts: &[&Part {
-        fields: &[
-            FieldSpec::required(
-                "archetype_id",
-                Msg::AuthoringFieldArchetypeId,
-                Shape::Identifier,
-                Encoding::Wrapped("ARCHETYPE_ID"),
-            ),
-            FieldSpec::optional(
-                "template_id",
-                Msg::AuthoringFieldTemplateId,
-                Shape::Identifier,
-                Encoding::Wrapped("TEMPLATE_ID"),
-            ),
-            FieldSpec::required(
-                "rm_version",
-                Msg::AuthoringFieldRmVersion,
-                Shape::Identifier,
-                Encoding::Text,
-            )
-            .starting("1.2.0"),
-        ],
-        sections: &[],
-    }],
-};
-
-/// An `archetype_details`, the archetype a definition conforms to.
-pub const ARCHETYPE_DETAILS: SectionSpec = SectionSpec::member(
+/// An `archetype_details`, the archetype a node conforms to.
+pub const ARCHETYPE_DETAILS: SectionSpec = located(
     "archetype_details",
-    (
-        Msg::AuthoringSectionArchetypeDetails,
-        Msg::AuthoringEmptyArchetypeDetails,
-    ),
-    &["ARCHETYPED"],
+    Msg::AuthoringSectionArchetypeDetails,
+    "ARCHETYPED",
     false,
 );
+
+/// A `LOCATABLE`'s `feeder_audit`.
+pub const FEEDER_AUDIT: SectionSpec = located(
+    "feeder_audit",
+    Msg::AuthoringRmMemberFeederAudit,
+    "FEEDER_AUDIT",
+    false,
+);
+
+/// A text at `key`, labelled `label`, which must hold one when `required`.
+#[must_use]
+pub const fn text(key: &'static str, label: Msg, required: bool) -> SectionSpec {
+    SectionSpec::rm(
+        key,
+        (label, Msg::AuthoringEmptyMember),
+        "DV_TEXT",
+        (false, if required { 1 } else { 0 }),
+    )
+}
+
+/// A list of texts at `key`, labelled `label`.
+#[must_use]
+pub const fn texts(key: &'static str, label: Msg) -> SectionSpec {
+    SectionSpec::rm(key, (label, Msg::AuthoringEmptyTexts), "DV_TEXT", (true, 0))
+}
 
 /// A list of coded texts at `key`, labelled `label`.
 #[must_use]
 pub const fn coded_list(key: &'static str, label: Msg) -> SectionSpec {
-    SectionSpec::list(
+    SectionSpec::rm(
         key,
         (label, Msg::AuthoringEmptyCodes),
-        &["DV_CODED_TEXT"],
-        0,
+        "DV_CODED_TEXT",
+        (true, 0),
     )
 }
 
@@ -252,27 +84,13 @@ pub const fn coded_list(key: &'static str, label: Msg) -> SectionSpec {
 /// `required`.
 #[must_use]
 pub const fn coded(key: &'static str, label: Msg, required: bool) -> SectionSpec {
-    SectionSpec::member(
+    SectionSpec::rm(
         key,
         (label, Msg::AuthoringEmptyCode),
-        &["DV_CODED_TEXT"],
-        required,
+        "DV_CODED_TEXT",
+        (false, if required { 1 } else { 0 }),
     )
 }
-
-/// Every node of this module.
-pub const NODES: &[&NodeSpec] = &[
-    &DV_TEXT,
-    &DV_URI,
-    &DV_CODED_TEXT,
-    &CODE_PHRASE,
-    &PARTY_REF,
-    &HIER_OBJECT_ID,
-    &GENERIC_ID,
-    &DV_PERIODIC_TIME_SPECIFICATION,
-    &DV_PARSABLE,
-    &ARCHETYPED,
-];
 
 /// The value kinds whose JSON is their value alone, with no `_type`.
 ///
@@ -281,8 +99,7 @@ pub const NODES: &[&NodeSpec] = &[
 pub const BARE: &[&str] = &["Boolean", "Integer", "Real", "String"];
 
 /// Every kind a value of type `Any` takes in the forms, the one a new
-/// place holds first; an RM object is drawn once FerroUI's tree form can
-/// draw one against its template.
+/// place holds first.
 pub const VALUE_KINDS: &[&str] = &[
     "Integer",
     "Real",
@@ -293,7 +110,31 @@ pub const VALUE_KINDS: &[&str] = &[
     "Iso8601_date_time",
     "Iso8601_time",
     "Iso8601_duration",
+    RM_VALUE,
 ];
+
+/// The kind of an RM data value used as a value of type `Any`.
+pub const RM_VALUE: &str = "DATA_VALUE";
+
+/// An RM data value used as a value of type `Any`.
+///
+/// It is one shaped member written in place, with its `_type` (CDS 3.0.0
+/// draft master10, `OUTPUT_VALUE.value`: "the value in the canonical JSON
+/// of its type, with `_type`").
+pub static DATA_VALUE: NodeSpec = NodeSpec {
+    class: RM_VALUE,
+    label: Msg::AuthoringKindDataValue,
+    title: None,
+    parts: &[&Part {
+        fields: &[],
+        sections: &[SectionSpec::rm(
+            "value",
+            (Msg::AuthoringSectionValue, Msg::AuthoringEmptyMember),
+            RM_VALUE,
+            (false, 1),
+        )],
+    }],
+};
 
 /// A value kind `class`, labelled `label`, holding its text in `value`.
 macro_rules! valued {
@@ -389,6 +230,12 @@ pub static TERMINOLOGY_CODE: NodeSpec = NodeSpec {
     parts: &[&Part {
         fields: &[
             FieldSpec::identifier("terminology_id", Msg::AuthoringFieldTerminologyId),
+            FieldSpec::optional(
+                "terminology_version",
+                Msg::AuthoringFieldTerminologyVersion,
+                Shape::Identifier,
+                Encoding::Text,
+            ),
             FieldSpec::identifier("code_string", Msg::AuthoringFieldCode),
             FieldSpec::optional(
                 "uri",
@@ -412,4 +259,5 @@ pub const VALUES: &[&NodeSpec] = &[
     &ISO8601_DATE_TIME,
     &ISO8601_TIME,
     &ISO8601_DURATION,
+    &DATA_VALUE,
 ];

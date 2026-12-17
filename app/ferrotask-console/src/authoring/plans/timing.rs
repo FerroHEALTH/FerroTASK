@@ -80,11 +80,11 @@ pub const TIMEOUT: SectionSpec = timeout("timeout", Msg::AuthoringSectionTimeout
 /// A `DV_PERIODIC_TIME_SPECIFICATION` at `schedule`, which must hold one
 /// when `required`.
 const fn schedule(required: bool) -> SectionSpec {
-    SectionSpec::member(
+    SectionSpec::rm(
         "schedule",
         (Msg::AuthoringSectionSchedule, Msg::AuthoringEmptySchedule),
-        &["DV_PERIODIC_TIME_SPECIFICATION"],
-        required,
+        "DV_PERIODIC_TIME_SPECIFICATION",
+        (false, if required { 1 } else { 0 }),
     )
 }
 

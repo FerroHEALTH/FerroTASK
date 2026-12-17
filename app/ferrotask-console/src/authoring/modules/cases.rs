@@ -27,8 +27,7 @@ const STATE: FieldSpec = FieldSpec::required(
 )
 .starting("present");
 
-/// `TEST_CASE`, of which the compositions it reads are RM objects the
-/// tree form does not draw yet.
+/// `TEST_CASE`.
 static TEST_CASE: NodeSpec = NodeSpec {
     class: "TEST_CASE",
     label: Msg::AuthoringKindTestCase,
@@ -97,6 +96,12 @@ static TEST_CASE: NodeSpec = NodeSpec {
             ),
         ],
         sections: &[
+            SectionSpec::rm(
+                "compositions",
+                (Msg::AuthoringSectionCompositions, Msg::AuthoringEmptyList),
+                "COMPOSITION",
+                (true, 0),
+            ),
             list(
                 "parameters",
                 Msg::AuthoringSectionParameters,

@@ -208,7 +208,7 @@ ihe-atna = { version = "0.50.0", default-features = false }
 # exactly, the Fluent catalog loader it words its pages with, the sign-in and
 # session of a family console, and the compression of FerroUI's assets.
 # Verified against crates.io on 2026-12-15.
-ferrohealth-ui = "=0.6.13"
+ferrohealth-ui = "=0.6.14"
 fluent-templates = { version = "0.15.1", default-features = false, features = ["macros", "walkdir"] }
 ferrohealth-session = { version = "0.43.0", default-features = false }
 tower = "0.5.3"
