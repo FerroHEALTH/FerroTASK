@@ -277,13 +277,12 @@ BEL and EL family. FerroTASK uses three of its public functions:
   absent values as section 6.3 defines them.
 
 FerroTASK keeps the `ast::Expr` of each expression in its compiled program.
-At load it walks the tree for the automation policy: every `Feature` with
-no scoper and no arguments, other than a name a `Quantified` node binds,
-and every `BoundVariable` is a free variable. Each is resolved against the
+At load it walks the tree for the automation policy: every `Feature` with no
+scoper and no arguments, other than a name a `Quantified` node binds, and
+every `BoundVariable` is a free variable. Each is resolved against the
 plan's context variables and classified as patient-derived or workflow
-(section 10.1). A production the parser does not realise is a typed
-refusal (`ElError::Unsupported`), and FerroTASK refuses an artefact that
-meets one.
+(section 10.1). A production the parser does not realise is a typed refusal
+(`ElError::Unsupported`), and FerroTASK refuses an artefact that meets one.
 
 What FerroTASK reuses and what it writes. None of the reused pieces is a
 specification defect.
@@ -585,7 +584,16 @@ decision modules), and its `authentication` beside it. A `published` one
 loads only with that form's digest, an approval and a signature verified
 under `[[keys.artefact_trust]]` (`L-SIGNATURE-SIGNER`, `L-SIGNATURE-FORM`,
 `L-SIGNATURE`); none loads in `rejected` (rule D9), and `create_execution`
-refuses one with no approval of its digest (`P-NOT-APPROVED`).
+refuses one with no approval of its digest (`P-NOT-APPROVED`). The state
+in use is the latest `set_lifecycle_state` move, else the description's:
+`create_execution`, `replace_execution` and a work plan's deployment
+admit `published` and `release_candidate` (the draft's "Execution
+operations") and answer `P-DEFINITION` to the rest. A module deploys in
+`published`, and in `development` or `release_candidate` for testing only
+(master03, "Lifecycle"; `R-NOT-CLINICAL`); a `rejected` module is refused
+(`L-LIFECYCLE-REJECTED`), a `deprecated` one keeps its deployments and
+takes no new one (`L-DEPRECATED`). No specification governs a deployment's
+states: FerroTASK's own design.
 
 ### 7.2 The three phases
 
@@ -641,11 +649,6 @@ context, asks the CDR for the EHR of a focus that names a person, and
 writes both into the item execution and its creation event. A focus whose
 EHR the CDR does not resolve creates the task in `planned` and fails it at
 once with the coded reason `focus_unresolved`.
-
-A running execution keeps its definition version to its end. Moving the
-subject to a newer version is `replace_execution`: the old execution ends
-`abandoned` with `replaced_by`, and the new one starts from its beginning
-with `replaces`, each history naming the other (rule E16).
 
 ### 7.3 The task lifecycle: one closed transition table
 
@@ -782,9 +785,8 @@ time (section 8.3).
 ("Availability"), `EXIT_SPEC`, `TIMEOUT_SPEC`, `REPEAT_SPEC` and
 `RELATED_TIMING`. A repeat creates each iteration or instance only when its
 rule reaches it, never in advance, so a 90-day, four-times-daily task holds
-one open iteration at a time. Each is an engine move under the
-confirmation rule and the never-list when it reads patient data (section
-7.3).
+one open iteration at a time. Each is an engine move under the confirmation
+rule and the never-list when it reads patient data (section 7.3).
 
 **Conditions at run time.** The store evaluates a task's preconditions
 when the rest of its gate is open, and every open item's exit condition and
@@ -3285,9 +3287,8 @@ access record names the exemption in `assurance_value`, for example
 deployment guide lists FerroTASK's service identity and the privacy role's
 CDR identity there.
 
-A CDR with a minimum that does not exempt the identity, a CDR without such
-a list or a deployment that left it out, answers every background read
-`401`:
+A CDR with a minimum that does not exempt the identity, a CDR without such a
+list or a deployment that left it out, answers every background read `401`:
 
 - the evaluation or the feed read fails as a typed `cdr_assurance_refused`
   failure, and no task changes state;
@@ -4823,7 +4824,6 @@ console. A halt takes effect at once, with no redeploy:
 - no new execution of a halted plan is created or activated;
 - the timers of its running executions are held and shown as halted, while
   performers can still record their work.
-
 
 A halt also holds the commit points the halted artefact generates by
 itself, which are the engine's (section 9.4): its A2b outputs, its A1

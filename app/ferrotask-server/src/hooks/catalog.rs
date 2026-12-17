@@ -28,6 +28,7 @@ use ferrotask_cds::refusal::LoadError;
 use ferrotask_cds::set::{LoadedModule, ModuleSet};
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::governance::{Deployment, TriggerBinding};
+use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_store::hook::{self, Serving};
 use ferrotask_store::store::Store;
 use ferrotask_tp::canonical::{NoArtefactObject, signed_form};
@@ -370,7 +371,7 @@ pub enum Unloadable {
 
 /// Loads the stored module `id` with its imports against `templates`, the
 /// OPTs its approval names, and checks `deployment` of it, `new` for a
-/// first version.
+/// first version, with the module in the lifecycle state `state`.
 ///
 /// # Errors
 ///
@@ -381,6 +382,7 @@ pub async fn deployable(
     id: &str,
     templates: Vec<Vec<u8>>,
     keyring: &Keyring,
+    state: LifecycleState,
     (deployment, new): (&Deployment, bool),
 ) -> Result<Arc<LoadedModule>, Unloadable> {
     let modules: Forms = hook::modules(conn)
@@ -403,7 +405,7 @@ pub async fn deployable(
     let mut set = ModuleSet::default();
     let module =
         load_with_imports(&mut set, id, &modules, &context, 0).map_err(Unloadable::Unread)?;
-    set.check_deployment(&module, (deployment, new), &context)
+    set.check_deployment(&module, state, (deployment, new), &context)
         .map_err(Unloadable::Refused)?;
     Ok(module)
 }

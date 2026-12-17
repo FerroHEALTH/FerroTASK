@@ -30,7 +30,7 @@ use axum::extract::Path;
 use axum::http::HeaderMap;
 use axum::response::Response;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
-use ferrotask_engine::execution::{Act, Caller, Ending, Source, Work};
+use ferrotask_engine::execution::{Act, Caller, Ending, Loaded, Source, Work};
 use ferrotask_engine::governance::Deployment;
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::perform;
@@ -40,6 +40,7 @@ use ferrotask_store::deployment::Deployed;
 use ferrotask_store::execution::{self, Stored};
 use ferrotask_store::executor::{self};
 use ferrotask_store::library;
+use ferrotask_store::lifecycle;
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::subject;
 use ferrotask_store::transition::Recording;
@@ -186,11 +187,13 @@ impl Api {
     }
 }
 
-/// The loaded work plan `definition` names, with its content hash.
+/// The loaded work plan `definition` names, with its content hash and
+/// whether its lifecycle state now, its latest move or its description's,
+/// lets it run.
 async fn definition(
     api: &Api,
     definition: &DefinitionId,
-) -> Result<([u8; 32], WorkPlan), ApiError> {
+) -> Result<([u8; 32], WorkPlan, Loaded), ApiError> {
     let mut conn = api
         .store
         .pool()
@@ -226,7 +229,14 @@ async fn definition(
             "the published definition carries no approval of its digest",
         ));
     }
-    Ok((stored.content_hash, plan.as_ref().clone()))
+    let now = lifecycle::state(&mut conn, &stored.content_hash, &stored.canonical)
+        .await
+        .map_err(|error| ApiError::store(&error))?;
+    Ok((
+        stored.content_hash,
+        plan.as_ref().clone(),
+        prepared::usable(&now),
+    ))
 }
 
 /// The live deployment of the definition version `hash`, with the version
