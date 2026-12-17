@@ -88,7 +88,7 @@ fn operator_fixtures() -> (DeploymentPage, QueueReport, RatePage, ActionPage) {
 }
 
 /// The synthetic waiting commit points, one in each waiting state.
-fn waiting_fixture() -> CommitPointPage {
+pub(crate) fn waiting_fixture() -> CommitPointPage {
     CommitPointPage {
         commit_points: vec![
             WaitingCommit {

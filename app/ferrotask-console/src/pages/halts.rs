@@ -6,12 +6,12 @@
 //!
 //! A held commit point shows the CDR's status, the typed refusal class and
 //! the request id of its last attempt only, never the CDR's body (sections
-//! 9.1 and 12); its own id rides the release and discard forms as a hidden
-//! field. Every change records its reason, and answers `303 See Other`
-//! with its outcome; a form missing its reason answers its own post with
-//! the failing field. The server checks each step's scope and role
-//! (sections 11.5 and 25.10). No specification governs the console's
-//! pages: our own design.
+//! 9.1 and 12); it is released or discarded on the queues page
+//! ([`crate::pages::queues`]). Every change records its reason, and
+//! answers `303 See Other` with its outcome; a form missing its reason
+//! answers its own post with the failing field. The server checks each
+//! step's scope and role (sections 11.5 and 25.10). No specification
+//! governs the console's pages: our own design.
 
 use axum::extract::Form;
 use axum::response::Response;
@@ -20,7 +20,7 @@ use ferrohealth_ui::i18n::Locale;
 use ferrohealth_ui::table::view::{Body, Column, DataTable, cell, data_table, title_cell};
 use ferrohealth_ui::tone::Tone;
 use ferrohealth_ui::view::action::ActionGroup;
-use ferrohealth_ui::view::button::Variant;
+use ferrohealth_ui::view::button::{Variant, link_button};
 use ferrohealth_ui::view::form::Field;
 use ferrohealth_ui::view::layout::{Gap, stack_at};
 use ferrohealth_ui::view::notice::{Announce, notice_text};
@@ -28,9 +28,7 @@ use ferrohealth_ui::view::refusal::{Issue, Severity, issue_list};
 use ferrohealth_ui::view::state::{Mark, state};
 use ferrohealth_ui::view::surface::{Header, card, definitions, or_none, page_heading};
 use ferrohealth_ui::view::toast::Flash;
-use ferrotask_operator_api::halt::{
-    Halts, HeldCommit, PointDecided, PointDecision, PointOutcome, SetHalt,
-};
+use ferrotask_operator_api::halt::{Halts, HeldCommit, SetHalt};
 use http::StatusCode;
 
 use crate::app::{Drawn, framed_page};
@@ -38,7 +36,7 @@ use crate::client::CallError;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
 use crate::pages::{Done, done, flash, form, hidden, outcome, refused, submit, text_input};
-use crate::paths::{HALT_LIFT, HALT_SET, HALTS, HELD_DECISION};
+use crate::paths::{HALT_LIFT, HALT_SET, HALTS, QUEUES};
 use crate::server::visit::Visit;
 
 /// The id of the global halt.
@@ -207,21 +205,20 @@ fn artefacts(locale: &Locale, halts: &Halts) -> Html {
 }
 
 /// The commit points a halt holds: the CDR's status, the typed refusal
-/// class and the request id, with the forms that release or discard each.
+/// class and the request id, with the way to the queues page, where the
+/// selected points are released or discarded once their halt is lifted.
 fn held_table(locale: &Locale, held: &[HeldCommit]) -> Html {
     let columns = [
         Column::text("point", tr(locale, Msg::ColumnPoint)),
         Column::text("status", tr(locale, Msg::ColumnCdrStatus)),
         Column::text("class", tr(locale, Msg::ColumnRefusalClass)),
         Column::text("request", tr(locale, Msg::ColumnRequestId)),
-        Column::text("decide", tr(locale, Msg::ColumnDecide)),
     ];
-    let [_, status, class, request, decide] = &columns;
+    let [_, status, class, request] = &columns;
     let rows = held.iter().enumerate().map(|(at, point)| {
-        let id = format!("held-reason-{at}");
         let number = at.saturating_add(1).to_string();
         Html::raw(format!(
-            "<tr>{}{}{}{}{}</tr>",
+            "<tr>{}{}{}{}</tr>",
             title_cell(None, None, Html::text(number), None),
             cell(
                 status,
@@ -235,24 +232,6 @@ fn held_table(locale: &Locale, held: &[HeldCommit]) -> Html {
                 request,
                 or_none(locale, point.request_id.clone().unwrap_or_default())
             ),
-            cell(
-                decide,
-                form(
-                    HELD_DECISION,
-                    hidden("commit_id", &point.commit_id)
-                        .then(reason(locale, &id))
-                        .then(submit(
-                            Variant::Primary,
-                            &tr(locale, Msg::Release),
-                            Some(("outcome", "release"))
-                        ))
-                        .then(submit(
-                            Variant::Danger,
-                            &tr(locale, Msg::Discard),
-                            Some(("outcome", "discard"))
-                        ))
-                )
-            ),
         ))
     });
     let body = if held.is_empty() {
@@ -261,7 +240,12 @@ fn held_table(locale: &Locale, held: &[HeldCommit]) -> Html {
         Body::Rows(Html::join(rows))
     };
     let caption = tr(locale, Msg::HeldCommits);
-    data_table(DataTable::new(&caption, &columns, body))
+    data_table(DataTable::new(&caption, &columns, body)).then(link_button(
+        String::from(QUEUES),
+        Variant::Secondary,
+        None,
+        tr(locale, Msg::DecideHeld),
+    ))
 }
 
 /// Whether `reason` can be recorded: a non-empty line of printable ASCII
@@ -338,62 +322,6 @@ pub async fn lift(visit: Visit, Form(halting): Form<Halting>) -> Response {
         .lift(&visit.token, &halting.id, halting.reason.trim())
         .await;
     outcome(&visit, HALTS, result.map(|()| Done::Lifted))
-}
-
-/// What a held point's form posts.
-#[derive(Debug, Default, serde::Deserialize)]
-#[serde(default)]
-pub struct DecidingPoint {
-    /// The point's own id.
-    commit_id: String,
-    /// `release` or `discard`, the button pressed.
-    outcome: String,
-    /// Why.
-    reason: String,
-}
-
-/// `POST /halts/held`: releases or discards a held commit point.
-pub async fn decide(visit: Visit, Form(deciding): Form<DecidingPoint>) -> Response {
-    let outcome = match deciding.outcome.as_str() {
-        "release" => PointOutcome::Release,
-        "discard" => PointOutcome::Discard,
-        _ => {
-            return refused(
-                &visit,
-                &CallError::Refused {
-                    status: StatusCode::BAD_REQUEST,
-                    violations: Vec::new(),
-                    codes: Vec::new(),
-                },
-            );
-        }
-    };
-    if deciding.reason.trim().is_empty() {
-        return draw(
-            &visit,
-            Some(Refused {
-                path: "reason",
-                rule: Msg::ReasonRequired,
-            }),
-            None,
-        )
-        .await;
-    }
-    let decision = PointDecision {
-        outcome,
-        reason: deciding.reason.trim().to_owned(),
-    };
-    match visit
-        .state()
-        .ferrotask()
-        .decide_point(&visit.token, &deciding.commit_id, &decision)
-        .await
-    {
-        Ok(PointDecided::Released) => done(HALTS, Done::Released),
-        Ok(PointDecided::Discarded) => done(HALTS, Done::Discarded),
-        Ok(PointDecided::Committed) => done(HALTS, Done::Committed),
-        Err(error) => refused(&visit, &error),
-    }
 }
 
 #[cfg(test)]

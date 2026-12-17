@@ -42,6 +42,7 @@ mod leakage;
 mod lifecycle;
 #[cfg(test)]
 mod plan_graph;
+mod queues;
 #[cfg(test)]
 mod retirement;
 #[cfg(test)]

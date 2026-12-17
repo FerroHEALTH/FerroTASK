@@ -25,6 +25,7 @@ use ferrotask_server::smart::table;
 use http::StatusCode;
 
 mod cds_client;
+mod retry;
 
 /// The issuer the API trusts.
 pub(crate) const ISSUER: &str = "https://as.ferrotask.test";
@@ -204,6 +205,10 @@ async fn serve(keys: &[&AssertionKey], extra: &str, base: &str) -> Api {
         .route("/ferrotask/rest/openehr/v1/unlisted", get(whoami))
         .route(
             "/ferrotask/rest/openehr/v1/held_commit/{commit_id}/decision",
+            post(whoami),
+        )
+        .route(
+            "/ferrotask/rest/openehr/v1/pending_commit/{commit_id}/retry",
             post(whoami),
         )
         .route(
