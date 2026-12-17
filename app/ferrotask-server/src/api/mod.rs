@@ -299,9 +299,9 @@ impl Api {
 
     /// The settings this request reads, once.
     fn settings(&self) -> Result<Arc<crate::settings::snapshot::Snapshot>, ApiError> {
-        self.cache.current().map_err(|_unserved| {
-            ApiError::new(proc::UNAVAILABLE, "the runtime settings cannot be served")
-        })
+        self.cache
+            .current()
+            .map_err(|_unserved| ApiError::settings_unavailable())
     }
 
     /// The API, taking the settings and halt routes' steps through

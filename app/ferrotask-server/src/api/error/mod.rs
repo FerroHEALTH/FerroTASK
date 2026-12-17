@@ -327,6 +327,13 @@ impl ApiError {
         })
     }
 
+    /// The replica cannot serve its runtime settings now (`503`), so a
+    /// request that reads them is not answered.
+    #[must_use]
+    pub fn settings_unavailable() -> Self {
+        Self::new(proc::UNAVAILABLE, "the runtime settings cannot be served")
+    }
+
     /// The refusal of an artefact by the load checks of `terminology` it
     /// fails, as [`ApiError::coded`] with every check in that terminology.
     #[must_use]
