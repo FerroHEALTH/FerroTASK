@@ -12,6 +12,207 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.7] - 2026-12-17
+
+### Added
+
+- The console signs in by SMART App Launch 2.2.0: the standalone launch at `/login` and the EHR launch at `/launch`, which an EHR or portal registers as the console's launch URL. The console takes an EHR launch only when `iss` is FerroTASK's `[auth] public_url` and its SMART configuration names the console's authorization server, asks for no patient context and keeps none a token answer carries. Breaking: `[oidc.launch] audience`, the server's `[auth] public_url`, is required beside `[oidc]`, and `[oidc] scopes` refuses `launch`, `launch/` and `patient/` scopes (#1063).
+- The console's definitions area has authoring forms: an author writes a
+  work plan, a task definition or a decision module, or a new version of a
+  loaded one, in FerroUI's tree form over the draft's definition model.
+  Check runs the dry run and draws each refusal on the field its JSON
+  Pointer names, with its code; Save checks again and loads it. The console
+  records the signed-in person as the author or as a contributor, and the
+  lifecycle state the identifier's version modifier requires (#1077).
+- The console's artefact page carries the artefact's lifecycle and its approval records. It draws the lifecycle state the artefact's tag names, with its digest, and offers the moves the drafts admit from it: `rejected` and, from `published`, `deprecated` by `set_lifecycle_state` under `If-Match`; a new release candidate or development version loaded under the identifier its state requires; and the upload of the published version a trusted signer made of a release candidate. A draft is approved by confirming the class of each output and operation its load report names, and an approved artefact takes an automation grant on its score outputs or plan items with the controller's GDPR basis, or the withdrawal of a grant in force. A refused change draws the page again with each `openehr_proc` or `openehr_cds` code the server named, such as `P-STATE`, `P-POLICY`, `D9` or `L-SIGNATURE`. `ferrotask-operator-api` gains the `artefact_change` module, the bodies of a lifecycle move and of an approval, grant or withdrawal, which the server reads. Breaking: `Art22Ground` and `Art9Ground` live in `ferrotask_operator_api::artefact_change`, and `ferrotask_engine::governance` takes them from there (#1078).
+- `ferrotask artefact sign` signs a `release_candidate` work plan, task
+  definition or decision module as its `published` version, with an
+  ML-DSA-65+Ed25519 OpenPGP key or an ML-DSA JWS key. It refuses another
+  state, a digest other than the console's, an approver the description
+  names as author and a module with no or a failing test case, and writes
+  the identifier without its modifier, the digest, the signature and the
+  approval. `[[keys.artefact_trust]]` and `artefact check --trust` also
+  read an ML-DSA-65+Ed25519 OpenPGP certificate (#1081).
+- `ferrotask keys publication-key --format openpgp|jws --signer <namespace>`
+  makes a signer's publication key for `artefact sign`: an
+  ML-DSA-65+Ed25519 OpenPGP key or an ML-DSA-65 JWS key, written to a new
+  owner-only file, with its certificate or JSON Web Key in the form
+  `[[keys.artefact_trust]]` reads (#1176).
+- An approver retires an approved artefact from its page in the console's definitions area, with a reason and a risk assessment reference, through `POST /definition/{id}/retirement`. The retired artefact stays readable and offers no lifecycle move, approval or grant, and every refusal the server gives is drawn with its code and the posted fields kept. `ferrotask-operator-api` holds the retirement's wire type, `artefact_change::Retire`, which the server reads (#1201).
+- The authoring forms draw the members a definition inherits from BASE
+  `AUTHORED_RESOURCE`: its family identifier, change control, annotations
+  and translations, and every member of its description and of each
+  description in one language, such as the title, copyright, licence,
+  keywords and the tables of references and other details, each a keyed
+  table whose entries hold a key and a value. Two entries of one table with
+  the same key are refused on the second (#1216).
+- The authoring forms draw every member of a definition that holds an
+  openEHR RM object, against its RM 1.2.0 class: the name, identifier,
+  links, archetype details and feeder audit of a task plan and of every
+  plan item, coded texts, party references with every kind of object
+  identifier, URIs and schedules, an entry action's prototype entries, a
+  test case's compositions, and an RM data value used as a test case input
+  or expected output, and a terminology code value takes the version of
+  its terminology. Every definition the drafts' models read now opens
+  in its form; one that does not read is refused with its own notice in
+  place of the notice that the forms do not edit some of its parts (#1216).
+- The decision module form draws the whole of the CDS 3.0.0 draft's module
+  model: inputs, parameters and imports, named definitions and functions,
+  decision tables, rule sets, actions, cards with their suggestions and
+  links, evidence, code systems, value sets and codes, pinned digests, and
+  the module's own test cases with their inputs, terminology answers and
+  expected outcomes. A value of any type is a number, a yes or no, a text,
+  a terminology code or a date, time or duration. The compositions a test
+  case reads wait on a FerroUI component that draws an RM object against
+  its template (#1216).
+- The work plan and task definition forms draw the whole of the PROC 2.0.0
+  draft's definition model: choice groups and branches, every task kind,
+  timers and the other plan events, start, exit, timeout and repeat
+  specifications, external and parameter variables with their data
+  requirements, query, system and decision calls, performers, entry actions
+  and data sets. Each field is keyed by its draft attribute, so a dry-run
+  refusal lands on it. An entry action's prototype entries wait on a FerroUI
+  component that draws an RM object against its template (#1216).
+- The console draws a work plan as its plan graph, from FerroUI's plan graph
+  over the PROC 2.0.0 draft's definition model: each task plan a box, its
+  groups, choice branches and discretionary items its tree, each task's
+  definition a link, each item's repeat and exit a line, and each sub-plan
+  and hand-off an arrow to the plan it names. A work plan's artefact page
+  draws the definition alone, and an execution's page draws that execution's
+  states over it, the chosen branch marked. `ferrotask-operator-api` gains
+  `artefact::Described`, the artefact with its definition as
+  `GET /definition/{id}` answers it (#88).
+- The console's screenshots: every page in the light and the dark theme,
+  taken in headless Chrome by the `screenshots.yml` workflow over the
+  drafts' worked examples and committed under `docs/screenshots/console/`.
+  The README's introduction shows the execution page over its plan graph
+  (#89).
+
+### Changed
+
+- The operator console is drawn in FerroTASK's own brand theme, Emerald &
+  Iron, which FerroUI 0.6.12 ships (#1052).
+- The console authenticates to its authorization server by `private_key_jwt` (SMART App Launch 2.2.0, Client Authentication: Asymmetric) when `[oidc]` names `private_key` or `private_key_file` and `kid`, through `ferrohealth-session` 0.43.0 and `ferrohealth-smart` 0.45.0. The `cds_clients` runtime setting reads each `algorithms` entry as a registered JWS algorithm name, so `none`, an HMAC name or an unknown name does not read, and the refusal names the entry's field path (#1064).
+- The operator console builds on FerroUI 0.6.14 (`ferrohealth-ui` pinned
+  `=0.6.14`), which carries the plan graph, the FerroTASK brand theme, the
+  tree form the authoring forms draw and the shaped tree form member they
+  draw RM objects with (#1065, #1077, #1216).
+- The console's artefact pages are the definitions area: the artefacts with their state, hash, authors, approvals, grants and load report, at `/definitions` and `/definitions/{id}`, under their own navigation group. An author with the `plan-` or `module-` scope and no operator role reaches them, and every error page offers the way there. The artefact list sorts by upload time, declared identifier or kind from its headers, posted and kept out of the URL. `GET /definition` takes `sort` (`uploaded`, `definition` or `kind`) and `order` (`asc` or `desc`), and refuses any other value with `400`. Breaking: the console's `/artefacts` addresses are gone (#1076).
+- The dry run of `POST /definition?dry_run=true` answers the drafts'
+  `VALIDATION_REPORT` in its canonical JSON: it carries `"_type":
+  "VALIDATION_REPORT"`, and a definition or module that would load answers
+  no `refusals`, `pointers` or `messages` list. A client that read the three
+  empty lists reads an absent list as empty (#1077).
+- The quickstart `compose.yaml` serves the REST API. The server takes its
+  service identity and token exchange at FerroSMART, a key-encryption key,
+  a lookup key and an access record lane to Blaze, its audit record
+  repository, each from a secret file the header makes. The `console`
+  profile is renamed `family`: FerroSMART 0.13.0 serves over TLS from the
+  development CA as the authorization server of the console, the server
+  and FerroEHR, which now takes FerroSMART's tokens alone. Make the new
+  secrets, apply the server's client document and grant its service
+  identity at FerroEHR as the header says (#1158).
+- The change lane reads the CDR as the server starts, then every
+  `poll_interval_seconds`, so a commit made while the server was down is
+  applied at once. The re-evaluation lane reads each mark's subject key
+  inside its drain's transaction (#1163).
+- The quickstart's PostgreSQL in `compose.yaml` and the test images come
+  from the family mirror, `ghcr.io/ferrohealth/mirror/<Docker Hub path>`,
+  with the same tags and digests, and FerroTASK publishes only its
+  `ferrotask` and `ferrotask-console` images (#1180).
+- FerroTASK takes `ehds-logging` and `ihe-atna` 0.50.0 and `ferrobridge-term` 0.38.0, so its audit crates and its terminology client build on the same `ferrohealth-openpgp-pq` 0.2 and `ferrohealth-smart` 0.45 lines as the rest of the server, with one rPGP in the build. What an audit record carries and what a terminology query sends do not change (#1185).
+- The change lane makes the subject keys a page of commits needs inside
+  the page's own transaction, in one statement for the page, so a page
+  that rolls back leaves no key and a page of many events no longer costs
+  a transaction per event (#1199).
+- The perf arm's settle waits for the database to stay under the idle
+  limit for at least the longest lane interval of its server, read from
+  the server's settings, before the gate's idle phase starts (#1200).
+- `ferrotask-operator-api` holds the five lifecycle states of an artefact as `lifecycle::LifecycleState`, with the drafts' spelling as its serde form, and the console and the CDS loader read them from there. Breaking: `ferrotask_cds::lifecycle` is gone; a caller reads `ferrotask_operator_api::lifecycle::LifecycleState` (#1202).
+- The change lane writes the reevaluation marks of a run of commits in one
+  statement inside the page's transaction, as it makes the run's subject keys (#1211).
+- A deployment checks the lifecycle state of the definition it names: its latest `set_lifecycle_state` move, or the state its description declares. A work plan deploys only in `published` or `release_candidate`, the states `create_execution` admits, and any other answers `409` with `P-DEFINITION`, for a new deployment and for a new version of one. A decision module deploys in `development`, `release_candidate` and `published`. A `rejected` module is refused with `L-LIFECYCLE-REJECTED`, and a module moved to `deprecated` takes no new deployment (`L-DEPRECATED`). `create_execution` and `replace_execution` read the same state, so a plan moved to `deprecated` or `rejected` starts no execution, and their refusal of a definition that is not loaded or not usable answers `P-DEFINITION` (#1217).
+- At shutdown `serve` stops the journal publisher through its stop channel
+  and waits for it within `server.shutdown_timeout`, as it does every other
+  lane, so a publication pass in hand finishes (#1237).
+- A sign-in or SMART launch the console stops (an EHR launch with no
+  `iss` or `launch`, an `iss` FerroTASK does not trust, a callback whose
+  state does not match) is drawn as a console page with its heading, its
+  status and a way back to the sign-in, keeping its HTTP status (#1282).
+
+### Fixed
+
+- At start, the change lane and the CDR declaration reader wait for the
+  replica's first read of the runtime settings. The change lane's first
+  round then reads the change feed as the reader the `cdr` setting names,
+  where it fell back to the AQL poll and waited two poll intervals, and the
+  declaration reader asks the CDR the settings name, where A2b stayed
+  suspended for a capability interval (#1163).
+- The REST API exchanges a person's token for the CDR when a request first
+  reaches the CDR, at most once per request, so the settings and other routes
+  that never reach the CDR answer at first start, before the `cdr` setting
+  names a scope ceiling. A route that reaches the CDR with no ceiling still
+  answers `502` with `P-CDR` (#1193).
+- `GET /worklist` and `POST /worklist` answer a CDR failure while a page
+  rechecks a proposal or probes which EHRs the caller reads with `502` and
+  `P-CDR`, carrying the CDR's `upstream_status`, `refusal_class` and
+  `cdr_request_id` where it gave them. A store failure still answers `503`
+  with `P-UNAVAILABLE` (#1197).
+- The evaluation service's routes answer a CDR failure of their access
+  check with `502` and `B-CDR` carrying the CDR's `upstream_status`,
+  `refusal_class` and `cdr_request_id` where it gave them, as every other
+  route does (#1198).
+- An execution of a definition whose lifecycle state is none of the five is refused with `P-NOT-APPROVED`: the approval check fails closed on a state it cannot name (#1219).
+- A decision module moved by `set_lifecycle_state` is evaluated in the state the move set. A module moved to `rejected` serves no CDS Hooks service, is read by no re-evaluation, and a decision call naming it answers `R-MODULE`. A module moved to `deprecated` is still evaluated, and each result records `module_deprecated` (#1225).
+- Each refusal of `create_execution` and `replace_execution` answers its own code. A halted definition answers `409` with `P-NOT-DEPLOYABLE`. A subject of another kind, or one whose EHR does not fit, answers `422` with `P-SUBJECT`. A replacement with the version the execution runs answers `P-STATE`. A history event the engine built and the model refuses answers `500` with `P-FAILED`. A parameter that is missing, unknown, ill-typed or supplied twice still answers `P-PARAMETER` (#1226).
+- At start, the scheduler, the journal publisher, the commit, recovery,
+  dispatch and subscription delivery lanes wait for the replica's first
+  read of the runtime settings, as the change lane and the CDR declaration
+  reader do, and a stop while they wait ends them. While the settings
+  cannot be served, a lane paces and bounds its rounds by the settings
+  schema's defaults, and the commit lane refuses `cdr` settings that form
+  no retry backoff (#1230).
+- A person's CDR call while the replica cannot serve its runtime settings
+  answers `503` `P-UNAVAILABLE` ("the runtime settings cannot be served"),
+  and a CDS Hooks call `503` with `Retry-After`; with the settings served
+  and no scope ceiling it answers `502` `P-CDR` as before (#1235).
+- A stored `change_feed_reader` name that names no reader stops the change
+  lane's round with a logged error; the lane no longer polls by AQL in its
+  place. The settings validation refuses such a name at `change_feed_reader` (#1236).
+- A `Terminology_code` is read and written only as the BASE class
+  (`_type` `Terminology_code`, a terminology name in `terminology_id`, the
+  optional `terminology_version` and `uri`), as the drafts now define it. A
+  `CODE_PHRASE` where a `Terminology_code` is declared is refused in a
+  definition, a decision module, an evaluation request and a context value,
+  and so is a `uri` that is no RFC 3986 URI or a terminology name with a
+  version part. An evaluation writes a code reference with its code
+  system's first `openehr_ids` value and version, and a module whose code
+  reference names a code system with no `openehr_ids` value is refused with
+  `L-TERM-REF`. The console draws a language with every member of the class,
+  so a definition whose language carries a version or a `uri` opens (#1241).
+- A context value, a supplied parameter and a deployment parameter of an
+  `Iso8601_date`, `Iso8601_date_time`, `Iso8601_time` or `Iso8601_duration`
+  type read only as the object `{"_type": "Iso8601_…", "value": "…"}`, and
+  a plain string is refused as ill-typed. A temporal argument a call sends
+  is written in the same object form (#1249).
+- A decision module that leaves out a mandatory member is refused with
+  `L-JSON-SHAPE` at the member's own JSON pointer, such as
+  `/lifecycle/experimental`, not at the object that lacks it (#1261).
+- The console's navigation marks one entry as the current page: the entry
+  of the page's own area, so an execution marks Instances and an authoring
+  form Artefacts, and none on Your preferences or a page that does not
+  exist. Instances was marked on every page (#1263).
+- An approval's row on an artefact page names, under Covers, each output
+  it confirms with its action class. It showed the number of templates the
+  approval was made against (#1264).
+- A task priority that follows a context variable read as a
+  `Terminology_code` with a `uri` keeps that `uri` when the engine applies
+  or proposes it; a code read without one is written without one. The `uri`
+  was dropped (#1272).
+- A new work plan, task definition or decision module form starts with its
+  original language filled: the ISO 639-1 code of the console's language,
+  `en` when it has none, as a BASE `Terminology_code` (#1277).
+
 ## [0.0.6] - 2026-12-16
 
 ### Added
