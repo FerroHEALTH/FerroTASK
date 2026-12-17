@@ -123,7 +123,7 @@ fixtures with no server (section 9.1).
 |---|---|---|
 | Task Planning 2.0.0, FerroHEALTH draft (`docs/drafts/proc/`) | FerroHEALTH draft, written because PROC Release-1.7.0 is RETIRED and its development line PAUSED (SPECPROC-56) | the design FerroTASK executes, sections 4, 5 and 7 |
 | Decision Language (DL), PROC | PAUSED; execution model "TBD" | not implemented; the Task Planning draft leaves it out and calls CDS decision modules, section 5.3 |
-| TP Visual Modelling Language (TP-VML), PROC | PAUSED | not adopted by the draft; iconography the console's plan graph takes only once the draft adopts it (Q12), no interchange format |
+| TP Visual Modelling Language (TP-VML), PROC | PAUSED | not adopted; the console draws the PROC draft's own notation (its appendix "Visual notation"); no interchange format is taken |
 | Expression Language (EL), LANG development | DEVELOPMENT | the language of TP conditions, parsed by the EL parser of the family's `openehr-lang` crate, section 5.1 |
 | CDS 3.0.0, FerroHEALTH draft (`docs/drafts/cds/`) | FerroHEALTH draft | decision modules, their data requirements and their evaluation, sections 5, 6 and 9 |
 | GDL2, CDS Release 2.0.1 | STABLE | not implemented; decision modules follow the CDS 3.0.0 draft (owner decision of 2026-12-10) |
@@ -3496,9 +3496,9 @@ reads the CDR. The list filters by kind and lifecycle state (#1295).
 - **The plan graph** (#88) is FerroUI's K1 over the draft's definition model
   (plans joined by sub-plan and hand-off `target_plan`, their groups, choice
   branches, discretionary items and task definitions, each item's `repeat`
-  and `exit`), its list form below 40 rem. It draws the notation of the PROC
-  draft's visual notation section in design and run modes once #1296 defines
-  it (Q12) and FerroHEALTH/FerroUI#750 draws it (#1297).
+  and `exit`), its list form below 40 rem. It draws the PROC draft's appendix
+  "Visual notation" in design and run modes once FerroHEALTH/FerroUI#750
+  draws it (#1297).
 - **Authoring.** Forms over the draft model (#1036, FerroUI's K2) fill
   `description.original_author` from the signed-in person, add each later
   editor to `other_contributors`, and draw an RM member against its RM 1.2.0
@@ -4283,8 +4283,6 @@ section it governs.
   CDR.
 - **Q7. Hook patient to EHR.** The subject namespace mapping for
   `context.patientId`, and the case of a patient with no EHR.
-- **Q12. Plan iconography.** The terms of the draw.io palettes, before the
-  console uses them.
 - **Q14. Repeating plans at scale.** The cost of creating each iteration
   as the draft's repeat rule reaches it, for long-running repeating plans (a
   diabetes plan repeating every three months for life).
