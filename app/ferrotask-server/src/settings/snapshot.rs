@@ -173,6 +173,17 @@ impl SettingsCache {
             .await;
     }
 
+    /// Waits until the settings have been read once, whatever the read
+    /// answered, so a lane that starts with the replica acts on the stored
+    /// settings and never on the cache before its first read.
+    pub async fn read(&self) {
+        let mut seen = self.state.subscribe();
+        // The sender lives as long as `self`, so the wait ends only at a read.
+        let _read = seen
+            .wait_for(|state| !matches!(state, Err(Unavailable::NotRead)))
+            .await;
+    }
+
     /// Waits until [`SettingsCache::follow`] listens on the settings channel,
     /// so a change committed from then on notifies this replica.
     pub async fn listening(&self) {
@@ -246,4 +257,53 @@ async fn listen(store: &Store) -> Option<PgListener> {
     let mut listener = PgListener::connect_with(store.pool()).await.ok()?;
     listener.listen(CHANNEL).await.ok()?;
     Some(listener)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::pin::pin;
+    use std::sync::Arc;
+    use std::task::{Context, Poll, Waker};
+
+    use ferrohealth_secret::secret_url::SecretUrl;
+    use ferrotask_operator_api::settings::schema::Groups;
+    use ferrotask_store::store::Store;
+    use ferrotask_store::transport::StoreOptions;
+
+    use super::{SettingsCache, Snapshot, Unavailable};
+
+    /// A cache over a store it never connects to.
+    fn unread() -> Arc<SettingsCache> {
+        let url = SecretUrl::new("postgres://app:pw@db.example/ferrotask?sslmode=verify-full");
+        let options = StoreOptions::from_url("store.url", &url).unwrap();
+        SettingsCache::new(Store::lazy(&options, 1))
+    }
+
+    #[tokio::test]
+    async fn a_lane_waits_for_the_first_read() {
+        let cache = unread();
+        let mut read = pin!(cache.read());
+        let mut context = Context::from_waker(Waker::noop());
+        assert!(
+            read.as_mut().poll(&mut context).is_pending(),
+            "nothing has been read yet"
+        );
+        let _previous = cache
+            .state
+            .send_replace(Ok(Arc::new(Snapshot::new(1, Groups::default()))));
+        assert_eq!(Poll::Ready(()), read.as_mut().poll(&mut context));
+    }
+
+    #[tokio::test]
+    async fn a_read_the_store_refused_ends_the_wait() {
+        let cache = unread();
+        let _previous = cache.state.send_replace(Err(Unavailable::Store));
+        let mut read = pin!(cache.read());
+        let mut context = Context::from_waker(Waker::noop());
+        assert_eq!(
+            Poll::Ready(()),
+            read.as_mut().poll(&mut context),
+            "a lane acts on the refusal, as the stored settings answered it"
+        );
+    }
 }
