@@ -83,10 +83,12 @@ fn erase(seq: u64) -> ChangeEvent {
     }
 }
 
-/// A sink that records the seqs it was handed, or refuses every event.
+/// A sink that records the seqs it was handed and each call's run of
+/// them, or refuses every event.
 #[derive(Default)]
 struct Recording {
     seqs: Mutex<Vec<u64>>,
+    runs: Mutex<Vec<Vec<u64>>>,
     refuse: bool,
 }
 
@@ -94,12 +96,14 @@ impl ChangeSink for Recording {
     fn apply(
         &self,
         _tx: &mut PgConnection,
-        event: &ChangeEvent,
+        events: &[ChangeEvent],
     ) -> impl Future<Output = Result<(), FeedError>> + Send {
         let result = if self.refuse {
             Err(FeedError::Sink("refused for the test".into()))
         } else {
-            self.seqs.lock().unwrap().push(event.seq.unwrap_or(0));
+            let run: Vec<u64> = events.iter().map(|event| event.seq.unwrap_or(0)).collect();
+            self.seqs.lock().unwrap().extend(&run);
+            self.runs.lock().unwrap().push(run);
             Ok(())
         };
         std::future::ready(result)
@@ -296,6 +300,31 @@ async fn an_erase_event_during_a_sink_outage_does_not_stall_the_feed_reader() {
         .await
         .unwrap();
     assert_eq!(origins, vec!["cdr_erase_event".to_owned()]);
+}
+
+#[tokio::test]
+async fn each_run_of_commits_between_erase_events_reaches_the_sink_in_one_call() {
+    if !admitted("each_run_of_commits_between_erase_events_reaches_the_sink_in_one_call") {
+        return;
+    }
+    let (_postgres, _owner, store) = application_store().await;
+    let lookup = lookup();
+    let sink = Recording::default();
+    let moved = feed::apply(
+        store.pool(),
+        FeedDomain::Clinical,
+        &[commit(1), commit(2), erase(3), commit(4)],
+        &sink,
+        erasures(&lookup, true),
+    )
+    .await
+    .unwrap();
+    assert_eq!(moved.processed, Some(4));
+    assert_eq!(
+        *sink.runs.lock().unwrap(),
+        vec![vec![1, 2], vec![4]],
+        "the erase event splits the page's commits into two runs, in page order"
+    );
 }
 
 #[tokio::test]

@@ -653,7 +653,7 @@ pub fn start(
         Arc::clone(&lookup),
         match kek {
             // NOTE: docs/architecture.md section 10.1: a change touching a module's data requirement marks it for evaluation again.
-            Some(kek) => Watches::new(lookup).reevaluating(store.pool().clone(), kek),
+            Some(kek) => Watches::new(lookup).reevaluating(kek),
             None => Watches::new(lookup),
         },
         access,

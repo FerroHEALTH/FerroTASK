@@ -13,7 +13,9 @@
 //! With [`Watches::reevaluating`] it also marks, for the EHR's subject key,
 //! each deployed decision module a data requirement of which names one of
 //! those archetypes, so the scheduler evaluates it again for its A2b outputs
-//! (`docs/architecture.md` section 10.1, Recomputation).
+//! (`docs/architecture.md` section 10.1, Recomputation). The subject keys a
+//! run of commits needs are made inside its transaction, in one statement
+//! for the run, so a page that rolls back leaves no key.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -23,10 +25,9 @@ use ferrotask_engine::retrieve::templates::archetype_ids;
 use ferrotask_store::feed::{ChangeSink, FeedError};
 use ferrotask_store::reevaluation;
 use ferrotask_store::seal::{Kek, LookupKeys};
-use ferrotask_store::subject;
+use ferrotask_store::subject::{self, SubjectError};
 use ferrotask_store::watch;
 use sqlx::PgConnection;
-use sqlx::PgPool;
 
 pub mod rereads;
 
@@ -47,21 +48,7 @@ type Archetypes = BTreeMap<Vec<u8>, Arc<BTreeSet<String>>>;
 pub struct Watches {
     lookup: Arc<LookupKeys>,
     archetypes: Arc<Mutex<Archetypes>>,
-    reevaluating: Option<Reevaluating>,
-}
-
-/// What marking a module for a new subject needs: the store a subject key
-/// is made in, and the key-encryption key it is wrapped under.
-#[derive(Clone)]
-struct Reevaluating {
-    pool: PgPool,
-    kek: Arc<Kek>,
-}
-
-impl std::fmt::Debug for Reevaluating {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Reevaluating").finish_non_exhaustive()
-    }
+    kek: Option<Arc<Kek>>,
 }
 
 impl Watches {
@@ -72,44 +59,60 @@ impl Watches {
         Self {
             lookup,
             archetypes: Arc::default(),
-            reevaluating: None,
+            kek: None,
         }
     }
 
     /// Returns this sink also marking the modules a change touches for
-    /// evaluation again, making the EHR's subject key in `pool` under `kek`
-    /// when the store holds none yet.
+    /// evaluation again, making each EHR's subject key under `kek`, inside
+    /// the page's transaction, when the store holds none yet.
     #[must_use]
-    pub fn reevaluating(mut self, pool: PgPool, kek: Arc<Kek>) -> Self {
-        self.reevaluating = Some(Reevaluating { pool, kek });
+    pub fn reevaluating(mut self, kek: Arc<Kek>) -> Self {
+        self.kek = Some(kek);
         self
     }
 
-    /// Marks, inside `tx`, every deployed module a data requirement of which
-    /// names one of `archetypes`, for the EHR `ehr`.
+    /// Marks, inside `tx`, for each EHR of `changed`, every deployed module
+    /// a data requirement of which names one of the EHR's changed
+    /// archetypes, making the subject keys of those EHRs in one statement.
     async fn mark(
         &self,
         tx: &mut PgConnection,
-        ehr: &str,
-        archetypes: &BTreeSet<String>,
+        changed: &BTreeMap<&str, BTreeSet<String>>,
     ) -> Result<(), FeedError> {
-        let Some(reevaluating) = &self.reevaluating else {
+        let Some(kek) = &self.kek else {
             return Ok(());
         };
-        let touched: Vec<Vec<u8>> = reevaluation::deployed(&mut *tx)
-            .await?
-            .into_iter()
-            .filter(|module| module.archetypes.iter().any(|id| archetypes.contains(id)))
-            .map(|module| module.artefact_hash)
+        if changed.values().all(BTreeSet::is_empty) {
+            return Ok(());
+        }
+        let deployed = reevaluation::deployed(&mut *tx).await?;
+        let touched: Vec<(&str, Vec<&[u8]>)> = changed
+            .iter()
+            .map(|(ehr, archetypes)| {
+                let modules: Vec<&[u8]> = deployed
+                    .iter()
+                    .filter(|module| module.archetypes.iter().any(|id| archetypes.contains(id)))
+                    .map(|module| module.artefact_hash.as_slice())
+                    .collect();
+                (*ehr, modules)
+            })
+            .filter(|(_, modules)| !modules.is_empty())
             .collect();
         if touched.is_empty() {
             return Ok(());
         }
-        let key = subject::key_for(&reevaluating.pool, ehr, &self.lookup, &reevaluating.kek)
+        let ehrs: Vec<&str> = touched.iter().map(|(ehr, _)| *ehr).collect();
+        let keys = subject::make::keys_for(&mut *tx, &ehrs, &self.lookup, kek)
             .await
             .map_err(|error| FeedError::Sink(Box::new(error)))?;
-        for artefact in touched {
-            reevaluation::mark(&mut *tx, key.key_id(), &artefact).await?;
+        for (ehr, modules) in touched {
+            let key = keys
+                .get(ehr)
+                .ok_or_else(|| FeedError::Sink(Box::new(SubjectError::Unanswered)))?;
+            for artefact in modules {
+                reevaluation::mark(&mut *tx, key.key_id(), artefact).await?;
+            }
         }
         Ok(())
     }
@@ -174,10 +177,11 @@ async fn read_template(
 }
 
 impl ChangeSink for Watches {
-    async fn apply(&self, tx: &mut PgConnection, event: &ChangeEvent) -> Result<(), FeedError> {
-        {
+    async fn apply(&self, tx: &mut PgConnection, events: &[ChangeEvent]) -> Result<(), FeedError> {
+        let mut changed: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+        for event in events {
             let (Some(ehr), Some(contribution)) = (&event.ehr_id, &event.contribution) else {
-                return Ok(());
+                continue;
             };
             let indexes = self.lookup.indexes(ehr.as_str());
             let templates: BTreeSet<&str> = event
@@ -185,10 +189,10 @@ impl ChangeSink for Watches {
                 .iter()
                 .filter_map(|version| version.template_id.as_deref())
                 .collect();
-            let mut changed = BTreeSet::new();
+            let of_ehr = changed.entry(ehr.as_str()).or_default();
             for template in templates {
                 let archetypes = self.archetypes_of(tx, template).await?;
-                changed.extend(archetypes.iter().cloned());
+                of_ehr.extend(archetypes.iter().cloned());
                 let watched = watch::matching(tx, &indexes, &archetypes, Some(template))
                     .await
                     .map_err(|error| FeedError::Sink(Box::new(error)))?;
@@ -203,8 +207,7 @@ impl ChangeSink for Watches {
                     .map_err(|error| FeedError::Sink(Box::new(error)))?;
                 }
             }
-            self.mark(tx, ehr.as_str(), &changed).await?;
-            Ok(())
         }
+        self.mark(tx, &changed).await
     }
 }
