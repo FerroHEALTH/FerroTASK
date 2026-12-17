@@ -28,6 +28,12 @@ use crate::locale::messages::Msg;
 /// The member every draft object names its class in.
 const TYPE: &str = "_type";
 
+/// The member of a hash entry that holds its key.
+const KEY: &str = "key";
+
+/// The member of a hash entry that holds its value.
+const VALUE: &str = "value";
+
 /// The terminology of every language code the forms write (BASE, `AUTHORED_RESOURCE.original_language`).
 const ISO_639_1: &str = "ISO_639-1";
 
@@ -88,6 +94,14 @@ fn object(specs: Specs, node: &PostedNode, at: &Pointer, unread: &mut Vec<Unread
     for section in spec.sections() {
         let here = at.child(section.key);
         match node.child(section.key) {
+            Some(PostedChild::List(items))
+                if section.keyed && (!items.is_empty() || section.min > 0) =>
+            {
+                members.insert(
+                    section.key.to_owned(),
+                    hash_json(specs, items, &here, unread),
+                );
+            }
             Some(PostedChild::List(items)) if !items.is_empty() || section.min > 0 => {
                 let items = items
                     .iter()
@@ -215,6 +229,9 @@ fn children(
     json: &Value,
     at: &Pointer,
 ) -> Result<PostedChild, Pointer> {
+    if section.keyed {
+        return hash_children(specs, section, json, at).map(PostedChild::List);
+    }
     if section.list {
         let items = json.as_array().ok_or_else(|| at.clone())?;
         items
@@ -342,4 +359,91 @@ fn bare_node(specs: Specs, json: &Value, admits: &[&str]) -> Option<PostedNode> 
     let mut node = PostedNode::new(kind(spec.class));
     node.values = vec![(field.key.to_owned(), decode(field, json)?)];
     Some(node)
+}
+
+/// The JSON object of the hash whose entries are `items` at `at`, each
+/// place that does not read added to `unread`.
+///
+/// Each entry gives its key in its `key` field and its value in its `value`
+/// member (PROC 2.0.0 draft, "Serialisation": a `Hash<String, V>` is a JSON
+/// object keyed by the hash keys).
+fn hash_json(specs: Specs, items: &[PostedNode], at: &Pointer, unread: &mut Vec<Unread>) -> Value {
+    let mut entries = Map::new();
+    for (index, item) in items.iter().enumerate() {
+        let here = at.index(index);
+        let value = entry_json(specs, item, &here, unread);
+        let key = item.value(KEY).unwrap_or_default().to_owned();
+        if entries.insert(key, value).is_some() {
+            unread.push(Unread {
+                pointer: here.child(KEY),
+                words: Msg::AuthoringFindingDuplicateKey,
+            });
+        }
+    }
+    Value::Object(entries)
+}
+
+/// The JSON of the value the hash entry `node` at `at` holds: its `value`
+/// field, or the hash its `value` section holds.
+fn entry_json(specs: Specs, node: &PostedNode, at: &Pointer, unread: &mut Vec<Unread>) -> Value {
+    let spec = specs.node(node.kind.as_str());
+    if let Some(field) = spec.and_then(|spec| spec.field(VALUE)) {
+        return match encode(field, value(node, field)) {
+            Ok(json) => json.unwrap_or_else(|| Value::from("")),
+            Err(words) => {
+                unread.push(Unread {
+                    pointer: at.child(VALUE),
+                    words,
+                });
+                Value::Null
+            }
+        };
+    }
+    if spec.and_then(|spec| spec.section(VALUE)).is_some() {
+        let items = match node.child(VALUE) {
+            Some(PostedChild::List(items)) => items.as_slice(),
+            _ => &[],
+        };
+        return hash_json(specs, items, &at.child(VALUE), unread);
+    }
+    unread.push(Unread {
+        pointer: at.clone(),
+        words: Msg::AuthoringFindingUnread,
+    });
+    Value::Null
+}
+
+/// The entries of the hash section `section` that the JSON object `json`
+/// holds at `at`, each at the pointer of its key.
+fn hash_children(
+    specs: Specs,
+    section: &SectionSpec,
+    json: &Value,
+    at: &Pointer,
+) -> Result<Vec<PostedNode>, Pointer> {
+    let entries = json.as_object().ok_or_else(|| at.clone())?;
+    let spec = section
+        .admits
+        .first()
+        .and_then(|class| specs.node(class))
+        .ok_or_else(|| at.clone())?;
+    entries
+        .iter()
+        .map(|(key, held)| {
+            let here = at.child(key.clone());
+            let mut node = PostedNode::new(kind(spec.class));
+            node.values = vec![(KEY.to_owned(), key.clone())];
+            if let Some(field) = spec.field(VALUE) {
+                let text = decode(field, held).ok_or_else(|| here.clone())?;
+                node.values.push((VALUE.to_owned(), text));
+            } else if let Some(inner) = spec.section(VALUE) {
+                let items = hash_children(specs, inner, held, &here)?;
+                node.children
+                    .push((VALUE.to_owned(), PostedChild::List(items)));
+            } else {
+                return Err(here);
+            }
+            Ok(node)
+        })
+        .collect()
 }

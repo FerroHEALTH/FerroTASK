@@ -980,6 +980,76 @@ authoring-field-purpose = Purpose
 authoring-field-use = Use
 # The label of a misuse.
 authoring-field-misuse = Misuse
+# The label of a definition's artefact family identifier.
+authoring-field-uid = Family identifier
+# The help under a definition's artefact family identifier.
+authoring-field-uid-help = A UUID shared by every version with the same major version.
+# The label of whether a definition is under change control.
+authoring-field-is-controlled = Under change control
+# The label of a description's title.
+authoring-field-title = Title
+# The label of a description's original namespace.
+authoring-field-original-namespace = Original namespace
+# The label of a description's original publisher.
+authoring-field-original-publisher = Original publisher
+# The label of a description's custodian namespace.
+authoring-field-custodian-namespace = Custodian namespace
+# The label of a description's custodian organisation.
+authoring-field-custodian-organisation = Custodian organisation
+# The label of a copyright statement.
+authoring-field-copyright = Copyright
+# The label of a licence statement.
+authoring-field-licence = Licence
+# The label of a resource package URI.
+authoring-field-resource-package-uri = Resource package URI
+# The label of keywords, one to a line.
+authoring-field-keywords = Keywords, one to a line
+# The label of a translation's accreditation.
+authoring-field-accreditation = Accreditation
+# The label of the version a translation was last made from.
+authoring-field-version-last-translated = Version last translated
+# The label of other contributors, one to a line.
+authoring-field-other-contributors = Other contributors, one to a line
+# The label of the key of an entry.
+authoring-field-key = Key
+# The kind translation.
+authoring-kind-translation = Translation
+# The kind annotations.
+authoring-kind-annotations = Annotations
+# The kind entry of a table of texts.
+authoring-kind-entry = Entry
+# The kind entry of a table of tables of texts.
+authoring-kind-entry-table = Table
+# The kind entry of a table of annotations by path.
+authoring-kind-entry-language = Annotations in one language
+# The section of a definition's annotations.
+authoring-section-annotations = Annotations
+# No annotations.
+authoring-empty-annotations = No annotations yet.
+# The section of a definition's translations.
+authoring-section-translations = Translations
+# No translations.
+authoring-empty-translations = No translations yet.
+# The section of intellectual property acknowledgements.
+authoring-section-ip-acknowledgements = Intellectual property acknowledgements
+# The section of references.
+authoring-section-references = References
+# The section of conversion details.
+authoring-section-conversion-details = Conversion details
+# The section of other details.
+authoring-section-other-details = Other details
+# The section of original resource URIs.
+authoring-section-original-resource-uri = Original resource URIs
+# The section of a translation's author.
+authoring-section-author = Author
+# The section of annotations by language.
+authoring-section-documentation = Annotations by language
+# The section of the entries an entry holds.
+authoring-section-entries = Entries
+# No entries.
+authoring-empty-entries = No entries yet.
+# Two entries of one table with the same key.
+authoring-finding-duplicate-key = Give each entry of this table its own key.
 # The label of a decision module's kind.
 authoring-field-module-kind = Module kind
 # The label of a decision module's language version.

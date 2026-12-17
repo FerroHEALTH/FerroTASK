@@ -3,13 +3,11 @@
 
 //! The nodes of the BASE and RM classes both drafts' definitions hold.
 //!
-//! The resource description (BASE `RESOURCE_DESCRIPTION`), coded and plain
-//! texts and URIs (RM `DV_CODED_TEXT`, `DV_TEXT`, `DV_URI`), a party
+//! Coded and plain texts and URIs (RM `DV_CODED_TEXT`, `DV_TEXT`, `DV_URI`), a party
 //! reference (BASE `PARTY_REF`), a periodic schedule (RM
 //! `DV_PERIODIC_TIME_SPECIFICATION`) and archetype details (RM
 //! `ARCHETYPED`). Each key is the class's attribute name, so a field's
-//! pointer is its member's. The authorship and the lifecycle state of the
-//! description are the console's to write (`crate::authoring`).
+//! pointer is its member's.
 
 use super::spec::{Encoding, FieldSpec, NodeSpec, Part, SectionSpec, Shape};
 use crate::locale::messages::Msg;
@@ -21,67 +19,6 @@ const VALUE: FieldSpec = FieldSpec::required(
     Shape::Line,
     Encoding::Text,
 );
-
-/// An `AUTHORED_RESOURCE`'s `description`.
-pub const DESCRIPTION_SECTION: SectionSpec = SectionSpec::member(
-    "description",
-    (
-        Msg::AuthoringSectionDescription,
-        Msg::AuthoringEmptyDescription,
-    ),
-    &["RESOURCE_DESCRIPTION"],
-    false,
-);
-
-/// BASE `RESOURCE_DESCRIPTION`, of which the form draws the details by
-/// language; the console writes its authors and its lifecycle state.
-pub static RESOURCE_DESCRIPTION: NodeSpec = NodeSpec {
-    class: "RESOURCE_DESCRIPTION",
-    label: Msg::AuthoringKindDescription,
-    title: None,
-    parts: &[&Part {
-        fields: &[],
-        sections: &[SectionSpec::list(
-            "details",
-            (Msg::AuthoringSectionDetails, Msg::AuthoringEmptyDetails),
-            &["RESOURCE_DESCRIPTION_ITEM"],
-            0,
-        )],
-    }],
-};
-
-/// BASE `RESOURCE_DESCRIPTION_ITEM`.
-pub static RESOURCE_DESCRIPTION_ITEM: NodeSpec = NodeSpec {
-    class: "RESOURCE_DESCRIPTION_ITEM",
-    label: Msg::AuthoringKindDescriptionItem,
-    title: None,
-    parts: &[&Part {
-        fields: &[
-            FieldSpec::required(
-                "language",
-                Msg::AuthoringFieldLanguage,
-                Shape::Identifier,
-                Encoding::Language,
-            )
-            .help(Msg::AuthoringFieldLanguageHelp)
-            .starting("en"),
-            FieldSpec::required(
-                "purpose",
-                Msg::AuthoringFieldPurpose,
-                Shape::Prose,
-                Encoding::Text,
-            ),
-            FieldSpec::optional("use", Msg::AuthoringFieldUse, Shape::Prose, Encoding::Text),
-            FieldSpec::optional(
-                "misuse",
-                Msg::AuthoringFieldMisuse,
-                Shape::Prose,
-                Encoding::Text,
-            ),
-        ],
-        sections: &[],
-    }],
-};
 
 /// RM `DV_TEXT`, an item of a list of texts.
 pub static DV_TEXT: NodeSpec = NodeSpec {
@@ -325,8 +262,6 @@ pub const fn coded(key: &'static str, label: Msg, required: bool) -> SectionSpec
 
 /// Every node of this module.
 pub const NODES: &[&NodeSpec] = &[
-    &RESOURCE_DESCRIPTION,
-    &RESOURCE_DESCRIPTION_ITEM,
     &DV_TEXT,
     &DV_URI,
     &DV_CODED_TEXT,

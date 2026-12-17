@@ -42,10 +42,11 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::api::binding::{self, Tag};
+use crate::api::error::executor::executor_error;
 use crate::api::error::{ApiError, proc};
 use crate::api::executions::caller;
 use crate::api::tasks::event_created;
-use crate::api::{Api, Principal, Shared, executor_error, not_found, uid};
+use crate::api::{Api, Principal, Shared, not_found, uid};
 use crate::settings::rights::Role;
 
 /// A group execution as a route reads it, with its key and its scope's row

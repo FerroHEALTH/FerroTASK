@@ -136,6 +136,9 @@ pub mod cds;
 
 mod cdr;
 
+/// The refusal each executor failure answers.
+pub(crate) mod executor;
+
 /// The base URI of every FerroTASK problem type.
 pub const BASE: &str = "https://ferrotask.eu/problems/";
 

@@ -551,6 +551,9 @@
           "422": {
             "$ref": "#/components/responses/Unprocessable"
           },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
           "502": {
             "$ref": "#/components/responses/CdrFailed"
           },
@@ -4666,6 +4669,9 @@
           },
           "422": {
             "$ref": "#/components/responses/Unprocessable"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
           },
           "502": {
             "$ref": "#/components/responses/CdrFailed"

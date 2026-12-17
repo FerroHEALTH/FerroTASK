@@ -60,9 +60,10 @@ use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
 use openehr_proc::draft::proc_2_0::binding::update_execution_status::UpdateExecutionStatus;
 
 use crate::api::binding::{self, Prefer, Tag};
+use crate::api::error::executor::executor_error;
 use crate::api::error::{ApiError, proc};
 use crate::api::tasks::event_created;
-use crate::api::{Api, Principal, Shared, executor_error, not_found, uid};
+use crate::api::{Api, Principal, Shared, not_found, uid};
 use crate::settings::rights::Role;
 
 /// The body of a created record under `Prefer: return=identifier`.

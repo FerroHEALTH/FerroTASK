@@ -33,10 +33,11 @@ use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use serde::{Deserialize, Serialize};
 
 use crate::api::binding::{self, Created, Prefer, Return, Tag};
+use crate::api::error::executor::executor_error;
 use crate::api::error::{ApiError, proc};
 use crate::api::executions::caller;
 use crate::api::tasks::event_created;
-use crate::api::{Principal, Shared, executor_error, uid};
+use crate::api::{Principal, Shared, uid};
 
 /// `PUT /work_plan_execution/{uid}`: `update_execution` of a `planned`
 /// execution at the entity tag `If-Match` names, with the body's

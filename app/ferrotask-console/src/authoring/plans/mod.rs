@@ -10,8 +10,9 @@
 //! [`context`]. Each key is the class's attribute name, so a field's
 //! pointer is its member's.
 
+use super::resource::AUTHORED_RESOURCE;
 use super::spec::{Encoding, FieldSpec, NodeSpec, Part, SectionSpec, Shape, Specs};
-use super::values::{ARCHETYPE_DETAILS, DESCRIPTION_SECTION};
+use super::values::ARCHETYPE_DETAILS;
 use crate::locale::messages::Msg;
 
 pub mod context;
@@ -114,16 +115,6 @@ const DEFINITION_ID: FieldSpec = FieldSpec::required(
 )
 .help(Msg::AuthoringFieldDefinitionIdHelp);
 
-/// An `AUTHORED_RESOURCE`'s `original_language`.
-pub const ORIGINAL_LANGUAGE: FieldSpec = FieldSpec::required(
-    "original_language",
-    Msg::AuthoringFieldOriginalLanguage,
-    Shape::Identifier,
-    Encoding::Language,
-)
-.help(Msg::AuthoringFieldLanguageHelp)
-.starting("en");
-
 /// A variable's or a term's `description`, a string.
 pub const DESCRIPTION: FieldSpec = FieldSpec::optional(
     "description",
@@ -132,13 +123,12 @@ pub const DESCRIPTION: FieldSpec = FieldSpec::optional(
     Encoding::Text,
 );
 
-/// `PROC_DEFINITION` with the `AUTHORED_RESOURCE` members the form draws;
-/// its `authentication` is written when it is signed.
+/// `PROC_DEFINITION`, of which the `authentication` is written when it is
+/// signed.
 static PROC_DEFINITION: Part = Part {
     fields: &[
         DEFINITION_ID,
         NAME,
-        ORIGINAL_LANGUAGE,
         FieldSpec::optional(
             "archetype_node_id",
             Msg::AuthoringFieldArchetypeNodeId,
@@ -147,7 +137,6 @@ static PROC_DEFINITION: Part = Part {
         ),
     ],
     sections: &[
-        DESCRIPTION_SECTION,
         ARCHETYPE_DETAILS,
         SectionSpec::list(
             "context",
@@ -165,6 +154,7 @@ static WORK_PLAN: NodeSpec = NodeSpec {
     title: None,
     parts: &[
         &PROC_DEFINITION,
+        &AUTHORED_RESOURCE,
         &Part {
             fields: &[choice(
                 "subject_kind",
@@ -209,6 +199,7 @@ static TASK_DEFINITION: NodeSpec = NodeSpec {
     title: None,
     parts: &[
         &PROC_DEFINITION,
+        &AUTHORED_RESOURCE,
         &Part {
             fields: &[
                 FieldSpec::required(
@@ -267,4 +258,5 @@ pub const PROC_SPECS: Specs = Specs(&[
     context::NODES,
     super::data::NODES,
     super::values::NODES,
+    super::resource::NODES,
 ]);
