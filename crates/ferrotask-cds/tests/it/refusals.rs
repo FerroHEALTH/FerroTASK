@@ -49,6 +49,21 @@ pub(crate) fn published(module: &mut Value) {
     module["id"]["value"] = "org.example::cha2ds2_vasc.v1.0.0".into();
 }
 
+// NOTE: CDS 3.0.0 draft master12, Booleans and integers, and master13, Load refusals: the pointer names the missing member.
+#[test]
+fn a_missing_mandatory_boolean_is_refused_at_its_own_pointer() {
+    case(
+        |m| {
+            m["lifecycle"]
+                .as_object_mut()
+                .expect("object")
+                .remove("experimental");
+        },
+        LoadCode::JsonShape,
+        "/lifecycle/experimental",
+    );
+}
+
 #[test]
 fn an_unknown_null_or_empty_member_or_a_missing_type() {
     case(
@@ -100,7 +115,7 @@ fn a_member_of_the_wrong_shape_or_an_unknown_literal() {
             m.as_object_mut().expect("object").remove("rm_release");
         },
         LoadCode::JsonShape,
-        "",
+        "/rm_release",
     );
 }
 

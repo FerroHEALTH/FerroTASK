@@ -24,6 +24,7 @@ cases/invalid/expr-cycle.case.json
 cases/invalid/expr-interval.case.json
 cases/invalid/expr-name.case.json
 cases/invalid/expr-parse.case.json
+cases/invalid/expr-profile-coded-literal.case.json
 cases/invalid/expr-profile.case.json
 cases/invalid/expr-quantity.case.json
 cases/invalid/expr-temporal.case.json
@@ -37,6 +38,7 @@ cases/invalid/import-unresolved.case.json
 cases/invalid/import-visibility.case.json
 cases/invalid/input.case.json
 cases/invalid/json-member-unknown.case.json
+cases/invalid/json-shape-mandatory-boolean.case.json
 cases/invalid/json-shape.case.json
 cases/invalid/kind.case.json
 cases/invalid/lang-version.case.json
@@ -82,4 +84,4 @@ cases/valid/status-completed.case.json
 cases/valid/status-data-required.case.json
 cases/valid/status-failed.case.json
 cases/valid/status-not-applicable.case.json
-total 82
+total 84

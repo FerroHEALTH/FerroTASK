@@ -1,0 +1,22 @@
+{
+  "suite": "invalid",
+  "rule": "L-JSON-SHAPE",
+  "title": "A mandatory Boolean left out, which is never read as false",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "remove",
+        "path": "/lifecycle/experimental"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-JSON-SHAPE",
+        "pointer": "/lifecycle/experimental"
+      }
+    ]
+  }
+}
