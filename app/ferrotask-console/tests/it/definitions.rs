@@ -148,6 +148,44 @@ async fn an_artefact_draws_its_approvals_grants_and_load_report() {
 }
 
 #[tokio::test]
+async fn an_approval_covers_the_action_classes_it_confirms() {
+    let console = Console::start().await;
+    let (_, mut records, report) = artefact_fixtures();
+    let classes = BTreeMap::from([
+        (String::from("synthetic_score"), String::from("score")),
+        (String::from("synthetic_order"), String::from("order")),
+    ]);
+    for record in &mut records {
+        if let ApprovalRecord::Approval(approval) = record {
+            approval.action_classes.clone_from(&classes);
+            approval.templates = vec![String::from("synthetic-template-hash")];
+        }
+    }
+    for (route, body) in [
+        (
+            format!("{REST}/definition/{MODULE}/approval"),
+            json(&records),
+        ),
+        (format!("{REST}/definition/{MODULE}"), json(&report)),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .respond_with(ResponseTemplate::new(200).set_body_string(body))
+            .mount(&console.ferrotask)
+            .await;
+    }
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (response, body) = console
+        .get(&format!("/definitions/{MODULE}"), &cookie)
+        .await;
+    assert_eq!(StatusCode::OK, response.status());
+    assert!(
+        body.contains("synthetic_order: order, synthetic_score: score"),
+        "the approval's row names both classes it confirms"
+    );
+}
+
+#[tokio::test]
 async fn a_refused_load_report_draws_each_refusal() {
     let console = Console::start().await;
     Mock::given(method("GET"))
