@@ -5,8 +5,9 @@
 //!
 //! The change lane reads the reference CDR's change feed, an extension of
 //! that CDR, under FerroTASK's service identity as the reader the `cdr`
-//! runtime setting names. Every `poll_interval_seconds` it reads both feed
-//! domains after FerroTASK's own position, applies each page with the
+//! runtime setting names. As it starts, and every `poll_interval_seconds`
+//! after, it reads both feed domains after FerroTASK's own position,
+//! applies each page with the
 //! position in one store transaction, then acknowledges the page's last
 //! `seq`, so the CDR's cursor never passes what FerroTASK processed. It
 //! journals the erasures that waited out a sink outage once the sink can be
@@ -552,30 +553,52 @@ impl<S: ChangeSink> ChangeLane<S> {
         Ok(())
     }
 
-    /// Runs a round every `poll_interval_seconds` until `stop` is set,
-    /// waiting longer after failed rounds ([`Backoff::round_wait`]).
+    /// Runs a round at once and then every `poll_interval_seconds` until
+    /// `stop` is set, waiting longer after failed rounds
+    /// ([`Backoff::round_wait`]).
     ///
     /// [`Backoff::round_wait`]: ferrotask_engine::backoff::Backoff::round_wait
-    pub async fn run(self, mut stop: watch::Receiver<bool>) {
-        let mut failures = 0u32;
-        loop {
-            let wait = self.rounds().round_wait(failures, rand::random());
-            tokio::select! {
-                () = tokio::time::sleep(wait) => {}
-                changed = stop.changed() => {
-                    if changed.is_err() || *stop.borrow() {
-                        return;
-                    }
+    pub async fn run(self, stop: watch::Receiver<bool>) {
+        rounds(
+            stop,
+            |failures| self.rounds().round_wait(failures, rand::random()),
+            || async { self.tick().await.failed },
+        )
+        .await;
+    }
+}
+
+/// Runs `tick` at once, then again after the wait `wait` names for the
+/// failed rounds in a row, until `stop` is set; `tick` answers whether its
+/// round failed.
+///
+/// The first round runs as the lane starts, so the commits made while no
+/// replica read the CDR are applied then, not a whole interval later. No
+/// specification governs this: our own design.
+async fn rounds<F>(
+    mut stop: watch::Receiver<bool>,
+    mut wait: impl FnMut(u32) -> std::time::Duration,
+    mut tick: impl FnMut() -> F,
+) where
+    F: Future<Output = bool>,
+{
+    let mut failures = 0u32;
+    loop {
+        if *stop.borrow() {
+            return;
+        }
+        failures = if tick().await {
+            failures.saturating_add(1)
+        } else {
+            0
+        };
+        tokio::select! {
+            () = tokio::time::sleep(wait(failures)) => {}
+            changed = stop.changed() => {
+                if changed.is_err() {
+                    return;
                 }
             }
-            if *stop.borrow() {
-                return;
-            }
-            failures = if self.tick().await.failed {
-                failures.saturating_add(1)
-            } else {
-                0
-            };
         }
     }
 }
@@ -646,5 +669,68 @@ pub fn start(
             tracing::error!(error = %error, "the change lane does not start");
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::time::Duration;
+
+    use tokio::sync::watch;
+
+    use super::rounds;
+
+    #[tokio::test]
+    async fn the_first_round_runs_before_any_wait() {
+        let (stopping, stop) = watch::channel(false);
+        let events = RefCell::new(Vec::new());
+        let ticks = RefCell::new(0u32);
+        rounds(
+            stop,
+            |failures| {
+                events
+                    .borrow_mut()
+                    .push(format!("wait after {failures} failed"));
+                Duration::ZERO
+            },
+            || async {
+                events.borrow_mut().push("round".to_owned());
+                *ticks.borrow_mut() += 1;
+                let tick = *ticks.borrow();
+                if tick == 2 {
+                    stopping.send_replace(true);
+                }
+                tick == 1
+            },
+        )
+        .await;
+        let events = events.into_inner();
+        assert_eq!(
+            Some("round"),
+            events.first().map(String::as_str),
+            "the lane reads the CDR as it starts: {events:?}"
+        );
+        assert_eq!(
+            ["round", "wait after 1 failed", "round"],
+            events.get(..3).unwrap_or_default(),
+            "a failed round sets the next wait: {events:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_lane_stopped_before_it_starts_runs_no_round() {
+        let (_stopping, stop) = watch::channel(true);
+        let ran = RefCell::new(false);
+        rounds(
+            stop,
+            |_failures| Duration::ZERO,
+            async || {
+                *ran.borrow_mut() = true;
+                false
+            },
+        )
+        .await;
+        assert!(!ran.into_inner(), "a stopped lane reads nothing");
     }
 }

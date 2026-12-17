@@ -167,7 +167,7 @@ impl Reevaluator {
         }
         let deployed = self.catalog.deployed().await?;
         for mark in &marks {
-            match self.mark(mark, &deployed, now, &mut drained).await {
+            match self.mark(&mut tx, mark, &deployed, now, &mut drained).await {
                 Ok(()) => reevaluation::done(&mut tx, mark.id).await?,
                 Err(failure) => {
                     tracing::warn!(reason = %failure, "a re-evaluation failed; its mark stays for the next tick");
@@ -184,12 +184,13 @@ impl Reevaluator {
     /// Evaluates the modules `mark` names for its EHR.
     async fn mark(
         &self,
+        tx: &mut sqlx::PgConnection,
         mark: &Mark,
         deployed: &[Deployed],
         now: &jiff::ZonedDateTime,
         drained: &mut Drained,
     ) -> Result<(), Failed> {
-        let Some((key, ehr)) = subject::with_ehr(self.store.pool(), mark.key_id, &self.kek)
+        let Some((key, ehr)) = subject::with_ehr(&mut *tx, mark.key_id, &self.kek)
             .await
             .map_err(|error| Failed::Store(Box::new(error)))?
         else {
