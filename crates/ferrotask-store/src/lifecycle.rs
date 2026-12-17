@@ -13,8 +13,6 @@
 //! checks the move from the description's state. No specification governs
 //! where the state is kept: FerroTASK's own design.
 
-use std::collections::BTreeMap;
-
 use serde_json::value::RawValue;
 use sqlx::{PgConnection, Postgres, Transaction};
 
@@ -58,22 +56,6 @@ pub async fn moved(
     .bind(artefact.as_slice())
     .fetch_optional(conn)
     .await?)
-}
-
-/// Returns the latest move of every stored artefact that has one, by its
-/// content hash.
-///
-/// # Errors
-///
-/// Returns [`ArtefactError::Store`] when the read fails.
-pub async fn moves(conn: &mut PgConnection) -> Result<BTreeMap<Vec<u8>, String>, ArtefactError> {
-    let rows: Vec<(Vec<u8>, String)> = sqlx::query_as(
-        "SELECT DISTINCT ON (artefact_hash) artefact_hash, state FROM artefact_lifecycle \
-         ORDER BY artefact_hash, lifecycle_id DESC",
-    )
-    .fetch_all(conn)
-    .await?;
-    Ok(rows.into_iter().collect())
 }
 
 /// Returns the lifecycle state the stored artefact `artefact` is in: its

@@ -183,12 +183,8 @@ impl Catalog for Fixed {
 type Held = Option<(Read, Services, Arc<Vec<Deployed>>)>;
 
 /// What a loaded catalog depends on: each serving deployment's version and
-/// each stored artefact's latest lifecycle move.
-type Read = (Vec<(String, i32)>, Moves);
-
-/// The latest lifecycle move of each stored artefact that has one, by its
-/// content hash.
-type Moves = BTreeMap<Vec<u8>, String>;
+/// the store's latest lifecycle move.
+type Read = (Vec<(String, i32)>, i64);
 
 /// The catalog of the deployments the store holds.
 pub struct StoreCatalog {
@@ -229,13 +225,14 @@ impl StoreCatalog {
         let mut conn = self.store.pool().acquire().await?;
         let serving = hook::serving(&mut conn).await?;
         // NOTE: CDS 3.0.0 draft master03, "Lifecycle": a move changes what is evaluated, so the loaded set is read again after one.
-        let moves = lifecycle::moves(&mut conn).await.map_err(CatalogError)?;
         let versions: Read = (
             serving
                 .iter()
                 .map(|deployment| (deployment.deployment_id.clone(), deployment.version))
                 .collect(),
-            moves,
+            serving
+                .first()
+                .map_or(0, |deployment| deployment.latest_move),
         );
         if let Some((held, services, deployed)) = self
             .held
@@ -246,7 +243,7 @@ impl StoreCatalog {
         {
             return Ok((Arc::clone(services), Arc::clone(deployed)));
         }
-        let modules = forms(&mut conn, &versions.1).await?;
+        let modules = forms(&mut conn).await?;
         let definitions = Definitions::read(&hook::definitions(&mut conn).await?);
         drop(conn);
         let mut services = Vec::new();
@@ -314,19 +311,18 @@ impl DefinitionSource for Definitions {
 type Forms = BTreeMap<String, (Result<Vec<u8>, NoArtefactObject>, Option<LifecycleState>)>;
 
 /// Reads every stored decision module's form, each in the lifecycle state
-/// its latest move in `moves` set or its description declares.
-async fn forms(conn: &mut sqlx::PgConnection, moves: &Moves) -> Result<Forms, sqlx::Error> {
+/// its latest move set or its description declares.
+async fn forms(conn: &mut sqlx::PgConnection) -> Result<Forms, sqlx::Error> {
     Ok(hook::modules(conn)
         .await?
         .into_iter()
         .map(|module| {
             let form = signed_form(&module.canonical, module.authentication.as_deref());
             // NOTE: no specification governs this: our own design; a form whose state does not read is refused at its load, so it is in no state.
-            let state =
-                lifecycle::effective(moves.get(&module.content_hash).cloned(), &module.canonical)
-                    .ok()
-                    .as_deref()
-                    .and_then(LifecycleState::named);
+            let state = lifecycle::effective(module.moved, &module.canonical)
+                .ok()
+                .as_deref()
+                .and_then(LifecycleState::named);
             (module.declared_id, (form, state))
         })
         .collect())
@@ -424,8 +420,7 @@ pub async fn deployable(
     state: LifecycleState,
     (deployment, new): (&Deployment, bool),
 ) -> Result<Arc<LoadedModule>, Unloadable> {
-    let moves = lifecycle::moves(conn).await.map_err(Unloadable::Store)?;
-    let modules = forms(conn, &moves)
+    let modules = forms(conn)
         .await
         .map_err(|error| Unloadable::Store(error.into()))?;
     let definitions = Definitions::read(

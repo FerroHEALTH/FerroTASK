@@ -171,6 +171,9 @@ pub struct Serving {
     pub templates: Vec<Vec<u8>>,
     /// The content hash of each of those OPTs, in the approval's order.
     pub template_hashes: Vec<Vec<u8>>,
+    /// The id of the store's latest lifecycle move, 0 before any: a move
+    /// changes it, and with it what a module is evaluated in.
+    pub latest_move: i64,
 }
 
 /// Returns the current version of every deployment of a decision module
@@ -180,10 +183,11 @@ pub struct Serving {
 ///
 /// Returns the failing statement's error.
 pub async fn serving(conn: &mut PgConnection) -> Result<Vec<Serving>, sqlx::Error> {
-    type Row = (String, i32, Vec<u8>, String, String, Vec<Vec<u8>>);
+    type Row = (String, i32, Vec<u8>, String, String, Vec<Vec<u8>>, i64);
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT current.deployment_id::text, current.version, current.artefact_hash, \
-         artefact.declared_id, current.settings::text, latest.template_hashes \
+         artefact.declared_id, current.settings::text, latest.template_hashes, \
+         (SELECT coalesce(max(lifecycle_id), 0) FROM artefact_lifecycle) \
          FROM (SELECT DISTINCT ON (deployment_id) deployment_id, version, artefact_hash, settings, \
                withdrawn FROM deployment ORDER BY deployment_id, version DESC) current \
          JOIN artefact ON artefact.content_hash = current.artefact_hash AND artefact.kind = 'cds' \
@@ -196,7 +200,8 @@ pub async fn serving(conn: &mut PgConnection) -> Result<Vec<Serving>, sqlx::Erro
     .fetch_all(&mut *conn)
     .await?;
     let mut found = Vec::with_capacity(rows.len());
-    for (deployment_id, version, artefact_hash, declared_id, settings, hashes) in rows {
+    for (deployment_id, version, artefact_hash, declared_id, settings, hashes, latest_move) in rows
+    {
         let templates: Vec<Vec<u8>> = sqlx::query_scalar(
             "SELECT content FROM template WHERE content_hash = ANY($1) ORDER BY content_hash",
         )
@@ -211,6 +216,7 @@ pub async fn serving(conn: &mut PgConnection) -> Result<Vec<Serving>, sqlx::Erro
             settings,
             templates,
             template_hashes: hashes,
+            latest_move,
         });
     }
     Ok(found)
@@ -221,41 +227,43 @@ pub async fn serving(conn: &mut PgConnection) -> Result<Vec<Serving>, sqlx::Erro
 pub struct Module {
     /// Its complete identifier.
     pub declared_id: String,
-    /// Its content hash.
-    pub content_hash: Vec<u8>,
     /// Its canonical bytes.
     pub canonical: Vec<u8>,
     /// Its `authentication` as RFC 8785 JSON, `None` when it carries none.
     pub authentication: Option<Vec<u8>>,
+    /// The state its latest `set_lifecycle_state` move set, `None` before
+    /// any.
+    pub moved: Option<String>,
 }
 
-/// A row of [`modules`]: the identifier, the content hash, the canonical
-/// bytes and the `authentication`.
-type ModuleRow = (String, Vec<u8>, Vec<u8>, Option<Vec<u8>>);
+/// A row of [`modules`]: the identifier, the canonical bytes, the
+/// `authentication` and the latest move.
+type ModuleRow = (String, Vec<u8>, Option<Vec<u8>>, Option<String>);
 
 /// Returns every stored decision module, the first upload of each
-/// identifier, in identifier order.
+/// identifier, with its latest lifecycle move, in identifier order.
 ///
 /// # Errors
 ///
 /// Returns the failing statement's error.
 pub async fn modules(conn: &mut PgConnection) -> Result<Vec<Module>, sqlx::Error> {
     let rows: Vec<ModuleRow> = sqlx::query_as(
-        "SELECT DISTINCT ON (declared_id) declared_id, content_hash, canonical, authentication \
+        "SELECT DISTINCT ON (declared_id) declared_id, canonical, authentication, \
+         (SELECT state FROM artefact_lifecycle \
+          WHERE artefact_lifecycle.artefact_hash = artefact.content_hash \
+          ORDER BY lifecycle_id DESC LIMIT 1) \
          FROM artefact WHERE kind = 'cds' ORDER BY declared_id, uploaded_at",
     )
     .fetch_all(&mut *conn)
     .await?;
     Ok(rows
         .into_iter()
-        .map(
-            |(declared_id, content_hash, canonical, authentication)| Module {
-                declared_id,
-                content_hash,
-                canonical,
-                authentication,
-            },
-        )
+        .map(|(declared_id, canonical, authentication, moved)| Module {
+            declared_id,
+            canonical,
+            authentication,
+            moved,
+        })
         .collect())
 }
 
