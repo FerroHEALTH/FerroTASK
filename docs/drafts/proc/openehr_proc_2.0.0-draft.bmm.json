@@ -608,7 +608,7 @@
         "required": {
           "_type": "P_BMM_SINGLE_PROPERTY",
           "name": "required",
-          "documentation": "True when the enclosing group succeeds only if this item ends in `completed`, or in `cancelled` by an engine structural move (a branch not chosen, an exit with outcome `cancelled`, a join that completed without it); a performer may not `cancel` a required task and uses `abandon` instead.",
+          "documentation": "True when the enclosing group succeeds only if this item ends in `completed`, or in `cancelled` by an engine structural move (an exit with outcome `cancelled`, a join that completed without it); a performer may not `cancel` a required task and uses `abandon` instead.",
           "type": "Boolean"
         },
         "start": {

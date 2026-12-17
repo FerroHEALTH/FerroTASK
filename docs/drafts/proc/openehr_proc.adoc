@@ -154,7 +154,9 @@ This draft defines:
 * the *timing and event model*, the *decision call* to the companion
   Decision Modules, and the *service model* of operations, including the
   worklist and the population view;
-* conformance classes with testable rules.
+* conformance classes with testable rules;
+* a *visual notation* for plans and their executions
+  (<<_visual_notation>>), informative for conformance.
 
 The definition, execution, history, timing and decision-call models and the
 service model are the core, which an engine implements whole. The REST
@@ -178,8 +180,8 @@ operations that serve worklists across patients.
 Outside: the clinical decision logic itself (the companion Decision Modules
 draft), scheduling of people, rooms and devices (an external scheduling
 system, which plans reference, <<_appointment_event_class>>), cost
-accounting, order management (the RM `INSTRUCTION` and its instruction state
-machine) and the visual notation of plans.
+accounting and order management (the RM `INSTRUCTION` and its instruction
+state machine).
 
 === Design principles
 
@@ -652,7 +654,7 @@ h|Attribute h|Type h|Card. h|Meaning
 4+|Any node of the plan tree: a task group, a choice group or a task (PROC TP §6.2).
 h|Attribute h|Type h|Card. h|Meaning
 |`id` |`String` |1..1 |Identifier, unique within the work plan.
-|`required` |`Boolean` |0..1 |True when the enclosing group succeeds only if this item ends in `completed`, or in `cancelled` by an engine structural move (a branch not chosen, an exit with outcome `cancelled`, a join that completed without it); a performer may not `cancel` a required task and uses `abandon` instead. False for an item that may end in any state without failing the group (FHIR `requiredBehavior`). Absent: True.
+|`required` |`Boolean` |0..1 |True when the enclosing group succeeds only if this item ends in `completed`, or in `cancelled` by an engine structural move (an exit with outcome `cancelled`, a join that completed without it); a performer may not `cancel` a required task and uses `abandon` instead. False for an item that may end in any state without failing the group (FHIR `requiredBehavior`). Absent: True.
 |`start` |`START_SPEC` |0..1 |What must hold or happen before the item becomes available, beyond its place in the plan.
 |`exit` |`EXIT_SPEC` |0..1 |Events or a condition that end the item while it is open.
 |`repeat` |`REPEAT_SPEC` |0..1 |Repetition or multi-instance.
@@ -1530,7 +1532,7 @@ the hold is `released` and `outcome` is not applied.
 |`underway` |no |The work has started.
 |`suspended` |no |Started work is paused.
 |`completed` |yes |The work was done.
-|`cancelled` |yes |The work was not needed: a branch not chosen, an exit, a decision.
+|`cancelled` |yes |The work was not needed: an exit, a join that completed without it, the end of its scope or execution, or a performer for a task that is not required. A branch not chosen has no execution, so no state (<<_aggregate_state>>).
 |`abandoned` |yes |A performer could not do or finish the work, or a timeout gave up on it.
 |`failed` |yes |A system or performer failure stopped the work: a dispatch the target could not accept, a call that failed, an error the performer reports.
 |`entered_in_error` |yes |The execution was recorded in error. It stays in the history and is never deleted; it counts as no outcome (<<_entered_in_error>>).
@@ -3743,6 +3745,208 @@ attribute is typed by an RM or BASE class that a PROC class specializes
 (`LOCATABLE`, `AUTHORED_RESOURCE`), and every reference attribute names its
 target class or says it has none. A code generator that reads P_BMM 2.4
 can emit the model from it, as from the CDS draft's schema.
+
+[appendix]
+[#_visual_notation]
+== Visual notation
+
+This appendix defines how a plan and its execution are drawn. It is
+informative for conformance: no class of <<_conformance_classes>> asks a
+product to draw, and an engine conforms without drawing anything. It is
+normative for a FerroHEALTH console: a console of the FerroHEALTH family that
+draws a work plan or a work plan execution SHALL draw it in this notation.
+Each mark names the class and attribute it shows, and a definition or an
+execution has exactly one drawing. The notation takes its shapes from BPMN
+2.0.2 (a call activity drawn with a thick border, a diamond for a gateway, a
+boundary event drawn solid when it interrupts and dashed when it does not,
+multi-instance and loop markers) and CMMN 1.1 (a discretionary item drawn
+dashed), and gives each a meaning in this draft's classes. PROC's Task
+Planning Visual Modelling Language is prior art for a clinical plan notation
+and is not followed: it is paused with the rest of PROC and draws PROC 1.7.0
+classes. FerroHEALTH's own design.
+
+*Colour is never the only cue.* Every mark is told by its shape or border,
+its icon and its word, so a reader who sees no colour, a printout and forced
+colours lose nothing (WCAG 2.2 SC 1.4.1 Use of Color, SC 1.4.11 Non-text
+Contrast). A console MAY add colour to any mark, and SHALL give every icon
+the text alternative its word gives.
+
+=== Plans and plan items
+
+A task plan (`TASK_PLAN`) is drawn as a frame headed by its `id` and its
+`performer`. Its body starts at a thin circle and ends at a thick circle; the
+badges of the plan's own `start`, `exit` and `timeout` sit on its frame by
+the edges of <<_badges>>. A plan item is a rounded box with its icon at the
+left and its label, the item's `id` or the `description` of a task, beside
+it. The icon tells the class:
+
+[cols="2,3,3"]
+|===
+|Class |Shape |Icon
+
+|`PERFORMABLE_TASK` |rounded box |a person
+|`DECISION_TASK` |rounded box |a ticked box
+|`HAND_OFF_TASK` |rounded box, the receiving `to` or target written under the label |an arrow out of the box
+|`EXTERNAL_REQUEST_TASK` |rounded box, the `request_kind` written under the label |an envelope
+|`SYSTEM_REQUEST_TASK` |rounded box |a gear
+|`SUB_PLAN_TASK` |rounded box with a thick border (the BPMN call activity) |a plus in a square
+|an item of `TASK_GROUP._discretionary_items_` |the item's own shape with a dashed border, and the word "offered" |a plus
+|===
+
+A hand-off with `target_plan` and a sub-plan task link to the frame of the
+plan they start; a hand-off with `target_definition` writes that
+definition's identifier. A task that refines a task definition
+(`TASK._definition_ref_`) writes the definition's concept under its label.
+A dispatch task with `blocking` False carries the word "sends and goes on".
+
+=== Groups
+
+* *Sequential group* (`TASK_GROUP` with `ordering` `sequential`): a frame
+  with the tag "sequential", its members in order joined by arrows.
+* *Parallel group* (`ordering` `parallel`): a frame between double bars at
+  its left and right edges, its members stacked inside, with the join tag
+  of `join`: "all", "any", or for `count` "`join_count` of n", n the number
+  of members.
+* *Choice group* (`CHOICE_GROUP`): a diamond labelled with the question the
+  choice answers and tagged with its `choice_kind` ("condition", "value",
+  "event" or "performer"). Each branch (`CHOICE_BRANCH`) is an arrow from
+  the diamond to its `body`, labelled by its guard: the `condition` or the
+  `value_constraint` as written, the event badge of its `event`, or for
+  `performer` nothing. The branch with `is_default` True is labelled
+  "otherwise". An `override` other than `prohibited` adds the tag
+  "override with reason" or "override allowed".
+
+A group's own `start`, `exit`, `repeat` and `timeout` sit on its frame, and
+a choice group's on its diamond, as on a box.
+
+[#_badges]
+=== Badges
+
+A badge is a small circle on the edge of an item's box or frame, holding the
+icon of what it shows, with its words beside it. The edge says what the
+badge does:
+
+[cols="2,3,4"]
+|===
+|Edge |Attribute |Shows
+
+|top left |`start` (`START_SPEC`) |what must hold or happen before the item becomes available: one badge for each of its `events` with the event kind's icon (<<_event_kinds>>), one for its `preconditions` (a funnel, with the condition as written) and one for each `related` timing (a link, with the relation and window, such as "30 to 60 min after blood cultures end"). A `start.override` other than `prohibited` adds "may start early".
+|top middle |the `confirmation` rule |a person with a tick and the word "a person confirms": a move of the item the engine derives from patient data waits for a person as a `PROPOSAL` (<<_engine_moves_and_the_never_list>>)
+|top right |`timeout` (`TIMEOUT_SPEC`) |the due time: a stopwatch with "due" and the bound, `after` counted from when the item is reached ("due 1 h after reached"), or the icon of the `at` event kind with its instant
+|bottom |`exit` (`EXIT_SPEC`) |a cross with what triggers the exit (the icons of its `events`, or its `condition` as written) and its `outcome` written ("exits: cancelled"); a solid circle when `interrupting` is True, a dashed one when it is False, and the `hold` written when it has one ("held 15 min")
+|bottom |`timeout` (`TIMEOUT_SPEC`) |a stopwatch with its `outcome` written: "abandon", "fail", or "notify" with the `notify` performer
+|bottom |`DISPATCH_TASK._callback_timeout_` |a stopwatch with "callback" and the bound and outcome
+|===
+
+The top middle mark is drawn on each item one of whose moves reads a
+patient-derived variable: a `start` whose `preconditions` or trigger read
+one, an `exit` whose `condition` or trigger reads one, a `CHOICE_GROUP`
+whose guards or `selector` read one, a `DISPATCH_TASK` whose call arguments
+read one, and a task whose `priority` reads one. Rule D10 refuses
+`confirmation` `none` on such a move, so the mark follows from what the move
+reads; a move from workflow facts takes effect at once and carries no mark.
+A priority from patient data waits for a person unless the implementation
+authorises it (<<_task_priority>>), which the definition cannot show, so the
+mark on a priority reads "priority: a person confirms unless authorised".
+
+[#_event_kinds]
+=== Event kinds
+
+A badge that shows an event (`PLAN_EVENT`) carries the icon of its class and
+the words its attributes give:
+
+[cols="2,2,4"]
+|===
+|Class |Icon |Words
+
+|`TIMELINE_EVENT` |a time line with a mark |the `offset` from the timeline origin and the `time_of_day`, such as "day 3, 08:00"
+|`CLOCK_EVENT` |a clock face |the `schedule`, such as "next 08:00"
+|`DURATION_EVENT` |an hourglass |the `duration` after the item is reached, such as "after 2 h"
+|`APPOINTMENT_EVENT` |a calendar |the `point` of the appointment and the `offset`, such as "30 min before the appointment starts"
+|`STATE_TRIGGER` |a lightning bolt |the `condition` as written, and "already true counts" for `edge` `is_true`
+|`NOTIFICATION_EVENT` |a bell |the `kind` of notification, and the `from` performer when present
+|`ITEM_EVENT` |two linked boxes |the other item's `item_id` and its `states`, such as "when order lactate fails"
+|===
+
+A `RELATED_TIMING` is no event; it is drawn with the link icon in the top
+left badge (<<_badges>>). An item's `start.events` must all occur, so their
+badges are read together; a definition that wants "any of" uses a choice
+group of kind `event`, whose branches carry the badges.
+
+=== Repeats and optional items
+
+An item with a `repeat` (`REPEAT_SPEC`) is drawn with stacked edges behind
+its box, in place of the BPMN loop and multi-instance markers:
+
+* *Iterations* (`parallel` False): one stacked edge, with the period or
+  `schedule` written ("every 15 min") and, when `max_count` is present, the
+  count ("4 times"). In run mode the words give the pass: "pass 3 of 4", or
+  "pass 3" with no `max_count`.
+* *Instances* (`parallel` True only): two stacked edges, with the instance
+  count: the `instances` expression as written or `max_count`, and
+  "`join_count` of n" when `join_count` is present. In run mode the words
+  give how many instances ended of how many were created.
+
+`min_count`, `until` and `until_condition` are written under the repeat's
+words when present. An item whose `required` is False carries the tag
+"optional"; an item with `required` absent or True carries none.
+
+=== Run marks
+
+In run mode each item is drawn with the state of its most recent item
+execution (`ITEM_EXECUTION._state_`; for a group, its aggregate state,
+<<_aggregate_state>>). The state is told by the border of the box, an icon
+and its word, all three, beside the class icon:
+
+[cols="2,3,1,4"]
+|===
+|State |Border |Icon |Word written
+
+|`planned` |dotted |○ |"planned"
+|`available` |solid, with an outer ring |▶ |"available"
+|`underway` |thick solid |◐ |"underway"
+|`suspended` |dashed |❚❚ |"suspended"
+|`completed` |solid, filled |✓ |"completed" and its `end_time`
+|`cancelled` |dashed, the label muted |⊘ |"cancelled"
+|`abandoned` |dash-dot |⚑ |"abandoned"
+|`failed` |double |! |"failed"
+|`entered_in_error` |a line struck through the box and its label |∅ |"entered in error"
+|===
+
+A task plan execution and a work plan execution draw their `status` with
+the same marks, `active` taking those of `underway`. Beyond the state:
+
+* *Not reached.* An item with no item execution has no state. It is drawn
+  in its design form, muted, with the words "not reached", and the arrow
+  that leads to it dashed. A branch not chosen is drawn so, since its body
+  never has an execution (<<_aggregate_state>>), as is any item an ended
+  scope never reached.
+* *Overdue.* While an item execution is open and the time is after its
+  `due_time`, the top right badge takes a thick border and the word
+  "overdue" with how long.
+* *Proposal.* A pending `PROPOSAL` on an item adds a dashed outer ring
+  around the item's state border, the person-with-tick icon, and the words
+  "proposed: waits for confirmation" with its `kind`. A proposal of kind
+  `choice` is drawn on the arrow of the branch it would choose.
+* *Hold.* An open `HOLD` on a task fills its box with stripes and writes
+  "held until" and the `hold_until`, or "held until acknowledged" when it
+  has none, with the hold's `outcome`.
+* *Attempts.* An item with more than one execution writes "attempt n", n
+  the `execution_number` of the one drawn, so a retry or a new execution
+  after `entered_in_error` is seen.
+* *Members by place only.* The iterations and instances of a repeated item
+  are drawn by their place, the `iteration` number, never by their `focus`
+  or a value of their context, so the drawing shows no patient.
+
+=== The list form
+
+When the width cannot hold the graph, the same plan is drawn as a nested
+list in plan order: one row per item, indented by group depth, each group a
+heading row with its tag, each branch a heading row with its guard, and
+each row carrying the item's class icon, label, the optional tag, its
+badges as text in edge order (top left, top middle, top right, bottom) and
+in run mode its state's icon and word. The list carries every mark the
+graph carries, and is the form a screen reader is offered at any width.
 
 [appendix]
 [#_authoring_guide]
