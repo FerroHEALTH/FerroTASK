@@ -372,3 +372,21 @@ async fn a_new_version_the_grant_does_not_reach_is_refused() {
     assert_no_error_body(&body);
     assert_eq!(Vec::<Value>::new(), sent(&console, true).await);
 }
+
+#[tokio::test]
+async fn every_new_form_draws_its_original_language_in_iso_639_1() {
+    let console = Console::start().await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    for form in ["work-plan", "task-definition", "decision-module"] {
+        let (response, body) = console.get(&format!("/authoring/{form}"), &cookie).await;
+        assert_eq!(StatusCode::OK, response.status(), "{form}");
+        assert!(
+            body.contains("value=\"ISO_639-1\""),
+            "the new {form} form names the language's terminology"
+        );
+        assert!(
+            body.contains("value=\"en\""),
+            "the new {form} form starts in the console's language"
+        );
+    }
+}

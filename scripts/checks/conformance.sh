@@ -154,6 +154,21 @@ endpoint() {
     '{schemaVersion: 1, label: $label, message: $message, color: $color} + $logo'
 }
 
+# Fails, naming the pass list $1, when it holds a merge-conflict marker
+# line or more than one total line, either of which would count wrong.
+pass_list_check() {
+  local totals
+  if grep -qE '^(<<<<<<<|\|\|\|\|\|\|\||=======|>>>>>>>)( |$)' "$1"; then
+    echo "conformance: $1 holds merge-conflict markers; resolve them, then run $0 --update" >&2
+    return 1
+  fi
+  totals="$(grep -cE '^total ' "$1" || true)"
+  if [[ "$totals" -gt 1 ]]; then
+    echo "conformance: $1 has $totals total lines, and a pass list has one" >&2
+    return 1
+  fi
+}
+
 # The passing cases of the pass list $1.
 passes_of() {
   grep -cvE '^(#|fail |pending |total |$)' "$1" || true
@@ -275,6 +290,7 @@ write_badges() {
     IFS='|' read -r corpus label logo <<< "$entry"
     list="conformance/$corpus/pass-list.txt"
     [[ -f "$list" ]] || continue
+    pass_list_check "$list" || return 1
     passed="$(passes_of "$list")"
     total="$(total_of "$list")"
     if [[ -z "$total" ]]; then
@@ -525,6 +541,18 @@ self_test() {
   expect 1 "$d" check "a pass list that lost a pass" || failed=1
   printf 'a.yml\n' > "$d/conformance/tp-cases/pass-list.txt"
   expect 1 "$d" update "a pass list with no total" || failed=1
+  printf 'a.yml\n<<<<<<< HEAD\ntotal 2\n=======\ntotal 3\n>>>>>>> other\n' > "$d/conformance/tp-cases/pass-list.txt"
+  expect 1 "$d" update "a pass list with conflict markers" || failed=1
+  grep -qF "tp-cases/pass-list.txt holds merge-conflict markers" "$d/.out" || {
+    echo "conformance: self-test FAILED: a pass list with conflict markers is not named" >&2
+    failed=1
+  }
+  printf 'a.yml\ntotal 2\ntotal 3\n' > "$d/conformance/tp-cases/pass-list.txt"
+  expect 1 "$d" update "a pass list with two total lines" || failed=1
+  grep -qF "tp-cases/pass-list.txt has 2 total lines" "$d/.out" || {
+    echo "conformance: self-test FAILED: a pass list with two total lines is not named" >&2
+    failed=1
+  }
   rm -r "$d/conformance/tp-cases"
   expect 1 "$d" check "a badge whose pass list is gone" || failed=1
   expect 0 "$d" update "the update after the pass list is gone" || failed=1

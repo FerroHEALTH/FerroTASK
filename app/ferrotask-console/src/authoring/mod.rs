@@ -21,7 +21,7 @@
     reason = "the wire seam: the draft's JSON is completed with its authorship before the generated model reads it"
 )]
 
-use ferrohealth_ui::view::tree_form::posted::PostedNode;
+use ferrohealth_ui::view::tree_form::posted::{PostedChild, PostedNode};
 
 use crate::locale::messages::Msg;
 
@@ -130,16 +130,94 @@ impl Authored {
         }
     }
 
-    /// The tree of a new definition of this form.
+    /// The tree of a new definition of this form, its `original_language`
+    /// the ISO 639-1 code `language` (see [`iso_639_1`]).
     #[must_use]
-    pub fn blank(self) -> Option<PostedNode> {
-        self.root().map(|root| spec::blank(self.specs(), root))
+    pub fn blank(self, language: &str) -> Option<PostedNode> {
+        let mut root = spec::blank(self.specs(), self.root()?);
+        // NOTE: PROC 2.0.0 draft, "Serialisation": `original_language` is a BASE `Terminology_code`;
+        // no specification governs its starting value: our own design.
+        for (key, child) in &mut root.children {
+            if let (resource::ORIGINAL_LANGUAGE, PostedChild::One(code)) = (key.as_str(), child) {
+                code.values = vec![
+                    (String::from("terminology_id"), String::from(ISO_639_1)),
+                    (String::from("terminology_version"), String::new()),
+                    (String::from("code_string"), language.to_owned()),
+                    (String::from("uri"), String::new()),
+                ];
+            }
+        }
+        Some(root)
+    }
+}
+
+/// The terminology of a language code.
+pub const ISO_639_1: &str = "ISO_639-1";
+
+/// The ISO 639-1 code of the language of the BCP 47 tag `tag`: its
+/// primary subtag when that is two letters, and `en` otherwise.
+#[must_use]
+pub fn iso_639_1(tag: &str) -> String {
+    let primary = tag.split('-').next().unwrap_or_default();
+    if primary.len() == 2 && primary.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+        primary.to_ascii_lowercase()
+    } else {
+        String::from("en")
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Authored, spec};
+    use ferrohealth_ui::view::tree_form::posted::PostedChild;
+
+    use super::{Authored, iso_639_1, resource, spec};
+
+    /// The values of the `original_language` a new form of `form` starts
+    /// with in `language`.
+    fn original_language(form: Authored, language: &str) -> Vec<(String, String)> {
+        let blank = form.blank(language).expect("every form has its root");
+        blank
+            .children
+            .into_iter()
+            .find_map(|(key, child)| match child {
+                PostedChild::One(code) if key == resource::ORIGINAL_LANGUAGE => Some(code.values),
+                _ => None,
+            })
+            .expect("a new form holds its original language")
+    }
+
+    #[test]
+    fn every_new_form_starts_with_its_original_language_in_iso_639_1() {
+        for form in [
+            Authored::WorkPlan,
+            Authored::TaskDefinition,
+            Authored::DecisionModule,
+        ] {
+            for language in ["en", "nl"] {
+                let values = original_language(form, language);
+                let value = |key: &str| {
+                    values
+                        .iter()
+                        .find(|(held, _)| held == key)
+                        .map(|(_, value)| value.as_str())
+                };
+                assert_eq!(Some("ISO_639-1"), value("terminology_id"), "{form:?}");
+                assert_eq!(Some(language), value("code_string"), "{form:?}");
+                assert_eq!(Some(""), value("terminology_version"), "{form:?}");
+                assert_eq!(Some(""), value("uri"), "{form:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_language_of_a_tag_is_its_two_letter_primary_subtag_or_english() {
+        assert_eq!("en", iso_639_1("en"));
+        assert_eq!("nl", iso_639_1("nl-NL"));
+        assert_eq!("de", iso_639_1("DE-at"));
+        assert_eq!("en", iso_639_1("x-pseudo"));
+        assert_eq!("en", iso_639_1("fil"));
+        assert_eq!("en", iso_639_1(""));
+    }
 
     #[test]
     fn every_blank_form_holds_only_what_it_draws() {
@@ -148,7 +226,7 @@ mod tests {
             Authored::TaskDefinition,
             Authored::DecisionModule,
         ] {
-            let blank = form.blank().expect("every form has its root");
+            let blank = form.blank("en").expect("every form has its root");
             assert!(spec::drawn_by(form.specs(), &blank), "{form:?}");
             assert_eq!(Some(form), Authored::named(form.segment()));
         }
@@ -157,16 +235,16 @@ mod tests {
 
     #[test]
     fn a_post_of_a_field_or_choice_the_form_does_not_draw_is_not_drawn_by_it() {
-        let mut root = Authored::WorkPlan.blank().expect("the root");
+        let mut root = Authored::WorkPlan.blank("en").expect("the root");
         root.values
             .push((String::from("timeline_origin"), String::from("x")));
         assert!(!spec::drawn_by(Authored::WorkPlan.specs(), &root));
-        let mut root = Authored::WorkPlan.blank().expect("the root");
+        let mut root = Authored::WorkPlan.blank("en").expect("the root");
         root.values.retain(|(key, _)| key != "subject_kind");
         root.values
             .push((String::from("subject_kind"), String::from("crowd")));
         assert!(!spec::drawn_by(Authored::WorkPlan.specs(), &root));
-        let mut root = Authored::WorkPlan.blank().expect("the root");
+        let mut root = Authored::WorkPlan.blank("en").expect("the root");
         root.kind = spec::kind("DECISION_MODULE");
         assert!(!spec::drawn_by(Authored::WorkPlan.specs(), &root));
     }
