@@ -73,10 +73,9 @@ rcgen = { workspace = true, features = ["aws_lc_rs_unstable"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "test-util", "process", "io-util"] }
 tower.workspace = true
 wiremock.workspace = true
-# The screenshot capture: headless Chrome over WebDriver, its chromedriver in
-# a process group of its own that is killed with the session, and the file
-# chromedriver's standard error goes to.
-thirtyfour.workspace = true
+# The screenshot capture: its chromedriver in a process group of its own
+# that is killed with the session, and the file chromedriver's standard
+# error goes to.
 rustix.workspace = true
 tempfile.workspace = true
 

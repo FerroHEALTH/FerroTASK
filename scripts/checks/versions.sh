@@ -78,7 +78,6 @@ readonly REPEATED_ROWS=(
   "cargo-cyclonedx"
   "Container base image"
   "Quickstart PostgreSQL image"
-  "thirtyfour"
   "Chrome for Testing"
   "Chrome for Testing chrome-linux64.zip"
   "Chrome for Testing chrome-mac-arm64.zip"

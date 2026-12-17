@@ -93,8 +93,9 @@ Dependabot proposes its bumps.
 ## The console's screenshots
 
 The console's screenshots (`app/ferrotask-console/tests/it/screenshots/`)
-are taken in headless Chrome over WebDriver, through chromedriver, with the
-`thirtyfour` client, a test-only dependency of the console. The capture
+are taken in headless Chrome over the W3C WebDriver protocol, through
+chromedriver, with the console's own HTTP client: the `thirtyfour` crate
+turns on `serde_json`'s `preserve_order` across the workspace. The capture
 runs in `.github/workflows/screenshots.yml` behind
 `FERROTASK_SCREENSHOTS=1`, never on a developer's machine.
 `scripts/release/journey-tools.sh target/journey-tools` installs Chrome and
@@ -106,7 +107,6 @@ FerroHEALTH/FerroSMART pins for the same release.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| thirtyfour | `0.38.3` | `Cargo.toml` |
 | Chrome for Testing | `157.0.8103.38` | `scripts/release/journey-tools.sh` |
 | Chrome for Testing chrome-linux64.zip | `8cdeb344e9b2cefe59f4aea8d1d93d5d93054c03cde217665c16fc1f62e72a66` | `scripts/release/journey-tools.sh` |
 | Chrome for Testing chrome-mac-arm64.zip | `3406b38b52b7d341d74450eb7b369be038c9fec9894c8b8a9e9e9f97333caf2f` | `scripts/release/journey-tools.sh` |

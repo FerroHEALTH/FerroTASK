@@ -31,10 +31,11 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use http::StatusCode;
 use serde::Deserialize;
 use serde_json::json;
-use thirtyfour::prelude::*;
 
 use crate::screenshots::chromedriver::{CHROME_ENV, Chromedriver, installed};
 use crate::screenshots::seed::{EXECUTION, SEPSIS, SETTING, WORK_PLAN, encoded};
@@ -71,13 +72,16 @@ const TALLEST: u32 = 8000;
 /// image's name carries.
 const THEMES: [(&str, &str); 2] = [("light", ""), ("dark", "-dark")];
 
-/// Whether the page in front of the browser has loaded and, when it loads
-/// FerroUI's loader, has been marked by it, after FerroSMART's capture.
+/// Whether the page in front of the browser has loaded, drawn its heading
+/// and its fonts and, when it loads FerroUI's loader, been marked by it,
+/// after FerroSMART's capture.
 const READY: &str = r#"
 return document.readyState === "complete"
     && (document.querySelector("script[src*='/ferrohealth-ui/']") === null
         || (document.documentElement.hasAttribute("data-fui-script")
-            && document.querySelector("[data-fui]:not([data-fui-ready])") === null));
+            && document.querySelector("[data-fui]:not([data-fui-ready])") === null))
+    && document.querySelector("h1") !== null
+    && document.fonts.status === "loaded";
 "#;
 
 /// One screenshot: the image's name, without the theme suffix and the
@@ -232,12 +236,36 @@ struct ContentSize {
     height: f64,
 }
 
-/// A headless Chrome session through a chromedriver of its own.
+/// A headless Chrome session through a chromedriver of its own, driven over
+/// the W3C `WebDriver` protocol and chromedriver's `DevTools` Protocol
+/// endpoint with the console's own HTTP client.
 struct Browser {
-    /// The `WebDriver` session.
-    driver: WebDriver,
+    /// The HTTP client of the `WebDriver` endpoint.
+    http: reqwest::Client,
+    /// The session's address, `{endpoint}/session/{id}`.
+    session: String,
     /// The chromedriver, killed with its Chrome when dropped.
     _chromedriver: Chromedriver,
+}
+
+/// Sends `request` to chromedriver and answers the `value` of its answer.
+async fn webdriver(request: reqwest::RequestBuilder, what: &str) -> serde_json::Value {
+    let answer = request
+        .send()
+        .await
+        .unwrap_or_else(|error| panic!("{what}: {error}"));
+    let status = answer.status();
+    let text = answer
+        .text()
+        .await
+        .unwrap_or_else(|error| panic!("{what}: {error}"));
+    assert!(status.is_success(), "{what} answered {status}: {text}");
+    let mut body: serde_json::Value =
+        serde_json::from_str(&text).unwrap_or_else(|error| panic!("{what}: {error}: {text}"));
+    body.get_mut("value").map_or_else(
+        || panic!("{what} answered no value: {text}"),
+        serde_json::Value::take,
+    )
 }
 
 impl Browser {
@@ -247,44 +275,69 @@ impl Browser {
         reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
     )]
     async fn start() -> Self {
-        let mut capabilities = DesiredCapabilities::chrome();
         // NOTE: Chrome's headless mode (developer.chrome.com/docs/chromium/headless):
         // a container has neither the kernel sandbox nor a large `/dev/shm`.
-        capabilities.add_arg("--headless=new").expect("an argument");
-        capabilities.set_no_sandbox().expect("an argument");
-        capabilities
-            .set_disable_dev_shm_usage()
-            .expect("an argument");
-        capabilities
-            .add_arg(&format!("--window-size={WIDTH},{HEIGHT}"))
-            .expect("an argument");
+        let mut options = json!({ "args": [
+            "--headless=new",
+            "--no-sandbox",
+            "--disable-dev-shm-usage",
+            format!("--window-size={WIDTH},{HEIGHT}"),
+        ] });
         let chrome = std::env::var_os(CHROME_ENV)
             .map(PathBuf::from)
             .or_else(|| installed().1);
-        if let Some(chrome) = chrome {
-            capabilities
-                .set_binary(chrome.to_str().expect("a UTF-8 path"))
-                .expect("the binary");
+        if let (Some(chrome), Some(options)) = (chrome, options.as_object_mut()) {
+            options.insert(
+                String::from("binary"),
+                json!(chrome.to_str().expect("a UTF-8 path")),
+            );
         }
         let (chromedriver, endpoint) = Chromedriver::start()
             .await
             .unwrap_or_else(|error| panic!("chromedriver starts: {error}"));
-        let driver = WebDriver::new(endpoint.as_str(), capabilities)
-            .await
-            .unwrap_or_else(|error| panic!("a WebDriver session at {endpoint}: {error}"));
+        let http = reqwest::Client::new();
+        // NOTE: W3C WebDriver, "New Session": the capabilities ride `alwaysMatch`.
+        let created = webdriver(
+            http.post(format!("{endpoint}/session")).json(&json!({
+                "capabilities": { "alwaysMatch": {
+                    "browserName": "chrome",
+                    "goog:chromeOptions": options,
+                } }
+            })),
+            "a WebDriver session",
+        )
+        .await;
+        let id = created
+            .get("sessionId")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_else(|| panic!("the new session names no id: {created}"));
         Self {
-            driver,
+            http,
+            session: format!("{endpoint}/session/{id}"),
             _chromedriver: chromedriver,
         }
     }
 
+    /// Runs `script` in the page and answers what it returns.
+    async fn execute(&self, script: &str) -> serde_json::Value {
+        webdriver(
+            self.http
+                .post(format!("{}/execute/sync", self.session))
+                .json(&json!({ "script": script, "args": [] })),
+            "a script",
+        )
+        .await
+    }
+
     /// Sends the Chrome `DevTools` Protocol command `method` with `params`.
     async fn devtools(&self, method: &str, params: serde_json::Value) -> serde_json::Value {
-        self.driver
-            .cdp()
-            .send_raw(method, params)
-            .await
-            .unwrap_or_else(|error| panic!("{method}: {error}"))
+        webdriver(
+            self.http
+                .post(format!("{}/goog/cdp/execute", self.session))
+                .json(&json!({ "cmd": method, "params": params })),
+            method,
+        )
+        .await
     }
 
     /// Lays the page out in a window `height` CSS pixels tall.
@@ -324,35 +377,21 @@ impl Browser {
         }
     }
 
-    /// Opens `address` and waits for its heading and FerroUI's loader.
+    /// Opens `address` and waits for its heading, FerroUI's loader and its
+    /// fonts.
     async fn open(&self, address: &str) {
-        self.driver
-            .goto(address)
-            .await
-            .unwrap_or_else(|error| panic!("opening {address}: {error}"));
-        self.driver
-            .query(By::Css("h1"))
-            .wait(WAIT, POLL)
-            .first()
-            .await
-            .unwrap_or_else(|error| panic!("{address} draws no heading: {error}"));
+        webdriver(
+            self.http
+                .post(format!("{}/url", self.session))
+                .json(&json!({ "url": address })),
+            address,
+        )
+        .await;
         let started = Instant::now();
-        loop {
-            let ready = self
-                .driver
-                .execute(READY, Vec::new())
-                .await
-                .is_ok_and(|answer| answer.convert::<bool>().is_ok_and(|ready| ready));
-            if ready {
-                break;
-            }
+        while self.execute(READY).await != json!(true) {
             assert!(started.elapsed() <= WAIT, "{address} is never ready");
             tokio::time::sleep(POLL).await;
         }
-        self.driver
-            .execute("return document.fonts.ready.then(() => true);", Vec::new())
-            .await
-            .unwrap_or_else(|error| panic!("the fonts of {address} load: {error}"));
     }
 
     /// The height of the page's content, in whole CSS pixels from [`HEIGHT`]
@@ -372,18 +411,23 @@ impl Browser {
     async fn capture(&self, file: &Path) {
         let height = self.content_height().await;
         self.window(height).await;
-        self.driver
-            .execute("window.scrollTo(0, 0); return 'top';", Vec::new())
-            .await
-            .expect("the page scrolls to its top");
-        let png = self
-            .driver
-            .screenshot_as_png()
-            .await
-            .unwrap_or_else(|error| panic!("taking {}: {error}", file.display()));
+        self.execute("window.scrollTo(0, 0); return 'top';").await;
+        let shot = webdriver(
+            self.http.get(format!("{}/screenshot", self.session)),
+            "a screenshot",
+        )
+        .await;
+        let png = STANDARD
+            .decode(shot.as_str().expect("the screenshot is base64 text"))
+            .unwrap_or_else(|error| panic!("decoding {}: {error}", file.display()));
         self.window(HEIGHT).await;
         std::fs::write(file, png)
             .unwrap_or_else(|error| panic!("writing {}: {error}", file.display()));
+    }
+
+    /// Ends the session, which closes the browser.
+    async fn quit(self) {
+        webdriver(self.http.delete(&self.session), "the session's end").await;
     }
 }
 
@@ -411,7 +455,7 @@ async fn the_console_shows_every_page_in_light_and_dark() {
             browser.open(&format!("{origin}{}", shot.address)).await;
             browser.capture(&output(shot.image, suffix)).await;
         }
-        browser.driver.quit().await.expect("the browser closes");
+        browser.quit().await;
         served.abort();
     }
 }
