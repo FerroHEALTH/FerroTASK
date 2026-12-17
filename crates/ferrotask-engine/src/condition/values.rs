@@ -11,6 +11,7 @@
 
 use std::collections::BTreeMap;
 
+use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_lang::v1_1::el::check::conforms;
 use openehr_lang::v1_1::el::eval::evaluate;
 use openehr_lang::v1_1::el::types::ElType;
@@ -27,6 +28,9 @@ use crate::condition::rm;
 pub struct ContextValues<'c> {
     context: &'c PlanContext,
     values: BTreeMap<VariableName, ElValue>,
+    /// The `Terminology_code`s each variable was read from, kept whole so a
+    /// code written back keeps the `uri` it was read with.
+    codes: BTreeMap<VariableName, Vec<TerminologyCode>>,
 }
 
 impl<'c> ContextValues<'c> {
@@ -37,6 +41,7 @@ impl<'c> ContextValues<'c> {
         Self {
             context,
             values: BTreeMap::new(),
+            codes: BTreeMap::new(),
         }
     }
 
@@ -72,6 +77,7 @@ impl<'c> ContextValues<'c> {
                 found,
             });
         }
+        self.codes.remove(&key);
         self.values.insert(key, value);
         Ok(())
     }
@@ -115,11 +121,37 @@ impl<'c> ContextValues<'c> {
                 });
             }
         };
-        let read = json_value(ty, value).ok_or_else(|| ValueError::Json {
+        let mut codes = Vec::new();
+        let read = json_value(ty, value, &mut codes).ok_or_else(|| ValueError::Json {
             name: name.to_owned(),
             declared: ty.clone(),
         })?;
-        self.set(name, read)
+        self.set(name, read)?;
+        if !codes.is_empty() {
+            self.codes.insert(key, codes);
+        }
+        Ok(())
+    }
+
+    /// Returns the `uri` of the `Terminology_code` this environment read
+    /// that names `code`, with the same `terminology_id`,
+    /// `terminology_version` and `code_string`; `None` when no code read
+    /// names it with a `uri`, or the codes read name it with different ones.
+    #[must_use]
+    pub fn uri(&self, code: &TerminologyCode) -> Option<&str> {
+        // NOTE: CDS 3.0.0 draft master12, Terminology codes: an engine writes `uri` only on a value that it read with one.
+        let mut uris = self
+            .codes
+            .values()
+            .flatten()
+            .filter(|read| {
+                read.terminology_id == code.terminology_id
+                    && read.terminology_version == code.terminology_version
+                    && read.code_string == code.code_string
+            })
+            .filter_map(|read| read.uri.as_deref());
+        let uri = uris.next()?;
+        uris.all(|other| other == uri).then_some(uri)
     }
 
     /// Returns the canonical JSON a model object `value` holds, or `None`
@@ -168,17 +200,22 @@ impl ValueEnv for ContextValues<'_> {
 /// Reads `value` as an EL value of type `ty`: a model object from its
 /// canonical JSON, a temporal value from its `Iso8601_*` object, another
 /// primitive from its JSON form, and a list or set item
-/// by item; `None` when it does not read as `ty`.
+/// by item; `None` when it does not read as `ty`. Each `Terminology_code` it
+/// reads is pushed to `codes` whole.
 #[expect(
     clippy::disallowed_types,
     reason = "a CONTEXT_VALUE holds its value as JSON, read here by the declared type"
 )]
-fn json_value(ty: &ElType, value: &serde_json::Value) -> Option<ElValue> {
-    let items = |item: &ElType| {
+fn json_value(
+    ty: &ElType,
+    value: &serde_json::Value,
+    codes: &mut Vec<TerminologyCode>,
+) -> Option<ElValue> {
+    let mut items = |item: &ElType| {
         value
             .as_array()?
             .iter()
-            .map(|member| json_value(item, member))
+            .map(|member| json_value(item, member, codes))
             .collect::<Option<Vec<_>>>()
     };
     Some(match ty {
@@ -193,7 +230,7 @@ fn json_value(ty: &ElType, value: &serde_json::Value) -> Option<ElValue> {
         ElType::DateTime => ElValue::DateTime(iso8601(ty, value)?),
         ElType::Time => ElValue::Time(iso8601(ty, value)?),
         ElType::Duration => ElValue::Duration(iso8601(ty, value)?),
-        ElType::TerminologyCode => ElValue::TerminologyCode(term_code(value)?),
+        ElType::TerminologyCode => ElValue::TerminologyCode(term_code(value, codes)?),
         ElType::List(item) => ElValue::List(items(item)?),
         ElType::Set(item) => ElValue::Set(items(item)?),
         _ => return None,
@@ -202,19 +239,22 @@ fn json_value(ty: &ElType, value: &serde_json::Value) -> Option<ElValue> {
 
 /// Returns the EL text `[terminology::code]`, or
 /// `[terminology(version)::code]`, of a `Terminology_code` in its one form;
-/// `None` for any other JSON, a `CODE_PHRASE` included.
+/// `None` for any other JSON, a `CODE_PHRASE` included. The code read is
+/// pushed to `codes`.
 #[expect(
     clippy::disallowed_types,
     reason = "a CONTEXT_VALUE holds its value as JSON, read here by the declared type"
 )]
-fn term_code(value: &serde_json::Value) -> Option<String> {
+fn term_code(value: &serde_json::Value, codes: &mut Vec<TerminologyCode>) -> Option<String> {
     // NOTE: PROC Serialisation and CDS master12, Terminology codes: only the BASE class form reads, and a failed read is the refusal.
     let code = ferrotask_tp::terminology_code::read(value).ok()?;
-    let (terminology, code_string) = (code.terminology_id, code.code_string);
-    Some(match code.terminology_version {
+    let (terminology, code_string) = (&code.terminology_id, &code.code_string);
+    let text = match &code.terminology_version {
         Some(version) => format!("[{terminology}({version})::{code_string}]"),
         None => format!("[{terminology}::{code_string}]"),
-    })
+    };
+    codes.push(code);
+    Some(text)
 }
 
 /// Returns the 32-bit float `number`'s decimal text rounds to, or `None`
@@ -463,6 +503,66 @@ mod tests {
             read_priority(&phrase),
             Err(ValueError::Json { .. })
         ));
+    }
+
+    /// A context with two `Terminology_code` variables, `first` and `second`,
+    /// set to `stat` with the given `uri`s.
+    fn uri_of_stat(first: Option<&str>, second: Option<&str>) -> Option<String> {
+        let mut builder = PlanContext::builder();
+        for name in ["first", "second"] {
+            let declared = builder.variable(name, ElType::TerminologyCode, Origin::Patient);
+            declared.expect("the variable is declared");
+        }
+        let context = builder.build().expect("two variables build");
+        let mut values = ContextValues::new(&context);
+        for (name, uri) in [("first", first), ("second", second)] {
+            let mut code = json!({"_type": "Terminology_code", "terminology_id": "openehr", "code_string": "stat"});
+            if let Some(uri) = uri {
+                code["uri"] = json!(uri);
+            }
+            values.set_json(name, &code).expect("the code reads");
+        }
+        let stat = ferrotask_tp::terminology_code::read(
+            &json!({"_type": "Terminology_code", "terminology_id": "openehr", "code_string": "stat"}),
+        )
+        .expect("a code");
+        values.uri(&stat).map(str::to_owned)
+    }
+
+    // NOTE: CDS 3.0.0 draft master12, Terminology codes: an engine writes `uri` only on a value that it read with one.
+    #[test]
+    fn a_code_read_with_a_uri_gives_it_back_and_one_read_without_gives_none() {
+        let uri = "https://terminology.example.org/openehr/stat";
+        assert_eq!(Some(uri.to_owned()), uri_of_stat(Some(uri), None));
+        assert_eq!(Some(uri.to_owned()), uri_of_stat(Some(uri), Some(uri)));
+        assert_eq!(None, uri_of_stat(None, None));
+    }
+
+    #[test]
+    fn codes_read_with_different_uris_give_none() {
+        assert_eq!(
+            None,
+            uri_of_stat(
+                Some("https://terminology.example.org/a/stat"),
+                Some("https://terminology.example.org/b/stat")
+            )
+        );
+    }
+
+    #[test]
+    fn a_variable_set_again_forgets_the_uri_it_was_read_with() {
+        let mut builder = PlanContext::builder();
+        let declared = builder.variable("priority", ElType::TerminologyCode, Origin::Patient);
+        declared.expect("the variable is declared");
+        let context = builder.build().expect("one variable builds");
+        let mut values = ContextValues::new(&context);
+        let code = json!({"_type": "Terminology_code", "terminology_id": "openehr",
+            "code_string": "stat", "uri": "https://terminology.example.org/openehr/stat"});
+        values.set_json("priority", &code).expect("the code reads");
+        let stat = ElValue::TerminologyCode("[openehr::stat]".to_owned());
+        values.set("priority", stat).expect("the value is set");
+        let read = ferrotask_tp::terminology_code::read(&code).expect("a code");
+        assert_eq!(None, values.uri(&read));
     }
 
     #[test]

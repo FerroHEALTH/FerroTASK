@@ -119,8 +119,13 @@ pub fn evaluate(
     let value = condition
         .evaluate(&bound)
         .map_err(|error| OutcomeError::Evaluation(EvaluationError::Eval(error)))?;
+    let code = value.as_ref().and_then(code).map(|mut written| {
+        // NOTE: CDS 3.0.0 draft master12, Terminology codes: a code read with a `uri` is written back with it.
+        written.uri = bound.uri(&written).map(str::to_owned);
+        written
+    });
     Ok(Evaluated {
-        code: value.as_ref().and_then(code),
+        code,
         basis: Basis::read_by(&context, &condition),
     })
 }
@@ -270,7 +275,8 @@ pub fn set(
 }
 
 /// The `TERMINOLOGY_CODE` an EL value names: a `Terminology_code` written
-/// `[terminology::code]`, or `[terminology(version)::code]`.
+/// `[terminology::code]`, or `[terminology(version)::code]`. The EL form
+/// holds no `uri`, so the code has none.
 #[must_use]
 pub fn code(value: &ElValue) -> Option<TerminologyCode> {
     let ElValue::TerminologyCode(text) = value else {
