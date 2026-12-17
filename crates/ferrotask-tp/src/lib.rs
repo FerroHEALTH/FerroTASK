@@ -19,6 +19,8 @@
 //! definitions, validated against the RM extended by the draft's class
 //! table and compiled to OPT2s through `openehr-adl`. [`signature`] is the
 //! port a published definition's signatures are verified through.
+//! [`terminology_code`] reads and checks the one JSON form of a
+//! `Terminology_code` that both drafts share.
 
 pub mod canonical;
 pub mod depth;
@@ -31,3 +33,4 @@ pub mod rules;
 pub mod signature;
 pub mod source;
 pub mod template;
+pub mod terminology_code;

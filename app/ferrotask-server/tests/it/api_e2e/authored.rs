@@ -12,6 +12,11 @@
 
 use super::*;
 
+use std::collections::BTreeSet;
+
+use ferrotask_engine::retrieve::compile::definition::composition_types;
+use ferrotask_testkit::seed::{ENCOUNTER_TEMPLATE, ENCOUNTER_TEMPLATE_ID};
+use openehr_rm::Generation;
 use reqwest::StatusCode;
 use serde_json::json;
 
@@ -115,20 +120,102 @@ async fn every_construct_through_the_api() {
     let (status, loaded) = case.post("/definition", &module).await;
     assert_eq!(StatusCode::CREATED, status, "{loaded}");
     for text in EVERY {
-        let definition: Value = serde_json::from_str(text).unwrap();
-        let (status, report) = case.post("/definition?dry_run=true", &definition).await;
-        assert_eq!(StatusCode::OK, status, "{report}");
-        assert_eq!(
-            json!({"_type": "VALIDATION_REPORT"}),
-            report,
-            "the dry run refuses nothing"
-        );
-        let (status, loaded) = case.post("/definition", &definition).await;
-        assert_eq!(StatusCode::CREATED, status, "{loaded}");
-        assert_eq!(json!(["Synthetic Author"]), loaded["authors"]);
-        let id = definition
-            .get("definition_id")
-            .unwrap_or_else(|| &definition["id"]);
-        assert_eq!(id["value"], loaded["declared_id"]);
+        valid_and_loaded(&case, text).await;
+    }
+}
+
+/// Holds the definition `text` to an empty dry-run report and a load with
+/// its author under its declared identifier.
+async fn valid_and_loaded(case: &Case, text: &str) {
+    let definition: Value = serde_json::from_str(text).unwrap();
+    let (status, report) = case.post("/definition?dry_run=true", &definition).await;
+    assert_eq!(StatusCode::OK, status, "{report}");
+    assert_eq!(
+        json!({"_type": "VALIDATION_REPORT"}),
+        report,
+        "the dry run refuses nothing"
+    );
+    let (status, loaded) = case.post("/definition", &definition).await;
+    assert_eq!(StatusCode::CREATED, status, "{loaded}");
+    assert_eq!(json!(["Synthetic Author"]), loaded["authors"]);
+    let id = definition
+        .get("definition_id")
+        .unwrap_or_else(|| &definition["id"]);
+    assert_eq!(id["value"], loaded["declared_id"]);
+}
+
+/// The work plan and the decision module that hold every RM member the
+/// console's forms draw, as the console's own test holds its forms to send
+/// them; the module imports the notes module.
+const EVERY_RM: [&str; 2] = [
+    include_str!("../../../../ferrotask-console/tests/fixtures/every_rm_member_work_plan.json"),
+    include_str!(
+        "../../../../ferrotask-console/tests/fixtures/every_rm_member_decision_module.json"
+    ),
+];
+
+/// The path of the weight the encounter template's observation holds.
+const WEIGHT_PATH: &str = "/content[openEHR-EHR-OBSERVATION.synthetic_weight.v1]/data[at0001]/events[at0002]/data[at0003]/items[at0004]/value";
+
+/// Every template id `value` names: each `TEMPLATE_ID` object's value, each
+/// `template_id` string and each operational template pin's id.
+fn named_templates(value: &Value, into: &mut BTreeSet<String>) {
+    match value {
+        Value::Object(fields) => {
+            let named = match (fields.get("_type"), fields.get("kind")) {
+                (Some(class), _) if class == "TEMPLATE_ID" => fields.get("value"),
+                (_, Some(kind)) if kind == "operational_template" => fields.get("id"),
+                _ => fields.get("template_id").filter(|id| id.is_string()),
+            };
+            into.extend(named.and_then(Value::as_str).map(str::to_owned));
+            fields
+                .values()
+                .for_each(|field| named_templates(field, into));
+        }
+        Value::Array(items) => items.iter().for_each(|item| named_templates(item, into)),
+        _ => {}
+    }
+}
+
+#[test]
+fn the_rm_fixtures_name_only_templates_the_seeded_cdr_serves() {
+    let mut named = BTreeSet::new();
+    for text in EVERY_RM {
+        named_templates(&serde_json::from_str(text).unwrap(), &mut named);
+    }
+    assert_eq!(
+        BTreeSet::from([ENCOUNTER_TEMPLATE_ID.to_owned(), TEMPLATE_ID.to_owned()]),
+        named
+    );
+    let template = openehr_its::opt14::from_xml(ENCOUNTER_TEMPLATE).unwrap();
+    assert_eq!(ENCOUNTER_TEMPLATE_ID, template.template_id.value);
+    assert_eq!(
+        BTreeSet::from(["DV_QUANTITY".to_owned()]),
+        composition_types(&template, WEIGHT_PATH, Generation::V1_2, "").unwrap(),
+        "the prototype's and the composition's weight is a quantity of the template"
+    );
+}
+
+#[tokio::test]
+async fn definitions_holding_every_rm_member_of_the_forms_are_valid_and_load() {
+    const CASE: &str = "definitions_holding_every_rm_member_of_the_forms_are_valid_and_load";
+    if !admitted(CASE) {
+        return;
+    }
+    Box::pin(every_rm_member_through_the_api()).await;
+}
+
+async fn every_rm_member_through_the_api() {
+    let case = Box::pin(case()).await;
+    Seeder::new(case.cdr.base_url())
+        .unwrap()
+        .upload(ENCOUNTER_TEMPLATE)
+        .await
+        .unwrap();
+    let module: Value = serde_json::from_str(&crate::evaluation_e2e::module()).unwrap();
+    let (status, loaded) = case.post("/definition", &module).await;
+    assert_eq!(StatusCode::CREATED, status, "{loaded}");
+    for text in EVERY_RM {
+        valid_and_loaded(&case, text).await;
     }
 }

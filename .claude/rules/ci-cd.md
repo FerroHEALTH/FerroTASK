@@ -86,6 +86,13 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
   and on dispatch, each for a bounded time over the drafts' examples. It is
   the one job on a nightly toolchain, which cargo-fuzz needs, saves no
   cache, gates no merge, and uploads the input that reproduces a crash.
+- `.github/workflows/screenshots.yml`: the console's screenshots, every
+  page in the light and the dark theme in headless Chrome (Chrome for
+  Testing at the pin of `docs/VERSIONS.md`), on a pull request that changes
+  the console or the capture, and on dispatch. It uploads the images as an
+  artifact and writes to no branch; a maintainer commits them to
+  `docs/screenshots/console/`, which the console's suite holds to one light
+  and one dark image per shot. Informational: it gates no merge.
 - `.github/workflows/codeql.yml`: CodeQL over the `actions` and `rust`
   languages, on a push to `main`, weekly, and on a pull request that
   changes a workflow, an action or a Rust input; never on a merge group.

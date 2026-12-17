@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# Takes the console's screenshots (#89): every page of the console in the
+# light and the dark theme, served in process against a FerroTASK stand-in
+# seeded with the drafts' worked examples, in headless Chrome. It runs on a
+# pull request that changes the console, the capture or this workflow, so
+# the reviewer reads the new images in the artifact, and on dispatch. The
+# run writes to no branch: a maintainer looks at every image of the
+# artifact and commits the folder to docs/screenshots/console/ on the
+# branch, which the console's suite holds to one light and one dark image
+# per shot. It informs and gates no merge. No specification governs this:
+# our own design, after FerroSMART's workflow of the same name.
+name: Screenshots
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - "app/ferrotask-console/**"
+      - "scripts/release/journey-tools.sh"
+      - ".github/workflows/screenshots.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    name: capture
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A pull request or a dispatched ref may be any branch, so its build
+      # saves no cache.
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-save-if: "false"
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-nextest@0.9.152
+      - name: Install Chrome for Testing and chromedriver
+        run: bash scripts/release/journey-tools.sh target/journey-tools
+      - name: Take the screenshots
+        env:
+          FERROTASK_SCREENSHOTS: "1"
+        run: cargo nextest run -p ferrotask-console --locked -E 'test(the_console_shows_every_page_in_light_and_dark)'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: console-screenshots
+          path: docs/screenshots/console/
+          if-no-files-found: error
+          retention-days: 14

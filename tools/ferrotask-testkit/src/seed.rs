@@ -36,6 +36,16 @@ pub const READING_TEMPLATE: &str = include_str!("../fixtures/seed/ferrotask.e2e_
 /// The id [`READING_TEMPLATE`] states.
 pub const READING_TEMPLATE_ID: &str = "ferrotask.e2e_reading.v1";
 
+/// The operational template of the console's RM fixtures.
+///
+/// Their prototype entry and their test case composition name it: one encounter
+/// `COMPOSITION` holding one weight `OBSERVATION` whose one element is a
+/// `DV_QUANTITY`.
+pub const ENCOUNTER_TEMPLATE: &str = include_str!("../fixtures/seed/synthetic.encounter.v1.opt");
+
+/// The id [`ENCOUNTER_TEMPLATE`] states.
+pub const ENCOUNTER_TEMPLATE_ID: &str = "synthetic.encounter.v1";
+
 /// The archetype of the reading entry.
 pub const READING_ARCHETYPE: &str = "openEHR-EHR-EVALUATION.ferrotask_reading.v1";
 

@@ -100,7 +100,7 @@
               "_type": "ENTRY_ACTION",
               "template_id": {
                 "_type": "TEMPLATE_ID",
-                "value": "ferrotask.e2e_note.v1"
+                "value": "synthetic.encounter.v1"
               },
               "prototype": [
                 {

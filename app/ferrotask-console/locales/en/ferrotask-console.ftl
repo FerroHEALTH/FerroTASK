@@ -1048,6 +1048,8 @@ authoring-section-documentation = Annotations by language
 authoring-section-entries = Entries
 # No entries.
 authoring-empty-entries = No entries yet.
+# No language code.
+authoring-empty-language = No language code yet.
 # Two entries of one table with the same key.
 authoring-finding-duplicate-key = Give each entry of this table its own key.
 # The label of a decision module's kind.
