@@ -748,3 +748,20 @@ fn a_scope_ceiling_takes_scope_tokens_and_never_offline_access() {
     );
     assert_eq!(errors, ["scope_ceiling[1]", "scope_ceiling[2]"]);
 }
+
+#[test]
+fn a_change_feed_reader_names_a_reader() {
+    for bad in ["", "Ferrotask", "a_b", "1abc", &"a".repeat(64)] {
+        let json = format!(r#"{{"change_feed_reader": "{bad}"}}"#);
+        assert_eq!(
+            refused(Group::Cdr, &json),
+            ["change_feed_reader"],
+            "{bad:?} names no reader"
+        );
+    }
+    let json = r#"{"change_feed_reader": "ferrotask-1"}"#;
+    assert!(
+        parse(Group::Cdr, json, &CONTEXT).is_ok(),
+        "a name in the reader pattern is taken"
+    );
+}

@@ -431,7 +431,8 @@ impl<S: ChangeSink> ChangeLane<S> {
     }
 
     /// Runs one round: the change feed over both domains when a reader is
-    /// set, and the AQL poll when none is, when the feed has no grant for
+    /// set, nothing when the stored name names no reader, and the AQL poll
+    /// when none is set, when the feed has no grant for
     /// the reader, or when it lost events, after moving the feed position
     /// past them and the poll position back to when the feed last moved;
     /// then journals the pending erasures while the sink can be written.
@@ -445,9 +446,20 @@ impl<S: ChangeSink> ChangeLane<S> {
         {
             tracing::warn!(error = %error, "the pending feed erasures were not journalled");
         }
+        let reader = match round::reader(&self.settings) {
+            Ok(reader) => reader,
+            Err(error) => {
+                tracing::error!(
+                    error = %error,
+                    "the cdr settings name no change feed reader the server has; no round reads the CDR until they do"
+                );
+                self.failed(&error, &mut ticked);
+                return ticked;
+            }
+        };
         let mut poll = true;
         let mut unpositioned = false;
-        if let Some(reader) = self.reader() {
+        if let Some(reader) = reader {
             poll = false;
             let source = self.recorded(ItsRestFeed::new(self.cdr.clone(), reader));
             for domain in FeedDomain::ALL {
@@ -627,6 +639,9 @@ pub enum RoundError {
     /// The poller's client does not build.
     #[error("the poller's CDR client does not build")]
     Client(#[source] adapter::BuildError),
+    /// The stored `change_feed_reader` names no reader.
+    #[error("the stored change feed reader name names no reader")]
+    Reader(#[source] CdrError),
     /// A watched template id is no RFC 6749 §3.3 scope token.
     #[error("a watched template id is no OAuth 2.0 scope token")]
     Scope(#[source] ScopeError),
