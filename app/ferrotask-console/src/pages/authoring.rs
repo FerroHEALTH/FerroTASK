@@ -32,7 +32,7 @@ use http::StatusCode;
 
 use crate::app::{Drawn, framed_page};
 use crate::authoring::authorship::{Authorship, next_version};
-use crate::authoring::{Authored, definition, dry_run, spec, wire};
+use crate::authoring::{Authored, definition, dry_run, iso_639_1, spec, wire};
 use crate::client::CallError;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
@@ -161,7 +161,8 @@ async fn no_such_form(visit: Visit) -> Response {
 
 /// `GET /authoring/{form}`: the form of a new definition of one kind.
 pub async fn blank(visit: Visit, Path(segment): Path<String>) -> Response {
-    let Some((form, root)) = Authored::named(&segment).and_then(|form| Some((form, form.blank()?)))
+    let Some((form, root)) = Authored::named(&segment)
+        .and_then(|form| Some((form, form.blank(&iso_639_1(&visit.locale().tag()))?)))
     else {
         return no_such_form(visit).await;
     };
@@ -227,8 +228,8 @@ fn unreadable(visit: &Visit, words: Msg, status: StatusCode) -> Response {
 /// `POST /authoring/{form}`: a press of the form's buttons on the whole
 /// posted tree.
 pub async fn post(visit: Visit, Path(segment): Path<String>, body: String) -> Response {
-    let Some((form, blank)) =
-        Authored::named(&segment).and_then(|form| Some((form, form.blank()?)))
+    let Some((form, blank)) = Authored::named(&segment)
+        .and_then(|form| Some((form, form.blank(&iso_639_1(&visit.locale().tag()))?)))
     else {
         return no_such_form(visit).await;
     };
