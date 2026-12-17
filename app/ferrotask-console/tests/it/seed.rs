@@ -49,11 +49,16 @@ const STROKE_JSON: &str =
 pub(crate) const WORK_PLAN: &str =
     "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0-alpha";
 
+/// The identifier of the published version of the example work plan before
+/// it, which its comparison opens with.
+pub(crate) const WORK_PLAN_EARLIER: &str =
+    "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v0.9.0";
+
 /// The sepsis screening module's identifier.
 pub(crate) const SEPSIS: &str = "org.example::sepsis_screen.v1.2.0";
 
 /// The stroke risk module's identifier.
-const STROKE: &str = "org.example::cha2ds2_vasc.v1.0.0-rc.1";
+pub(crate) const STROKE: &str = "org.example::cha2ds2_vasc.v1.0.0-rc.1";
 
 /// The execution the instance pages show.
 pub(crate) const EXECUTION: &str = "3f1d2c4b-0000-4000-8000-00000000e001";
@@ -65,8 +70,9 @@ const PLAN_EXECUTION: &str = "3f1d2c4b-0000-4000-8000-00000000f001";
 pub(crate) const SETTING: &str = "retention";
 
 /// The content hash of each artefact, invented for the capture.
-const HASHES: [(&str, &str); 3] = [
+const HASHES: [(&str, &str); 4] = [
     (WORK_PLAN, "9c4e1f0a7b3d"),
+    (WORK_PLAN_EARLIER, "4b7d20e91a6c"),
     (SEPSIS, "51ab07c2e9f4"),
     (STROKE, "d2e8a63f10bc"),
 ];
@@ -107,6 +113,12 @@ fn artefact(id: &str, kind: ArtefactKind, author: &str, state: ApprovalState) ->
 fn artefacts() -> Vec<Artefact> {
     vec![
         artefact(
+            WORK_PLAN_EARLIER,
+            ArtefactKind::Tp,
+            "FerroHEALTH example author",
+            ApprovalState::Approved,
+        ),
+        artefact(
             WORK_PLAN,
             ArtefactKind::Tp,
             "FerroHEALTH example author",
@@ -125,6 +137,26 @@ fn artefacts() -> Vec<Artefact> {
             ApprovalState::Draft,
         ),
     ]
+}
+
+/// The published version of the example work plan before it: the same
+/// plan under its own identifier with the screening plan named otherwise
+/// and without its choice of what follows a likely sepsis.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the seed derives the earlier version from the example as the JSON the server serves"
+)]
+fn earlier_work_plan() -> String {
+    let mut plan: serde_json::Value =
+        serde_json::from_str(WORK_PLAN_JSON).expect("the example is JSON");
+    plan["definition_id"]["value"] = serde_json::Value::from(WORK_PLAN_EARLIER);
+    plan["description"]["lifecycle_state"] = serde_json::Value::from("published");
+    plan["plans"][0]["name"]["value"] = serde_json::Value::from("Sepsis screening");
+    plan["plans"][0]["body"]["members"]
+        .as_array_mut()
+        .expect("the example plan has members")
+        .retain(|member| member["id"] != "if_likely");
+    plan.to_string()
 }
 
 /// The artefact `id` with its definition `text`.
@@ -611,8 +643,10 @@ pub(crate) async fn mount(server: &MockServer) {
     for (route, body) in reads {
         answer(server, route, body).await;
     }
+    let earlier = earlier_work_plan();
     for (id, text, state) in [
         (WORK_PLAN, WORK_PLAN_JSON, "development"),
+        (WORK_PLAN_EARLIER, earlier.as_str(), "published"),
         (SEPSIS, SEPSIS_JSON, "published"),
         (STROKE, STROKE_JSON, "release_candidate"),
     ] {

@@ -25,6 +25,8 @@ mod browser;
 #[cfg(test)]
 mod client_authentication;
 #[cfg(test)]
+mod compare;
+#[cfg(test)]
 mod definitions;
 #[cfg(test)]
 mod governance;

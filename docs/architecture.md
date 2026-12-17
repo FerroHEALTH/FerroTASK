@@ -3521,9 +3521,9 @@ reads the CDR. The list filters by kind and lifecycle state (#1295).
   terminology fixtures, the expected and actual outputs and status, and the
   result's trace of definitions, table rows and rule outcomes (master10,
   `not_reached` and unknown included), marking the first that differs.
-- **Compare** (#1294, planned): two loaded versions of one artefact, each
-  change by JSON pointer with its old and new value, and for a work plan both
-  graphs side by side with added and removed steps marked.
+- **Compare** (#1294): two loaded versions of one artefact, the last published
+  by default, each change by its place and JSON pointer with its old and new
+  value; a work plan's two graphs, steps marked, wait on FerroUI's K1 (planned).
 
 **Operations: no patient's identity and no clinical data.** No patient name,
 identifier, EHR id or clinical value appears on any page, and the console

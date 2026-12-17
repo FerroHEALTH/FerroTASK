@@ -81,6 +81,9 @@ pub const ARTEFACT_EDIT: &str = "/definitions/{id}/edit";
 /// The retirement of an artefact, `/definitions/{id}/retirement`.
 pub const ARTEFACT_RETIREMENT: &str = "/definitions/{id}/retirement";
 
+/// The comparison of two versions of an artefact, `/definitions/{id}/compare`.
+pub const ARTEFACT_COMPARE: &str = "/definitions/{id}/compare";
+
 /// The deployments and the automation policy in force.
 pub const DEPLOYMENTS: &str = "/deployments";
 
@@ -159,6 +162,13 @@ pub fn authoring(form: &str) -> String {
 #[must_use]
 pub fn artefact_edit(id: &str) -> String {
     format!("/definitions/{}/edit", segment(id))
+}
+
+/// The address of the comparison of the artefact loaded under `id` with
+/// another version of it.
+#[must_use]
+pub fn artefact_compare(id: &str) -> String {
+    format!("/definitions/{}/compare", segment(id))
 }
 
 /// The address the change `action` on the artefact loaded under `id`
@@ -310,6 +320,8 @@ pub enum Page {
     Artefact,
     /// [`ARTEFACT_EDIT`].
     ArtefactEdit,
+    /// [`ARTEFACT_COMPARE`].
+    ArtefactCompare,
     /// [`AUTHORING`].
     Authoring,
     /// [`DEPLOYMENTS`].
@@ -332,7 +344,7 @@ pub enum Page {
 
 impl Page {
     /// Every page of the console.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Instances,
         Self::Instance,
         Self::History,
@@ -342,6 +354,7 @@ impl Page {
         Self::Artefacts,
         Self::Artefact,
         Self::ArtefactEdit,
+        Self::ArtefactCompare,
         Self::Authoring,
         Self::Deployments,
         Self::Queues,
@@ -366,6 +379,7 @@ impl Page {
             Self::Artefacts => ARTEFACTS,
             Self::Artefact => ARTEFACT,
             Self::ArtefactEdit => ARTEFACT_EDIT,
+            Self::ArtefactCompare => ARTEFACT_COMPARE,
             Self::Authoring => AUTHORING,
             Self::Deployments => DEPLOYMENTS,
             Self::Queues => QUEUES,
@@ -387,9 +401,11 @@ impl Page {
     pub const fn section(self) -> Option<Self> {
         match self {
             Self::Instances | Self::Instance | Self::History => Some(Self::Instances),
-            Self::Artefacts | Self::Artefact | Self::ArtefactEdit | Self::Authoring => {
-                Some(Self::Artefacts)
-            }
+            Self::Artefacts
+            | Self::Artefact
+            | Self::ArtefactEdit
+            | Self::ArtefactCompare
+            | Self::Authoring => Some(Self::Artefacts),
             Self::Settings | Self::Setting => Some(Self::Settings),
             Self::Halts => Some(Self::Halts),
             Self::Deployments => Some(Self::Deployments),
