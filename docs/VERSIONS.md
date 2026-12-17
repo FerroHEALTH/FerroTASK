@@ -156,6 +156,7 @@ correction is a patch under `docs/specs/<corpus>/patches/`, never an edit
 | openEHR ITS-REST | `openEHR/specifications-ITS-REST` tag `Release-1.1.0` at `24058992d5fa96e8dfbd855d9c133f328387fc09`; EHR, Query, Definition, System STABLE | `47c0ec92d9a6537876bd999f42448336e86b8b5e2f3e1d63a01f2016a1563a69` | `docs/specs/its-rest/PROVENANCE.md` |
 | HL7 CDS Hooks | `HL7/cds-hooks` tag `v2.0.1` at `9eb3da2ae1c06d96f67e4c290d98a3514cfb7d93`; `2.0.1`, STU 2 Release 2, Technical Correction 1 (`hl7.fhir.uv.cds-hooks`) | `3057b60a2dc5614a46a6e6f06c0ed98e76d2b1647d6ace506ea9142f5bdc6f8a` | `docs/specs/cds-hooks/PROVENANCE.md` |
 | openEHR BASE (BMM) | `openEHR/specifications-BASE` at `8c3b8514af0718c6e64360321cea2f4e95121443`; the schema `openehr_base_1.3.0`, development | `14c6ed5ce640eba84d7dc8cad76cd657a3d1d33ad05ad58f48e7092075819c57` | `docs/specs/base/PROVENANCE.md` |
+| openEHR RM (BMM) | `openEHR/specifications-RM` at `86bdc8c0bdf80e840a8a8e67a93c1c2b63680bb3`; the schema `openehr_rm_1.2.0`, development | `086c7b926f74c84655402a24f6eaafa524420bba2f2b6daf0ebf9092f4b91fa4` | `docs/specs/rm/PROVENANCE.md` |
 
 ## Specifications without a vendored tree
 
@@ -204,7 +205,7 @@ dependency line that names a crate of this table with another version. `ferrohea
 | `ferrohealth-openpgp-pq` | `=0.2.0` | FerroSYS |
 | `ferrohealth-smart` | `0.45.0` | FerroSMART |
 | `ferrohealth-session` | `0.43.0` | FerroSMART |
-| `ferrohealth-ui` | `=0.6.13` | FerroUI |
+| `ferrohealth-ui` | `=0.6.14` | FerroUI |
 | `ehds-logging` | `0.50.0` | FerroAUDIT |
 | `ihe-atna` | `0.50.0` | FerroAUDIT |
 | `fhir-types` | `0.10.0` | FerroBRIDGE |

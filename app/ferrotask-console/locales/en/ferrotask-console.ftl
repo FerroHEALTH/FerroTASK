@@ -866,8 +866,8 @@ authoring-finding-label = Give a version label with alpha, beta or rc, such as 1
 authoring-no-author = Your sign-in carries no name, so the console cannot record you as the author.
 # A post of an authoring form that does not read.
 authoring-post-unread = The form's post did not read, so the form starts again.
-# A version that uses parts the forms do not edit.
-authoring-uncovered = This version uses parts of the draft the forms do not edit yet, so it opens in no form.
+# A stored version that does not read as its draft, which no form opens.
+authoring-unreadable = This version does not read as its draft, so the console cannot open it.
 # The empty choice of a member that is not set.
 authoring-not-set = Not set
 # The choice yes.
@@ -1228,8 +1228,6 @@ authoring-edge-becomes-true = When it becomes true
 authoring-edge-is-true = While it is true
 # The empty line of a task's action.
 authoring-empty-action = No action recorded.
-# The empty line of archetype details.
-authoring-empty-archetype-details = No archetype details.
 # The empty line of a choice group's branches.
 authoring-empty-branches = No branch yet.
 # The empty line of one coded text.
@@ -1250,8 +1248,6 @@ authoring-empty-expression = No expression.
 authoring-empty-expressions = No expression yet.
 # The empty line of parameter mappings.
 authoring-empty-mappings = No parameter mapped.
-# The empty line of an object identifier.
-authoring-empty-object-id = No identifier.
 # The empty line of order keys.
 authoring-empty-order = No order key.
 # The empty line of an organisation reference.
@@ -1264,8 +1260,6 @@ authoring-empty-related = No related timing.
 authoring-empty-repeat = No repeat specification.
 # The empty line of a schedule.
 authoring-empty-schedule = No schedule.
-# The empty line of a schedule's value.
-authoring-empty-schedule-value = No schedule value.
 # The empty line of a start specification.
 authoring-empty-start = No start specification.
 # The empty line of a list of texts.
@@ -1306,8 +1300,6 @@ authoring-field-end-offset = End offset
 authoring-field-expression-name = Library definition
 # The label of a form id.
 authoring-field-form-id = Form id
-# The label of a parsable value's formalism.
-authoring-field-formalism = Formalism
 # The label of an exit's hold.
 authoring-field-hold = Hold
 # The label of whether each instance is the focus.
@@ -1332,8 +1324,6 @@ authoring-field-max-count = Most repeats
 authoring-field-max-read-age = Most read age
 # The label of a repeat's least count.
 authoring-field-min-count = Fewest repeats
-# The label of a reference's namespace.
-authoring-field-namespace = Namespace
 # The label of an offset.
 authoring-field-offset = Offset
 # The label of a timing's most offset.
@@ -1364,10 +1354,6 @@ authoring-field-reduction = Reduction
 authoring-field-refresh = Refresh
 # The label of a temporal relationship.
 authoring-field-relationship = Relationship
-# The label of an RM version.
-authoring-field-rm-version = RM version
-# The label of an identifier's scheme.
-authoring-field-scheme = Scheme
 # The label of a data requirement's selection.
 authoring-field-selection = Selection
 # The label of a service address.
@@ -1386,6 +1372,8 @@ authoring-field-target-id = Target item
 authoring-field-target-plan = Target task plan
 # The label of a terminology.
 authoring-field-terminology-id = Terminology
+# The label of the version of a terminology a code is taken from.
+authoring-field-terminology-version = Terminology version
 # The help under a time of day.
 authoring-field-time-help = An ISO 8601 time, such as 08:00:00.
 # The label of a time of day.
@@ -1394,18 +1382,12 @@ authoring-field-time-of-day = Time of day
 authoring-field-value = Value
 # The kind appointment event.
 authoring-kind-appointment-event = Appointment event
-# The kind archetype details.
-authoring-kind-archetyped = Archetype details
 # The kind choice branch.
 authoring-kind-choice-branch = Branch
 # The kind choice group.
 authoring-kind-choice-group = Choice group
 # The kind clock event.
 authoring-kind-clock-event = Clock event
-# The kind code phrase.
-authoring-kind-code-phrase = Code
-# The kind coded text.
-authoring-kind-coded-text = Coded text
 # The kind data set specification.
 authoring-kind-data-set-spec = Data set
 # The kind discretionary item.
@@ -1420,20 +1402,12 @@ authoring-kind-exit-spec = Exit specification
 authoring-kind-expression = Expression
 # The kind external variable.
 authoring-kind-external-variable = External variable
-# The kind generic identifier.
-authoring-kind-generic-id = Generic identifier
-# The kind hierarchical identifier.
-authoring-kind-hier-object-id = Hierarchical identifier
 # The kind item event.
 authoring-kind-item-event = Item event
 # The kind notification event.
 authoring-kind-notification-event = Notification event
 # The kind order key.
 authoring-kind-order-key = Order key
-# The kind parsable value.
-authoring-kind-parsable = Parsable value
-# The kind party reference.
-authoring-kind-party-ref = Party reference
 # The kind performer specification.
 authoring-kind-performer-spec = Performer specification
 # The kind query call.
@@ -1442,24 +1416,18 @@ authoring-kind-query-call = Query call
 authoring-kind-related-timing = Related timing
 # The kind repeat specification.
 authoring-kind-repeat-spec = Repeat specification
-# The kind periodic schedule.
-authoring-kind-schedule = Schedule
 # The kind start specification.
 authoring-kind-start-spec = Start specification
 # The kind state trigger.
 authoring-kind-state-trigger = State trigger
 # The kind system call.
 authoring-kind-system-call = System call
-# The kind text.
-authoring-kind-text = Text
 # The kind time window.
 authoring-kind-time-window = Time window
 # The kind timeline event.
 authoring-kind-timeline-event = Timeline event
 # The kind timeout specification.
 authoring-kind-timeout-spec = Timeout
-# The kind URI.
-authoring-kind-uri = URI
 # The override policy allowed.
 authoring-override-allowed = Allowed
 # The override policy prohibited.
@@ -1518,8 +1486,6 @@ authoring-section-capture = Capture
 authoring-section-condition = Condition
 # The section of a parameter's default.
 authoring-section-default = Default
-# The section of a coded text's code.
-authoring-section-defining-code = Defining code
 # The section of a group's discretionary items.
 authoring-section-discretionary-items = Discretionary items
 # The section of a task's display data set.
@@ -1556,8 +1522,6 @@ authoring-section-location = Location
 authoring-section-notification-kind = Notification kind
 # The section of whom a timeout notifies.
 authoring-section-notify = Notify
-# The section of an object identifier.
-authoring-section-object-id = Identifier
 # The section of order keys.
 authoring-section-order = Order
 # The section of a request's order.
@@ -1586,8 +1550,6 @@ authoring-section-request-kind = Request kind
 authoring-section-roles = Roles
 # The section of a schedule.
 authoring-section-schedule = Schedule
-# The section of a schedule's value.
-authoring-section-schedule-value = Schedule value
 # The section of a choice group's selector.
 authoring-section-selector = Selector
 # The section of a start specification.
@@ -1896,6 +1858,8 @@ authoring-kind-table-output = Table output
 authoring-kind-table-row = Table row
 # The value kind terminology code.
 authoring-kind-terminology-code = Terminology code
+# The kind RM data value, a value of type Any that is an RM object.
+authoring-kind-data-value = RM data value
 # The kind terminology fixture.
 authoring-kind-terminology-fixture = Terminology answer
 # The kind test case.
@@ -1982,6 +1946,10 @@ authoring-section-terminology-fixtures = Terminology answers
 authoring-section-test-cases = Test cases
 # The section of a value.
 authoring-section-value = Value
+# The section of the partly filled entries an entry action starts from.
+authoring-section-prototype = Prototype entries
+# The section of the compositions a test case reads as the EHR.
+authoring-section-compositions = Compositions
 # The section of value sets.
 authoring-section-value-sets = Value sets
 # The section of an action's values.
@@ -2016,3 +1984,418 @@ retire-lead = A retired version stays readable. No new instance or evaluation st
 retire-version = Retire the version
 # A retirement the server refused.
 retirement-refused = The retirement is refused.
+
+# The RM class `ACCESS_GROUP_REF`.
+authoring-rm-kind-access-group-ref = Access group ref
+# The RM class `ACTION`.
+authoring-rm-kind-action = Action
+# The RM class `ACTIVITY`.
+authoring-rm-kind-activity = Activity
+# The RM class `ADMIN_ENTRY`.
+authoring-rm-kind-admin-entry = Admin entry
+# The RM class `ARCHETYPED`.
+authoring-rm-kind-archetyped = Archetyped
+# The RM class `ARCHETYPE_ID`.
+authoring-rm-kind-archetype-id = Archetype ID
+# The RM class `CARE_ENTRY`.
+authoring-rm-kind-care-entry = Care entry
+# The RM class `CLUSTER`.
+authoring-rm-kind-cluster = Cluster
+# The RM class `CODE_PHRASE`.
+authoring-rm-kind-code-phrase = Code phrase
+# The RM class `COMPOSITION`.
+authoring-rm-kind-composition = Composition
+# The RM class `CONTENT_ITEM`.
+authoring-rm-kind-content-item = Content item
+# The RM class `DATA_VALUE`.
+authoring-rm-kind-data-value = Data value
+# The RM class `DV_ABSOLUTE_QUANTITY`.
+authoring-rm-kind-dv-absolute-quantity = Absolute quantity
+# The RM class `DV_AMOUNT`.
+authoring-rm-kind-dv-amount = Amount
+# The RM class `DV_BOOLEAN`.
+authoring-rm-kind-dv-boolean = Boolean
+# The RM class `DV_CODED_TEXT`.
+authoring-rm-kind-dv-coded-text = Coded text
+# The RM class `DV_COUNT`.
+authoring-rm-kind-dv-count = Count
+# The RM class `DV_DATE`.
+authoring-rm-kind-dv-date = Date
+# The RM class `DV_DATE_TIME`.
+authoring-rm-kind-dv-date-time = Date time
+# The RM class `DV_DURATION`.
+authoring-rm-kind-dv-duration = Duration
+# The RM class `DV_EHR_URI`.
+authoring-rm-kind-dv-ehr-uri = EHR URI
+# The RM class `DV_ENCAPSULATED`.
+authoring-rm-kind-dv-encapsulated = Encapsulated
+# The RM class `DV_GENERAL_TIME_SPECIFICATION`.
+authoring-rm-kind-dv-general-time-specification = General time specification
+# The RM class `DV_IDENTIFIER`.
+authoring-rm-kind-dv-identifier = Identifier
+# The RM class `DV_INTERVAL`.
+authoring-rm-kind-dv-interval = Interval
+# The RM class `DV_MULTIMEDIA`.
+authoring-rm-kind-dv-multimedia = Multimedia
+# The RM class `DV_ORDERED`.
+authoring-rm-kind-dv-ordered = Ordered
+# The RM class `DV_ORDINAL`.
+authoring-rm-kind-dv-ordinal = Ordinal
+# The RM class `DV_PARAGRAPH`.
+authoring-rm-kind-dv-paragraph = Paragraph
+# The RM class `DV_PARSABLE`.
+authoring-rm-kind-dv-parsable = Parsable
+# The RM class `DV_PERIODIC_TIME_SPECIFICATION`.
+authoring-rm-kind-dv-periodic-time-specification = Periodic time specification
+# The RM class `DV_PROPORTION`.
+authoring-rm-kind-dv-proportion = Proportion
+# The RM class `DV_QUANTIFIED`.
+authoring-rm-kind-dv-quantified = Quantified
+# The RM class `DV_QUANTITY`.
+authoring-rm-kind-dv-quantity = Quantity
+# The RM class `DV_SCALE`.
+authoring-rm-kind-dv-scale = Scale
+# The RM class `DV_STATE`.
+authoring-rm-kind-dv-state = State
+# The RM class `DV_TEMPORAL`.
+authoring-rm-kind-dv-temporal = Temporal
+# The RM class `DV_TEXT`.
+authoring-rm-kind-dv-text = Text
+# The RM class `DV_TIME`.
+authoring-rm-kind-dv-time = Time
+# The RM class `DV_TIME_SPECIFICATION`.
+authoring-rm-kind-dv-time-specification = Time specification
+# The RM class `DV_URI`.
+authoring-rm-kind-dv-uri = URI
+# The RM class `ELEMENT`.
+authoring-rm-kind-element = Element
+# The RM class `ENTRY`.
+authoring-rm-kind-entry = Entry
+# The RM class `EVALUATION`.
+authoring-rm-kind-evaluation = Evaluation
+# The RM class `EVENT`.
+authoring-rm-kind-event = Event
+# The RM class `EVENT_CONTEXT`.
+authoring-rm-kind-event-context = Event context
+# The RM class `FEEDER_AUDIT`.
+authoring-rm-kind-feeder-audit = Feeder audit
+# The RM class `FEEDER_AUDIT_DETAILS`.
+authoring-rm-kind-feeder-audit-details = Feeder audit details
+# The RM class `GENERIC_ENTRY`.
+authoring-rm-kind-generic-entry = Generic entry
+# The RM class `GENERIC_ID`.
+authoring-rm-kind-generic-id = Generic ID
+# The RM class `HIER_OBJECT_ID`.
+authoring-rm-kind-hier-object-id = Hier object ID
+# The RM class `HISTORY`.
+authoring-rm-kind-history = History
+# The RM class `INSTRUCTION`.
+authoring-rm-kind-instruction = Instruction
+# The RM class `INSTRUCTION_DETAILS`.
+authoring-rm-kind-instruction-details = Instruction details
+# The RM class `INTERVAL_EVENT`.
+authoring-rm-kind-interval-event = Interval event
+# The RM class `ISM_TRANSITION`.
+authoring-rm-kind-ism-transition = ISM transition
+# The RM class `ITEM`.
+authoring-rm-kind-item = Item
+# The RM class `ITEM_LIST`.
+authoring-rm-kind-item-list = Item list
+# The RM class `ITEM_SINGLE`.
+authoring-rm-kind-item-single = Item single
+# The RM class `ITEM_STRUCTURE`.
+authoring-rm-kind-item-structure = Item structure
+# The RM class `ITEM_TABLE`.
+authoring-rm-kind-item-table = Item table
+# The RM class `ITEM_TREE`.
+authoring-rm-kind-item-tree = Item tree
+# The RM class `LINK`.
+authoring-rm-kind-link = Link
+# The RM class `LOCATABLE_REF`.
+authoring-rm-kind-locatable-ref = Locatable ref
+# The RM class `OBJECT_ID`.
+authoring-rm-kind-object-id = Object ID
+# The RM class `OBJECT_REF`.
+authoring-rm-kind-object-ref = Object ref
+# The RM class `OBJECT_VERSION_ID`.
+authoring-rm-kind-object-version-id = Object version ID
+# The RM class `OBSERVATION`.
+authoring-rm-kind-observation = Observation
+# The RM class `PARTICIPATION`.
+authoring-rm-kind-participation = Participation
+# The RM class `PARTY_IDENTIFIED`.
+authoring-rm-kind-party-identified = Party identified
+# The RM class `PARTY_PROXY`.
+authoring-rm-kind-party-proxy = Party proxy
+# The RM class `PARTY_REF`.
+authoring-rm-kind-party-ref = Party ref
+# The RM class `PARTY_RELATED`.
+authoring-rm-kind-party-related = Party related
+# The RM class `PARTY_SELF`.
+authoring-rm-kind-party-self = Party self
+# The RM class `POINT_EVENT`.
+authoring-rm-kind-point-event = Point event
+# The RM class `REFERENCE_RANGE`.
+authoring-rm-kind-reference-range = Reference range
+# The RM class `SECTION`.
+authoring-rm-kind-section = Section
+# The RM class `TEMPLATE_ID`.
+authoring-rm-kind-template-id = Template ID
+# The RM class `TERMINOLOGY_ID`.
+authoring-rm-kind-terminology-id = Terminology ID
+# The RM class `TERM_MAPPING`.
+authoring-rm-kind-term-mapping = Term mapping
+# The RM class `UID_BASED_ID`.
+authoring-rm-kind-uid-based-id = UID based ID
+# The RM attribute `accuracy`.
+authoring-rm-member-accuracy = Accuracy
+# The RM attribute `accuracy_is_percent`.
+authoring-rm-member-accuracy-is-percent = Accuracy is percent
+# The RM attribute `action_archetype_id`.
+authoring-rm-member-action-archetype-id = Action archetype ID
+# The RM attribute `activities`.
+authoring-rm-member-activities = Activities
+# The RM attribute `activity_id`.
+authoring-rm-member-activity-id = Activity ID
+# The RM attribute `alternate_text`.
+authoring-rm-member-alternate-text = Alternate text
+# The RM attribute `archetype_details`.
+authoring-rm-member-archetype-details = Archetype details
+# The RM attribute `archetype_id`.
+authoring-rm-member-archetype-id = Archetype ID
+# The RM attribute `archetype_node_id`.
+authoring-rm-member-archetype-node-id = Archetype node ID
+# The RM attribute `assigner`.
+authoring-rm-member-assigner = Assigner
+# The RM attribute `careflow_step`.
+authoring-rm-member-careflow-step = Careflow step
+# The RM attribute `category`.
+authoring-rm-member-category = Category
+# The RM attribute `charset`.
+authoring-rm-member-charset = Charset
+# The RM attribute `code_string`.
+authoring-rm-member-code-string = Code string
+# The RM attribute `composer`.
+authoring-rm-member-composer = Composer
+# The RM attribute `compression_algorithm`.
+authoring-rm-member-compression-algorithm = Compression algorithm
+# The RM attribute `content`.
+authoring-rm-member-content = Content
+# The RM attribute `context`.
+authoring-rm-member-context = Context
+# The RM attribute `current_state`.
+authoring-rm-member-current-state = Current state
+# The RM attribute `data`.
+authoring-rm-member-data = Data
+# The RM attribute `defining_code`.
+authoring-rm-member-defining-code = Defining code
+# The RM attribute `denominator`.
+authoring-rm-member-denominator = Denominator
+# The RM attribute `description`.
+authoring-rm-member-description = Description
+# The RM attribute `duration`.
+authoring-rm-member-duration = Duration
+# The RM attribute `encoding`.
+authoring-rm-member-encoding = Encoding
+# The RM attribute `end_time`.
+authoring-rm-member-end-time = End time
+# The RM attribute `events`.
+authoring-rm-member-events = Events
+# The RM attribute `expiry_time`.
+authoring-rm-member-expiry-time = Expiry time
+# The RM attribute `external_ref`.
+authoring-rm-member-external-ref = External ref
+# The RM attribute `feeder_audit`.
+authoring-rm-member-feeder-audit = Feeder audit
+# The RM attribute `feeder_system_audit`.
+authoring-rm-member-feeder-system-audit = Feeder system audit
+# The RM attribute `feeder_system_item_ids`.
+authoring-rm-member-feeder-system-item-ids = Feeder system item ids
+# The RM attribute `formalism`.
+authoring-rm-member-formalism = Formalism
+# The RM attribute `formatting`.
+authoring-rm-member-formatting = Formatting
+# The RM attribute `function`.
+authoring-rm-member-function = Function
+# The RM attribute `guideline_id`.
+authoring-rm-member-guideline-id = Guideline ID
+# The RM attribute `health_care_facility`.
+authoring-rm-member-health-care-facility = Health care facility
+# The RM attribute `hyperlink`.
+authoring-rm-member-hyperlink = Hyperlink
+# The RM attribute `id`.
+authoring-rm-member-id = ID
+# The RM attribute `identifiers`.
+authoring-rm-member-identifiers = Identifiers
+# The RM attribute `instruction_details`.
+authoring-rm-member-instruction-details = Instruction details
+# The RM attribute `instruction_id`.
+authoring-rm-member-instruction-id = Instruction ID
+# The RM attribute `integrity_check`.
+authoring-rm-member-integrity-check = Integrity check
+# The RM attribute `integrity_check_algorithm`.
+authoring-rm-member-integrity-check-algorithm = Integrity check algorithm
+# The RM attribute `is_terminal`.
+authoring-rm-member-is-terminal = Is terminal
+# The RM attribute `ism_transition`.
+authoring-rm-member-ism-transition = ISM transition
+# The RM attribute `issuer`.
+authoring-rm-member-issuer = Issuer
+# The RM attribute `item`.
+authoring-rm-member-item = Item
+# The RM attribute `items`.
+authoring-rm-member-items = Items
+# The RM attribute `language`.
+authoring-rm-member-language = Language
+# The RM attribute `links`.
+authoring-rm-member-links = Links
+# The RM attribute `location`.
+authoring-rm-member-location = Location
+# The RM attribute `lower`.
+authoring-rm-member-lower = Lower
+# The RM attribute `lower_included`.
+authoring-rm-member-lower-included = Lower included
+# The RM attribute `lower_unbounded`.
+authoring-rm-member-lower-unbounded = Lower unbounded
+# The RM attribute `magnitude`.
+authoring-rm-member-magnitude = Magnitude
+# The RM attribute `magnitude_status`.
+authoring-rm-member-magnitude-status = Magnitude status
+# The RM attribute `mappings`.
+authoring-rm-member-mappings = Mappings
+# The RM attribute `match`.
+authoring-rm-member-match = Match
+# The RM attribute `math_function`.
+authoring-rm-member-math-function = Math function
+# The RM attribute `meaning`.
+authoring-rm-member-meaning = Meaning
+# The RM attribute `media_type`.
+authoring-rm-member-media-type = Media type
+# The RM attribute `mode`.
+authoring-rm-member-mode = Mode
+# The RM attribute `name`.
+authoring-rm-member-name = Name
+# The RM attribute `namespace`.
+authoring-rm-member-namespace = Namespace
+# The RM attribute `narrative`.
+authoring-rm-member-narrative = Narrative
+# The RM attribute `normal_range`.
+authoring-rm-member-normal-range = Normal range
+# The RM attribute `normal_status`.
+authoring-rm-member-normal-status = Normal status
+# The RM attribute `null_flavour`.
+authoring-rm-member-null-flavour = Null flavour
+# The RM attribute `null_reason`.
+authoring-rm-member-null-reason = Null reason
+# The RM attribute `numerator`.
+authoring-rm-member-numerator = Numerator
+# The RM attribute `origin`.
+authoring-rm-member-origin = Origin
+# The RM attribute `original_content`.
+authoring-rm-member-original-content = Original content
+# The RM attribute `originating_system_audit`.
+authoring-rm-member-originating-system-audit = Originating system audit
+# The RM attribute `originating_system_item_ids`.
+authoring-rm-member-originating-system-item-ids = Originating system item ids
+# The RM attribute `other_context`.
+authoring-rm-member-other-context = Other context
+# The RM attribute `other_details`.
+authoring-rm-member-other-details = Other details
+# The RM attribute `other_participations`.
+authoring-rm-member-other-participations = Other participations
+# The RM attribute `other_reference_ranges`.
+authoring-rm-member-other-reference-ranges = Other reference ranges
+# The RM attribute `participations`.
+authoring-rm-member-participations = Participations
+# The RM attribute `path`.
+authoring-rm-member-path = Path
+# The RM attribute `performer`.
+authoring-rm-member-performer = Performer
+# The RM attribute `period`.
+authoring-rm-member-period = Period
+# The RM attribute `precision`.
+authoring-rm-member-precision = Precision
+# The RM attribute `preferred_term`.
+authoring-rm-member-preferred-term = Preferred term
+# The RM attribute `protocol`.
+authoring-rm-member-protocol = Protocol
+# The RM attribute `provider`.
+authoring-rm-member-provider = Provider
+# The RM attribute `purpose`.
+authoring-rm-member-purpose = Purpose
+# The RM attribute `range`.
+authoring-rm-member-range = Range
+# The RM attribute `reason`.
+authoring-rm-member-reason = Reason
+# The RM attribute `relationship`.
+authoring-rm-member-relationship = Relationship
+# The RM attribute `rm_version`.
+authoring-rm-member-rm-version = Rm version
+# The RM attribute `rows`.
+authoring-rm-member-rows = Rows
+# The RM attribute `sample_count`.
+authoring-rm-member-sample-count = Sample count
+# The RM attribute `scheme`.
+authoring-rm-member-scheme = Scheme
+# The RM attribute `setting`.
+authoring-rm-member-setting = Setting
+# The RM attribute `size`.
+authoring-rm-member-size = Size
+# The RM attribute `start_time`.
+authoring-rm-member-start-time = Start time
+# The RM attribute `state`.
+authoring-rm-member-state = State
+# The RM attribute `subject`.
+authoring-rm-member-subject = Subject
+# The RM attribute `summary`.
+authoring-rm-member-summary = Summary
+# The RM attribute `symbol`.
+authoring-rm-member-symbol = Symbol
+# The RM attribute `system_id`.
+authoring-rm-member-system-id = System ID
+# The RM attribute `target`.
+authoring-rm-member-target = Target
+# The RM attribute `template_id`.
+authoring-rm-member-template-id = Template ID
+# The RM attribute `terminology_id`.
+authoring-rm-member-terminology-id = Terminology ID
+# The RM attribute `territory`.
+authoring-rm-member-territory = Territory
+# The RM attribute `thumbnail`.
+authoring-rm-member-thumbnail = Thumbnail
+# The RM attribute `time`.
+authoring-rm-member-time = Time
+# The RM attribute `timing`.
+authoring-rm-member-timing = Timing
+# The RM attribute `transition`.
+authoring-rm-member-transition = Transition
+# The RM attribute `type`.
+authoring-rm-member-type = Type
+# The RM attribute `uid`.
+authoring-rm-member-uid = UID
+# The RM attribute `units`.
+authoring-rm-member-units = Units
+# The RM attribute `units_display_name`.
+authoring-rm-member-units-display-name = Units display name
+# The RM attribute `units_system`.
+authoring-rm-member-units-system = Units system
+# The RM attribute `upper`.
+authoring-rm-member-upper = Upper
+# The RM attribute `upper_included`.
+authoring-rm-member-upper-included = Upper included
+# The RM attribute `upper_unbounded`.
+authoring-rm-member-upper-unbounded = Upper unbounded
+# The RM attribute `uri`.
+authoring-rm-member-uri = URI
+# The RM attribute `value`.
+authoring-rm-member-value = Value
+# The RM attribute `version_id`.
+authoring-rm-member-version-id = Version ID
+# The RM attribute `wf_definition`.
+authoring-rm-member-wf-definition = Wf definition
+# The RM attribute `wf_details`.
+authoring-rm-member-wf-details = Wf details
+# The RM attribute `width`.
+authoring-rm-member-width = Width
+# The RM attribute `workflow_id`.
+authoring-rm-member-workflow-id = Workflow ID

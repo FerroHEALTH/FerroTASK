@@ -12,7 +12,7 @@
 
 use super::resource::AUTHORED_RESOURCE;
 use super::spec::{Encoding, FieldSpec, NodeSpec, Part, SectionSpec, Shape, Specs};
-use super::values::ARCHETYPE_DETAILS;
+use super::values::{ARCHETYPE_DETAILS, NAME, texts};
 use crate::locale::messages::Msg;
 
 pub mod context;
@@ -25,14 +25,6 @@ pub const ID: FieldSpec = FieldSpec::required(
     Msg::AuthoringFieldId,
     Shape::Identifier,
     Encoding::Text,
-);
-
-/// A `LOCATABLE`'s `name`, a `DV_TEXT`.
-pub const NAME: FieldSpec = FieldSpec::required(
-    "name",
-    Msg::AuthoringFieldName,
-    Shape::Line,
-    Encoding::Wrapped("DV_TEXT"),
 );
 
 /// A `LOCATABLE`'s `archetype_node_id`.
@@ -128,7 +120,6 @@ pub const DESCRIPTION: FieldSpec = FieldSpec::optional(
 static PROC_DEFINITION: Part = Part {
     fields: &[
         DEFINITION_ID,
-        NAME,
         FieldSpec::optional(
             "archetype_node_id",
             Msg::AuthoringFieldArchetypeNodeId,
@@ -137,6 +128,7 @@ static PROC_DEFINITION: Part = Part {
         ),
     ],
     sections: &[
+        NAME,
         ARCHETYPE_DETAILS,
         SectionSpec::list(
             "context",
@@ -166,20 +158,15 @@ static WORK_PLAN: NodeSpec = NodeSpec {
             )],
             sections: &[
                 context::expression("timeline_origin", Msg::AuthoringSectionTimelineOrigin),
-                SectionSpec::list(
-                    "indications",
-                    (Msg::AuthoringSectionIndications, Msg::AuthoringEmptyTexts),
-                    &["DV_TEXT"],
-                    0,
-                ),
-                SectionSpec::list(
+                texts("indications", Msg::AuthoringSectionIndications),
+                SectionSpec::rm(
                     "guideline_references",
                     (
                         Msg::AuthoringSectionGuidelineReferences,
                         Msg::AuthoringEmptyTexts,
                     ),
-                    &["DV_URI"],
-                    0,
+                    "DV_URI",
+                    (true, 0),
                 ),
                 SectionSpec::list(
                     "plans",
@@ -219,16 +206,11 @@ static TASK_DEFINITION: NodeSpec = NodeSpec {
                     Encoding::Text,
                 )
                 .starting("PERFORMABLE_TASK"),
-                FieldSpec::optional(
-                    "instructions",
-                    Msg::AuthoringFieldInstructions,
-                    Shape::Prose,
-                    Encoding::Wrapped("DV_TEXT"),
-                ),
                 flag("blocking", Msg::AuthoringFieldBlocking),
                 DURATION,
             ],
             sections: &[
+                super::values::text("instructions", Msg::AuthoringFieldInstructions, false).prose(),
                 items::performer("performer", Msg::AuthoringSectionPerformer),
                 items::ACTION,
                 super::values::coded("request_kind", Msg::AuthoringSectionRequestKind, false),
@@ -257,6 +239,5 @@ pub const PROC_SPECS: Specs = Specs(&[
     timing::NODES,
     context::NODES,
     super::data::NODES,
-    super::values::NODES,
     super::resource::NODES,
 ]);

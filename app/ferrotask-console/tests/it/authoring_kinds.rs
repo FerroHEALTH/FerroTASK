@@ -43,11 +43,13 @@ fn task_post(intent: &'static str) -> Vec<(&'static str, &'static str)> {
     vec![
         ("ferroui_tree_node", "TASK_DEFINITION "),
         ("/definition_id", TASK_ID),
-        ("/name", "Synthetic check"),
+        ("ferroui_tree_node", "DV_TEXT /name"),
+        ("/name/value", "Synthetic check"),
         ("/original_language", "en"),
         ("/archetype_node_id", ""),
         ("/task_kind", "PERFORMABLE_TASK"),
-        ("/instructions", "Check the synthetic item."),
+        ("ferroui_tree_node", "DV_TEXT /instructions"),
+        ("/instructions/value", "Check the synthetic item."),
         ("/expected_duration", "PT10M"),
         ("ferroui_tree_list", "/context"),
         ("ferroui_tree_node", "LOCAL_VARIABLE /context/0"),
@@ -295,7 +297,7 @@ async fn a_new_version_opens_under_the_next_identifier_and_names_its_editor() {
 }
 
 #[tokio::test]
-async fn a_version_with_parts_no_form_draws_opens_in_no_form() {
+async fn a_version_with_a_coded_name_opens_in_its_form() {
     let console = Console::start().await;
     let mut more: Value = serde_json::from_str(AUTHORED).expect("the fixture is JSON");
     more["plans"][0]["body"]["members"][0]["name"] = serde_json::json!({
@@ -307,9 +309,25 @@ async fn a_version_with_parts_no_form_draws_opens_in_no_form() {
     let (response, body) = console
         .get(&format!("/definitions/{}/edit", encoded(PLAN_ID)), &cookie)
         .await;
-    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, response.status());
-    assert!(body.contains("uses parts of the draft the forms do not edit yet"));
+    assert_eq!(StatusCode::OK, response.status());
+    assert!(body.contains("name=\"/plans/0/body/members/0/name/defining_code/code_string\""));
+    assert!(body.contains("value=\"at1\""));
+}
+
+#[tokio::test]
+async fn a_version_that_does_not_read_as_its_draft_opens_in_no_form() {
+    let console = Console::start().await;
+    let mut broken: Value = serde_json::from_str(AUTHORED).expect("the fixture is JSON");
+    broken["plans"] = serde_json::json!("no task plans");
+    mount_artefact(&console, PLAN_ID, ArtefactKind::Tp, &broken.to_string()).await;
+    let cookie = console.sign_in(AUTHOR, FIRST_TOKEN).await;
+    let (response, body) = console
+        .get(&format!("/definitions/{}/edit", encoded(PLAN_ID)), &cookie)
+        .await;
+    assert_eq!(StatusCode::BAD_GATEWAY, response.status());
+    assert!(body.contains("does not read as its draft"));
     assert!(!body.contains("name=\"intent\""), "no form is drawn");
+    assert_no_error_body(&body);
 }
 
 #[tokio::test]
