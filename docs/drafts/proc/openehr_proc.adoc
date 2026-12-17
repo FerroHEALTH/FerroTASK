@@ -3780,26 +3780,28 @@ plan. Task plans and plan items inherit `LOCATABLE`, whose
 unique in the plan, `id2` onward in document order. `original_language` is
 a `Terminology_code`, as BASE `AUTHORED_RESOURCE` types it.
 
-What the loader derives: `sepsis_likely` and `screen_priority` are
-patient-derived, since a decision call writes them; `screen_result` is not.
-So the choice on `sepsis_likely` is a move derived from patient data, and
-with the default confirmation it is a `PROPOSAL` a nurse confirms. The
-blood cultures' priority reads `screen_priority`, so it applies without a
-person only where the implementation authorises it (<<_task_priority>>),
-and is otherwise proposed. The antibiotic task's start depends only on the
-time the cultures ended, so its enable needs no confirmation.
+What the loader derives: `sepsis_likely` is patient-derived, since a
+decision call writes it; `screen_result` is not. So the choice on
+`sepsis_likely` is a move derived from patient data, and with the default
+confirmation it is a `PROPOSAL` a nurse confirms. The antibiotic task's
+start depends only on the time the cultures ended, so its enable needs no
+confirmation.
 
 === The module it calls
 
 The module `org.example::sepsis_screen.v1.2.0` of the CDS draft reads the
-latest respiratory rate and systolic pressure of the last six hours through
-two data requirements with a `window` of `-PT6H`, counts the criteria met,
-and has two outputs: `sepsis_likely`, a `Boolean` of action class
-`observation_note` (the default), and `suggested_priority`, a
-`Terminology_code` that a decision table sets to `stat` for three criteria,
-`urgent` for two and absent otherwise. Its outputs are values: the module
-changes no task, and the plan decides what each value does. The call has a
-`result_variable`, so the evaluation result is kept for the plan to name.
+latest respiratory rate, systolic pressure and mentation of the last six
+hours through one data requirement with a `window` of `-PT6H`. Its
+decision table `qsofa` scores one point for each criterion met, a
+respiratory rate of 22 per minute or more, a systolic pressure of 100 mm Hg
+or less and altered mentation, and sums the points. It has two outputs:
+`qsofa_score`, an `Integer` of action class `score` with a target path in
+the record, and `sepsis_likely`, a `Boolean` of action class
+`observation_note` that is true from two points. Its outputs are values:
+the module changes no task, and the plan decides what each value does.
+This plan maps `sepsis_likely` to its variable and leaves `qsofa_score`
+unmapped. The call has a `result_variable`, so the evaluation result is
+kept for the plan to name.
 
 === When data is missing
 

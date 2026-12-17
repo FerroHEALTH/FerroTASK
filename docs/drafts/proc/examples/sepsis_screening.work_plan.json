@@ -39,11 +39,6 @@
     },
     {
       "_type": "LOCAL_VARIABLE",
-      "name": "screen_priority",
-      "type": "Terminology_code"
-    },
-    {
-      "_type": "LOCAL_VARIABLE",
       "name": "screen_result",
       "type": "HIER_OBJECT_ID"
     }
@@ -102,11 +97,6 @@
                   "_type": "PARAMETER_MAPPING",
                   "parameter": "sepsis_likely",
                   "variable": "sepsis_likely"
-                },
-                {
-                  "_type": "PARAMETER_MAPPING",
-                  "parameter": "suggested_priority",
-                  "variable": "screen_priority"
                 }
               ],
               "result_variable": "screen_result"
@@ -145,10 +135,6 @@
                       "name": {
                         "_type": "DV_TEXT",
                         "value": "Take blood cultures"
-                      },
-                      "priority": {
-                        "_type": "CONTEXT_EXPRESSION",
-                        "expression": "screen_priority"
                       },
                       "action": {
                         "_type": "ENTRY_ACTION",
