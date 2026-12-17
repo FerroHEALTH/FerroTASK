@@ -7,7 +7,8 @@
 //! dry run, the load and an execution: it is valid (PROC 2.0.0 draft,
 //! `validate_definition`), it loads with its author, and once approved and
 //! deployed it runs, its first task available (`docs/architecture.md`
-//! section 12).
+//! section 12). The definitions that use every construct of the forms are
+//! valid and load too.
 
 use super::*;
 
@@ -83,4 +84,43 @@ async fn authored_through_the_api() {
     .await;
     assert_eq!(StatusCode::OK, status, "{task}");
     assert_eq!("available", task["state"], "the authored plan runs");
+}
+
+/// The work plan and the task definition that use every construct of the
+/// console's forms, as the console's own test holds its forms to send them.
+const EVERY: [&str; 2] = [
+    include_str!("../../../../ferrotask-console/tests/fixtures/every_construct_work_plan.json"),
+    include_str!(
+        "../../../../ferrotask-console/tests/fixtures/every_construct_task_definition.json"
+    ),
+];
+
+#[tokio::test]
+async fn definitions_using_every_construct_of_the_forms_are_valid_and_load() {
+    const CASE: &str = "definitions_using_every_construct_of_the_forms_are_valid_and_load";
+    if !admitted(CASE) {
+        return;
+    }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(every_construct_through_the_api())).await;
+}
+
+async fn every_construct_through_the_api() {
+    let case = Box::pin(case()).await;
+    let module: Value = serde_json::from_str(&crate::evaluation_e2e::module()).unwrap();
+    let (status, loaded) = case.post("/definition", &module).await;
+    assert_eq!(StatusCode::CREATED, status, "{loaded}");
+    for text in EVERY {
+        let definition: Value = serde_json::from_str(text).unwrap();
+        let (status, report) = case.post("/definition?dry_run=true", &definition).await;
+        assert_eq!(StatusCode::OK, status, "{report}");
+        assert_eq!(
+            json!({"_type": "VALIDATION_REPORT"}),
+            report,
+            "the dry run refuses nothing"
+        );
+        let (status, loaded) = case.post("/definition", &definition).await;
+        assert_eq!(StatusCode::CREATED, status, "{loaded}");
+        assert_eq!(json!(["Synthetic Author"]), loaded["authors"]);
+        assert_eq!(definition["definition_id"]["value"], loaded["declared_id"]);
+    }
 }

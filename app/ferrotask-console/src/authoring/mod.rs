@@ -33,9 +33,11 @@ use serde_json::{Map, Value};
 
 use crate::locale::messages::Msg;
 
+pub mod data;
 pub mod modules;
 pub mod plans;
 pub mod spec;
+pub mod values;
 pub mod wire;
 
 use spec::{NodeSpec, Specs};
@@ -99,8 +101,7 @@ impl Authored {
     #[must_use]
     pub const fn specs(self) -> Specs {
         match self {
-            Self::WorkPlan => plans::WORK_PLAN_SPECS,
-            Self::TaskDefinition => plans::TASK_DEFINITION_SPECS,
+            Self::WorkPlan | Self::TaskDefinition => plans::PROC_SPECS,
             Self::DecisionModule => modules::DECISION_MODULE_SPECS,
         }
     }
@@ -454,7 +455,6 @@ mod tests {
         reason = "the tests compare the draft's JSON the forms write"
     )]
 
-    use ferrohealth_ui::view::tree_form::pointer::Pointer;
     use ferrohealth_ui::view::tree_form::posted::PostedChild;
     use openehr_proc::draft::proc_2_0::binding::validation_report::ValidationReport;
     use serde_json::Value;
@@ -466,6 +466,13 @@ mod tests {
 
     /// The work plan the console test authors, as the console sends it.
     const AUTHORED: &str = include_str!("../../tests/fixtures/authored_work_plan.json");
+
+    /// A work plan that uses every construct of its form.
+    const EVERY_PLAN: &str = include_str!("../../tests/fixtures/every_construct_work_plan.json");
+
+    /// A task definition that uses every construct of its form.
+    const EVERY_TASK: &str =
+        include_str!("../../tests/fixtures/every_construct_task_definition.json");
 
     fn json(text: &str) -> Value {
         serde_json::from_str(text).expect("the text is JSON")
@@ -548,15 +555,21 @@ mod tests {
     }
 
     #[test]
-    fn a_member_no_field_draws_opens_in_no_form() {
-        let mut more = json(AUTHORED);
-        more["timeline_origin"] = serde_json::json!({
-            "_type": "CONTEXT_EXPRESSION", "expression": "surgery", "type": "Iso8601_date_time"
-        });
-        assert_eq!(
-            Err(Pointer::root().child("timeline_origin")),
-            open(Authored::WorkPlan, &more.to_string(), None)
-        );
+    fn a_definition_using_every_construct_opens_and_composes_to_the_same_json() {
+        for (form, text) in [
+            (Authored::WorkPlan, EVERY_PLAN),
+            (Authored::TaskDefinition, EVERY_TASK),
+        ] {
+            let root = open(form, text, None).expect("the form draws every construct");
+            assert!(spec::drawn_by(form.specs(), &root), "{form:?}");
+            let body = compose(form, &root, &Authorship::new("Synthetic Author"))
+                .expect("the definition composes");
+            assert_eq!(json(text), json(body.get()), "{form:?}");
+        }
+    }
+
+    #[test]
+    fn a_value_no_field_holds_opens_in_no_form() {
         let mut coded = json(AUTHORED);
         coded["plans"][0]["body"]["members"][0]["name"] = serde_json::json!({
             "_type": "DV_CODED_TEXT", "value": "Record",
