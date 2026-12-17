@@ -79,15 +79,15 @@ drafts (`docs/drafts/`) read the patient's data by archetype and template
 path, so FerroTASK reads from and commits to any openEHR CDR it reaches over
 ITS-REST and keeps no clinical record of its own.
 
-Every plan and module is a definition file a clinical team writes, a
-clinical approver approves and an administrator deploys; FerroTASK checks
-each one against the draft's conformance rules when it loads it. An engine
-action that writes to the record without a person needs its own grant, a
-CDR that binds the service identity by every EHDS Art 8 restriction, and a
-switch that is off by default.
+Every plan and module is a definition file a clinical team writes, a clinical approver approves
+and an administrator deploys; FerroTASK checks each one against the draft's conformance rules
+when it loads it. An engine action that writes to the record without a person needs its own grant,
+a CDR that binds the service identity by every EHDS Art 8 restriction, and a switch off by default.
 
 It is for hospitals and regions that keep records in openEHR and want care pathways
 and decision support to run over them, and for vendors of openEHR worklists and apps.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/console/instance-dark.png"><img src="docs/screenshots/console/instance.png" alt="The FerroTASK console: a running execution of the Task Planning draft's sepsis screening example, each task's state drawn over the plan graph"></picture>
 
 ## What it implements
 

@@ -13,7 +13,7 @@ use ferrotask_store::history;
 use ferrotask_store::store::Store;
 use ferrotask_store::transition::{self, Applied, Recording, Step, TransitionError};
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
-use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution as ItemRecord;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::history::allocation_kind::AllocationKind;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
@@ -82,7 +82,7 @@ async fn allocate(
         expected,
         recording,
         move |row| {
-            let ItemRecord::TaskExecution(task) = &row.record else {
+            let ItemExecution::TaskExecution(task) = &row.record else {
                 panic!("t1 is a task execution");
             };
             let state = task.state.clone();
@@ -101,7 +101,7 @@ async fn allocate(
             let (task, events) = made.record(task, &time).unwrap();
             let task = Box::new(task);
             Ok(Step {
-                record: ItemRecord::TaskExecution(task),
+                record: ItemExecution::TaskExecution(task),
                 events,
             })
         },
@@ -115,7 +115,7 @@ async fn row(owner: &Store) -> (String, Option<PartyProxy>, i64) {
     let stored = ferrotask_store::execution::item(&mut tx, task_of(INSTANCE), None)
         .await
         .unwrap();
-    let ItemRecord::TaskExecution(task) = stored.record else {
+    let ItemExecution::TaskExecution(task) = stored.record else {
         panic!("t1 is a task execution");
     };
     (

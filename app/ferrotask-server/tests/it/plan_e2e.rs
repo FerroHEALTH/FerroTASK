@@ -29,7 +29,7 @@ use ferrotask_engine::perform::Rights;
 use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_server::scheduler::{Applied, Scheduler, Service};
-use ferrotask_server::settings::migrate::run as seed_settings;
+use ferrotask_server::settings::migrate;
 use ferrotask_server::task::{self, Performed, PerformerCommit, Request};
 use ferrotask_store::execution;
 use ferrotask_store::executor;
@@ -58,7 +58,7 @@ use uuid::Uuid;
 use wiremock::MockServer;
 
 use crate::commit_e2e::adapter;
-use crate::deploy_e2e::run as sql;
+use crate::deploy_e2e::run_sql;
 use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase, stores};
 
 /// The execution of the plan.
@@ -411,7 +411,7 @@ async fn loaded(stores: &Stores, plan: &WorkPlan, opt: &str) -> [u8; 32] {
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    sql(
+    run_sql(
         &stores.owner,
         format!(
             "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
@@ -451,7 +451,7 @@ async fn case() -> Case {
     let (service, token) =
         crate::reference_cdr_auth_e2e::adapter(&cdr, "unchecked".to_owned()).await;
     let stores = stores().await;
-    seed_settings(&stores.owner, &stores.lane(&stores.owner))
+    migrate::run(&stores.owner, &stores.lane(&stores.owner))
         .await
         .unwrap();
 

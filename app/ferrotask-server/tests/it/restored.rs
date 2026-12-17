@@ -9,7 +9,7 @@ use ferrohealth_secret::secret_url::SecretUrl;
 use ferrotask_store::store::Store;
 use ferrotask_store::transport::StoreOptions;
 
-use crate::deploy_e2e::run;
+use crate::deploy_e2e::run_sql;
 use crate::settings_e2e::Database;
 
 /// The superuser's connection to the cluster's maintenance database.
@@ -24,7 +24,7 @@ pub(crate) async fn maintenance(postgres: &Database) -> Store {
 /// Ends every other session on the store's database; each pool opens a new
 /// connection on its next use.
 async fn disconnect(maintenance: &Store) {
-    run(
+    run_sql(
         maintenance,
         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
          WHERE datname = 'ferrotask' AND pid <> pg_backend_pid()"
@@ -36,7 +36,7 @@ async fn disconnect(maintenance: &Store) {
 /// Copies the store's database as it is now.
 pub(crate) async fn copy(maintenance: &Store) {
     disconnect(maintenance).await;
-    run(
+    run_sql(
         maintenance,
         "CREATE DATABASE ferrotask_copy TEMPLATE ferrotask".to_owned(),
     )
@@ -46,12 +46,12 @@ pub(crate) async fn copy(maintenance: &Store) {
 /// Puts the copy back in place of the store's database.
 pub(crate) async fn restore(maintenance: &Store) {
     disconnect(maintenance).await;
-    run(
+    run_sql(
         maintenance,
         "DROP DATABASE ferrotask WITH (FORCE)".to_owned(),
     )
     .await;
-    run(
+    run_sql(
         maintenance,
         "CREATE DATABASE ferrotask TEMPLATE ferrotask_copy".to_owned(),
     )

@@ -39,9 +39,6 @@ const KEY: &str = "key";
 /// The member of a hash entry that holds its value.
 const VALUE: &str = "value";
 
-/// The terminology of every language code the forms write (BASE, `AUTHORED_RESOURCE.original_language`).
-const ISO_639_1: &str = "ISO_639-1";
-
 /// A place of a post that does not read as the draft's JSON, in the
 /// console's own words.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,7 +160,6 @@ fn encode(field: &FieldSpec, text: &str) -> Result<Option<Value>, Msg> {
     Ok(Some(match field.encoding {
         Encoding::Text => Value::from(text),
         Encoding::Wrapped(class) => wrapped(class, text),
-        Encoding::Language => language(text),
         Encoding::Integer => text
             .trim()
             .parse::<i64>()
@@ -192,16 +188,6 @@ fn wrapped(class: &str, text: &str) -> Value {
     let mut members = Map::new();
     members.insert(TYPE.to_owned(), Value::from(class));
     members.insert(String::from("value"), Value::from(text));
-    Value::Object(members)
-}
-
-/// The ISO 639-1 `Terminology_code` of `code`.
-#[must_use]
-pub fn language(code: &str) -> Value {
-    let mut members = Map::new();
-    members.insert(TYPE.to_owned(), Value::from("Terminology_code"));
-    members.insert(String::from("terminology_id"), Value::from(ISO_639_1));
-    members.insert(String::from("code_string"), Value::from(code));
     Value::Object(members)
 }
 
@@ -300,13 +286,6 @@ fn decode(field: &FieldSpec, json: &Value) -> Option<String> {
         Encoding::Text => json.as_str().map(str::to_owned),
         Encoding::Wrapped(class) => members_of(json, class, &["value"])
             .and_then(|members| members.get("value")?.as_str().map(str::to_owned)),
-        Encoding::Language => {
-            members_of(json, "Terminology_code", &["terminology_id", "code_string"])
-                .filter(|members| {
-                    members.get("terminology_id").and_then(Value::as_str) == Some(ISO_639_1)
-                })
-                .and_then(|members| members.get("code_string")?.as_str().map(str::to_owned))
-        }
         Encoding::Integer => json.as_i64().map(|number| number.to_string()),
         Encoding::Real => json
             .as_f64()

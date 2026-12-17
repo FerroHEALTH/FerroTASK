@@ -470,6 +470,52 @@ fn a_reference_that_names_nothing() {
     );
 }
 
+// NOTE: CDS 3.0.0 draft master07, Terminology references: a code system a code reference names carries an `openehr_ids` value.
+#[test]
+fn a_code_whose_system_has_no_openehr_id() {
+    case(
+        |m| {
+            m["terminology"]["code_systems"][1]
+                .as_object_mut()
+                .expect("object")
+                .remove("openehr_ids");
+        },
+        LoadCode::TermRef,
+        "/terminology/codes/0/system",
+    );
+}
+
+// NOTE: CDS 3.0.0 draft master12, Terminology codes and URIs.
+#[test]
+fn a_terminology_code_out_of_its_one_form() {
+    case(
+        |m| {
+            m["original_language"] = json!({
+                "_type": "CODE_PHRASE",
+                "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "ISO_639-1"},
+                "code_string": "en"
+            });
+        },
+        LoadCode::JsonMember,
+        "/original_language/_type",
+    );
+    case(
+        |m| m["original_language"]["uri"] = "ISO_639-1|en".into(),
+        LoadCode::JsonShape,
+        "/original_language",
+    );
+    case(
+        |m| m["original_language"]["terminology_id"] = "ISO_639-1(2002)".into(),
+        LoadCode::JsonShape,
+        "/original_language",
+    );
+    case(
+        |m| m["test_cases"][0]["inputs"][1]["value"]["uri"] = "administrative_gender|female".into(),
+        LoadCode::JsonShape,
+        "/test_cases/0/inputs/1/value",
+    );
+}
+
 #[test]
 fn an_unversioned_reference_in_a_published_module() {
     case(

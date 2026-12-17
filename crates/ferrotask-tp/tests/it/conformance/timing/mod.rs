@@ -17,7 +17,7 @@ use firing::fire;
 use firing::gate;
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferrotask_engine::arm::events::{self as plan_events, Poster};
+use ferrotask_engine::arm::events::{self, Poster};
 use ferrotask_engine::arm::{
     self, Appointments, NoAppointments, Slot, Specs, Timeline, Timer, instant,
 };
@@ -532,7 +532,7 @@ pub(super) fn item_moved(
         let Some(specs) = specs_of(run, &plan, &waiting) else {
             continue;
         };
-        let slots = plan_events::item_events(&specs, &moved.item_id, &moved.state);
+        let slots = events::item_events(&specs, &moved.item_id, &moved.state);
         occur(run, &waiting.uid, &slots, &Attribution::system(), now)?;
     }
     Ok(())
@@ -578,7 +578,7 @@ pub(super) fn armed_at(
             .max_by_key(|other| other.execution_number)
             .map(|other| other.state.clone())
     };
-    let slots = plan_events::at_arming(&specs, &latest);
+    let slots = events::at_arming(&specs, &latest);
     occur(run, uid, &slots, &Attribution::system(), now)?;
     Ok(())
 }
@@ -609,10 +609,10 @@ pub(super) fn notify(run: &mut Run, step: &Value) -> Result<Value, String> {
         .collect::<Result<Vec<_>, String>>()?;
     let plan = run.plan.clone().ok_or("no plan")?;
     let open = open_tasks(run);
-    let waiting: Vec<plan_events::Waiting<'_>> = open
+    let waiting: Vec<events::Waiting<'_>> = open
         .iter()
         .filter_map(|task| {
-            Some(plan_events::Waiting {
+            Some(events::Waiting {
                 record: &task.uid,
                 item_id: &task.item_id,
                 specs: specs_of(run, &plan, task)?,
@@ -625,7 +625,7 @@ pub(super) fn notify(run: &mut Run, step: &Value) -> Result<Value, String> {
         Some(PartyProxy::PartySelf(PartySelf { external_ref: None })),
     )
     .map_err(|e| e.to_string())?;
-    let notified = match plan_events::notify(
+    let notified = match events::notify(
         &kind,
         &Poster {
             roles: &roles,
@@ -683,11 +683,10 @@ pub(super) fn appointment(run: &mut Run, step: &Value) -> Result<Value, String> 
         ) else {
             continue;
         };
-        let moved =
-            plan_events::appointment_moved(&specs, reached, &timeline, &scheduled, &|event| {
-                appointment_key(event).as_deref() == Some(name)
-            })
-            .map_err(|e| e.to_string())?;
+        let moved = events::appointment_moved(&specs, reached, &timeline, &scheduled, &|event| {
+            appointment_key(event).as_deref() == Some(name)
+        })
+        .map_err(|e| e.to_string())?;
         for timer in moved {
             run.timing.armed.retain(|armed| {
                 !(armed.record == task.uid && armed.timer.slot == timer.slot && !armed.fired)

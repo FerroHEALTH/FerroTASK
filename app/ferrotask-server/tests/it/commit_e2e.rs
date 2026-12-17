@@ -25,7 +25,7 @@ use ferrotask_server::commit::{
 };
 use ferrotask_server::halt::HaltService;
 use ferrotask_server::settings::rights::{Person, Role};
-use ferrotask_store::commit::{self as store, State};
+use ferrotask_store::commit::{self, State};
 use ferrotask_store::halt::Scope;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
 use ferrotask_store::subject;
@@ -38,7 +38,7 @@ use openehr_sdt::flat::example::{DetailLevel, example_composition};
 use openehr_sdt::flat::webtemplate::builder::build_web_template;
 use uuid::Uuid;
 
-use crate::deploy_e2e::{approve, run};
+use crate::deploy_e2e::{approve, run_sql};
 use crate::settings_e2e::{Stores, admin, admitted, deviates_on_ehrbase, stores};
 
 pub(crate) const ARTEFACT: [u8; 32] = crate::deploy_e2e::EMPTY_OBJECT;
@@ -114,7 +114,7 @@ pub(crate) async fn template_shaped(
 pub(crate) async fn execution(stores: &Stores) {
     approve(stores, b"{}", &TEMPLATE_HASH, "approved").await;
     let artefact = hex::encode(ARTEFACT);
-    run(
+    run_sql(
         &stores.owner,
         format!(
             "{deploy}INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record, {deployed_columns}) \
@@ -167,7 +167,7 @@ pub(crate) async fn intend(
 ) -> Result<Uuid, CommitError> {
     let composed = Composed::of(intent, now)?;
     let mut tx = application.pool().begin().await?;
-    let id = store::record(&mut tx, subject, &composed.point()).await?;
+    let id = commit::record(&mut tx, subject, &composed.point()).await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -235,12 +235,12 @@ async fn an_intent_is_committed_once_and_reads_back_by_its_key() {
                 committer.pass().await.unwrap().is_empty(),
                 "nothing is left"
             );
-            let stored = store::point(case.stores.application.pool(), id)
+            let stored = commit::point(case.stores.application.pool(), id)
                 .await
                 .unwrap();
             assert_eq!(State::Committed, stored.state);
             assert!(stored.has_version);
-            let version = store::version(case.stores.application.pool(), &case.subject, id)
+            let version = commit::version(case.stores.application.pool(), &case.subject, id)
                 .await
                 .unwrap();
             let held = point::lookup(&case.adapter, &case.ehr, &key)
@@ -268,7 +268,7 @@ async fn a_killed_commit_is_reconciled_to_exactly_one_composition() {
             // The killed attempt: its write reached the CDR, and its transaction,
             // which held the claim, rolled back with nothing recorded.
             let mut tx = case.stores.application.pool().begin().await.unwrap();
-            let (mut claimed, _until) = store::lease::claim(
+            let (mut claimed, _until) = commit::lease::claim(
                 &mut tx,
                 ("killed", Duration::from_secs(60)),
                 1,
@@ -303,7 +303,7 @@ async fn a_killed_commit_is_reconciled_to_exactly_one_composition() {
             );
             assert_eq!(
                 State::Committed,
-                store::point(case.stores.application.pool(), id)
+                commit::point(case.stores.application.pool(), id)
                     .await
                     .unwrap()
                     .state
@@ -342,7 +342,7 @@ async fn a_refused_attempt_keeps_the_status_class_and_request_id_and_stays_for_t
             let pass = case.committer().pass().await.unwrap();
             assert_eq!(1, pass.len());
             assert!(pass[0].result.is_err(), "{:?}", pass[0].result);
-            let stored = store::point(case.stores.application.pool(), id)
+            let stored = commit::point(case.stores.application.pool(), id)
                 .await
                 .unwrap();
             assert_eq!(State::Intent, stored.state, "the point is kept");
@@ -385,7 +385,7 @@ async fn attempts_in_history(case: &Case, id: Uuid) -> usize {
         .await
         .unwrap()
         .iter()
-        .filter(|row| row.event_kind == store::COMMIT_ATTEMPT)
+        .filter(|row| row.event_kind == commit::COMMIT_ATTEMPT)
         .count()
 }
 
@@ -419,7 +419,7 @@ async fn an_outage_backs_off_moves_the_point_to_commit_pending_and_loses_nothing
                     panic!("a CDR failure: {:?}", pass[0].result);
                 };
                 assert_eq!(Some(http::StatusCode::SERVICE_UNAVAILABLE), error.status());
-                let point = store::point(pool, id).await.unwrap();
+                let point = commit::point(pool, id).await.unwrap();
                 assert_eq!(made, usize::try_from(point.attempts).unwrap());
                 assert_eq!(Some(503), point.cdr_status);
                 assert!(point.request_id.is_some());
@@ -449,7 +449,7 @@ async fn an_outage_backs_off_moves_the_point_to_commit_pending_and_loses_nothing
             );
 
             assert!(
-                store::retry_now(pool, id).await.unwrap(),
+                commit::retry_now(pool, id).await.unwrap(),
                 "an operator's retry"
             );
             let pass = case.committer().pass().await.unwrap();
@@ -461,7 +461,7 @@ async fn an_outage_backs_off_moves_the_point_to_commit_pending_and_loses_nothing
             );
             assert_eq!(
                 State::Committed,
-                store::point(pool, id).await.unwrap().state
+                commit::point(pool, id).await.unwrap().state
             );
             assert_eq!(
                 4,
@@ -496,7 +496,7 @@ impl Case {
     }
 
     pub(crate) async fn state(&self, id: Uuid) -> State {
-        store::point(self.stores.application.pool(), id)
+        commit::point(self.stores.application.pool(), id)
             .await
             .unwrap()
             .state
@@ -600,7 +600,7 @@ async fn a_halt_holds_the_artefacts_points_and_only_an_operator_decides_them_aft
                     .await
                     .unwrap()
                     .iter()
-                    .filter(|row| row.event_kind == store::COMMIT_DECISION)
+                    .filter(|row| row.event_kind == commit::COMMIT_DECISION)
                     .count();
             assert_eq!(1, decisions, "the decision is in the point's history");
             assert!(matches!(
@@ -627,7 +627,7 @@ async fn an_intent_point_the_cdr_already_holds_is_recorded_committed_when_the_ha
             let key = key("in-flight");
             let id = case.intend(&key).await;
             let mut tx = case.stores.application.pool().begin().await.unwrap();
-            let claimed = store::lock(&mut tx, id).await.unwrap().unwrap();
+            let claimed = commit::lock(&mut tx, id).await.unwrap().unwrap();
             let opened = claimed.open(&mut tx, &kek()).await.unwrap();
             let composition: Box<serde_json::value::RawValue> =
                 serde_json::from_slice(&opened.composition).unwrap();

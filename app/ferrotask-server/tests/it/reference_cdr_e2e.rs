@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
-use ferrotask_cdr::feed::{ItsRestFeed, Reader as FeedReader};
+use ferrotask_cdr::feed::ItsRestFeed;
 use ferrotask_engine::cdr::{CdrPort, Query, StoredQuery, Template, TemplateId};
 use ferrotask_engine::change::FeedDomain;
 use ferrotask_engine::history::{Attribution, Header};
@@ -397,7 +397,7 @@ async fn the_change_feed_and_the_poller_each_see_every_seeded_commit() {
     let first = lane.poll().await.unwrap();
     assert_eq!(0, first.applied, "nothing is committed yet");
     let seed = seeded(&cdr, 2, 3).await;
-    let source = ItsRestFeed::new(adapter, FeedReader::new(READER).unwrap());
+    let source = ItsRestFeed::new(adapter, ferrotask_cdr::feed::Reader::new(READER).unwrap());
     let round = lane.round(&source, FeedDomain::Clinical).await.unwrap();
     assert_eq!(None, round.stopped, "the granted feed is served");
     assert_eq!(

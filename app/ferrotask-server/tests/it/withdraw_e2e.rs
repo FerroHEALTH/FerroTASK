@@ -32,7 +32,7 @@ async fn a_module_deployment_is_withdrawn_at_its_latest_version_and_serves_nothi
 }
 
 /// A `DEPLOYMENT` of the end-to-end note module.
-pub(crate) fn body() -> Value {
+pub(crate) fn module_body() -> Value {
     json!({
         "_type": "DEPLOYMENT",
         "definition": MODULE_ID,
@@ -83,7 +83,7 @@ async fn withdrawn() {
         &officer,
         (Method::POST, "/deployment"),
         (None, None),
-        Some(&body()),
+        Some(&module_body()),
     )
     .await;
     assert_eq!(StatusCode::CREATED, status, "{first}");
@@ -93,7 +93,7 @@ async fn withdrawn() {
         &officer,
         (Method::PUT, &format!("/deployment/{id}")),
         (first_tag.as_deref(), None),
-        Some(&body()),
+        Some(&module_body()),
     )
     .await;
     assert_eq!(StatusCode::OK, status, "{second}");
@@ -179,7 +179,7 @@ async fn ended(case: &Case, officer: &str, id: &str, tag: Option<&str>) {
         officer,
         (Method::PUT, &path),
         (tag, None),
-        Some(&body()),
+        Some(&module_body()),
     )
     .await;
     assert_eq!(

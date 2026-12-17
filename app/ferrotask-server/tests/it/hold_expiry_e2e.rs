@@ -20,7 +20,7 @@ use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_engine::execution::{Act, Caller, Source};
 use ferrotask_engine::perform::Rights;
 use ferrotask_server::scheduler::{Scheduler, Service};
-use ferrotask_server::settings::migrate::run as seed_settings;
+use ferrotask_server::settings::migrate;
 use ferrotask_store::execution;
 use ferrotask_store::executor::task::Transitioning;
 use ferrotask_store::executor::{self};
@@ -45,7 +45,7 @@ use wiremock::MockServer;
 use wiremock::matchers::any;
 use wiremock::{Mock, ResponseTemplate};
 
-use crate::deploy_e2e::run as sql;
+use crate::deploy_e2e::run_sql;
 use crate::executing::{EXECUTION, executing, kek, lookup, work_plan};
 use crate::settings_e2e::{Stores, admitted, stores};
 
@@ -84,7 +84,7 @@ fn person() -> Caller {
 /// key.
 async fn held(until: &str) -> (Stores, SubjectKey) {
     let stores = stores().await;
-    seed_settings(&stores.owner, &stores.lane(&stores.owner))
+    migrate::run(&stores.owner, &stores.lane(&stores.owner))
         .await
         .unwrap();
     let key = subject::key_for(stores.application.pool(), EHR, &lookup(), &kek())
@@ -322,7 +322,7 @@ async fn held_while(holding: String, releasing: Option<String>) {
     let cdr = nowhere().await;
     let (scheduler, _token) = replica(&stores, &cdr).await;
     let (_stop, running) = watch::channel(false);
-    sql(&stores.owner, holding).await;
+    run_sql(&stores.owner, holding).await;
     let tick = scheduler.tick(ClaimInstant::Database, &running).await;
     assert!(tick.expiry_stopped.is_none(), "{:?}", tick.expiry_stopped);
     assert_eq!(Vec::<String>::new(), tick.expired, "the hold is held");
@@ -330,7 +330,7 @@ async fn held_while(holding: String, releasing: Option<String>) {
     let Some(releasing) = releasing else {
         return;
     };
-    sql(&stores.owner, releasing).await;
+    run_sql(&stores.owner, releasing).await;
     let tick = scheduler.tick(ClaimInstant::Database, &running).await;
     assert!(tick.expiry_stopped.is_none(), "{:?}", tick.expiry_stopped);
     assert_eq!(vec![HOLD.to_owned()], tick.expired, "released, it expires");

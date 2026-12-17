@@ -13,8 +13,8 @@ use sending::confirm_dispatch;
 use sending::send;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ferrotask_engine::allocation::{Caller, Match, Operation as Allocating, Rights};
-use ferrotask_engine::automation::dispatch::{Call as DispatchCall, DispatchVerdict, system_call};
+use ferrotask_engine::allocation::{Caller, Match, Rights};
+use ferrotask_engine::automation::dispatch::{DispatchVerdict, system_call};
 use ferrotask_engine::automation::load::Operation;
 use ferrotask_engine::bulk::Member;
 use ferrotask_engine::cdr::{Column, EhrId, Parameter, Query, Rows};
@@ -258,7 +258,7 @@ pub(super) async fn dispatch(case: &Case, step: &Value) -> Value {
         .map_or(ActionClass::Logistics, |class| {
             ActionClass::try_from(class).unwrap()
         });
-    let verdict = system_call(&DispatchCall {
+    let verdict = system_call(&ferrotask_engine::automation::dispatch::Call {
         service: ferrotask_engine::system_call::service(call),
         approved: Some(&operation(ActionClass::Logistics)),
         current: Some(&operation(current)),
@@ -379,18 +379,18 @@ pub(super) async fn allocate(case: &Case, step: &Value) -> Value {
         },
         // NOTE: PROC 2.0.0 draft, rule W6: the new owner is matched by the roles the caller states.
         |_, spec| match (kind.as_str(), party) {
-            ("assign", Some(party)) => Allocating::Assign {
+            ("assign", Some(party)) => ferrotask_engine::allocation::Operation::Assign {
                 party,
                 matches: ferrotask_engine::allocation::matches(spec, &stated),
                 roles: stated,
             },
-            ("reassign", Some(party)) => Allocating::Reassign {
+            ("reassign", Some(party)) => ferrotask_engine::allocation::Operation::Reassign {
                 party,
                 matches: ferrotask_engine::allocation::matches(spec, &stated),
                 roles: stated,
             },
-            ("claim", _) => Allocating::Claim(Match::Matches),
-            _ => Allocating::Release,
+            ("claim", _) => ferrotask_engine::allocation::Operation::Claim(Match::Matches),
+            _ => ferrotask_engine::allocation::Operation::Release,
         },
     )
     .await;

@@ -288,6 +288,25 @@ impl Console {
             .collect()
     }
 
+    /// Serves the console on a loopback port for a browser, and answers its
+    /// origin and the task that serves it.
+    pub(crate) async fn serve(&self) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a loopback port");
+        let origin = format!(
+            "http://{}",
+            listener.local_addr().expect("the port it bound")
+        );
+        let service = self.service.clone();
+        let served = tokio::spawn(async move {
+            axum::serve(listener, service)
+                .await
+                .expect("the console serves");
+        });
+        (origin, served)
+    }
+
     /// Sends `request` through the console and reads the whole answer.
     pub(crate) async fn send(&self, request: Request<Body>) -> (Response<()>, String) {
         let response = self

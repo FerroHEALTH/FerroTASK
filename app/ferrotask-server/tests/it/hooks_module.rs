@@ -27,7 +27,7 @@ use ferrotask_tp::source::DefinitionSource;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde_json::{Value, json};
 
-use crate::deploy_e2e::run;
+use crate::deploy_e2e::run_sql;
 use crate::settings_e2e::Stores;
 
 /// The key id of the module's signature.
@@ -201,7 +201,7 @@ pub(crate) async fn uploaded(
         })
         .collect();
     let classes = Value::Object(classes).to_string().replace('\'', "''");
-    run(
+    run_sql(
         &stores.owner,
         format!(
             "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \

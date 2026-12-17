@@ -43,6 +43,8 @@ mod retirement;
 #[cfg(test)]
 mod roles;
 #[cfg(test)]
+mod screenshots;
+#[cfg(test)]
 mod settings;
 #[cfg(test)]
 mod sorting;

@@ -42,7 +42,7 @@ use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::commit::compose::{CommitTemplate, FlatDocument, Origin};
 use ferrotask_cdr::commit::key::CommitKey;
 use ferrotask_cdr::commit::point::{self, Outcome};
-use ferrotask_cdr::feed::{ItsRestFeed, Reader as FeedReader};
+use ferrotask_cdr::feed::ItsRestFeed;
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort as _, EhrId, EngineAudit, Template, TemplateId};
 use ferrotask_engine::change::FeedDomain;
@@ -52,7 +52,7 @@ use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_server::change::ChangeLane;
 use ferrotask_server::commit::{Committer, Ended, Intent};
 use ferrotask_server::config::keys::{JournalKey, journal_user_id};
-use ferrotask_server::halt::{HaltService, Refusal as HaltRefusal};
+use ferrotask_server::halt::HaltService;
 use ferrotask_server::journal::Lane;
 use ferrotask_server::recovery::{find_done, find_lost, lines, rearm_timers, replay_window};
 use ferrotask_server::scheduler::{Recorded, Scheduler, TimerEffect};
@@ -61,7 +61,7 @@ use ferrotask_server::settings::rights::{Person, Role};
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::watch::Watches;
 use ferrotask_store::artefact::{ApprovalState, Retirement, retire, state};
-use ferrotask_store::commit::{self as store_commit, State};
+use ferrotask_store::commit::State;
 use ferrotask_store::erasure::{self, Erasure};
 use ferrotask_store::erasure_replay::erasure_replay;
 use ferrotask_store::executor;
@@ -69,9 +69,9 @@ use ferrotask_store::feed::{self, Erasures};
 use ferrotask_store::halt::Scope;
 use ferrotask_store::journal::SigningRole;
 use ferrotask_store::journal::check::Finding;
-use ferrotask_store::journal::publish::{Outcome as Published, SegmentPolicy};
+use ferrotask_store::journal::publish::SegmentPolicy;
 use ferrotask_store::journal::replay::{Keyring, Replayed, Report};
-use ferrotask_store::privacy::Journal as PrivacyJournal;
+use ferrotask_store::privacy;
 use ferrotask_store::recovery::{self, Rearmed};
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
 use ferrotask_store::sink::{Sink, file::FileSink};
@@ -97,17 +97,15 @@ use uuid::Uuid;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::change_e2e::{READ as FEED, RUN, page, result_set};
+use crate::change_e2e::{self, RUN, page, result_set};
 use crate::commit_e2e::{intend, seeded, template};
-use crate::deploy_e2e::run as sql;
+use crate::deploy_e2e::run_sql;
 use crate::halt_e2e::SignerKey;
-use crate::recovery_e2e::adapter as stub_adapter;
-use crate::reference_cdr_e2e::{READER, adapter, reading, seeded as reference_seeded};
+use crate::recovery_e2e::stub_adapter;
+use crate::reference_cdr_e2e::{self, READER, adapter, reading};
 use crate::restore_replay_e2e::artefact;
 use crate::restored::{copy, maintenance, restore};
-use crate::settings_e2e::{
-    Stores, admin, admitted, journal, key as journal_key, offered, runs_against, stores,
-};
+use crate::settings_e2e::{self, Stores, admin, admitted, journal, offered, runs_against, stores};
 
 const TEMPLATE_HASH: [u8; 32] = [0xf7; 32];
 pub(crate) const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_d001);
@@ -245,7 +243,7 @@ fn recording(key: &SubjectKey) -> Recording<'_> {
 pub(crate) async fn approved(stores: &Stores) {
     let canonical = hex::encode(serde_json::to_vec(&plan()).unwrap());
     let (artefact, template) = (hex::encode(artefact()), hex::encode(TEMPLATE_HASH));
-    sql(
+    run_sql(
         &stores.owner,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
@@ -443,7 +441,7 @@ pub(crate) fn privacy_key() -> Key {
 /// window against.
 pub(crate) fn keyring(privacy: &Key, signer: &SignerKey) -> Keyring {
     Keyring::new(
-        journal_key().certificate().clone(),
+        settings_e2e::key().certificate().clone(),
         privacy.certificate().clone(),
         signer.0.certificate().clone(),
     )
@@ -480,7 +478,7 @@ pub(crate) fn kinds(report: &Report) -> Vec<Replayed> {
 
 /// The privacy role's connection, with its login role made first.
 async fn privacy_store(stores: &Stores) -> Store {
-    sql(
+    run_sql(
         &stores.owner,
         "CREATE ROLE task_privacy LOGIN PASSWORD 'task_privacy' IN ROLE ferrotask_privacy"
             .to_owned(),
@@ -507,7 +505,7 @@ async fn erasure_replayed(lane: &Lane, store: &Store) -> Vec<Uuid> {
     lane.pass(POLICY).await.unwrap();
     let replayed = erasure_replay(
         store.pool(),
-        PrivacyJournal {
+        privacy::Journal {
             signer: lane.signer(),
             view: lane.view(),
         },

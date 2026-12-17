@@ -19,7 +19,7 @@ use ferrotask_server::commit::{Committer, Ended};
 use ferrotask_store::commit::State;
 
 use crate::commit_e2e::{Case, case, kek, key};
-use crate::deploy_e2e::run;
+use crate::deploy_e2e::run_sql;
 use crate::settings_e2e::{admitted, deviates_on_ehrbase};
 use ferrotask_testkit::timed::timed_enabled;
 
@@ -410,7 +410,7 @@ async fn a_replica_that_dies_mid_call_leaves_the_point_to_the_next_claim_after_i
                 "the lease keeps the point from the other replicas"
             );
             // The lease runs out: the owner moves its end into the past.
-            run(
+            run_sql(
                 &case.stores.owner,
                 format!(
                     "UPDATE commit_point SET claimed_until = clock_timestamp() - interval '1 second' \

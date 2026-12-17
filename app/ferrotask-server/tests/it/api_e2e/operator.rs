@@ -446,7 +446,7 @@ async fn waiting_points_stored(case: &Case) -> [String; 4] {
             ehr = case.ehr_id,
         ));
     }
-    sql(&case.stores.owner, statements.join(" ")).await;
+    run_sql(&case.stores.owner, statements.join(" ")).await;
     ids.map(String::from)
 }
 

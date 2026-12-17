@@ -164,18 +164,25 @@ fn texts(ctx: &mut Ctx<'_>) {
 /// The code system part of `L-TERM-REF`, `L-TERM-VERSION` and `L-TERM-IDS`.
 fn references(ctx: &mut Ctx<'_>) {
     let terminology = &ctx.module.terminology;
-    let systems: BTreeSet<&str> = items(&terminology.code_systems)
+    let systems: BTreeMap<&str, bool> = items(&terminology.code_systems)
         .iter()
-        .map(|system| system.name.as_str())
+        .map(|system| (system.name.as_str(), !items(&system.openehr_ids).is_empty()))
         .collect();
     for (index, code) in items(&terminology.codes).iter().enumerate() {
-        if !systems.contains(code.system.as_str()) {
-            ctx.refuse(
-                LoadCode::TermRef,
-                format!("/terminology/codes/{index}/system"),
-                format!("`{}` names no code system reference", code.system),
-            );
-        }
+        let message = match systems.get(code.system.as_str()) {
+            None => format!("`{}` names no code system reference", code.system),
+            // NOTE: CDS master07, Terminology references: a code a module writes names its terminology by an `openehr_ids` value.
+            Some(false) => format!(
+                "the code system reference `{}` has no `openehr_ids` value",
+                code.system
+            ),
+            Some(true) => continue,
+        };
+        ctx.refuse(
+            LoadCode::TermRef,
+            format!("/terminology/codes/{index}/system"),
+            message,
+        );
     }
     if ctx.state == Some(ferrotask_operator_api::lifecycle::LifecycleState::Published) {
         for (index, system) in items(&terminology.code_systems).iter().enumerate() {

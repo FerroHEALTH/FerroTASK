@@ -36,7 +36,7 @@ use ferrotask_operator_api::settings::schema::CdsClient;
 use ferrotask_server::deploy::{Definition, Deployer};
 use ferrotask_server::hooks::catalog::StoreCatalog;
 use ferrotask_server::hooks::{Hooks, Parts, router};
-use ferrotask_server::settings::migrate::run as migrate;
+use ferrotask_server::settings::migrate;
 use ferrotask_server::settings::service::Committed;
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::smart::cds::{CdsTrust, Clients};
@@ -54,7 +54,7 @@ use wiremock::{Mock, MockServer, Respond, ResponseTemplate};
 
 use crate::access::{Memory, memory};
 use crate::cds_trust::{Claims, ClientKey, EPD, key_set};
-use crate::deploy_e2e::run;
+use crate::deploy_e2e::run_sql;
 use crate::hooks_module::{signed, uploaded};
 use crate::reference_cdr_e2e::{adapter, seeded};
 use crate::settings_e2e::{Stores, admin, admitted, deviates_on_ehrbase, service, stores};
@@ -134,7 +134,7 @@ async fn map(mappings: &UserMappings, client: &str, user: &str, subject: &str) {
 /// serves none.
 pub(crate) async fn prepared(cdr: &ItsRestCdr) -> (Stores, Vec<u8>) {
     let stores = stores().await;
-    migrate(&stores.owner, &stores.lane(&stores.owner))
+    migrate::run(&stores.owner, &stores.lane(&stores.owner))
         .await
         .unwrap();
     set(
@@ -579,7 +579,7 @@ async fn a_call_that_cannot_be_answered_gets_its_status_and_no_card_list() {
     )
     .await;
     assert!(absent.is_empty(), "a CDR 404 for the patient is absence");
-    run(
+    run_sql(
         &bed.stores.owner,
         format!(
             "INSERT INTO halt (scope, artefact_hash, halted, set_by, reason, journal_entry) \

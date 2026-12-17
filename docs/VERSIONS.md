@@ -90,6 +90,29 @@ Dependabot proposes its bumps.
 | Quickstart login image | `quay.io/keycloak/keycloak:26.8.2@sha256:3879c623248408de29a5303178b5816c77e8dfef3890c361f8c0bbeaa979ba3b`, the Keycloak release and digest FerroSMART 0.13.0's `compose.keycloak.yaml` pins | `compose.yaml` |
 | Quickstart audit record repository image | `ghcr.io/samply/blaze:1.10.0@sha256:4d6e55b357c71886b6e9baed6a8ed5ec1918f6ceee4e4f950659f223e69b92c9`, Blaze's published image from its own registry | `compose.yaml` |
 
+## The console's screenshots
+
+The console's screenshots (`app/ferrotask-console/tests/it/screenshots/`)
+are taken in headless Chrome over the W3C WebDriver protocol, through
+chromedriver, with the console's own HTTP client: the `thirtyfour` crate
+turns on `serde_json`'s `preserve_order` across the workspace. The capture
+runs in `.github/workflows/screenshots.yml` behind
+`FERROTASK_SCREENSHOTS=1`, never on a developer's machine.
+`scripts/release/journey-tools.sh target/journey-tools` installs Chrome and
+chromedriver as one Chrome for Testing release, so the browser and its
+driver always match. It takes each download URL from the Chrome for Testing
+JSON API and checks each zip against the SHA-256 below before it unpacks
+it. Chrome for Testing publishes no SHA-256; the four digests are the ones
+FerroHEALTH/FerroSMART pins for the same release.
+
+| Item | Pin | Repeated in |
+|---|---|---|
+| Chrome for Testing | `157.0.8103.38` | `scripts/release/journey-tools.sh` |
+| Chrome for Testing chrome-linux64.zip | `8cdeb344e9b2cefe59f4aea8d1d93d5d93054c03cde217665c16fc1f62e72a66` | `scripts/release/journey-tools.sh` |
+| Chrome for Testing chrome-mac-arm64.zip | `3406b38b52b7d341d74450eb7b369be038c9fec9894c8b8a9e9e9f97333caf2f` | `scripts/release/journey-tools.sh` |
+| Chrome for Testing chromedriver-linux64.zip | `329525fa0bf02be19794de1e9475772ef64695e0456f142888bd70df3147dc1e` | `scripts/release/journey-tools.sh` |
+| Chrome for Testing chromedriver-mac-arm64.zip | `e59394fda6a05067362c225678e185e46e473cebea1593025deb2b2641b75688` | `scripts/release/journey-tools.sh` |
+
 ## Container images (the end-to-end tests)
 
 The container-backed tests start real servers behind the `FERROTASK_E2E`
