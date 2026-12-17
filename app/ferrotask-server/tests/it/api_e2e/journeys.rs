@@ -51,7 +51,7 @@ async fn origin_through_the_api() {
     let parameters = json!([{
         "name": "surgery",
         "type": "Iso8601_date_time",
-        "value": "2027-01-05T08:00:00"
+        "value": {"_type": "Iso8601_date_time", "value": "2027-01-05T08:00:00"}
     }]);
     let (status, created) = case
         .create(&definition_id("1.0.0"), json!({"parameters": parameters}))

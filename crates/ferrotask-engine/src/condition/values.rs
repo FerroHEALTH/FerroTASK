@@ -166,7 +166,8 @@ impl ValueEnv for ContextValues<'_> {
 }
 
 /// Reads `value` as an EL value of type `ty`: a model object from its
-/// canonical JSON, a primitive from its JSON form, and a list or set item
+/// canonical JSON, a temporal value from its `Iso8601_*` object, another
+/// primitive from its JSON form, and a list or set item
 /// by item; `None` when it does not read as `ty`.
 #[expect(
     clippy::disallowed_types,
@@ -188,10 +189,10 @@ fn json_value(ty: &ElType, value: &serde_json::Value) -> Option<ElValue> {
         ElType::Real => ElValue::Real(real(value.as_number()?)?),
         ElType::Double => ElValue::Double(value.as_f64()?),
         ElType::String => ElValue::String(value.as_str()?.to_owned()),
-        ElType::Date => ElValue::Date(value.as_str()?.to_owned()),
-        ElType::DateTime => ElValue::DateTime(value.as_str()?.to_owned()),
-        ElType::Time => ElValue::Time(value.as_str()?.to_owned()),
-        ElType::Duration => ElValue::Duration(value.as_str()?.to_owned()),
+        ElType::Date => ElValue::Date(iso8601(ty, value)?),
+        ElType::DateTime => ElValue::DateTime(iso8601(ty, value)?),
+        ElType::Time => ElValue::Time(iso8601(ty, value)?),
+        ElType::Duration => ElValue::Duration(iso8601(ty, value)?),
         ElType::TerminologyCode => ElValue::TerminologyCode(term_code(value)?),
         ElType::List(item) => ElValue::List(items(item)?),
         ElType::Set(item) => ElValue::Set(items(item)?),
@@ -232,6 +233,47 @@ fn real(number: &serde_json::Number) -> Option<f32> {
         .parse::<f32>()
         .ok()
         .filter(|real| real.is_finite())
+}
+
+/// Returns the BASE class that holds a value of the EL temporal type `ty`,
+/// or `None` for any other type.
+fn iso8601_class(ty: &ElType) -> Option<&'static str> {
+    // NOTE: CDS 3.0.0 draft, master04 "Types": the EL names Date, Date_time, Time and Duration denote the BASE `Iso8601_*` types.
+    match ty {
+        ElType::Date => Some("Iso8601_date"),
+        ElType::DateTime => Some("Iso8601_date_time"),
+        ElType::Time => Some("Iso8601_time"),
+        ElType::Duration => Some("Iso8601_duration"),
+        _ => None,
+    }
+}
+
+/// Returns the ISO 8601 text of a value of the temporal type `ty` written
+/// as its typed object, or `None` for any other JSON, a plain string
+/// included.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a CONTEXT_VALUE holds its value as JSON, read here by the declared type"
+)]
+fn iso8601(ty: &ElType, value: &serde_json::Value) -> Option<String> {
+    // NOTE: PROC 2.0.0 draft "Serialisation" and CDS master12 "JSON form": an `Iso8601_*` value is an object of `_type` and `value` only.
+    let class = iso8601_class(ty)?;
+    let object = value.as_object()?;
+    let text = object.get("value")?.as_str()?;
+    (object.len() == 2 && object.get("_type")?.as_str()? == class).then(|| text.to_owned())
+}
+
+/// Returns the BASE class and the ISO 8601 text of a temporal `value`, the
+/// members of the object it is written as, or `None` for any other value.
+pub(crate) fn iso8601_written(value: &ElValue) -> Option<(&'static str, &str)> {
+    let class = iso8601_class(&value_type(value))?;
+    match value {
+        ElValue::Date(text)
+        | ElValue::Time(text)
+        | ElValue::DateTime(text)
+        | ElValue::Duration(text) => Some((class, text)),
+        _ => None,
+    }
 }
 
 /// A name the environment does not hold.
@@ -325,6 +367,11 @@ pub enum ValueError {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::disallowed_types,
+        reason = "the tests write each context value as the JSON set_json reads"
+    )]
+
     use openehr_lang::v1_1::el::types::ElType;
     use openehr_lang::v1_1::el::value::ElValue;
     use serde_json::json;
@@ -382,6 +429,128 @@ mod tests {
         ));
         assert!(matches!(
             read(&context, &json!("1.5")),
+            Err(ValueError::Json { .. })
+        ));
+    }
+
+    /// A context with one variable of each temporal type, named for it.
+    fn temporal() -> PlanContext {
+        let mut builder = PlanContext::builder();
+        for (name, ty) in [
+            ("on_day", ElType::Date),
+            ("at_instant", ElType::DateTime),
+            ("at_time", ElType::Time),
+            ("lasting", ElType::Duration),
+        ] {
+            assert!(builder.variable(name, ty, Origin::Workflow).is_ok());
+        }
+        builder.build().expect("four variables build")
+    }
+
+    fn read_temporal(name: &str, value: &serde_json::Value) -> Result<Option<ElValue>, ValueError> {
+        let context = temporal();
+        let mut values = ContextValues::new(&context);
+        values.set_json(name, value)?;
+        let key = VariableName::new(name).expect("an identifier");
+        Ok(values.values.get(&key).cloned())
+    }
+
+    #[test]
+    fn each_temporal_value_reads_from_its_typed_object() {
+        let cases = [
+            (
+                "on_day",
+                "Iso8601_date",
+                "2031-02-03",
+                ElValue::Date("2031-02-03".to_owned()),
+            ),
+            (
+                "at_instant",
+                "Iso8601_date_time",
+                "2031-02-03T04:05:06Z",
+                ElValue::DateTime("2031-02-03T04:05:06Z".to_owned()),
+            ),
+            (
+                "at_time",
+                "Iso8601_time",
+                "04:05:06",
+                ElValue::Time("04:05:06".to_owned()),
+            ),
+            (
+                "lasting",
+                "Iso8601_duration",
+                "PT7M",
+                ElValue::Duration("PT7M".to_owned()),
+            ),
+        ];
+        for (name, class, text, expected) in cases {
+            assert_eq!(
+                Some(expected),
+                read_temporal(name, &json!({"_type": class, "value": text}))
+                    .expect("the typed object reads"),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_date_as_a_plain_string_is_refused() {
+        assert!(matches!(
+            read_temporal("on_day", &json!("2031-02-03")),
+            Err(ValueError::Json { .. })
+        ));
+    }
+
+    #[test]
+    fn a_date_time_as_a_plain_string_is_refused() {
+        assert!(matches!(
+            read_temporal("at_instant", &json!("2031-02-03T04:05:06Z")),
+            Err(ValueError::Json { .. })
+        ));
+    }
+
+    #[test]
+    fn a_time_as_a_plain_string_is_refused() {
+        assert!(matches!(
+            read_temporal("at_time", &json!("04:05:06")),
+            Err(ValueError::Json { .. })
+        ));
+    }
+
+    #[test]
+    fn a_duration_as_a_plain_string_is_refused() {
+        assert!(matches!(
+            read_temporal("lasting", &json!("PT7M")),
+            Err(ValueError::Json { .. })
+        ));
+    }
+
+    #[test]
+    fn a_typed_object_naming_another_iso8601_class_is_refused() {
+        assert!(matches!(
+            read_temporal(
+                "on_day",
+                &json!({"_type": "Iso8601_date_time", "value": "2031-02-03"})
+            ),
+            Err(ValueError::Json { .. })
+        ));
+    }
+
+    #[test]
+    fn a_typed_object_with_a_member_the_class_does_not_define_is_refused() {
+        assert!(matches!(
+            read_temporal(
+                "lasting",
+                &json!({"_type": "Iso8601_duration", "value": "PT7M", "unit": "minutes"})
+            ),
+            Err(ValueError::Json { .. })
+        ));
+    }
+
+    #[test]
+    fn a_typed_object_with_no_type_is_refused() {
+        assert!(matches!(
+            read_temporal("at_time", &json!({"value": "04:05:06"})),
             Err(ValueError::Json { .. })
         ));
     }
