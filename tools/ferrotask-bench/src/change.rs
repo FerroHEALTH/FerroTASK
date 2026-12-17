@@ -211,18 +211,17 @@ impl ChangeSink for Arrivals {
     fn apply(
         &self,
         _tx: &mut PgConnection,
-        event: &ChangeEvent,
+        events: &[ChangeEvent],
     ) -> impl Future<Output = Result<(), FeedError>> + Send {
-        if event.seq.is_some() {
-            let now = Instant::now();
-            let mut arrived = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            for vo_id in event
-                .versions
-                .iter()
-                .filter_map(|version| version.vo_id.clone())
-            {
-                arrived.entry(vo_id).or_insert(now);
-            }
+        let now = Instant::now();
+        let mut arrived = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        for vo_id in events
+            .iter()
+            .filter(|event| event.seq.is_some())
+            .flat_map(|event| &event.versions)
+            .filter_map(|version| version.vo_id.clone())
+        {
+            arrived.entry(vo_id).or_insert(now);
         }
         std::future::ready(Ok(()))
     }

@@ -540,7 +540,7 @@ impl ChangeSink for Taken {
     fn apply(
         &self,
         _tx: &mut sqlx::PgConnection,
-        _event: &ChangeEvent,
+        _events: &[ChangeEvent],
     ) -> impl Future<Output = Result<(), FeedError>> + Send {
         std::future::ready(Ok(()))
     }

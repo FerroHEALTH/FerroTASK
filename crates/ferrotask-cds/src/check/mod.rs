@@ -19,10 +19,10 @@ mod terminology;
 use ferrotask_engine::retrieve::compile::CompiledRequirement;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 
-use crate::lifecycle::LifecycleState;
 use crate::load::LoadContext;
 use crate::refusal::{Findings, LoadCode};
 use crate::set::ModuleSet;
+use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_tp::id::{ModuleIdParts, module_id};
 
 /// What every check reads: the module, its parsed identifier, its canonical
@@ -50,7 +50,11 @@ impl<'a> Ctx<'a> {
         Self {
             module,
             id: module_id(&module.id.value).ok(),
-            state: LifecycleState::of(module),
+            // NOTE: CDS 3.0.0 draft master03, `Inv_lifecycle_state`: a value outside the five reads as no state, which `L-LIFECYCLE-TEXT` refuses.
+            state: module
+                .description
+                .as_deref()
+                .and_then(|description| LifecycleState::named(&description.lifecycle_state)),
             canonical,
             context,
             loaded,

@@ -1875,20 +1875,20 @@ identifier that resolves to the subject (8.1) is stored encrypted under
 that EHR's own key from `subject_key` (AES-256-GCM, a fresh 256-bit key
 per EHR on first use, each sealed value naming its algorithm, section 26).
 The key row is found by an HMAC of the EHR id under the lookup key, a
-deployment secret, and records that lookup key's id. Before it creates a
-row, the application role opens a short transaction of its own, before the
-evaluation's CDR calls. In it the role takes the subject-key lock in
-shared mode (`pg_advisory_xact_lock_shared`), reads the current lookup key
-id from the `lookup_key` row, and takes a per-subject advisory lock keyed
-by the first 64 bits of the EHR id's HMAC under that key. It then searches
-under every retained lookup key, so one EHR never gets two rows across key
-versions, and two evaluations of one new EHR on two replicas create one
-row. A lookup-key rotation takes the subject-key lock in exclusive mode
-(section 25.9), so the current key never changes under an insert; a
-replica that does not hold the named key refuses with a typed error. Two
-EHRs whose lock keys collide only wait for each other. FerroTASK's own
-design. The row also holds the EHR id encrypted under its own key. Every
-other row names the key by its random key id.
+deployment secret, and records that lookup key's id. An evaluation makes a
+row in a short transaction of its own before its CDR calls, the change lane
+the keys of a page of commits in the page's transaction, so a page that
+rolls back leaves none. Either takes the subject-key lock in shared mode
+(`pg_advisory_xact_lock_shared`), reads the current lookup key id from the
+`lookup_key` row, takes the per-subject advisory lock of each EHR (the
+first 64 bits of its HMAC under that key) in lock-key order, and finds or
+makes every key in one statement that searches under every retained lookup
+key, so one EHR never gets two rows, across key versions or replicas. A
+lookup-key rotation takes the subject-key lock in exclusive mode (section
+25.9), so the current key never changes under an insert; a replica that
+does not hold the named key refuses with a typed error. Two EHRs whose
+lock keys collide only wait for each other. FerroTASK's own design. The
+row seals its EHR id under its own key; other rows name the key by id.
 
 The per-EHR keys are stored wrapped under a key-encryption key that is
 never in the database or its backups. FerroTASK takes it through
@@ -3829,7 +3829,7 @@ the testkit are not published. FerroTASK's own design, the family's practice.
 | `crates/ferrotask-store` | the PostgreSQL store (18 or 19): the schema files, artefacts, approvals, grants, deployments, the execution records with their scopes, proposals and holds, transitions, durable timers, the watch index, history and decision records with their hash chain, the journal, commit points, retention, erasure and restore | hand-written |
 | `crates/ferrotask-cdr` | the CDR port's ITS-REST adapter over `openehr-its` `rest-client`, the AQL compilation of bindings into `openehr-query` trees, composition building through `openehr-sdt`, the change-feed reader and the AQL poller, commit points with reconciliation | hand-written |
 | `crates/ferrotask-cds-hooks` | the CDS Hooks 2.0.1 discovery, request, response, card and feedback types | hand-written |
-| `crates/ferrotask-operator-api` | the operator documents and every runtime settings group schema of section 25.11 as serde types, shared by the server and the console, linking `serde`, `serde_json`, `serde_path_to_error` and `ferrohealth-smart` with its `jws-algorithm` feature alone (its `boundary` test) | hand-written |
+| `crates/ferrotask-operator-api` | the operator documents, the five lifecycle states of an artefact (which the console and `ferrotask-cds` read) and every runtime settings group schema of section 25.11 as serde types, shared by the server and the console, linking `serde`, `serde_json`, `serde_path_to_error` and `ferrohealth-smart` with its `jws-algorithm` feature alone (its `boundary` test) | hand-written |
 | `app/ferrotask-server` | the binary `ferrotask`: `serve`, `config check`, `healthcheck`, `artefact check`, `artefact sign`, `migrate` (the store schema, then the runtime settings of section 25.11), and the separately credentialled jobs of section 8.5: `retention run` (retention role), `anchor sign`, `restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` (signer role), `verify` and `restore-report`, and `erasure run --ehr <id>`, `erasure run --pending`, `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay` (privacy role), and `keys journal-key`, `keys journal-certificates`, `keys anchor-key`, `keys publication-key` and `keys rotate-lookup`; the REST API, CDS Hooks, the scheduler, the SMART resource server, the audit lane, the terminology port's adapter over `ferrobridge-term`, on the family crates of section 24 | hand-written |
 | `app/ferrotask-console` | the binary `ferrotask-console`, the console of section 12 on FerroUI and `ferrohealth-session`, in two areas: definitions (the artefacts with their approvals, grants and load report; planned: the plan graph, #88, and authoring, #1036) and operations: the instance pages, settings with their change requests and the first start, the halts with their held commit points, deployments, queues, rates and the audit, linking `ferrotask-operator-api` alone among the workspace crates (its `boundary` test), and for the planned pages the draft models of `openehr-proc` and `openehr-cds` | hand-written |
 | `tools/ferrotask-testkit` | the fixture CDR adapter, the fixture terminology adapter, the corpus runners, the clock sidecars, containers (PostgreSQL 19 or 18 and the reference CDR, each image by digest) behind an end-to-end gate, and the seeding of the reference CDR from FerroTASK's own template | test support |
