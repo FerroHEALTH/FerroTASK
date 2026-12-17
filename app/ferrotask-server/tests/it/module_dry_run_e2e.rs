@@ -84,10 +84,7 @@ async fn a_module_that_would_load_answers_an_empty_report_and_is_not_stored() {
     let before = held(&case).await;
     let (status, report) = case.post("/definition?dry_run=true", &module()).await;
     assert_eq!(StatusCode::OK, status, "{report}");
-    assert_eq!(
-        json!({"refusals": [], "pointers": [], "messages": []}),
-        report
-    );
+    assert_eq!(json!({"_type": "VALIDATION_REPORT"}), report);
     assert_eq!(
         before,
         held(&case).await,

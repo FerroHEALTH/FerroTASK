@@ -28,7 +28,7 @@ use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use crate::api::approvals::family;
 use crate::api::binding;
 use crate::api::definitions::{
-    Finding, Loading, Stored, ValidationReport, store, stored, version_label,
+    Finding, Loading, Stored, store, stored, validation_report, version_label,
 };
 use crate::api::error::{ApiError, Terminology, cds, proc};
 use crate::api::{Principal, Shared};
@@ -264,7 +264,7 @@ pub(super) async fn validate(
         // NOTE: CDS 3.0.0 draft master10, "The evaluation service": other content under the identifier is no load check, so the report does not name it.
         Ok(_) | Err(LoadFailure::Conflict { .. }) => Vec::new(),
     };
-    Ok(binding::read(&ValidationReport::of(&findings), None))
+    Ok(binding::read(&validation_report(&findings), None))
 }
 
 impl From<&ferrotask_cds::refusal::Refusal> for Finding {

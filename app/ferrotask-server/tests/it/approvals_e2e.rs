@@ -98,10 +98,16 @@ async fn an_artefact_is_approved_and_retired_through_the_rest_api() {
     Box::pin(through_the_routes()).await;
 }
 
-/// The rule and pointer of each refusal a `VALIDATION_REPORT` answers.
+/// The rule and pointer of each refusal a `VALIDATION_REPORT` answers; a
+/// report with no refusal holds no list (PROC 2.0.0 draft, `VALIDATION_REPORT`).
 fn rules(validated: &Value) -> Vec<String> {
-    let codes = validated["refusals"].as_array().unwrap();
-    let pointers = validated["pointers"].as_array().unwrap();
+    let list = |member: &str| {
+        validated
+            .get(member)
+            .map_or_else(Vec::new, |list| list.as_array().unwrap().clone())
+    };
+    let codes = list("refusals");
+    let pointers = list("pointers");
     codes
         .iter()
         .zip(pointers)
