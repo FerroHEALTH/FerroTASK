@@ -26,6 +26,8 @@ base64.workspace = true
 ferrohealth-openpgp-pq.workspace = true
 ferrotask-cds-hooks = { path = "../ferrotask-cds-hooks" }
 ferrotask-engine = { path = "../ferrotask-engine" }
+# The five lifecycle states of an artefact, shared with the console.
+ferrotask-operator-api = { path = "../ferrotask-operator-api" }
 ferrotask-tp = { path = "../ferrotask-tp" }
 hex.workspace = true
 jiff.workspace = true
