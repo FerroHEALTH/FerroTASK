@@ -49,6 +49,9 @@ secrecy.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
+# The per-request memo of an API caller's exchange (docs/architecture.md
+# section 9.5).
+tokio = { workspace = true, features = ["sync"] }
 url.workspace = true
 # The X-Request-Id each call carries.
 uuid = { workspace = true, features = ["v7"] }

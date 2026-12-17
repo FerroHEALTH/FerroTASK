@@ -83,10 +83,16 @@ person (RFC 8693) at the CDR's authorization server. Set
 `[credentials.onward]`, `ferrohealth-smart`'s onward table naming that
 server and the CDR's audience; FerroTASK authenticates to it as the
 `[credentials.service_cdr]` client with `private_key_jwt`. The scope it asks
-for is the `cdr` runtime setting's `scope_ceiling`, and with no ceiling a
-person's call reads nothing. A caller's token must come from that
-authorization server, and a refused exchange is never retried under the
-service identity.
+for is the `cdr` runtime setting's `scope_ceiling`. The exchange happens
+when a request first reaches the CDR, at most once per request, so a route
+that never reaches the CDR (the settings, their change requests, the halts
+and the operator reads) answers without one. At first start the `cdr`
+setting names no ceiling: a signed-in administrator reads and changes the
+settings to set it, and until then every person's call to the CDR answers
+`502` with `P-CDR` and reads nothing. A caller's token must come from that
+authorization server, or a route that reaches the CDR answers `403`; a
+refused exchange answers `502` with the authorization server's status in
+`upstream_status`, and is never retried under the service identity.
 
 Where the CDR has no feed, or no reader is set, FerroTASK polls with AQL
 over `commit_audit/time_committed` through one stored query it registers,
