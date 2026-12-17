@@ -618,7 +618,6 @@ async fn answer(server: &MockServer, route: String, body: String) {
 pub(crate) async fn mount(server: &MockServer) {
     let (deployments, queues, rates, actions) = operations();
     let reads = [
-        (format!("{REST}/definition"), json(&artefacts())),
         (
             format!("{OPERATOR}/work_plan_execution"),
             json(&executions()),
@@ -643,6 +642,16 @@ pub(crate) async fn mount(server: &MockServer) {
     for (route, body) in reads {
         answer(server, route, body).await;
     }
+    // The listing holds every artefact on its first page and none past it, as the
+    // server pages it by offset.
+    Mock::given(method("GET"))
+        .and(path(format!("{REST}/definition")))
+        .and(query_param("offset", "0"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(json(&artefacts())))
+        .with_priority(1)
+        .mount(server)
+        .await;
+    answer(server, format!("{REST}/definition"), String::from("[]")).await;
     let earlier = earlier_work_plan();
     for (id, text, state) in [
         (WORK_PLAN, WORK_PLAN_JSON, "development"),
