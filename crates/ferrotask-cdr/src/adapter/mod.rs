@@ -36,9 +36,7 @@ use openehr_its::rest::generated::ehr::NewContribution;
 use openehr_its::rest::generated::query::client::{
     QueryClient, QueryExecuteStoredQueryVersionBodyOutcome,
 };
-use openehr_its::rest::generated::query::{
-    Query as StoredQueryBody, QueryExecuteStoredQueryVersionBodyParams, ResultSet,
-};
+use openehr_its::rest::generated::query::{QueryExecuteStoredQueryVersionBodyParams, ResultSet};
 use openehr_its::rest::stored_query::{QualifiedQueryName, VersionPattern};
 use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
@@ -589,7 +587,7 @@ impl ItsRestCdr {
         };
         let operation = Operation::StoredQuery;
         let (qualified_query_name, version) = stored_query_id(operation, &request.query)?;
-        let body = StoredQueryBody {
+        let body = openehr_its::rest::generated::query::Query {
             offset: paging(request.offset),
             fetch: paging(request.fetch),
             query_parameters: parameters(request),

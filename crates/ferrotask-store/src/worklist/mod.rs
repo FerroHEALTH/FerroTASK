@@ -30,7 +30,7 @@ use paging::paged;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use ferrotask_engine::worklist::{self as rules, Priority};
+use ferrotask_engine::worklist::Priority;
 use ferrotask_engine::{perform, phase};
 use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
 use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
@@ -81,7 +81,7 @@ pub enum WorklistError {
     /// A `due_before`, `due_time` or `available_time` is no RFC 3339
     /// instant.
     #[error(transparent)]
-    Order(#[from] rules::WorklistError),
+    Order(#[from] ferrotask_engine::worklist::WorklistError),
     /// A subject key of the page does not open.
     #[error(transparent)]
     Subject(#[from] SubjectError),
@@ -190,13 +190,13 @@ pub(crate) fn task_columns(
         .map(|owner| serde_json::to_vec(owner).map(|json| deployment(OWNER, &json)))
         .transpose()?;
     let owner_ref_index = owner
-        .and_then(rules::party_ref)
+        .and_then(ferrotask_engine::worklist::party_ref)
         .map(|party| party_key(&party.namespace, &party.id).map(|key| deployment(OWNER_REF, &key)))
         .transpose()?;
     let focus_index = task
         .focus
         .as_deref()
-        .and_then(rules::focus_party)
+        .and_then(ferrotask_engine::worklist::focus_party)
         .map(|(namespace, id)| party_key(namespace, id).map(|key| subject(PARTY, &key)))
         .transpose()?;
     let indexed = owner_index.is_some() || owner_ref_index.is_some() || focus_index.is_some();
@@ -267,7 +267,7 @@ pub(crate) fn subject_index(
     execution: &WorkPlanExecution,
     key: Option<&SubjectKey>,
 ) -> Result<SubjectIndex, ExecutionError> {
-    let Some(party) = rules::party_ref(&execution.subject) else {
+    let Some(party) = ferrotask_engine::worklist::party_ref(&execution.subject) else {
         return Ok(SubjectIndex {
             index: None,
             algorithm: None,
@@ -397,7 +397,7 @@ pub async fn definitions(
                 continue;
             }
             let refined = perform::refined(item, &task_definitions);
-            let performer = rules::performer(item, refined);
+            let performer = ferrotask_engine::worklist::performer(item, refined);
             let roles = performer
                 .and_then(|performer| performer.roles.as_ref())
                 .into_iter()
@@ -414,7 +414,7 @@ pub async fn definitions(
                     .map(code)
                     .transpose()
                     .map_err(WorklistError::Json)?,
-                coordination: rules::coordination(item, refined),
+                coordination: ferrotask_engine::worklist::coordination(item, refined),
             });
         }
     }
@@ -708,7 +708,7 @@ pub async fn page(
         .first()
         .map_or((None, false), |row| (row.total, row.unread));
     if unread {
-        return Err(rules::WorklistError::Instant.into());
+        return Err(ferrotask_engine::worklist::WorklistError::Instant.into());
     }
     let total = match total {
         Some(total) => {

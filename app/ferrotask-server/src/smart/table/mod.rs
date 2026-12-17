@@ -23,9 +23,8 @@ use std::sync::LazyLock;
 use ferrohealth_smart::openehr::smart_scopes::{Extension, Families, Permission};
 use http::Method;
 
-use crate::api::BASE as API;
+use crate::api;
 use crate::api::error::Terminology;
-use crate::api::operator::BASE as OPERATOR;
 
 mod rules;
 
@@ -164,9 +163,9 @@ pub enum Resource {
 /// The API a route is served under.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Surface {
-    /// The REST API, the drafts' binding under [`API`].
+    /// The REST API, the drafts' binding under [`api::BASE`].
     Rest,
-    /// The operator API of section 12 under [`OPERATOR`], outside the binding.
+    /// The operator API of section 12 under [`api::operator::BASE`], outside the binding.
     Operator,
 }
 
@@ -175,8 +174,8 @@ impl Surface {
     #[must_use]
     pub const fn base(self) -> &'static str {
         match self {
-            Self::Rest => API,
-            Self::Operator => OPERATOR,
+            Self::Rest => api::BASE,
+            Self::Operator => api::operator::BASE,
         }
     }
 }
@@ -304,7 +303,8 @@ pub fn place(method: &Method, template: Option<&str>, relative: &str) -> Place {
 
 #[cfg(test)]
 mod tests {
-    use super::{API, FAMILIES, Family, OPERATOR, Place, RULES, Resource, Roles, Surface, place};
+    use super::{FAMILIES, Family, Place, RULES, Resource, Roles, Surface, place};
+    use crate::api;
     use http::Method;
 
     #[test]
@@ -320,18 +320,18 @@ mod tests {
 
     #[test]
     fn a_route_takes_its_rule_by_its_template_and_method() {
-        let route = format!("{API}/task_execution/{{uid}}/transition");
+        let route = format!("{}/task_execution/{{uid}}/transition", api::BASE);
         let Place::Rule(rule) = place(&Method::POST, Some(&route), &route) else {
             panic!("a task route has its rule");
         };
         assert_eq!(Family::Task, rule.family);
         assert_eq!("user/task-*.u", rule.example_scope());
-        let read = format!("{API}/work_plan_execution");
+        let read = format!("{}/work_plan_execution", api::BASE);
         let Place::Rule(rule) = place(&Method::HEAD, Some(&read), &read) else {
             panic!("a HEAD reads as a GET");
         };
         assert_eq!(Resource::Every, rule.resource);
-        let definition = format!("{API}/definition/{{definition_id}}");
+        let definition = format!("{}/definition/{{definition_id}}", api::BASE);
         let Place::Rule(rule) = place(&Method::GET, Some(&definition), &definition) else {
             panic!("a definition read has its rule");
         };
@@ -343,13 +343,13 @@ mod tests {
 
     #[test]
     fn an_unnamed_route_under_the_api_fails_closed() {
-        let unknown = format!("{API}/unlisted");
+        let unknown = format!("{}/unlisted", api::BASE);
         assert_eq!(Place::Unknown, place(&Method::GET, None, &unknown));
         assert_eq!(
             Place::Unknown,
             place(&Method::DELETE, Some(&unknown), &unknown)
         );
-        let task = format!("{API}/task_execution/{{uid}}");
+        let task = format!("{}/task_execution/{{uid}}", api::BASE);
         assert_eq!(Place::Unknown, place(&Method::DELETE, Some(&task), &task));
     }
 
@@ -365,19 +365,23 @@ mod tests {
         );
         assert_eq!(
             Place::Outside,
-            place(&Method::GET, None, &format!("{API}0/task_execution"))
+            place(
+                &Method::GET,
+                None,
+                &format!("{}0/task_execution", api::BASE)
+            )
         );
     }
 
     #[test]
     fn an_operator_route_needs_admin_operator_read_and_the_operator_role() {
-        let route = format!("{OPERATOR}/work_plan_execution/{{uid}}");
+        let route = format!("{}/work_plan_execution/{{uid}}", api::operator::BASE);
         let Place::Rule(rule) = place(&Method::GET, Some(&route), &route) else {
             panic!("an operator route has its rule");
         };
         assert_eq!(Roles::Operator, rule.roles);
         assert_eq!("user/admin-operator.r", rule.example_scope());
-        let rest = format!("{API}/work_plan_execution/{{uid}}");
+        let rest = format!("{}/work_plan_execution/{{uid}}", api::BASE);
         let Place::Rule(rest) = place(&Method::GET, Some(&rest), &rest) else {
             panic!("the REST route keeps its own rule");
         };
@@ -392,7 +396,7 @@ mod tests {
             );
             assert_eq!(Resource::Area("operator"), rule.resource, "{}", rule.route);
         }
-        let unknown = format!("{OPERATOR}/unlisted");
+        let unknown = format!("{}/unlisted", api::operator::BASE);
         assert_eq!(
             Place::Unknown,
             place(&Method::GET, Some(&unknown), &unknown)
@@ -406,7 +410,7 @@ mod tests {
 
     #[test]
     fn options_on_the_base_takes_no_token_and_nothing_else_is_public() {
-        let Place::Rule(rule) = place(&Method::OPTIONS, Some(API), API) else {
+        let Place::Rule(rule) = place(&Method::OPTIONS, Some(api::BASE), api::BASE) else {
             panic!("OPTIONS on the base has its rule");
         };
         assert_eq!(Resource::Public, rule.resource);
@@ -417,7 +421,7 @@ mod tests {
             .map(|rule| (rule.method.clone(), rule.route))
             .collect();
         assert_eq!(vec![(Method::OPTIONS, "/")], public);
-        let definition = format!("{API}/definition");
+        let definition = format!("{}/definition", api::BASE);
         assert_eq!(
             Place::Unknown,
             place(&Method::OPTIONS, Some(&definition), &definition)

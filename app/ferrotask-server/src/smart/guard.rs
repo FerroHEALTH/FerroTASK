@@ -35,7 +35,7 @@ use crate::settings::rights::{Person, Role};
 use crate::settings::snapshot::SettingsCache;
 use crate::smart::Smart;
 use crate::smart::table::{self, Place, Resource, Roles, Rule};
-use ferrotask_operator_api::settings::schema::Roles as RoleClaims;
+use ferrotask_operator_api::settings::schema;
 
 /// The detail of a request that carries no valid access token.
 pub const UNAUTHENTICATED: &str = "the request carries no valid access token for this server";
@@ -51,11 +51,11 @@ pub const UNAVAILABLE: &str =
 pub trait Roster: Send + Sync + 'static {
     /// Returns the current role claims; none set while the settings cannot
     /// be served.
-    fn roles(&self) -> RoleClaims;
+    fn roles(&self) -> schema::Roles;
 }
 
 impl Roster for SettingsCache {
-    fn roles(&self) -> RoleClaims {
+    fn roles(&self) -> schema::Roles {
         // NOTE: docs/architecture.md section 25.11: settings that cannot be served grant no runtime role.
         self.current()
             .map_or_default(|snapshot| snapshot.groups().roles.clone())
@@ -69,13 +69,13 @@ pub struct RoleMap {
     /// The role that names an administrator.
     administrator: Option<String>,
     /// The runtime role claims.
-    claims: RoleClaims,
+    claims: schema::Roles,
 }
 
 impl RoleMap {
     /// Returns the role map of `administrator` and `claims`.
     #[must_use]
-    pub const fn new(administrator: Option<String>, claims: RoleClaims) -> Self {
+    pub const fn new(administrator: Option<String>, claims: schema::Roles) -> Self {
         Self {
             administrator,
             claims,

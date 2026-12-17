@@ -24,12 +24,12 @@ use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::group::choice::Guards;
 use ferrotask_engine::group::choice::{self, Choice};
 use ferrotask_engine::group::guards;
-use ferrotask_engine::history::{self, Attribution, Header, Move as HistoryMove};
+use ferrotask_engine::history::{self, Attribution, Header};
+use ferrotask_engine::lifecycle;
 use ferrotask_engine::lifecycle::{Cause, EngineMove, Item};
 use ferrotask_engine::moves::Stamp;
-use ferrotask_engine::moves::proposal::{self, Act as ProposalAct, Decided, Decider, Target};
+use ferrotask_engine::moves::proposal::{self, Decided, Decider, Target};
 use ferrotask_engine::phase::{self};
-use ferrotask_engine::{advance as engine_advance, lifecycle};
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::choice_group::ChoiceGroup;
@@ -53,7 +53,7 @@ use uuid::Uuid;
 use crate::execution::{self, ExecutionError, Stored};
 use crate::executor::ExecutorError;
 use crate::history::Head;
-use crate::moves::{self as store_moves, MoveError};
+use crate::moves::MoveError;
 use crate::scope::{self, Read, ScopeError};
 use crate::timing;
 use crate::transition::Recording;
@@ -452,7 +452,7 @@ pub(crate) async fn read_proposal(
     deciding: &Deciding<'_>,
     recording: Recording<'_>,
 ) -> Result<(Stored<Proposal>, Target, Arc<State>), ExecutorError> {
-    let stored = store_moves::proposal(tx, deciding.proposal)
+    let stored = crate::moves::proposal(tx, deciding.proposal)
         .await
         .map_err(|error| ExecutorError::Hold(Box::new(error)))?
         .ok_or_else(|| ExecutorError::Hold(Box::new(MoveError::NotFound)))?;
@@ -479,7 +479,7 @@ pub(crate) async fn read_proposal(
                     }
                     _ => None,
                 },
-                necessity: engine_advance::necessity(item),
+                necessity: ferrotask_engine::advance::necessity(item),
             }
         }
         None => Target::Scope,
@@ -493,7 +493,7 @@ async fn act<C: CdrPort + Sync>(
     cdr: &C,
     state: &State,
     proposal: &Proposal,
-    act: Option<ProposalAct>,
+    act: Option<proposal::Act>,
     deciding: &Deciding<'_>,
     recording: Recording<'_>,
 ) -> Result<(), ExecutorError> {
@@ -501,7 +501,7 @@ async fn act<C: CdrPort + Sync>(
     let attribution = Attribution::new(EventSource::Performer, Some(deciding.actor.clone()))?;
     let moved = match act {
         None => Vec::new(),
-        Some(ProposalAct::Choose(branch)) => {
+        Some(proposal::Act::Choose(branch)) => {
             apply(
                 tx,
                 cdr,
@@ -518,7 +518,7 @@ async fn act<C: CdrPort + Sync>(
             .await?
             .1
         }
-        Some(ProposalAct::Task(step)) => {
+        Some(proposal::Act::Task(step)) => {
             let (task, row_version) = state
                 .task(&proposal.target)
                 .map(|(task, row_version)| (task.clone(), row_version))
@@ -527,7 +527,7 @@ async fn act<C: CdrPort + Sync>(
             let header = Header::new(deciding.now, attribution);
             let time = header.time().clone();
             let checked = history::transition(
-                &HistoryMove {
+                &history::Move {
                     item: Item::Task(state.facts(&task)?),
                     from: &task.state,
                     verb: &step.verb,
@@ -568,16 +568,16 @@ async fn act<C: CdrPort + Sync>(
             .await?;
             vec![moved]
         }
-        Some(ProposalAct::Scope) => {
+        Some(proposal::Act::Scope) => {
             timing::conditions::confirmed(tx, proposal, attribution, deciding.now, recording)
                 .await?
         }
-        Some(ProposalAct::Priority(_)) => {
+        Some(proposal::Act::Priority(_)) => {
             timing::priority::confirmed(tx, proposal, attribution, deciding.now, recording).await?;
             Vec::new()
         }
         // NOTE: PROC 2.0.0 draft, PROPOSAL: a confirmed dispatch sends its arguments, which only the dispatch lane can.
-        Some(ProposalAct::Dispatch(_)) => return Err(ExecutionError::Inconsistent.into()),
+        Some(proposal::Act::Dispatch(_)) => return Err(ExecutionError::Inconsistent.into()),
     };
     crate::executor::task::after_moves(tx, cdr, execution_id, moved, deciding.now, recording)
         .await?;
@@ -661,7 +661,7 @@ async fn decide<C: CdrPort + Sync>(
     state: &State,
     recording: Recording<'_>,
 ) -> Result<Head, ExecutorError> {
-    let head = store_moves::decide(
+    let head = crate::moves::decide(
         tx,
         &decided.proposal,
         stored.row_version,

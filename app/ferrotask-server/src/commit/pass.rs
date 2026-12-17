@@ -15,7 +15,7 @@ use ferrotask_cdr::commit::point::Outcome;
 use ferrotask_cdr::error::CdrError;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
 use ferrotask_store::commit::lease::{self, Lease};
-use ferrotask_store::commit::{self as store, Claimed, Next, Opened, State};
+use ferrotask_store::commit::{self, Claimed, Next, Opened, State};
 use ferrotask_store::halt::in_force;
 use serde_json::value::RawValue;
 use uuid::Uuid;
@@ -206,7 +206,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             class: kept.class,
             request_id: kept.request_id.as_deref(),
         };
-        store::record_attempt(
+        commit::record_attempt(
             &mut tx,
             &opened.subject,
             &claimed,
@@ -215,7 +215,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
         .await?;
         match &result {
             Ok(Ended::Commit(outcome)) => {
-                store::committed(
+                commit::committed(
                     &mut tx,
                     &opened.subject,
                     claimed.commit_id,
@@ -234,7 +234,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
                     .await?;
                 }
             }
-            Ok(Ended::Held) => store::hold(&mut tx, claimed.commit_id, &kept.as_failure()).await?,
+            Ok(Ended::Held) => commit::hold(&mut tx, claimed.commit_id, &kept.as_failure()).await?,
             Err(_) => {
                 let next = if claimed.state == State::CommitPending || self.backoff.exhausted(made)
                 {
@@ -242,7 +242,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
                 } else {
                     Next::Retry(self.backoff.delay(made, (self.draw)()))
                 };
-                store::failed(&mut tx, claimed.commit_id, &kept.as_failure(), next).await?;
+                commit::failed(&mut tx, claimed.commit_id, &kept.as_failure(), next).await?;
             }
         }
         tx.commit().await?;

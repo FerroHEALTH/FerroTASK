@@ -22,7 +22,7 @@ use axum::http::StatusCode;
 use ferrobridge_term::client::Client;
 use ferrobridge_term::error::{Error, Outcome, UpstreamError};
 use ferrobridge_term::outcome::{SubsumesOutcome, ValidateOutcome, ValidationDetails};
-use ferrobridge_term::request::{Coded, Subsumption as SubsumptionRequest, Validation};
+use ferrobridge_term::request::{Coded, Subsumption, Validation};
 use ferrotask_cds::evaluate::terminology::{Answer, Function, Question, TerminologyServer};
 
 /// A terminology call that did not reach an answer the operation states.
@@ -228,7 +228,7 @@ impl TerminologyServer for ServerTerminology {
                     })
                 }
                 (function, _, Some(b)) if function != Function::InValueSet => {
-                    let mut request = SubsumptionRequest::new(&a.system, &a.code, &b.code);
+                    let mut request = Subsumption::new(&a.system, &a.code, &b.code);
                     if let Some(version) = &a.version {
                         request = request.with_version(version);
                     }

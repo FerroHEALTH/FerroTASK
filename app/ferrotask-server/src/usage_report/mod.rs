@@ -28,7 +28,7 @@ use ferrohealth_usage_report::window::Window;
 use tokio::task::JoinHandle;
 
 use crate::config::Profile;
-use crate::indicator::{NAME as STORE, SETTINGS};
+use crate::indicator::{self, SETTINGS};
 use crate::usage_report::status::Status;
 
 /// What the boot line says about the report.
@@ -136,7 +136,7 @@ async fn status_of(state: &Reported) -> Status {
     };
     Status {
         profile: state.profile.into(),
-        store_ok: up(STORE),
+        store_ok: up(indicator::NAME),
         settings_ok: up(SETTINGS),
     }
 }

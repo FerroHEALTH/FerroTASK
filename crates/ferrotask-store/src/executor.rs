@@ -25,7 +25,7 @@ use ferrotask_engine::condition::outcome;
 use ferrotask_engine::execution::{Act, EndError, OpenTask, ReplaceError, RetryError, Work};
 use ferrotask_engine::focus;
 use ferrotask_engine::group::discretionary::AdditionRefusal;
-use ferrotask_engine::halt::Halts as EngineHalts;
+use ferrotask_engine::halt::Halts;
 use ferrotask_engine::history::{EventRefusal, Pending};
 use ferrotask_engine::lifecycle::{self, Commits, Enclosing};
 use ferrotask_engine::perform::TransitionRefusal;
@@ -255,12 +255,12 @@ impl From<ReplaceError> for ExecutorError {
 }
 
 /// Returns the engine's view of the halts in force.
-async fn halts(tx: &mut PgConnection) -> Result<EngineHalts, HaltError> {
+async fn halts(tx: &mut PgConnection) -> Result<Halts, HaltError> {
     let stored = halt::in_force(tx).await?;
     let mut halts = if stored.all() {
-        EngineHalts::global()
+        Halts::global()
     } else {
-        EngineHalts::none()
+        Halts::none()
     };
     for hash in &stored.artefacts {
         halts = halts.with_artefact(hex::encode(hash));

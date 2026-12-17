@@ -9,9 +9,9 @@
 
 use std::collections::BTreeSet;
 
+use openehr_lang::v1_1::el;
 use openehr_lang::v1_1::el::ast::{Expr, ExprKind};
-use openehr_lang::v1_1::el::check::check as el_check;
-use openehr_lang::v1_1::el::types::{ElType, Operands, Scope as ElScope, TypeEnv};
+use openehr_lang::v1_1::el::types::{ElType, Operands, TypeEnv};
 use openehr_lang::v1_1::el::{ElInterval, ElLiteral, ElOperator, ElPrimitive};
 
 use crate::expression::scope::{Env, Scope, is_alias_type, is_context_feature};
@@ -256,8 +256,13 @@ struct Locals<'a> {
 }
 
 impl TypeEnv for Locals<'_> {
-    fn feature(&self, scope: ElScope<'_>, name: &str, args: Option<&[ElType]>) -> Option<ElType> {
-        if matches!(scope, ElScope::Context)
+    fn feature(
+        &self,
+        scope: el::types::Scope<'_>,
+        name: &str,
+        args: Option<&[ElType]>,
+    ) -> Option<ElType> {
+        if matches!(scope, el::types::Scope::Context)
             && args.is_none()
             && let Some((_, ty)) = self.locals.iter().rev().find(|(local, _)| local == name)
         {
@@ -297,7 +302,9 @@ pub(super) fn forms(tree: &Expr, env: &Env<'_>) -> Result<(), ExpressionError> {
 fn type_of(expr: &Expr, env: &Locals<'_>) -> Option<ElType> {
     // NOTE: no specification governs this: our own design; an operand that
     // does not type here is refused by the full check that follows.
-    el_check(expr, env).ok().filter(|ty| !is_alias_type(ty))
+    el::check::check(expr, env)
+        .ok()
+        .filter(|ty| !is_alias_type(ty))
 }
 
 fn is_point(ty: &ElType) -> bool {

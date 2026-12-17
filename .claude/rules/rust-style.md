@@ -176,7 +176,7 @@ more than one consumer stays a constant.
   event, a guideline rule outcome), with the specification's names.
 - **No `use X as Y` import renaming.** Fix the name at its definition, or
   qualify one at the use site. (A trait import as `use Trait as _;` is not a
-  rename.)
+  rename.) `scripts/checks/renaming-import.sh` refuses one in the guards job.
 - `std::sync::LazyLock` for statics. Edition 2024, resolver 3, `cargo fmt`
   clean.
 - Suppressions are `#[expect(lint, reason = "…")]` scoped to the smallest

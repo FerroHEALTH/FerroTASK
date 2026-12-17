@@ -17,7 +17,7 @@
 
 use std::sync::Arc;
 
-use ehds_logging::record::Outcome as Logged;
+use ehds_logging::record;
 use ferrotask_store::contest::{
     self, ContestError, Contested, Contesting, OpenContest, Outcome, Output, Reviewing,
 };
@@ -62,7 +62,7 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    const fn logged(&self) -> Logged {
+    const fn logged(&self) -> record::Outcome {
         match self {
             Self::Forbidden
             | Self::NoStatement
@@ -73,9 +73,9 @@ impl Refusal {
                 | ContestError::Contested
                 | ContestError::UnknownContest
                 | ContestError::Reviewed,
-            ) => Logged::MinorFailure,
+            ) => record::Outcome::MinorFailure,
             Self::SafeMode | Self::SinkUnavailable | Self::Unrecorded(_) | Self::Store(_) => {
-                Logged::SeriousFailure
+                record::Outcome::SeriousFailure
             }
         }
     }
@@ -320,7 +320,7 @@ async fn settle<T>(
     person: &Person,
     ended: Result<&T, &Refusal>,
 ) {
-    let logged = ended.map_or_else(Refusal::logged, |_| Logged::Success);
+    let logged = ended.map_or_else(Refusal::logged, |_| record::Outcome::Success);
     step::settle(
         place,
         step::access(taken, step::operator(person, None), logged),

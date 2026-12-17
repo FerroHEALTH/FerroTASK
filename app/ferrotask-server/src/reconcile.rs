@@ -22,7 +22,7 @@ use std::process::ExitCode;
 
 use ehds_logging::record::Outcome;
 use ferrohealth_server::run::Failure;
-use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
+use ferrotask_cdr::adapter::{self, ItsRestCdr};
 use ferrotask_cdr::credentials::ServiceToken;
 use ferrotask_cdr::existence::{Existence, ExistenceAnswer, MAX_IDS};
 use ferrotask_engine::cdr::EhrId;
@@ -108,8 +108,12 @@ fn client(identity: PrivacyCdr, base: url::Url) -> Result<ItsRestCdr, Failure> {
     let token = ServiceToken::new(identity.grant).map_err(|error| {
         Failure::from(error).with_context("the privacy role's CDR client does not build")
     })?;
-    ItsRestCdr::new(&CdrConfig::new(tls), move || Some(base.clone()), token)
-        .map_err(|error| Failure::from(error).with_context("the CDR client does not build"))
+    ItsRestCdr::new(
+        &adapter::Config::new(tls),
+        move || Some(base.clone()),
+        token,
+    )
+    .map_err(|error| Failure::from(error).with_context("the CDR client does not build"))
 }
 
 /// Asks the existence check about every subject, 100 a call, each call

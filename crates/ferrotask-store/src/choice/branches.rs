@@ -7,18 +7,16 @@
 use super::{Applying, apply, definition, ended};
 use crate::execution::{self};
 use crate::executor::ExecutorError;
-use crate::moves::{self as store_moves};
 use crate::timing;
 use crate::timing::conditions::proposals::Proposing;
 use crate::transition::Recording;
 use crate::unit::{State, Unit};
-use ferrotask_engine::advance as engine_advance;
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::condition::armed::Basis;
 use ferrotask_engine::group::aggregate::Progress;
 use ferrotask_engine::group::choice::{self, Choice};
 use ferrotask_engine::group::guards;
-use ferrotask_engine::history::{self, Attribution, Header, Move as HistoryMove};
+use ferrotask_engine::history::{self, Attribution, Header};
 use ferrotask_engine::lifecycle::{Cause, EngineMove, Item};
 use ferrotask_engine::moves::confirmation::Effect;
 use ferrotask_engine::moves::proposal::Target;
@@ -75,7 +73,7 @@ pub(super) async fn cancel_body(
         }
         let header = Header::new(now, Attribution::system());
         let step = history::transition(
-            &HistoryMove {
+            &history::Move {
                 item: Item::Task(state.facts(task)?),
                 from: &task.state,
                 verb: &TaskTransition::Cancel,
@@ -97,7 +95,8 @@ pub(super) async fn cancel_body(
         {
             continue;
         }
-        if let Some((moved, event)) = engine_advance::group_moved(inner, TaskState::Cancelled, now)?
+        if let Some((moved, event)) =
+            ferrotask_engine::advance::group_moved(inner, TaskState::Cancelled, now)?
         {
             items.push((ItemExecution::from(moved), Some(row_version)));
             events.push(event);
@@ -126,7 +125,7 @@ pub(super) async fn settle<C: CdrPort + Sync>(
     if group.chosen_branch.is_some() || ended(&group.state)? {
         return Ok(Vec::new());
     }
-    let pending = store_moves::pending(tx, execution_id, group.uid.value())
+    let pending = crate::moves::pending(tx, execution_id, group.uid.value())
         .await
         .map_err(|error| ExecutorError::Hold(Box::new(error)))?;
     if pending
@@ -264,7 +263,7 @@ async fn moved_group(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<(), ExecutorError> {
-    if let Some((moved, event)) = engine_advance::group_moved(group, to, now)? {
+    if let Some((moved, event)) = ferrotask_engine::advance::group_moved(group, to, now)? {
         timing::write(
             tx,
             execution_id,

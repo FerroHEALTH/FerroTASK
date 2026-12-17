@@ -7,7 +7,7 @@
 
 use openehr_lang::v1_1::el::ElOperator;
 use openehr_lang::v1_1::el::types::{ElType, Operands};
-use openehr_rm::v1_2::model as rm;
+use openehr_rm::v1_2::model;
 
 fn is_model(ty: &ElType, name: &str) -> bool {
     matches!(ty, ElType::Model(m) if m == name)
@@ -33,9 +33,9 @@ fn temporal(ty: &ElType) -> Option<ElType> {
 fn ordered_models(left: &ElType, right: &ElType) -> bool {
     match (left, right) {
         (ElType::Model(l), ElType::Model(r)) => {
-            rm::is_a(l, "DV_ORDERED")
-                && rm::is_a(r, "DV_ORDERED")
-                && (rm::is_a(l, r) || rm::is_a(r, l))
+            model::is_a(l, "DV_ORDERED")
+                && model::is_a(r, "DV_ORDERED")
+                && (model::is_a(l, r) || model::is_a(r, l))
         }
         _ => false,
     }

@@ -35,7 +35,6 @@ use super::{ended, read_by, task_definitions};
 use crate::artefact;
 use crate::execution::{self, ExecutionError};
 use crate::executor::ExecutorError;
-use crate::settings as stored_settings;
 use crate::timing::conditions::proposals::Proposing;
 use crate::transition::Recording;
 use crate::unit::{State, Unit};
@@ -226,7 +225,7 @@ async fn switch(tx: &mut PgConnection) -> Result<bool, ExecutorError> {
         #[serde(default)]
         unattended_clinical: bool,
     }
-    let row = stored_settings::current_in(tx, "automation")
+    let row = crate::settings::current_in(tx, "automation")
         .await
         .map_err(|error| ExecutorError::Setting(Box::new(error)))?;
     Ok(match row {

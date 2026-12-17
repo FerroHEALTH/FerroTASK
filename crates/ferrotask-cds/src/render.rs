@@ -20,7 +20,7 @@ use ferrotask_cds_hooks::response::{
 use openehr_cds::draft::cds_3_0::output::card_definition::CardDefinition;
 use openehr_cds::draft::cds_3_0::output::card_indicator::CardIndicator;
 use openehr_cds::draft::cds_3_0::output::link_kind::LinkKind;
-use openehr_cds::draft::cds_3_0::output::selection_behavior::SelectionBehavior as Selection;
+use openehr_cds::draft::cds_3_0::output::selection_behavior;
 use openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult;
 use uuid::Uuid;
 
@@ -189,9 +189,11 @@ fn render(
         .collect::<Result<Vec<_>, RenderError>>()?;
     let selection_behavior = match (suggestions.is_empty(), &card.selection_behavior) {
         (true, _) | (false, None) => None,
-        (false, Some(Selection::AtMostOne)) => Some(SelectionBehavior::AtMostOne),
-        (false, Some(Selection::Any)) => Some(SelectionBehavior::Any),
-        (false, Some(Selection::Other(_))) => {
+        (false, Some(selection_behavior::SelectionBehavior::AtMostOne)) => {
+            Some(SelectionBehavior::AtMostOne)
+        }
+        (false, Some(selection_behavior::SelectionBehavior::Any)) => Some(SelectionBehavior::Any),
+        (false, Some(selection_behavior::SelectionBehavior::Other(_))) => {
             return Err(RenderError::Value("selection behaviour"));
         }
     };

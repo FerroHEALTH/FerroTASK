@@ -41,7 +41,7 @@ use ferrotask_store::populate::{self, Populating};
 use ferrotask_store::seal::{Kek, SubjectKey};
 use ferrotask_store::subject;
 use ferrotask_store::transition::Recording;
-use ferrotask_store::worklist::{self as store, Offering, OpenTask};
+use ferrotask_store::worklist::{self, Offering, OpenTask};
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
 use openehr_proc::draft::proc_2_0::definition::call::Call;
@@ -140,7 +140,7 @@ pub struct Page {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Continuation {
     /// The place the next page starts after.
-    pub after: store::Place,
+    pub after: worklist::Place,
     /// The tasks the earlier pages considered.
     pub considered: usize,
 }
@@ -160,7 +160,7 @@ where
     Probe(#[source] Box<dyn std::error::Error + Send + Sync>),
     /// The store could not be read.
     #[error(transparent)]
-    Store(#[from] store::WorklistError),
+    Store(#[from] worklist::WorklistError),
     /// The offers of accepted suggestions' actions could not be read.
     #[error("the offers of accepted suggestions' actions could not be read")]
     Offers(#[source] Box<sqlx::Error>),
@@ -217,17 +217,17 @@ pub async fn query<K: Readable, R: Recheck>(
         .states
         .clone()
         .unwrap_or_else(|| DEFAULT_STATES.to_vec());
-    let viewing = store::Viewing::new(query.kek, query.viewer.party, query.viewer.roles)?;
+    let viewing = worklist::Viewing::new(query.kek, query.viewer.party, query.viewer.roles)?;
     let compartment = match query.compartment {
         Compartment::Every => None,
         Compartment::Ehr(None) => Some(Vec::new()),
-        Compartment::Ehr(Some(indexes)) => Some(store::compartment(pool, indexes).await?),
+        Compartment::Ehr(Some(indexes)) => Some(worklist::compartment(pool, indexes).await?),
     };
-    let definitions = store::definitions(pool, &states).await?;
+    let definitions = worklist::definitions(pool, &states).await?;
     let offered = hook::offers(pool, query.subject)
         .await
         .map_err(|error| WorklistError::Offers(Box::new(error)))?;
-    let selection = |after, count| store::Selection {
+    let selection = |after, count| worklist::Selection {
         filter: query.filter,
         states: &states,
         viewing: &viewing,
@@ -247,7 +247,7 @@ pub async fn query<K: Readable, R: Recheck>(
     };
     let mut total = None;
     for slice in 0..SLICES {
-        let page = store::page(
+        let page = worklist::page(
             pool,
             &definitions,
             &selection(paged.after, query.count && slice == 0),
@@ -278,7 +278,7 @@ pub async fn query<K: Readable, R: Recheck>(
 /// The entries a query has taken so far and where the next slice starts.
 struct Paged {
     entries: Vec<WorklistEntry>,
-    after: Option<store::Place>,
+    after: Option<worklist::Place>,
     considered: usize,
     next: Option<Continuation>,
 }
@@ -297,7 +297,7 @@ impl Paged {
     /// another slice is to be read.
     async fn take<R: Recheck>(
         &mut self,
-        page: &store::Page,
+        page: &worklist::Page,
         read: &Read,
         limit: usize,
         recheck: &R,
@@ -396,7 +396,7 @@ async fn offers_read<K: Readable, E: std::error::Error + 'static>(
     let key_ids: Vec<Uuid> = offered.iter().map(|offer| offer.key_id).collect();
     let ehrs: BTreeMap<Uuid, String> = subject::with_ehrs(pool, &key_ids, kek)
         .await
-        .map_err(|error| WorklistError::Store(store::WorklistError::Subject(error)))?
+        .map_err(|error| WorklistError::Store(worklist::WorklistError::Subject(error)))?
         .into_iter()
         .map(|(key, ehr)| (key.key_id(), ehr))
         .collect();
@@ -418,7 +418,7 @@ async fn entry<R: Recheck>(
 ) -> Result<WorklistEntry, WorklistError<R::Error>> {
     let task = &open.task;
     let item = phase::plan_item(&offering.definition, &task.item_id).ok_or(
-        store::WorklistError::Execution(ExecutionError::Inconsistent),
+        worklist::WorklistError::Execution(ExecutionError::Inconsistent),
     )?;
     let refined = perform::refined(item, &offering.task_definitions);
     let proposal = offering
@@ -624,7 +624,7 @@ mod tests {
         use serde_json::Value;
 
         use super::super::reads::ProbeError;
-        use super::super::{NoSystemCall, RecheckFailed, WorklistError, store};
+        use super::super::{NoSystemCall, RecheckFailed, WorklistError};
         use crate::api::error::ApiError;
 
         type Failed = WorklistError<RecheckFailed>;
@@ -704,8 +704,9 @@ mod tests {
 
         #[tokio::test]
         async fn a_store_failure_answers_p_unavailable() {
-            let error: Failed =
-                WorklistError::Store(store::WorklistError::Store(sqlx::Error::PoolTimedOut));
+            let error: Failed = WorklistError::Store(
+                ferrotask_store::worklist::WorklistError::Store(sqlx::Error::PoolTimedOut),
+            );
             let (status, body) = answered(&error).await;
             assert_eq!(StatusCode::SERVICE_UNAVAILABLE, status);
             assert_eq!("P-UNAVAILABLE", body["codes"][0]["code"], "{body}");

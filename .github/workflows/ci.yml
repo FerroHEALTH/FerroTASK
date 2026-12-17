@@ -126,7 +126,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard spec-pr changelog-released changelog-security changelog-structure release-window writing-style conflict-markers test-timing test-files generated-files one-form design-record doc-length ci-gates usage-report-off image-registry family-scripts pin-freshness crate-version-guard semver console-literals vex-shipped; do
+          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard spec-pr changelog-released changelog-security changelog-structure release-window writing-style conflict-markers test-timing test-files generated-files one-form renaming-import design-record doc-length ci-gates usage-report-off image-registry family-scripts pin-freshness crate-version-guard semver console-literals vex-shipped; do
             bash "scripts/checks/$guard.sh" --self-test
           done
       - name: self-tests / The apt install reads the Ubuntu sources under any name, writes one where a runner has none, and refuses without a keyring or a release
@@ -353,6 +353,9 @@ jobs:
       - name: one-form
         if: ${{ !cancelled() }}
         run: bash scripts/checks/one-form.sh
+      - name: renaming-import
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/renaming-import.sh
       - name: design-record
         if: ${{ !cancelled() }}
         run: bash scripts/checks/design-record.sh

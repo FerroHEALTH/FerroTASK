@@ -18,7 +18,7 @@ use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 
 use super::{
     Definitions, OWNER_REF, Offering, OpenTask, PARTY, Place, SEEN, Selection, WorklistError, code,
-    located, party_key, rules,
+    located, party_key,
 };
 use crate::execution::{self, ExecutionError, ItemRow, WorkPlanRow};
 use crate::seal::{Kek, SubjectKey, clear_index};
@@ -110,7 +110,7 @@ impl Filtering {
             let before: jiff::Timestamp = before
                 .value
                 .parse()
-                .map_err(|_not_an_instant| rules::WorklistError::Instant)?;
+                .map_err(|_not_an_instant| ferrotask_engine::worklist::WorklistError::Instant)?;
             filtering.due_before = Some((before.as_second(), before.subsec_nanosecond()));
         }
         Ok(filtering)
