@@ -15,7 +15,7 @@ use tempfile::NamedTempFile;
 use tokio::io::{AsyncBufReadExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdout, Command};
 
-use crate::screenshots::{WAIT, workspace};
+use crate::browser::{WAIT, workspace};
 
 /// The environment variable naming the chromedriver binary, when it is not
 /// the one in [`installed`], or else [`CHROMEDRIVER`] on `PATH`.

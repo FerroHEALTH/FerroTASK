@@ -23,9 +23,9 @@ use serde_json::{Value, json};
 
 use crate::api_e2e::{Case, case, code, send, serve_as};
 use crate::cds_binding_e2e::{request, served};
-use crate::commit_e2e::adapter;
 use crate::hooks_e2e::{Bed, SERVICE, deployment};
 use crate::hooks_module::{signed, uploaded};
+use crate::reference_cdr_e2e::adapter;
 use crate::settings_e2e::{admitted, deviates_on_ehrbase};
 
 /// The note module in development, the state a move to `rejected` leaves.

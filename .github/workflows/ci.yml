@@ -693,6 +693,39 @@ jobs:
           done
           cargo nextest run --locked --no-fail-fast "${selection[@]}"
 
+  # The console's browser journeys (#89): each journey checks
+  # FERROTASK_JOURNEYS first and returns at once without it, so the nextest
+  # job needs no browser; this job sets the gate and drives headless Chrome
+  # through chromedriver, both the Chrome for Testing release
+  # docs/VERSIONS.md pins, against the console served in process over a
+  # seeded stand-in server. The pull request walked the same change, so a
+  # merge group skips it.
+  journeys:
+    name: journeys
+    needs: detect
+    if: github.event_name != 'merge_group' && contains(format(' {0} ', needs.detect.outputs.packages), ' ferrotask-console ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      FERROTASK_JOURNEYS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-save-if: "false"
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-nextest@0.9.152
+          fallback: none
+      - name: Install Chrome for Testing and chromedriver
+        run: bash scripts/release/journey-tools.sh target/journey-tools
+      - name: Run the journeys
+        run: cargo nextest run -p ferrotask-console --locked -E 'test(/^journeys::/)'
+
   # The pull request documented the change, so a merge group skips rustdoc
   # (.claude/memory/merge-queue-light.md).
   doc:
@@ -801,6 +834,7 @@ jobs:
       - clippy
       - test
       - e2e
+      - journeys
       - doc
       - cargo-deny
       - vex

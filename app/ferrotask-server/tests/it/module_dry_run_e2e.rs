@@ -20,13 +20,8 @@ use reqwest::StatusCode;
 use serde_json::{Value, json};
 
 use crate::api_e2e::{Case, case};
+use crate::module_load_e2e::module;
 use crate::settings_e2e::admitted;
-
-/// The module the cases validate: the evaluation suite's calculator, which
-/// loads against the template the reference CDR serves.
-fn module() -> Value {
-    serde_json::from_str(&crate::evaluation_e2e::module()).unwrap()
-}
 
 /// The `code pointer` of each refusal a `VALIDATION_REPORT` answers, after
 /// checking that each is an `openehr_cds` code with a message.

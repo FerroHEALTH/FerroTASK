@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use axum::Extension;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{MethodRouter, get, post};
 use ferrohealth_health::lifecycle::Lifecycle;
 use ferrohealth_health::registry::Registry;
 use ferrohealth_server::console::{self, ConsoleHeaders};
@@ -47,7 +47,7 @@ use crate::locale::tr;
 use crate::pages::{
     approvals, artefacts, authoring, halts, instances, lifecycle, operations, preferences, settings,
 };
-use crate::paths;
+use crate::paths::{self, Page};
 
 pub mod session;
 pub mod visit;
@@ -211,55 +211,19 @@ pub fn router(state: ConsoleState) -> axum::Router {
     let form_action = form_action(&state);
     let check = same_origin_check(state.settings());
     let health = ferrohealth_server::health::routes(state.health().clone());
-    let pages = axum::Router::new()
-        .route(paths::INSTANCES, get(instances::list).post(instances::list))
-        .route(paths::INSTANCE, get(instances::execution))
-        .route(
-            paths::HISTORY,
-            get(instances::history).post(instances::history),
-        )
-        .route(paths::SETTINGS, get(settings::overview))
-        .route(paths::OPERATOR_ROLE, post(settings::name_operator))
-        .route(paths::SETTING, get(settings::group).post(settings::propose))
-        .route(paths::DECISION, post(settings::decide))
-        .route(paths::WITHDRAW, post(settings::withdraw_request))
-        .route(paths::HALTS, get(halts::page))
-        .route(paths::HALT_SET, post(halts::set))
-        .route(paths::HALT_LIFT, post(halts::lift))
-        .route(paths::HELD_DECISION, post(halts::decide))
-        .route(paths::ARTEFACTS, get(artefacts::list).post(artefacts::list))
-        .route(paths::ARTEFACT, get(artefacts::artefact))
-        .route(paths::ARTEFACT_EDIT, get(authoring::edit))
-        .route(
-            paths::AUTHORING,
-            get(authoring::blank).post(authoring::post),
-        )
-        .route(paths::ARTEFACT_LIFECYCLE, post(lifecycle::set_state))
-        .route(paths::ARTEFACT_VERSION, post(lifecycle::new_version))
-        .route(paths::ARTEFACT_PUBLICATION, post(lifecycle::publish))
-        .route(paths::ARTEFACT_APPROVAL, post(approvals::posting::approve))
-        .route(paths::ARTEFACT_GRANT, post(approvals::posting::grant))
-        .route(
-            paths::ARTEFACT_WITHDRAWAL,
-            post(approvals::posting::withdraw),
-        )
-        .route(paths::ARTEFACT_RETIREMENT, post(approvals::posting::retire))
-        .route(
-            paths::DEPLOYMENTS,
-            get(operations::deployments).post(operations::deployments),
-        )
-        .route(
-            paths::QUEUES,
-            get(operations::queues).post(operations::queues),
-        )
-        .route(paths::RATES, get(operations::rates).post(operations::rates))
-        .route(paths::AUDIT, get(operations::audit).post(operations::audit))
-        .route(paths::SIGN_IN, get(crate::pages::sign_in::page))
-        .route("/sign-in/{state}", get(crate::pages::sign_in::page))
-        .route(paths::PREFERENCES, get(preferences::page))
-        .route(paths::PREFERENCES_SECTION, get(preferences::page))
-        .route(paths::PREFERENCE, post(crate::preferences::choose))
-        .route(paths::PREFERENCES_RESET, post(crate::preferences::reset))
+    let pages = Page::ALL
+        .into_iter()
+        .map(|page| (page.route(), Some(page), page_handlers(page)))
+        .chain(actions())
+        .fold(axum::Router::new(), |router, (route, page, handlers)| {
+            router.route(
+                route,
+                match page {
+                    Some(page) => handlers.layer(Extension(page)),
+                    None => handlers,
+                },
+            )
+        })
         .fallback(crate::pages::not_found)
         .layer(axum::middleware::from_fn_with_state(
             state.sign_in().clone(),
@@ -283,6 +247,95 @@ pub fn router(state: ConsoleState) -> axum::Router {
         .layer(axum::middleware::from_fn(move |request, next| {
             console::headers(headers.clone(), request, next)
         }))
+}
+
+/// The handlers of `page`: its `GET`, and the `POST` of a listing's pager
+/// or a form that answers on the page itself.
+fn page_handlers(page: Page) -> MethodRouter {
+    match page {
+        Page::Instances => get(instances::list).post(instances::list),
+        Page::Instance => get(instances::execution),
+        Page::History => get(instances::history).post(instances::history),
+        Page::Settings => get(settings::overview),
+        Page::Setting => get(settings::group).post(settings::propose),
+        Page::Halts => get(halts::page),
+        Page::Artefacts => get(artefacts::list).post(artefacts::list),
+        Page::Artefact => get(artefacts::artefact),
+        Page::ArtefactEdit => get(authoring::edit),
+        Page::Authoring => get(authoring::blank).post(authoring::post),
+        Page::Deployments => get(operations::deployments).post(operations::deployments),
+        Page::Queues => get(operations::queues).post(operations::queues),
+        Page::Rates => get(operations::rates).post(operations::rates),
+        Page::Audit => get(operations::audit).post(operations::audit),
+        Page::SignIn | Page::SignInState => get(crate::pages::sign_in::page),
+        Page::Preferences | Page::PreferencesSection => get(preferences::page),
+    }
+}
+
+/// The routes a page's forms post to, each with the page it draws again on
+/// a refusal, `None` for a post that only redirects.
+fn actions() -> [(&'static str, Option<Page>, MethodRouter); 15] {
+    [
+        (
+            paths::OPERATOR_ROLE,
+            Some(Page::Settings),
+            post(settings::name_operator),
+        ),
+        (
+            paths::DECISION,
+            Some(Page::Settings),
+            post(settings::decide),
+        ),
+        (
+            paths::WITHDRAW,
+            Some(Page::Settings),
+            post(settings::withdraw_request),
+        ),
+        (paths::HALT_SET, Some(Page::Halts), post(halts::set)),
+        (paths::HALT_LIFT, Some(Page::Halts), post(halts::lift)),
+        (paths::HELD_DECISION, Some(Page::Halts), post(halts::decide)),
+        (
+            paths::ARTEFACT_LIFECYCLE,
+            Some(Page::Artefact),
+            post(lifecycle::set_state),
+        ),
+        (
+            paths::ARTEFACT_VERSION,
+            Some(Page::Artefact),
+            post(lifecycle::new_version),
+        ),
+        (
+            paths::ARTEFACT_PUBLICATION,
+            Some(Page::Artefact),
+            post(lifecycle::publish),
+        ),
+        (
+            paths::ARTEFACT_APPROVAL,
+            Some(Page::Artefact),
+            post(approvals::posting::approve),
+        ),
+        (
+            paths::ARTEFACT_GRANT,
+            Some(Page::Artefact),
+            post(approvals::posting::grant),
+        ),
+        (
+            paths::ARTEFACT_WITHDRAWAL,
+            Some(Page::Artefact),
+            post(approvals::posting::withdraw),
+        ),
+        (
+            paths::ARTEFACT_RETIREMENT,
+            Some(Page::Artefact),
+            post(approvals::posting::retire),
+        ),
+        (paths::PREFERENCE, None, post(crate::preferences::choose)),
+        (
+            paths::PREFERENCES_RESET,
+            None,
+            post(crate::preferences::reset),
+        ),
+    ]
 }
 
 /// The same-origin check of the console's unsafe requests: the console's

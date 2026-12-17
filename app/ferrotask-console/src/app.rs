@@ -30,11 +30,8 @@ use http::StatusCode;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
 use crate::paths::{
-    ARTEFACT, ARTEFACT_APPROVAL, ARTEFACT_EDIT, ARTEFACT_GRANT, ARTEFACT_LIFECYCLE,
-    ARTEFACT_PUBLICATION, ARTEFACT_RETIREMENT, ARTEFACT_VERSION, ARTEFACT_WITHDRAWAL, ARTEFACTS,
-    AUDIT, AUTHORING, DECISION, DEPLOYMENTS, EXPIRED, FAVICON, HALT_LIFT, HALT_SET, HALTS,
-    HELD_DECISION, HISTORY, INSTANCE, INSTANCES, MARK_DARK, MARK_LIGHT, OPERATOR_ROLE, PREFERENCE,
-    PREFERENCES, QUEUES, RATES, SETTING, SETTINGS, WITHDRAW,
+    ARTEFACTS, AUDIT, DEPLOYMENTS, EXPIRED, FAVICON, HALTS, INSTANCES, MARK_DARK, MARK_LIGHT,
+    PREFERENCE, PREFERENCES, Page, QUEUES, RATES, SETTINGS,
 };
 use crate::server::visit::{Guest, Visit};
 
@@ -134,27 +131,6 @@ pub fn centred_page(guest: &Guest, drawn: Drawn) -> Response {
     answer(drawn.status, &whole(guest, &drawn.title, body))
 }
 
-/// The navigation entry the page drawn by `route` belongs to, `None` for a
-/// page outside the navigation (Your preferences, the fallback): an
-/// execution and its history are the instances', an artefact's pages and
-/// the authoring forms the artefacts', and a post that draws its page on a
-/// refusal is its page's.
-fn section(route: Option<&str>) -> Option<&'static str> {
-    match route? {
-        INSTANCES | INSTANCE | HISTORY => Some(INSTANCES),
-        ARTEFACTS | ARTEFACT | ARTEFACT_EDIT | AUTHORING | ARTEFACT_LIFECYCLE
-        | ARTEFACT_VERSION | ARTEFACT_PUBLICATION | ARTEFACT_APPROVAL | ARTEFACT_GRANT
-        | ARTEFACT_WITHDRAWAL | ARTEFACT_RETIREMENT => Some(ARTEFACTS),
-        SETTINGS | SETTING | OPERATOR_ROLE | DECISION | WITHDRAW => Some(SETTINGS),
-        HALTS | HALT_SET | HALT_LIFT | HELD_DECISION => Some(HALTS),
-        QUEUES => Some(QUEUES),
-        DEPLOYMENTS => Some(DEPLOYMENTS),
-        RATES => Some(RATES),
-        AUDIT => Some(AUDIT),
-        _ => None,
-    }
-}
-
 /// The navigation's groups: the definitions area's, then the operations
 /// area's, each the pages of one part of section 12.
 fn navigation(visit: &Visit) -> Vec<Group> {
@@ -212,9 +188,10 @@ pub fn framed_page(visit: &Visit, drawn: Drawn) -> Response {
             id: SIDEBAR_ID,
             label: tr(locale, Msg::NavLabel),
             groups: navigation(visit),
-            current: section(guest.route.as_deref())
-                .unwrap_or_default()
-                .to_owned(),
+            current: guest
+                .page
+                .and_then(Page::section)
+                .map_or_else(String::new, |section| section.route().to_owned()),
             rail: None,
             nest: None,
         },

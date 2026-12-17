@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 
 use crate::api_e2e::{Case, case, code, send, serve_as};
 use crate::cds_binding_e2e::{request, served};
-use crate::commit_e2e::adapter;
 use crate::hooks_module::{signed, uploaded};
+use crate::reference_cdr_e2e::adapter;
 use crate::settings_e2e::{admitted, deviates_on_ehrbase};
 use ferrotask_testkit::module::MODULE_ID;
 

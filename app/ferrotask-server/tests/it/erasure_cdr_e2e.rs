@@ -12,30 +12,22 @@
 use ferrotask_cdr::feed::ItsRestFeed;
 use ferrotask_engine::change::FeedDomain;
 use ferrotask_server::reconcile;
-use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::subject;
 use ferrotask_testkit::containers::{CdrOptions, cdr_with};
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use crate::executing::{kek_1, lookup};
 use crate::reference_cdr_e2e::{READER, adapter, lane, seeded};
 use crate::settings_e2e::{Stores, admitted, offered, stores};
 
 /// An EHR id the CDR never held.
 const NEVER_HELD: &str = "0b7e5c3a-9d1f-4e2b-8a6c-5f4e3d2c1b0a";
 
-fn lookup() -> LookupKeys {
-    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
-}
-
-fn kek() -> Kek {
-    Kek::new("kek-1", &[0x4b; 32]).unwrap()
-}
-
 /// The subject key FerroTASK holds for `ehr`.
 async fn key(stores: &Stores, ehr: &str) -> Uuid {
-    subject::key_for(stores.application.pool(), ehr, &lookup(), &kek())
+    subject::key_for(stores.application.pool(), ehr, &lookup(), &kek_1())
         .await
         .unwrap()
         .key_id()
@@ -92,7 +84,7 @@ async fn a_deletion_reaches_the_feed_and_the_existence_check_tells_each_status()
     assert_eq!(0, again.applied);
     assert_eq!(1, requested(&stores).await.len(), "and only one");
 
-    let subjects = ferrotask_store::reconcile::subjects(stores.owner.pool(), &kek())
+    let subjects = ferrotask_store::reconcile::subjects(stores.owner.pool(), &kek_1())
         .await
         .unwrap();
     let tally = reconcile::check(
@@ -168,7 +160,7 @@ async fn a_5xx_a_403_or_a_timeout_from_the_existence_check_raises_nothing() {
     }
     let stores = stores().await;
     key(&stores, NEVER_HELD).await;
-    let subjects = ferrotask_store::reconcile::subjects(stores.owner.pool(), &kek())
+    let subjects = ferrotask_store::reconcile::subjects(stores.owner.pool(), &kek_1())
         .await
         .unwrap();
     for answer in [

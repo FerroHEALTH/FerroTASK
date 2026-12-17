@@ -16,14 +16,14 @@
 use ferrotask_server::api::BASE;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
-use sqlx::AssertSqlSafe;
 
 use crate::api_e2e::{answer, case};
+use crate::deploy_e2e::run_sql;
 use crate::settings_e2e::admitted;
 
 /// The module the cases load: the evaluation suite's calculator, which
 /// pins the template the reference CDR serves.
-fn module() -> Value {
+pub(crate) fn module() -> Value {
     serde_json::from_str(&crate::evaluation_e2e::module()).unwrap()
 }
 
@@ -59,12 +59,11 @@ async fn a_module_load_whose_store_read_fails_answers_b_unavailable() {
         return;
     }
     let case = Box::pin(case()).await;
-    sqlx::raw_sql(AssertSqlSafe(
+    run_sql(
+        &case.stores.owner,
         "REVOKE SELECT ON artefact FROM ferrotask_application".to_owned(),
-    ))
-    .execute(case.stores.owner.pool())
-    .await
-    .unwrap();
+    )
+    .await;
     let (status, refused) = case.post("/definition", &module()).await;
     assert_eq!(StatusCode::SERVICE_UNAVAILABLE, status, "{refused}");
     assert_eq!(

@@ -21,6 +21,8 @@ mod authoring_kinds;
 #[cfg(test)]
 mod boundary;
 #[cfg(test)]
+mod browser;
+#[cfg(test)]
 mod client_authentication;
 #[cfg(test)]
 mod definitions;
@@ -30,6 +32,8 @@ mod governance;
 mod halts;
 #[cfg(test)]
 mod instances;
+#[cfg(test)]
+mod journeys;
 #[cfg(test)]
 mod launch;
 #[cfg(test)]
@@ -43,7 +47,11 @@ mod retirement;
 #[cfg(test)]
 mod roles;
 #[cfg(test)]
+mod screens;
+#[cfg(test)]
 mod screenshots;
+#[cfg(test)]
+mod seed;
 #[cfg(test)]
 mod settings;
 #[cfg(test)]

@@ -2,14 +2,15 @@
 # SPDX-License-Identifier: BUSL-1.1
 
 # Takes the console's screenshots (#89): every page of the console in the
-# light and the dark theme, served in process against a FerroTASK stand-in
-# seeded with the drafts' worked examples, in headless Chrome. It runs on a
-# pull request that changes the console, the capture or this workflow, so
-# the reviewer reads the new images in the artifact, and on dispatch. The
-# run writes to no branch: a maintainer looks at every image of the
-# artifact and commits the folder to docs/screenshots/console/ on the
-# branch, which the console's suite holds to one light and one dark image
-# per shot. It informs and gates no merge. No specification governs this:
+# light and the dark theme, at 1440 and 390 CSS pixels, served in process
+# against a FerroTASK stand-in seeded with the drafts' worked examples, in
+# headless Chrome. It runs on a pull request that changes the console, the
+# capture or this workflow, so the reviewer reads the new images in the
+# artifacts, and on dispatch. The run writes to no branch: a maintainer
+# looks at every image and commits the 1440 px folder to
+# docs/screenshots/console/ on the branch, which the console's suite holds
+# to one light and one dark image per screen; the 390 px images stay in
+# their artifact. It informs and gates no merge. No specification governs this:
 # our own design, after FerroSMART's workflow of the same name.
 name: Screenshots
 
@@ -58,5 +59,13 @@ jobs:
         with:
           name: console-screenshots
           path: docs/screenshots/console/
+          if-no-files-found: error
+          retention-days: 14
+      # The phone-width images, for the reviewer alone: they are never
+      # committed.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: console-screenshots-narrow
+          path: target/console-screenshots/narrow/
           if-no-files-found: error
           retention-days: 14

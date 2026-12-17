@@ -12,8 +12,8 @@
 use std::time::Duration;
 
 use ferrotask_testkit::containers::postgres;
-use sqlx::AssertSqlSafe;
 
+use crate::deploy_e2e::run_sql;
 use crate::settings_e2e::admitted;
 use crate::support::{Journal, file, free_address, job, job_stores, job_urls, serve, terminate};
 
@@ -89,13 +89,12 @@ async fn serve_at_rest_runs_at_most_5_transactions_a_second() {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     tokio::time::sleep(SETTLE).await;
-    sqlx::raw_sql(AssertSqlSafe(
+    run_sql(
+        &owner,
         "CREATE EXTENSION IF NOT EXISTS pg_stat_statements; SELECT pg_stat_statements_reset()"
             .to_owned(),
-    ))
-    .execute(owner.pool())
-    .await
-    .unwrap();
+    )
+    .await;
     let before = transactions(&owner).await;
     tokio::time::sleep(WINDOW).await;
     let after = transactions(&owner).await;

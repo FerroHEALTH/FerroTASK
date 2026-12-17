@@ -15,9 +15,8 @@
 )]
 
 use std::sync::Arc;
-use std::time::Duration;
 
-use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
+use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::commit::compose::{CommitTemplate, FlatDocument};
 use ferrotask_cdr::commit::point;
 use ferrotask_engine::backoff::Backoff;
@@ -29,14 +28,13 @@ use ferrotask_server::commit::{CommitError, Committer, Ended};
 use ferrotask_server::task::{self, Output, Performed, PerformerCommit, Request, TaskError};
 use ferrotask_store::execution;
 use ferrotask_store::executor;
-use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
+use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::subject;
 use ferrotask_store::transition::Recording;
 use ferrotask_testkit::containers::{Cdr, cdr};
 use ferrotask_testkit::seed::{Plan, Seeder, TEMPLATE_ID};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
-use openehr_its::rest::client::{Credentials, RetryPolicy};
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
@@ -52,6 +50,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::deploy_e2e::run_sql;
+use crate::executing::{kek, lookup};
 
 /// Checks the system task output `output` and writes its commit point under
 /// `subject` in a transaction of its own, as the callback lane does in its
@@ -70,6 +69,7 @@ async fn intend_output(
     tx.commit().await.map_err(CommitError::from)?;
     Ok(id)
 }
+use crate::reference_cdr_e2e::adapter;
 use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase, stores};
 
 /// The content hash of the work plan definition.
@@ -82,31 +82,6 @@ pub(crate) const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c
 
 /// The act's instant.
 pub(crate) const AT: &str = "2026-12-11T09:30:00Z";
-
-fn adapter(cdr: &Cdr) -> ItsRestCdr {
-    let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
-        .with_timeout(Duration::from_secs(30))
-        .with_retry(RetryPolicy {
-            max_attempts: 1,
-            initial_backoff: Duration::from_millis(1),
-            max_backoff: Duration::from_millis(1),
-        });
-    let url = url::Url::parse(cdr.base_url()).unwrap();
-    ItsRestCdr::new(
-        &config,
-        move || Some(url.clone()),
-        Credentials::bearer("unchecked"),
-    )
-    .unwrap()
-}
-
-pub(crate) fn kek() -> Kek {
-    Kek::new("kek-a", &[0x4b; 32]).unwrap()
-}
-
-fn lookup() -> LookupKeys {
-    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
-}
 
 pub(crate) fn nurse() -> Caller {
     Caller {

@@ -53,27 +53,8 @@ use serde_json::{Value, json};
 use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::commit_e2e::adapter;
+use crate::reference_cdr_e2e::{adapter, adapter_at};
 
-/// A CDR port at `url` as [`adapter`] makes one.
-pub(crate) fn adapter_at(url: &str) -> ItsRestCdr {
-    use ferrotask_cdr::adapter::{Config, client_tls};
-    use openehr_its::rest::client::{Credentials, RetryPolicy};
-    let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
-        .with_timeout(std::time::Duration::from_secs(30))
-        .with_retry(RetryPolicy {
-            max_attempts: 1,
-            initial_backoff: std::time::Duration::from_millis(1),
-            max_backoff: std::time::Duration::from_millis(1),
-        });
-    let url = url::Url::parse(url).unwrap();
-    ItsRestCdr::new(
-        &config,
-        move || Some(url.clone()),
-        Credentials::bearer("unchecked"),
-    )
-    .unwrap()
-}
 use crate::deploy_e2e::run_sql;
 use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase, stores};
 

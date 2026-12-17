@@ -29,10 +29,10 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api_e2e::{Case, case, code, send, serve_as};
-use crate::commit_e2e::adapter;
 use crate::hooks_e2e::{Bed, deployment};
 use crate::hooks_module::signed;
 use crate::hooks_module::uploaded;
+use crate::reference_cdr_e2e::adapter;
 use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase};
 use ferrotask_server::api::BASE;
 use ferrotask_testkit::module::MODULE_ID;

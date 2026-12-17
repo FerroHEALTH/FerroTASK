@@ -9,7 +9,7 @@
 //! page as its return. A page drawn with no session takes a [`Guest`]. No
 //! specification governs the console's HTTP surface: our own design.
 
-use axum::extract::{FromRequestParts, MatchedPath};
+use axum::extract::FromRequestParts;
 use axum::response::{IntoResponse as _, Redirect, Response};
 use ferrohealth_session::record::{Credential, Held, Session};
 use ferrohealth_ui::i18n::Locale;
@@ -20,7 +20,7 @@ use http::request::Parts;
 use super::ConsoleState;
 use crate::client::AccessToken;
 use crate::locale::{chosen, negotiated};
-use crate::paths::{EXPIRED, SIGN_IN, UNRENEWED};
+use crate::paths::{EXPIRED, Page, SIGN_IN, UNRENEWED};
 
 /// A request with no session: its locale, its preferences and where it is.
 #[derive(Debug, Clone)]
@@ -38,9 +38,9 @@ pub struct Guest {
     pub cookies: String,
     /// The request's path.
     pub path: String,
-    /// The route of the router that matched the request, `None` for the
-    /// fallback.
-    pub route: Option<String>,
+    /// The page the request is drawn on, `None` for the fallback and a
+    /// post that only redirects.
+    pub page: Option<Page>,
     /// The request's query, without its `?`.
     pub query: Option<String>,
 }
@@ -61,10 +61,7 @@ impl Guest {
             preferences,
             cookies,
             path: parts.uri.path().to_owned(),
-            route: parts
-                .extensions
-                .get::<MatchedPath>()
-                .map(|matched| matched.as_str().to_owned()),
+            page: parts.extensions.get::<Page>().copied(),
             query: parts.uri.query().map(str::to_owned),
             state,
         }
