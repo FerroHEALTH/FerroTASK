@@ -405,6 +405,75 @@ session-gone = Your session ended.
 # The group of the pages that review what was done.
 nav-review = Review
 
+# The task definition library, its page's title and navigation entry.
+task-definitions = Task definitions
+# The line under the task definition library's title.
+task-definitions-lead = The task definitions your grant covers, which the tasks of any work plan reference and refine.
+# The accessible name of the task definition library's pager.
+task-definitions-pager = Task definitions pages
+# The rows of the task definition library.
+noun-task-definitions = { $count ->
+    [one] task definition
+   *[other] task definitions
+}
+    .empty = No task definitions
+    .opening = Task definitions
+# The find field over the task definition library.
+task-definitions-find = Find a task definition by its identifier or author
+# No task definition is loaded.
+no-task-definitions = No task definition is loaded. New task definition writes the first.
+# No task definition matches the words of the find field.
+no-task-definition-matches = No task definition matches these words.
+# The notice above a published task definition.
+task-definition-published = This version is published and read-only. Edit as a new version starts a development version from it.
+# The notice when the class model refuses a loaded task definition.
+task-definition-unread = The class model refuses this definition, so its parts are not drawn.
+# The card of a task definition's role and instructions.
+task-definition-overview = Overview
+# The class of task a definition is for.
+task-definition-kind = Task kind
+# The performer roles a task definition names.
+task-definition-role = Role
+# The instructions to the performer.
+task-definition-instructions = Instructions
+# The typical duration of the task.
+task-definition-duration = Expected duration
+# The More menu of a task definition.s page.
+task-definition-more = More
+# The link to a task definition.s artefact page, with its approvals and lifecycle.
+task-definition-open-artefact = Approvals and lifecycle
+# The table of a task definition's parameters.
+task-definition-inputs = Inputs
+# The column of a parameter's name.
+column-input = Input
+# The column of a parameter's type.
+column-type = Type
+# The column that says whether a parameter must be bound.
+column-required = Required
+# The column of a parameter's description.
+column-description = Description
+# A parameter that must be bound.
+input-required = Required
+# A parameter that may be left unbound.
+input-optional = Optional
+# A task definition with no parameters.
+task-definition-no-inputs = It takes no inputs.
+# The card of what a task definition records.
+task-definition-records = What it records
+# The template of the entry a performable task commits.
+task-definition-entry = Entry template
+# The care step the entry records.
+task-definition-transition = Care step
+# The data set the performer captures.
+task-definition-capture = Captured data set
+# The data set shown to the performer.
+task-definition-display = Shown data set
+# A task definition that records nothing.
+task-definition-records-nothing = It records nothing in the EHR.
+# The table of the plans that use a task definition.
+task-definition-users = Plans that use it
+# No loaded plan uses the task definition.
+task-definition-no-users = No loaded plan uses this definition.
 # The artefacts page.
 artefacts = Artefacts
 # The line under the artefacts page's title.

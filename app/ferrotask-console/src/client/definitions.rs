@@ -16,8 +16,9 @@ use super::{AccessToken, CallError, Ferrotask, MAX_FETCH, PREFER, document, sort
 
 impl Ferrotask {
     /// `list_definitions`: the artefacts the person's grant covers, in the
-    /// order `sort` names, `fetch` of them from `offset`; with `dependency`,
-    /// only the definitions whose `dependencies ()` name it.
+    /// order `sort` names, `fetch` of them from `offset`, narrowed by
+    /// `filters`: each a filter of the PROC 2.0.0 draft's `list_definitions`
+    /// with its value.
     ///
     /// # Errors
     ///
@@ -28,18 +29,18 @@ impl Ferrotask {
         sort: Sort<DefinitionKey>,
         offset: u32,
         fetch: u32,
-        dependency: Option<&str>,
+        filters: &[(&str, &str)],
     ) -> Result<Vec<Artefact>, CallError> {
         let mut route = format!(
             "{REST}/definition?{}&{}",
             sorted(sort),
             window(offset, fetch)
         );
-        if let Some(dependency) = dependency {
+        if !filters.is_empty() {
             route.push('&');
             route.push_str(
                 &url::form_urlencoded::Serializer::new(String::new())
-                    .append_pair("dependency", dependency)
+                    .extend_pairs(filters)
                     .finish(),
             );
         }
@@ -47,8 +48,8 @@ impl Ferrotask {
     }
 
     /// `list_definitions` read whole, page after page in the order of the
-    /// artefacts' identifiers, with `dependency` as [`Self::artefacts`]
-    /// reads it.
+    /// artefacts' identifiers, narrowed by `filters` as [`Self::artefacts`]
+    /// reads them.
     ///
     /// # Errors
     ///
@@ -58,7 +59,7 @@ impl Ferrotask {
     pub async fn every_artefact(
         &self,
         token: &AccessToken,
-        dependency: Option<&str>,
+        filters: &[(&str, &str)],
     ) -> Result<Vec<Artefact>, CallError> {
         let sort = Sort {
             key: DefinitionKey::Definition,
@@ -68,7 +69,7 @@ impl Ferrotask {
         let mut offset = 0;
         loop {
             let page = self
-                .artefacts(token, sort, offset, MAX_FETCH, dependency)
+                .artefacts(token, sort, offset, MAX_FETCH, filters)
                 .await?;
             let held = page.len();
             every.extend(page);

@@ -372,7 +372,8 @@ fn link(reference: &DefinitionId) -> NodeLink {
 }
 
 /// The text of the `DV_TEXT` `name`, coded or not.
-fn text(name: &DvText) -> &str {
+#[must_use]
+pub fn text(name: &DvText) -> &str {
     match name {
         DvText::DvCodedText(coded) => &coded.value,
         DvText::DvText(plain) => &plain.value,

@@ -45,9 +45,16 @@ const SEPSIS_JSON: &str =
 const STROKE_JSON: &str =
     include_str!("../../../../docs/drafts/cds/examples/cha2ds2_vasc.module.json");
 
+/// The invented task definition the library shows, published.
+const TASK_DEFINITION_JSON: &str = include_str!("../fixtures/library_task_definition.json");
+
 /// The example work plan's identifier.
 pub(crate) const WORK_PLAN: &str =
     "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0-alpha";
+
+/// The task definition's identifier.
+pub(crate) const TASK_DEFINITION: &str =
+    "org.example.hospital::openEHR-PROC-TASK_DEFINITION.take_blood_cultures.v1.0.0";
 
 /// The sepsis screening module's identifier.
 pub(crate) const SEPSIS: &str = "org.example::sepsis_screen.v1.2.0";
@@ -65,8 +72,9 @@ const PLAN_EXECUTION: &str = "3f1d2c4b-0000-4000-8000-00000000f001";
 pub(crate) const SETTING: &str = "retention";
 
 /// The content hash of each artefact, invented for the capture.
-const HASHES: [(&str, &str); 3] = [
+const HASHES: [(&str, &str); 4] = [
     (WORK_PLAN, "9c4e1f0a7b3d"),
+    (TASK_DEFINITION, "0f1e2d3c4b5a"),
     (SEPSIS, "51ab07c2e9f4"),
     (STROKE, "d2e8a63f10bc"),
 ];
@@ -110,6 +118,12 @@ fn artefacts() -> Vec<Artefact> {
             WORK_PLAN,
             ArtefactKind::Tp,
             "FerroHEALTH example author",
+            ApprovalState::Approved,
+        ),
+        artefact(
+            TASK_DEFINITION,
+            ArtefactKind::Tp,
+            "Example Clinical Content Team",
             ApprovalState::Approved,
         ),
         artefact(
@@ -625,9 +639,30 @@ pub(crate) async fn mount(server: &MockServer) {
     for (route, body) in reads {
         answer(server, route, body).await;
     }
+    let only = |id: &str| -> String {
+        json(
+            &artefacts()
+                .into_iter()
+                .filter(|artefact| artefact.declared_id == id)
+                .collect::<Vec<_>>(),
+        )
+    };
+    for (filter, value, listed) in [
+        ("class", "TASK_DEFINITION", only(TASK_DEFINITION)),
+        ("dependency", TASK_DEFINITION, only(WORK_PLAN)),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!("{REST}/definition")))
+            .and(query_param(filter, value))
+            .respond_with(ResponseTemplate::new(200).set_body_string(listed))
+            .with_priority(1)
+            .mount(server)
+            .await;
+    }
     for (id, text, state) in [
         (WORK_PLAN, WORK_PLAN_JSON, "development"),
         (SEPSIS, SEPSIS_JSON, "published"),
+        (TASK_DEFINITION, TASK_DEFINITION_JSON, "published"),
         (STROKE, STROKE_JSON, "release_candidate"),
     ] {
         let tag = format!("\"{id}::{}:{state}\"", hash(id));

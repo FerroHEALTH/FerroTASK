@@ -10,7 +10,7 @@ use ferrohealth_session::paths::{CALLBACK, LAUNCH, LOGIN};
 use ferrotask_console::paths::Page;
 use http::StatusCode;
 
-use crate::seed::{self, EXECUTION, SEPSIS, SETTING, WORK_PLAN, encoded};
+use crate::seed::{self, EXECUTION, SEPSIS, SETTING, TASK_DEFINITION, WORK_PLAN, encoded};
 use crate::support::{Console, FIRST_TOKEN, marked_entries, smart_configuration};
 
 /// One screen: its image's name, without the theme suffix and the
@@ -185,7 +185,8 @@ fn signed_in(
 }
 
 /// The screens of the definitions area: its listing, an artefact of each
-/// kind, the new-version form and the three authoring forms.
+/// kind, the new-version form, the three authoring forms and the task
+/// definition library with one of its definitions.
 fn definition_screens() -> Vec<Screen> {
     let plan = encoded(WORK_PLAN);
     let module = encoded(SEPSIS);
@@ -232,6 +233,18 @@ fn definition_screens() -> Vec<Screen> {
             Page::Authoring,
             String::from("/authoring/decision-module"),
             artefacts,
+        ),
+        signed_in(
+            "task-definitions",
+            Page::TaskDefinitions,
+            String::from("/task-definitions"),
+            Some("/task-definitions"),
+        ),
+        signed_in(
+            "task-definition",
+            Page::TaskDefinition,
+            format!("/task-definitions/{}", encoded(TASK_DEFINITION)),
+            Some("/task-definitions"),
         ),
     ]
 }
