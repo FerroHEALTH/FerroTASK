@@ -45,8 +45,8 @@ use crate::config::settings::Settings;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
 use crate::pages::{
-    approvals, artefacts, authoring, halts, instances, lifecycle, operations, preferences, settings,
-    task_definitions,
+    approvals, artefacts, authoring, halts, instances, lifecycle, operations, preferences, queues,
+    settings, task_definitions,
 };
 use crate::paths::{self, Page};
 
@@ -267,7 +267,7 @@ fn page_handlers(page: Page) -> MethodRouter {
         Page::TaskDefinition => get(task_definitions::definition),
         Page::Authoring => get(authoring::blank).post(authoring::post),
         Page::Deployments => get(operations::deployments).post(operations::deployments),
-        Page::Queues => get(operations::queues).post(operations::queues),
+        Page::Queues => get(queues::page).post(queues::page),
         Page::Rates => get(operations::rates).post(operations::rates),
         Page::Audit => get(operations::audit).post(operations::audit),
         Page::SignIn | Page::SignInState => get(crate::pages::sign_in::page),
@@ -277,7 +277,7 @@ fn page_handlers(page: Page) -> MethodRouter {
 
 /// The routes a page's forms post to, each with the page it draws again on
 /// a refusal, `None` for a post that only redirects.
-fn actions() -> [(&'static str, Option<Page>, MethodRouter); 15] {
+fn actions() -> [(&'static str, Option<Page>, MethodRouter); 16] {
     [
         (
             paths::OPERATOR_ROLE,
@@ -296,7 +296,16 @@ fn actions() -> [(&'static str, Option<Page>, MethodRouter); 15] {
         ),
         (paths::HALT_SET, Some(Page::Halts), post(halts::set)),
         (paths::HALT_LIFT, Some(Page::Halts), post(halts::lift)),
-        (paths::HELD_DECISION, Some(Page::Halts), post(halts::decide)),
+        (
+            paths::HELD_DECISION,
+            Some(Page::Queues),
+            post(queues::decide),
+        ),
+        (
+            paths::PENDING_RETRY,
+            Some(Page::Queues),
+            post(queues::retry),
+        ),
         (
             paths::ARTEFACT_LIFECYCLE,
             Some(Page::Artefact),

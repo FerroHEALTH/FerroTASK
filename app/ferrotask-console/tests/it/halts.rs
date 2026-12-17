@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The halts page: the switches, a halt set and lifted with its reason,
-//! and a held commit point released.
+//! and the held commit points shown with the way to their decision.
 
 use ferrotask_operator_api::halt::{Halts, HeldCommit};
 use ferrotask_operator_api::paths::REST;
@@ -158,36 +158,6 @@ async fn setting_an_artefact_halt_names_its_declared_id() {
     assert_eq!(StatusCode::SEE_OTHER, response.status());
     assert_eq!(
         "/halts?done=halted",
-        crate::support::header(&response, "location")
-    );
-}
-
-#[tokio::test]
-async fn releasing_a_held_point_posts_its_decision() {
-    let console = Console::start().await;
-    mount_halts(&console).await;
-    Mock::given(method("POST"))
-        .and(path(format!("{REST}/held_commit/{COMMIT}/decision")))
-        .and(body_string_contains("\"outcome\":\"release\""))
-        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"outcome":"released"}"#))
-        .expect(1)
-        .mount(&console.ferrotask)
-        .await;
-    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
-    let (response, _) = console
-        .post(
-            "/halts/held",
-            &cookie,
-            &[
-                ("commit_id", COMMIT),
-                ("outcome", "release"),
-                ("reason", "synthetic reason"),
-            ],
-        )
-        .await;
-    assert_eq!(StatusCode::SEE_OTHER, response.status());
-    assert_eq!(
-        "/halts?done=released",
         crate::support::header(&response, "location")
     );
 }

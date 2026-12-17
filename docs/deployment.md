@@ -258,6 +258,7 @@ each route for every resource:
 | `GET` | `/halt/{id}` | `user/admin-halt.r` | the area `halt` | an administrator or a clinical approver |
 | `DELETE` | `/halt/{id}` | `user/admin-halt.d` | the area `halt` | an administrator or a clinical approver |
 | `POST` | `/held_commit/{commit_id}/decision` | `user/admin-halt.u` | the area `halt` | an administrator or a clinical approver |
+| `POST` | `/pending_commit/{commit_id}/retry` | `user/admin-operator.u` | the area `operator` | an operator |
 | `POST` | `/subscription` | `user/admin-subscription.c` | the area `subscription` | any caller the scope admits |
 | `GET` | `/subscription/{uid}` | `user/admin-subscription.r` | the area `subscription` | any caller the scope admits |
 | `DELETE` | `/subscription/{uid}` | `user/admin-subscription.d` | the area `subscription` | any caller the scope admits |
@@ -279,9 +280,10 @@ answers `503` and shows nothing. `/commit_point` lists the commit points
 in `commit pending` and `held` with the CDR status, the typed refusal class
 and the request id of each one's last attempt, never an error body. The
 settings (the `automation` group holds the deployment switch), halts, the
-release or discard of a held commit point, change requests and artefacts
-with their approvals, grants and load reports stay at their one address in
-the REST API above, under their own scopes and roles.
+release or discard of a held commit point, the retry now of a commit
+pending one, change requests and artefacts with their approvals, grants
+and load reports stay at their one address in the REST API above, under
+their own scopes and roles.
 
 | Method | Route | Scope | Resource | Who, beside the scope |
 |---|---|---|---|---|

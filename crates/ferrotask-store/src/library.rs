@@ -26,8 +26,10 @@ use sqlx::PgConnection;
 
 use crate::artefact::{ApprovalState, ArtefactError, state};
 use crate::page::{self, Window};
+use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_operator_api::sort::{DefinitionKey, Sort};
+use ferrotask_tp::id::DefinitionClass;
 
 /// An artefact as its upload stored it, with its approval state.
 #[derive(Clone, PartialEq, Eq)]
@@ -142,20 +144,35 @@ pub async fn read(
     }
 }
 
-/// Returns the stored artefacts of `kind` that `window` selects, in the
-/// order `sort` names, then in upload order and by content hash.
-///
-/// With `dependency`, only the Task Planning definitions whose
-/// `dependencies ()` name that complete `DEFINITION_ID` (PROC 2.0.0 draft,
-/// "`PROC_DEFINITION` class"), as their uploads recorded them.
+/// The filters of `list_definitions` (PROC 2.0.0 draft, "Definition
+/// operations"), each `None` when the request names none; every filter
+/// given holds for each artefact listed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Filter {
+    /// The namespace of the declared identifier, a definition's or a
+    /// module's.
+    pub namespace: Option<String>,
+    /// The concept part of the declared identifier, in every version.
+    pub concept: Option<String>,
+    /// The definition class, which no decision module has.
+    pub class: Option<DefinitionClass>,
+    /// The lifecycle state the artefact is in now: its latest
+    /// `set_lifecycle_state` move, or the state its description declares.
+    pub lifecycle_state: Option<LifecycleState>,
+    /// A complete `DEFINITION_ID` the Task Planning definition's
+    /// `dependencies ()` name, as its upload recorded them.
+    pub dependency: Option<String>,
+}
+
+/// Returns the stored artefacts `filter` selects that `window` selects, in
+/// the order `sort` names, then in upload order and by content hash.
 ///
 /// # Errors
 ///
 /// As [`read`].
 pub async fn list(
     conn: &mut PgConnection,
-    kind: Option<ArtefactKind>,
-    dependency: Option<&str>,
+    filter: &Filter,
     sort: Sort<DefinitionKey>,
     window: Window,
 ) -> Result<Vec<StoredArtefact>, ArtefactError> {
@@ -168,13 +185,24 @@ pub async fn list(
     let rows: Vec<ArtefactRow> = window
         .bind(
             sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                "SELECT {COLUMNS} FROM artefact WHERE ($1::text IS NULL OR kind = $1) \
-                 AND ($2::text IS NULL OR content_hash IN \
-                   (SELECT artefact_hash FROM artefact_dependency WHERE dependency = $2)) \
-                 ORDER BY {lead}uploaded_at {direction}, content_hash {direction} OFFSET $3 LIMIT $4"
+                "SELECT {COLUMNS} FROM artefact \
+                 WHERE ($1::text IS NULL OR content_hash IN \
+                   (SELECT artefact_hash FROM artefact_dependency WHERE dependency = $1)) \
+                 AND ($2::text IS NULL OR namespace = $2) \
+                 AND ($3::text IS NULL OR concept = $3) \
+                 AND ($4::text IS NULL OR definition_class = $4) \
+                 AND ($5::text IS NULL OR coalesce( \
+                   (SELECT state FROM artefact_lifecycle \
+                    WHERE artefact_lifecycle.artefact_hash = artefact.content_hash \
+                    ORDER BY lifecycle_id DESC LIMIT 1), \
+                   declared_state) = $5) \
+                 ORDER BY {lead}uploaded_at {direction}, content_hash {direction} OFFSET $6 LIMIT $7"
             )))
-            .bind(kind.map(ArtefactKind::name))
-            .bind(dependency),
+            .bind(filter.dependency.as_deref())
+            .bind(filter.namespace.as_deref())
+            .bind(filter.concept.as_deref())
+            .bind(filter.class.map(DefinitionClass::as_str))
+            .bind(filter.lifecycle_state.map(LifecycleState::as_str)),
         )
         .fetch_all(&mut *conn)
         .await?;

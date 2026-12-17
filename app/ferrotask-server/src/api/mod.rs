@@ -44,6 +44,7 @@ pub mod listing;
 pub mod modules;
 pub mod onward;
 pub mod operator;
+pub mod pending;
 pub mod proposal_ops;
 pub mod query;
 pub mod records;

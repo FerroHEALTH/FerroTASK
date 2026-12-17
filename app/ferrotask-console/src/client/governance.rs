@@ -209,4 +209,29 @@ impl Ferrotask {
             .await?;
         document(&answer.text)
     }
+
+    /// `POST /pending_commit/{commit_id}/retry`: makes a commit point in
+    /// `commit pending` due now.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`CallError`] of a refused retry.
+    pub async fn retry_pending(
+        &self,
+        token: &AccessToken,
+        commit_id: &str,
+    ) -> Result<(), CallError> {
+        self.send::<()>(
+            token,
+            Method::POST,
+            &format!(
+                "{REST}/pending_commit/{}/retry",
+                crate::paths::segment(commit_id)
+            ),
+            None,
+            &[],
+        )
+        .await
+        .map(drop)
+    }
 }

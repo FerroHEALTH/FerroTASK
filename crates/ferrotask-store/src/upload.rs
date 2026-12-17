@@ -111,6 +111,10 @@ pub enum UploadError {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
+    /// The artefact's canonical form does not read as JSON, so its declared
+    /// lifecycle state cannot be recorded.
+    #[error("the artefact's canonical form does not read")]
+    Canonical(#[source] serde_json::Error),
 }
 
 /// One template as the entry names it.
@@ -244,8 +248,8 @@ async fn insert_artefact(
 ) -> Result<(), UploadError> {
     sqlx::query(
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, \
-         authentication, authors, uploader, journal_entry) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+         authentication, authors, uploader, journal_entry, declared_state) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(stored.content_hash.as_slice())
     .bind(stored.kind.name())
@@ -256,6 +260,7 @@ async fn insert_artefact(
     .bind(stored.authors)
     .bind(stored.uploader)
     .bind(appended.entry_hash.as_slice())
+    .bind(crate::lifecycle::declared(stored.canonical).map_err(UploadError::Canonical)?)
     .execute(&mut *tx)
     .await?;
     Ok(())

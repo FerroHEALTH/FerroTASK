@@ -30,6 +30,14 @@ impl DefinitionClass {
             Self::TaskDefinition => "TASK_DEFINITION",
         }
     }
+
+    /// The class the identifier spells `text`, `None` for any other text.
+    #[must_use]
+    pub fn named(text: &str) -> Option<Self> {
+        [Self::WorkPlan, Self::TaskDefinition]
+            .into_iter()
+            .find(|class| class.as_str() == text)
+    }
 }
 
 impl fmt::Display for DefinitionClass {
@@ -115,9 +123,7 @@ pub fn definition_id(value: &str) -> Result<DefinitionIdParts, IdError> {
         return Err(IdError::Class);
     };
     let (concept, version) = split_version(rest)?;
-    // NOTE: PROC 2.0.0 draft, "Definition identifiers": `concept-id = ALPHA
-    // 1*( ALPHA / DIGIT / "_" / "-" )`, at least two characters.
-    if !is_concept(concept, 2) {
+    if !is_concept_id(concept) {
         return Err(IdError::Concept);
     }
     Ok(DefinitionIdParts {
@@ -161,11 +167,18 @@ pub fn is_name(text: &str) -> bool {
 
 fn split_namespace(value: &str) -> Result<(&str, &str), IdError> {
     let (namespace, rest) = value.split_once("::").ok_or(IdError::Namespace)?;
-    if namespace.split('.').all(is_label) {
+    if is_namespace(namespace) {
         Ok((namespace, rest))
     } else {
         Err(IdError::Namespace)
     }
+}
+
+/// Returns whether `text` matches the `namespace` production both grammars
+/// share: a reverse domain name of RFC 1035 labels joined by `.`.
+#[must_use]
+pub fn is_namespace(text: &str) -> bool {
+    text.split('.').all(is_label)
 }
 
 /// `label = ALPHA [ *61( ALPHA / DIGIT / "-" ) ( ALPHA / DIGIT ) ]`.
@@ -184,10 +197,14 @@ fn is_label(label: &str) -> bool {
     }
 }
 
-fn is_concept(concept: &str, min_len: usize) -> bool {
-    concept.len() >= min_len
-        && concept.starts_with(|c: char| c.is_ascii_alphabetic())
-        && concept
+/// Returns whether `text` matches the PROC 2.0.0 draft's `concept-id`
+/// production ("Definition identifiers"): a letter, then at least one
+/// letter, digit, `_` or `-`.
+#[must_use]
+pub fn is_concept_id(text: &str) -> bool {
+    text.len() >= 2
+        && text.starts_with(|c: char| c.is_ascii_alphabetic())
+        && text
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
@@ -256,7 +273,9 @@ fn number(text: &str) -> Result<u64, IdError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DefinitionClass, IdError, definition_id, is_name, module_id};
+    use super::{
+        DefinitionClass, IdError, definition_id, is_concept_id, is_name, is_namespace, module_id,
+    };
 
     #[test]
     fn a_module_concept_follows_the_name_rule() {
@@ -331,5 +350,44 @@ mod tests {
             module_id("org.example::sepsis_screen.v1"),
             Err(IdError::Version)
         );
+    }
+
+    #[test]
+    fn a_namespace_is_a_reverse_domain_name_of_labels() {
+        for admitted in ["org", "org.example", "org.example-1.hospital", "a"] {
+            assert!(is_namespace(admitted), "{admitted}");
+        }
+        for refused in [
+            "",
+            "org.",
+            ".org",
+            "1org",
+            "org.example-",
+            "org_example",
+            "org::x",
+            &"a".repeat(64),
+        ] {
+            assert!(!is_namespace(refused), "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_concept_id_is_a_letter_and_at_least_one_more_character() {
+        for admitted in ["sepsis_bundle", "ab", "Take-bloods2"] {
+            assert!(is_concept_id(admitted), "{admitted}");
+        }
+        for refused in ["", "s", "1ab", "_ab", "sepsis.bundle", "sepsis bundle"] {
+            assert!(!is_concept_id(refused), "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_class_reads_only_as_the_identifier_spells_it() {
+        for class in [DefinitionClass::WorkPlan, DefinitionClass::TaskDefinition] {
+            assert_eq!(Some(class), DefinitionClass::named(class.as_str()));
+        }
+        for refused in ["work_plan", "TASK", "DECISION_MODULE", ""] {
+            assert_eq!(None, DefinitionClass::named(refused), "{refused}");
+        }
     }
 }
