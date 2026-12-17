@@ -28,6 +28,7 @@ use ferrotask_engine::governance::Deployment;
 use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_tp::canonical::{DigestAlgorithm, artefact_bytes, authentication_bytes};
 use ferrotask_tp::id::ModuleIdParts;
+use ferrotask_tp::library::admits_move;
 
 /// A module that passed every load check.
 #[derive(Debug)]
@@ -181,6 +182,30 @@ pub enum LoadFailure {
     },
 }
 
+/// Why a module was not loaded in the lifecycle state a move set.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum MovedFailure {
+    /// The module does not load.
+    #[error(transparent)]
+    Load(#[from] LoadFailure),
+    /// No move reaches the state from the state the module declares, or the
+    /// module is loaded in another state (master03, "Lifecycle").
+    #[error("`{id}` is not in the lifecycle state `{}`", state.as_str())]
+    NoMove {
+        /// The identifier.
+        id: String,
+        /// The state it was to be in.
+        state: LifecycleState,
+    },
+}
+
+/// A module the load checks admitted, or the one already loaded under its
+/// identifier with the same content.
+enum Admission {
+    Loaded(Arc<LoadedModule>),
+    New(Box<LoadedModule>),
+}
+
 /// The loaded modules, by complete identifier.
 #[derive(Debug, Default)]
 pub struct ModuleSet {
@@ -209,6 +234,68 @@ impl ModuleSet {
         text: &str,
         context: &LoadContext<'_>,
     ) -> Result<Arc<LoadedModule>, LoadFailure> {
+        match self.admit(text, context)? {
+            Admission::Loaded(loaded) => Ok(loaded),
+            Admission::New(module) => Ok(self.insert(*module)),
+        }
+    }
+
+    /// Loads a module as [`ModuleSet::load`] does, in the lifecycle state
+    /// `effective`: its latest `set_lifecycle_state` move, or the state its
+    /// description declares while it has none.
+    ///
+    /// The module passes the load checks of the state it declares, and
+    /// `effective` is that state or one a move on a loaded module reaches:
+    /// `published` to `deprecated`, `development` or `release_candidate` to
+    /// `rejected` (master03, "Lifecycle"). An evaluation reads the loaded
+    /// module's state, so a `deprecated` one is evaluated with its warning.
+    ///
+    /// # Errors
+    ///
+    /// Returns what [`ModuleSet::load`] returns, [`LoadFailure::Refused`]
+    /// with `L-LIFECYCLE-REJECTED` when `effective` is `rejected`, each as
+    /// [`MovedFailure::Load`], and [`MovedFailure::NoMove`] when no move reaches `effective` from the
+    /// declared state or the module is loaded in another state.
+    pub fn load_moved(
+        &mut self,
+        text: &str,
+        context: &LoadContext<'_>,
+        effective: LifecycleState,
+    ) -> Result<Arc<LoadedModule>, MovedFailure> {
+        let module = match self.admit(text, context)? {
+            Admission::Loaded(loaded) if loaded.state == effective => return Ok(loaded),
+            Admission::Loaded(loaded) => {
+                return Err(MovedFailure::NoMove {
+                    id: loaded.module.id.value.clone(),
+                    state: effective,
+                });
+            }
+            Admission::New(module) => *module,
+        };
+        if module.state != effective && !admits_move(module.state.as_str(), effective.as_str()) {
+            return Err(MovedFailure::NoMove {
+                id: module.module.id.value.clone(),
+                state: effective,
+            });
+        }
+        // NOTE: CDS 3.0.0 draft master03, "Lifecycle": an engine evaluates no loaded module that moves to rejected; master13 names its code.
+        if effective == LifecycleState::Rejected {
+            let mut findings = Findings::default();
+            findings.refuse(
+                LoadCode::LifecycleRejected,
+                "/description/lifecycle_state",
+                "the module was moved to rejected",
+            );
+            return Err(LoadFailure::Refused(findings.refused()).into());
+        }
+        Ok(self.insert(LoadedModule {
+            state: effective,
+            ..module
+        }))
+    }
+
+    /// Runs every load check on the module `text`, or finds it loaded.
+    fn admit(&self, text: &str, context: &LoadContext<'_>) -> Result<Admission, LoadFailure> {
         let mut findings = Findings::default();
         let Some(read) = read(text, &mut findings) else {
             return Err(findings.refused().into());
@@ -225,7 +312,7 @@ impl ModuleSet {
         let id = read.module.id.value.clone();
         if let Some(loaded) = self.modules.get(&id) {
             return if loaded.canonical == canonical {
-                Ok(Arc::clone(loaded))
+                Ok(Admission::Loaded(Arc::clone(loaded)))
             } else {
                 Err(LoadFailure::Conflict { id })
             };
@@ -248,7 +335,7 @@ impl ModuleSet {
                 ))
             })
             .collect();
-        let loaded = Arc::new(LoadedModule {
+        Ok(Admission::New(Box::new(LoadedModule {
             module: read.module,
             id: parts,
             state,
@@ -257,9 +344,15 @@ impl ModuleSet {
             expressions,
             requirements,
             imports,
-        });
-        self.modules.insert(id, Arc::clone(&loaded));
-        Ok(loaded)
+        })))
+    }
+
+    /// Adds `module` to the set under its identifier.
+    fn insert(&mut self, module: LoadedModule) -> Arc<LoadedModule> {
+        let loaded = Arc::new(module);
+        self.modules
+            .insert(loaded.module.id.value.clone(), Arc::clone(&loaded));
+        loaded
     }
 
     /// Checks a loaded module again for a deployment: the deployed parameter

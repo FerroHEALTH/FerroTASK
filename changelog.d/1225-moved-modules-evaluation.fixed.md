@@ -1,0 +1,1 @@
+- A decision module moved by `set_lifecycle_state` is evaluated in the state the move set. A module moved to `rejected` serves no CDS Hooks service, is read by no re-evaluation, and a decision call naming it answers `R-MODULE`. A module moved to `deprecated` is still evaluated, and each result records `module_deprecated`.

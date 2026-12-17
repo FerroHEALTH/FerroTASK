@@ -216,22 +216,47 @@ pub async fn serving(conn: &mut PgConnection) -> Result<Vec<Serving>, sqlx::Erro
     Ok(found)
 }
 
-/// Returns the canonical bytes of every stored decision module with its
-/// `authentication` as RFC 8785 JSON, by its complete identifier, the first
-/// upload of each.
+/// One stored decision module, the first upload under its identifier.
+#[derive(Debug)]
+pub struct Module {
+    /// Its complete identifier.
+    pub declared_id: String,
+    /// Its content hash.
+    pub content_hash: Vec<u8>,
+    /// Its canonical bytes.
+    pub canonical: Vec<u8>,
+    /// Its `authentication` as RFC 8785 JSON, `None` when it carries none.
+    pub authentication: Option<Vec<u8>>,
+}
+
+/// A row of [`modules`]: the identifier, the content hash, the canonical
+/// bytes and the `authentication`.
+type ModuleRow = (String, Vec<u8>, Vec<u8>, Option<Vec<u8>>);
+
+/// Returns every stored decision module, the first upload of each
+/// identifier, in identifier order.
 ///
 /// # Errors
 ///
 /// Returns the failing statement's error.
-pub async fn modules(
-    conn: &mut PgConnection,
-) -> Result<Vec<(String, Vec<u8>, Option<Vec<u8>>)>, sqlx::Error> {
-    sqlx::query_as(
-        "SELECT DISTINCT ON (declared_id) declared_id, canonical, authentication FROM artefact \
-         WHERE kind = 'cds' ORDER BY declared_id, uploaded_at",
+pub async fn modules(conn: &mut PgConnection) -> Result<Vec<Module>, sqlx::Error> {
+    let rows: Vec<ModuleRow> = sqlx::query_as(
+        "SELECT DISTINCT ON (declared_id) declared_id, content_hash, canonical, authentication \
+         FROM artefact WHERE kind = 'cds' ORDER BY declared_id, uploaded_at",
     )
     .fetch_all(&mut *conn)
-    .await
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(declared_id, content_hash, canonical, authentication)| Module {
+                declared_id,
+                content_hash,
+                canonical,
+                authentication,
+            },
+        )
+        .collect())
 }
 
 /// Returns the canonical bytes of every stored Task Planning definition,

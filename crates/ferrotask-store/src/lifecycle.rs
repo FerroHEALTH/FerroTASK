@@ -13,6 +13,8 @@
 //! checks the move from the description's state. No specification governs
 //! where the state is kept: FerroTASK's own design.
 
+use std::collections::BTreeMap;
+
 use serde_json::value::RawValue;
 use sqlx::{PgConnection, Postgres, Transaction};
 
@@ -58,6 +60,22 @@ pub async fn moved(
     .await?)
 }
 
+/// Returns the latest move of every stored artefact that has one, by its
+/// content hash.
+///
+/// # Errors
+///
+/// Returns [`ArtefactError::Store`] when the read fails.
+pub async fn moves(conn: &mut PgConnection) -> Result<BTreeMap<Vec<u8>, String>, ArtefactError> {
+    let rows: Vec<(Vec<u8>, String)> = sqlx::query_as(
+        "SELECT DISTINCT ON (artefact_hash) artefact_hash, state FROM artefact_lifecycle \
+         ORDER BY artefact_hash, lifecycle_id DESC",
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
 /// Returns the lifecycle state the stored artefact `artefact` is in: its
 /// latest move, or the state its canonical form `canonical` declares while
 /// it has none, empty when it declares none.
@@ -71,6 +89,17 @@ pub async fn state(
     artefact: &[u8; 32],
     canonical: &[u8],
 ) -> Result<String, ArtefactError> {
+    effective(moved(conn, artefact).await?, canonical)
+}
+
+/// Returns the lifecycle state of an artefact whose latest move set
+/// `moved`, `None` before any, and whose canonical form is `canonical`:
+/// the move, or the state the form declares, empty when it declares none.
+///
+/// # Errors
+///
+/// Returns [`ArtefactError::Description`] when `canonical` does not read.
+pub fn effective(moved: Option<String>, canonical: &[u8]) -> Result<String, ArtefactError> {
     #[derive(serde::Deserialize)]
     struct Head {
         description: Option<Description>,
@@ -79,7 +108,7 @@ pub async fn state(
     struct Description {
         lifecycle_state: Option<String>,
     }
-    if let Some(moved) = moved(conn, artefact).await? {
+    if let Some(moved) = moved {
         return Ok(moved);
     }
     let head: Head = serde_json::from_slice(canonical).map_err(ArtefactError::Description)?;
@@ -187,4 +216,37 @@ pub async fn replay(
     )
     .await?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DECLARED: &[u8] = br#"{"description":{"lifecycle_state":"published"}}"#;
+
+    #[test]
+    fn a_move_is_the_state_whatever_the_form_declares() {
+        assert_eq!(
+            "deprecated",
+            effective(Some("deprecated".to_owned()), DECLARED).unwrap()
+        );
+    }
+
+    #[test]
+    fn without_a_move_the_state_is_the_declared_one() {
+        assert_eq!("published", effective(None, DECLARED).unwrap());
+    }
+
+    #[test]
+    fn a_form_that_declares_no_state_is_in_none() {
+        assert_eq!("", effective(None, br#"{"description":{}}"#).unwrap());
+    }
+
+    #[test]
+    fn a_form_that_does_not_read_is_refused() {
+        assert!(matches!(
+            effective(None, b"not json"),
+            Err(ArtefactError::Description(_))
+        ));
+    }
 }

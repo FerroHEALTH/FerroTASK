@@ -577,23 +577,23 @@ EHR holds what the work produces: RM `ENTRY` instances, each with
 `WORK_PLAN_EXECUTION.based_on`. Ground: the draft's "Relationship to the
 openEHR RM", since the RM has no class that holds a definition or an
 execution.
-
-A definition is stored as its canonical form, RFC 8785 over its JSON form
-with `authentication` left out (`ferrotask_tp::canonical`, shared with the
-decision modules), and its `authentication` beside it. A `published` one
-loads only with that form's digest, an approval and a signature verified
-under `[[keys.artefact_trust]]` (`L-SIGNATURE-SIGNER`, `L-SIGNATURE-FORM`,
+A definition is stored as its canonical form, RFC 8785 over its JSON form with
+`authentication` left out (`ferrotask_tp::canonical`, shared with the decision
+modules), and its `authentication` beside it. A `published` one loads only
+with that form's digest, an approval and a signature verified under
+`[[keys.artefact_trust]]` (`L-SIGNATURE-SIGNER`, `L-SIGNATURE-FORM`,
 `L-SIGNATURE`); none loads in `rejected` (rule D9), and `create_execution`
-refuses one with no approval of its digest (`P-NOT-APPROVED`). The state
-in use is the latest `set_lifecycle_state` move, else the description's:
-`create_execution`, `replace_execution` and a work plan's deployment
-admit `published` and `release_candidate` (the draft's "Execution
-operations") and answer `P-DEFINITION` to the rest. A module deploys in
-`published`, and in `development` or `release_candidate` for testing only
-(master03, "Lifecycle"; `R-NOT-CLINICAL`); a `rejected` module is refused
-(`L-LIFECYCLE-REJECTED`), a `deprecated` one keeps its deployments and
-takes no new one (`L-DEPRECATED`). No specification governs a deployment's
-states: FerroTASK's own design.
+refuses one with no approval of its digest (`P-NOT-APPROVED`). The state in
+use is the latest `set_lifecycle_state` move, else the description's:
+`create_execution`, `replace_execution` and a work plan's deployment admit
+`published` and `release_candidate` (the draft's "Execution operations") and
+answer `P-DEFINITION` to the rest. A module deploys in `published`, and in
+`development` or `release_candidate` for testing only (master03, "Lifecycle";
+`R-NOT-CLINICAL`); a `rejected` module is refused (`L-LIFECYCLE-REJECTED`), a
+`deprecated` one keeps its deployments and takes no new one (`L-DEPRECATED`).
+Evaluation reads it too: a `rejected` module is never evaluated (`R-MODULE`),
+a `deprecated` one warns `module_deprecated`. No specification governs a
+deployment's states: FerroTASK's own design.
 
 ### 7.2 The three phases
 
