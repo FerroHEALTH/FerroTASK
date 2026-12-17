@@ -420,7 +420,7 @@ async fn stop_recording(
         recording.stop();
     }
     if let Some(forwarding) = forwarding {
-        finish(forwarding, bound, "the access record forwarder").await;
+        let _finished = finish(forwarding, bound, "the access record forwarder").await;
     }
 }
 
@@ -496,20 +496,22 @@ fn policy(
     }
 }
 
-/// Lets each of `lanes` finish within `bound`, the scheduler first.
+/// Lets each of `lanes` finish within `bound`, the scheduler first and the
+/// journal publisher last.
 async fn finish_lanes(
     lanes: Vec<(tokio::task::JoinHandle<()>, &'static str)>,
     bound: std::time::Duration,
 ) {
     // NOTE: docs/architecture.md section 9.4: an attempt cut off rolls its claim back, and the next claim asks the CDR for the key first.
     for (task, what) in lanes {
-        finish(task, bound, what).await;
+        let _finished = finish(task, bound, what).await;
     }
 }
 
 /// Waits for `task`, named `what`, to finish its work in hand within
-/// `bound`, and aborts it with a warning past the bound.
-async fn finish(task: tokio::task::JoinHandle<()>, bound: std::time::Duration, what: &str) {
+/// `bound`, and aborts it with a warning past the bound; answers whether it
+/// finished by itself.
+async fn finish(task: tokio::task::JoinHandle<()>, bound: std::time::Duration, what: &str) -> bool {
     let abort = task.abort_handle();
     if tokio::time::timeout(bound, task).await.is_err() {
         tracing::warn!(
@@ -517,7 +519,9 @@ async fn finish(task: tokio::task::JoinHandle<()>, bound: std::time::Duration, w
             "a task did not finish its work within the shutdown bound"
         );
         abort.abort();
+        return false;
     }
+    true
 }
 
 /// Serves `settings` until `SIGTERM` or `SIGINT`, then withdraws readiness
@@ -639,13 +643,64 @@ pub async fn serve(
         .await
         .map(|_drained| ())
         .map_err(ServeError::Serve);
-    let lanes = std::iter::once((scheduler, "the scheduler")).chain(cdr_lanes);
+    let lanes = std::iter::once((scheduler, "the scheduler"))
+        .chain(cdr_lanes)
+        .chain(std::iter::once((publisher, "the journal publisher")));
     finish_lanes(lanes.collect(), shutdown_timeout).await;
-    for task in [follower, publisher].into_iter().chain(report) {
+    for task in std::iter::once(follower).chain(report) {
         task.abort();
     }
     stop_recording(recording.as_ref(), forwarding, shutdown_timeout).await;
     background.abort();
     store.close().await;
     served
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use ferrotask_operator_api::settings::schema::Groups;
+
+    use super::finish;
+    use crate::journal::Lane;
+    use crate::settings::snapshot::SettingsCache;
+
+    #[tokio::test]
+    async fn a_stopped_journal_publisher_ends_by_itself() {
+        let cache = SettingsCache::unread().await;
+        cache.serve(Groups::default());
+        let lane = Lane::invented(cache.store());
+        let stop = tokio::sync::watch::Sender::new(false);
+        let publisher = tokio::spawn(lane.follow(Arc::clone(&cache), stop.subscribe()));
+        tokio::task::yield_now().await;
+        stop.send_replace(true);
+        let ended = publisher.await;
+        assert!(
+            ended.is_ok(),
+            "the publisher ends through its stop channel, never by an abort: {ended:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_lane_that_has_ended_finishes_by_itself() {
+        let lane = tokio::spawn(async {});
+        while !lane.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        assert!(
+            finish(lane, Duration::ZERO, "an ended lane").await,
+            "a lane that ended is never aborted"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_lane_that_does_not_end_is_aborted_past_the_bound() {
+        let lane = tokio::spawn(std::future::pending::<()>());
+        assert!(
+            !finish(lane, Duration::ZERO, "a lane that never ends").await,
+            "a lane past the bound is aborted"
+        );
+    }
 }
