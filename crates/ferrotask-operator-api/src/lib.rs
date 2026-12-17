@@ -13,11 +13,14 @@
 //! context value or error body (GDPR Art 5(1)(c) and 25(2)), so no document
 //! resolves an instance to a patient. [`governance`] holds the operator
 //! API's reads that show no instance, and [`artefact`] what the REST API
-//! answers about an artefact, which the console reads at that address.
+//! answers about an artefact, which the console reads at that address, and
+//! [`artefact_change`] what a caller sends to move one or to add a row to its
+//! approval records.
 //! [`sort`] holds the closed key set each operator list sorts by. The
 //! crate links no runtime, database or HTTP crate.
 
 pub mod artefact;
+pub mod artefact_change;
 pub mod execution;
 pub mod governance;
 pub mod halt;

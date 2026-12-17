@@ -53,6 +53,25 @@ pub const ARTEFACTS: &str = "/definitions";
 /// load report, `/definitions/{id}`.
 pub const ARTEFACT: &str = "/definitions/{id}";
 
+/// A lifecycle move of an artefact, `/definitions/{id}/lifecycle`.
+pub const ARTEFACT_LIFECYCLE: &str = "/definitions/{id}/lifecycle";
+
+/// A new version of an artefact in another state, `/definitions/{id}/version`.
+pub const ARTEFACT_VERSION: &str = "/definitions/{id}/version";
+
+/// The upload of an artefact's signed published version,
+/// `/definitions/{id}/publication`.
+pub const ARTEFACT_PUBLICATION: &str = "/definitions/{id}/publication";
+
+/// An approval of an artefact, `/definitions/{id}/approval`.
+pub const ARTEFACT_APPROVAL: &str = "/definitions/{id}/approval";
+
+/// A grant on an artefact, `/definitions/{id}/grant`.
+pub const ARTEFACT_GRANT: &str = "/definitions/{id}/grant";
+
+/// The withdrawal of a grant on an artefact, `/definitions/{id}/withdrawal`.
+pub const ARTEFACT_WITHDRAWAL: &str = "/definitions/{id}/withdrawal";
+
 /// The deployments and the automation policy in force.
 pub const DEPLOYMENTS: &str = "/deployments";
 
@@ -115,6 +134,44 @@ pub fn history(uid: &str) -> String {
 #[must_use]
 pub fn artefact(id: &str) -> String {
     format!("/definitions/{}", segment(id))
+}
+
+/// The address the change `action` on the artefact loaded under `id`
+/// posts to, one of the `ARTEFACT_` routes by its last segment.
+#[must_use]
+pub fn artefact_change(id: &str, action: ArtefactChange) -> String {
+    format!("/definitions/{}/{}", segment(id), action.segment())
+}
+
+/// A change posted on an artefact's page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArtefactChange {
+    /// [`ARTEFACT_LIFECYCLE`].
+    Lifecycle,
+    /// [`ARTEFACT_VERSION`].
+    Version,
+    /// [`ARTEFACT_PUBLICATION`].
+    Publication,
+    /// [`ARTEFACT_APPROVAL`].
+    Approval,
+    /// [`ARTEFACT_GRANT`].
+    Grant,
+    /// [`ARTEFACT_WITHDRAWAL`].
+    Withdrawal,
+}
+
+impl ArtefactChange {
+    /// The last segment of the change's route.
+    const fn segment(self) -> &'static str {
+        match self {
+            Self::Lifecycle => "lifecycle",
+            Self::Version => "version",
+            Self::Publication => "publication",
+            Self::Approval => "approval",
+            Self::Grant => "grant",
+            Self::Withdrawal => "withdrawal",
+        }
+    }
 }
 
 /// The address of the settings group `group`.
