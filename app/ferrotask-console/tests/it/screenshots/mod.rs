@@ -39,7 +39,7 @@ use serde_json::json;
 
 use crate::screenshots::chromedriver::{CHROME_ENV, Chromedriver, installed};
 use crate::screenshots::seed::{EXECUTION, SEPSIS, SETTING, WORK_PLAN, encoded};
-use crate::support::{Console, FIRST_TOKEN};
+use crate::support::{Console, FIRST_TOKEN, marked_entries};
 
 /// The environment variable that opts in to the capture.
 const SCREENSHOTS_GATE: &str = "FERROTASK_SCREENSHOTS";
@@ -86,7 +86,8 @@ return document.readyState === "complete"
 
 /// One screenshot: the image's name, without the theme suffix and the
 /// extension, the route it shows, the address the browser opens, whether
-/// it opens it signed in, and the status the page answers.
+/// it opens it signed in, the status the page answers and the navigation
+/// entry it marks current.
 #[derive(Debug)]
 struct Shot {
     /// The image's name.
@@ -99,90 +100,144 @@ struct Shot {
     signed_in: bool,
     /// The status the page answers.
     status: StatusCode,
+    /// The address of the one navigation entry the page marks current,
+    /// `None` for a page outside the navigation.
+    marked: Option<&'static str>,
 }
 
-/// A page an operator opens signed in.
-fn page(image: &'static str, route: &'static str, address: String) -> Shot {
+/// A page an operator opens signed in, which marks the navigation entry
+/// `marked`.
+fn page(
+    image: &'static str,
+    route: &'static str,
+    address: String,
+    marked: Option<&'static str>,
+) -> Shot {
     Shot {
         image,
         route,
         address,
         signed_in: true,
         status: StatusCode::OK,
+        marked,
     }
 }
 
-/// Every shot, one or more for each page route of the console.
-fn shots() -> Vec<Shot> {
+/// The shots of the definitions area: its listing, an artefact of each
+/// kind, the new-version form and the three authoring forms.
+fn definition_shots() -> Vec<Shot> {
     let plan = encoded(WORK_PLAN);
     let module = encoded(SEPSIS);
-    let mut shots = vec![
-        page("instances", "/", String::from("/")),
+    vec![
         page(
-            "instance",
-            "/instances/{uid}",
-            format!("/instances/{EXECUTION}"),
+            "definitions",
+            "/definitions",
+            String::from("/definitions"),
+            Some("/definitions"),
         ),
-        page(
-            "history",
-            "/instances/{uid}/history",
-            format!("/instances/{EXECUTION}/history"),
-        ),
-        page("settings", "/settings", String::from("/settings")),
-        page(
-            "setting",
-            "/settings/{group}",
-            format!("/settings/{SETTING}"),
-        ),
-        page("halts", "/halts", String::from("/halts")),
-        page("definitions", "/definitions", String::from("/definitions")),
         page(
             "definition-work-plan",
             "/definitions/{id}",
             format!("/definitions/{plan}"),
+            Some("/definitions"),
         ),
         page(
             "definition-module",
             "/definitions/{id}",
             format!("/definitions/{module}"),
+            Some("/definitions"),
         ),
         page(
             "definition-edit",
             "/definitions/{id}/edit",
             format!("/definitions/{plan}/edit"),
+            Some("/definitions"),
         ),
         page(
             "authoring-work-plan",
             "/authoring/{form}",
             String::from("/authoring/work-plan"),
+            Some("/definitions"),
         ),
         page(
             "authoring-task-definition",
             "/authoring/{form}",
             String::from("/authoring/task-definition"),
+            Some("/definitions"),
         ),
         page(
             "authoring-decision-module",
             "/authoring/{form}",
             String::from("/authoring/decision-module"),
+            Some("/definitions"),
         ),
-        page("deployments", "/deployments", String::from("/deployments")),
-        page("queues", "/queues", String::from("/queues")),
-        page("rates", "/rates", String::from("/rates")),
-        page("audit", "/audit", String::from("/audit")),
-        page("preferences", "/preferences", String::from("/preferences")),
+    ]
+}
+
+/// Every shot, one or more for each page route of the console.
+fn shots() -> Vec<Shot> {
+    let mut shots = vec![
+        page("instances", "/", String::from("/"), Some("/")),
+        page(
+            "instance",
+            "/instances/{uid}",
+            format!("/instances/{EXECUTION}"),
+            Some("/"),
+        ),
+        page(
+            "history",
+            "/instances/{uid}/history",
+            format!("/instances/{EXECUTION}/history"),
+            Some("/"),
+        ),
+        page(
+            "settings",
+            "/settings",
+            String::from("/settings"),
+            Some("/settings"),
+        ),
+        page(
+            "setting",
+            "/settings/{group}",
+            format!("/settings/{SETTING}"),
+            Some("/settings"),
+        ),
+        page("halts", "/halts", String::from("/halts"), Some("/halts")),
+        page(
+            "deployments",
+            "/deployments",
+            String::from("/deployments"),
+            Some("/deployments"),
+        ),
+        page(
+            "queues",
+            "/queues",
+            String::from("/queues"),
+            Some("/queues"),
+        ),
+        page("rates", "/rates", String::from("/rates"), Some("/rates")),
+        page("audit", "/audit", String::from("/audit"), Some("/audit")),
+        page(
+            "preferences",
+            "/preferences",
+            String::from("/preferences"),
+            None,
+        ),
         page(
             "preferences-language",
             "/preferences/{section}",
             String::from("/preferences/language"),
+            None,
         ),
     ];
+    shots.extend(definition_shots());
     shots.push(Shot {
         image: "not-found",
         route: "fallback",
         address: String::from("/no-such-page"),
         signed_in: true,
         status: StatusCode::NOT_FOUND,
+        marked: None,
     });
     for (image, route, address) in [
         ("sign-in", "/sign-in", "/sign-in"),
@@ -194,6 +249,7 @@ fn shots() -> Vec<Shot> {
             address: String::from(address),
             signed_in: false,
             status: StatusCode::OK,
+            marked: None,
         });
     }
     shots
@@ -474,6 +530,22 @@ async fn every_shot_draws_its_page_from_the_seed() {
         assert!(
             !body.contains("could not be read"),
             "{} draws a notice of a read the seed does not answer",
+            shot.address
+        );
+    }
+}
+
+#[tokio::test]
+async fn every_page_marks_one_navigation_entry_or_none_outside_it() {
+    let (console, cookie) = seeded().await;
+    for shot in shots() {
+        let session = if shot.signed_in { cookie.as_str() } else { "" };
+        let (_, body) = console.get(&shot.address, session).await;
+        let marked: Vec<&str> = shot.marked.into_iter().collect();
+        assert_eq!(
+            marked,
+            marked_entries(&body),
+            "{} marks the navigation entries",
             shot.address
         );
     }
