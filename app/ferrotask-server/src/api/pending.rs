@@ -16,11 +16,9 @@ use axum::extract::Path;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use ferrotask_store::commit::{self, CommitPointError, State};
-use uuid::Uuid;
 
-use crate::api::binding;
 use crate::api::error::{ApiError, proc};
-use crate::api::{Principal, Shared};
+use crate::api::{Principal, Shared, halts};
 
 /// The refusal of a point that is not in `commit pending`.
 const NOT_PENDING: &str = "the commit point is not in commit pending";
@@ -40,9 +38,7 @@ pub async fn retry(
     Path(text): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    binding::no_committer(&headers)?;
-    let id = Uuid::try_parse(&text)
-        .map_err(|_not_uuid| ApiError::new(proc::REQUEST, "the commit id is no UUID"))?;
+    let id = halts::commit_id(&headers, &text)?;
     let pool = api.store.pool();
     let point = commit::point(pool, id).await.map_err(|error| match error {
         CommitPointError::Unknown => ApiError::new(proc::NOT_FOUND, "no commit point has that id"),

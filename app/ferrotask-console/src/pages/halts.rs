@@ -26,7 +26,7 @@ use ferrohealth_ui::view::layout::{Gap, stack_at};
 use ferrohealth_ui::view::notice::{Announce, notice_text};
 use ferrohealth_ui::view::refusal::{Issue, Severity, issue_list};
 use ferrohealth_ui::view::state::{Mark, state};
-use ferrohealth_ui::view::surface::{Header, card, definitions, or_none, page_heading};
+use ferrohealth_ui::view::surface::{Header, card, definitions, page_heading};
 use ferrohealth_ui::view::toast::Flash;
 use ferrotask_operator_api::halt::{Halts, HeldCommit, SetHalt};
 use http::StatusCode;
@@ -35,6 +35,7 @@ use crate::app::{Drawn, framed_page};
 use crate::client::CallError;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
+use crate::pages::queues::last_attempt;
 use crate::pages::{Done, done, flash, form, hidden, outcome, refused, submit, text_input};
 use crate::paths::{HALT_LIFT, HALT_SET, HALTS, QUEUES};
 use crate::server::visit::Visit;
@@ -218,19 +219,16 @@ fn held_table(locale: &Locale, held: &[HeldCommit]) -> Html {
     let rows = held.iter().enumerate().map(|(at, point)| {
         let number = at.saturating_add(1).to_string();
         Html::raw(format!(
-            "<tr>{}{}{}{}</tr>",
+            "<tr>{}{}</tr>",
             title_cell(None, None, Html::text(number), None),
-            cell(
-                status,
-                or_none(locale, point.cdr_status.map_or_default(|s| s.to_string()))
-            ),
-            cell(
-                class,
-                or_none(locale, point.refusal_class.clone().unwrap_or_default())
-            ),
-            cell(
-                request,
-                or_none(locale, point.request_id.clone().unwrap_or_default())
+            last_attempt(
+                locale,
+                [status, class, request],
+                (
+                    point.cdr_status,
+                    point.refusal_class.as_deref(),
+                    point.request_id.as_deref()
+                )
             ),
         ))
     });

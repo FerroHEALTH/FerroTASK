@@ -192,6 +192,20 @@ fn retry_button(locale: &Locale, commit_id: &str) -> Html {
     ))
 }
 
+/// The cells of a commit point's last attempt under `columns`: the CDR's
+/// status, the typed refusal class and the request id, and never an error
+/// body (`docs/architecture.md` section 9.1).
+pub(super) fn last_attempt(
+    locale: &Locale,
+    [status, class, request]: [&Column; 3],
+    (cdr_status, refusal_class, request_id): (Option<i16>, Option<&str>, Option<&str>),
+) -> Html {
+    let shown = |value: Option<String>| or_none(locale, value.unwrap_or_default());
+    cell(status, shown(cdr_status.map(|code| code.to_string())))
+        .then(cell(class, shown(refusal_class.map(str::to_owned))))
+        .then(cell(request, shown(request_id.map(str::to_owned))))
+}
+
 /// The commit points in `commit pending` or `held`, each with the CDR's
 /// status, the typed refusal class and the request id of its last attempt
 /// and never an error body (`docs/architecture.md` sections 9.1 and 25.8):
@@ -250,23 +264,20 @@ fn waiting_table(locale: &Locale, points: &[WaitingCommit]) -> Html {
             }
         };
         Html::raw(format!(
-            "<tr>{}{}{}{}{}{}{}{}{}{}</tr>",
+            "<tr>{}{}{}{}{}{}{}{}</tr>",
             choice,
             title_cell(None, None, Html::text(&point.commit_id), None),
             cell(state, Html::text(tr(locale, shown))),
             cell(template, Html::text(&point.template_id)),
             cell(attempts, Html::text(point.attempts.to_string())),
-            cell(
-                status,
-                or_none(locale, point.cdr_status.map_or_default(|s| s.to_string()))
-            ),
-            cell(
-                class,
-                or_none(locale, point.refusal_class.clone().unwrap_or_default())
-            ),
-            cell(
-                request,
-                or_none(locale, point.request_id.clone().unwrap_or_default())
+            last_attempt(
+                locale,
+                [status, class, request],
+                (
+                    point.cdr_status,
+                    point.refusal_class.as_deref(),
+                    point.request_id.as_deref()
+                )
             ),
             cell(
                 next,
