@@ -628,7 +628,10 @@
         "_type": "CODE_SYSTEM_REF",
         "name": "gender",
         "system": "http://hl7.org/fhir/administrative-gender",
-        "version": "4.0.1"
+        "version": "4.0.1",
+        "openehr_ids": [
+          "administrative_gender"
+        ]
       }
     ],
     "value_sets": [
@@ -746,9 +749,8 @@
           "name": "sex",
           "value": {
             "_type": "Terminology_code",
-            "terminology_id": "http://hl7.org/fhir/administrative-gender",
-            "code_string": "female",
-            "uri": "http://hl7.org/fhir/administrative-gender|female"
+            "terminology_id": "administrative_gender",
+            "code_string": "female"
           }
         }
       ],
@@ -1064,9 +1066,8 @@
           "name": "sex",
           "value": {
             "_type": "Terminology_code",
-            "terminology_id": "http://hl7.org/fhir/administrative-gender",
-            "code_string": "male",
-            "uri": "http://hl7.org/fhir/administrative-gender|male"
+            "terminology_id": "administrative_gender",
+            "code_string": "male"
           }
         }
       ],
@@ -1275,9 +1276,8 @@
           "name": "sex",
           "value": {
             "_type": "Terminology_code",
-            "terminology_id": "http://hl7.org/fhir/administrative-gender",
-            "code_string": "male",
-            "uri": "http://hl7.org/fhir/administrative-gender|male"
+            "terminology_id": "administrative_gender",
+            "code_string": "male"
           }
         }
       ],

@@ -674,7 +674,7 @@
                 "openehr_ids": {
                     "_type": "P_BMM_CONTAINER_PROPERTY",
                     "name": "openehr_ids",
-                    "documentation": "The `TERMINOLOGY_ID` values by which openEHR data names this code system, such as `SNOMED-CT`.",
+                    "documentation": "The terminology names, with no version part, by which openEHR data names this code system in a `TERMINOLOGY_ID` or a `Terminology_code`, such as `SNOMED-CT`.",
                     "type_def": {
                         "container_type": "List",
                         "type": "String"

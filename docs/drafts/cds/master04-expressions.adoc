@@ -79,7 +79,7 @@ Type rules, each decided by FerroHEALTH where EL and BASE do not fix it:
 * `Integer` is promoted to `Real`, and `Integer` to `Integer64`, where an operand of the wider type is expected (EL, Basics, Primitive Types).
 * `/` on two integers gives a `Real`.
 * `DV_COUNT` converts to `Integer64` and `DV_QUANTITY` does not convert to a number: an author reads `.magnitude` and so states that the unit is dropped.
-* `DV_CODED_TEXT` and `CODE_PHRASE` convert to `Terminology_code` where one is expected, through `defining_code`.
+* `DV_CODED_TEXT` and `CODE_PHRASE` convert to `Terminology_code` where one is expected, through `defining_code`: `terminology_id` is the name of the `TERMINOLOGY_ID`, its `value` up to any parenthesised version (BASE Base Types, `TERMINOLOGY_ID.name()`), `terminology_version` is that version when the identifier carries one, and `code_string` is the code string.
 * A data requirement of cardinality `one` has the type of the entry's bound elements as a tuple of named features; of cardinality `many`, a `List` of that tuple (<<_data_requirements_and_the_retrieve>>).
 * Every comparison operand pair SHALL have conformant types after these conversions; otherwise the module is refused.
 * `Temporal` in a signature of `DECISION_CONTEXT` admits `Iso8601_date`, `Iso8601_date_time`, `DV_DATE` and `DV_DATE_TIME`, and a result typed `Temporal` has the type of the function's first temporal argument. The schema writes these signatures with BASE `Temporal`; the type checker applies this rule, since P_BMM has no overloading. Likewise `List<T>`, `Interval<T>` and a result `T` in those signatures are generic over the argument's item type, though the schema widens them to `Any` and `Ordered`.
@@ -125,7 +125,7 @@ GDL2 defines no null semantics, CQL defines a single null with per-operator rule
 
 == Text
 
-`String` comparison is by Unicode code point, with no normalisation and no locale collation. `=` on `DV_TEXT` compares `value`; `=` on `DV_CODED_TEXT` compares `defining_code`, terminology identifier and code string, and never the text. `=` on `Terminology_code` compares system and code exactly and makes no terminology call; `equivalent()` asks the server (<<_terminology>>).
+`String` comparison is by Unicode code point, with no normalisation and no locale collation. `=` on `DV_TEXT` compares `value`; `=` on `DV_CODED_TEXT` compares its `defining_code` as a `Terminology_code`, and never the text. `=` on `Terminology_code` compares `terminology_id` and `code_string` exactly and makes no terminology call; `terminology_version` and `uri` take no part, since a value's version records where the value came from and the module pins the version every terminology call uses (<<_terminology_references>>); `equivalent()` asks the server (<<_terminology>>).
 
 == Definitions and functions
 

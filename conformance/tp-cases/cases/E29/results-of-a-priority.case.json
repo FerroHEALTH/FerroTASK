@@ -154,11 +154,8 @@
       "action": "set",
       "variable": "screen_priority",
       "value": {
-        "_type": "CODE_PHRASE",
-        "terminology_id": {
-          "_type": "TERMINOLOGY_ID",
-          "value": "openehr"
-        },
+        "_type": "Terminology_code",
+        "terminology_id": "openehr",
         "code_string": "stat"
       },
       "at": "2027-01-04T12:05:00Z",
