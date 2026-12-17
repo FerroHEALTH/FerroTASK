@@ -38,6 +38,8 @@ mod service;
 #[cfg(test)]
 mod signatures;
 #[cfg(test)]
+mod test_report;
+#[cfg(test)]
 mod unattended;
 #[cfg(test)]
 mod worked_pair;

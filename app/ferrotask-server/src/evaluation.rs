@@ -12,6 +12,7 @@
 
 use std::sync::Arc;
 
+use ferrotask_cds::evaluate::Engine;
 use ferrotask_cds::service::Results;
 use ferrotask_engine::governance::TriggerBinding;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
@@ -48,6 +49,18 @@ pub enum StoreError {
     /// The result holds a number RFC 8785 has no form for.
     #[error(transparent)]
     NotCanonical(#[from] NotCanonicalisable),
+}
+
+/// Returns the engine that runs a module's test cases: FerroTASK by its
+/// version, with the IANA time zone database it is built with (CDS 3.0.0
+/// draft master10, `EVALUATION_RESULT.engine` and `tzdb_version`).
+#[must_use]
+pub fn suite_engine() -> Engine {
+    Engine {
+        uid: Uuid::now_v7(),
+        name: format!("ferrotask {}", env!("CARGO_PKG_VERSION")),
+        tzdb_version: jiff_tzdb::VERSION.to_owned(),
+    }
 }
 
 /// Returns the RFC 8785 bytes of `result`, the canonical JSON a decision

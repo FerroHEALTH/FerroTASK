@@ -56,7 +56,7 @@ fn refusals(report: &Value) -> Vec<String> {
 }
 
 /// How many artefacts and journal entries the case's store holds.
-async fn held(case: &Case) -> (i64, i64) {
+pub(crate) async fn held(case: &Case) -> (i64, i64) {
     let pool = case.stores.owner.pool();
     let artefacts: i64 = sqlx::query_scalar("SELECT count(*) FROM artefact")
         .fetch_one(pool)

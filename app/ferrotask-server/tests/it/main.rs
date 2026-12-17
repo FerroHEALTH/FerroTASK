@@ -105,6 +105,8 @@ mod module_lifecycle_e2e;
 #[cfg(test)]
 mod module_load_e2e;
 #[cfg(test)]
+mod module_test_report_e2e;
+#[cfg(test)]
 mod onward;
 #[cfg(test)]
 mod openapi;
