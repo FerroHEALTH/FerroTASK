@@ -280,7 +280,6 @@ static ARTEFACT_PIN: NodeSpec = NodeSpec {
     }],
 };
 
-/// Every node of the decision module form, its root first.
 /// The nodes of this module.
 const NODES: &[&NodeSpec] = &[
     &DECISION_MODULE,
