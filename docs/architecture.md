@@ -3484,15 +3484,15 @@ pointer names, and `POST /definition` saves it. **Publication is signed
 outside FerroTASK** (#1062): a signature a deployment trusts for D9 and
 `Inv_published_authenticated` is the publisher's, so FerroTASK holds no
 publication key. A trusted signer runs `ferrotask artefact sign` on the
-release candidate whose digest the console shows. It
-refuses any other input and a module with no test case or a failing one
-(CDS master03, "Approval and publication", `Inv_published_complete`), and
-writes the published identifier, the published form's canonical digest,
-the signature and the approval of that digest, whose approver is no author
-`description` names (10.2). The result is uploaded here or by
-`POST /definition`, and the loader verifies it against
-`[[keys.artefact_trust]]`, one section for plans and modules (25.11).
-Granting follows 10.2; deploying stays in operations.
+release candidate whose digest the console shows. It refuses any other input
+and a module with no test case or a failing one (CDS master03, "Approval and
+publication", `Inv_published_complete`), and writes the published
+identifier, the published form's canonical digest, the signature and the
+approval of that digest, whose approver is no author `description` names
+(10.2). The result is uploaded here or by `POST /definition`, and the loader
+verifies it against `[[keys.artefact_trust]]`, one section for plans and
+modules (25.11). Granting follows 10.2 and retiring 25.10, and a retired
+artefact offers no move, approval or grant; deploying stays in operations.
 
 **Operations: no patient's identity and no clinical data.** No patient
 name, identifier, EHR id or clinical value appears on any page, and the

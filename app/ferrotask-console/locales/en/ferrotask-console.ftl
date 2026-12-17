@@ -702,6 +702,8 @@ done-recorded = The artefact is approved.
 done-granted = The grant is recorded.
 # The outcome of a grant withdrawn.
 done-ungranted = The grant is withdrawn.
+# The outcome of an artefact retired.
+done-retired = The artefact is retired. It stays readable.
 # The notice above a refused change on an artefact's page.
 change-refused = FerroTASK refused the change. Each code names what it refused.
 # The card of an artefact's lifecycle.
@@ -724,6 +726,8 @@ lifecycle-unread = The lifecycle state could not be read, so no move is offered.
 digest = Digest
 # A lifecycle state with no move from it.
 no-move = No lifecycle move is made from this state.
+# A retired artefact, which offers no move.
+retired-no-move = This version is retired. It stays readable, and it offers no lifecycle move, approval or grant.
 # The submit that rejects a version.
 reject-version = Reject this version
 # The submit that deprecates a version.
@@ -816,3 +820,11 @@ withdraw-grant = Withdraw the grant
 no-such-grant = Name the grant to withdraw.
 # A withdrawal the server refused.
 withdrawal-refused = The withdrawal is refused.
+# The card of a retirement.
+retire-title = Retire this version
+# The line above a retirement.
+retire-lead = A retired version stays readable. No new instance or evaluation starts from it, every grant on it stops, and executions already running finish on it.
+# The submit that retires a version.
+retire-version = Retire the version
+# A retirement the server refused.
+retirement-refused = The retirement is refused.

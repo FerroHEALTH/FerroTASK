@@ -72,6 +72,9 @@ pub const ARTEFACT_GRANT: &str = "/definitions/{id}/grant";
 /// The withdrawal of a grant on an artefact, `/definitions/{id}/withdrawal`.
 pub const ARTEFACT_WITHDRAWAL: &str = "/definitions/{id}/withdrawal";
 
+/// The retirement of an artefact, `/definitions/{id}/retirement`.
+pub const ARTEFACT_RETIREMENT: &str = "/definitions/{id}/retirement";
+
 /// The deployments and the automation policy in force.
 pub const DEPLOYMENTS: &str = "/deployments";
 
@@ -158,6 +161,8 @@ pub enum ArtefactChange {
     Grant,
     /// [`ARTEFACT_WITHDRAWAL`].
     Withdrawal,
+    /// [`ARTEFACT_RETIREMENT`].
+    Retirement,
 }
 
 impl ArtefactChange {
@@ -170,6 +175,7 @@ impl ArtefactChange {
             Self::Approval => "approval",
             Self::Grant => "grant",
             Self::Withdrawal => "withdrawal",
+            Self::Retirement => "retirement",
         }
     }
 }

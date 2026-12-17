@@ -1,13 +1,15 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! What a caller sends to change an artefact: a lifecycle move and a row
-//! of its approval records (`docs/architecture.md` sections 10.2 and 11.1).
+//! What a caller sends to change an artefact: a lifecycle move, a row of
+//! its approval records and its retirement (`docs/architecture.md` sections
+//! 10.2, 11.1 and 25.10).
 //!
-//! `PUT /definition/{id}/lifecycle_state` takes a [`LifecycleMove`], and
+//! `PUT /definition/{id}/lifecycle_state` takes a [`LifecycleMove`],
 //! `POST /definition/{id}/approval` an [`ApprovalPost`] by its `_type`: an
 //! approval with the confirmed action classes, an A2b grant with the
-//! controller's recorded basis, or the withdrawal of a grant. The server
+//! controller's recorded basis, or the withdrawal of a grant, and
+//! `POST /definition/{id}/retirement` a [`Retire`]. The server
 //! reads these types and the console writes them, so both compile against
 //! one wire shape. None carries instance data.
 
@@ -167,9 +169,39 @@ pub struct Withdraw {
     pub reason: String,
 }
 
+/// A retirement the caller asks for: why the artefact is retired and the
+/// customer's risk assessment reference (section 25.10).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Retire {
+    /// Why it is retired.
+    pub reason: String,
+    /// The customer's risk assessment reference.
+    pub risk_reference: String,
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{ApprovalPost, Art9Ground, Art22Ground, Withdraw};
+    use super::{ApprovalPost, Art9Ground, Art22Ground, Retire, Withdraw};
+
+    #[test]
+    fn a_retirement_reads_its_reason_and_risk_reference_and_nothing_else() {
+        let read: Retire =
+            serde_json::from_str(r#"{"reason":"synthetic","risk_reference":"RISK-9"}"#)
+                .expect("the retirement reads");
+        assert_eq!("RISK-9", read.risk_reference);
+        assert!(
+            serde_json::from_str::<Retire>(r#"{"reason":"synthetic"}"#).is_err(),
+            "a retirement with no risk reference is refused"
+        );
+        assert!(
+            serde_json::from_str::<Retire>(
+                r#"{"reason":"synthetic","risk_reference":"RISK-9","tag":"x"}"#
+            )
+            .is_err(),
+            "a member the retirement does not define is refused"
+        );
+    }
 
     #[test]
     fn a_row_is_named_by_its_type() {
