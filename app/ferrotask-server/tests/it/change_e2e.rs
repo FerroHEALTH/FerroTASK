@@ -467,7 +467,7 @@ async fn a_poll_never_runs_a_query_beyond_the_deployment_s_in_flight_bound() {
 
 #[tokio::test]
 async fn an_assurance_refusal_applies_nothing_and_is_reported_until_a_round_passes() {
-    use ferrotask_server::change::AssuranceRefusal;
+    use ferrotask_server::change::health::AssuranceRefusal;
 
     if !admitted("an_assurance_refusal_applies_nothing_and_is_reported_until_a_round_passes") {
         return;
