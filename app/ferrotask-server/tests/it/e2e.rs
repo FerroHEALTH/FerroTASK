@@ -8,8 +8,8 @@
 use std::time::Duration;
 
 use ferrotask_testkit::containers::{E2E_GATE, E2E_GATE_VALUE, e2e_enabled, postgres};
-use sqlx::AssertSqlSafe;
 
+use crate::deploy_e2e::run_sql;
 use crate::support::{Journal, file, free_address, job, serve, terminate};
 
 #[tokio::test]
@@ -63,12 +63,11 @@ async fn serve_is_ready_once_the_owner_has_migrated() {
     let store = ferrotask_store::store::Store::connect(&options, 1)
         .await
         .unwrap();
-    sqlx::raw_sql(AssertSqlSafe(
+    run_sql(
+        &store,
         "CREATE ROLE task_app LOGIN PASSWORD 'task_app' IN ROLE ferrotask_application".to_owned(),
-    ))
-    .execute(store.pool())
-    .await
-    .unwrap();
+    )
+    .await;
 
     // NOTE: FerroTASK #277, docs/architecture.md section 25.11: the replica reads the
     // seeded settings within one refresh tick of the migration.

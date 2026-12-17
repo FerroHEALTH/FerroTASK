@@ -25,26 +25,18 @@ use ferrotask_engine::change::FeedDomain;
 use ferrotask_server::change::Stopped;
 use ferrotask_server::declaration::{CdrDeclaration, Declaration, outcome};
 use ferrotask_server::reconcile;
-use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::subject;
 use ferrotask_testkit::containers::{CdrKind, cdr};
 use openehr_its::rest::client::RetryPolicy;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use crate::executing::{kek_1, lookup};
 use crate::reference_cdr_e2e::{READER, adapter, reading, seeded};
 use crate::settings_e2e::{admitted, runs_against, stores};
 
 /// An EHR id the CDR never held.
 const NEVER_HELD: &str = "0b7e5c3a-9d1f-4e2b-8a6c-5f4e3d2c1b0a";
-
-fn lookup() -> LookupKeys {
-    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
-}
-
-fn kek() -> Kek {
-    Kek::new("kek-1", &[0x4b; 32]).unwrap()
-}
 
 /// Returns whether `case` runs: the containers are admitted and EHRbase is
 /// the selected CDR.
@@ -130,11 +122,11 @@ async fn without_an_existence_check_the_reconciliation_says_so_and_raises_nothin
     let seed = seeded(&cdr, 1, 1).await;
     let stores = stores().await;
     for ehr in [seed.ehrs[0].ehr_id.as_str(), NEVER_HELD] {
-        subject::key_for(stores.application.pool(), ehr, &lookup(), &kek())
+        subject::key_for(stores.application.pool(), ehr, &lookup(), &kek_1())
             .await
             .unwrap();
     }
-    let subjects = ferrotask_store::reconcile::subjects(stores.owner.pool(), &kek())
+    let subjects = ferrotask_store::reconcile::subjects(stores.owner.pool(), &kek_1())
         .await
         .unwrap();
     let tally = reconcile::check(

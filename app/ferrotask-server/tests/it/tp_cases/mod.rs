@@ -38,8 +38,9 @@ use uuid::Uuid;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::api_e2e::{adapter_at, serve_as};
+use crate::api_e2e::serve_as;
 use crate::https_stub::Peer;
+use crate::reference_cdr_e2e::adapter_at;
 use crate::settings_e2e::{Stores, admitted, stores};
 use crate::worklist_e2e::{approve, definition, execute, execution_of};
 

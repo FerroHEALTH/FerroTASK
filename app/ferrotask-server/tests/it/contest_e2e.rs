@@ -15,23 +15,15 @@ use ferrotask_server::contest::{Contests, Refusal};
 use ferrotask_server::settings::rights::{Person, Role};
 use ferrotask_store::contest::{self, Output};
 use ferrotask_store::decision::{self, NewRecord};
-use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::subject;
 use uuid::Uuid;
 
+use crate::executing::{kek, lookup};
 use crate::settings_e2e::{admitted, seeded};
 
 const EHR: &str = "5c2e7b63-3d5e-4f90-8b2c-1d3e4f5a6b82";
 
 const DECISION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_e801);
-
-fn kek() -> Kek {
-    Kek::new("kek-a", &[0x4b; 32]).unwrap()
-}
-
-fn lookup() -> LookupKeys {
-    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
-}
 
 /// A migrated store holding the decision record [`DECISION`] of [`EHR`],
 /// its contest service, and the access records it writes.

@@ -379,7 +379,7 @@ fn every_operator_refusal_is_a_problem() {
 }
 
 /// The keys `K` sorts by, as the query parameter names them.
-fn keys<K: Key>() -> Vec<&'static str> {
+pub(crate) fn keys<K: Key>() -> Vec<&'static str> {
     K::ALL.iter().map(|key| key.as_str()).collect()
 }
 

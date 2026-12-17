@@ -376,7 +376,12 @@ fn records_table(locale: &Locale, records: &[ApprovalRecord]) -> Html {
                 &approval.state,
                 &approval.approver,
                 approval.role.clone(),
-                approval.templates.len().to_string(),
+                approval
+                    .action_classes
+                    .iter()
+                    .map(|(element, class)| format!("{element}: {class}"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
                 &approval.at,
             ),
             ApprovalRecord::Grant(grant) => (

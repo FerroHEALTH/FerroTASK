@@ -73,7 +73,7 @@ use ferrotask_store::journal::publish::SegmentPolicy;
 use ferrotask_store::journal::replay::{Keyring, Replayed, Report};
 use ferrotask_store::privacy;
 use ferrotask_store::recovery::{self, Rearmed};
-use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
+use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::sink::{Sink, file::FileSink};
 use ferrotask_store::store::Store;
 use ferrotask_store::subject;
@@ -100,6 +100,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use crate::change_e2e::{self, RUN, page, result_set};
 use crate::commit_e2e::{intend, seeded, template};
 use crate::deploy_e2e::run_sql;
+use crate::executing::{kek, lookup};
 use crate::halt_e2e::SignerKey;
 use crate::recovery_e2e::stub_adapter;
 use crate::reference_cdr_e2e::{self, READER, adapter, reading};
@@ -116,14 +117,6 @@ pub(crate) const POLICY: SegmentPolicy = SegmentPolicy {
 };
 /// The path of a commit key that names no item of the plan.
 const NO_TASK: &str = "/definition/tasks/1";
-
-pub(crate) fn kek() -> Kek {
-    Kek::new("kek-a", &[0x4b; 32]).unwrap()
-}
-
-pub(crate) fn lookup() -> LookupKeys {
-    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
-}
 
 fn instant(text: &str) -> Timestamp {
     text.parse().unwrap()

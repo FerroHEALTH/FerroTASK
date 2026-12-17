@@ -30,7 +30,6 @@ use ferrotask_server::settings::migrate::run;
 use ferrotask_server::settings::service::Committed;
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::watch::Watches;
-use ferrotask_store::seal::{LookupKey, LookupKeys};
 use ferrotask_testkit::containers::{Cdr, cdr};
 use ferrotask_testkit::seed::{
     NOTE_ARCHETYPE, NOTE_TEXT_PATH, Plan, RM_VERSION, Seeded, Seeder, TEMPLATE_ID, subject,
@@ -44,6 +43,7 @@ use openehr_proc::draft::proc_2_0::definition::external_variable::ExternalVariab
 use openehr_rm::Generation;
 
 use crate::deploy_e2e::approve;
+use crate::executing::lookup;
 use crate::settings_e2e::{
     Stores, admin, admitted, deviates_on_ehrbase, offered, service, stores, version,
 };
@@ -56,6 +56,11 @@ pub(crate) const READER: &str = "ferrotask";
 
 /// The adapter over the started CDR, its authentication off.
 pub(crate) fn adapter(cdr: &Cdr) -> ItsRestCdr {
+    adapter_at(cdr.base_url())
+}
+
+/// The adapter over a CDR at `url`, its authentication off, trying each call once.
+pub(crate) fn adapter_at(url: &str) -> ItsRestCdr {
     let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
         .with_timeout(Duration::from_secs(30))
         .with_retry(RetryPolicy {
@@ -63,7 +68,7 @@ pub(crate) fn adapter(cdr: &Cdr) -> ItsRestCdr {
             initial_backoff: Duration::from_millis(1),
             max_backoff: Duration::from_millis(1),
         });
-    let url = url::Url::parse(cdr.base_url()).unwrap();
+    let url = url::Url::parse(url).unwrap();
     ItsRestCdr::new(
         &config,
         move || Some(url.clone()),
@@ -106,10 +111,6 @@ fn requirement(path: &str) -> DataRequirement {
             "cardinality": "many"}}"#
     ))
     .unwrap()
-}
-
-fn lookup() -> LookupKeys {
-    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
 }
 
 pub(crate) fn lane(stores: &Stores, adapter: ItsRestCdr) -> ChangeLane<Watches> {

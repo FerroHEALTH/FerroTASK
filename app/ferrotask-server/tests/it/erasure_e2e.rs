@@ -7,23 +7,15 @@
 
 use std::os::unix::fs::PermissionsExt as _;
 
-use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::store::Store;
 use ferrotask_store::subject;
 use ferrotask_testkit::containers::{E2E_GATE, E2E_GATE_VALUE, e2e_enabled, postgres};
 
+use crate::executing::{kek_1, lookup};
 use crate::support::{JobUrls, Journal, file, job, job_stores, job_urls, published};
 
 const EHR: &str = "7d44b88c-4199-4bad-97dc-d78268e01398";
 const OTHER_EHR: &str = "1f2b2b1c-0b6e-4a43-9d9a-6f4b1c3c2e55";
-
-fn lookup() -> LookupKeys {
-    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
-}
-
-fn kek() -> Kek {
-    Kek::new("kek-1", &[0x4b; 32]).unwrap()
-}
 
 async fn keys_held(owner: &Store) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM subject_key")
@@ -62,7 +54,7 @@ async fn erasure_run_journals_its_request_and_publishes_it_before_it_exits() {
     assert!(output.status.success(), "{output:?}");
     let (owner, app) = job_stores(owner_url, application).await;
     for ehr in [EHR, OTHER_EHR] {
-        subject::key_for(app.pool(), ehr, &lookup(), &kek())
+        subject::key_for(app.pool(), ehr, &lookup(), &kek_1())
             .await
             .unwrap();
     }

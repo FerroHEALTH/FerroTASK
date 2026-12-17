@@ -21,18 +21,14 @@ use ferrotask_server::change::{ChangeLane, Round, Stopped};
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::watch::Watches;
 use ferrotask_store::feed::{self, Position};
-use ferrotask_store::seal::{LookupKey, LookupKeys};
 use wiremock::matchers::{method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::cdr::one_try_config;
+use crate::executing::lookup;
 use crate::settings_e2e::{Stores, admitted, stores};
 
 pub(crate) const READ: &str = "/extensions/v1/admin/outbox/ferrotask";
-
-fn lookup() -> LookupKeys {
-    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
-}
 
 /// Mounts the stub token endpoint that issues the service identity's
 /// client credentials token.

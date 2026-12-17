@@ -13,10 +13,10 @@ use std::collections::BTreeMap;
 
 use ferrotask_operator_api::settings::Group;
 use ferrotask_operator_api::settings::schema::Roles;
-use ferrotask_operator_api::sort::{
-    ActionKey, DeploymentKey, Direction, ExecutionKey, Key, RateKey,
-};
+use ferrotask_operator_api::sort::{ActionKey, DeploymentKey, Direction, ExecutionKey, RateKey};
 use ferrotask_server::api::operator;
+
+use crate::openapi::keys;
 
 /// The CDR base URL the case's `cdr` setting names.
 const CDR: &str = "https://cdr.example.org/rest/openehr/v1/";
@@ -290,11 +290,6 @@ async fn each_operator_list_sorts_by_each_of_its_keys_and_refuses_any_other() {
         return;
     }
     deviates_on_ehrbase(&[655], CASE, Box::pin(sorted())).await;
-}
-
-/// The keys `K` sorts by, as the query parameter names them.
-fn keys<K: Key>() -> Vec<&'static str> {
-    K::ALL.iter().map(|key| key.as_str()).collect()
 }
 
 async fn sorted() {
