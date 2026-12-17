@@ -7,7 +7,7 @@
 use ferrotask_operator_api::artefact::{ApprovalRecord, Artefact, Described, LoadReport};
 use ferrotask_operator_api::artefact_change::{ApprovalPost, LifecycleMove, Retire};
 use ferrotask_operator_api::paths::REST;
-use ferrotask_operator_api::sort::{DefinitionKey, Sort};
+use ferrotask_operator_api::sort::{DefinitionKey, Direction, Sort};
 use http::Method;
 use openehr_proc::draft::proc_2_0::binding::validation_report::ValidationReport;
 use serde_json::value::RawValue;
@@ -16,7 +16,8 @@ use super::{AccessToken, CallError, Ferrotask, MAX_FETCH, PREFER, document, sort
 
 impl Ferrotask {
     /// `list_definitions`: the artefacts the person's grant covers, in the
-    /// order `sort` names, `fetch` of them from `offset`.
+    /// order `sort` names, `fetch` of them from `offset`; with `dependency`,
+    /// only the definitions whose `dependencies ()` name it.
     ///
     /// # Errors
     ///
@@ -27,13 +28,57 @@ impl Ferrotask {
         sort: Sort<DefinitionKey>,
         offset: u32,
         fetch: u32,
+        dependency: Option<&str>,
     ) -> Result<Vec<Artefact>, CallError> {
-        let route = format!(
+        let mut route = format!(
             "{REST}/definition?{}&{}",
             sorted(sort),
             window(offset, fetch)
         );
+        if let Some(dependency) = dependency {
+            route.push('&');
+            route.push_str(
+                &url::form_urlencoded::Serializer::new(String::new())
+                    .append_pair("dependency", dependency)
+                    .finish(),
+            );
+        }
         self.read(token, &route).await
+    }
+
+    /// `list_definitions` read whole, page after page in the order of the
+    /// artefacts' identifiers, with `dependency` as [`Self::artefacts`]
+    /// reads it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`CallError`] of the first page that brought back no
+    /// list, and [`CallError::Unreadable`] for a listing past the offsets a
+    /// call can name.
+    pub async fn every_artefact(
+        &self,
+        token: &AccessToken,
+        dependency: Option<&str>,
+    ) -> Result<Vec<Artefact>, CallError> {
+        let sort = Sort {
+            key: DefinitionKey::Definition,
+            direction: Direction::Ascending,
+        };
+        let mut every = Vec::new();
+        let mut offset = 0;
+        loop {
+            let page = self
+                .artefacts(token, sort, offset, MAX_FETCH, dependency)
+                .await?;
+            let held = page.len();
+            every.extend(page);
+            // NOTE: no specification governs this: our own design; a page shorter than
+            // `fetch` ends the read.
+            if held < usize::try_from(MAX_FETCH).unwrap_or(usize::MAX) {
+                return Ok(every);
+            }
+            offset = offset.checked_add(MAX_FETCH).ok_or(CallError::Unreadable)?;
+        }
     }
 
     /// `GET /definition/{id}/approval`: the approval and grant records of
