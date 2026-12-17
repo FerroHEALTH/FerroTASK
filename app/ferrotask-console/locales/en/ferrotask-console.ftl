@@ -820,6 +820,326 @@ withdraw-grant = Withdraw the grant
 no-such-grant = Name the grant to withdraw.
 # A withdrawal the server refused.
 withdrawal-refused = The withdrawal is refused.
+# The title of the form for a new work plan.
+authoring-title-work-plan = New work plan
+# The title of the form for a new task definition.
+authoring-title-task-definition = New task definition
+# The title of the form for a new decision module.
+authoring-title-decision-module = New decision module
+# The title of the form for a new version of an artefact.
+authoring-title-version = New version
+# The line under an authoring form's title.
+authoring-lead = Write the definition in the form. Check sends it to the dry run, which places each refusal on its field; Save checks it again and loads it.
+# The submit that checks a definition by the dry run.
+authoring-check = Check
+# The submit that saves a definition.
+authoring-save = Save
+# The primary action that opens the form for a new work plan.
+authoring-new-work-plan = New work plan
+# The action that opens the form for a new task definition.
+authoring-new-task-definition = New task definition
+# The action that opens the form for a new decision module.
+authoring-new-decision-module = New decision module
+# The name of the menu of the other kinds of definition.
+authoring-new-menu = Other kinds of definition
+# The action that opens an artefact in a form as a new version.
+authoring-edit-version = Edit as a new version
+# A definition the dry run refuses nothing of.
+authoring-clean = The dry run refuses nothing. Save loads this version.
+# The notice above a definition the dry run refused.
+authoring-refused = The definition is refused. Each refusal is drawn on the field it names, with its code.
+# A refusal of a definition rule, beside its code.
+authoring-finding-rule = Refused under the definition rule its code names.
+# A refusal of a load check, beside its code.
+authoring-finding-load-check = Refused under the load check its code names.
+# A refusal of the load itself, beside its code.
+authoring-finding-load = The load is refused under the code shown.
+# A part of the form that does not read as the draft's model.
+authoring-finding-unread = This part does not read as the draft's definition model.
+# A number field that holds no whole number.
+authoring-finding-number = Give a whole number.
+# A choice that names no value of its list.
+authoring-finding-choice = Choose a value from the list.
+# An identifier whose version label names no state the console authors.
+authoring-finding-label = Give a version label with alpha, beta or rc, such as 1.0.0-alpha.1: the console authors development and release candidate versions.
+# A person whose sign-in carries no name to record as the author.
+authoring-no-author = Your sign-in carries no name, so the console cannot record you as the author.
+# A post of an authoring form that does not read.
+authoring-post-unread = The form's post did not read, so the form starts again.
+# A version that uses parts the forms do not edit.
+authoring-uncovered = This version uses parts of the draft the forms do not edit yet, so it opens in no form.
+# The empty choice of a member that is not set.
+authoring-not-set = Not set
+# The choice yes.
+authoring-yes = Yes
+# The choice no.
+authoring-no = No
+# The kind task plan.
+authoring-kind-task-plan = Task plan
+# The kind task group.
+authoring-kind-task-group = Task group
+# The kind performable task.
+authoring-kind-performable-task = Performable task
+# The kind decision task.
+authoring-kind-decision-task = Decision task
+# The kind system request task.
+authoring-kind-system-request-task = System request task
+# The kind external request task.
+authoring-kind-external-request-task = External request task
+# The kind hand-off task.
+authoring-kind-hand-off-task = Hand-off task
+# The kind sub-plan task.
+authoring-kind-sub-plan-task = Sub-plan task
+# The kind decision call.
+authoring-kind-decision-call = Decision call
+# The kind parameter mapping.
+authoring-kind-parameter-mapping = Parameter mapping
+# The kind local variable.
+authoring-kind-local-variable = Local variable
+# The kind parameter variable.
+authoring-kind-parameter-variable = Parameter variable
+# The kind task definition.
+authoring-kind-task-definition = Task definition
+# The kind resource description.
+authoring-kind-description = Description
+# The kind description in one language.
+authoring-kind-description-item = Description in one language
+# The kind lifecycle record.
+authoring-kind-lifecycle-record = Lifecycle record
+# The kind data requirement.
+authoring-kind-data-requirement = Data requirement
+# The kind element binding.
+authoring-kind-element-binding = Element binding
+# The kind output definition.
+authoring-kind-output-definition = Output
+# The kind module terminology.
+authoring-kind-terminology = Terminology
+# The kind term set.
+authoring-kind-term-set = Term set
+# The kind term.
+authoring-kind-term = Term
+# The kind dependency manifest.
+authoring-kind-dependencies = Dependencies
+# The kind artefact pin.
+authoring-kind-artefact-pin = Pinned artefact
+# The label of an identifier within the definition.
+authoring-field-id = Id
+# The label of a name.
+authoring-field-name = Name
+# The label of an archetype node id.
+authoring-field-archetype-node-id = Archetype node id
+# The label of a definition's complete identifier.
+authoring-field-definition-id = Identifier
+# The help under a definition's complete identifier.
+authoring-field-definition-id-help = The complete identifier with its version label, such as 1.0.0-alpha.1; the label decides the lifecycle state.
+# The label of the original language.
+authoring-field-original-language = Original language
+# The help under a language.
+authoring-field-language-help = An ISO 639-1 code, such as en.
+# The label of a work plan's subject kind.
+authoring-field-subject-kind = Subject
+# The label of whether an item is required.
+authoring-field-required = Required
+# The label of a group's ordering.
+authoring-field-ordering = Ordering
+# The label of a group's join.
+authoring-field-join = Join
+# The label of a group's join count.
+authoring-field-join-count = Join count
+# The label of instructions to the performer.
+authoring-field-instructions = Instructions
+# The label of the task definition a task refines.
+authoring-field-definition-ref = Task definition
+# The label of an expected duration.
+authoring-field-expected-duration = Expected duration
+# The help under a duration.
+authoring-field-duration-help = An ISO 8601 duration, such as PT30M.
+# The label of the decision module a call names.
+authoring-field-module = Decision module
+# The label of a call's result variable.
+authoring-field-result-variable = Result variable
+# The label of a mapped parameter.
+authoring-field-parameter = Parameter
+# The label of a mapped variable.
+authoring-field-variable = Variable
+# The label of a type.
+authoring-field-type = Type
+# The label of a description.
+authoring-field-description = Description
+# The label of whether a variable holds the patient's data.
+authoring-field-patient-derived = Derived from the patient's data
+# The label of whether a parameter is mandatory.
+authoring-field-is-mandatory = Mandatory
+# The label of a task definition's task kind.
+authoring-field-task-kind = Task kind
+# The label of a language.
+authoring-field-language = Language
+# The label of a purpose.
+authoring-field-purpose = Purpose
+# The label of a use.
+authoring-field-use = Use
+# The label of a misuse.
+authoring-field-misuse = Misuse
+# The label of a decision module's kind.
+authoring-field-module-kind = Module kind
+# The label of a decision module's language version.
+authoring-field-language-version = Language version
+# The label of an RM release.
+authoring-field-rm-release = RM release
+# The label of a decision module's population term.
+authoring-field-population = Population term
+# The label of a decision module's intended user terms.
+authoring-field-intended-users = Intended user terms
+# The help under a list of term codes.
+authoring-field-codes-help = Term codes separated by spaces.
+# The label of a decision module's automation ceiling.
+authoring-field-automation-ceiling = Automation ceiling
+# The label of whether a module is experimental.
+authoring-field-experimental = Experimental
+# The label of an archetype id.
+authoring-field-archetype-id = Archetype id
+# The label of a template id.
+authoring-field-template-id = Template id
+# The label of a data requirement's cardinality.
+authoring-field-cardinality = Cardinality
+# The label of a path.
+authoring-field-path = Path
+# The label of an RM type.
+authoring-field-rm-type = RM type
+# The label of an expression.
+authoring-field-expression = Expression
+# The label of an output's action class.
+authoring-field-action-class = Action class
+# The label of a term's code.
+authoring-field-code = Code
+# The label of a term's text.
+authoring-field-text = Text
+# The label of a pinned artefact's kind.
+authoring-field-artefact-kind = Kind
+# The section of a description.
+authoring-section-description = Description
+# A definition with no description.
+authoring-empty-description = No description yet.
+# The section of descriptions by language.
+authoring-section-details = Descriptions by language
+# No description in any language.
+authoring-empty-details = No description in any language yet.
+# The section of variables.
+authoring-section-context = Variables
+# No variables.
+authoring-empty-context = No variables yet.
+# The section of task plans.
+authoring-section-plans = Task plans
+# No task plans.
+authoring-empty-plans = No task plans yet.
+# The section of a plan's body.
+authoring-section-body = Body
+# A plan with no body.
+authoring-empty-body = No body yet.
+# The section of a group's members.
+authoring-section-members = Members
+# A group with no members.
+authoring-empty-members = No members yet.
+# The section of a task's decision call.
+authoring-section-call = Decision call
+# A task with no call.
+authoring-empty-call = No call yet.
+# The section of a call's inputs.
+authoring-section-input-map = Inputs
+# A call with no inputs.
+authoring-empty-input-map = No inputs yet.
+# The section of a call's mapped outputs.
+authoring-section-output-map = Outputs into variables
+# A call with no mapped outputs.
+authoring-empty-output-map = No outputs mapped yet.
+# The section of a module's lifecycle record.
+authoring-section-lifecycle = Lifecycle record
+# A module with no lifecycle record.
+authoring-empty-lifecycle = No lifecycle record yet.
+# The section of a module's data requirements.
+authoring-section-data-requirements = Data requirements
+# A module with no data requirements.
+authoring-empty-data-requirements = No data requirements yet.
+# The section of a requirement's elements.
+authoring-section-elements = Elements
+# A requirement with no elements.
+authoring-empty-elements = No elements yet.
+# The section of a module's outputs.
+authoring-section-outputs = Outputs
+# A module with no outputs.
+authoring-empty-outputs = No outputs yet.
+# The section of a module's terminology.
+authoring-section-terminology = Terminology
+# A module with no terminology.
+authoring-empty-terminology = No terminology yet.
+# The section of term sets by language.
+authoring-section-term-sets = Term sets by language
+# No term sets.
+authoring-empty-term-sets = No term sets yet.
+# The section of terms.
+authoring-section-terms = Terms
+# No terms.
+authoring-empty-terms = No terms yet.
+# The section of a module's dependencies.
+authoring-section-dependencies = Dependencies
+# A module with no dependencies.
+authoring-empty-dependencies = No dependencies yet.
+# The section of pinned artefacts.
+authoring-section-artefacts = Pinned artefacts
+# No pinned artefacts.
+authoring-empty-artefacts = No pinned artefacts yet.
+# A subject that is one individual.
+authoring-subject-individual = One individual
+# A subject that is a group.
+authoring-subject-group = A group
+# A sequential group.
+authoring-ordering-sequential = Sequential
+# A parallel group.
+authoring-ordering-parallel = Parallel
+# A join of every required member.
+authoring-join-all = All
+# A join of any one member.
+authoring-join-any = Any
+# A join of a count of members.
+authoring-join-count = A count
+# A calculator module.
+authoring-module-calculator = Calculator
+# A decision module kind.
+authoring-module-decision = Decision
+# A library module.
+authoring-module-library = Library
+# The ceiling proposal.
+authoring-ceiling-proposal = Proposal
+# The ceiling of unattended derived values.
+authoring-ceiling-unattended-derived = Unattended derived values
+# A cardinality of one.
+authoring-cardinality-one = One
+# A cardinality of many.
+authoring-cardinality-many = Many
+# The action class order.
+authoring-class-order = Order
+# The action class order cancel.
+authoring-class-order-cancel = Order cancel
+# The action class discharge or transfer.
+authoring-class-discharge-transfer = Discharge or transfer
+# The action class dose change.
+authoring-class-dose-change = Dose change
+# The action class score.
+authoring-class-score = Score
+# The action class observation note.
+authoring-class-observation-note = Observation note
+# The action class logistics.
+authoring-class-logistics = Logistics
+# The action class other clinical.
+authoring-class-other-clinical = Other clinical
+# A pinned archetype.
+authoring-pin-archetype = Archetype
+# A pinned operational template.
+authoring-pin-operational-template = Operational template
+# A pinned work plan.
+authoring-pin-work-plan = Work plan
+# A pinned module.
+authoring-pin-module = Module
 # The card of a retirement.
 retire-title = Retire this version
 # The line above a retirement.

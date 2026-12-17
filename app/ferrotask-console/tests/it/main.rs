@@ -11,6 +11,10 @@
 #[cfg(test)]
 mod approvals;
 #[cfg(test)]
+mod authoring;
+#[cfg(test)]
+mod authoring_kinds;
+#[cfg(test)]
 mod boundary;
 #[cfg(test)]
 mod client_authentication;

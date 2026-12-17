@@ -32,9 +32,11 @@ ferrotask-operator-api = { path = "../../crates/ferrotask-operator-api" }
 # router serves its stylesheet, its themes and its script modules (FerroUI
 # `docs/consoles.md`, "How a console builds").
 ferrohealth-ui.workspace = true
-# The plan graph reads a work plan onto the PROC 2.0.0 draft's definition
-# model and its names as the RM's DV_TEXT (docs/architecture.md section 12).
+# The plan graph and the authoring forms read a definition onto the PROC
+# 2.0.0 or CDS 3.0.0 draft's model, and names as the RM's DV_TEXT
+# (docs/architecture.md section 12).
 openehr-proc.workspace = true
+openehr-cds.workspace = true
 openehr-rm.workspace = true
 fluent-templates.workspace = true
 # The sign-in by the code flow with PKCE and the session it keeps.
@@ -54,6 +56,8 @@ reqwest = { workspace = true, features = ["rustls", "json"] }
 secrecy.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
+# The place in a definition where the draft's model refuses to read it.
+serde_path_to_error.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 # FerroUI's assets are served brotli- or gzip-compressed.
