@@ -21,7 +21,7 @@ use openehr_rm::v1_2::typing::{RmType, attribute_type};
     clippy::disallowed_types,
     reason = "an RM value is read by attribute name from its canonical ITS-JSON, the seam to openehr-rm"
 )]
-use serde_json::Value as Json;
+use serde_json::Value;
 
 /// The BASE foundation type a terminology code value is written as
 /// (master12, "Foundation types").
@@ -109,7 +109,7 @@ pub(crate) struct Rm(
         clippy::disallowed_types,
         reason = "an RM value is read by attribute name from its canonical ITS-JSON, the seam to openehr-rm"
     )]
-    pub(crate) Json,
+    pub(crate) Value,
 );
 
 /// Returns the EL value of an RM value's canonical JSON, an object of the
@@ -118,7 +118,7 @@ pub(crate) struct Rm(
     clippy::disallowed_types,
     reason = "an RM value is read by attribute name from its canonical ITS-JSON, the seam to openehr-rm"
 )]
-pub(crate) fn rm_object(json: &Json) -> Option<ElValue> {
+pub(crate) fn rm_object(json: &Value) -> Option<ElValue> {
     let class = json.get("_type")?.as_str()?.to_owned();
     Some(ElValue::Object(ElObject::new(
         class,
@@ -131,7 +131,7 @@ pub(crate) fn rm_object(json: &Json) -> Option<ElValue> {
     clippy::disallowed_types,
     reason = "an RM value is read by attribute name from its canonical ITS-JSON, the seam to openehr-rm"
 )]
-pub(crate) fn rm_json(value: &ElValue) -> Option<&Json> {
+pub(crate) fn rm_json(value: &ElValue) -> Option<&Value> {
     match value {
         ElValue::Object(object) => object.downcast::<Rm>().map(|rm| &rm.0),
         _ => None,
@@ -179,7 +179,7 @@ pub(crate) fn feature(object: &ElObject, name: &str) -> Option<State> {
     clippy::disallowed_types,
     reason = "an RM value is read by attribute name from its canonical ITS-JSON, the seam to openehr-rm"
 )]
-fn single(json: &Json, item: &str) -> Option<ElValue> {
+fn single(json: &Value, item: &str) -> Option<ElValue> {
     let text = || json.as_str().map(str::to_owned);
     Some(match item {
         "Boolean" => ElValue::Boolean(json.as_bool()?),
@@ -195,7 +195,7 @@ fn single(json: &Json, item: &str) -> Option<ElValue> {
             if !json.is_object() {
                 return None;
             }
-            let class = json.get("_type").and_then(Json::as_str).unwrap_or(item);
+            let class = json.get("_type").and_then(Value::as_str).unwrap_or(item);
             ElValue::Object(ElObject::new(class, Arc::new(Rm(json.clone()))))
         }
     })
@@ -261,18 +261,18 @@ pub(crate) fn canonical(
     module: &DecisionModule,
     value: &ElValue,
     precision: Option<u32>,
-) -> Option<Json> {
+) -> Option<Value> {
     if let Some((class, text)) = foundation(value) {
         return Some(serde_json::json!({ "_type": class, "value": text }));
     }
     Some(match value {
-        ElValue::Boolean(b) => Json::Bool(*b),
-        ElValue::Integer(n) => Json::from(*n),
-        ElValue::Integer64(n) => Json::from(*n),
+        ElValue::Boolean(b) => Value::Bool(*b),
+        ElValue::Integer(n) => Value::from(*n),
+        ElValue::Integer64(n) => Value::from(*n),
         ElValue::Real(x) => number(f64::from(*x), precision)?,
         ElValue::Double(x) => number(*x, precision)?,
-        ElValue::String(text) => Json::String(text.clone()),
-        ElValue::Character(c) => Json::String(c.to_string()),
+        ElValue::String(text) => Value::String(text.clone()),
+        ElValue::Character(c) => Value::String(c.to_string()),
         ElValue::TerminologyCode(_) => {
             let Some(Code::Coded(coding)) = code(module, value) else {
                 return None;
@@ -298,13 +298,13 @@ pub(crate) fn canonical(
         ElValue::Object(_) => {
             let mut json = rm_json(value)?.clone();
             if let (Some(places), Some(magnitude)) =
-                (precision, json.get("magnitude").and_then(Json::as_f64))
+                (precision, json.get("magnitude").and_then(Value::as_f64))
             {
                 *json.get_mut("magnitude")? = number(magnitude, Some(places))?;
             }
             json
         }
-        ElValue::List(values) => Json::Array(
+        ElValue::List(values) => Value::Array(
             values
                 .iter()
                 .map(|value| canonical(module, value, precision))
@@ -326,12 +326,12 @@ pub(crate) fn canonical(
     clippy::disallowed_types,
     reason = "a NAMED_VALUE or OUTPUT_VALUE holds its value as canonical JSON (master10), the seam of the generated model"
 )]
-fn number(x: f64, precision: Option<u32>) -> Option<Json> {
+fn number(x: f64, precision: Option<u32>) -> Option<Value> {
     let x = match precision {
         Some(places) => crate::evaluate::number::round(x, places)?,
         None => x,
     };
-    serde_json::Number::from_f64(x).map(Json::Number)
+    serde_json::Number::from_f64(x).map(Value::Number)
 }
 
 /// Reads `json`, a value in canonical JSON, as a value of the declared type
@@ -340,7 +340,7 @@ fn number(x: f64, precision: Option<u32>) -> Option<Json> {
     clippy::disallowed_types,
     reason = "a NAMED_VALUE or OUTPUT_VALUE holds its value as canonical JSON (master10), the seam of the generated model"
 )]
-pub(crate) fn from_canonical(json: &Json, ty: &ElType) -> Option<ElValue> {
+pub(crate) fn from_canonical(json: &Value, ty: &ElType) -> Option<ElValue> {
     let foundation = |class: &str| {
         (json.get("_type")?.as_str()? == class)
             .then(|| json.get("value")?.as_str().map(str::to_owned))
@@ -419,15 +419,15 @@ pub(crate) fn display(value: &ElValue, precision: Option<u32>) -> Option<String>
             let json = rm_json(value)?;
             let magnitude = || {
                 json.get("magnitude")
-                    .and_then(Json::as_f64)
+                    .and_then(Value::as_f64)
                     .and_then(|magnitude| decimal(magnitude, precision))
             };
             if rm_class(value)? == "DV_QUANTITY" {
-                let units = json.get("units").and_then(Json::as_str)?;
+                let units = json.get("units").and_then(Value::as_str)?;
                 return Some(format!("{} {units}", magnitude()?));
             }
             json.get("value")
-                .and_then(Json::as_str)
+                .and_then(Value::as_str)
                 .map(str::to_owned)
                 .or_else(magnitude)
         }

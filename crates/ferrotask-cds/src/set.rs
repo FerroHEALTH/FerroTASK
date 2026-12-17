@@ -263,8 +263,13 @@ impl ModuleSet {
     }
 
     /// Checks a loaded module again for a deployment: the deployed parameter
-    /// values, the tables under them, the deployment's ceiling and a new
-    /// deployment of a deprecated module.
+    /// values, the tables under them, the deployment's ceiling and the
+    /// module's lifecycle state `state`, its latest move or its description's.
+    ///
+    /// A `rejected` module takes no deployment and a `deprecated` one no new
+    /// deployment; `development`, `release_candidate` and `published` are
+    /// deployed, the first two for evaluations that are not for clinical
+    /// use (master03, "Lifecycle").
     ///
     /// # Errors
     ///
@@ -272,6 +277,7 @@ impl ModuleSet {
     pub fn check_deployment(
         &self,
         module: &LoadedModule,
+        state: LifecycleState,
         (deployment, new): (&Deployment, bool),
         context: &LoadContext<'_>,
     ) -> Result<(), LoadError> {
@@ -311,12 +317,19 @@ impl ModuleSet {
                 "the deployment's ceiling exceeds the module's",
             );
         }
-        if new && module.state == LifecycleState::Deprecated {
-            ctx.refuse(
+        // NOTE: CDS 3.0.0 draft master03, "Lifecycle": an engine evaluates no loaded module that moves to rejected, so none is deployed.
+        match state {
+            LifecycleState::Rejected => ctx.refuse(
+                LoadCode::LifecycleRejected,
+                "/description/lifecycle_state",
+                "a rejected module is never deployed",
+            ),
+            LifecycleState::Deprecated if new => ctx.refuse(
                 LoadCode::Deprecated,
                 "/description/lifecycle_state",
                 "a deprecated module is never deployed anew",
-            );
+            ),
+            _ => {}
         }
         let _checked = run(&mut ctx);
         ctx.into_findings()
@@ -326,6 +339,7 @@ impl ModuleSet {
                 LoadCode::TableIncomplete,
                 LoadCode::Ceiling,
                 LoadCode::Deprecated,
+                LoadCode::LifecycleRejected,
             ])
             .finish()
     }

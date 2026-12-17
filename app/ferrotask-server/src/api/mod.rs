@@ -74,7 +74,7 @@ use ferrotask_engine::cdr::{CdrPort, EhrId};
 use ferrotask_engine::control::ControlError;
 use ferrotask_engine::execution::{EndError, ReplaceError};
 use ferrotask_engine::perform::TransitionRefusal;
-use ferrotask_engine::phase::UpdateError;
+use ferrotask_engine::phase::{CreateError, UpdateError};
 use ferrotask_store::clock;
 use ferrotask_store::execution::ExecutionError;
 use ferrotask_store::executor::ExecutorError;
@@ -497,6 +497,10 @@ fn executor_error(error: ExecutorError) -> ApiError {
         ExecutorError::Conflict { .. } | ExecutorError::Execution(ExecutionError::Conflict) => {
             ApiError::new(proc::STALE, "the record changed since it was read")
         }
+        // NOTE: PROC 2.0.0 draft, "Errors and refusal codes": P-DEFINITION answers a definition not loaded or not in a lifecycle state the operation admits.
+        ExecutorError::Create(refusal @ (CreateError::NotLoaded | CreateError::NotUsable)) => {
+            ApiError::new(proc::DEFINITION, refusal.to_string())
+        }
         ExecutorError::Create(refusal) => ApiError::new(proc::PARAMETER, refusal.to_string()),
         ExecutorError::Execution(refusal @ ExecutionError::NotDeployed(_)) => {
             ApiError::new(proc::NOT_DEPLOYABLE, refusal.to_string())
@@ -524,6 +528,9 @@ fn executor_error(error: ExecutorError) -> ApiError {
                 ApiError::new(proc::CONCEPT, refusal.to_string())
             }
             ReplaceError::Parameter(refusal) => ApiError::new(proc::PARAMETER, refusal.to_string()),
+            refusal @ (ReplaceError::NotLoaded | ReplaceError::NotUsable) => {
+                ApiError::new(proc::DEFINITION, refusal.to_string())
+            }
             refusal => ApiError::new(proc::STATE, refusal.to_string()),
         },
         ExecutorError::Execution(refusal @ ExecutionError::NotANewVersion) => {
@@ -573,3 +580,33 @@ fn end_refused(refusal: &EndError) -> ApiError {
 
 /// The state every handler reads.
 type Shared = State<Api>;
+
+#[cfg(test)]
+mod tests {
+    use ferrotask_engine::execution::ReplaceError;
+    use ferrotask_engine::phase::CreateError;
+    use ferrotask_store::executor::ExecutorError;
+    use http::StatusCode;
+
+    use super::executor_error;
+
+    // NOTE: PROC 2.0.0 draft, "Execution operations" and "Errors and refusal codes": a definition not loaded or not in published or release_candidate answers P-DEFINITION.
+    #[test]
+    fn a_creation_or_replacement_of_an_unusable_definition_answers_p_definition() {
+        let cases: [fn() -> ExecutorError; 4] = [
+            || ExecutorError::Create(CreateError::NotUsable),
+            || ExecutorError::Create(CreateError::NotLoaded),
+            || ExecutorError::Replace(Box::new(ReplaceError::NotUsable)),
+            || ExecutorError::Replace(Box::new(ReplaceError::NotLoaded)),
+        ];
+        for error in cases {
+            let text = error().to_string();
+            let refused = executor_error(error());
+            assert_eq!(
+                ("P-DEFINITION", StatusCode::CONFLICT),
+                (refused.codes()[0].code(), refused.status()),
+                "{text}"
+            );
+        }
+    }
+}

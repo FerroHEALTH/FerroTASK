@@ -32,8 +32,7 @@ use crate::group::aggregate::{Aggregate, AggregateError, Join, Member, parallel}
 use crate::history::{self, Attribution, EventRefusal, Header};
 use crate::lifecycle::EngineMove;
 use crate::phase::{
-    Parallel, Place, Reached, Supplied, item_id as root_id, plan_item, reach_instance,
-    reach_repeat, repeat_of,
+    Parallel, Place, Reached, Supplied, item_id, plan_item, reach_instance, reach_repeat, repeat_of,
 };
 
 /// The coded reason of a parallel repeat whose `join_count` its instances
@@ -265,7 +264,7 @@ fn unreachable(
     } else if let Some(task) = created.tasks.first_mut() {
         focus::fail(task, &EngineMove::JoinUnreachable, reason, reach.now)?
     } else {
-        return Err(InstancesError::NoInstance(root_id(item).to_owned()));
+        return Err(InstancesError::NoInstance(item_id(item).to_owned()));
     };
     created.events.push(event);
     Ok(created)

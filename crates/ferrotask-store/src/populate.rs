@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
 use ferrotask_engine::dispatch::arguments::{self, ArgumentError};
 use ferrotask_engine::history::{Attribution, Header};
-use ferrotask_engine::populate::{self as engine, Read};
+use ferrotask_engine::populate::Read;
 use ferrotask_engine::system_call::SystemCaller;
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -84,7 +84,7 @@ where
     /// The call set no value: refused, failed or answered without the
     /// output.
     #[error("the populating call set no value")]
-    Call(#[source] engine::PopulateError<Q, S>),
+    Call(#[source] ferrotask_engine::populate::PopulateError<Q, S>),
     /// The value and its event could not be written.
     #[error("the value was not written")]
     Write(#[source] ExecutionError),
@@ -255,13 +255,13 @@ pub(crate) async fn call<C, S>(
     populating: &Populating<'_>,
     cdr: &C,
     systems: &S,
-) -> Result<engine::Populated, PopulateError<C::Error, S::Error>>
+) -> Result<ferrotask_engine::populate::Populated, PopulateError<C::Error, S::Error>>
 where
     C: CdrPort + Sync,
     S: SystemCaller + Sync,
 {
     let header = Header::new(populating.now, Attribution::system());
-    engine::populate(
+    ferrotask_engine::populate::populate(
         &Read {
             variable: populating.variable,
             work_plan_execution: &read.uid,
@@ -282,7 +282,7 @@ where
 pub(crate) async fn store<Q, S>(
     tx: &mut PgConnection,
     execution_id: Uuid,
-    populated: engine::Populated,
+    populated: ferrotask_engine::populate::Populated,
     recording: Recording<'_>,
 ) -> Result<Stored, PopulateError<Q, S>>
 where

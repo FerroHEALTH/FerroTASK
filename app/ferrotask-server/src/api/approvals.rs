@@ -23,7 +23,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, RawQuery};
 use axum::http::HeaderMap;
 use axum::response::Response;
-use ferrotask_engine::automation::approval::{ApprovalRefused, Confirmation, approve as policy};
+use ferrotask_engine::automation::approval::{ApprovalRefused, Confirmation};
 use ferrotask_engine::automation::load::{Handling, LoadReport};
 use ferrotask_operator_api::artefact::{ApprovalRecord, Handled};
 use ferrotask_operator_api::artefact_change::{ApprovalPost, Retire};
@@ -325,8 +325,12 @@ pub async fn approve(
             .collect(),
     };
     let settings = api.settings()?;
-    let approved =
-        policy(&decl, &confirmation, &settings.groups().systems).map_err(|e| policy_refusal(&e))?;
+    let approved = ferrotask_engine::automation::approval::approve(
+        &decl,
+        &confirmation,
+        &settings.groups().systems,
+    )
+    .map_err(|e| policy_refusal(&e))?;
     let classes = crate::approval::stored_classes(&confirmation);
     let signatures = crate::approval::stored_signatures(&confirmation, &settings.groups().systems);
     let mut tx = api

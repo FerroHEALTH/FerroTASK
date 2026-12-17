@@ -19,7 +19,7 @@ use crate::check::expr::values::{actions, parameters};
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferrotask_engine::expression::check as check_expression;
+use ferrotask_engine::expression;
 use ferrotask_engine::expression::scope::Scope;
 use ferrotask_engine::expression::types::parse_type;
 use ferrotask_engine::expression::{Checked, ExpressionError, ExpressionErrorKind};
@@ -84,9 +84,9 @@ impl Pass<'_> {
         scope: &Scope,
     ) -> Option<ElType> {
         let result = match &site.expect {
-            Expect::Boolean => check_expression(site.source, scope, &ElType::Boolean),
-            Expect::Type(t) => check_expression(site.source, scope, t),
-            Expect::Any => check_expression(site.source, scope, &ElType::Any),
+            Expect::Boolean => expression::check(site.source, scope, &ElType::Boolean),
+            Expect::Type(t) => expression::check(site.source, scope, t),
+            Expect::Any => expression::check(site.source, scope, &ElType::Any),
         };
         match result {
             Ok(checked) => {

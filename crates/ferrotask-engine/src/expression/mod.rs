@@ -30,10 +30,10 @@ pub mod types;
 
 use std::collections::BTreeSet;
 
-use openehr_lang::v1_1::el::ElError;
 use openehr_lang::v1_1::el::ast::{Expr, parse_expression};
-use openehr_lang::v1_1::el::check::{check as el_check, conforms};
+use openehr_lang::v1_1::el::check::conforms;
 use openehr_lang::v1_1::el::types::{ElType, ElTypeError, ElTypeErrorKind};
+use openehr_lang::v1_1::el::{self, ElError};
 
 use crate::expression::scope::{Env, Scope};
 
@@ -100,7 +100,7 @@ pub fn check(source: &str, scope: &Scope, declared: &ElType) -> Result<Checked, 
     let env = Env::new(scope);
     profile::forms(&tree, &env)?;
     let reads = profile::screen(&tree, scope)?;
-    let ty = el_check(&tree, &env).map_err(|error| type_error(&error))?;
+    let ty = el::check::check(&tree, &env).map_err(|error| type_error(&error))?;
     if !conforms(&ty, declared, &env) {
         return Err(ExpressionError {
             at: tree.at,

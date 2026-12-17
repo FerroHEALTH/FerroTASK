@@ -26,7 +26,7 @@ use ferrohealth_smart::resource::Access;
 use http::header::RETRY_AFTER;
 use http::{HeaderValue, Method};
 
-use crate::api::BASE as API;
+use crate::api;
 use crate::api::error::{ApiError, cds};
 use crate::settings::snapshot::SettingsCache;
 use ferrotask_operator_api::settings::schema::Limits;
@@ -156,8 +156,8 @@ fn is_evaluation(method: &Method, path: &str) -> bool {
         return false;
     }
     let Some(rest) = path
-        .find(API)
-        .and_then(|at| path.get(at.saturating_add(API.len())..))
+        .find(api::BASE)
+        .and_then(|at| path.get(at.saturating_add(api::BASE.len())..))
     else {
         return false;
     };
@@ -214,7 +214,11 @@ mod tests {
         let app = Client::Api("worklist-app".to_owned());
         let first = limiter.admit(&app).unwrap();
         let second = limiter.admit(&app).unwrap();
-        assert_eq!(Err(Busy), limiter.admit(&app).map(drop), "the API bound");
+        assert_eq!(
+            Err(Busy),
+            limiter.admit(&app).map(drop),
+            "the api::BASE bound"
+        );
         drop((first, second));
         assert_eq!(0, limiter.in_flight(&app));
         drop(held);
@@ -256,7 +260,7 @@ mod tests {
 
     #[test]
     fn only_a_post_of_an_evaluation_is_an_evaluation() {
-        let api = super::API;
+        let api = crate::api::BASE;
         assert!(is_evaluation(&Method::POST, &format!("{api}/evaluation")));
         assert!(is_evaluation(
             &Method::POST,

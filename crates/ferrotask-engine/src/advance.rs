@@ -23,7 +23,6 @@ use openehr_proc::draft::proc_2_0::definition::task_group::TaskGroup;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::hold::Hold;
-use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution as Record;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
@@ -122,9 +121,9 @@ struct View<'a> {
     end: Option<&'a str>,
 }
 
-fn view(record: &Record) -> View<'_> {
+fn view(record: &ItemExecution) -> View<'_> {
     match record {
-        Record::TaskExecution(task) => View {
+        ItemExecution::TaskExecution(task) => View {
             uid: &task.uid,
             item_id: &task.item_id,
             parent: task.parent.as_ref(),
@@ -134,7 +133,7 @@ fn view(record: &Record) -> View<'_> {
             started: task.start_time.is_some(),
             end: task.end_time.as_deref().map(|time| time.value.as_str()),
         },
-        Record::GroupExecution(group) => View {
+        ItemExecution::GroupExecution(group) => View {
             uid: &group.uid,
             item_id: &group.item_id,
             parent: group.parent.as_ref(),
@@ -291,7 +290,7 @@ fn unreached(required: Necessity) -> Member {
 }
 
 /// The views of the executions of `item_id` directly under `group`.
-fn under<'a>(records: &[&'a Record], group: &HierObjectId, item_id: &str) -> Vec<View<'a>> {
+fn under<'a>(records: &[&'a ItemExecution], group: &HierObjectId, item_id: &str) -> Vec<View<'a>> {
     records
         .iter()
         .map(|record| view(record))
@@ -308,7 +307,7 @@ struct Children<'a> {
 impl<'a> Children<'a> {
     /// The views of the records of `records` whose parent is `group`, in
     /// record order within each item.
-    fn of(records: &[&'a Record], group: &HierObjectId) -> Self {
+    fn of(records: &[&'a ItemExecution], group: &HierObjectId) -> Self {
         let mut views: Vec<View<'a>> = records
             .iter()
             .map(|record| view(record))
@@ -342,7 +341,7 @@ impl<'a> Children<'a> {
 pub fn aggregate(
     item: &PlanItem,
     execution: &GroupExecution,
-    records: &[&Record],
+    records: &[&ItemExecution],
     deferred: &[HierObjectId],
 ) -> Result<Option<Aggregated>, AdvanceError> {
     match item {
@@ -386,7 +385,7 @@ pub fn aggregate(
 pub fn aggregate_group(
     group: &TaskGroup,
     execution: &GroupExecution,
-    records: &[&Record],
+    records: &[&ItemExecution],
     deferred: &[HierObjectId],
 ) -> Result<Aggregated, AdvanceError> {
     let children = Children::of(records, &execution.uid);
@@ -432,7 +431,7 @@ pub fn aggregate_group(
 pub fn next<'a>(
     group: &'a TaskGroup,
     execution: &GroupExecution,
-    records: &[&Record],
+    records: &[&ItemExecution],
     deferred: &[HierObjectId],
 ) -> Result<Option<&'a PlanItem>, AdvanceError> {
     if group

@@ -21,7 +21,7 @@ use serde::Deserialize;
     clippy::disallowed_types,
     reason = "an RM value is read by attribute name from its canonical ITS-JSON, the seam to openehr-rm"
 )]
-use serde_json::Value as Json;
+use serde_json::Value;
 
 use crate::condition::values::ValueError;
 
@@ -47,7 +47,7 @@ pub(super) fn object(value: &DataValue) -> Result<ElValue, ValueError> {
     let json = serde_json::to_value(value).map_err(ValueError::DataValueJson)?;
     let class = json
         .get("_type")
-        .and_then(Json::as_str)
+        .and_then(Value::as_str)
         .ok_or(ValueError::DataValueType)?
         .to_owned();
     Ok(ElValue::Object(ElObject::new(class, Arc::new(json))))
@@ -59,8 +59,8 @@ pub(super) fn object(value: &DataValue) -> Result<ElValue, ValueError> {
     clippy::disallowed_types,
     reason = "a model object is held as its canonical ITS-JSON, the seam to openehr-rm"
 )]
-pub(super) fn object_json(json: &Json) -> Option<ElValue> {
-    let class = json.get("_type").and_then(Json::as_str)?.to_owned();
+pub(super) fn object_json(json: &Value) -> Option<ElValue> {
+    let class = json.get("_type").and_then(Value::as_str)?.to_owned();
     Some(ElValue::Object(ElObject::new(
         class,
         Arc::new(json.clone()),
@@ -84,7 +84,7 @@ pub(super) fn read(
     at: usize,
 ) -> Result<Option<ElValue>, ElEvalError> {
     let json = object
-        .downcast::<Json>()
+        .downcast::<Value>()
         .ok_or_else(|| failure(at, "the object holds no RM value"))?;
     let Ok(found) = attribute_type(&RmType::simple(object.type_name()), name) else {
         return Err(ElEvalError {
@@ -123,7 +123,7 @@ pub(super) fn read(
     clippy::disallowed_types,
     reason = "an RM value is read by attribute name from its canonical ITS-JSON, the seam to openehr-rm"
 )]
-fn items(member: &Json, item: &RmType, at: usize) -> Result<Vec<ElValue>, ElEvalError> {
+fn items(member: &Value, item: &RmType, at: usize) -> Result<Vec<ElValue>, ElEvalError> {
     member
         .as_array()
         .ok_or_else(|| failure(at, "an RM list is no JSON array"))?
@@ -137,7 +137,7 @@ fn items(member: &Json, item: &RmType, at: usize) -> Result<Vec<ElValue>, ElEval
     clippy::disallowed_types,
     reason = "an RM value is read by attribute name from its canonical ITS-JSON, the seam to openehr-rm"
 )]
-fn single(json: &Json, item: &RmType, at: usize) -> Result<ElValue, ElEvalError> {
+fn single(json: &Value, item: &RmType, at: usize) -> Result<ElValue, ElEvalError> {
     let mismatch = || failure(at, "an RM member does not read as its declared type");
     let text = || json.as_str().map(str::to_owned).ok_or_else(mismatch);
     Ok(match el_type(item) {
@@ -163,7 +163,7 @@ fn single(json: &Json, item: &RmType, at: usize) -> Result<ElValue, ElEvalError>
         _ => {
             let class = json
                 .get("_type")
-                .and_then(Json::as_str)
+                .and_then(Value::as_str)
                 .unwrap_or_else(|| item.name());
             if !json.is_object() {
                 return Err(mismatch());

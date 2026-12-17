@@ -22,7 +22,7 @@ use std::time::Instant;
 
 use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::load::LoadContext;
-use ferrotask_cds::service::{Deployed, Results as ResultStore, Service, emits};
+use ferrotask_cds::service::{Deployed, Results as _, Service, emits};
 use ferrotask_cds::set::{LoadedModule, ModuleSet};
 use ferrotask_cds::suite::evaluate_case;
 use ferrotask_cds::trust::{Keyring, TrustedKey};
@@ -402,7 +402,7 @@ async fn cost(module: &Arc<LoadedModule>) -> Result<Cost, EvaluationBenchError> 
 #[derive(Debug)]
 struct NoResults;
 
-impl ResultStore for NoResults {
+impl ferrotask_cds::service::Results for NoResults {
     type Error = std::convert::Infallible;
 
     fn put(

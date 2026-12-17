@@ -33,8 +33,9 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
     fragments`;
   - `writing-style.sh`, `readme-badges.sh`, `conformance.sh --check`,
     `conflict-markers.sh`, `test-timing.sh`, `test-files.sh`,
-    `generated-files.sh`, `one-form.sh`, `design-record.sh`,
-    `doc-length.sh`, `console-literals.sh` and `ci-gates.sh`;
+    `generated-files.sh`, `one-form.sh`, `renaming-import.sh`,
+    `design-record.sh`, `doc-length.sh`, `console-literals.sh` and
+    `ci-gates.sh`;
   - `family-scripts.sh --check` over the "Family scripts" table of
     `docs/VERSIONS.md`;
   - on a pull request and in the merge queue, `crate-version-guard.sh` with

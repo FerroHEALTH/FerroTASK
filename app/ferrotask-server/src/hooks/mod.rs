@@ -38,9 +38,9 @@ use ferrohealth_smart::resource::cds_hooks::{CdsClient, CdsRefusal, Endpoint};
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cds::evaluate::Evaluation;
 use ferrotask_cds::render;
-use ferrotask_cds_hooks::discovery::{Service as Listed, Services as Listing};
+use ferrotask_cds_hooks::discovery::{self};
 use ferrotask_cds_hooks::request::HookRequest;
-use ferrotask_cds_hooks::response::{Card, Response as Cards};
+use ferrotask_cds_hooks::response::{self, Card};
 use ferrotask_engine::cdr::{CdrPort, EhrId, Subject};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::decision::{self, NewRecord};
@@ -268,7 +268,7 @@ async fn discovery(State(hooks): State<Arc<Hooks>>, headers: HeaderMap) -> Respo
     }
 }
 
-async fn listing(hooks: &Hooks, headers: &HeaderMap) -> Result<Listing, Failure> {
+async fn listing(hooks: &Hooks, headers: &HeaderMap) -> Result<discovery::Services, Failure> {
     admitted(hooks, headers, &Endpoint::Discovery).await?;
     let services = hooks
         .catalog
@@ -285,7 +285,7 @@ async fn listing(hooks: &Hooks, headers: &HeaderMap) -> Result<Listing, Failure>
         .clone()
         .into_iter()
         .collect();
-    Ok(Listing {
+    Ok(discovery::Services {
         services: services
             .iter()
             .map(|service| {
@@ -297,7 +297,7 @@ async fn listing(hooks: &Hooks, headers: &HeaderMap) -> Result<Listing, Failure>
                         .chain(&languages)
                         .map(String::as_str),
                 );
-                Listed {
+                discovery::Service {
                     hook: service.binding.hook.clone(),
                     description: described.purpose.unwrap_or_else(|| described.title.clone()),
                     title: Some(described.title),
@@ -318,7 +318,7 @@ async fn call(
     body: Bytes,
 ) -> Response {
     match answer(&hooks, &id, &headers, &body).await {
-        Ok(cards) => Json(Cards { cards }).into_response(),
+        Ok(cards) => Json(response::Response { cards }).into_response(),
         Err(failure) => failure.into_response(),
     }
 }

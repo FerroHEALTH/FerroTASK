@@ -24,7 +24,6 @@ use uuid::Uuid;
 use super::open;
 use crate::execution::{self, ExecutionError};
 use crate::executor::{ExecutorError, minter};
-use crate::moves as store_moves;
 use crate::transition::Recording;
 use crate::unit::{State, Unit};
 
@@ -160,7 +159,7 @@ pub(crate) async fn propose(
         Stamp { sequence: 0, now },
     )
     .map_err(ExecutorError::Proposal)?;
-    store_moves::propose(
+    crate::moves::propose(
         tx,
         execution_id,
         &made.proposal,
@@ -230,7 +229,7 @@ pub(crate) async fn withdraw(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<(), ExecutorError> {
-    let pending = store_moves::pending(tx, state.work_plan.execution_id, target.value())
+    let pending = crate::moves::pending(tx, state.work_plan.execution_id, target.value())
         .await
         .map_err(|error| ExecutorError::Hold(Box::new(error)))?;
     for stored in pending {
@@ -253,7 +252,7 @@ async fn end(
 ) -> Result<(), ExecutorError> {
     let withdrawn = proposal::withdraw(proposal, why, Stamp { sequence: 0, now })
         .map_err(ExecutorError::Proposal)?;
-    store_moves::decide(
+    crate::moves::decide(
         tx,
         &withdrawn.proposal,
         expected,
@@ -296,7 +295,7 @@ pub(super) async fn withdraw_ended(
         if !gone {
             continue;
         }
-        let pending = store_moves::pending(tx, execution_id, &target)
+        let pending = crate::moves::pending(tx, execution_id, &target)
             .await
             .map_err(|error| ExecutorError::Hold(Box::new(error)))?;
         for stored in pending {

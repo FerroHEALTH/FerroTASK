@@ -12,7 +12,7 @@
 //! first temporal argument, and `List<T>`, `Interval<T>` and a result `T`
 //! are generic over the argument's item type.
 
-use openehr_cds::draft::cds_3_0::model::TABLE as CDS_TABLE;
+use openehr_cds::draft::cds_3_0::model;
 use openehr_lang::v1_1::el::check::conforms;
 use openehr_lang::v1_1::el::types::{ElType, TypeEnv};
 use openehr_rm::v1_2::model::{RmFunction, RmTypeRef};
@@ -21,7 +21,7 @@ use crate::expression::types::parse_type;
 
 /// The function `name` of `DECISION_CONTEXT`, if it has one.
 pub(super) fn function(name: &str) -> Option<&'static RmFunction> {
-    CDS_TABLE
+    model::TABLE
         .classes
         .iter()
         .find(|class| class.name == "DECISION_CONTEXT")?

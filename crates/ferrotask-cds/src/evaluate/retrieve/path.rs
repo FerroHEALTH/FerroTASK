@@ -11,7 +11,7 @@ use openehr_lang::v1_1::el::value::ElValue;
     clippy::disallowed_types,
     reason = "an entry is read by archetype path from its canonical ITS-JSON, the seam to openehr-rm"
 )]
-use serde_json::Value as Json;
+use serde_json::Value;
 
 /// Collects the entries under a composition's `content` and the sections'
 /// `items`, in depth-first order.
@@ -19,15 +19,15 @@ use serde_json::Value as Json;
     clippy::disallowed_types,
     reason = "an entry is read by archetype path from its canonical ITS-JSON, the seam to openehr-rm"
 )]
-pub(super) fn collect_entries(mut node: Json, out: &mut Vec<Json>) {
+pub(super) fn collect_entries(mut node: Value, out: &mut Vec<Value>) {
     for member in ["content", "items"] {
-        let Some(Json::Array(children)) = node.get_mut(member).map(Json::take) else {
+        let Some(Value::Array(children)) = node.get_mut(member).map(Value::take) else {
             continue;
         };
         for child in children {
             let class = child
                 .get("_type")
-                .and_then(Json::as_str)
+                .and_then(Value::as_str)
                 .unwrap_or_default();
             if ENTRY_CLASSES.contains(&class) {
                 out.push(child);
@@ -72,7 +72,7 @@ fn segments(path: &str) -> Vec<Segment<'_>> {
     clippy::disallowed_types,
     reason = "an entry is read by archetype path from its canonical ITS-JSON, the seam to openehr-rm"
 )]
-pub(super) fn reach<'j>(root: &'j Json, path: &str) -> Vec<(&'j Json, u32)> {
+pub(super) fn reach<'j>(root: &'j Value, path: &str) -> Vec<(&'j Value, u32)> {
     let mut current = vec![(root, 0)];
     for segment in segments(path) {
         let mut next = Vec::new();
@@ -80,13 +80,13 @@ pub(super) fn reach<'j>(root: &'j Json, path: &str) -> Vec<(&'j Json, u32)> {
             let Some(member) = node.get(segment.attribute) else {
                 continue;
             };
-            let candidates: Vec<(usize, &Json)> = match member.as_array() {
+            let candidates: Vec<(usize, &Value)> = match member.as_array() {
                 Some(items) => items.iter().enumerate().collect(),
                 None => vec![(0, member)],
             };
             for (index, child) in candidates {
                 let matches = segment.node.is_none_or(|id| {
-                    child.get("archetype_node_id").and_then(Json::as_str) == Some(id)
+                    child.get("archetype_node_id").and_then(Value::as_str) == Some(id)
                 });
                 if matches {
                     next.push((child, u32::try_from(index + 1).unwrap_or(u32::MAX)));
@@ -105,7 +105,7 @@ pub(super) fn reach<'j>(root: &'j Json, path: &str) -> Vec<(&'j Json, u32)> {
     clippy::disallowed_types,
     reason = "an entry is read by archetype path from its canonical ITS-JSON, the seam to openehr-rm"
 )]
-pub(super) fn element(root: &Json, path: &str) -> (State, Option<ElValue>) {
+pub(super) fn element(root: &Value, path: &str) -> (State, Option<ElValue>) {
     let found = reach(root, path);
     match found.as_slice() {
         [(value, _)] => (State::or_unknown(rm_object(value)), None),

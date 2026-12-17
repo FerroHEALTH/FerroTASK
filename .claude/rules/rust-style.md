@@ -76,8 +76,9 @@ FerroEHR and FerroBRIDGE hold under the same name).
   each, with no line number). `--update` never raises the count; a rise
   that has to stay is a hand edit of the file in a change that says why.
   Locally the guard takes a `jscpd` on `PATH` of the pinned version, then
-  the pinned image through docker or podman, then the release binary
-  `scripts/checks/duplication.sh --install` puts under `target/tools/`.
+  the release binary `scripts/checks/duplication.sh --install` puts under
+  `target/tools/`, then the pinned image through docker or podman, so a
+  machine with the binary installed starts no container.
 - **The threshold is 50 tokens over at least 5 lines**, jscpd's own
   defaults. The scan leaves out the `use` declarations, a file that opens
   with `// @generated`, a root `.gitattributes` marks generated, a file from
@@ -176,7 +177,7 @@ more than one consumer stays a constant.
   event, a guideline rule outcome), with the specification's names.
 - **No `use X as Y` import renaming.** Fix the name at its definition, or
   qualify one at the use site. (A trait import as `use Trait as _;` is not a
-  rename.)
+  rename.) `scripts/checks/renaming-import.sh` refuses one in the guards job.
 - `std::sync::LazyLock` for statics. Edition 2024, resolver 3, `cargo fmt`
   clean.
 - Suppressions are `#[expect(lint, reason = "…")]` scoped to the smallest

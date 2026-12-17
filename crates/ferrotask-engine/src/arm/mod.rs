@@ -50,7 +50,7 @@ use openehr_proc::draft::proc_2_0::definition::start_spec::StartSpec;
 use openehr_proc::draft::proc_2_0::definition::timeout_spec::TimeoutSpec;
 use openehr_proc::draft::proc_2_0::definition::timer_event::TimerEvent;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
-use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution as ItemRecord;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
@@ -560,13 +560,13 @@ pub fn stamp(
         .groups
         .iter()
         .filter(|group| is_stamped(&group.uid))
-        .map(|group| ItemRecord::GroupExecution(Box::new(group.clone())))
+        .map(|group| ItemExecution::GroupExecution(Box::new(group.clone())))
         .chain(
             reached
                 .tasks
                 .iter()
                 .filter(|task| is_stamped(&task.uid))
-                .map(|task| ItemRecord::TaskExecution(Box::new(task.clone()))),
+                .map(|task| ItemExecution::TaskExecution(Box::new(task.clone()))),
         )
         .collect::<Vec<_>>();
     for event in events.iter_mut().chain(reached.events.iter_mut()) {
@@ -582,7 +582,7 @@ pub fn stamp(
 #[derive(Debug, Clone, Copy)]
 pub struct LiveItem<'a> {
     /// The group or task execution.
-    pub record: &'a ItemRecord,
+    pub record: &'a ItemExecution,
     /// When it was reached.
     pub reached: Timestamp,
 }
@@ -612,10 +612,10 @@ pub fn rederive(
     let mut armed = plan_timers(plans, definition, timeline, appointments)?;
     for item in items {
         let (uid, plan_execution, item_id) = match item.record {
-            ItemRecord::GroupExecution(group) => {
+            ItemExecution::GroupExecution(group) => {
                 (&group.uid, &group.plan_execution, &group.item_id)
             }
-            ItemRecord::TaskExecution(task) => (&task.uid, &task.plan_execution, &task.item_id),
+            ItemExecution::TaskExecution(task) => (&task.uid, &task.plan_execution, &task.item_id),
         };
         let Some(specs) = plan_of(plans, plan_execution)
             .as_deref()
@@ -625,12 +625,12 @@ pub fn rederive(
         };
         let mut timers = arm(&specs, item.reached, timeline, appointments)?.timers;
         // NOTE: PROC 2.0.0 draft, CHOICE_GROUP: a decided event choice waits for no branch's event.
-        if let ItemRecord::GroupExecution(group) = item.record
+        if let ItemExecution::GroupExecution(group) = item.record
             && group.chosen_branch.is_some()
         {
             timers.retain(|timer| !matches!(timer.slot, Slot::Branch(_)));
         }
-        if let ItemRecord::TaskExecution(task) = item.record
+        if let ItemExecution::TaskExecution(task) = item.record
             && task.state == TaskState::Planned
             && let Some(earliest) = task.earliest_start.as_deref()
         {

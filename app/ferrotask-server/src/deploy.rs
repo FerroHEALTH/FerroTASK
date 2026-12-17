@@ -6,18 +6,20 @@
 //!
 //! [`Deployer::deploy_definition`] is the one path for a decision module and
 //! a work plan alike (the governance profile, `DEPLOYMENT`): it finds the
-//! definition the deployment names, refuses a member that does not apply to
-//! its kind, and compiles the stored queries it runs, a module's data
-//! requirements as a plan's watched requirements. A deployment first checks that the artefact may be deployed: approved
-//! for the OPT hashes it names, not retired, and not halted. It then
-//! registers the artefact's stored queries on the CDR, the AQL each of its
-//! data requirements compiles to (FerroTASK #314). It writes the
+//! definition the deployment names, refuses a lifecycle state its kind does
+//! not deploy and a member that does not apply to its kind, and compiles
+//! the stored queries it runs, a module's data requirements as a plan's
+//! watched requirements. A deployment first checks that the artefact may be
+//! deployed: approved for the OPT hashes it names, not retired, and not
+//! halted. It then registers the artefact's stored queries on the CDR, the
+//! AQL each of its data requirements compiles to (FerroTASK #314). It writes the
 //! deployment version with its journal entry only when every registration
 //! succeeded, so a failure leaves no current deployment. The readiness is
 //! read again under the deployment lock in the writing transaction, so an
 //! approval retired or a halt set while the queries were registered
 //! refuses the write. [`Deployer::withdraw`] ends a deployment by a version
-//! that binds what its latest binds, marked withdrawn. refuses the write. No specification governs deployment: our own design.
+//! that binds what its latest binds, marked withdrawn. No specification
+//! governs deployment: our own design.
 
 use std::sync::Arc;
 
@@ -33,9 +35,11 @@ use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::change::watch::specs;
 use ferrotask_engine::governance::{Deployment, ParameterRefusal};
 use ferrotask_engine::retrieve::templates::Templates;
+use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::artefact::ArtefactError;
 use ferrotask_store::library;
+use ferrotask_store::lifecycle;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 
 use crate::hooks::catalog::{Unloadable, deployable};
@@ -139,6 +143,10 @@ pub enum DefinitionError<E: std::error::Error + 'static> {
     /// No definition is loaded under the identifier the deployment names.
     #[error("no definition is loaded under the identifier")]
     NotLoaded,
+    /// The work plan's lifecycle state, its latest move or its
+    /// description's, is neither `published` nor `release_candidate`.
+    #[error("the work plan's lifecycle state admits no execution, so no deployment")]
+    Lifecycle,
     /// The definition is not approved.
     #[error("the definition is not approved")]
     NotApproved,
@@ -165,6 +173,27 @@ pub enum DefinitionError<E: std::error::Error + 'static> {
 impl<E: std::error::Error + 'static> From<ArtefactError> for DefinitionError<E> {
     fn from(error: ArtefactError) -> Self {
         Self::Store(Box::new(error))
+    }
+}
+
+impl<E: std::error::Error + 'static> From<Unloadable> for DefinitionError<E> {
+    fn from(unloadable: Unloadable) -> Self {
+        match unloadable {
+            Unloadable::Refused(error) => Self::Refused(
+                error
+                    .refusals()
+                    .iter()
+                    .map(|refusal| {
+                        (
+                            refusal.code.to_string(),
+                            format!("{} {}: {}", refusal.code, refusal.pointer, refusal.detail),
+                        )
+                    })
+                    .collect(),
+            ),
+            Unloadable::Unread(why) => Self::Definition(why),
+            Unloadable::Store(error) => Self::Store(Box::new(error)),
+        }
     }
 }
 
@@ -242,9 +271,11 @@ impl Deployer {
     ///
     /// # Errors
     ///
-    /// Returns [`DefinitionError`] for no such definition, one not approved
-    /// or whose OPTs are not stored, a module that does not load, a
-    /// deployment failing a load check, and every [`DeployError`].
+    /// Returns [`DefinitionError`] for no such definition, a work plan in a
+    /// lifecycle state it does not deploy in, one not approved or whose OPTs
+    /// are not stored, a module that does not load, a deployment failing a
+    /// load check, a module's lifecycle state among them, and every
+    /// [`DeployError`].
     pub async fn deploy_definition<C: CdrPort + Sync>(
         &self,
         cdr: &C,
@@ -262,6 +293,8 @@ impl Deployer {
             .await?
             .ok_or(DefinitionError::NotLoaded)?;
         let hash = stored.content_hash;
+        let state =
+            LifecycleState::named(&lifecycle::state(&mut conn, &hash, &stored.canonical).await?);
         let template_hashes = library::approved_templates(&mut conn, &hash)
             .await?
             .ok_or(DefinitionError::NotApproved)?;
@@ -270,33 +303,20 @@ impl Deployer {
             .ok_or(DefinitionError::Unstored)?;
         let (stored_queries, watches): (Vec<StoredQuery>, Vec<WatchSpec>) = match stored.kind {
             ArtefactKind::Cds => {
+                let state = state.ok_or_else(|| {
+                    DefinitionError::Definition(
+                        "the module names no lifecycle state the drafts spell".to_owned(),
+                    )
+                })?;
                 let module = deployable(
                     &mut conn,
                     &stored.declared_id,
                     templates.into_iter().map(|(_, content)| content).collect(),
                     keyring,
+                    state,
                     (deployment, definition.existing.is_none()),
                 )
-                .await
-                .map_err(|unloadable| match unloadable {
-                    Unloadable::Refused(error) => DefinitionError::Refused(
-                        error
-                            .refusals()
-                            .iter()
-                            .map(|refusal| {
-                                (
-                                    refusal.code.to_string(),
-                                    format!(
-                                        "{} {}: {}",
-                                        refusal.code, refusal.pointer, refusal.detail
-                                    ),
-                                )
-                            })
-                            .collect(),
-                    ),
-                    Unloadable::Unread(why) => DefinitionError::Definition(why),
-                    Unloadable::Store(error) => DefinitionError::Store(Box::new(error)),
-                })?;
+                .await?;
                 let queries = module
                     .requirements()
                     .iter()
@@ -305,6 +325,10 @@ impl Deployer {
                 (queries, Vec::new())
             }
             ArtefactKind::Tp => {
+                // NOTE: PROC 2.0.0 draft, "Execution operations": create_execution refuses a plan not in published or release_candidate, so no deployment serves one.
+                if !state.is_some_and(LifecycleState::admits_execution) {
+                    return Err(DefinitionError::Lifecycle);
+                }
                 let refused = misplaced(deployment);
                 if !refused.is_empty() {
                     return Err(DefinitionError::Refused(refused));

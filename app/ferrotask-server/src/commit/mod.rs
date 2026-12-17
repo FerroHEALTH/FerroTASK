@@ -41,7 +41,7 @@ use ferrotask_cdr::error::CdrError;
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, VersionUid};
 use ferrotask_store::commit::decision::{Decision, PointDecision};
-use ferrotask_store::commit::{self as store, CommitPointError, Failure, NewPoint, State};
+use ferrotask_store::commit::{self, CommitPointError, Failure, NewPoint, State};
 use ferrotask_store::halt::{HaltError, in_force};
 use ferrotask_store::journal::JournalError;
 use ferrotask_store::seal::Kek;
@@ -202,8 +202,8 @@ impl Composed {
     pub fn point(&self) -> NewPoint<'_> {
         NewPoint {
             owner: match &self.owner {
-                Owned::Execution(execution) => store::Owner::Execution(*execution),
-                Owned::Decision { uid, act } => store::Owner::Decision { uid: *uid, act },
+                Owned::Execution(execution) => commit::Owner::Execution(*execution),
+                Owned::Decision { uid, act } => commit::Owner::Decision { uid: *uid, act },
             },
             artefact_hash: &self.artefact_hash,
             key: &self.key,
@@ -586,7 +586,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> HeldPoints<P> {
     ) -> Result<i64, DecisionRefusal> {
         Self::admit(person, reason)?;
         let mut tx = self.store.pool().begin().await?;
-        let appended = store::decision::decide(
+        let appended = commit::decision::decide(
             &mut tx,
             self.lane.signer(),
             self.lane.view(),
@@ -619,7 +619,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> HeldPoints<P> {
     ) -> Result<Discarded, DecisionRefusal> {
         Self::admit(person, reason)?;
         let mut tx = self.store.pool().begin().await?;
-        let point = store::lock(&mut tx, commit_id)
+        let point = commit::lock(&mut tx, commit_id)
             .await?
             .ok_or(DecisionRefusal::Unknown)?;
         if point.state != State::Held {
@@ -647,11 +647,11 @@ impl<P: CdrPort<Error = CdrError> + Sync> HeldPoints<P> {
             .await
             .map_err(DecisionRefusal::Cdr)?;
         if let Some(version) = found {
-            store::committed(&mut tx, &opened.subject, commit_id, version.as_str()).await?;
+            commit::committed(&mut tx, &opened.subject, commit_id, version.as_str()).await?;
             tx.commit().await?;
             return Ok(Discarded::Committed(version));
         }
-        let appended = store::decision::decide(
+        let appended = commit::decision::decide(
             &mut tx,
             self.lane.signer(),
             self.lane.view(),

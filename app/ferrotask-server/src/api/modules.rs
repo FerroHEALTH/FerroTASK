@@ -22,7 +22,7 @@ use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::library::{self, StoredModule};
 use ferrotask_tp::canonical::signed_form;
-use openehr_cds::draft::cds_3_0::module::artefact_kind::ArtefactKind as PinKind;
+use openehr_cds::draft::cds_3_0::module::artefact_kind;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 
 use crate::api::approvals::family;
@@ -46,7 +46,7 @@ fn pinned_templates(body: &[u8]) -> Vec<String> {
                 .artefacts
                 .unwrap_or_default()
                 .into_iter()
-                .filter(|pin| pin.kind == PinKind::OperationalTemplate)
+                .filter(|pin| pin.kind == artefact_kind::ArtefactKind::OperationalTemplate)
                 .map(|pin| pin.id)
                 .collect()
         },

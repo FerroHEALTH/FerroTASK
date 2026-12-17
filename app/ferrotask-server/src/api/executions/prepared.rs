@@ -13,7 +13,7 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use ferrohealth_smart::openehr::smart_scopes::Permission;
 use ferrotask_engine::execution::{Act, Concept, Loaded};
-use ferrotask_engine::phase::{Create as Creating, Supplied};
+use ferrotask_engine::phase::{self, Supplied};
 use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_store::deployment::Deployed;
 use ferrotask_store::execution::{self};
@@ -49,16 +49,14 @@ pub(super) enum Target {
     Group,
 }
 
-/// Whether `plan` may be executed: in `published` or `release_candidate`.
-pub(super) fn usable(plan: &WorkPlan) -> Loaded {
+/// Whether a work plan in the lifecycle state `state` may be executed: in
+/// `published` or `release_candidate`.
+pub(super) fn usable(state: &str) -> Loaded {
     // NOTE: PROC 2.0.0 draft, "Execution operations": create_execution and replace_execution are refused for a definition not in published or release_candidate.
-    match plan
-        .description
-        .as_deref()
-        .and_then(|d| LifecycleState::named(&d.lifecycle_state))
-    {
-        Some(LifecycleState::Published | LifecycleState::ReleaseCandidate) => Loaded::Usable,
-        _ => Loaded::NotUsable,
+    if LifecycleState::named(state).is_some_and(LifecycleState::admits_execution) {
+        Loaded::Usable
+    } else {
+        Loaded::NotUsable
     }
 }
 
@@ -70,12 +68,20 @@ pub(super) async fn make(
     body: CreateWorkPlanExecution,
     target: Target,
 ) -> Result<Response, ApiError> {
-    let (hash, plan) = definition(api, &body.definition).await?;
+    let (hash, plan, loaded) = definition(api, &body.definition).await?;
     if let Some(old) = body.replaces.clone() {
         let given = body.parameters.unwrap_or_default();
-        return replace(api, principal, headers, (&old, given), (hash, plan), target).await;
+        return replace(
+            api,
+            principal,
+            headers,
+            (&old, given),
+            (hash, plan, loaded),
+            target,
+        )
+        .await;
     }
-    let prepared = prepare(api, principal, body, (hash, plan), target).await?;
+    let prepared = prepare(api, principal, body, (hash, plan, loaded), target).await?;
     let at = api.now().await?;
     let who = caller(principal);
     executor::create(
@@ -129,8 +135,8 @@ pub(crate) struct Prepared {
 
 impl Prepared {
     /// The engine's creation of this execution by `act`.
-    pub(crate) fn creating<'a>(&'a self, act: Act<'a>) -> Creating<'a> {
-        Creating {
+    pub(crate) fn creating<'a>(&'a self, act: Act<'a>) -> phase::Create<'a> {
+        phase::Create {
             definition: &self.plan,
             content_hash: &self.content_hash,
             loaded: self.loaded,
@@ -155,13 +161,13 @@ impl Prepared {
     }
 }
 
-/// Checks `body` against its definition `plan` and the target, and
-/// prepares the execution.
+/// Checks `body` against its definition `plan`, which runs when `loaded`
+/// says so, and the target, and prepares the execution.
 pub(super) async fn prepare(
     api: &Api,
     principal: &Principal,
     body: CreateWorkPlanExecution,
-    (hash, plan): ([u8; 32], WorkPlan),
+    (hash, plan, loaded): ([u8; 32], WorkPlan, Loaded),
     target: Target,
 ) -> Result<Prepared, ApiError> {
     let (deployed, deployment) = deployment_of(api, &hash).await?;
@@ -203,7 +209,7 @@ pub(super) async fn prepare(
         }
     };
     Ok(Prepared {
-        loaded: usable(&plan),
+        loaded,
         time_zone: time_zone(api, body.time_zone)?,
         parameters: parameters(&plan, body.parameters.unwrap_or_default(), &deployment)?,
         content_hash: hex::encode(hash),
@@ -237,7 +243,7 @@ pub(crate) async fn prepare_member(
             "a change set creates executions and replaces none",
         ));
     }
-    let (hash, plan) = definition(api, &body.definition).await?;
+    let (hash, plan, loaded) = definition(api, &body.definition).await?;
     let target = if plan.subject_kind == Some(SubjectKind::Group) {
         principal.covers(
             Family::Execution,
@@ -262,7 +268,7 @@ pub(crate) async fn prepare_member(
             .map_err(|error| ApiError::store(&error))?;
         Target::Ehr(ehr, key)
     };
-    prepare(api, principal, body, (hash, plan), target).await
+    prepare(api, principal, body, (hash, plan, loaded), target).await
 }
 
 /// `replace_execution`: the running execution `old`, read at the entity tag
@@ -275,7 +281,7 @@ pub(super) async fn replace(
     principal: &Principal,
     headers: &HeaderMap,
     (old, given): (&HierObjectId, Vec<ParameterValue>),
-    (hash, plan): ([u8; 32], WorkPlan),
+    (hash, plan, loaded): ([u8; 32], WorkPlan, Loaded),
     target: Target,
 ) -> Result<Response, ApiError> {
     let old_id = execution::uuid(old)
@@ -294,7 +300,6 @@ pub(super) async fn replace(
     }
     let (deployed, deployment) = deployment_of(api, &hash).await?;
     let parameters = parameters(&plan, given, &deployment)?;
-    let loaded = usable(&plan);
     let read = |value: &str| {
         ferrotask_tp::id::definition_id(value).map_err(|_unread| {
             ApiError::new(proc::DEFINITION, "a definition identifier does not read")
@@ -351,46 +356,22 @@ pub(super) async fn replace(
 #[cfg(test)]
 mod tests {
     use ferrotask_engine::execution::Loaded;
-    use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 
     use super::usable;
 
-    /// A one-task plan whose description names `state`.
-    fn plan(state: &str) -> WorkPlan {
-        serde_json::from_str(&format!(
-            r#"{{"_type":"WORK_PLAN",
-            "definition_id":{{"_type":"DEFINITION_ID","value":"org.example::openEHR-PROC-WORK_PLAN.ward_round.v1.0.0"}},
-            "name":{{"_type":"DV_TEXT","value":"Ward round"}},
-            "archetype_node_id":"id1",
-            "original_language":{{"_type":"Terminology_code","terminology_id":"ISO_639-1","code_string":"en"}},
-            "description":{{"_type":"RESOURCE_DESCRIPTION","original_author":{{"name":"FerroTASK test author"}},
-                "lifecycle_state":"{state}",
-                "details":[{{"_type":"RESOURCE_DESCRIPTION_ITEM","language":{{"_type":"Terminology_code","terminology_id":"ISO_639-1","code_string":"en"}},"purpose":"Synthetic test plan."}}]}},
-            "subject_kind":"individual",
-            "plans":[{{"_type":"TASK_PLAN","id":"p1","archetype_node_id":"id2",
-                "name":{{"_type":"DV_TEXT","value":"plan"}},
-                "body":{{"_type":"TASK_GROUP","id":"body","archetype_node_id":"id8",
-                    "name":{{"_type":"DV_TEXT","value":"body"}},"required":true,
-                    "ordering":"parallel","join":"all",
-                    "members":[{{"_type":"PERFORMABLE_TASK","id":"t1","archetype_node_id":"id9",
-                        "name":{{"_type":"DV_TEXT","value":"t1"}},"required":true}}]}}}}]}}"#
-        ))
-        .unwrap()
-    }
-
     #[test]
     fn only_a_published_or_candidate_plan_is_usable() {
-        assert_eq!(Loaded::Usable, usable(&plan("published")));
-        assert_eq!(Loaded::Usable, usable(&plan("release_candidate")));
+        assert_eq!(Loaded::Usable, usable("published"));
+        assert_eq!(Loaded::Usable, usable("release_candidate"));
         for state in ["development", "deprecated", "rejected"] {
-            assert_eq!(Loaded::NotUsable, usable(&plan(state)), "{state}");
+            assert_eq!(Loaded::NotUsable, usable(state), "{state}");
         }
     }
 
     #[test]
     fn a_spelling_outside_the_five_states_is_not_usable() {
         for state in ["Published", "release-candidate", "unmanaged", ""] {
-            assert_eq!(Loaded::NotUsable, usable(&plan(state)), "{state}");
+            assert_eq!(Loaded::NotUsable, usable(state), "{state}");
         }
     }
 }

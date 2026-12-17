@@ -5,10 +5,10 @@
 //!
 //! The change lane reads the reference CDR's change feed, an extension of
 //! that CDR, under FerroTASK's service identity as the reader the `cdr`
-//! runtime setting names. As it starts, and every `poll_interval_seconds`
-//! after, it reads both feed domains after FerroTASK's own position,
-//! applies each page with the
-//! position in one store transaction, then acknowledges the page's last
+//! runtime setting names. Once the replica has read its settings, and
+//! every `poll_interval_seconds` after, it reads both feed domains after
+//! FerroTASK's own position, applies each page with the position in one
+//! store transaction, then acknowledges the page's last
 //! `seq`, so the CDR's cursor never passes what FerroTASK processed. It
 //! journals the erasures that waited out a sink outage once the sink can be
 //! written. A `404` means no grant names the reader, a `410` that the CDR
@@ -33,7 +33,7 @@ use std::sync::{Arc, PoisonError};
 
 use ferrohealth_smart::client::ClientCredentials;
 use ferrohealth_smart::scope::{ScopeError, ScopeSet};
-use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
+use ferrotask_cdr::adapter::{self, ItsRestCdr};
 use ferrotask_cdr::credentials::ServiceToken;
 use ferrotask_cdr::error::CdrError;
 use ferrotask_cdr::feed::ItsRestFeed;
@@ -279,7 +279,7 @@ pub struct Ticked {
 /// scope set.
 struct Identity {
     grant: ClientCredentials,
-    config: CdrConfig,
+    config: adapter::Config,
     cached: Mutex<Option<(ScopeSet, ItsRestCdr, ServiceToken)>>,
 }
 
@@ -348,7 +348,7 @@ impl<S: ChangeSink> ChangeLane<S> {
             crate::cdr::location(Arc::clone(&settings)),
         );
         let cdr = crate::cdr::service_cdr(&identity, &settings, None)?.into_cdr();
-        let config = CdrConfig::new(*identity.tls);
+        let config = adapter::Config::new(*identity.tls);
         let poller = Poller::Identity(Box::new(Identity {
             grant: identity.grant,
             config,
@@ -553,14 +553,15 @@ impl<S: ChangeSink> ChangeLane<S> {
         Ok(())
     }
 
-    /// Runs a round at once and then every `poll_interval_seconds` until
-    /// `stop` is set, waiting longer after failed rounds
-    /// ([`Backoff::round_wait`]).
+    /// Runs a round once the settings are read and then every
+    /// `poll_interval_seconds` until `stop` is set, waiting longer after
+    /// failed rounds ([`Backoff::round_wait`]).
     ///
     /// [`Backoff::round_wait`]: ferrotask_engine::backoff::Backoff::round_wait
     pub async fn run(self, stop: watch::Receiver<bool>) {
         rounds(
             stop,
+            self.settings.read(),
             |failures| self.rounds().round_wait(failures, rand::random()),
             || async { self.tick().await.failed },
         )
@@ -568,20 +569,33 @@ impl<S: ChangeSink> ChangeLane<S> {
     }
 }
 
-/// Runs `tick` at once, then again after the wait `wait` names for the
-/// failed rounds in a row, until `stop` is set; `tick` answers whether its
-/// round failed.
+/// Runs `tick` once `ready` ends, then again after the wait `wait` names
+/// for the failed rounds in a row, until `stop` is set; `tick` answers
+/// whether its round failed.
 ///
-/// The first round runs as the lane starts, so the commits made while no
-/// replica read the CDR are applied then, not a whole interval later. No
-/// specification governs this: our own design.
+/// The first round runs as soon as the settings are read, so the commits
+/// made while no replica read the CDR are applied then, under the reader
+/// and the CDR the settings name, not a backoff later. No specification
+/// governs this: our own design.
 async fn rounds<F>(
     mut stop: watch::Receiver<bool>,
+    ready: impl Future<Output = ()>,
     mut wait: impl FnMut(u32) -> std::time::Duration,
     mut tick: impl FnMut() -> F,
 ) where
     F: Future<Output = bool>,
 {
+    let mut ready = std::pin::pin!(ready);
+    loop {
+        tokio::select! {
+            () = &mut ready => break,
+            changed = stop.changed() => {
+                if changed.is_err() || *stop.borrow() {
+                    return;
+                }
+            }
+        }
+    }
     let mut failures = 0u32;
     loop {
         if *stop.borrow() {
@@ -620,7 +634,7 @@ pub enum RoundError {
     Token(#[source] Box<dyn std::error::Error + Send + Sync>),
     /// The poller's client does not build.
     #[error("the poller's CDR client does not build")]
-    Client(#[source] ferrotask_cdr::adapter::BuildError),
+    Client(#[source] adapter::BuildError),
     /// A watched template id is no RFC 6749 §3.3 scope token.
     #[error("a watched template id is no OAuth 2.0 scope token")]
     Scope(#[source] ScopeError),
@@ -688,6 +702,7 @@ mod tests {
         let ticks = RefCell::new(0u32);
         rounds(
             stop,
+            std::future::ready(()),
             |failures| {
                 events
                     .borrow_mut()
@@ -724,6 +739,7 @@ mod tests {
         let ran = RefCell::new(false);
         rounds(
             stop,
+            std::future::ready(()),
             |_failures| Duration::ZERO,
             async || {
                 *ran.borrow_mut() = true;
@@ -732,5 +748,59 @@ mod tests {
         )
         .await;
         assert!(!ran.into_inner(), "a stopped lane reads nothing");
+    }
+
+    #[tokio::test]
+    async fn the_first_round_waits_for_the_settings() {
+        let (stopping, stop) = watch::channel(false);
+        let (read, settings) = tokio::sync::oneshot::channel::<()>();
+        let events = RefCell::new(Vec::new());
+        let lane = rounds(
+            stop,
+            async {
+                settings.await.unwrap();
+            },
+            |_failures| Duration::ZERO,
+            || async {
+                events.borrow_mut().push("round");
+                stopping.send_replace(true);
+                false
+            },
+        );
+        let settings_read = async {
+            tokio::task::yield_now().await;
+            events.borrow_mut().push("settings read");
+            read.send(()).unwrap();
+        };
+        tokio::join!(lane, settings_read);
+        assert_eq!(
+            ["settings read", "round"],
+            events.into_inner().as_slice(),
+            "no round reads the CDR before the settings name it"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_lane_stopped_while_the_settings_are_unread_runs_no_round() {
+        let (stopping, stop) = watch::channel(false);
+        let ran = RefCell::new(false);
+        let lane = rounds(
+            stop,
+            std::future::pending(),
+            |_failures| Duration::ZERO,
+            async || {
+                *ran.borrow_mut() = true;
+                false
+            },
+        );
+        let stopped = async {
+            tokio::task::yield_now().await;
+            stopping.send_replace(true);
+        };
+        tokio::join!(lane, stopped);
+        assert!(
+            !ran.into_inner(),
+            "a lane stopped before its first read reads nothing"
+        );
     }
 }

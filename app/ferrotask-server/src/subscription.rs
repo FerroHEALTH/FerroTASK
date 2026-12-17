@@ -20,7 +20,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ferrotask_engine::history as event_history;
 use ferrotask_store::event_subscription::{self, Due, SubscriptionError};
 use ferrotask_store::history;
 use ferrotask_store::seal::{Kek, SubjectKey};
@@ -277,7 +276,7 @@ fn selects(
     if let Some(types) = &filter.event_types
         && !types
             .iter()
-            .any(|name| name == event_history::read::class_of(event))
+            .any(|name| name == ferrotask_engine::history::read::class_of(event))
     {
         return false;
     }
@@ -293,9 +292,9 @@ fn item_of<'a>(items: &BTreeMap<String, &'a str>, event: &'a ExecutionEvent) -> 
     if let ExecutionEvent::OccurrenceEvent(occurrence) = event {
         return occurrence.item_id.as_deref();
     }
-    let target = event_history::read::target(event)?;
+    let target = ferrotask_engine::history::read::target(event)?;
     items.get(target.value()).copied().or_else(|| {
-        event_history::read::change(event)
+        ferrotask_engine::history::read::change(event)
             .and_then(|change| change.get("item_id"))
             .and_then(|value| value.as_str())
     })

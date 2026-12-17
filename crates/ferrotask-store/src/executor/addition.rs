@@ -12,7 +12,7 @@ use super::{ExecutorError, minter, reached_items};
 use ferrotask_engine::condition::outcome;
 use ferrotask_engine::execution::Act;
 use ferrotask_engine::group::discretionary::{self, Requester};
-use ferrotask_engine::history::{self as event_history, EventRefusal};
+use ferrotask_engine::history::EventRefusal;
 use ferrotask_engine::lifecycle::{self, Enclosing};
 use ferrotask_engine::phase::{self, Place, Reached};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -111,7 +111,7 @@ pub async fn add_discretionary(
     )?;
     let mut grown = group.as_ref().clone();
     grown.added_items.get_or_insert_with(Vec::new).push(item_id);
-    let mut events = vec![event_history::changed(
+    let mut events = vec![ferrotask_engine::history::changed(
         addition.act.header(),
         &stored.record,
         &ItemExecution::from(grown.clone()),
@@ -188,7 +188,7 @@ fn mark_discretionary(reached: &mut Reached) -> Result<(), EventRefusal> {
     let Some(root) = reached
         .events
         .first()
-        .and_then(|event| event_history::read::target(event.event()).cloned())
+        .and_then(|event| ferrotask_engine::history::read::target(event.event()).cloned())
     else {
         return Ok(());
     };

@@ -4,8 +4,9 @@
 //! A deployment checks a loaded module again (CDS 3.0.0 draft, master13,
 //! Load refusals, the checks marked "deployment"): the deployed parameter
 //! values (`L-PARAM`), the tables under them (`L-TABLE-OVERLAP`,
-//! `L-TABLE-INCOMPLETE`), the ceiling (`L-CEILING`) and a new deployment of
-//! a deprecated module (`L-DEPRECATED`).
+//! `L-TABLE-INCOMPLETE`), the ceiling (`L-CEILING`) and the module's
+//! lifecycle state: a new deployment of a deprecated module (`L-DEPRECATED`)
+//! and any of a rejected one (`L-LIFECYCLE-REJECTED`).
 
 #![expect(
     clippy::disallowed_types,
@@ -17,6 +18,7 @@ use ferrotask_cds::refusal::LoadCode;
 use ferrotask_cds::set::ModuleSet;
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::governance::Deployment;
+use ferrotask_operator_api::lifecycle::LifecycleState;
 use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
 use openehr_cds::draft::cds_3_0::result::named_value::NamedValue;
@@ -50,8 +52,19 @@ fn deploy(module: &Value, deployment: &Deployment) -> Vec<(LoadCode, String)> {
     deploy_as(module, deployment, true)
 }
 
-/// Loads `module` and checks `deployment` of it, `new` or an existing one.
+/// Loads `module` and checks `deployment` of it, `new` or an existing one,
+/// in the lifecycle state its description declares.
 fn deploy_as(module: &Value, deployment: &Deployment, new: bool) -> Vec<(LoadCode, String)> {
+    deploy_in(module, deployment, (new, None))
+}
+
+/// Loads `module` and checks `deployment` of it, `new` or an existing one,
+/// with the module in `state`, or in the state its description declares.
+fn deploy_in(
+    module: &Value,
+    deployment: &Deployment,
+    (new, state): (bool, Option<LifecycleState>),
+) -> Vec<(LoadCode, String)> {
     let mut set = ModuleSet::default();
     load_into(&mut set, module, &Keyring::default()).expect("loads");
     let id = module["id"]["value"].as_str().expect("an id");
@@ -64,7 +77,8 @@ fn deploy_as(module: &Value, deployment: &Deployment, new: bool) -> Vec<(LoadCod
         artefacts: &artefacts,
         definitions: &plans,
     };
-    match set.check_deployment(&loaded, (deployment, new), &context) {
+    let state = state.unwrap_or_else(|| loaded.state());
+    match set.check_deployment(&loaded, state, (deployment, new), &context) {
         Ok(()) => Vec::new(),
         Err(error) => error
             .refusals()
@@ -176,4 +190,81 @@ fn a_deployed_value_of_another_type() {
         &deployment(&module, &[("cut_off", json!("seventy"))]),
     );
     assert_eq!(found, [(LoadCode::Param, "/parameters/0".to_owned())]);
+}
+
+/// Asserts that a new deployment of the example and a new version of an
+/// existing one both pass with the module in `state`.
+fn assert_deployed(state: LifecycleState) {
+    let module = example();
+    for new in [true, false] {
+        assert_eq!(
+            deploy_in(&module, &deployment(&module, &[]), (new, Some(state))),
+            Vec::new(),
+            "{} (new: {new})",
+            state.as_str()
+        );
+    }
+}
+
+// NOTE: CDS 3.0.0 draft master03, "Lifecycle": an engine MAY load a development module for testing, and R-NOT-CLINICAL keeps it from clinical use.
+#[test]
+fn a_development_module_is_deployed() {
+    assert_deployed(LifecycleState::Development);
+}
+
+// NOTE: CDS 3.0.0 draft master03, "Lifecycle": a release candidate takes the evaluation rule of a development module.
+#[test]
+fn a_release_candidate_module_is_deployed() {
+    assert_deployed(LifecycleState::ReleaseCandidate);
+}
+
+#[test]
+fn a_published_module_is_deployed() {
+    assert_deployed(LifecycleState::Published);
+}
+
+// NOTE: FerroHEALTH governance profile, "Deployments": a deprecated module keeps its deployments and takes no new one, however it came to be deprecated.
+#[test]
+fn a_module_moved_to_deprecated_takes_no_new_deployment() {
+    let module = example();
+    let deployment = deployment(&module, &[]);
+    assert_eq!(
+        deploy_in(
+            &module,
+            &deployment,
+            (true, Some(LifecycleState::Deprecated))
+        ),
+        [(
+            LoadCode::Deprecated,
+            "/description/lifecycle_state".to_owned()
+        )]
+    );
+    assert_eq!(
+        deploy_in(
+            &module,
+            &deployment,
+            (false, Some(LifecycleState::Deprecated))
+        ),
+        Vec::new()
+    );
+}
+
+// NOTE: CDS 3.0.0 draft master03, "Lifecycle": an engine evaluates no loaded module that moves to rejected.
+#[test]
+fn a_module_moved_to_rejected_takes_no_deployment() {
+    let module = example();
+    for new in [true, false] {
+        assert_eq!(
+            deploy_in(
+                &module,
+                &deployment(&module, &[]),
+                (new, Some(LifecycleState::Rejected))
+            ),
+            [(
+                LoadCode::LifecycleRejected,
+                "/description/lifecycle_state".to_owned()
+            )],
+            "new: {new}"
+        );
+    }
 }

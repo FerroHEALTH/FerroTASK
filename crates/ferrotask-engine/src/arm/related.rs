@@ -87,15 +87,16 @@ enum Kind {
 }
 
 fn kind(relationship: &TemporalRelationship) -> Result<(Kind, Anchor), RelatedError> {
-    use TemporalRelationship as R;
     Ok(match relationship {
-        R::AfterStart => (Kind::After, Anchor::Start),
-        R::AfterEnd => (Kind::After, Anchor::End),
-        R::ConcurrentWithStart => (Kind::Concurrent, Anchor::Start),
-        R::ConcurrentWithEnd => (Kind::Concurrent, Anchor::End),
-        R::BeforeStart => (Kind::Before, Anchor::Start),
-        R::BeforeEnd => (Kind::Before, Anchor::End),
-        R::Other(other) => return Err(RelatedError::Relationship(other.clone())),
+        TemporalRelationship::AfterStart => (Kind::After, Anchor::Start),
+        TemporalRelationship::AfterEnd => (Kind::After, Anchor::End),
+        TemporalRelationship::ConcurrentWithStart => (Kind::Concurrent, Anchor::Start),
+        TemporalRelationship::ConcurrentWithEnd => (Kind::Concurrent, Anchor::End),
+        TemporalRelationship::BeforeStart => (Kind::Before, Anchor::Start),
+        TemporalRelationship::BeforeEnd => (Kind::Before, Anchor::End),
+        TemporalRelationship::Other(other) => {
+            return Err(RelatedError::Relationship(other.clone()));
+        }
     })
 }
 

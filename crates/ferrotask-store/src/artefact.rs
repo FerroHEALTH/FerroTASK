@@ -111,6 +111,9 @@ pub enum ArtefactError {
     /// A stored definition a work plan execution runs is no work plan.
     #[error("the stored definition is no WORK_PLAN")]
     Definition(#[source] serde_json::Error),
+    /// A stored artefact's `description` does not read.
+    #[error("the stored artefact's description does not read")]
+    Description(#[source] serde_json::Error),
 }
 
 /// Takes the artefact's lock for the transaction: shared for an admission,

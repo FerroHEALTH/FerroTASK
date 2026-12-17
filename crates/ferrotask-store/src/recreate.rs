@@ -6,7 +6,7 @@
 //! required item a person marked `entered_in_error` while its group is open
 //! ("Entered in error"). No specification governs the reads: our own design.
 
-use ferrotask_engine::execution::{self as execution_ops, Attempt};
+use ferrotask_engine::execution::Attempt;
 use ferrotask_engine::lifecycle::Enclosing;
 use ferrotask_engine::phase;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -118,15 +118,16 @@ pub(crate) async fn recreate_in_error(
     let at = Iso8601DateTime {
         value: now.timestamp().to_string(),
     };
-    let Some(made) = execution_ops::recreate(&execution_ops::Recreate {
-        old: task,
-        execution: &state.work_plan.record.status,
-        required: ferrotask_engine::advance::necessity(item),
-        enclosing,
-        number,
-        uid: random_id().map_err(ExecutorError::Mint)?.into(),
-        at: &at,
-    })?
+    let Some(made) =
+        ferrotask_engine::execution::recreate(&ferrotask_engine::execution::Recreate {
+            old: task,
+            execution: &state.work_plan.record.status,
+            required: ferrotask_engine::advance::necessity(item),
+            enclosing,
+            number,
+            uid: random_id().map_err(ExecutorError::Mint)?.into(),
+            at: &at,
+        })?
     else {
         return Ok(None);
     };

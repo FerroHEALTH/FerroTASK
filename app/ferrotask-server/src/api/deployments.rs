@@ -198,6 +198,11 @@ fn refusal(error: DefinitionError<CdrError>, kind: Option<ArtefactKind>) -> ApiE
         DefinitionError::NotLoaded => {
             ApiError::new(unloaded, "no definition is loaded under the identifier")
         }
+        // NOTE: PROC 2.0.0 draft, "Errors and refusal codes": P-DEFINITION answers a definition not in a lifecycle state the operation admits.
+        DefinitionError::Lifecycle => ApiError::new(
+            proc::DEFINITION,
+            "the work plan is neither published nor a release candidate",
+        ),
         DefinitionError::NotApproved => {
             ApiError::new(proc::NOT_DEPLOYABLE, "the definition is not approved")
         }
@@ -257,7 +262,8 @@ fn answer(deployed: Deployed, status: StatusCode, prefer: Prefer) -> Response {
 /// # Errors
 ///
 /// [`proc::REQUEST`] for a body that does not read, [`proc::DEFINITION`]
-/// for no such definition, one that does not load or whose requirements do
+/// for no such definition, a work plan neither `published` nor
+/// `release_candidate`, one that does not load or whose requirements do
 /// not compile, the CDS load codes for a deployment failing a load check,
 /// [`proc::NOT_DEPLOYABLE`] when a work plan may not be deployed,
 /// [`proc::CDR`] when a registration fails, and [`proc::UNAVAILABLE`]. A
@@ -605,6 +611,15 @@ mod tests {
                 "{unready}"
             );
         }
+    }
+
+    // NOTE: PROC 2.0.0 draft, "Errors and refusal codes": P-DEFINITION answers a definition not in a lifecycle state the operation admits.
+    #[test]
+    fn a_work_plan_in_a_state_no_execution_runs_in_answers_p_definition() {
+        assert_eq!(
+            ("P-DEFINITION".to_owned(), StatusCode::CONFLICT),
+            refused(DefinitionError::Lifecycle, ArtefactKind::Tp)
+        );
     }
 
     #[test]
