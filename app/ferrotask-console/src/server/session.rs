@@ -65,8 +65,9 @@ impl Pages for SignInPages {
             .cloned()
             .zip(error_status(status))
             .map(|(state, shown)| stopped_page(&Guest::of(state, &parts), (shown, status), msg));
-        // NOTE: FerroUI 0.6.14 `error_page::Status` draws 400, 403, 404 and 500 alone, so a 401,
-        // 502 or 503 stop keeps its status and the catalog's words as plain text.
+        // TODO(#1285): draw a 401, 502 or 503 stop as a console page once FerroUI's
+        // `error_page::Status` draws them; until then it answers its status and the
+        // catalog's words.
         let mut answer = page.unwrap_or_else(|| {
             let locale = negotiated(&parts.headers, self.locale.clone());
             (status, tr(&locale, msg)).into_response()
