@@ -576,6 +576,9 @@ async fn answer(server: &MockServer, route: String, body: String) {
 }
 
 /// Mounts every read the console's pages make on `server`.
+///
+/// A definition read carries the entity tag that names its content hash
+/// and the lifecycle state its identifier's version modifier gives.
 pub(crate) async fn mount(server: &MockServer) {
     let (deployments, queues, rates, actions) = operations();
     let reads = [
@@ -604,11 +607,12 @@ pub(crate) async fn mount(server: &MockServer) {
     for (route, body) in reads {
         answer(server, route, body).await;
     }
-    for (id, text) in [
-        (WORK_PLAN, WORK_PLAN_JSON),
-        (SEPSIS, SEPSIS_JSON),
-        (STROKE, STROKE_JSON),
+    for (id, text, state) in [
+        (WORK_PLAN, WORK_PLAN_JSON, "development"),
+        (SEPSIS, SEPSIS_JSON, "published"),
+        (STROKE, STROKE_JSON, "release_candidate"),
     ] {
+        let tag = format!("\"{id}::{}:{state}\"", hash(id));
         let route = format!("{REST}/definition/{}", encoded(id));
         answer(server, format!("{route}/approval"), json(&records(id))).await;
         Mock::given(method("GET"))
@@ -620,7 +624,11 @@ pub(crate) async fn mount(server: &MockServer) {
         Mock::given(method("GET"))
             .and(path(route))
             .and(query_param_is_missing("view"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(described(id, text)))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("etag", tag.as_str())
+                    .set_body_string(described(id, text)),
+            )
             .mount(server)
             .await;
     }

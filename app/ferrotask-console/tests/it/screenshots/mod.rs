@@ -427,6 +427,11 @@ async fn every_shot_draws_its_page_from_the_seed() {
         };
         assert_eq!(shot.status, response.status(), "{}", shot.address);
         assert!(body.contains("<h1"), "{} draws no heading", shot.address);
+        assert!(
+            !body.contains("could not be read"),
+            "{} draws a notice of a read the seed does not answer",
+            shot.address
+        );
     }
 }
 
