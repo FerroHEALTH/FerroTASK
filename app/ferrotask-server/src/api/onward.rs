@@ -5,18 +5,21 @@
 //! (`docs/architecture.md` sections 9.5, 11.3 and 11.5).
 //!
 //! The guard has checked the caller's token and the route's scope and
-//! names the person ([`crate::smart::guard::Acting`]); this port exchanges
-//! the caller's own bearer token for one the CDR accepts for that person,
-//! through `[credentials.onward]`, and never falls back to the service
-//! identity. The person is the `actor` of the events they cause, named by
-//! the token's issuer and subject.
+//! names the person ([`crate::smart::guard::Acting`]); this port gives the
+//! request a CDR port that exchanges the caller's own bearer token for one
+//! the CDR accepts for that person, through `[credentials.onward]`, on its
+//! first call and at most once per request ([`CdrOnward::deferred`]), and
+//! never falls back to the service identity. A route that never reaches
+//! the CDR never exchanges, and an exchange refusal answers as
+//! [`ApiError::onward`] says. The person is the `actor` of the events they
+//! cause, named by the token's issuer and subject.
 
 use std::sync::Arc;
 
 use axum::extract::FromRequestParts;
-use axum::response::{IntoResponse, Response};
+use axum::response::IntoResponse;
 use ferrotask_cdr::adapter::{ItsRestCdr, Location};
-use ferrotask_cdr::onward::{CdrOnward, OnwardRefusal};
+use ferrotask_cdr::onward::CdrOnward;
 use http::header;
 use http::request::Parts;
 use openehr_base::containers::NonEmptyVec;
@@ -100,32 +103,6 @@ fn bearer(parts: &Parts) -> Option<String> {
         .then(|| token.trim().to_owned())
 }
 
-/// The refusal of a caller whose token is not exchanged.
-fn refused(refusal: &OnwardRefusal) -> Response {
-    match refusal {
-        OnwardRefusal::NoSubjectToken | OnwardRefusal::ForeignIssuer => ApiError::new(
-            proc::FORBIDDEN,
-            "the access token cannot be exchanged for the CDR",
-        )
-        .into_response(),
-        OnwardRefusal::NoCeiling => ApiError::new(
-            proc::CDR,
-            "the cdr runtime setting names no scope ceiling for the token exchange",
-        )
-        .into_response(),
-        _ => {
-            let mut refused = ApiError::new(
-                proc::CDR,
-                "the CDR's authorization server refused the exchange",
-            );
-            if let Some(status) = refusal.status() {
-                refused = refused.upstream_status(status);
-            }
-            refused.into_response()
-        }
-    }
-}
-
 impl Admit for Onward {
     fn principal<'a>(&'a self, parts: &'a mut Parts) -> Admission<'a> {
         Box::pin(async move {
@@ -136,11 +113,7 @@ impl Admit for Onward {
             };
             let caller = acting.access().caller().ok_or_else(unauthenticated)?;
             let token = bearer(parts).ok_or_else(unauthenticated)?;
-            let identity = self
-                .exchange
-                .for_caller(caller, token.into())
-                .await
-                .map_err(|refusal| refused(&refusal))?;
+            let identity = self.exchange.deferred(caller, token.into());
             let mut accessor = crate::audit::step::operator(acting.person(), None);
             accessor.issuer = caller.issuer().map(str::to_owned);
             let origin = Arc::clone(&self.origin);

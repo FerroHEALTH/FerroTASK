@@ -194,6 +194,23 @@ impl CdrOnward {
         self.acting(Who::Caller(subject)).await
     }
 
+    /// Returns the identity an API caller's CDR calls carry, exchanging
+    /// `token`, the bearer token `caller` was admitted with, on its first
+    /// call ([`Self::for_caller`]) and keeping that outcome for every later
+    /// call, so a request that never reaches the CDR never exchanges.
+    ///
+    /// A refusal fails each call with a [`CredentialsError`] that
+    /// [`refusal_in`] reads back.
+    #[must_use]
+    pub fn deferred(&self, caller: &Caller, token: SecretString) -> Deferred {
+        Deferred {
+            lane: self.clone(),
+            caller: caller.clone(),
+            token,
+            outcome: tokio::sync::OnceCell::new(),
+        }
+    }
+
     /// Returns the identity the CDR calls for `user`, a user FerroTASK
     /// asserts itself, carry; the exchange runs once now.
     ///
@@ -281,6 +298,70 @@ impl ActingFor {
         *self.served.lock().unwrap_or_else(PoisonError::into_inner) = Some((subject, header));
         Ok(bare)
     }
+}
+
+/// The identity of one API request's CDR calls, exchanged on the first of
+/// them ([`CdrOnward::deferred`]).
+///
+/// The outcome of that exchange, an identity or a refusal, is kept for the
+/// identity's life, which is one request's, so the request exchanges at
+/// most once. Its `Debug` rendering names no token, subject or claim.
+pub struct Deferred {
+    lane: CdrOnward,
+    caller: Caller,
+    token: SecretString,
+    outcome: tokio::sync::OnceCell<Result<ActingFor, Arc<OnwardRefusal>>>,
+}
+
+impl fmt::Debug for Deferred {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Deferred")
+            .field("exchanged", &self.outcome.initialized())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Deferred {
+    /// Returns the identity the exchange gave, exchanging on the first
+    /// call.
+    async fn acting(&self) -> Result<&ActingFor, Arc<OnwardRefusal>> {
+        self.outcome
+            .get_or_init(|| async {
+                self.lane
+                    .for_caller(&self.caller, self.token.clone())
+                    .await
+                    .map_err(Arc::new)
+            })
+            .await
+            .as_ref()
+            .map_err(Arc::clone)
+    }
+}
+
+#[async_trait::async_trait]
+impl CredentialsProvider for Deferred {
+    async fn credentials(&self) -> Result<Credentials, CredentialsError> {
+        self.acting()
+            .await
+            .map_err(CredentialsError::new)?
+            .credentials()
+            .await
+    }
+
+    fn refused(&self) {
+        if let Some(Ok(acting)) = self.outcome.get() {
+            acting.refused();
+        }
+    }
+}
+
+/// Returns the exchange refusal that stopped a call of a [`Deferred`]
+/// identity, wherever it sits in `error`'s chain of sources.
+#[must_use]
+pub fn refusal_in<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a OnwardRefusal> {
+    std::iter::successors(Some(error), |error| error.source())
+        .find_map(|error| error.downcast_ref::<Arc<OnwardRefusal>>())
+        .map(|refusal| &**refusal)
 }
 
 #[async_trait::async_trait]

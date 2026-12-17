@@ -387,8 +387,12 @@ pub(crate) async fn service(
     Ok(service)
 }
 
+/// The detail of a CDR that did not answer the service's check.
+const CDR_UNANSWERED: &str = "the CDR did not answer the service's check";
+
 /// The refusal that answers a service error: `422` with the request's `R-`
-/// code, `404` for an unknown result.
+/// code, `404` for an unknown result, and a person's token exchange that
+/// stopped a CDR check as [`ApiError::onward`] answers it.
 pub(crate) fn refused<C, R>(error: &ServiceError<C, R>) -> ApiError
 where
     C: std::error::Error + 'static,
@@ -406,7 +410,11 @@ where
             )
         }
         ServiceError::Results(cause) => ApiError::store(cause).in_cds(),
-        _ => ApiError::new(cds::CDR, "the CDR did not answer the service's check"),
+        ServiceError::Cdr(cause) => ferrotask_cdr::onward::refusal_in(cause).map_or_else(
+            || ApiError::new(cds::CDR, CDR_UNANSWERED),
+            |refusal| ApiError::onward(refusal).in_cds(),
+        ),
+        _ => ApiError::new(cds::CDR, CDR_UNANSWERED),
     }
 }
 
