@@ -215,3 +215,35 @@ fn an_undeclared_or_ill_typed_output_is_refused() {
         Err(OutputError::Value { output, .. }) if output == "count"
     ));
 }
+
+#[test]
+fn a_temporal_input_is_written_as_its_iso8601_object() {
+    // NOTE: PROC 2.0.0 draft, "Serialisation": an `Iso8601_*` value is an object of `_type` and `value`.
+    let arguments = evaluate(
+        &plan(),
+        mappings(&call(&json!([
+            mapping("wait", "PT15M", "Duration"),
+            mapping("day", "2031-02-03", "Date")
+        ]))),
+        &[],
+    )
+    .unwrap();
+    let written: Vec<(&str, Value)> = arguments
+        .parameters
+        .iter()
+        .map(|input| (input.name.as_str(), input.value.clone()))
+        .collect();
+    assert_eq!(
+        vec![
+            (
+                "wait",
+                json!({"_type": "Iso8601_duration", "value": "PT15M"})
+            ),
+            (
+                "day",
+                json!({"_type": "Iso8601_date", "value": "2031-02-03"})
+            )
+        ],
+        written
+    );
+}
