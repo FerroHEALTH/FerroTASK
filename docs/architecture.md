@@ -153,7 +153,7 @@ page say CC BY-ND 3.0 for specifications (<https://openehr.org/governance/>,
 "What's covered"). The governance page puts "computable artefacts" (UML,
 XSD, JSON, BMM) under CC BY-SA. FerroTASK records both statements in each
 `PROVENANCE.md` and treats the stricter one, CC BY-ND, as governing the text.
-Upstream report 2 (#110).
+The upstream report is #110.
 
 ## 3. Pinned versions
 
@@ -165,7 +165,7 @@ corpus is pinned by commit, and no moving tag or `latest` URL is used.
 | Task Planning | FerroHEALTH's PROC 2.0.0 draft at the commit of `docs/drafts/proc/`, with its computable form `openehr_proc_2.0.0-draft.bmm.json`; it pins the BASE, RM, LANG and CDS versions it builds on in its "Base versions" | the design of record for execution; section 2.1 |
 | Decision support | FerroHEALTH's CDS 3.0.0 draft at the commit of `docs/drafts/cds/`, with its computable form | the design of record for decision modules; GDL2 Release-2.0.1 is not implemented |
 | Expression Language (LANG) | development, `openEHR/specifications-LANG` at `46406fe57c606aba7c0c7a9fd60a31bc7749c175`; EL DEVELOPMENT | Task Planning conditions are EL text (the PROC draft's "The expression profile"); no released EL text exists (LANG Release-1.0.0 predates EL) |
-| EL grammar | the grammar `openehr-lang` vendors and parses: `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` with their imports, at `767ce2137eef5fbf4e74251280244a831c2c874c` (2026-10-09), parsed by `openehr-lang` `0.19.0`, the version FerroTASK pins; FerroTASK records the pin and keeps no second copy (the family reuse rule); Apache-2.0 | the grammar EL Appendix A names; its published include path is wrong (upstream report 1); FerroTASK takes the pin of the crate that parses it, section 24 |
+| EL grammar | the grammar `openehr-lang` vendors and parses: `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` with their imports, at `767ce2137eef5fbf4e74251280244a831c2c874c` (2026-10-09), parsed by `openehr-lang` `0.19.0`, the version FerroTASK pins; FerroTASK records the pin and keeps no second copy (the family reuse rule); Apache-2.0 | the grammar EL Appendix A names; its published include path is wrong (upstream report #106); FerroTASK takes the pin of the crate that parses it, section 24 |
 | BASE | Release-1.2.0 (STABLE), `openEHR/specifications-BASE` tag `Release-1.2.0` at `fba868df1fad9fe15ae0483f3e3ac1c3fa94d735` | the foundation types both drafts use (`Iso8601_*`, `Hash`, `List`, `Interval`, `AUTHORED_RESOURCE`); the drafts' "Base versions" name what they take from the development line |
 | RM | 1.1.0, the released generation, through the `v1_1` module of the published `openehr-rm` crate | the generation FerroTASK commits and reads; the drafts build on RM 1.2.0, and the reference CDR emits RM 1.1.0 and 1.2.0 side by side and defaults to 1.2.0 (Q15, answered for RM 1.1.0 in section 20) |
 | AQL (QUERY) | Release-1.1.0 (STABLE), `openEHR/specifications-QUERY` tag `Release-1.1.0` at `b03c48000d17eeae1e4f8868bfba3dfb59df8b3f` | the query language data requirements compile to, and of stored queries |
@@ -304,12 +304,13 @@ of text proves wrong.
 
 **The EL text against the grammar.** Where the EL text and the grammar of
 its Appendix A differ, the grammar is the syntax, precedence included, and
-the text is patched to it (upstream reports 3 to 7). Where both are
-silent, FerroTASK adopts the decision `openehr-lang` implements, each
-recorded once in its `errata` issue: the decided silences of FerroEHR #7362,
-#7373, #7377, #7381 and #7383, from the nesting bound to the three-valued
-logic. The numbers follow BASE `foundation_types`: `Integer` and `Real` are
-32-bit, `Integer64` and `Double` 64-bit.
+the text is patched to it (the upstream reports #114, #232 to #240, #287
+to #291 and #299 to #301). Where both are silent, FerroTASK adopts the
+decision `openehr-lang` implements, each recorded once in its `errata`
+issue: the decided silences of FerroEHR #7362, #7373, #7377, #7381 and
+#7383, from the nesting bound to the three-valued logic. The numbers
+follow BASE `foundation_types`: `Integer` and `Real` are 32-bit,
+`Integer64` and `Double` 64-bit.
 
 **The subset.** `openehr-lang` publishes all three functions with the
 grammar's precedence and the BASE number sizes. FerroTASK checks every
@@ -3502,17 +3503,18 @@ reads the CDR. The list filters by kind and lifecycle state (#1295).
 - **Authoring.** Forms over the draft model (#1036, FerroUI's K2) fill
   `description.original_author` from the signed-in person, add each later
   editor to `other_contributors`, and draw an RM member against its RM 1.2.0
-  class. A work plan is also authored on its graph (#1298, planned, K3 of
+  class. A work plan is also authored on its graph (#1298, planned, K4 of
   FerroHEALTH/FerroUI#751): a palette of the plan item classes, the graph,
   and the selected step's essential fields, the rest under Advanced, and the
-  forms without K3's module. Check is the dry run (11.1), each rule or `L-`
+  forms without K4's module. Check is the dry run (11.1), each rule or `L-`
   code drawn on the step and field its JSON pointer names.
 - **Decision modules** (#1299, planned): a page of how a module decides (data,
   definitions, tables, rule sets, outputs and cards), its kind, lifecycle,
   tests and approval; authoring in sections with EL definitions, decision
-  tables (FerroHEALTH/FerroUI#752), rule sets of unique priorities (CDS
-  master08), each output and action with its action class (master09), and a
-  card preview from a test case as master09 renders a card for CDS Hooks.
+  tables in FerroUI's K3 (FerroHEALTH/FerroUI#752), rule sets of unique
+  priorities (CDS master08), each output and action with its action class
+  (master09), and a card preview from a test case as master09 renders a
+  card for CDS Hooks.
 - **Test cases** (#1300, planned): the server runs each case of the module
   being edited (`run_tests`, 11.1; master11); the page shows pass or
   fail and, for the selected case, its given values, instant, zone and
