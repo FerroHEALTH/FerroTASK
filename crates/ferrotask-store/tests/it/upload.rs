@@ -301,14 +301,12 @@ async fn stored(
     hash
 }
 
-#[tokio::test]
-async fn the_definitions_are_listed_by_each_filter_of_list_definitions() {
-    if !admitted("the_definitions_are_listed_by_each_filter_of_list_definitions") {
-        return;
-    }
-    let (_postgres, _owner, store) = application_store().await;
+/// Uploads the plan that uses the task definition, the task definition,
+/// the plan of the other namespace and the module, in that order, and
+/// returns the task definition's content hash.
+async fn four_artefacts(store: &Store) -> [u8; 32] {
     stored(
-        &store,
+        store,
         ArtefactKind::Tp,
         USING_PLAN,
         br#"{"_type":"WORK_PLAN","description":{"lifecycle_state":"published"}}"#,
@@ -316,7 +314,7 @@ async fn the_definitions_are_listed_by_each_filter_of_list_definitions() {
     )
     .await;
     let task = stored(
-        &store,
+        store,
         ArtefactKind::Tp,
         USED_TASK,
         br#"{"_type":"TASK_DEFINITION","description":{"lifecycle_state":"release_candidate"}}"#,
@@ -324,7 +322,7 @@ async fn the_definitions_are_listed_by_each_filter_of_list_definitions() {
     )
     .await;
     stored(
-        &store,
+        store,
         ArtefactKind::Tp,
         OTHER_PLAN,
         br#"{"_type":"WORK_PLAN","description":{"lifecycle_state":"release_candidate"}}"#,
@@ -332,17 +330,31 @@ async fn the_definitions_are_listed_by_each_filter_of_list_definitions() {
     )
     .await;
     stored(
-        &store,
+        store,
         ArtefactKind::Cds,
         MODULE_ID,
         br#"{"_type":"DECISION_MODULE","description":{"lifecycle_state":"published"}}"#,
         &[],
     )
     .await;
-    let by = |filter: Filter| {
-        let store = &store;
-        async move { listed(store, &filter).await }
-    };
+    task
+}
+
+/// The filter of the lifecycle state `state` alone.
+fn in_state(state: LifecycleState) -> Filter {
+    Filter {
+        lifecycle_state: Some(state),
+        ..Filter::default()
+    }
+}
+
+#[tokio::test]
+async fn the_definitions_are_listed_by_each_part_of_their_identifier() {
+    if !admitted("the_definitions_are_listed_by_each_part_of_their_identifier") {
+        return;
+    }
+    let (_postgres, _owner, store) = application_store().await;
+    four_artefacts(&store).await;
     let namespace = |value: &str| Filter {
         namespace: Some(value.to_owned()),
         ..Filter::default()
@@ -355,69 +367,80 @@ async fn the_definitions_are_listed_by_each_filter_of_list_definitions() {
         class: Some(value),
         ..Filter::default()
     };
-    let state = |value: LifecycleState| Filter {
-        lifecycle_state: Some(value),
-        ..Filter::default()
-    };
 
     assert_eq!(
         vec![USING_PLAN, USED_TASK, MODULE_ID],
-        by(namespace("org.example")).await,
+        listed(&store, &namespace("org.example")).await,
         "a namespace selects the definitions and the modules in it"
     );
-    assert_eq!(vec![OTHER_PLAN], by(namespace("org.other")).await);
-    assert!(
-        by(namespace("org")).await.is_empty(),
+    assert_eq!(
+        vec![OTHER_PLAN],
+        listed(&store, &namespace("org.other")).await
+    );
+    assert_eq!(
+        Vec::<String>::new(),
+        listed(&store, &namespace("org")).await,
         "a namespace is matched whole"
     );
     assert_eq!(
         vec![USING_PLAN, OTHER_PLAN],
-        by(concept("round")).await,
+        listed(&store, &concept("round")).await,
         "a concept selects every version and namespace"
     );
-    assert_eq!(vec![USED_TASK, MODULE_ID], by(concept("observe")).await);
+    assert_eq!(
+        vec![USED_TASK, MODULE_ID],
+        listed(&store, &concept("observe")).await
+    );
     assert_eq!(
         vec![USING_PLAN, OTHER_PLAN],
-        by(class(DefinitionClass::WorkPlan)).await
+        listed(&store, &class(DefinitionClass::WorkPlan)).await
     );
     assert_eq!(
         vec![USED_TASK],
-        by(class(DefinitionClass::TaskDefinition)).await,
+        listed(&store, &class(DefinitionClass::TaskDefinition)).await,
         "a module has no definition class"
     );
     assert_eq!(
-        vec![USING_PLAN, MODULE_ID],
-        by(state(LifecycleState::Published)).await,
-        "the state the description declares"
-    );
-    assert_eq!(
         vec![USED_TASK],
-        by(Filter {
-            namespace: Some("org.example".to_owned()),
-            concept: Some("observe".to_owned()),
-            class: Some(DefinitionClass::TaskDefinition),
-            ..Filter::default()
-        })
+        listed(
+            &store,
+            &Filter {
+                namespace: Some("org.example".to_owned()),
+                concept: Some("observe".to_owned()),
+                class: Some(DefinitionClass::TaskDefinition),
+                ..Filter::default()
+            }
+        )
         .await,
         "the filters given all hold"
     );
+}
+
+#[tokio::test]
+async fn the_definitions_are_listed_by_the_lifecycle_state_they_are_in() {
+    if !admitted("the_definitions_are_listed_by_the_lifecycle_state_they_are_in") {
+        return;
+    }
+    let (_postgres, _owner, store) = application_store().await;
+    let task = four_artefacts(&store).await;
+    assert_eq!(
+        vec![USING_PLAN, MODULE_ID],
+        listed(&store, &in_state(LifecycleState::Published)).await,
+        "the state the description declares"
+    );
+    let using = |state: LifecycleState| Filter {
+        dependency: Some(USED_TASK.to_owned()),
+        lifecycle_state: Some(state),
+        ..Filter::default()
+    };
     assert_eq!(
         vec![USING_PLAN],
-        by(Filter {
-            dependency: Some(USED_TASK.to_owned()),
-            lifecycle_state: Some(LifecycleState::Published),
-            ..Filter::default()
-        })
-        .await
+        listed(&store, &using(LifecycleState::Published)).await
     );
-    assert!(
-        by(Filter {
-            dependency: Some(USED_TASK.to_owned()),
-            lifecycle_state: Some(LifecycleState::ReleaseCandidate),
-            ..Filter::default()
-        })
-        .await
-        .is_empty()
+    assert_eq!(
+        Vec::<String>::new(),
+        listed(&store, &using(LifecycleState::ReleaseCandidate)).await,
+        "a dependency combines with a state"
     );
 
     let mut tx = store.pool().begin().await.unwrap();
@@ -436,11 +459,11 @@ async fn the_definitions_are_listed_by_each_filter_of_list_definitions() {
     tx.commit().await.unwrap();
     assert_eq!(
         vec![USED_TASK],
-        by(state(LifecycleState::Rejected)).await,
+        listed(&store, &in_state(LifecycleState::Rejected)).await,
         "a move supersedes the declared state"
     );
     assert_eq!(
         vec![OTHER_PLAN],
-        by(state(LifecycleState::ReleaseCandidate)).await
+        listed(&store, &in_state(LifecycleState::ReleaseCandidate)).await
     );
 }

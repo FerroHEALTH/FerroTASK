@@ -333,7 +333,10 @@ async fn filters_through_the_api() {
         vec![REVIEW_ID.to_owned(), first.clone(), second.clone()],
         listed(&case, "namespace=org.example.hospital").await
     );
-    assert!(listed(&case, "namespace=org.example").await.is_empty());
+    assert_eq!(
+        Vec::<String>::new(),
+        listed(&case, "namespace=org.example").await
+    );
     assert_eq!(
         vec![first.clone(), second.clone()],
         listed(&case, "concept=api_note").await
