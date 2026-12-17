@@ -116,7 +116,7 @@ fn lane(base: &str, issuer: &str, ceiling: Option<&'static str>) -> CdrOnward {
         target: Target::new([AUDIENCE]).with_indicator(AUDIENCE),
     };
     CdrOnward::new(lane, issuer, move || {
-        ceiling.map(|scope| ScopeSet::parse(scope).unwrap())
+        Ok(ceiling.map(|scope| ScopeSet::parse(scope).unwrap()))
     })
 }
 

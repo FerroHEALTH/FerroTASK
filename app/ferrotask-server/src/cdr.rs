@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use ferrohealth_smart::scope::ScopeSet;
 use ferrotask_cdr::error::{CdrError, Refusal};
-use ferrotask_cdr::onward::CdrOnward;
+use ferrotask_cdr::onward::{CdrOnward, CeilingUnread};
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_store::upload::{ServedTemplates, TemplateFormat};
 use url::Url;
@@ -59,15 +59,27 @@ pub fn scope_ceiling(snapshot: &Snapshot) -> Option<ScopeSet> {
 }
 
 /// Returns the onward lane of a person's CDR calls over `table`, asking at
-/// each exchange for the ceiling of the replica's current settings.
+/// each exchange for the ceiling of the replica's current settings, and
+/// answering [`CeilingUnread`] while they cannot be served.
 #[must_use]
 pub fn onward(table: &OnwardCdr, cache: Arc<SettingsCache>) -> CdrOnward {
     CdrOnward::new(table.lane.clone(), table.issuer.clone(), move || {
-        cache
-            .current()
-            .ok()
-            .and_then(|snapshot| scope_ceiling(&snapshot))
+        ceiling(&cache)
     })
+}
+
+/// Returns the scope ceiling `cache` serves, `None` while the settings name
+/// none.
+///
+/// # Errors
+///
+/// Returns [`CeilingUnread`] while the settings cannot be served, so the
+/// exchange never reads an unknown ceiling as no ceiling.
+fn ceiling(cache: &SettingsCache) -> Result<Option<ScopeSet>, CeilingUnread> {
+    cache
+        .current()
+        .map(|snapshot| scope_ceiling(&snapshot))
+        .map_err(|_unserved| CeilingUnread)
 }
 
 /// The operational templates a CDR serves, which a restore's replay checks
@@ -136,4 +148,36 @@ pub fn service_cdr(
         token,
     )
     .map_err(ServiceClientError::Client)
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrotask_cdr::onward::CeilingUnread;
+    use ferrotask_operator_api::settings::schema::Groups;
+
+    use super::ceiling;
+    use crate::settings::snapshot::SettingsCache;
+
+    #[tokio::test]
+    async fn settings_the_replica_cannot_serve_leave_the_ceiling_unread() {
+        let cache = SettingsCache::unread().await;
+        assert_eq!(Err(CeilingUnread), ceiling(&cache));
+    }
+
+    #[tokio::test]
+    async fn served_settings_with_no_ceiling_name_none() {
+        let cache = SettingsCache::unread().await;
+        cache.serve(Groups::default());
+        assert_eq!(Ok(None), ceiling(&cache));
+    }
+
+    #[tokio::test]
+    async fn served_settings_name_their_ceiling() {
+        let cache = SettingsCache::unread().await;
+        let mut groups = Groups::default();
+        groups.cdr.scope_ceiling = vec!["user/composition-*.r".to_owned()];
+        cache.serve(groups);
+        let named = ceiling(&cache).unwrap().map(|scope| scope.to_string());
+        assert_eq!(Some("user/composition-*.r".to_owned()), named);
+    }
 }

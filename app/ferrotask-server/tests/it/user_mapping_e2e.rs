@@ -125,7 +125,7 @@ pub(crate) fn onward_to(base: &str, audience: &str, ceiling: &'static str) -> Cd
         onward: Onward::new(settings, credentials).unwrap(),
         target: Target::new([audience]).with_indicator(audience),
     };
-    CdrOnward::new(lane, ISSUER, || ScopeSet::parse(ceiling).ok())
+    CdrOnward::new(lane, ISSUER, || Ok(ScopeSet::parse(ceiling).ok()))
 }
 
 pub(crate) async fn exchanges(server: &MockServer) -> usize {

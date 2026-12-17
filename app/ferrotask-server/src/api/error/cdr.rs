@@ -53,9 +53,10 @@ impl ApiError {
     }
 
     /// The person's token was not exchanged for the CDR (section 11.3): a
-    /// token the exchange does not take is forbidden, a missing scope
-    /// ceiling and a failed exchange are CDR failures, the latter with the
-    /// authorization server's status.
+    /// token the exchange does not take is forbidden, settings the replica
+    /// cannot serve are unavailable, a missing scope ceiling and a failed
+    /// exchange are CDR failures, the latter with the authorization
+    /// server's status.
     #[must_use]
     pub fn onward(refusal: &OnwardRefusal) -> Self {
         match refusal {
@@ -63,6 +64,7 @@ impl ApiError {
                 proc::FORBIDDEN,
                 "the access token cannot be exchanged for the CDR",
             ),
+            OnwardRefusal::CeilingUnread => Self::settings_unavailable(),
             OnwardRefusal::NoCeiling => Self::new(
                 proc::CDR,
                 "the cdr runtime setting names no scope ceiling for the token exchange",
@@ -108,6 +110,26 @@ mod tests {
             "{}",
             refused.message()
         );
+    }
+
+    #[test]
+    fn settings_the_replica_cannot_serve_answer_unavailable_never_no_ceiling() {
+        let refused = ApiError::onward(&OnwardRefusal::CeilingUnread);
+        assert_eq!(http::StatusCode::SERVICE_UNAVAILABLE, refused.status());
+        assert_eq!("P-UNAVAILABLE", refused.codes()[0].code());
+        assert_eq!(
+            ApiError::settings_unavailable().message(),
+            refused.message(),
+            "the answer every request that reads the settings gives"
+        );
+        assert!(
+            !refused.message().contains("scope ceiling"),
+            "{}",
+            refused.message()
+        );
+        let in_cds = refused.in_cds();
+        assert_eq!(http::StatusCode::SERVICE_UNAVAILABLE, in_cds.status());
+        assert_eq!("B-UNAVAILABLE", in_cds.codes()[0].code());
     }
 
     #[test]
