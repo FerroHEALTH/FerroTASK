@@ -8,7 +8,7 @@ use super::rule_check::check;
 use super::rule_check::definition_id;
 use super::rule_check::stored_modules;
 use super::rule_check::template_ids;
-use super::{ValidationReport, stored, version_label};
+use super::{stored, validation_report, version_label};
 use crate::api::approvals::family;
 use crate::api::binding::{self};
 use crate::api::error::{ApiError, Code, proc};
@@ -107,7 +107,7 @@ pub(super) async fn validate(
         Ok(_loads) => Vec::new(),
         Err(refusals) => refusals,
     };
-    let report = ValidationReport::of(&refusals);
+    let report = validation_report(&refusals);
     Ok(binding::read(&report, None))
 }
 

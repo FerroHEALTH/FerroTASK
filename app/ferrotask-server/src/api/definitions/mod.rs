@@ -49,6 +49,7 @@ use ferrotask_tp::canonical::{artefact_bytes, authentication_bytes, signed_form}
 use ferrotask_tp::read::read;
 use ferrotask_tp::refusal::Refusal;
 use ferrotask_tp::source::DefinitionSource;
+use openehr_proc::draft::proc_2_0::binding::validation_report::ValidationReport;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde::Serialize;
 use sqlx::PgConnection;
@@ -117,34 +118,33 @@ impl From<&Refusal> for Finding {
     }
 }
 
-/// The answer of a dry run, the `VALIDATION_REPORT` of the PROC draft's
-/// `validate_definition` and of the CDS draft's `validate_module`: each
-/// refusal coded by its rule or `L-` code, with its JSON pointer and what
-/// breaks it at the same position; empty lists for an artefact that loads.
-#[derive(Debug, Serialize)]
-pub(super) struct ValidationReport {
-    refusals: Vec<openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText>,
-    pointers: Vec<String>,
-    messages: Vec<String>,
-}
-
-impl ValidationReport {
-    /// The report of `findings`, each coded in its terminology.
-    pub(super) fn of(findings: &[Finding]) -> Self {
-        Self {
-            refusals: findings
+/// The `VALIDATION_REPORT` answering a dry run of `findings`.
+///
+/// It answers the PROC draft's `validate_definition` and the CDS draft's
+/// `validate_module`: each refusal coded in its terminology by its rule or `L-` code, with its
+/// JSON pointer and what breaks it at the same position; no member for an
+/// artefact that loads.
+pub(super) fn validation_report(findings: &[Finding]) -> ValidationReport {
+    // NOTE: PROC 2.0.0 draft and CDS 3.0.0 draft master10, `VALIDATION_REPORT`: both classes hold the same three lists, so one generated type answers either.
+    ValidationReport {
+        refusals: Some(
+            findings
                 .iter()
                 .map(|finding| Code::check(finding.terminology, finding.rule.clone()).coded())
                 .collect(),
-            pointers: findings
+        ),
+        pointers: Some(
+            findings
                 .iter()
                 .map(|finding| finding.path.clone())
                 .collect(),
-            messages: findings
+        ),
+        messages: Some(
+            findings
                 .iter()
                 .map(|finding| finding.reason.clone())
                 .collect(),
-        }
+        ),
     }
 }
 

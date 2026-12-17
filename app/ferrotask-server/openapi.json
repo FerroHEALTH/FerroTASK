@@ -6492,8 +6492,11 @@
       },
       "ValidationReport": {
         "type": "object",
-        "description": "The drafts' VALIDATION_REPORT: each refusal coded by its definition rule (openehr_proc) or load refusal code (openehr_cds, an L- code), with its JSON pointer and what breaks it at the same position.",
+        "description": "The drafts' VALIDATION_REPORT: each refusal coded by its definition rule (openehr_proc) or load refusal code (openehr_cds, an L- code), with its JSON pointer and what breaks it at the same position. An artefact that would load answers no list.",
         "properties": {
+          "_type": {
+            "const": "VALIDATION_REPORT"
+          },
           "refusals": {
             "type": "array",
             "items": {
@@ -6514,9 +6517,7 @@
           }
         },
         "required": [
-          "refusals",
-          "pointers",
-          "messages"
+          "_type"
         ]
       },
       "UpdateNotification": {
