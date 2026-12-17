@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-JSON-SHAPE",
+  "title": "A term set language written as a string",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/terminology/term_definitions/0/language",
+        "value": "en"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-JSON-SHAPE",
+        "pointer": "/terminology/term_definitions/0/language"
+      }
+    ]
+  }
+}

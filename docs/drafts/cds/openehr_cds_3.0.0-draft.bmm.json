@@ -3846,8 +3846,8 @@
                 }
             },
             "invariants": {
-                "Inv_languages_unique": "no two term sets have the same language.",
-                "Inv_original_language": "a term set exists for the original language of the module.",
+                "Inv_languages_unique": "no two term sets have languages with the same terminology_id and code_string.",
+                "Inv_original_language": "a term set exists whose language has the terminology_id and code_string of the inherited original_language.",
                 "Inv_names_unique": "names are unique across code systems, value sets and codes."
             }
         },
@@ -4640,8 +4640,8 @@
                 "language": {
                     "_type": "P_BMM_SINGLE_PROPERTY",
                     "name": "language",
-                    "documentation": "An IETF BCP 47 language tag, such as `en` or `nl-NL`.",
-                    "type": "String",
+                    "documentation": "The language of the term texts, a code of the terminology `ISO_639-1`, such as `en` or `nl`, in the form of the inherited `original_language` and of each translation's `language`.",
+                    "type": "Terminology_code",
                     "is_mandatory": true
                 },
                 "terms": {
@@ -4660,6 +4660,7 @@
                 }
             },
             "invariants": {
+                "Inv_language_terminology": "language.terminology_id is ISO_639-1.",
                 "Inv_codes_unique": "term codes are unique within the set."
             }
         },

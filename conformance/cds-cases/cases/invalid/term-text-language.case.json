@@ -1,0 +1,37 @@
+{
+  "suite": "invalid",
+  "rule": "L-TERM-TEXT",
+  "title": "A term set language outside ISO_639-1",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/terminology/term_definitions/-",
+        "value": {
+          "_type": "TERM_SET",
+          "language": {
+            "_type": "Terminology_code",
+            "terminology_id": "local",
+            "code_string": "nl"
+          },
+          "terms": [
+            {
+              "_type": "TERM",
+              "code": "sex",
+              "text": "geslacht"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-TERM-TEXT",
+        "pointer": "/terminology/term_definitions/1/language"
+      }
+    ]
+  }
+}

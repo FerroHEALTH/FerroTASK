@@ -65,7 +65,11 @@
           "term_definitions": [
             {
               "_type": "TERM_SET",
-              "language": "en",
+              "language": {
+                "_type": "Terminology_code",
+                "terminology_id": "ISO_639-1",
+                "code_string": "en"
+              },
               "terms": [
                 {
                   "_type": "TERM",

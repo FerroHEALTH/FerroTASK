@@ -1,0 +1,38 @@
+{
+  "suite": "invalid",
+  "rule": "L-NAME-DUPLICATE",
+  "title": "Two term sets in one language, apart only in terminology_version",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/terminology/term_definitions/-",
+        "value": {
+          "_type": "TERM_SET",
+          "language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "terminology_version": "2002",
+            "code_string": "en"
+          },
+          "terms": [
+            {
+              "_type": "TERM",
+              "code": "sex",
+              "text": "sex"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-NAME-DUPLICATE",
+        "pointer": "/terminology/term_definitions/1/language"
+      }
+    ]
+  }
+}

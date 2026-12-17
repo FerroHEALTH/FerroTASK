@@ -61,7 +61,7 @@ An `EVALUATION_REQUEST` posted to `/evaluation` names the EHR it evaluates for i
 |A refusal SHALL be RFC 9457 problem details, `application/problem+json`. Its extension member `codes` SHALL hold one object per code the refusal carries, with `terminology` `openehr_cds` and `code` a code as <<_reason_codes>> defines it, and `violations`, when present, one string per failure naming its code and its JSON pointer. `detail` SHALL NOT carry a clinical value, an identifier or a token. A load refusal answers `422` with every `L-` code and its JSON pointer, a dry run of the load answers its failing checks in the `VALIDATION_REPORT` with `200` and no refusal, a request refusal `422` with its `R-` code, and `R-RESULT-UNKNOWN` `404`.
 
 |C6
-|Card text SHALL be rendered in the language `Accept-Language` names when the module carries it, then the implementation's default language, then the module's original language.
+|Card text SHALL be rendered in the language `Accept-Language` names when the module carries it, then the implementation's default language, then the module's original language. The module carries the language of a language range when it has a term set whose language's `code_string` is the range's primary language subtag (BCP 47, RFC 5646 §2.2.1), compared without regard to case.
 
 |C7
 |Card feedback SHALL be recorded in the decision record of the result whose card it names; an accepted action reaches a person as <<_automation_ceiling_and_action_classes>> requires.
