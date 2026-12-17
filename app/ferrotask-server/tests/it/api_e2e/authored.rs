@@ -279,3 +279,118 @@ async fn dependents_through_the_api() {
     let (status, refused) = case.get("/definition?dependency=review").await;
     assert_eq!(StatusCode::BAD_REQUEST, status, "{refused}");
 }
+
+#[tokio::test]
+async fn the_definitions_list_takes_each_filter_of_list_definitions() {
+    const CASE: &str = "the_definitions_list_takes_each_filter_of_list_definitions";
+    if !admitted(CASE) {
+        return;
+    }
+    Box::pin(filters_through_the_api()).await;
+}
+
+/// The declared identifiers `GET /definition?{query}` lists, in order.
+async fn listed(case: &Case, query: &str) -> Vec<String> {
+    let (status, listed) = case.get(&format!("/definition?{query}")).await;
+    assert_eq!(StatusCode::OK, status, "{query}: {listed}");
+    listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|described| described["declared_id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+async fn filters_through_the_api() {
+    let case = Box::pin(case()).await;
+    let review = json!({
+        "_type": "TASK_DEFINITION",
+        "definition_id": {"_type": "DEFINITION_ID", "value": REVIEW_ID},
+        "archetype_node_id": "id1",
+        "name": {"_type": "DV_TEXT", "value": "Review"},
+        "original_language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"},
+        "description": {
+            "_type": "RESOURCE_DESCRIPTION",
+            "original_author": {"name": "author"},
+            "lifecycle_state": "release_candidate"
+        },
+        "task_kind": "PERFORMABLE_TASK"
+    });
+    let (status, loaded) = case.post("/definition", &review).await;
+    assert_eq!(StatusCode::CREATED, status, "{loaded}");
+    let mut plan = work_plan("1.0.0", "Uses review");
+    plan["plans"][0]["body"]["members"][1]["definition_ref"] =
+        json!({"_type": "DEFINITION_ID", "value": REVIEW_ID});
+    let (status, loaded) = case.post("/definition", &plan).await;
+    assert_eq!(StatusCode::CREATED, status, "{loaded}");
+    let (status, other) = case
+        .post("/definition", &work_plan("2.0.0", "Uses nothing"))
+        .await;
+    assert_eq!(StatusCode::CREATED, status, "{other}");
+    let (first, second) = (definition_id("1.0.0"), definition_id("2.0.0"));
+
+    assert_eq!(
+        vec![REVIEW_ID.to_owned(), first.clone(), second.clone()],
+        listed(&case, "namespace=org.example.hospital").await
+    );
+    assert!(listed(&case, "namespace=org.example").await.is_empty());
+    assert_eq!(
+        vec![first.clone(), second.clone()],
+        listed(&case, "concept=api_note").await
+    );
+    assert_eq!(
+        vec![first.clone(), second.clone()],
+        listed(&case, "class=WORK_PLAN").await
+    );
+    assert_eq!(
+        vec![REVIEW_ID.to_owned()],
+        listed(&case, "class=TASK_DEFINITION").await
+    );
+    assert_eq!(
+        vec![second.clone()],
+        listed(
+            &case,
+            "namespace=org.example.hospital&concept=api_note&class=WORK_PLAN&lifecycle_state=release_candidate&sort=uploaded&order=desc&fetch=1"
+        )
+        .await,
+        "the filters combine with the sort and the page"
+    );
+    let review_id: String = url::form_urlencoded::byte_serialize(REVIEW_ID.as_bytes()).collect();
+    assert_eq!(
+        vec![first.clone()],
+        listed(&case, &format!("dependency={review_id}&class=WORK_PLAN")).await
+    );
+
+    let path = format!("/definition/{REVIEW_ID}");
+    let tag = case.tag(&path).await;
+    let (status, _, moved) = case
+        .act(
+            Some("approver"),
+            (reqwest::Method::PUT, &format!("{path}/lifecycle_state")),
+            (Some(&tag), None),
+            Some(&json!({"lifecycle_state": "rejected"})),
+        )
+        .await;
+    assert_eq!(StatusCode::OK, status, "{moved}");
+    assert_eq!(
+        vec![REVIEW_ID.to_owned()],
+        listed(&case, "lifecycle_state=rejected").await,
+        "a move is the state the filter reads"
+    );
+    assert_eq!(
+        vec![first, second],
+        listed(&case, "lifecycle_state=release_candidate").await
+    );
+
+    for refused in [
+        "namespace=1org",
+        "concept=a",
+        "class=work_plan",
+        "lifecycle_state=unmanaged",
+        "dependency=review",
+    ] {
+        let (status, answer) = case.get(&format!("/definition?{refused}")).await;
+        assert_eq!(StatusCode::BAD_REQUEST, status, "{refused}: {answer}");
+        assert_eq!("P-REQUEST", code(&answer), "{refused}: {answer}");
+    }
+}
