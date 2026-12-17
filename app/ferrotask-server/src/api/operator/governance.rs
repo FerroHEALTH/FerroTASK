@@ -4,8 +4,9 @@
 //! The operator API's reads that show no instance (`docs/architecture.md`
 //! sections 10.5, 12, 25.8 and 25.10).
 //!
-//! They read the deployments with the ceiling in force, the depths of the
-//! work queues with the scheduler's state, each commit point waiting in
+//! They read the counts of the executions by status and attention, the
+//! deployments with the ceiling in force, the depths of the work queues
+//! with the scheduler's state, each commit point waiting in
 //! `commit pending` or `held`, the acceptance and override counts per
 //! artefact, and the operator actions the signed journal records.
 //!
@@ -26,7 +27,7 @@ use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_operator_api::sort::{self, ActionKey, DeploymentKey, RateKey};
 use ferrotask_store::commit::waiting;
 use ferrotask_store::deployment::{self, Listed};
-use ferrotask_store::{audit, hook, queue};
+use ferrotask_store::{audit, execution, hook, queue};
 
 use crate::api::Shared;
 use crate::api::binding::{self, Page, sorted};
@@ -38,6 +39,13 @@ use crate::smart::guard::Acting;
 pub const LIST_DEPLOYMENTS: Admits = Admits {
     operation: "list_deployments",
     once: &["offset", "fetch", sort::SORT, sort::ORDER],
+    repeated: &[],
+};
+
+/// The query parameters `count_executions` admits.
+pub const COUNT_EXECUTIONS: Admits = Admits {
+    operation: "count_executions",
+    once: &["ended_since"],
     repeated: &[],
 };
 
@@ -122,6 +130,53 @@ pub async fn list_deployments(
         .map(summary)
         .collect::<Result<Vec<_>, _>>()?;
     Ok(binding::read(&DeploymentPage { deployments }, None))
+}
+
+/// `count_executions`: the counts of active, attention and ended executions.
+///
+/// The ended ones are those ended since `ended_since`, an RFC 3339 instant,
+/// or since the start of the current UTC day without it, by the database
+/// clock.
+///
+/// The counts name no execution, so the read writes no access record
+/// (`docs/architecture.md` sections 11.5 and 12).
+///
+/// # Errors
+///
+/// [`crate::api::error::proc::REQUEST`] for a parameter it does not admit
+/// or an `ended_since` that is no RFC 3339 instant, and
+/// [`crate::api::error::proc::UNAVAILABLE`] when the store fails.
+pub async fn count_executions(
+    api: Shared,
+    _acting: Acting,
+    RawQuery(query): RawQuery,
+) -> Result<Response, ApiError> {
+    let ended_since = ended_since(query.as_deref())?;
+    let mut conn = api
+        .store
+        .pool()
+        .acquire()
+        .await
+        .map_err(|error| ApiError::store(&error))?;
+    let counts = execution::listing::counted(&mut conn, ended_since)
+        .await
+        .map_err(|error| ApiError::store(&error))?;
+    Ok(binding::read(&counts, None))
+}
+
+/// Reads `ended_since` from `query` as microseconds since the Unix epoch,
+/// `None` when it is absent.
+fn ended_since(query: Option<&str>) -> Result<Option<i64>, ApiError> {
+    let refused = || ApiError::new(proc::REQUEST, "ended_since is an RFC 3339 instant");
+    url::form_urlencoded::parse(query.unwrap_or_default().as_bytes())
+        .find(|(name, _)| name == "ended_since")
+        .map(|(_, value)| {
+            value
+                .parse::<jiff::Timestamp>()
+                .map(jiff::Timestamp::as_microsecond)
+                .map_err(|_unread| refused())
+        })
+        .transpose()
 }
 
 /// `read_queues`: the depth of every work queue and the scheduler's state,
@@ -248,7 +303,28 @@ mod tests {
     use ferrotask_operator_api::governance::WaitingState;
     use http::StatusCode;
 
-    use super::waiting_states;
+    use super::{ended_since, waiting_states};
+
+    #[test]
+    fn an_ended_count_starts_at_the_named_instant_or_the_day_without_one() {
+        assert_eq!(None, ended_since(None).unwrap());
+        assert_eq!(
+            Some(1_797_465_600_000_000),
+            ended_since(Some("ended_since=2026-12-17T01:00:00%2B01:00")).unwrap()
+        );
+    }
+
+    #[test]
+    fn an_ended_since_that_is_no_instant_is_refused() {
+        for refused in ["2026-12-17", "today", "2026-12-17T00:00:00", ""] {
+            let query = format!("ended_since={refused}");
+            assert_eq!(
+                StatusCode::BAD_REQUEST,
+                ended_since(Some(&query)).unwrap_err().status(),
+                "{refused}"
+            );
+        }
+    }
 
     #[test]
     fn a_listing_that_names_no_state_lists_both() {

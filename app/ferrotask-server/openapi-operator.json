@@ -19,7 +19,7 @@
       "get": {
         "operationId": "list_executions",
         "summary": "List work plan executions",
-        "description": "One page of the work plan executions, oldest first unless sort and order name another order. An execution whose subject was erased is left out.",
+        "description": "One page of the work plan executions, oldest first unless sort and order name another order, only those that need attention with attention=true. An execution whose subject was erased is left out. Each view writes its access record.",
         "tags": [
           "executions"
         ],
@@ -83,6 +83,18 @@
               "enum": [
                 "asc",
                 "desc"
+              ]
+            }
+          },
+          {
+            "name": "attention",
+            "in": "query",
+            "required": false,
+            "description": "With true, only the executions that need attention, as ExecutionCounts defines them; any other value is refused with 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
               ]
             }
           }
@@ -238,6 +250,59 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HistoryPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/execution_count": {
+      "get": {
+        "operationId": "count_executions",
+        "summary": "Count the work plan executions",
+        "description": "The executions in active, those that need attention and those ended since ended_since, counted by the database clock at one instant. The counts name no execution, so the read writes no access record.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-operator.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ended_since",
+            "in": "query",
+            "required": false,
+            "description": "The RFC 3339 instant the ended count starts at; the start of the current UTC day when absent. Any other value is refused with 400.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The counts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionCounts"
                 }
               }
             }
@@ -1717,6 +1782,45 @@
             "type": "string",
             "format": "date-time",
             "description": "For a point in commit pending, when the commit lane attempts it next."
+          }
+        }
+      },
+      "ExecutionCounts": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The counts the executions list leads with. An execution needs attention while a point it commits is held or in commit pending, or, while it has not ended, a timer of it is overdue, one of its items is failed and not retried, or a proposal of it is pending. An execution whose subject was erased is not counted.",
+        "required": [
+          "measured_at",
+          "active",
+          "attention",
+          "ended",
+          "ended_since"
+        ],
+        "properties": {
+          "measured_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The database clock's instant of the reading."
+          },
+          "active": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The executions in active."
+          },
+          "attention": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The executions that need attention."
+          },
+          "ended": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The executions whose status became terminal at or after ended_since."
+          },
+          "ended_since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The instant the ended count starts at, in UTC."
           }
         }
       }

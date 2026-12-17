@@ -55,6 +55,29 @@ pub struct ExecutionSummary {
     pub created_time: String,
 }
 
+/// The counts of work plan executions the operator's list leads with,
+/// read at one instant by the database clock; it names no execution.
+///
+/// An execution needs attention while a point it commits is `held` or in
+/// `commit pending`, or, while it has not ended, a timer of it is overdue,
+/// one of its items is `failed` and not retried, or a proposal of it is
+/// `pending`. An execution whose subject was erased is not counted.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExecutionCounts {
+    /// The instant of the reading, RFC 3339 in UTC.
+    pub measured_at: String,
+    /// The executions in `active`.
+    pub active: i64,
+    /// The executions that need attention.
+    pub attention: i64,
+    /// The executions whose status became terminal at or after
+    /// [`ExecutionCounts::ended_since`].
+    pub ended: i64,
+    /// The instant the ended count starts at, RFC 3339 in UTC.
+    pub ended_since: String,
+}
+
 /// One `WORK_PLAN_EXECUTION` with the records of its task plans and items.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

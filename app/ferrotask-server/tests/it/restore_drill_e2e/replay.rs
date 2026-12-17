@@ -76,6 +76,7 @@ async fn a_halt_a_retirement_and_an_upload_of_the_lost_window_are_replayed_befor
             authentication: None,
             authors: &["author".to_owned()],
             uploader: "uploader",
+            dependencies: &[],
             templates: &[UploadedTemplate {
                 template_id: TEMPLATE_ID,
                 format: TemplateFormat::Adl14,

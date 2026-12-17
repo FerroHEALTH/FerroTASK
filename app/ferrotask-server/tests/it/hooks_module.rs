@@ -173,6 +173,7 @@ pub(crate) async fn uploaded(
             authentication: module.authentication(),
             authors: &["author".to_owned()],
             uploader: "uploader",
+            dependencies: &[],
             templates: &[UploadedTemplate {
                 template_id: TEMPLATE_ID,
                 format: TemplateFormat::Adl14,

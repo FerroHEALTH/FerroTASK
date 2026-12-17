@@ -204,6 +204,8 @@ each route for every resource:
 | `GET` | `/definition/{definition_id}/approval/{row}` | `user/plan-*.r` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
 | `POST` | `/definition/{definition_id}/retirement` | `user/plan-*.d` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
 | `PUT` | `/definition/{definition_id}/lifecycle_state` | `user/plan-*.u` | the record: `plan-` for a work plan or task definition, `module-` for a decision module | any caller the scope admits |
+| `GET` | `/definition/{definition_id}/test_report` | `user/module-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/test_report` | `user/module-*.c` | the record or body | any caller the scope admits |
 | `POST` | `/deployment` | `user/plan-*.u` | the record: `plan-` for a work plan, `module-` for a decision module | any caller the scope admits |
 | `GET` | `/deployment/{deployment_id}` | `user/plan-*.r` | the record: `plan-` for a work plan, `module-` for a decision module | any caller the scope admits |
 | `PUT` | `/deployment/{deployment_id}` | `user/plan-*.u` | the record: `plan-` for a work plan, `module-` for a decision module | any caller the scope admits |
@@ -265,9 +267,10 @@ console (`docs/architecture.md` section 12), and its OpenAPI document is
 `app/ferrotask-server/openapi-operator.json`. Each route needs
 `admin-operator.r` and the operator role, with the operator's own token. Its
 answers carry no patient identifier, clinical value, context value or CDR
-error body. The deployments, the work queues with the scheduler's state, the
-acceptance and override counts per decision module and the operator actions
-of the signed journal show no instance and write no access record. Every
+error body. The execution counts, the deployments, the work queues with the
+scheduler's state, the acceptance and override counts per decision module
+and the operator actions of the signed journal show no instance and write
+no access record. Every
 view of an instance writes an access record naming the operator,
 the patient summary category and each EHR it showed, at the CDR the `cdr`
 runtime setting names, with FerroTASK at `[auth] public_url` as the origin.
@@ -285,6 +288,7 @@ the REST API above, under their own scopes and roles.
 | `GET` | `/work_plan_execution` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/work_plan_execution/{uid}` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/work_plan_execution/{uid}/history` | `user/admin-operator.r` | the area `operator` | an operator |
+| `GET` | `/execution_count` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/deployment` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/queue` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/commit_point` | `user/admin-operator.r` | the area `operator` | an operator |

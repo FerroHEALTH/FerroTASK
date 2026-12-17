@@ -858,6 +858,15 @@
                 "desc"
               ]
             }
+          },
+          {
+            "name": "dependency",
+            "in": "query",
+            "required": false,
+            "description": "A complete DEFINITION_ID: only the definitions whose dependencies () name it, as their loads recorded them, such as the work plans that use a task definition. A value that is no DEFINITION_ID is refused with 400.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1564,6 +1573,61 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/definition/{definition_id}/test_report": {
+      "get": {
+        "operationId": "get_test_report",
+        "summary": "Run the test cases of a loaded decision module",
+        "description": "run_tests (CDS master10) of the decision module loaded under its complete identifier: every test case runs by master11 with the OPTs stored beside the module. No EHR and no template is read from the CDR, and nothing is stored. A work plan or task definition has no test case and answers 400 with B-REQUEST.",
+        "tags": [
+          "artefacts"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/module-*.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "definition_id",
+            "in": "path",
+            "required": true,
+            "description": "The complete identifier of the decision module.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CdsNotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          },
+          "200": {
+            "description": "The TEST_REPORT: one TEST_CASE_RESULT per test case of the module, in its order, with each case's differences and its EVALUATION_RESULT as the trace; no case for a module with none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestReport"
+                }
+              }
+            }
           }
         }
       }
@@ -4156,6 +4220,70 @@
         }
       }
     },
+    "/test_report": {
+      "post": {
+        "operationId": "run_tests",
+        "summary": "Run the test cases of a decision module that is not loaded",
+        "description": "run_tests (CDS master10) of the decision module in the body: every load check runs as the load runs it, against the OPTs it pins fetched from the CDR, then every test case by master11. Nothing is stored or journalled, and no EHR is read: a case's compositions are its EHR. A module that fails a load check answers 422 with every L- code (master14 C5), and one whose identifier holds other content 409 with B-IDENTIFIER.",
+        "tags": [
+          "artefacts"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/module-*.c"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The decision module in its canonical JSON.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CdsNotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          },
+          "409": {
+            "$ref": "#/components/responses/CdsConflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/CdsUnprocessable"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdsCdrFailed"
+          },
+          "200": {
+            "description": "The TEST_REPORT: one TEST_CASE_RESULT per test case of the module, in its order, with each case's differences and its EVALUATION_RESULT as the trace; no case for a module with none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/unattended_act": {
       "get": {
         "operationId": "list_unattended_acts",
@@ -5785,7 +5913,7 @@
         }
       },
       "CdsConflict": {
-        "description": "A route of the CDS binding: the record's state refuses the change, such as an act contested already or a contest reviewed already. Codes: B-STATE.",
+        "description": "A route of the CDS binding: the record's state refuses the change, such as an act contested already or a contest reviewed already, or other content is loaded under the module's identifier. Codes: B-STATE, B-IDENTIFIER.",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -6744,6 +6872,108 @@
             }
           }
         }
+      },
+      "TestReport": {
+        "type": "object",
+        "description": "The CDS draft's TEST_REPORT (master11): every test case of one module, run.",
+        "properties": {
+          "_type": {
+            "const": "TEST_REPORT"
+          },
+          "module": {
+            "$ref": "#/components/schemas/Rm"
+          },
+          "engine": {
+            "type": "string"
+          },
+          "tzdb_version": {
+            "type": "string"
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TestCaseResult"
+            }
+          }
+        },
+        "required": [
+          "_type",
+          "module",
+          "engine",
+          "tzdb_version"
+        ]
+      },
+      "TestCaseResult": {
+        "type": "object",
+        "description": "The CDS draft's TEST_CASE_RESULT (master11): passed exactly when it lists no difference; result, the case's EVALUATION_RESULT, is absent when the request was refused or a composition did not read.",
+        "properties": {
+          "_type": {
+            "const": "TEST_CASE_RESULT"
+          },
+          "name": {
+            "type": "string"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "differences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TestDifference"
+            }
+          },
+          "refusal": {
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/Rm"
+          },
+          "unattended": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "_type",
+          "name",
+          "passed"
+        ]
+      },
+      "TestDifference": {
+        "type": "object",
+        "description": "The CDS draft's TEST_DIFFERENCE (master11): one stated expectation that did not hold, in the order the case runs.",
+        "properties": {
+          "_type": {
+            "const": "TEST_DIFFERENCE"
+          },
+          "expectation": {
+            "enum": [
+              "refusal",
+              "composition",
+              "terminology",
+              "status",
+              "output",
+              "rule_outcome",
+              "table_outcome",
+              "actions",
+              "cards",
+              "unattended"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "_type",
+          "expectation",
+          "message"
+        ]
       }
     }
   }
