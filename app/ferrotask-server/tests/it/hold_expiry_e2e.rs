@@ -259,7 +259,10 @@ async fn serve_s_scheduler_ends_an_expired_hold_and_applies_its_outcome() {
     let cdr = nowhere().await;
     let (scheduler, _token) = replica(&stores, &cdr).await;
     let (stop, stopping) = watch::channel(false);
-    let running = tokio::spawn(scheduler.run(stopping));
+    let running = tokio::spawn(scheduler.run(
+        crate::support::read_settings(&stores.application).await,
+        stopping,
+    ));
     tokio::time::timeout(Duration::from_secs(60), async {
         while hold_state(&stores).await == "open" {
             tokio::time::sleep(Duration::from_millis(100)).await;

@@ -28,11 +28,10 @@ use ferrotask_store::sink::record::HeadRecord;
 use ferrotask_store::store::Store;
 use tokio::sync::Notify;
 
-use crate::scheduler::TICK;
 use crate::settings::snapshot::SettingsCache;
 use crate::wake::{REST, Wake};
 use ferrohealth_server::run::Failure;
-use ferrotask_operator_api::settings::schema::{Groups, Journal};
+use ferrotask_operator_api::settings::schema::Groups;
 
 /// One journal pass that failed.
 #[derive(Debug, thiserror::Error)]
@@ -233,40 +232,48 @@ impl Lane {
         })
     }
 
-    /// Runs a pass after each commit and each journal entry written, again
-    /// after `publish_interval` of the current settings when it failed, and
-    /// once a minute at rest, until the task is dropped.
-    pub async fn follow(self: Arc<Self>, settings: Arc<SettingsCache>) {
-        let written = Wake::follow(&self.store, ferrotask_store::wake::JOURNAL, TICK);
+    /// Runs a pass once the settings are read, then after each commit and
+    /// each journal entry written, again after the `publish_interval` in
+    /// force when it failed, and once a minute at rest, until `stop` is set.
+    pub async fn follow(
+        self: Arc<Self>,
+        settings: Arc<SettingsCache>,
+        mut stop: tokio::sync::watch::Receiver<bool>,
+    ) {
+        let Some(written) = Wake::after_first_read(
+            ferrotask_store::wake::JOURNAL,
+            settings.read(),
+            &mut stop,
+            &self.store,
+        )
+        .await
+        else {
+            return;
+        };
         loop {
-            let (interval, policy) = settings.current().map_or(
-                (
-                    Duration::from_secs(u64::from(Journal::default().publish_interval_seconds)),
-                    None,
-                ),
-                |snapshot| {
-                    (
-                        Duration::from_secs(u64::from(
-                            snapshot.groups().journal.publish_interval_seconds,
-                        )),
-                        Some(policy(snapshot.groups())),
-                    )
-                },
-            );
-            let rest = match policy {
-                Some(policy) => match self.pass(policy).await {
+            let interval = Duration::from_secs(u64::from(
+                settings.in_force(|groups| groups.journal.publish_interval_seconds),
+            ));
+            let rest = match settings.current() {
+                Ok(snapshot) => match self.pass(policy(snapshot.groups())).await {
                     Ok(_) => REST,
                     Err(error) => {
                         tracing::warn!(error = %error, backlog = true, "the journal pass failed");
                         interval
                     }
                 },
-                None => interval,
+                // NOTE: no specification governs this: our own design; with no segment policy served, nothing is published until the settings are.
+                Err(_unserved) => interval,
             };
             tokio::select! {
                 () = self.wake.notified() => {}
                 () = written.woken() => {}
                 () = tokio::time::sleep(rest) => {}
+                changed = stop.changed() => {
+                    if changed.is_err() || *stop.borrow() {
+                        return;
+                    }
+                }
             }
         }
     }
@@ -300,4 +307,52 @@ pub(crate) async fn passed(
             .with_context(format!("the journal sink or the store refuses the {job}"))
     })?;
     Ok(policy)
+}
+
+/// A signer invented for a test whose lane signs nothing.
+#[cfg(test)]
+struct Unsigning;
+
+#[cfg(test)]
+impl JournalSigner for Unsigning {
+    fn role(&self) -> SigningRole {
+        SigningRole::Application
+    }
+
+    fn fingerprint(&self) -> [u8; 32] {
+        [0; 32]
+    }
+
+    fn sign(&self, _entry: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
+        Err("a test signer signs nothing".into())
+    }
+}
+
+#[cfg(test)]
+impl Lane {
+    /// Returns a lane over `store` for a test whose lane signs and
+    /// publishes nothing.
+    pub(crate) fn invented(store: &Store) -> Arc<Self> {
+        let sink = Sink::File(ferrotask_store::sink::file::FileSink::new(
+            std::env::temp_dir().join("ferrotask-unpublished"),
+        ));
+        Self::new(store.clone(), sink, Arc::new(Unsigning))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use crate::settings::snapshot::{SettingsCache, assert_waits_for_the_first_read};
+
+    use super::Lane;
+
+    #[tokio::test]
+    async fn the_journal_lane_runs_no_pass_before_the_first_read() {
+        let cache = SettingsCache::unread().await;
+        let lane = Lane::invented(cache.store());
+        let (stopping, stop) = tokio::sync::watch::channel(false);
+        assert_waits_for_the_first_read(&cache, &stopping, lane.follow(Arc::clone(&cache), stop));
+    }
 }

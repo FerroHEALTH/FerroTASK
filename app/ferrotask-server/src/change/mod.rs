@@ -47,7 +47,7 @@ use crate::audit::AccessLog;
 use crate::audit::cdr::Recorder;
 use crate::config::credentials::PrivacyCdr;
 use crate::journal::Lane;
-use crate::settings::snapshot::SettingsCache;
+use crate::settings::snapshot::{SettingsCache, first_read};
 use crate::watch::Watches;
 
 mod round;
@@ -585,16 +585,8 @@ async fn rounds<F>(
 ) where
     F: Future<Output = bool>,
 {
-    let mut ready = std::pin::pin!(ready);
-    loop {
-        tokio::select! {
-            () = &mut ready => break,
-            changed = stop.changed() => {
-                if changed.is_err() || *stop.borrow() {
-                    return;
-                }
-            }
-        }
+    if !first_read(ready, &mut stop).await {
+        return;
     }
     let mut failures = 0u32;
     loop {

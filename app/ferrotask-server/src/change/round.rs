@@ -135,29 +135,26 @@ impl<S: ChangeSink> ChangeLane<S> {
         Ok(polled)
     }
 
-    /// The reader the current settings name, if any.
+    /// The reader the `cdr` settings in force name, if any.
     pub(super) fn reader(&self) -> Option<Reader> {
-        let snapshot = self.settings.current().ok()?;
-        let name = snapshot.groups().cdr.change_feed_reader.clone()?;
+        let name = self
+            .settings
+            .in_force(|groups| groups.cdr.change_feed_reader.clone())?;
         Reader::new(&name).ok()
     }
 
-    /// The bound on the deployment's AQL queries in flight the current
-    /// settings name.
+    /// The bound on the deployment's AQL queries in flight the `cdr`
+    /// settings in force name.
     fn in_flight(&self) -> u32 {
-        self.settings
-            .current()
-            .map_or(1, |snapshot| snapshot.groups().cdr.poll_in_flight)
+        self.settings.in_force(|groups| groups.cdr.poll_in_flight)
     }
 
-    /// The round interval the current settings name.
     /// The backoff of the `poll_interval_seconds` in force, at least one
     /// second.
     pub(super) fn rounds(&self) -> Backoff {
         let seconds = self
             .settings
-            .current()
-            .map_or(60, |snapshot| snapshot.groups().cdr.poll_interval_seconds);
+            .in_force(|groups| groups.cdr.poll_interval_seconds);
         Backoff::rounds(NonZeroU64::new(u64::from(seconds)).unwrap_or(NonZeroU64::MIN))
     }
 

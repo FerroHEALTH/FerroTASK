@@ -20,6 +20,7 @@ use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
 use crate::scheduler::TICK;
+use crate::settings::snapshot::first_read;
 
 /// The longest a lane at rest sleeps when nothing falls due sooner: its
 /// safety pass, a bound on a wake-up no notification brings.
@@ -46,12 +47,22 @@ pub(crate) struct Wake {
 }
 
 impl Wake {
-    /// Listens on `channel` of `store`, connecting again every `retry`
-    /// while the listener cannot connect.
-    pub(crate) fn follow(store: &Store, channel: &'static str, retry: Duration) -> Self {
+    /// Waits for `read`, the replica's first read of its settings, then
+    /// listens on `channel` of `store`, connecting again every [`TICK`]
+    /// while the listener cannot connect; `None` when `stop` is set first,
+    /// so the lane ends having run no round ([`first_read`]).
+    pub(crate) async fn after_first_read(
+        channel: &'static str,
+        read: impl Future<Output = ()>,
+        stop: &mut watch::Receiver<bool>,
+        store: &Store,
+    ) -> Option<Self> {
+        if !first_read(read, stop).await {
+            return None;
+        }
         let notify = Arc::new(Notify::new());
-        let listener = tokio::spawn(listen(store.clone(), channel, retry, Arc::clone(&notify)));
-        Self { notify, listener }
+        let listener = tokio::spawn(listen(store.clone(), channel, TICK, Arc::clone(&notify)));
+        Some(Self { notify, listener })
     }
 
     /// Waits for the next wake-up, or returns at once when one came since

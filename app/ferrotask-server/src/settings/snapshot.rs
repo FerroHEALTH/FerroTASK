@@ -184,6 +184,21 @@ impl SettingsCache {
             .await;
     }
 
+    /// Answers `read` over the groups a lane paces and bounds its rounds by:
+    /// the served snapshot's, or the schema's own defaults while the
+    /// settings cannot be served.
+    ///
+    /// A lane asks only after [`first_read`], so the defaults stand in only
+    /// while the store refuses the settings, which the settings indicator
+    /// reports. No specification governs this: our own design
+    /// (`docs/architecture.md` section 25.11).
+    pub fn in_force<T>(&self, read: impl FnOnce(&Groups) -> T) -> T {
+        match self.current() {
+            Ok(snapshot) => read(snapshot.groups()),
+            Err(_unserved) => read(&Groups::default()),
+        }
+    }
+
     /// Waits until [`SettingsCache::follow`] listens on the settings channel,
     /// so a change committed from then on notifies this replica.
     pub async fn listening(&self) {
@@ -251,6 +266,30 @@ impl SettingsCache {
     }
 }
 
+/// Waits for `read`, the replica's first read of its settings, and answers
+/// whether the lane runs: `false` once `stop` is set first.
+///
+/// Every lane `serve` starts awaits this before its first round, so no
+/// round acts on the cache before the stored settings answer. No
+/// specification governs this: our own design (`docs/architecture.md`
+/// section 25.11).
+pub async fn first_read(read: impl Future<Output = ()>, stop: &mut watch::Receiver<bool>) -> bool {
+    let mut read = std::pin::pin!(read);
+    loop {
+        if *stop.borrow_and_update() {
+            return false;
+        }
+        tokio::select! {
+            () = &mut read => return true,
+            changed = stop.changed() => {
+                if changed.is_err() {
+                    return false;
+                }
+            }
+        }
+    }
+}
+
 // NOTE: FerroTASK #277, docs/architecture.md section 25.11: a listener that does not
 // connect leaves the scheduler tick, which bounds the lag, so its error is not kept.
 async fn listen(store: &Store) -> Option<PgListener> {
@@ -260,28 +299,79 @@ async fn listen(store: &Store) -> Option<PgListener> {
 }
 
 #[cfg(test)]
+impl SettingsCache {
+    /// Returns a cache that has read nothing, over a closed store that no
+    /// round can reach.
+    pub(crate) async fn unread() -> Arc<Self> {
+        let url = ferrohealth_secret::secret_url::SecretUrl::new(
+            "postgres://app:pw@db.example/ferrotask?sslmode=verify-full",
+        );
+        let options =
+            ferrotask_store::transport::StoreOptions::from_url("store.url", &url).unwrap();
+        let store = Store::lazy(&options, 1);
+        store.close().await;
+        Self::new(store)
+    }
+
+    /// Returns the store the cache reads.
+    pub(crate) fn store(&self) -> &Store {
+        &self.store
+    }
+
+    /// Serves `groups` as though the store had answered them.
+    pub(crate) fn serve(&self, groups: Groups) {
+        let _previous = self
+            .state
+            .send_replace(Ok(Arc::new(Snapshot::new(1, groups))));
+    }
+
+    /// Returns how many waits on the cache's state are pending.
+    pub(crate) fn waiting(&self) -> usize {
+        self.state.receiver_count()
+    }
+}
+
+/// Asserts that `lane`, started over `cache` before its first read, waits
+/// for that read having run no round, and ends once `stopping` is set.
+#[cfg(test)]
+pub(crate) fn assert_waits_for_the_first_read(
+    cache: &SettingsCache,
+    stopping: &watch::Sender<bool>,
+    lane: impl Future<Output = ()>,
+) {
+    use std::task::{Context, Waker};
+    let mut lane = std::pin::pin!(lane);
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(
+        lane.as_mut().poll(&mut context).is_pending(),
+        "the lane waits while the settings are unread"
+    );
+    assert_eq!(
+        1,
+        cache.waiting(),
+        "the lane waits for the first read and has run no round"
+    );
+    stopping.send_replace(true);
+    assert!(
+        lane.as_mut().poll(&mut context).is_ready(),
+        "a stop while the lane waits ends it"
+    );
+}
+
+#[cfg(test)]
 mod tests {
     use std::pin::pin;
     use std::sync::Arc;
     use std::task::{Context, Poll, Waker};
 
-    use ferrohealth_secret::secret_url::SecretUrl;
     use ferrotask_operator_api::settings::schema::Groups;
-    use ferrotask_store::store::Store;
-    use ferrotask_store::transport::StoreOptions;
+    use tokio::sync::watch;
 
-    use super::{SettingsCache, Snapshot, Unavailable};
-
-    /// A cache over a store it never connects to.
-    fn unread() -> Arc<SettingsCache> {
-        let url = SecretUrl::new("postgres://app:pw@db.example/ferrotask?sslmode=verify-full");
-        let options = StoreOptions::from_url("store.url", &url).unwrap();
-        SettingsCache::new(Store::lazy(&options, 1))
-    }
+    use super::{SettingsCache, Snapshot, Unavailable, first_read};
 
     #[tokio::test]
     async fn a_lane_waits_for_the_first_read() {
-        let cache = unread();
+        let cache = SettingsCache::unread().await;
         let mut read = pin!(cache.read());
         let mut context = Context::from_waker(Waker::noop());
         assert!(
@@ -296,7 +386,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_read_the_store_refused_ends_the_wait() {
-        let cache = unread();
+        let cache = SettingsCache::unread().await;
         let _previous = cache.state.send_replace(Err(Unavailable::Store));
         let mut read = pin!(cache.read());
         let mut context = Context::from_waker(Waker::noop());
@@ -304,6 +394,70 @@ mod tests {
             Poll::Ready(()),
             read.as_mut().poll(&mut context),
             "a lane acts on the refusal, as the stored settings answered it"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_first_read_lets_the_lane_run() {
+        let (_stopping, mut stop) = watch::channel(false);
+        let (read, settings) = tokio::sync::oneshot::channel::<()>();
+        let mut gate = pin!(first_read(
+            async {
+                settings.await.unwrap();
+            },
+            &mut stop
+        ));
+        let mut context = Context::from_waker(Waker::noop());
+        assert!(gate.as_mut().poll(&mut context).is_pending(), "unread");
+        read.send(()).unwrap();
+        assert_eq!(Poll::Ready(true), gate.as_mut().poll(&mut context));
+    }
+
+    #[tokio::test]
+    async fn a_stop_before_the_first_read_ends_the_lane() {
+        let (stopping, mut stop) = watch::channel(false);
+        let mut gate = pin!(first_read(std::future::pending(), &mut stop));
+        let mut context = Context::from_waker(Waker::noop());
+        assert!(gate.as_mut().poll(&mut context).is_pending(), "unread");
+        stopping.send_replace(true);
+        assert_eq!(Poll::Ready(false), gate.as_mut().poll(&mut context));
+    }
+
+    #[tokio::test]
+    async fn a_lane_stopped_before_it_starts_runs_nothing_even_after_a_read() {
+        let (stopping, mut stop) = watch::channel(false);
+        stopping.send_replace(true);
+        assert!(!first_read(std::future::ready(()), &mut stop).await);
+    }
+
+    #[tokio::test]
+    async fn a_dropped_stop_ends_the_wait() {
+        let (stopping, mut stop) = watch::channel(false);
+        drop(stopping);
+        assert!(!first_read(std::future::pending(), &mut stop).await);
+    }
+
+    #[tokio::test]
+    async fn the_groups_in_force_are_the_served_ones() {
+        let cache = SettingsCache::unread().await;
+        let mut groups = Groups::default();
+        groups.cdr.poll_interval_seconds = 17;
+        let _previous = cache
+            .state
+            .send_replace(Ok(Arc::new(Snapshot::new(1, groups))));
+        assert_eq!(
+            17,
+            cache.in_force(|groups| groups.cdr.poll_interval_seconds)
+        );
+    }
+
+    #[tokio::test]
+    async fn unserved_settings_put_the_schema_defaults_in_force() {
+        let cache = SettingsCache::unread().await;
+        let _previous = cache.state.send_replace(Err(Unavailable::Store));
+        assert_eq!(
+            Groups::default().cdr.poll_in_flight,
+            cache.in_force(|groups| groups.cdr.poll_in_flight)
         );
     }
 }

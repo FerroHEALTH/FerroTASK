@@ -518,3 +518,28 @@ pub fn failed(status: Option<http::StatusCode>) -> Outcome {
         _ => Outcome::SeriousFailure,
     }
 }
+
+/// A sink that refuses every record, for a test whose lane records nothing.
+#[cfg(test)]
+struct Refusing;
+
+#[cfg(test)]
+#[async_trait::async_trait]
+impl AccessSink for Refusing {
+    async fn store(&self, _record: AccessRecord) -> Result<(), SinkError> {
+        Err(SinkError("a test sink stores nothing".into()))
+    }
+
+    async fn reserve(&self) -> Result<Box<dyn Reservation>, SinkError> {
+        Err(SinkError("a test sink stores nothing".into()))
+    }
+}
+
+#[cfg(test)]
+impl AccessLog {
+    /// Returns a log whose sink refuses every record, for a test whose lane
+    /// records nothing.
+    pub(crate) fn refusing() -> Self {
+        Self::new(Arc::new(Refusing), CategoryMap::default())
+    }
+}
