@@ -21,7 +21,7 @@ use crate::cds_binding_e2e::served;
 use crate::commit_e2e::adapter;
 use crate::hooks_module::{signed, uploaded};
 use crate::settings_e2e::admitted;
-use crate::withdraw_e2e::body as module_body;
+use crate::withdraw_e2e::module_body;
 use ferrotask_testkit::module::MODULE_ID;
 
 // NOTE: FerroHEALTH governance profile, "Routes and codes": the module- scope's u covers deployment and its d withdrawal, so a plan- scope reaches no module's deployment.

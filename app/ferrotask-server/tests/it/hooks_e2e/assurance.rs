@@ -13,13 +13,13 @@ use base64::Engine as _;
 use ferrotask_operator_api::settings::Group;
 use ferrotask_server::user_mapping::UserMappings;
 use ferrotask_testkit::containers::cdr;
-use ferrotask_testkit::issuer::{AUDIENCE as ISSUED_AUDIENCE, TestIssuer};
+use ferrotask_testkit::issuer::TestIssuer;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, Request as Posted, Respond, ResponseTemplate};
+use wiremock::{Mock, Request, Respond, ResponseTemplate};
 
 /// The user whose own login is below the CDR's assurance minimum.
 const LOW_USER: &str = "Practitioner/456";
@@ -33,7 +33,7 @@ const LOW_CLINICIAN: &str = "cdr-clinician-low";
 struct Issuing(Arc<TestIssuer>);
 
 impl Respond for Issuing {
-    fn respond(&self, request: &Posted) -> ResponseTemplate {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
         let form: Vec<(String, String)> = url::form_urlencoded::parse(&request.body)
             .map(|(name, value)| (name.into_owned(), value.into_owned()))
             .collect();
@@ -65,7 +65,7 @@ impl Respond for Issuing {
                 "ferrotask",
                 &field("scope"),
                 acr,
-                &[ISSUED_AUDIENCE],
+                &[ferrotask_testkit::issuer::AUDIENCE],
                 exp,
             )
             .unwrap();
@@ -106,7 +106,7 @@ async fn a_login_that_meets_the_assurance_minimum_gets_cards_and_one_below_it_ge
     let bed = Bed::to(
         switchable(Arc::clone(&at)),
         Issuing(Arc::clone(&issuer)),
-        ISSUED_AUDIENCE,
+        ferrotask_testkit::issuer::AUDIENCE,
     )
     .await;
     let mappings = UserMappings::new(

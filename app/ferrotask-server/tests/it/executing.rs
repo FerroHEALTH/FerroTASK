@@ -5,7 +5,7 @@
 //! for one EHR, the keys its records are sealed under, the `automation`
 //! switch and any other approved setting.
 
-use ferrotask_engine::execution::{Act as ExecAct, Caller, Loaded, Source};
+use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_store::executor;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
@@ -20,7 +20,7 @@ use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::deploy_e2e::{content_hash, run};
+use crate::deploy_e2e::{content_hash, run_sql};
 use crate::settings_e2e::Stores;
 
 /// The work plan definition.
@@ -77,7 +77,7 @@ pub(crate) fn work_plan() -> WorkPlan {
 /// Inserts an approved artefact `hash` with `canonical`, as `owner`.
 pub(crate) async fn approved(stores: &Stores, hash: [u8; 32], kind: &str, canonical: &[u8]) {
     let (hash, canonical, opt) = (hex::encode(hash), hex::encode(canonical), hex::encode(OPT));
-    run(
+    run_sql(
         &stores.owner,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
@@ -179,7 +179,7 @@ async fn executing_as(stores: &Stores, (id, ehr): (Uuid, &str), key: &SubjectKey
             parameters: &no_parameters,
             uid: id.into(),
             history_head: Uuid::nil().into(),
-            act: ExecAct {
+            act: Act {
                 caller: &caller,
                 at: &at,
                 reason: None,
@@ -196,7 +196,7 @@ async fn executing_as(stores: &Stores, (id, ehr): (Uuid, &str), key: &SubjectKey
         id,
         None,
         &plan,
-        ExecAct {
+        Act {
             caller: &caller,
             at: &at,
             reason: None,

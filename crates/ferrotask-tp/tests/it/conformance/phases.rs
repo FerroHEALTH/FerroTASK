@@ -13,9 +13,7 @@ use serde_json::Value;
 use ferrotask_engine::execution::{Act, Loaded};
 use ferrotask_engine::focus;
 use ferrotask_engine::halt::Halts;
-use ferrotask_engine::lifecycle::{
-    self, Cause, Commits, EngineMove, Item as LifecycleItem, STATES, Task, WorkedBy,
-};
+use ferrotask_engine::lifecycle::{self, Cause, Commits, EngineMove, STATES, Task, WorkedBy};
 use ferrotask_engine::phase::{self};
 use ferrotask_engine::phase::{Activate, Create, Supplied, Update, activate, create, update};
 use ferrotask_engine::repeat::instances;
@@ -93,11 +91,11 @@ pub(super) fn transition_table_step() -> Result<Value, String> {
             let verb: TaskTransition =
                 serde_json::from_value(Value::from(verb)).map_err(|e| e.to_string())?;
             for item in [
-                LifecycleItem::Task(Task {
+                lifecycle::Item::Task(Task {
                     worked_by: WorkedBy::Person,
                     commits: Commits::NotToEhr,
                 }),
-                LifecycleItem::Group,
+                lifecycle::Item::Group,
             ] {
                 for cause in &causes {
                     if lifecycle::transition(item, state, &verb, cause).is_ok() {

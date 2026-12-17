@@ -33,7 +33,7 @@ pub(crate) const EMPTY_OBJECT: [u8; 32] = [
 const ARTEFACT: [u8; 32] = EMPTY_OBJECT;
 const TEMPLATE: [u8; 32] = [0xbb; 32];
 
-pub(crate) async fn run(store: &Store, statement: String) {
+pub(crate) async fn run_sql(store: &Store, statement: String) {
     sqlx::raw_sql(AssertSqlSafe(statement))
         .execute(store.pool())
         .await
@@ -59,7 +59,7 @@ pub(crate) fn content_hash(canonical: &[u8]) -> [u8; 32] {
 pub(crate) async fn approve(stores: &Stores, canonical: &[u8], template: &[u8; 32], state: &str) {
     let artefact = hex::encode(content_hash(canonical));
     let (canonical, template) = (hex::encode(canonical), hex::encode(template));
-    run(
+    run_sql(
         &stores.owner,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
@@ -67,7 +67,7 @@ pub(crate) async fn approve(stores: &Stores, canonical: &[u8], template: &[u8; 3
         ),
     )
     .await;
-    run(
+    run_sql(
         &stores.owner,
         format!(
             "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
@@ -347,7 +347,7 @@ async fn a_refused_registration_leaves_no_deployment_and_names_the_query() {
 /// requirement has a currency, so its re-read runs the requirement's
 /// stored query.
 fn watches() -> Vec<WatchSpec> {
-    use ferrotask_testkit::seed::{NOTE_ARCHETYPE, NOTE_TEXT_PATH, TEMPLATE as OPT, TEMPLATE_ID};
+    use ferrotask_testkit::seed::{NOTE_ARCHETYPE, NOTE_TEXT_PATH, TEMPLATE_ID};
     let context = serde_json::from_str::<Vec<_>>(&format!(
         r#"[{{"_type": "EXTERNAL_VARIABLE", "name": "notes", "type": "List<DV_TEXT>",
             "patient_derived": true, "output": "note", "refresh": "on_change",
@@ -361,7 +361,9 @@ fn watches() -> Vec<WatchSpec> {
               "currency": {{"_type": "Iso8601_duration", "value": "P1D"}}}}]}}]"#
     ))
     .unwrap();
-    let templates = Templates::new([openehr_its::opt14::from_xml(OPT).unwrap()]).unwrap();
+    let templates =
+        Templates::new([openehr_its::opt14::from_xml(ferrotask_testkit::seed::TEMPLATE).unwrap()])
+            .unwrap();
     specs(
         &context,
         openehr_rm::Generation::V1_2,

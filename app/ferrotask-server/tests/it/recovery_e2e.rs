@@ -29,7 +29,7 @@ use crate::settings_e2e::{admitted, stores};
 const LOST: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_1a2b);
 const VERSION: &str = "8849182c-82ad-4088-a07f-48ead4180515::ferroehr.test::1";
 
-pub(crate) fn adapter(server: &MockServer) -> ItsRestCdr {
+pub(crate) fn stub_adapter(server: &MockServer) -> ItsRestCdr {
     let config = one_try_config();
     let url = url::Url::parse(&format!("{}/openehr/v1", server.uri())).unwrap();
     ItsRestCdr::new(
@@ -70,7 +70,7 @@ async fn the_lost_executions_are_read_once_from_the_restore_point_and_reported()
     let stores = stores().await;
     let server = MockServer::start().await;
     stub(&server).await;
-    let cdr = adapter(&server);
+    let cdr = stub_adapter(&server);
     let kek = Kek::new("kek-a", &[0x4b; 32]).unwrap();
     let mut read = None;
     let mut done = None;

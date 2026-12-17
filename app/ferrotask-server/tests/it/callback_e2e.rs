@@ -27,7 +27,7 @@ use ferrotask_operator_api::settings::Group;
 use ferrotask_server::callback::{Body, Callbacks, Identity, Refusal, routes};
 use ferrotask_server::config::Config;
 use ferrotask_server::dispatch::{Addressee, Cancellations, HttpChannel};
-use ferrotask_server::settings::migrate::run as seed_settings;
+use ferrotask_server::settings::migrate;
 use ferrotask_server::settings::service::Committed;
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::smart::Smart;
@@ -92,7 +92,7 @@ async fn configure(case: &Case) {
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 pub(crate) async fn configure_at(stores: &Stores, endpoint: &str) {
-    seed_settings(&stores.owner, &stores.lane(&stores.owner))
+    migrate::run(&stores.owner, &stores.lane(&stores.owner))
         .await
         .unwrap();
     operations(

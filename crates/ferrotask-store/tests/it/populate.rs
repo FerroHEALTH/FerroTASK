@@ -14,7 +14,6 @@
 )]
 
 use ferrotask_engine::cdr::{Column, EhrId, Query, Rows};
-use ferrotask_engine::populate::PopulateError as CallError;
 use ferrotask_store::execution;
 use ferrotask_store::history;
 use ferrotask_store::populate::{PopulateError, Populating, populate};
@@ -206,7 +205,9 @@ async fn a_query_call_stores_its_value_sealed_with_its_context_event() {
     assert!(
         matches!(
             refused,
-            PopulateError::Call(CallError::Query(FixtureError::Refused))
+            PopulateError::Call(ferrotask_engine::populate::PopulateError::Query(
+                FixtureError::Refused
+            ))
         ),
         "{refused:?}"
     );

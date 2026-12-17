@@ -23,7 +23,7 @@ use ferrotask_store::sink::file::FileSink;
 use wiremock::MockServer;
 
 use crate::halt_e2e::SignerKey;
-use crate::recovery_e2e::adapter;
+use crate::recovery_e2e::stub_adapter;
 use crate::restored::{copy, maintenance, restore};
 use crate::settings_e2e::{admin, admitted, key, seeded};
 
@@ -83,7 +83,7 @@ async fn a_halt_of_the_lost_window_is_replayed_from_the_sink_and_holds_after_the
         signer.0.certificate().clone(),
     );
     let server = MockServer::start().await;
-    let cdr = adapter(&server);
+    let cdr = stub_adapter(&server);
     let mut done = None;
     let report = replay_window(&stores.application, &sink, &keyring, &cdr, &mut done)
         .await

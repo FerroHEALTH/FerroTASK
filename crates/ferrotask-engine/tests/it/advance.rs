@@ -17,7 +17,7 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
-use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution as Record;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
@@ -108,21 +108,21 @@ fn reached(item: &PlanItem) -> Reached {
     )
 }
 
-fn records(reached: &Reached) -> Vec<Record> {
+fn records(reached: &Reached) -> Vec<ItemExecution> {
     reached
         .groups
         .iter()
         .cloned()
-        .map(Record::from)
-        .chain(reached.tasks.iter().cloned().map(Record::from))
+        .map(ItemExecution::from)
+        .chain(reached.tasks.iter().cloned().map(ItemExecution::from))
         .collect()
 }
 
 /// Puts the task `item_id` among `records` in `state`, with the times a
 /// task in that state has.
-fn set(records: &mut [Record], item_id: &str, state: &TaskState, minute: u32) {
+fn set(records: &mut [ItemExecution], item_id: &str, state: &TaskState, minute: u32) {
     for record in records.iter_mut() {
-        if let Record::TaskExecution(task) = record
+        if let ItemExecution::TaskExecution(task) = record
             && task.item_id == item_id
         {
             task.available_time = Some(Box::new(at(minute)));
@@ -140,23 +140,23 @@ fn set(records: &mut [Record], item_id: &str, state: &TaskState, minute: u32) {
     }
 }
 
-fn aggregated(item: &PlanItem, records: &[Record]) -> Aggregated {
-    let Some(Record::GroupExecution(group)) = records.first() else {
+fn aggregated(item: &PlanItem, records: &[ItemExecution]) -> Aggregated {
+    let Some(ItemExecution::GroupExecution(group)) = records.first() else {
         panic!("the group comes first");
     };
-    let records: Vec<&Record> = records.iter().collect();
+    let records: Vec<&ItemExecution> = records.iter().collect();
     advance::aggregate(item, group, &records, &[])
         .unwrap()
         .unwrap()
 }
 
-fn next_of(item: &PlanItem, records: &[Record]) -> Option<String> {
-    let (PlanItem::TaskGroup(definition), Some(Record::GroupExecution(group))) =
+fn next_of(item: &PlanItem, records: &[ItemExecution]) -> Option<String> {
+    let (PlanItem::TaskGroup(definition), Some(ItemExecution::GroupExecution(group))) =
         (item, records.first())
     else {
         panic!("a task group first");
     };
-    let records: Vec<&Record> = records.iter().collect();
+    let records: Vec<&ItemExecution> = records.iter().collect();
     advance::next(definition, group, &records, &[])
         .unwrap()
         .map(|member| ferrotask_engine::phase::item_id(member).to_owned())
@@ -291,7 +291,7 @@ mod sequential {
         let item = group("sequential", "all", &[repeated, performable("t1")]);
         let mut records = records(&reached(&item));
         set(&mut records, "t0", &TaskState::Completed, 1);
-        let Some(Record::GroupExecution(execution)) = records.first() else {
+        let Some(ItemExecution::GroupExecution(execution)) = records.first() else {
             panic!("the group comes first");
         };
         let PlanItem::TaskGroup(definition) = &item else {
@@ -300,12 +300,14 @@ mod sequential {
         let ended = records
             .iter()
             .find_map(|record| match record {
-                Record::TaskExecution(task) if task.item_id == "t0" => Some(task.uid.clone()),
+                ItemExecution::TaskExecution(task) if task.item_id == "t0" => {
+                    Some(task.uid.clone())
+                }
                 _ => None,
             })
             .unwrap();
         let deferred = [ended];
-        let held: Vec<&Record> = records.iter().collect();
+        let held: Vec<&ItemExecution> = records.iter().collect();
         assert_eq!(
             TaskState::Underway,
             advance::aggregate(&item, execution, &held, &deferred)
@@ -330,7 +332,7 @@ mod sequential {
         let aggregated = aggregated(&item, &records);
         assert_eq!(aggregated.state, TaskState::Failed);
         assert_eq!(aggregated.close, Vec::<HierObjectId>::new());
-        let Some(Record::GroupExecution(group)) = records.first_mut() else {
+        let Some(ItemExecution::GroupExecution(group)) = records.first_mut() else {
             panic!("a task group")
         };
         group.state = TaskState::Failed;
@@ -352,7 +354,9 @@ mod parallel {
         let open = records
             .iter()
             .find_map(|record| match record {
-                Record::TaskExecution(task) if task.item_id == "t1" => Some(task.uid.clone()),
+                ItemExecution::TaskExecution(task) if task.item_id == "t1" => {
+                    Some(task.uid.clone())
+                }
                 _ => None,
             })
             .unwrap();

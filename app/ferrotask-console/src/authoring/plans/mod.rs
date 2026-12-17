@@ -240,4 +240,5 @@ pub const PROC_SPECS: Specs = Specs(&[
     context::NODES,
     super::data::NODES,
     super::resource::NODES,
+    &[&super::values::TERMINOLOGY_CODE],
 ]);

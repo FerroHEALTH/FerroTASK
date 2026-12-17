@@ -38,18 +38,22 @@ const fn texts(key: &'static str, label: Msg, required: bool) -> SectionSpec {
     SectionSpec::hash(key, (label, Msg::AuthoringEmptyEntries), &[TEXTS], required)
 }
 
-/// A `Terminology_code` of a language, which the draft requires.
-const fn language(key: &'static str, label: Msg) -> FieldSpec {
-    FieldSpec::required(key, label, Shape::Identifier, Encoding::Language)
-        .help(Msg::AuthoringFieldLanguageHelp)
-        .starting("en")
+/// The `Terminology_code` of a language at `key`, which the draft requires,
+/// drawn with every member of its BASE class (CDS 3.0.0 draft master12,
+/// "Terminology codes").
+const fn language(key: &'static str, label: Msg) -> SectionSpec {
+    SectionSpec::member(
+        key,
+        (label, Msg::AuthoringEmptyLanguage),
+        &["Terminology_code"],
+        true,
+    )
 }
 
 /// BASE `AUTHORED_RESOURCE`, of which the description's authors and
 /// lifecycle state are the console's to write.
 pub static AUTHORED_RESOURCE: Part = Part {
     fields: &[
-        language("original_language", Msg::AuthoringFieldOriginalLanguage),
         FieldSpec::optional(
             "uid",
             Msg::AuthoringFieldUid,
@@ -65,6 +69,7 @@ pub static AUTHORED_RESOURCE: Part = Part {
         ),
     ],
     sections: &[
+        language("original_language", Msg::AuthoringFieldOriginalLanguage),
         SectionSpec::member(
             "description",
             (
@@ -185,7 +190,6 @@ pub static RESOURCE_DESCRIPTION_ITEM: NodeSpec = NodeSpec {
     title: None,
     parts: &[&Part {
         fields: &[
-            language("language", Msg::AuthoringFieldLanguage),
             FieldSpec::required(
                 "purpose",
                 Msg::AuthoringFieldPurpose,
@@ -207,6 +211,7 @@ pub static RESOURCE_DESCRIPTION_ITEM: NodeSpec = NodeSpec {
             ),
         ],
         sections: &[
+            language("language", Msg::AuthoringFieldLanguage),
             texts(
                 "original_resource_uri",
                 Msg::AuthoringSectionOriginalResourceUri,
@@ -224,7 +229,6 @@ pub static TRANSLATION_DETAILS: NodeSpec = NodeSpec {
     title: None,
     parts: &[&Part {
         fields: &[
-            language("language", Msg::AuthoringFieldLanguage),
             FieldSpec::optional(
                 "accreditation",
                 Msg::AuthoringFieldAccreditation,
@@ -245,6 +249,7 @@ pub static TRANSLATION_DETAILS: NodeSpec = NodeSpec {
             ),
         ],
         sections: &[
+            language("language", Msg::AuthoringFieldLanguage),
             texts("author", Msg::AuthoringSectionAuthor, true),
             texts("other_details", Msg::AuthoringSectionOtherDetails, false),
         ],

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use ferrobridge_term::client::Client;
-use ferrobridge_term::config::{Config as ClientConfig, RetryPolicy, WireVersion};
+use ferrobridge_term::config::{RetryPolicy, WireVersion};
 use ferrotask_server::terminology::ServerTerminology;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -21,7 +21,7 @@ const FHIR_JSON: &str = "application/fhir+json";
 /// The adapter over a client for `server`, sending each request once.
 fn adapter(server: &MockServer) -> ServerTerminology {
     let base = url::Url::parse(&format!("{}/fhir", server.uri())).unwrap();
-    let config = ClientConfig::new(base, WireVersion::R4)
+    let config = ferrobridge_term::config::Config::new(base, WireVersion::R4)
         .with_timeout(Duration::from_secs(5))
         .with_retry(RetryPolicy {
             max_attempts: 1,

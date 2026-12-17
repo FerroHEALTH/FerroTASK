@@ -108,7 +108,10 @@ async fn a_restore_between_a_commit_and_its_mark_replays_the_later_entries_and_s
         "the next publisher run finds no restore"
     );
     assert!(
-        matches!(pass.published.outcome, Published::Clean),
+        matches!(
+            pass.published.outcome,
+            ferrotask_store::journal::publish::Outcome::Clean
+        ),
         "{:?}",
         pass.published.outcome
     );
@@ -151,7 +154,7 @@ async fn an_erase_event_parked_in_a_sink_outage_is_read_again_and_erases_the_ehr
         return;
     }
     let stores = stores().await;
-    let seed = reference_seeded(&cdr, 2, 1).await;
+    let seed = reference_cdr_e2e::seeded(&cdr, 2, 1).await;
     let (deleted, kept) = (
         seed.ehrs[0].ehr_id.as_str().to_owned(),
         seed.ehrs[1].ehr_id.as_str().to_owned(),
@@ -166,7 +169,10 @@ async fn an_erase_event_parked_in_a_sink_outage_is_read_again_and_erases_the_ehr
         );
     }
     let adapter = adapter(&cdr);
-    let source = ItsRestFeed::new(adapter.clone(), FeedReader::new(READER).unwrap());
+    let source = ItsRestFeed::new(
+        adapter.clone(),
+        ferrotask_cdr::feed::Reader::new(READER).unwrap(),
+    );
     let lane = stores.lane(&stores.application);
     feed_lane(&stores, &adapter, Arc::clone(&lane))
         .round(&source, FeedDomain::Clinical)
@@ -293,25 +299,25 @@ async fn on_a_cdr_that_serves_only_after_its_cursor_the_poll_reads_the_lost_wind
     // The restored position is 5 and the CDR's cursor stood at 7: this CDR
     // ignores the position and serves 8 first, whatever it is asked.
     Mock::given(method("GET"))
-        .and(path(FEED))
+        .and(path(change_e2e::READ))
         .and(query_param("domain", "clinical"))
         .and(query_param("after", "8"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[]), "application/json"))
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path(FEED))
+        .and(path(change_e2e::READ))
         .and(query_param("domain", "clinical"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[8]), "application/json"))
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path(FEED))
+        .and(path(change_e2e::READ))
         .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[]), "application/json"))
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path(format!("{FEED}/ack")))
+        .and(path(format!("{}/ack", change_e2e::READ)))
         .respond_with(ResponseTemplate::new(204))
         .mount(&server)
         .await;
@@ -335,7 +341,7 @@ async fn on_a_cdr_that_serves_only_after_its_cursor_the_poll_reads_the_lost_wind
         .await;
     let cdr = stub_adapter(&server);
     let lane = reading(&stores, cdr.clone()).await;
-    sql(
+    run_sql(
         &stores.owner,
         "INSERT INTO feed_position (feed_domain, processed_seq, acknowledged_seq) VALUES ('clinical', 5, 5)"
             .to_owned(),

@@ -844,9 +844,9 @@
           "name": "sex",
           "value": {
             "_type": "Terminology_code",
-            "terminology_id": "urn:example:synthetic-codes",
+            "terminology_id": "SYNTHETIC",
             "code_string": "declined",
-            "uri": "urn:example:synthetic-codes|declined"
+            "uri": "urn:example:synthetic-codes:declined"
           }
         },
         {

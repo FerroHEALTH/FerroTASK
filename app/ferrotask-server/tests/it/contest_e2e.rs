@@ -9,11 +9,11 @@
 
 use std::sync::Arc;
 
-use ehds_logging::record::Outcome as Logged;
+use ehds_logging::record::Outcome;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_server::contest::{Contests, Refusal};
 use ferrotask_server::settings::rights::{Person, Role};
-use ferrotask_store::contest::{Outcome, Output};
+use ferrotask_store::contest::{self, Output};
 use ferrotask_store::decision::{self, NewRecord};
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::subject;
@@ -69,7 +69,7 @@ async fn contests() -> (
 }
 
 /// The operation, the accessor and the outcome of each access record.
-fn steps(records: &crate::access::Memory) -> Vec<(String, String, Logged)> {
+fn steps(records: &crate::access::Memory) -> Vec<(String, String, Outcome)> {
     records
         .records()
         .iter()
@@ -127,17 +127,27 @@ async fn only_the_privacy_officer_contests_and_only_the_reviewing_role_decides()
             .map(String::as_str)
     );
     let refused = contests
-        .review(&privacy, contested.contest, &Outcome::Upheld, "agreed")
+        .review(
+            &privacy,
+            contested.contest,
+            &contest::Outcome::Upheld,
+            "agreed",
+        )
         .await
         .unwrap_err();
     assert!(matches!(refused, Refusal::Forbidden), "{refused:?}");
     let refused = contests
-        .review(&reviewer, contested.contest, &Outcome::Upheld, "")
+        .review(&reviewer, contested.contest, &contest::Outcome::Upheld, "")
         .await
         .unwrap_err();
     assert!(matches!(refused, Refusal::NoReason), "{refused:?}");
     contests
-        .review(&reviewer, contested.contest, &Outcome::Upheld, "agreed")
+        .review(
+            &reviewer,
+            contested.contest,
+            &contest::Outcome::Upheld,
+            "agreed",
+        )
         .await
         .unwrap();
     assert_eq!(Vec::<Uuid>::new(), {
@@ -150,21 +160,21 @@ async fn only_the_privacy_officer_contests_and_only_the_reviewing_role_decides()
             .collect::<Vec<_>>()
     });
 
-    let step = |operation: &str, subject: &str, outcome: Logged| {
+    let step = |operation: &str, subject: &str, outcome: Outcome| {
         (operation.to_owned(), subject.to_owned(), outcome)
     };
     assert_eq!(
         vec![
-            step("contest_record", "reviewer-1", Logged::MinorFailure),
-            step("contest_record", "privacy-1", Logged::MinorFailure),
-            step("contest_record", "privacy-1", Logged::Success),
-            step("contest_list", "privacy-1", Logged::MinorFailure),
-            step("contest_list", "reviewer-1", Logged::Success),
-            step("contest_statement", "reviewer-1", Logged::Success),
-            step("contest_review", "privacy-1", Logged::MinorFailure),
-            step("contest_review", "reviewer-1", Logged::MinorFailure),
-            step("contest_review", "reviewer-1", Logged::Success),
-            step("contest_list", "reviewer-1", Logged::Success),
+            step("contest_record", "reviewer-1", Outcome::MinorFailure),
+            step("contest_record", "privacy-1", Outcome::MinorFailure),
+            step("contest_record", "privacy-1", Outcome::Success),
+            step("contest_list", "privacy-1", Outcome::MinorFailure),
+            step("contest_list", "reviewer-1", Outcome::Success),
+            step("contest_statement", "reviewer-1", Outcome::Success),
+            step("contest_review", "privacy-1", Outcome::MinorFailure),
+            step("contest_review", "reviewer-1", Outcome::MinorFailure),
+            step("contest_review", "reviewer-1", Outcome::Success),
+            step("contest_list", "reviewer-1", Outcome::Success),
         ],
         steps(&records),
         "each step, refused or taken, is recorded naming who took it"

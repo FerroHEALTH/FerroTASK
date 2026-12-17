@@ -2482,6 +2482,7 @@ dependencies = [
  "ferrotask-engine",
  "ferrotask-operator-api",
  "ferrotask-testkit",
+ "fluent-uri",
  "hex",
  "jiff 1.1.1",
  "openehr-adl",

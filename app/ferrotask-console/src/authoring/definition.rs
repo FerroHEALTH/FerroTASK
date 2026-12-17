@@ -270,6 +270,42 @@ mod tests {
         assert_eq!(coded, json(body.get()));
     }
 
+    // NOTE: CDS 3.0.0 draft master12, Terminology codes: a language is a Terminology_code with every member of its BASE class.
+    #[test]
+    fn a_language_with_a_version_and_a_uri_opens_and_composes_to_the_same_json() {
+        for (form, text) in [
+            (Authored::WorkPlan, EVERY_PLAN),
+            (Authored::DecisionModule, EVERY_MODULE),
+        ] {
+            let mut versioned = json(text);
+            let language = serde_json::json!({
+                "_type": "Terminology_code",
+                "terminology_id": "ISO_639-1",
+                "terminology_version": "2002",
+                "code_string": "en",
+                "uri": "urn:ietf:bcp:47:en"
+            });
+            versioned["original_language"] = language.clone();
+            versioned["description"]["details"][0]["language"] = language.clone();
+            let root = open(form, &versioned.to_string(), None)
+                .expect("the form draws a language with every member");
+            let body = compose(form, &root, &Authorship::new("Synthetic Author"))
+                .expect("the definition composes");
+            assert_eq!(versioned, json(body.get()), "{form:?}");
+        }
+    }
+
+    #[test]
+    fn a_language_written_as_a_code_phrase_does_not_open() {
+        let mut phrased = json(AUTHORED);
+        phrased["original_language"] = serde_json::json!({
+            "_type": "CODE_PHRASE",
+            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "ISO_639-1"},
+            "code_string": "en"
+        });
+        assert!(open(Authored::WorkPlan, &phrased.to_string(), None).is_err());
+    }
+
     #[test]
     fn an_rm_member_no_shape_describes_is_named_by_its_place() {
         let mut task = json(AUTHORED)["plans"][0]["body"]["members"][0].take();

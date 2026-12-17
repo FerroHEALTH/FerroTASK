@@ -16,7 +16,7 @@ use ferrotask_store::contest::{
 use ferrotask_store::decision::{self, NewRecord};
 use ferrotask_store::erasure;
 use ferrotask_store::history::{self};
-use ferrotask_store::journal::publish::{Outcome as Published, publish};
+use ferrotask_store::journal::publish::publish;
 use ferrotask_store::journal::replay::{Replayed, replay};
 use ferrotask_store::journal::safe_mode::enter_safe_mode;
 use ferrotask_store::privacy::Journal;
@@ -341,7 +341,7 @@ async fn contests_and_outcomes_survive_a_restore_through_the_journal_replay() {
         .await
         .unwrap();
     assert_eq!(
-        Published::Clean,
+        ferrotask_store::journal::publish::Outcome::Clean,
         publish(store.pool(), &sink, POLICY).await.unwrap().outcome
     );
     let row: String = sqlx::query_scalar("SELECT row_to_json(k)::text FROM subject_key k")

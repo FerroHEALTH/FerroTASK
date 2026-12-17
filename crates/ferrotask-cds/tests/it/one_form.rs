@@ -36,10 +36,16 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// The JSON pointers of every `NAMED_VALUE` or `OUTPUT_VALUE` whose value is
-/// a `CODE_PHRASE`.
+/// a `CODE_PHRASE`, outside a test case that expects the request refused,
+/// which holds the wrong form on purpose.
 fn code_phrases(value: &Value, at: &str, found: &mut Vec<String>) {
     match value {
         Value::Object(members) => {
+            if members.get("_type").and_then(Value::as_str) == Some("TEST_CASE")
+                && members.contains_key("expected_refusal")
+            {
+                return;
+            }
             let valued = matches!(
                 members.get("_type").and_then(Value::as_str),
                 Some("NAMED_VALUE" | "OUTPUT_VALUE")

@@ -36,7 +36,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::access::{ORIGIN, memory};
-use crate::deploy_e2e::run;
+use crate::deploy_e2e::run_sql;
 use crate::executing::{executing, kek, lookup, switch};
 use crate::hooks_e2e::{Bed, deployment, prepared};
 use crate::hooks_module::uploaded;
@@ -59,7 +59,7 @@ async fn deployed(port: &ItsRestCdr) -> (Stores, Signed, [u8; 32]) {
         &served,
     )
     .await;
-    run(
+    run_sql(
         &stores.owner,
         format!(
             "INSERT INTO automation_grant (artefact_hash, state, actions, outputs, approver, reason, risk_reference, art22_ground, art9_ground, measures_reference, dpia_reference, journal_entry, template_hashes) \

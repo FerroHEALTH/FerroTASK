@@ -43,7 +43,7 @@ use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::deploy_e2e::run;
+use crate::deploy_e2e::run_sql;
 use crate::settings_e2e::{Stores, admitted, stores};
 
 /// The content hash of the work plan definition `plan`.
@@ -145,7 +145,7 @@ pub(crate) async fn approve(stores: &Stores, plan: &WorkPlan) {
     let definition = hex::encode(definition(plan));
     let canonical = hex::encode(serde_json::to_vec(plan).unwrap());
     let declared = plan.definition_id.value.replace('\'', "''");
-    run(
+    run_sql(
         &stores.owner,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
