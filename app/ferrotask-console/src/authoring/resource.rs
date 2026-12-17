@@ -50,6 +50,9 @@ const fn language(key: &'static str, label: Msg) -> SectionSpec {
     )
 }
 
+/// The member of a resource that holds its original language.
+pub const ORIGINAL_LANGUAGE: &str = "original_language";
+
 /// BASE `AUTHORED_RESOURCE`, of which the description's authors and
 /// lifecycle state are the console's to write.
 pub static AUTHORED_RESOURCE: Part = Part {
@@ -69,7 +72,7 @@ pub static AUTHORED_RESOURCE: Part = Part {
         ),
     ],
     sections: &[
-        language("original_language", Msg::AuthoringFieldOriginalLanguage),
+        language(ORIGINAL_LANGUAGE, Msg::AuthoringFieldOriginalLanguage),
         SectionSpec::member(
             "description",
             (
