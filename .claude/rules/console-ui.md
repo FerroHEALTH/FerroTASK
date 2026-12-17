@@ -113,10 +113,12 @@ guard that holds every user-facing word to the catalog is #1056.
 - `tests/it/` drives every page through the real service in process,
   against a `wiremock` FerroTASK server: the boundary, the leakage, the
   roles, the governance, instance, halt and settings pages.
-- The browser journeys and the screenshots at 1440 and 390 px, light and
-  dark, are #89. Until they land, every UI change captures those screens
-  by hand, reads each image, fixes every defect and recaptures, and the
-  orchestrator reviews them before a merge
+- `crate::paths::Page::ALL` is the one list of the console's pages: the
+  router serves each, and `tests/it/screens.rs` fails while a page has no
+  screen. The `journeys` job of `ci.yml` walks every screen in headless
+  Chrome (`tests/it/journeys.rs`), and `screenshots.yml` takes each at 1440
+  and 390 px, light and dark. A UI change commits the 1440 px images from
+  its run's artifact after reading each one, and reads the 390 px artifact
   (`.claude/memory/ferroui.md`).
 - Gates: `cargo clippy -p ferrotask-console --all-targets -- -D warnings`,
   `cargo nextest run -p ferrotask-console`, `cargo fmt`.

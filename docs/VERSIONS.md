@@ -97,7 +97,8 @@ are taken in headless Chrome over the W3C WebDriver protocol, through
 chromedriver, with the console's own HTTP client: the `thirtyfour` crate
 turns on `serde_json`'s `preserve_order` across the workspace. The capture
 runs in `.github/workflows/screenshots.yml` behind
-`FERROTASK_SCREENSHOTS=1`, never on a developer's machine.
+`FERROTASK_SCREENSHOTS=1`, and the browser journeys in the `journeys` job of
+`ci.yml` behind `FERROTASK_JOURNEYS=1`, never on a developer's machine.
 `scripts/release/journey-tools.sh target/journey-tools` installs Chrome and
 chromedriver as one Chrome for Testing release, so the browser and its
 driver always match. It takes each download URL from the Chrome for Testing

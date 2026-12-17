@@ -63,6 +63,10 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
   of those packages (`affected.sh`'s `e2e_packages`). A push to `main` and a
   dispatch run every lane over every package. The cargo tools are pinned in
   `docs/VERSIONS.md`.
+  `journeys` walks every page of the console in headless Chrome with
+  `FERROTASK_JOURNEYS=1`, at the Chrome for Testing release
+  `docs/VERSIONS.md` pins, when the change reaches `ferrotask-console`; a
+  merge group skips it.
 - **A merge-group run is light** (owner 2026-11-25, clippy again 2026-12-09,
   `.claude/memory/merge-queue-light.md`): `lint`, `guards`, `rustfmt`,
   `clippy` with and without every feature, `cargo-deny`, `vex`, and in
@@ -87,7 +91,7 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
   the one job on a nightly toolchain, which cargo-fuzz needs, saves no
   cache, gates no merge, and uploads the input that reproduces a crash.
 - `.github/workflows/screenshots.yml`: the console's screenshots, every
-  page in the light and the dark theme in headless Chrome (Chrome for
+  page in the light and the dark theme at 1440 and 390 px in headless Chrome (Chrome for
   Testing at the pin of `docs/VERSIONS.md`), on a pull request that changes
   the console or the capture, and on dispatch. It uploads the images as an
   artifact and writes to no branch; a maintainer commits them to
