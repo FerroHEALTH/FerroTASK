@@ -89,14 +89,25 @@ impl CdrDeclaration {
         read
     }
 
-    /// Reads the declaration at once and then every
-    /// `capability_interval_seconds` until `stop` is set.
+    /// Reads the declaration once the settings are read, so the first read
+    /// asks the CDR they name, and then every `capability_interval_seconds`
+    /// until `stop` is set.
     pub async fn run(
         self,
         cdr: ServiceCdr,
         settings: Arc<SettingsCache>,
         mut stop: watch::Receiver<bool>,
     ) {
+        loop {
+            tokio::select! {
+                () = settings.read() => break,
+                changed = stop.changed() => {
+                    if changed.is_err() || *stop.borrow() {
+                        return;
+                    }
+                }
+            }
+        }
         loop {
             self.refresh(&cdr).await;
             let seconds = settings.current().map_or(3600, |snapshot| {
