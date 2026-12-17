@@ -18,8 +18,8 @@ use crate::api_e2e::{
     Case, api_as, approve, case, code, deploy, send, serve_api, serve_as, work_plan,
 };
 use crate::cds_binding_e2e::served;
-use crate::commit_e2e::adapter;
 use crate::hooks_module::{signed, uploaded};
+use crate::reference_cdr_e2e::adapter;
 use crate::settings_e2e::admitted;
 use crate::withdraw_e2e::module_body;
 use ferrotask_testkit::module::MODULE_ID;

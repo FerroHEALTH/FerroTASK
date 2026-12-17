@@ -14,7 +14,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
+use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::commit::compose::{CommitTemplate, FlatDocument, Origin};
 use ferrotask_cdr::commit::key::CommitKey;
 use ferrotask_cdr::commit::point::{self, AttemptError, Outcome};
@@ -27,48 +27,25 @@ use ferrotask_server::halt::HaltService;
 use ferrotask_server::settings::rights::{Person, Role};
 use ferrotask_store::commit::{self, State};
 use ferrotask_store::halt::Scope;
-use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
+use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::subject;
 use ferrotask_testkit::containers::{Cdr, cdr};
 use ferrotask_testkit::seed::{Plan, Seeded, Seeder, TEMPLATE_ID};
 use ferrotask_testkit::statements;
-use openehr_its::rest::client::{Credentials, RetryPolicy};
 use openehr_sdt::flat::convert::composition_to_flat;
 use openehr_sdt::flat::example::{DetailLevel, example_composition};
 use openehr_sdt::flat::webtemplate::builder::build_web_template;
 use uuid::Uuid;
 
 use crate::deploy_e2e::{approve, run_sql};
+use crate::executing::{kek, lookup};
+use crate::recovery_e2e::stub_adapter;
+use crate::reference_cdr_e2e::adapter;
 use crate::settings_e2e::{Stores, admin, admitted, deviates_on_ehrbase, stores};
 
 pub(crate) const ARTEFACT: [u8; 32] = crate::deploy_e2e::EMPTY_OBJECT;
 const TEMPLATE_HASH: [u8; 32] = [0xd7; 32];
 pub(crate) const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_c071);
-
-pub(crate) fn adapter(cdr: &Cdr) -> ItsRestCdr {
-    let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
-        .with_timeout(Duration::from_secs(30))
-        .with_retry(RetryPolicy {
-            max_attempts: 1,
-            initial_backoff: Duration::from_millis(1),
-            max_backoff: Duration::from_millis(1),
-        });
-    let url = url::Url::parse(cdr.base_url()).unwrap();
-    ItsRestCdr::new(
-        &config,
-        move || Some(url.clone()),
-        Credentials::bearer("unchecked"),
-    )
-    .unwrap()
-}
-
-pub(crate) fn kek() -> Kek {
-    Kek::new("kek-a", &[0x4b; 32]).unwrap()
-}
-
-fn lookup() -> LookupKeys {
-    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
-}
 
 pub(crate) async fn seeded(cdr: &Cdr) -> Seeded {
     Seeder::new(cdr.base_url())
@@ -363,20 +340,7 @@ async fn down() -> (wiremock::MockServer, ItsRestCdr) {
         .respond_with(wiremock::ResponseTemplate::new(503))
         .mount(&stub)
         .await;
-    let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
-        .with_timeout(Duration::from_secs(5))
-        .with_retry(RetryPolicy {
-            max_attempts: 1,
-            initial_backoff: Duration::from_millis(1),
-            max_backoff: Duration::from_millis(1),
-        });
-    let url = url::Url::parse(&format!("{}/openehr/v1", stub.uri())).unwrap();
-    let adapter = ItsRestCdr::new(
-        &config,
-        move || Some(url.clone()),
-        Credentials::bearer("unchecked"),
-    )
-    .unwrap();
+    let adapter = stub_adapter(&stub);
     (stub, adapter)
 }
 

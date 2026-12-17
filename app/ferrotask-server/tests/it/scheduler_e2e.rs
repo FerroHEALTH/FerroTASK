@@ -19,21 +19,14 @@ use ferrotask_store::store::Store;
 use ferrotask_store::timer::{self, ClaimInstant, FireError, NewTimer};
 use ferrotask_testkit::statements;
 use jiff::{SignedDuration, Timestamp};
-use sqlx::AssertSqlSafe;
 use tokio::sync::watch;
 use uuid::Uuid;
 
+use crate::deploy_e2e::run_sql;
 use crate::settings_e2e::{Stores, admitted, seeded};
 
 pub(crate) fn noon() -> Timestamp {
     "2027-01-04T12:00:00Z".parse().unwrap()
-}
-
-async fn sql(store: &Store, statement: String) {
-    sqlx::raw_sql(AssertSqlSafe(statement))
-        .execute(store.pool())
-        .await
-        .unwrap();
 }
 
 /// A work plan execution with a work plan scope, and `count` timers armed in it,
@@ -50,7 +43,7 @@ async fn arm(stores: &Stores, dues: Vec<Timestamp>) -> Uuid {
         .fetch_one(stores.owner.pool())
         .await
         .unwrap();
-    sql(
+    run_sql(
         &stores.owner,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
@@ -231,7 +224,7 @@ async fn a_halt_set_on_another_connection_holds_the_next_claim_and_its_release_w
         running,
     ));
     tokio::time::sleep(Duration::from_secs(1)).await;
-    sql(
+    run_sql(
         &stores.owner,
         "INSERT INTO halt (scope, artefact_hash, halted, set_by, reason, journal_entry) \
          VALUES ('global', NULL, true, 'approver', 'recall', decode(repeat('c1', 32), 'hex'))"
@@ -246,7 +239,7 @@ async fn a_halt_set_on_another_connection_holds_the_next_claim_and_its_release_w
         fired_at(&stores.owner, execution).await,
         "the halt holds the timer"
     );
-    sql(
+    run_sql(
         &stores.owner,
         "INSERT INTO halt (scope, artefact_hash, halted, set_by, reason, journal_entry) \
          VALUES ('global', NULL, false, 'approver', 'released', decode(repeat('c2', 32), 'hex'))"
@@ -272,7 +265,7 @@ async fn no_timer_fires_on_a_tick_in_safe_mode_or_under_a_halt() {
     armed(&stores, 2).await;
     let scheduler = scheduler(&stores, "replica");
     let (_stop, running) = watch::channel(false);
-    sql(
+    run_sql(
         &stores.owner,
         "INSERT INTO halt (scope, artefact_hash, halted, set_by, reason, journal_entry) \
          VALUES ('global', NULL, true, 'approver', 'recall', decode(repeat('b1', 32), 'hex'))"
@@ -281,7 +274,7 @@ async fn no_timer_fires_on_a_tick_in_safe_mode_or_under_a_halt() {
     .await;
     let halted = scheduler.tick(ClaimInstant::At(noon()), &running).await;
     assert!(halted.fired.is_empty(), "the global halt holds every timer");
-    sql(
+    run_sql(
         &stores.owner,
         "INSERT INTO halt (scope, artefact_hash, halted, set_by, reason, journal_entry) \
          VALUES ('global', NULL, false, 'approver', 'released', decode(repeat('b2', 32), 'hex')); \

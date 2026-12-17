@@ -33,9 +33,10 @@ use uuid::Uuid;
 use wiremock::MockServer;
 
 use crate::deploy_e2e::run_sql;
+use crate::executing::{kek, lookup};
 use crate::recovery_e2e::stub_adapter;
 use crate::restore_drill_e2e::{
-    POLICY, anchored, count, file_sink, kek, keyring, kinds, lookup, privacy_key, signer,
+    POLICY, anchored, count, file_sink, keyring, kinds, privacy_key, signer,
 };
 use crate::restored::{copy, maintenance, restore};
 use crate::settings_e2e::{Stores, admin, admitted, seeded};
