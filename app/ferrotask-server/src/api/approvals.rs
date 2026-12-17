@@ -26,14 +26,14 @@ use axum::response::Response;
 use ferrotask_engine::automation::approval::{ApprovalRefused, Confirmation, approve as policy};
 use ferrotask_engine::automation::load::{Handling, LoadReport};
 use ferrotask_operator_api::artefact::{ApprovalRecord, Handled};
-use ferrotask_operator_api::artefact_change::ApprovalPost;
+use ferrotask_operator_api::artefact_change::{ApprovalPost, Retire};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::approval::{self, Approval, ApprovalRow};
 use ferrotask_store::artefact::{self, ArtefactError, Retirement};
 use ferrotask_store::library::{self, StoredArtefact};
 use ferrotask_store::page::Window;
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::api::binding::{self, Created, Page, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
@@ -119,16 +119,6 @@ pub(crate) fn holding(person: &Person, roles: &[Role]) -> Result<(), ApiError> {
             "the caller holds no role that takes this step",
         ))
     }
-}
-
-/// A retirement the caller asks for.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Retire {
-    /// Why it is retired.
-    pub reason: String,
-    /// The customer's risk assessment reference.
-    pub risk_reference: String,
 }
 
 /// The approval or retirement row `row` as an approval record.

@@ -25,7 +25,7 @@ use ferrohealth_ui::view::lifecycle::{Lifecycle, Step, StepState, lifecycle};
 use ferrohealth_ui::view::notice::{Announce, notice_text};
 use ferrohealth_ui::view::surface::definitions;
 use ferrohealth_ui::view::upload::{Sending, Upload, UploadWords, upload_field};
-use ferrotask_operator_api::artefact::Artefact;
+use ferrotask_operator_api::artefact::{ApprovalState, Artefact};
 use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use serde_json::value::RawValue;
@@ -140,9 +140,10 @@ pub fn versioned(
 
 /// Returns the lifecycle card of the artefact `id`.
 ///
-/// It draws its state among the drafts' states, its digest and the forms of the moves it offers, the fields a
-/// refused move posted drawn again from `kept`. With no artefact or no
-/// state read, the card says so and offers no move.
+/// It draws its state among the drafts' states, its digest and the forms
+/// of the moves it offers, the fields a refused move posted drawn again
+/// from `kept`. With no artefact or no state read, or a retired artefact,
+/// the card says so and offers no move.
 #[must_use]
 pub fn card(
     locale: &Locale,
@@ -171,7 +172,11 @@ pub fn card(
         (tr(locale, Msg::Digest), Html::text(&artefact.content_hash)),
     ]);
     let offered = moves(state);
-    let forms = if offered.is_empty() {
+    let forms = if artefact.approval_state == ApprovalState::Retired {
+        // NOTE: docs/architecture.md section 25.10: a retired artefact stays readable and
+        // nothing new starts from it, so no lifecycle move is offered.
+        notice_text(Tone::Info, Announce::Status, tr(locale, Msg::RetiredNoMove))
+    } else if offered.is_empty() {
         notice_text(Tone::Info, Announce::Status, tr(locale, Msg::NoMove))
     } else {
         Html::join(
