@@ -1,0 +1,1 @@
+- `ferrotask-operator-api` holds the five lifecycle states of an artefact as `lifecycle::LifecycleState`, with the drafts' spelling as its serde form, and the console and the CDS loader read them from there. Breaking: `ferrotask_cds::lifecycle` is gone; a caller reads `ferrotask_operator_api::lifecycle::LifecycleState`.

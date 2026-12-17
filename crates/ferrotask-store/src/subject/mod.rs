@@ -6,7 +6,8 @@
 //! (`docs/architecture.md` sections 8.5 and 25.9).
 //!
 //! The first key of an EHR is made in a short transaction of its own,
-//! before the evaluation's CDR calls: it takes the subject-key lock in
+//! before the evaluation's CDR calls, or inside the change lane's page
+//! for the EHRs of the page ([`make::keys_for`]): it takes the subject-key lock in
 //! shared mode, reads the current lookup key from the `lookup_key` row,
 //! takes a per-subject lock keyed by the first 64 bits of the EHR id's HMAC
 //! under that key, and searches under every retained lookup key before it
@@ -15,12 +16,12 @@
 //! subject-key lock in exclusive mode, so the current key never changes
 //! under an insert. No specification governs this: our own design.
 
+pub mod make;
+
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::seal::{
-    INDEX_ALGORITHM, Kek, LookupKeys, SEAL_ALGORITHM, SealError, SubjectKey, WRAP_ALGORITHM,
-};
+use crate::seal::{INDEX_ALGORITHM, Kek, LookupKeys, SealError, SubjectKey};
 
 /// The advisory lock every `subject_key` insert takes in shared mode and a
 /// lookup-key rotation in exclusive mode.
@@ -63,51 +64,18 @@ pub enum SubjectError {
     /// A stored index has the wrong length.
     #[error("a stored EHR index has the wrong length")]
     Malformed,
+    /// The key-making statement answered no key, or a key other than the
+    /// one it was given, for a subject it was asked for.
+    #[error("the store answered no subject key for a subject it was asked for")]
+    Unanswered,
 }
 
-/// The id of the current lookup key, recording the one configured key when
-/// the store names none yet.
-async fn current_lookup(
-    connection: &mut PgConnection,
-    lookup: &LookupKeys,
-) -> Result<String, SubjectError> {
-    let named: Option<String> = sqlx::query_scalar("SELECT lookup_key_id FROM lookup_key")
-        .fetch_one(&mut *connection)
-        .await?;
-    let id = if let Some(id) = named {
-        id
-    } else {
-        let only = lookup.only().ok_or(SubjectError::NoCurrentLookupKey)?;
-        sqlx::query("UPDATE lookup_key SET lookup_key_id = $1 WHERE lookup_key_id IS NULL")
-            .bind(only)
-            .execute(&mut *connection)
-            .await?;
-        sqlx::query_scalar("SELECT lookup_key_id FROM lookup_key")
-            .fetch_one(&mut *connection)
-            .await?
-    };
-    lookup
-        .get(&id)
-        .map_err(|_unknown| SubjectError::LookupKeyMissing { id: id.clone() })?;
-    Ok(id)
-}
-
-/// The first 64 bits of `index`, as the per-subject lock's key.
-fn lock_key(index: &[u8; 32]) -> i64 {
-    let (first, _rest) = index.split_at(8);
-    let mut bytes = [0_u8; 8];
-    bytes.copy_from_slice(first);
-    i64::from_be_bytes(bytes)
-}
-
-/// Returns the key of `ehr_id`, making and storing it on first use.
+/// Returns the key of `ehr_id`, making and storing it on first use, in a
+/// short transaction of its own.
 ///
 /// # Errors
 ///
-/// Returns [`SubjectError::LookupKeyMissing`] when the store's current
-/// lookup key is not configured here, [`SubjectError::KekMissing`] for a
-/// row wrapped under another key-encryption key, and another
-/// [`SubjectError`] when a statement fails or a key does not open.
+/// As [`make::keys_for`].
 pub async fn key_for(
     pool: &PgPool,
     ehr_id: &str,
@@ -115,51 +83,9 @@ pub async fn key_for(
     kek: &Kek,
 ) -> Result<SubjectKey, SubjectError> {
     let mut tx = pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock_shared($1)")
-        .bind(SUBJECT_KEY_LOCK)
-        .execute(&mut *tx)
-        .await?;
-    let current_id = current_lookup(&mut tx, lookup).await?;
-    let current = lookup.get(&current_id)?;
-    let index = current.index(ehr_id);
-    sqlx::query("SELECT pg_advisory_xact_lock($1)")
-        .bind(lock_key(&index))
-        .execute(&mut *tx)
-        .await?;
-    let found: Option<(Uuid, Vec<u8>, String, String)> = sqlx::query_as(
-        "SELECT key_id, wrapped_key, wrap_algorithm, kek_id FROM subject_key \
-         WHERE ehr_index = ANY($1)",
-    )
-    .bind(lookup.indexes(ehr_id))
-    .fetch_optional(&mut *tx)
-    .await?;
-    let key = if let Some((key_id, wrapped, algorithm, kek_id)) = found {
-        if kek_id != kek.id() {
-            return Err(SubjectError::KekMissing { key_id, kek_id });
-        }
-        kek.unwrap_key(key_id, &algorithm, &wrapped)?
-    } else {
-        let key = kek.generate_key()?;
-        sqlx::query(
-            "INSERT INTO subject_key (key_id, ehr_index, ehr_index_algorithm, lookup_key_id, \
-             ehr_id_sealed, seal_algorithm, wrapped_key, wrap_algorithm, kek_id) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-        )
-        .bind(key.key_id())
-        .bind(index.as_slice())
-        .bind(INDEX_ALGORITHM)
-        .bind(&current_id)
-        .bind(key.seal(EHR_ID_COLUMN, ehr_id.as_bytes())?)
-        .bind(SEAL_ALGORITHM)
-        .bind(kek.wrap(&key)?)
-        .bind(WRAP_ALGORITHM)
-        .bind(kek.id())
-        .execute(&mut *tx)
-        .await?;
-        key
-    };
+    let mut keys = make::keys_for(&mut tx, &[ehr_id], lookup, kek).await?;
     tx.commit().await?;
-    Ok(key)
+    keys.remove(ehr_id).ok_or(SubjectError::Unanswered)
 }
 
 /// Returns the key of `ehr_id` when one is stored, never making one.

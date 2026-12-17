@@ -111,6 +111,8 @@ mod standby;
 #[cfg(test)]
 mod statements;
 #[cfg(test)]
+mod subject_keys;
+#[cfg(test)]
 mod support;
 #[cfg(test)]
 mod task_ops;

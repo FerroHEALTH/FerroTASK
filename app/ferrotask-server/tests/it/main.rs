@@ -187,6 +187,8 @@ mod watch_e2e;
 #[cfg(test)]
 mod withdraw_e2e;
 #[cfg(test)]
+mod worklist_cdr;
+#[cfg(test)]
 mod worklist_e2e;
 #[cfg(test)]
 mod worklist_reads_e2e;

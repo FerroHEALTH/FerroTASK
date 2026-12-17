@@ -26,6 +26,7 @@ use ferrohealth_ui::view::notice::{Announce, notice_text};
 use ferrohealth_ui::view::surface::definitions;
 use ferrohealth_ui::view::upload::{Sending, Upload, UploadWords, upload_field};
 use ferrotask_operator_api::artefact::Artefact;
+use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use serde_json::value::RawValue;
 
@@ -36,60 +37,14 @@ use crate::pages::{Done, done, form, hidden, refused, submit, text_input};
 use crate::paths::{ArtefactChange, artefact_change};
 use crate::server::visit::Visit;
 
-/// The lifecycle states of an artefact, the macro-states of BASE Artefact
-/// Identification (PROC 2.0.0 draft, "Identifiers"; CDS 3.0.0 draft,
-/// "Lifecycle").
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LifecycleState {
-    /// Being written; the version carries `alpha` or `beta`.
-    Development,
-    /// Offered for testing; the version carries `rc`.
-    ReleaseCandidate,
-    /// Released, signed and approved; the version carries no modifier.
-    Published,
-    /// No longer recommended.
-    Deprecated,
-    /// Abandoned before release.
-    Rejected,
-}
-
-impl LifecycleState {
-    /// Every state, in the order an artefact goes through them.
-    pub const ALL: [Self; 5] = [
-        Self::Development,
-        Self::ReleaseCandidate,
-        Self::Published,
-        Self::Deprecated,
-        Self::Rejected,
-    ];
-
-    /// The state as the drafts spell it.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Development => "development",
-            Self::ReleaseCandidate => "release_candidate",
-            Self::Published => "published",
-            Self::Deprecated => "deprecated",
-            Self::Rejected => "rejected",
-        }
-    }
-
-    /// The state the drafts spell `text`, `None` for any other text.
-    #[must_use]
-    pub fn named(text: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|state| state.as_str() == text)
-    }
-
-    /// The words of the state.
-    const fn words(self) -> Msg {
-        match self {
-            Self::Development => Msg::LifecycleDevelopment,
-            Self::ReleaseCandidate => Msg::LifecycleReleaseCandidate,
-            Self::Published => Msg::LifecyclePublished,
-            Self::Deprecated => Msg::LifecycleDeprecated,
-            Self::Rejected => Msg::LifecycleRejected,
-        }
+/// The words of `state`.
+const fn words(state: LifecycleState) -> Msg {
+    match state {
+        LifecycleState::Development => Msg::LifecycleDevelopment,
+        LifecycleState::ReleaseCandidate => Msg::LifecycleReleaseCandidate,
+        LifecycleState::Published => Msg::LifecyclePublished,
+        LifecycleState::Deprecated => Msg::LifecycleDeprecated,
+        LifecycleState::Rejected => Msg::LifecycleRejected,
     }
 }
 
@@ -249,7 +204,7 @@ fn steps(locale: &Locale, state: LifecycleState) -> Html {
                 Some(at) if index == at => StepState::Current,
                 Some(_) => StepState::Waiting,
             };
-            Step::new(standing, tr(locale, each.words()), String::new())
+            Step::new(standing, tr(locale, words(*each)), String::new())
         })
         .collect();
     let rejected = if state == LifecycleState::Rejected {
@@ -259,7 +214,7 @@ fn steps(locale: &Locale, state: LifecycleState) -> Html {
     };
     steps.push(Step::new(
         rejected,
-        tr(locale, LifecycleState::Rejected.words()),
+        tr(locale, words(LifecycleState::Rejected)),
         String::new(),
     ));
     lifecycle(
@@ -493,9 +448,10 @@ pub async fn publish(
 
 #[cfg(test)]
 mod tests {
+    use ferrotask_operator_api::lifecycle::LifecycleState;
     use ferrotask_operator_api::settings::schema::ArtefactKind;
 
-    use super::{LifecycleState, Move, moves, offered_label, tagged_state, versioned};
+    use super::{Move, moves, offered_label, tagged_state, versioned};
 
     #[test]
     fn a_tag_names_the_state_after_the_hash() {
@@ -508,14 +464,6 @@ mod tests {
         assert_eq!(None, tagged_state("\"x::ab12:unknown\""));
         assert_eq!(None, tagged_state("x::ab12:published"));
         assert_eq!(None, tagged_state("\"no-version\""));
-    }
-
-    #[test]
-    fn every_state_is_named_by_its_spelling() {
-        for state in LifecycleState::ALL {
-            assert_eq!(Some(state), LifecycleState::named(state.as_str()));
-        }
-        assert_eq!(None, LifecycleState::named("draft"));
     }
 
     #[test]

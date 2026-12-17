@@ -610,4 +610,115 @@ mod tests {
         assert_eq!(vec![("local", "nurse"), ("local", "triage")], codes);
         assert_eq!(0, roles(&performers, |_| false).len());
     }
+
+    mod refused {
+        #![expect(
+            clippy::disallowed_types,
+            reason = "the problem is read as JSON, the wire seam it is answered at"
+        )]
+
+        use axum::response::IntoResponse;
+        use ferrotask_cdr::error::{CdrError, Operation, Refusal, RequestId};
+        use ferrotask_store::populate;
+        use http::StatusCode;
+        use serde_json::Value;
+
+        use super::super::reads::ProbeError;
+        use super::super::{NoSystemCall, RecheckFailed, WorklistError, store};
+        use crate::api::error::ApiError;
+
+        type Failed = WorklistError<RecheckFailed>;
+
+        async fn answered(error: &Failed) -> (StatusCode, Value) {
+            let response = ApiError::failure(error).into_response();
+            let status = response.status();
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            (status, serde_json::from_slice(&bytes).unwrap())
+        }
+
+        fn recheck(cause: populate::PopulateError<CdrError, NoSystemCall>) -> Failed {
+            WorklistError::Recheck(RecheckFailed(Box::new(cause)))
+        }
+
+        #[tokio::test]
+        async fn a_recheck_the_cdr_failed_answers_p_cdr_with_its_status_and_request_id() {
+            let request_id = RequestId::random();
+            let error = recheck(populate::PopulateError::Call(
+                ferrotask_engine::populate::PopulateError::Query(CdrError::Failed {
+                    operation: Operation::StoredQuery,
+                    status: StatusCode::SERVICE_UNAVAILABLE,
+                    request_id: request_id.clone(),
+                }),
+            ));
+            let (status, body) = answered(&error).await;
+            assert_eq!(StatusCode::BAD_GATEWAY, status);
+            assert_eq!("P-CDR", body["codes"][0]["code"], "{body}");
+            assert_eq!(503, body["upstream_status"], "{body}");
+            assert_eq!(request_id.as_str(), body["cdr_request_id"], "{body}");
+            assert!(body.get("refusal_class").is_none(), "{body}");
+        }
+
+        #[tokio::test]
+        async fn a_probe_the_cdr_refused_answers_p_cdr_with_its_refusal_class() {
+            let request_id = RequestId::random();
+            let error: Failed =
+                WorklistError::Probe(Box::new(ProbeError::Cdr(CdrError::Refused {
+                    operation: Operation::ReadEhr,
+                    status: StatusCode::FORBIDDEN,
+                    class: Refusal::Forbidden,
+                    request_id: request_id.clone(),
+                })));
+            let (status, body) = answered(&error).await;
+            assert_eq!(StatusCode::BAD_GATEWAY, status);
+            assert_eq!("P-CDR", body["codes"][0]["code"], "{body}");
+            assert_eq!(403, body["upstream_status"], "{body}");
+            assert_eq!("Forbidden", body["refusal_class"], "{body}");
+            assert_eq!(request_id.as_str(), body["cdr_request_id"], "{body}");
+        }
+
+        #[tokio::test]
+        async fn a_probe_that_never_reached_the_cdr_answers_p_cdr_with_its_request_id() {
+            let request_id = RequestId::random();
+            let error: Failed =
+                WorklistError::Probe(Box::new(ProbeError::Cdr(CdrError::Unreachable {
+                    operation: Operation::ReadEhr,
+                    request_id: request_id.clone(),
+                })));
+            let (status, body) = answered(&error).await;
+            assert_eq!(StatusCode::BAD_GATEWAY, status);
+            assert_eq!("P-CDR", body["codes"][0]["code"], "{body}");
+            assert!(body.get("upstream_status").is_none(), "{body}");
+            assert_eq!(request_id.as_str(), body["cdr_request_id"], "{body}");
+        }
+
+        #[tokio::test]
+        async fn a_probe_the_token_exchange_stopped_answers_the_exchange_refusal() {
+            let refusal = std::sync::Arc::new(ferrotask_cdr::onward::OnwardRefusal::ForeignIssuer);
+            let error: Failed = WorklistError::Probe(Box::new(refusal));
+            let (status, body) = answered(&error).await;
+            assert_eq!(StatusCode::FORBIDDEN, status);
+            assert_eq!("P-FORBIDDEN", body["codes"][0]["code"], "{body}");
+        }
+
+        #[tokio::test]
+        async fn a_store_failure_answers_p_unavailable() {
+            let error: Failed =
+                WorklistError::Store(store::WorklistError::Store(sqlx::Error::PoolTimedOut));
+            let (status, body) = answered(&error).await;
+            assert_eq!(StatusCode::SERVICE_UNAVAILABLE, status);
+            assert_eq!("P-UNAVAILABLE", body["codes"][0]["code"], "{body}");
+            assert!(body.get("upstream_status").is_none(), "{body}");
+            assert!(body.get("cdr_request_id").is_none(), "{body}");
+        }
+
+        #[tokio::test]
+        async fn a_recheck_the_store_failed_answers_p_unavailable() {
+            let error = recheck(populate::PopulateError::Store(sqlx::Error::PoolTimedOut));
+            let (status, body) = answered(&error).await;
+            assert_eq!(StatusCode::SERVICE_UNAVAILABLE, status);
+            assert_eq!("P-UNAVAILABLE", body["codes"][0]["code"], "{body}");
+        }
+    }
 }
