@@ -391,8 +391,9 @@ pub(crate) async fn service(
 const CDR_UNANSWERED: &str = "the CDR did not answer the service's check";
 
 /// The refusal that answers a service error: `422` with the request's `R-`
-/// code, `404` for an unknown result, and a person's token exchange that
-/// stopped a CDR check as [`ApiError::onward`] answers it.
+/// code, `404` for an unknown result, and a CDR check that failed as
+/// [`ApiError::cdr_in`] answers it, with the CDR's status, refusal class
+/// and request id where the CDR gave them.
 pub(crate) fn refused<C, R>(error: &ServiceError<C, R>) -> ApiError
 where
     C: std::error::Error + 'static,
@@ -410,10 +411,8 @@ where
             )
         }
         ServiceError::Results(cause) => ApiError::store(cause).in_cds(),
-        ServiceError::Cdr(cause) => ferrotask_cdr::onward::refusal_in(cause).map_or_else(
-            || ApiError::new(cds::CDR, CDR_UNANSWERED),
-            |refusal| ApiError::onward(refusal).in_cds(),
-        ),
+        ServiceError::Cdr(cause) => ApiError::cdr_in(cause)
+            .map_or_else(|| ApiError::new(cds::CDR, CDR_UNANSWERED), ApiError::in_cds),
         _ => ApiError::new(cds::CDR, CDR_UNANSWERED),
     }
 }
@@ -466,5 +465,125 @@ mod tests {
         assert!(at(Some("instant=2026-12-11T10:00:00Z")).is_err(), "no zone");
         assert!(at(Some("instant=yesterday&time_zone=UTC")).is_err());
         assert!(at(Some("instant=2026-12-11T10:00:00Z&time_zone=UTC&x=1")).is_err());
+    }
+
+    mod cdr {
+        #![expect(
+            clippy::disallowed_types,
+            reason = "the problem is read as JSON, the wire seam it is answered at"
+        )]
+
+        use std::sync::Arc;
+
+        use axum::response::IntoResponse;
+        use ferrotask_cdr::error::{CdrError, Operation, Refusal, RequestId};
+        use ferrotask_cdr::onward::OnwardRefusal;
+        use ferrotask_cds::service::ServiceError;
+        use http::StatusCode;
+        use serde_json::Value;
+
+        use super::super::refused;
+        use crate::evaluation::StoreError;
+
+        async fn answered<C: std::error::Error + 'static>(cause: C) -> (StatusCode, Value) {
+            let response = refused(&ServiceError::<C, StoreError>::Cdr(cause)).into_response();
+            let status = response.status();
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            (status, serde_json::from_slice(&bytes).unwrap())
+        }
+
+        #[tokio::test]
+        async fn a_check_the_cdr_refused_answers_its_status_class_and_request_id() {
+            let request_id = RequestId::random();
+            let (status, body) = answered(CdrError::Refused {
+                operation: Operation::ReadEhr,
+                status: StatusCode::FORBIDDEN,
+                class: Refusal::Forbidden,
+                request_id: request_id.clone(),
+            })
+            .await;
+            assert_eq!(StatusCode::BAD_GATEWAY, status);
+            assert_eq!("B-CDR", body["codes"][0]["code"], "{body}");
+            assert_eq!(403, body["upstream_status"], "{body}");
+            assert_eq!("Forbidden", body["refusal_class"], "{body}");
+            assert_eq!(request_id.as_str(), body["cdr_request_id"], "{body}");
+        }
+
+        #[tokio::test]
+        async fn a_check_that_never_reached_the_cdr_answers_its_request_id_alone() {
+            let request_id = RequestId::random();
+            let (status, body) = answered(CdrError::Timeout {
+                operation: Operation::ReadEhr,
+                request_id: request_id.clone(),
+            })
+            .await;
+            assert_eq!(StatusCode::BAD_GATEWAY, status);
+            assert_eq!("B-CDR", body["codes"][0]["code"], "{body}");
+            assert!(body.get("upstream_status").is_none(), "{body}");
+            assert!(body.get("refusal_class").is_none(), "{body}");
+            assert_eq!(request_id.as_str(), body["cdr_request_id"], "{body}");
+        }
+
+        #[tokio::test]
+        async fn a_check_the_token_exchange_stopped_answers_the_exchange_refusal() {
+            let (status, body) = answered(Arc::new(OnwardRefusal::NoSubjectToken)).await;
+            assert_eq!(StatusCode::FORBIDDEN, status);
+            assert_eq!("B-FORBIDDEN", body["codes"][0]["code"], "{body}");
+        }
+
+        #[tokio::test]
+        async fn a_check_with_no_cdr_error_answers_b_cdr_with_no_upstream_member() {
+            let (status, body) = answered(std::io::Error::other("invented failure")).await;
+            assert_eq!(StatusCode::BAD_GATEWAY, status);
+            assert_eq!("B-CDR", body["codes"][0]["code"], "{body}");
+            for member in ["upstream_status", "refusal_class", "cdr_request_id"] {
+                assert!(body.get(member).is_none(), "{member}: {body}");
+            }
+        }
+
+        #[tokio::test]
+        async fn a_check_the_stub_cdr_fails_answers_its_status_and_the_request_id_sent() {
+            use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
+            use ferrotask_engine::cdr::{CdrPort, EhrId};
+            use openehr_its::rest::client::{Credentials, RetryPolicy};
+            use wiremock::matchers::{method, path};
+            use wiremock::{Mock, MockServer, ResponseTemplate};
+
+            let ehr = "5b0e2a4c-9d3f-4e61-8a7b-2c1d0e9f8a71";
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path(format!("/openehr/v1/ehr/{ehr}")))
+                .respond_with(ResponseTemplate::new(503))
+                .mount(&server)
+                .await;
+            let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
+                .with_retry(RetryPolicy {
+                    max_attempts: 1,
+                    initial_backoff: std::time::Duration::from_millis(1),
+                    max_backoff: std::time::Duration::from_millis(1),
+                });
+            let url = url::Url::parse(&format!("{}/openehr/v1", server.uri())).unwrap();
+            let cdr = ItsRestCdr::new(
+                &config,
+                move || Some(url.clone()),
+                Credentials::bearer("invented-token"),
+            )
+            .unwrap();
+            let failed = cdr.reads_ehr(&EhrId::new(ehr)).await.unwrap_err();
+            let (status, body) = answered(failed).await;
+            let sent = server.received_requests().await.unwrap();
+            let request_id = sent
+                .first()
+                .and_then(|request| request.headers.get("x-request-id"))
+                .unwrap()
+                .to_str()
+                .unwrap();
+            assert_eq!(StatusCode::BAD_GATEWAY, status);
+            assert_eq!("B-CDR", body["codes"][0]["code"], "{body}");
+            assert_eq!(503, body["upstream_status"], "{body}");
+            assert_eq!(request_id, body["cdr_request_id"], "{body}");
+        }
     }
 }
