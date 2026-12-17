@@ -479,7 +479,7 @@ pub async fn publish(
     Form(publishing): Form<Publishing>,
 ) -> Response {
     let kept = vec![("published-text", publishing.text.clone())];
-    let Ok(body) = serde_json::from_str::<Box<RawValue>>(&publishing.text) else {
+    let Ok(body) = RawValue::from_string(publishing.text.clone()) else {
         let refusal = Refusal::field("published-text", Msg::ValueNotJson).keeping(kept);
         return draw(&visit, &id, Some(refusal)).await;
     };
