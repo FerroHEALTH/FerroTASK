@@ -17,7 +17,7 @@ This chapter makes every rule of the specification testable. It names the confor
 |Produces conforming modules, moves them through the lifecycle of <<_lifecycle>>, computes digests and signs by <<_digests_and_signatures>>, and publishes a module only when its test cases pass on at least one conforming engine.
 
 |*Core engine*
-|Loads modules with every `L-` check, and answers `validate_module` by the same checks; refuses requests with every `R-` check; evaluates by <<_execution_model>>, <<_expressions_and_types>>, <<_temporal_semantics>>, <<_decision_logic>>, <<_outputs_actions_and_cards>> and <<_the_evaluation_result>>; runs test cases by <<_tests>>; and gives, for every test case of the conformance suite, the expected result.
+|Loads modules with every `L-` check, and answers `validate_module` by the same checks; refuses requests with every `R-` check; evaluates by <<_execution_model>>, <<_expressions_and_types>>, <<_temporal_semantics>>, <<_decision_logic>>, <<_outputs_actions_and_cards>> and <<_the_evaluation_result>>; runs test cases by <<_tests>> and answers `run_tests` by them; and gives, for every test case of the conformance suite, the expected result.
 
 |*Data engine*
 |A core engine that also compiles data requirements and runs them against an openEHR CDR over ITS-REST by <<_data_requirements_and_the_retrieve>>, and returns the data requirements read-out.

@@ -145,7 +145,11 @@
                 "FIXTURE_ANSWER",
                 "TERMINOLOGY_FIXTURE",
                 "TERMINOLOGY_FUNCTION",
-                "TEST_CASE"
+                "TEST_CASE",
+                "TEST_CASE_RESULT",
+                "TEST_DIFFERENCE",
+                "TEST_EXPECTATION",
+                "TEST_REPORT"
             ]
         }
     },
@@ -2523,6 +2527,21 @@
                         "_type": "P_BMM_SIMPLE_TYPE",
                         "type": "VALIDATION_REPORT"
                     }
+                },
+                "run_tests": {
+                    "name": "run_tests",
+                    "documentation": "Every test case of the module in its JSON form, run, loading nothing.",
+                    "parameters": {
+                        "module": {
+                            "_type": "P_BMM_SINGLE_FUNCTION_PARAMETER",
+                            "name": "module",
+                            "type": "String"
+                        }
+                    },
+                    "result": {
+                        "_type": "P_BMM_SIMPLE_TYPE",
+                        "type": "TEST_REPORT"
+                    }
                 }
             }
         },
@@ -4872,6 +4891,154 @@
             "invariants": {
                 "Inv_one_kind": "exactly one of expected_refusal and expected_status is present.",
                 "Inv_no_patient_data": "the case's compositions are synthetic. A module that carries data of a real person SHALL NOT be published."
+            }
+        },
+        "TEST_CASE_RESULT": {
+            "name": "TEST_CASE_RESULT",
+            "documentation": "The outcome of one test case.",
+            "properties": {
+                "name": {
+                    "_type": "P_BMM_SINGLE_PROPERTY",
+                    "name": "name",
+                    "documentation": "The case's name.",
+                    "type": "String",
+                    "is_mandatory": true
+                },
+                "passed": {
+                    "_type": "P_BMM_SINGLE_PROPERTY",
+                    "name": "passed",
+                    "documentation": "Whether every stated expectation held.",
+                    "type": "Boolean",
+                    "is_mandatory": true
+                },
+                "differences": {
+                    "_type": "P_BMM_CONTAINER_PROPERTY",
+                    "name": "differences",
+                    "documentation": "Each stated expectation that did not hold, in the order the case runs; the first is the first step that differs.",
+                    "type_def": {
+                        "container_type": "List",
+                        "type": "TEST_DIFFERENCE"
+                    },
+                    "cardinality": {
+                        "lower": 1,
+                        "upper_unbounded": true
+                    }
+                },
+                "refusal": {
+                    "_type": "P_BMM_SINGLE_PROPERTY",
+                    "name": "refusal",
+                    "documentation": "The request refusal code (`R-`) the case's request was refused with.",
+                    "type": "String"
+                },
+                "result": {
+                    "_type": "P_BMM_SINGLE_PROPERTY",
+                    "name": "result",
+                    "documentation": "The result of the case's evaluation, its trace; absent when the request was refused or a composition did not read.",
+                    "type": "EVALUATION_RESULT"
+                },
+                "unattended": {
+                    "_type": "P_BMM_CONTAINER_PROPERTY",
+                    "name": "unattended",
+                    "documentation": "The outputs the engine would act on without a person in the case; absent means none.",
+                    "type_def": {
+                        "container_type": "List",
+                        "type": "String"
+                    },
+                    "cardinality": {
+                        "lower": 1,
+                        "upper_unbounded": true
+                    }
+                }
+            },
+            "invariants": {
+                "Inv_passed": "passed exactly when differences is empty.",
+                "Inv_refused_no_result": "refusal present implies no result."
+            }
+        },
+        "TEST_DIFFERENCE": {
+            "name": "TEST_DIFFERENCE",
+            "documentation": "One stated expectation of a test case that did not hold.",
+            "properties": {
+                "expectation": {
+                    "_type": "P_BMM_SINGLE_PROPERTY",
+                    "name": "expectation",
+                    "documentation": "What the case states.",
+                    "type": "TEST_EXPECTATION",
+                    "is_mandatory": true
+                },
+                "name": {
+                    "_type": "P_BMM_SINGLE_PROPERTY",
+                    "name": "name",
+                    "documentation": "The output, rule or table the expectation names.",
+                    "type": "String"
+                },
+                "message": {
+                    "_type": "P_BMM_SINGLE_PROPERTY",
+                    "name": "message",
+                    "documentation": "What the case expects and what the engine gave.",
+                    "type": "String",
+                    "is_mandatory": true
+                }
+            }
+        },
+        "TEST_EXPECTATION": {
+            "_type": "P_BMM_ENUMERATION_STRING",
+            "name": "TEST_EXPECTATION",
+            "documentation": "The expectations a test case states, and the steps of a case that make it fail.",
+            "ancestors": [
+                "String"
+            ],
+            "item_names": [
+                "refusal",
+                "composition",
+                "terminology",
+                "status",
+                "output",
+                "rule_outcome",
+                "table_outcome",
+                "actions",
+                "cards",
+                "unattended"
+            ]
+        },
+        "TEST_REPORT": {
+            "name": "TEST_REPORT",
+            "documentation": "The answer of `run_tests`: every test case of one module, run.",
+            "properties": {
+                "module": {
+                    "_type": "P_BMM_SINGLE_PROPERTY",
+                    "name": "module",
+                    "documentation": "The module whose cases ran.",
+                    "type": "MODULE_ID",
+                    "is_mandatory": true
+                },
+                "engine": {
+                    "_type": "P_BMM_SINGLE_PROPERTY",
+                    "name": "engine",
+                    "documentation": "The name and version of the engine that ran them.",
+                    "type": "String",
+                    "is_mandatory": true
+                },
+                "tzdb_version": {
+                    "_type": "P_BMM_SINGLE_PROPERTY",
+                    "name": "tzdb_version",
+                    "documentation": "The IANA time zone database version the engine used.",
+                    "type": "String",
+                    "is_mandatory": true
+                },
+                "cases": {
+                    "_type": "P_BMM_CONTAINER_PROPERTY",
+                    "name": "cases",
+                    "documentation": "One per test case, in the module's order; absent for a module with no test case.",
+                    "type_def": {
+                        "container_type": "List",
+                        "type": "TEST_CASE_RESULT"
+                    },
+                    "cardinality": {
+                        "lower": 1,
+                        "upper_unbounded": true
+                    }
+                }
             }
         },
         "TIME_WINDOW": {
