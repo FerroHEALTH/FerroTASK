@@ -78,6 +78,8 @@ pub const AUTHORING: &str = "/authoring/{form}";
 /// The authoring form of a new version of an artefact,
 /// `/definitions/{id}/edit`.
 pub const ARTEFACT_EDIT: &str = "/definitions/{id}/edit";
+/// The retirement of an artefact, `/definitions/{id}/retirement`.
+pub const ARTEFACT_RETIREMENT: &str = "/definitions/{id}/retirement";
 
 /// The deployments and the automation policy in force.
 pub const DEPLOYMENTS: &str = "/deployments";
@@ -178,6 +180,8 @@ pub enum ArtefactChange {
     Grant,
     /// [`ARTEFACT_WITHDRAWAL`].
     Withdrawal,
+    /// [`ARTEFACT_RETIREMENT`].
+    Retirement,
 }
 
 impl ArtefactChange {
@@ -190,6 +194,7 @@ impl ArtefactChange {
             Self::Approval => "approval",
             Self::Grant => "grant",
             Self::Withdrawal => "withdrawal",
+            Self::Retirement => "retirement",
         }
     }
 }

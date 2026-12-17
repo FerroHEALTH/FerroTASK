@@ -5,7 +5,7 @@
 //! address under the `plan-` or `module-` scope of its kind.
 
 use ferrotask_operator_api::artefact::{ApprovalRecord, Artefact, Described, LoadReport};
-use ferrotask_operator_api::artefact_change::{ApprovalPost, LifecycleMove};
+use ferrotask_operator_api::artefact_change::{ApprovalPost, LifecycleMove, Retire};
 use ferrotask_operator_api::paths::REST;
 use ferrotask_operator_api::sort::{DefinitionKey, Sort};
 use http::Method;
@@ -215,6 +215,30 @@ impl Ferrotask {
             &format!("{REST}/definition/{}/approval", crate::paths::segment(id)),
             Some(row),
             &headers,
+        )
+        .await
+        .map(drop)
+    }
+
+    /// `POST /definition/{id}/retirement`: retires the approved artefact
+    /// loaded under `id` with the reason and risk reference `retirement`
+    /// names; the artefact stays readable.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`CallError`] of a refused retirement.
+    pub async fn retire(
+        &self,
+        token: &AccessToken,
+        id: &str,
+        retirement: &Retire,
+    ) -> Result<(), CallError> {
+        self.send(
+            token,
+            Method::POST,
+            &format!("{REST}/definition/{}/retirement", crate::paths::segment(id)),
+            Some(retirement),
+            &[(PREFER, String::from("return=minimal"))],
         )
         .await
         .map(drop)

@@ -35,6 +35,8 @@ mod lifecycle;
 #[cfg(test)]
 mod plan_graph;
 #[cfg(test)]
+mod retirement;
+#[cfg(test)]
 mod roles;
 #[cfg(test)]
 mod settings;

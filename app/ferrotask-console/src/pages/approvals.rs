@@ -8,10 +8,12 @@
 //! of every output and operation its load report names; an approved one is
 //! granted for the `score` outputs of a module or the task priorities of a
 //! work plan definition, with the controller's recorded basis; a grant in
-//! force is withdrawn under `If-Match` on its tag. The server holds the
-//! second-person rule: the approver is no author the artefact names, no
-//! uploader and no deployer, and holds the clinical approver role (sections
-//! 10.2 and 11.5); the console draws its refusal with its code.
+//! force is withdrawn under `If-Match` on its tag; an approved one is
+//! retired with its reason and risk reference and stays readable (section
+//! 25.10). The server holds the second-person rule: the approver is no
+//! author the artefact names, no uploader and no deployer, and holds the
+//! clinical approver role (sections 10.2 and 11.5); the console draws its
+//! refusal with its code.
 
 use std::collections::BTreeMap;
 
@@ -20,17 +22,22 @@ use axum::response::Response;
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
 use ferrohealth_ui::table::view::{Body, Column, DataTable, cell, data_table, title_cell};
+use ferrohealth_ui::tone::Tone;
 use ferrohealth_ui::view::button::Variant;
 use ferrohealth_ui::view::form::{Field, Posted, chip_choices};
+use ferrohealth_ui::view::notice::{Announce, notice_text};
 use ferrohealth_ui::view::surface::card;
 use ferrotask_operator_api::artefact::{
     ApprovalRecord, ApprovalState, Artefact, Grant, Handling, LoadReport,
 };
 use ferrotask_operator_api::artefact_change::{
-    ApprovalPost, Approve, Art9Ground, Art22Ground, Basis, ConfirmedOperation, Enable, Withdraw,
+    ApprovalPost, Approve, Art9Ground, Art22Ground, Basis, ConfirmedOperation, Enable, Retire,
+    Withdraw,
 };
 use ferrotask_operator_api::settings::schema::ArtefactKind;
+use http::StatusCode;
 
+use crate::client::CallError;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
 use crate::pages::artefacts::{Refusal, answer, draw};
@@ -173,9 +180,11 @@ pub fn in_force(records: &[ApprovalRecord]) -> Vec<&Grant> {
         .collect()
 }
 
-/// The forms of the artefact `id` in its approval state: the approval of a
-/// draft, and the grant and the withdrawals of an approved one, the fields
-/// a refused form posted drawn again from `kept`.
+/// Returns the forms of the artefact `id` in its approval state.
+///
+/// A draft offers its approval, and an approved one its grant, the
+/// withdrawals and its retirement, the fields a refused form posted drawn
+/// again from `kept`. A retired artefact offers none.
 #[must_use]
 pub fn forms(
     locale: &Locale,
@@ -187,10 +196,20 @@ pub fn forms(
     match artefact.approval_state {
         ApprovalState::Draft => approval_card(locale, id, report, kept),
         ApprovalState::Approved => grant_card(locale, id, artefact.kind, report, kept)
-            .then(withdrawals(locale, id, &in_force(records))),
+            .then(withdrawals(locale, id, &in_force(records)))
+            .then(retirement_card(locale, id, kept)),
         ApprovalState::Retired => Html::empty(),
     }
 }
+
+/// The reason and risk reference fields of an approval and a grant.
+const ROW_FIELDS: (&str, &str) = ("reason", "risk_reference");
+
+/// The field of a retirement's reason, apart from the grant's on the same page.
+const RETIREMENT_REASON: &str = "retirement_reason";
+
+/// The field of a retirement's risk reference.
+const RETIREMENT_RISK: &str = "retirement_risk_reference";
 
 /// The value `kept` holds for the field `name`, empty when none.
 fn value<'a>(kept: Option<&'a Refusal>, name: &str) -> &'a str {
@@ -329,6 +348,33 @@ fn grant_card(
     )
 }
 
+/// The retirement form of an approved artefact.
+fn retirement_card(locale: &Locale, id: &str, kept: Option<&Refusal>) -> Html {
+    card(
+        tr(locale, Msg::RetireTitle),
+        notice_text(Tone::Warn, Announce::Status, tr(locale, Msg::RetireLead)).then(form(
+            &artefact_change(id, ArtefactChange::Retirement),
+            line(
+                locale,
+                ("retirement-reason", RETIREMENT_REASON),
+                Msg::Reason,
+                value(kept, RETIREMENT_REASON),
+            )
+            .then(line(
+                locale,
+                ("retirement-risk", RETIREMENT_RISK),
+                Msg::RiskReference,
+                value(kept, RETIREMENT_RISK),
+            ))
+            .then(submit(
+                Variant::Danger,
+                &tr(locale, Msg::RetireVersion),
+                None,
+            )),
+        )),
+    )
+}
+
 /// The words of an Art 22(2) ground.
 const fn art22_words(ground: Art22Ground) -> Msg {
     match ground {
@@ -417,12 +463,13 @@ fn keep(form: &Posted, names: &[&'static str]) -> Vec<(&'static str, String)> {
         .collect()
 }
 
-/// The refusal of a row that records no reason or no risk reference.
-fn unrecorded(fields: &Posted) -> Option<Refusal> {
-    if posted(fields, "reason").is_empty() {
-        Some(Refusal::field("reason", Msg::ReasonRequired))
-    } else if posted(fields, "risk_reference").is_empty() {
-        Some(Refusal::field("risk_reference", Msg::RiskReferenceRequired))
+/// The refusal of a row that records nothing in its reason field `reason`
+/// or its risk reference field `risk`.
+fn unrecorded(fields: &Posted, (reason, risk): (&'static str, &'static str)) -> Option<Refusal> {
+    if posted(fields, reason).is_empty() {
+        Some(Refusal::field(reason, Msg::ReasonRequired))
+    } else if posted(fields, risk).is_empty() {
+        Some(Refusal::field(risk, Msg::RiskReferenceRequired))
     } else {
         None
     }
@@ -462,7 +509,7 @@ pub async fn approve(visit: Visit, Path(id): Path<String>, body: String) -> Resp
         .iter()
         .all(|each| ticked.contains(&each.key().as_str()))
     {
-        unrecorded(&fields)
+        unrecorded(&fields, ROW_FIELDS)
     } else {
         Some(Refusal::field("confirmed", Msg::ConfirmEveryClass))
     };
@@ -524,7 +571,7 @@ pub async fn grant(visit: Visit, Path(id): Path<String>, body: String) -> Respon
     } else if art9.is_none() && !posted(&fields, "art9").is_empty() {
         Some(Refusal::field("art9", Msg::GroundUnknown))
     } else {
-        unrecorded(&fields)
+        unrecorded(&fields, ROW_FIELDS)
     };
     if let Some(refusal) = refusal {
         return draw(&visit, &id, Some(refusal.keeping(kept))).await;
@@ -576,6 +623,52 @@ pub async fn withdraw(visit: Visit, Path(id): Path<String>, body: String) -> Res
         Vec::new(),
     )
     .await
+}
+
+/// `POST /definitions/{id}/retirement`: retires the approved artefact with
+/// the reason and risk reference the form records.
+pub async fn retire(visit: Visit, Path(id): Path<String>, body: String) -> Response {
+    let fields = Posted::read(&body);
+    let kept = keep(&fields, &[RETIREMENT_REASON, RETIREMENT_RISK]);
+    if let Some(refusal) = unrecorded(&fields, (RETIREMENT_REASON, RETIREMENT_RISK)) {
+        return draw(&visit, &id, Some(refusal.keeping(kept))).await;
+    }
+    let retirement = Retire {
+        reason: posted(&fields, RETIREMENT_REASON).to_owned(),
+        risk_reference: posted(&fields, RETIREMENT_RISK).to_owned(),
+    };
+    let result = visit
+        .state()
+        .ferrotask()
+        .retire(&visit.token, &id, &retirement)
+        .await;
+    match result {
+        // NOTE: no specification governs this: our own design (section 12): a retirement
+        // refused for the role or a stale tag is drawn with its code and its fields kept.
+        Err(CallError::Refused { status, codes, .. })
+            if !codes.is_empty()
+                && [StatusCode::FORBIDDEN, StatusCode::PRECONDITION_FAILED].contains(&status) =>
+        {
+            let refusal = Refusal {
+                status,
+                codes,
+                field: None,
+                words: Msg::RetirementRefused,
+                kept,
+            };
+            draw(&visit, &id, Some(refusal)).await
+        }
+        result => {
+            answer(
+                &visit,
+                &id,
+                result.map(|()| Done::Retired),
+                Msg::RetirementRefused,
+                kept,
+            )
+            .await
+        }
+    }
 }
 
 #[cfg(test)]

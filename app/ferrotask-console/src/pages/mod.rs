@@ -84,11 +84,13 @@ pub enum Done {
     Granted,
     /// A grant was withdrawn.
     Ungranted,
+    /// An artefact was retired.
+    Retired,
 }
 
 impl Done {
     /// Every outcome, with the key its redirect names it by.
-    const ALL: [(Self, &'static str); 16] = [
+    const ALL: [(Self, &'static str); 17] = [
         (Self::Applied, "applied"),
         (Self::Proposed, "proposed"),
         (Self::Approved, "approved"),
@@ -105,6 +107,7 @@ impl Done {
         (Self::Recorded, "recorded"),
         (Self::Granted, "granted"),
         (Self::Ungranted, "ungranted"),
+        (Self::Retired, "retired"),
     ];
 
     /// The key the redirect names the outcome by.
@@ -142,6 +145,7 @@ impl Done {
             Self::Recorded => (Tone::Ok, Msg::DoneRecorded),
             Self::Granted => (Tone::Ok, Msg::DoneGranted),
             Self::Ungranted => (Tone::Ok, Msg::DoneUngranted),
+            Self::Retired => (Tone::Ok, Msg::DoneRetired),
         };
         Flash::new(tone, tr(&guest.locale, msg))
     }
