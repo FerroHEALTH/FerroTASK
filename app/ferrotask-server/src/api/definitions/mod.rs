@@ -488,7 +488,7 @@ async fn tagged(
 /// in the order `sort` and `order` name, upload order by default, and
 /// without its content, paged by `offset` and `fetch` before the grant is
 /// applied, so a page carries no artefact the caller may not list. The
-/// draft's filters, each read by [`filter`], narrow the list in the store
+/// draft's filters, read from the query, narrow the list in the store
 /// before it is paged.
 ///
 /// # Errors
