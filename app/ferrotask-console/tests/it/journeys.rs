@@ -52,8 +52,11 @@ async fn an_operator_walks_every_page_of_the_console() {
     let (origin, served) = console.serve().await;
     let browser = Browser::start().await;
     for screen in screens() {
-        let session = screen.signed_in.then_some(cookie.as_str());
-        browser.session(&origin, session).await;
+        let session = screen
+            .entry
+            .cookie(&console, &cookie, &screen.address)
+            .await;
+        browser.session(&origin, &session).await;
         let address = format!("{origin}{}", screen.address);
         browser.open(&address).await;
         assert_eq!(
@@ -86,7 +89,7 @@ async fn the_navigation_leads_from_page_to_page() {
     let (console, cookie) = seeded().await;
     let (origin, served) = console.serve().await;
     let browser = Browser::start().await;
-    browser.session(&origin, Some(&cookie)).await;
+    browser.session(&origin, &cookie).await;
     browser.open(&format!("{origin}/")).await;
     for entry in [
         "/definitions",
@@ -121,7 +124,7 @@ async fn a_signed_out_browser_is_sent_to_the_sign_in_page() {
     let (console, _) = seeded().await;
     let (origin, served) = console.serve().await;
     let browser = Browser::start().await;
-    browser.session(&origin, None).await;
+    browser.session(&origin, "").await;
     browser.open(&format!("{origin}/halts")).await;
     let address = browser.address().await;
     assert!(
@@ -145,7 +148,7 @@ async fn the_user_menu_draws_the_console_in_the_theme_it_chooses() {
     let (console, cookie) = seeded().await;
     let (origin, served) = console.serve().await;
     let browser = Browser::start().await;
-    browser.session(&origin, Some(&cookie)).await;
+    browser.session(&origin, &cookie).await;
     browser.open(&format!("{origin}/queues")).await;
     for theme in ["dark", "light"] {
         browser
@@ -179,7 +182,7 @@ async fn an_artefact_opens_from_the_definitions_listing() {
     let (console, cookie) = seeded().await;
     let (origin, served) = console.serve().await;
     let browser = Browser::start().await;
-    browser.session(&origin, Some(&cookie)).await;
+    browser.session(&origin, &cookie).await;
     browser.open(&format!("{origin}/definitions")).await;
     browser
         .press(

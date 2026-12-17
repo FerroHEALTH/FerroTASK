@@ -62,8 +62,11 @@ async fn the_console_shows_every_page_in_light_and_dark() {
         let browser = Browser::start().await;
         browser.scheme(theme).await;
         for screen in screens() {
-            let session = screen.signed_in.then_some(cookie.as_str());
-            browser.session(&origin, session).await;
+            let session = screen
+                .entry
+                .cookie(&console, &cookie, &screen.address)
+                .await;
+            browser.session(&origin, &session).await;
             browser.open(&format!("{origin}{}", screen.address)).await;
             browser
                 .capture(&output(IMAGES, screen.image, suffix), WIDE)
