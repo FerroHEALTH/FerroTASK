@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! A lane's wake-up from the store: a task that listens on one PostgreSQL
-//! channel and wakes the lane on each notification, and on each connect
-//! and reconnect of its listener, since a change may have committed while
-//! none listened. A wake that comes while the lane is busy is kept until
-//! it waits, so none is lost. A lane at rest sleeps until its next work
-//! falls due, at most [`REST`], or until it is woken. No specification
-//! governs this: our own design.
+//! A lane's wake-up from the store.
+//!
+//! A task listens on one PostgreSQL channel and wakes the lane on each
+//! notification, and on each connect and reconnect of its listener, since
+//! a change may have committed while none listened. A wake that comes
+//! while the lane is busy is kept until it waits, so none is lost. A lane
+//! at rest sleeps until its next work falls due, at most [`REST`], or
+//! until it is woken. No specification governs this: our own design.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,7 +23,7 @@ use crate::scheduler::TICK;
 
 /// The longest a lane at rest sleeps when nothing falls due sooner: its
 /// safety pass, a bound on a wake-up no notification brings.
-pub(crate) const REST: Duration = Duration::from_secs(60);
+pub const REST: Duration = Duration::from_secs(60);
 
 /// How long a lane sleeps when its next work falls due `at`, read at
 /// `now`: [`TICK`] once it is due, [`REST`] when nothing waits, and the
