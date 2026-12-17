@@ -9,7 +9,7 @@
 //! page as its return. A page drawn with no session takes a [`Guest`]. No
 //! specification governs the console's HTTP surface: our own design.
 
-use axum::extract::FromRequestParts;
+use axum::extract::{FromRequestParts, MatchedPath};
 use axum::response::{IntoResponse as _, Redirect, Response};
 use ferrohealth_session::record::{Credential, Held, Session};
 use ferrohealth_ui::i18n::Locale;
@@ -38,6 +38,9 @@ pub struct Guest {
     pub cookies: String,
     /// The request's path.
     pub path: String,
+    /// The route of the router that matched the request, `None` for the
+    /// fallback.
+    pub route: Option<String>,
     /// The request's query, without its `?`.
     pub query: Option<String>,
 }
@@ -58,6 +61,10 @@ impl Guest {
             preferences,
             cookies,
             path: parts.uri.path().to_owned(),
+            route: parts
+                .extensions
+                .get::<MatchedPath>()
+                .map(|matched| matched.as_str().to_owned()),
             query: parts.uri.query().map(str::to_owned),
             state,
         }

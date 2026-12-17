@@ -30,8 +30,11 @@ use http::StatusCode;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
 use crate::paths::{
-    ARTEFACTS, AUDIT, DEPLOYMENTS, EXPIRED, FAVICON, HALTS, INSTANCES, MARK_DARK, MARK_LIGHT,
-    PREFERENCE, PREFERENCES, QUEUES, RATES, SETTINGS,
+    ARTEFACT, ARTEFACT_APPROVAL, ARTEFACT_EDIT, ARTEFACT_GRANT, ARTEFACT_LIFECYCLE,
+    ARTEFACT_PUBLICATION, ARTEFACT_RETIREMENT, ARTEFACT_VERSION, ARTEFACT_WITHDRAWAL, ARTEFACTS,
+    AUDIT, AUTHORING, DECISION, DEPLOYMENTS, EXPIRED, FAVICON, HALT_LIFT, HALT_SET, HALTS,
+    HELD_DECISION, HISTORY, INSTANCE, INSTANCES, MARK_DARK, MARK_LIGHT, OPERATOR_ROLE, PREFERENCE,
+    PREFERENCES, QUEUES, RATES, SETTING, SETTINGS, WITHDRAW,
 };
 use crate::server::visit::{Guest, Visit};
 
@@ -131,46 +134,67 @@ pub fn centred_page(guest: &Guest, drawn: Drawn) -> Response {
     answer(drawn.status, &whole(guest, &drawn.title, body))
 }
 
+/// The navigation entry the page drawn by `route` belongs to, `None` for a
+/// page outside the navigation (Your preferences, the fallback): an
+/// execution and its history are the instances', an artefact's pages and
+/// the authoring forms the artefacts', and a post that draws its page on a
+/// refusal is its page's.
+fn section(route: Option<&str>) -> Option<&'static str> {
+    match route? {
+        INSTANCES | INSTANCE | HISTORY => Some(INSTANCES),
+        ARTEFACTS | ARTEFACT | ARTEFACT_EDIT | AUTHORING | ARTEFACT_LIFECYCLE
+        | ARTEFACT_VERSION | ARTEFACT_PUBLICATION | ARTEFACT_APPROVAL | ARTEFACT_GRANT
+        | ARTEFACT_WITHDRAWAL | ARTEFACT_RETIREMENT => Some(ARTEFACTS),
+        SETTINGS | SETTING | OPERATOR_ROLE | DECISION | WITHDRAW => Some(SETTINGS),
+        HALTS | HALT_SET | HALT_LIFT | HELD_DECISION => Some(HALTS),
+        QUEUES => Some(QUEUES),
+        DEPLOYMENTS => Some(DEPLOYMENTS),
+        RATES => Some(RATES),
+        AUDIT => Some(AUDIT),
+        _ => None,
+    }
+}
+
 /// The navigation's groups: the definitions area's, then the operations
 /// area's, each the pages of one part of section 12.
 fn navigation(visit: &Visit) -> Vec<Group> {
     let locale = visit.locale();
-    let entry = |href: &'static str, label: Msg, glyph: Glyph, exact: bool| Entry {
+    let entry = |href: &'static str, label: Msg, glyph: Glyph| Entry {
         href: href.into(),
         label: tr(locale, label).into(),
         glyph,
-        exact,
+        exact: true,
         count: None,
     };
     vec![
         Group {
             id: "nav-definitions",
             title: tr(locale, Msg::NavDefinitions).into(),
-            entries: vec![entry(ARTEFACTS, Msg::Artefacts, Glyph::FILE_CODE, false)],
+            entries: vec![entry(ARTEFACTS, Msg::Artefacts, Glyph::FILE_CODE)],
         },
         Group {
             id: "nav-run",
             title: tr(locale, Msg::NavRun).into(),
             entries: vec![
-                entry(INSTANCES, Msg::Instances, Glyph::ACTIVITY, false),
-                entry(QUEUES, Msg::Queues, Glyph::INBOX, false),
-                entry(HALTS, Msg::Halts, Glyph::SHIELD_OFF, false),
+                entry(INSTANCES, Msg::Instances, Glyph::ACTIVITY),
+                entry(QUEUES, Msg::Queues, Glyph::INBOX),
+                entry(HALTS, Msg::Halts, Glyph::SHIELD_OFF),
             ],
         },
         Group {
             id: "nav-configure",
             title: tr(locale, Msg::NavConfigure).into(),
             entries: vec![
-                entry(DEPLOYMENTS, Msg::Deployments, Glyph::LAYERS, false),
-                entry(SETTINGS, Msg::Settings, Glyph::SLIDERS_HORIZONTAL, false),
+                entry(DEPLOYMENTS, Msg::Deployments, Glyph::LAYERS),
+                entry(SETTINGS, Msg::Settings, Glyph::SLIDERS_HORIZONTAL),
             ],
         },
         Group {
             id: "nav-review",
             title: tr(locale, Msg::NavReview).into(),
             entries: vec![
-                entry(RATES, Msg::Rates, Glyph::CHART_LINE, false),
-                entry(AUDIT, Msg::Audit, Glyph::SCROLL_TEXT, false),
+                entry(RATES, Msg::Rates, Glyph::CHART_LINE),
+                entry(AUDIT, Msg::Audit, Glyph::SCROLL_TEXT),
             ],
         },
     ]
@@ -188,7 +212,9 @@ pub fn framed_page(visit: &Visit, drawn: Drawn) -> Response {
             id: SIDEBAR_ID,
             label: tr(locale, Msg::NavLabel),
             groups: navigation(visit),
-            current: here.clone(),
+            current: section(guest.route.as_deref())
+                .unwrap_or_default()
+                .to_owned(),
             rail: None,
             nest: None,
         },
