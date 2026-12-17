@@ -120,19 +120,20 @@ local_jscpd() {
   return 1
 }
 
-# How this machine runs the detector, in this order: "path", "docker",
-# "podman", "local", or "" for none of them.
+# How this machine runs the detector, in this order: "path", "local",
+# "docker", "podman", or "" for none of them. The installed pinned binary
+# comes before any engine, so a local run starts no container when it can.
 detector_kind() {
   local answer
   if command -v jscpd >/dev/null 2>&1 && answer="$(jscpd --version 2>/dev/null)" &&
     [[ "$answer" == "jscpd $JSCPD_VERSION" ]]; then
     printf 'path\n'
+  elif local_jscpd >/dev/null; then
+    printf 'local\n'
   elif command -v docker >/dev/null 2>&1 && docker version >/dev/null 2>&1; then
     printf 'docker\n'
   elif command -v podman >/dev/null 2>&1 && podman version >/dev/null 2>&1; then
     printf 'podman\n'
-  elif local_jscpd >/dev/null; then
-    printf 'local\n'
   else
     printf '\n'
   fi
@@ -565,12 +566,12 @@ if [[ "${1:-}" == "--self-test" ]]; then
   other="$stubs/local-other/jscpd"
   [[ "$(kind_for "$stubs/pinned:$stubs/docker-up:$stubs/podman-up" "$good")" == path ]] ||
     fail "a pinned jscpd on PATH did not come first"
-  [[ "$(kind_for "$stubs/other:$stubs/docker-up:$stubs/podman-up" "$good")" == docker ]] ||
-    fail "a jscpd on PATH of another version was taken over a docker that answers"
-  [[ "$(kind_for "$stubs/other:$stubs/docker-down:$stubs/podman-up" "$good")" == podman ]] ||
+  [[ "$(kind_for "$stubs/other:$stubs/docker-up:$stubs/podman-up" "$good")" == local ]] ||
+    fail "an engine that answers was taken over the local install"
+  [[ "$(kind_for "$stubs/other:$stubs/docker-up:$stubs/podman-up" "$other")" == docker ]] ||
+    fail "a jscpd on PATH or a local install of another version was taken over a docker that answers"
+  [[ "$(kind_for "$stubs/other:$stubs/docker-down:$stubs/podman-up" "$other")" == podman ]] ||
     fail "a docker that does not answer was taken over a podman that does"
-  [[ "$(kind_for "$stubs/other:$stubs/docker-down:$stubs/podman-down" "$good")" == local ]] ||
-    fail "an engine that does not answer was taken over the local install"
   [[ "$(kind_for "$stubs/empty" "$stubs/missing/jscpd" "$other" "$good")" == local ]] ||
     fail "the local install of the main checkout was not found after two that do not answer"
   [[ "$(
