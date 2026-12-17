@@ -100,7 +100,7 @@ const fn operator(route: &'static str) -> Rule {
     reason = "the route table is one literal list, an entry per route"
 )]
 pub(super) fn every() -> Vec<Rule> {
-    use Family::{Evaluation, Execution, Task};
+    use Family::{Evaluation, Execution, Module, Task};
     use Permission::{Create, Delete, Read, Search, Update};
     use Resource::{Every, Record};
     vec![
@@ -126,6 +126,14 @@ pub(super) fn every() -> Vec<Rule> {
             "/definition/{definition_id}/lifecycle_state",
             Update,
         ),
+        rule(
+            Method::GET,
+            "/definition/{definition_id}/test_report",
+            Module,
+            Read,
+            Record,
+        ),
+        rule(Method::POST, "/test_report", Module, Create, Record),
         artefact(Method::POST, "/deployment", Update),
         artefact(Method::GET, "/deployment/{deployment_id}", Read),
         artefact(Method::PUT, "/deployment/{deployment_id}", Update),

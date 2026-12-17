@@ -44,7 +44,7 @@ async fn the_example_module_passes_its_own_test_suites() {
     let reports = suite::run(&module, &engine()).await;
     assert_eq!(reports.len(), 3, "the example has three cases");
     for report in &reports {
-        assert!(report.passed(), "{}: {:?}", report.case, report.failures);
+        assert!(report.passed(), "{}: {:?}", report.case, report.failures());
     }
 }
 
@@ -183,13 +183,13 @@ async fn an_expected_refusal_is_honoured() {
         module["test_cases"][1]["clinical_use"] = true.into();
     }));
     let reports = suite::run(&module, &engine()).await;
-    let failures: Vec<(&str, &[String])> = reports
+    let failures: Vec<(&str, Vec<String>)> = reports
         .iter()
-        .map(|r| (r.case.as_str(), r.failures.as_slice()))
+        .map(|r| (r.case.as_str(), r.failures()))
         .collect();
     assert!(reports[0].passed(), "{failures:?}");
     assert_eq!(
-        reports[1].failures,
+        reports[1].failures(),
         ["refused with R-NOT-CLINICAL"],
         "a clinical request for a release candidate is refused"
     );

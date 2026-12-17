@@ -32,7 +32,6 @@ use ferrohealth_openpgp_pq::mode::Mode;
 use ferrohealth_secret::file::read_secret_file;
 use ferrohealth_secret::secret::Secret;
 use ferrohealth_smart::jws::key::{PrivateKey, SigningKey};
-use ferrotask_cds::evaluate::Engine;
 use ferrotask_cds::set::LoadFailure;
 use ferrotask_cds::trust::{JwkError, TrustedKey};
 use ferrotask_operator_api::lifecycle::LifecycleState;
@@ -574,17 +573,13 @@ pub async fn sign(
             if module.test_cases.as_deref().unwrap_or_default().is_empty() {
                 return Err(SignError::NoTestCase);
             }
-            let engine = Engine {
-                uid: uuid::Uuid::now_v7(),
-                name: format!("ferrotask {}", env!("CARGO_PKG_VERSION")),
-                tzdb_version: jiff_tzdb::VERSION.to_owned(),
-            };
-            let failing: Vec<String> = ferrotask_cds::suite::run(&loaded, &engine)
-                .await
-                .into_iter()
-                .filter(|report| !report.passed())
-                .map(|report| report.case)
-                .collect();
+            let failing: Vec<String> =
+                ferrotask_cds::suite::run(&loaded, &crate::evaluation::suite_engine())
+                    .await
+                    .into_iter()
+                    .filter(|report| !report.passed())
+                    .map(|report| report.case)
+                    .collect();
             if !failing.is_empty() {
                 return Err(SignError::TestCasesFail(failing));
             }

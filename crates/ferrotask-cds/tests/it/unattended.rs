@@ -59,7 +59,7 @@ async fn failures(
         first["authorised_outputs"] = json!(authorised);
     }
     let reports = suite::run(&loaded(&module), &engine()).await;
-    reports[0].failures.clone()
+    reports[0].failures()
 }
 
 fn none(_: &mut Value) {}
@@ -108,7 +108,7 @@ async fn a_template_pin_without_a_digest_binds_no_authorisation() {
     let reports = suite::run(&loaded(&module), &engine()).await;
     assert_eq!(
         vec![r#"unattended [], expected ["cha2ds2_vasc"]"#.to_owned()],
-        reports[0].failures
+        reports[0].failures()
     );
 }
 
@@ -149,5 +149,5 @@ async fn a_kind_an_action_class_other_than_score_acts_on_nothing() {
     module["test_cases"][0]["deployment_ceiling"] = json!("proposal");
     module["test_cases"][0]["authorised_outputs"] = json!(SCORE);
     let reports = suite::run(&loaded(&module), &engine()).await;
-    assert_eq!(Vec::<String>::new(), reports[0].failures);
+    assert_eq!(Vec::<String>::new(), reports[0].failures());
 }

@@ -111,7 +111,9 @@ impl Admits {
 
 /// The operations of the CDS binding, whose refusals take the
 /// `openehr_cds` codes (CDS 3.0.0 draft, "REST binding").
-pub const CDS_BINDING: [&str; 8] = [
+pub const CDS_BINDING: [&str; 10] = [
+    "get_test_report",
+    "run_tests",
     "evaluate",
     "get_result",
     "get_decision_record",

@@ -268,7 +268,7 @@ async fn automation(
     for report in &reports {
         failures.extend(
             report
-                .failures
+                .failures()
                 .iter()
                 .map(|f| format!("{}: {f}", report.case)),
         );
@@ -450,7 +450,7 @@ async fn run(case: &Value) -> Result<(), String> {
             let failures: Vec<String> = reports
                 .iter()
                 .filter(|report| !report.passed())
-                .map(|report| format!("{}: {}", report.case, report.failures.join("; ")))
+                .map(|report| format!("{}: {}", report.case, report.failures().join("; ")))
                 .collect();
             if failures.is_empty() {
                 Ok(())

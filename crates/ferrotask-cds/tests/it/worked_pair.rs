@@ -235,6 +235,6 @@ async fn the_published_module_passes_its_own_test_suite() {
     let reports = ferrotask_cds::suite::run(&loaded, &crate::evaluation::engine()).await;
     assert_eq!(5, reports.len(), "the module has five cases");
     for report in &reports {
-        assert!(report.passed(), "{}: {:?}", report.case, report.failures);
+        assert!(report.passed(), "{}: {:?}", report.case, report.failures());
     }
 }

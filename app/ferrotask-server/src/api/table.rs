@@ -6,7 +6,7 @@
 
 use super::{
     Routes, approvals, change_sets, definitions, execution_ops, executions, group_ops, halts,
-    listing, proposal_ops, records, settings, task_ops, tasks, worklist,
+    listing, modules, proposal_ops, records, settings, task_ops, tasks, worklist,
 };
 use http::Method;
 
@@ -14,7 +14,7 @@ impl Routes {
     /// The definition tree: one address per work plan definition or
     /// decision module, its kind read from its content, with its approval
     /// records (approvals, retirements, A2b grants and their withdrawals)
-    /// and its lifecycle move.
+    /// and its lifecycle move, and the test report of a decision module.
     pub(super) fn definitions(self) -> Self {
         self.route(
             &Method::POST,
@@ -63,6 +63,18 @@ impl Routes {
             "/definition/{definition_id}/lifecycle_state",
             "set_lifecycle_state",
             definitions::set_lifecycle,
+        )
+        .route(
+            &Method::GET,
+            "/definition/{definition_id}/test_report",
+            "get_test_report",
+            modules::test_loaded,
+        )
+        .route(
+            &Method::POST,
+            "/test_report",
+            "run_tests",
+            modules::test_posted,
         )
     }
 
