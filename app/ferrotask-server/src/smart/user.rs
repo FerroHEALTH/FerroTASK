@@ -54,6 +54,10 @@ pub enum UserRefusal {
     /// or a credential that does not sign (`503`).
     #[error("FerroTASK is not configured to act for a user")]
     NotConfigured(#[source] Option<OnwardRefusal>),
+    /// The replica cannot serve the settings that name the scope ceiling
+    /// (`503` with `Retry-After`).
+    #[error("the runtime settings cannot be served")]
+    Settings(#[source] OnwardRefusal),
     /// The user mapping could not be read (`503` with `Retry-After`).
     #[error("the user mapping could not be read")]
     Store(#[source] crate::user_mapping::Refusal),
@@ -65,7 +69,7 @@ impl UserRefusal {
     pub const fn status(&self) -> StatusCode {
         match self {
             Self::NoUser | Self::Unmapped | Self::Refused(_) => StatusCode::FORBIDDEN,
-            Self::Unavailable(_) | Self::NotConfigured(_) | Self::Store(_) => {
+            Self::Unavailable(_) | Self::NotConfigured(_) | Self::Settings(_) | Self::Store(_) => {
                 StatusCode::SERVICE_UNAVAILABLE
             }
         }
@@ -75,7 +79,10 @@ impl UserRefusal {
     /// may outlast.
     #[must_use]
     pub const fn retry(&self) -> bool {
-        matches!(self, Self::Unavailable(_) | Self::Store(_))
+        matches!(
+            self,
+            Self::Unavailable(_) | Self::Settings(_) | Self::Store(_)
+        )
     }
 }
 
@@ -158,11 +165,13 @@ impl CdsUsers {
 }
 
 /// Returns the refusal `refusal` of the exchange answers with: an outage
-/// is `503`, a refusal of the user `403`, and a fault of FerroTASK's own
-/// configuration `503` with no retry.
+/// is `503`, settings the replica cannot serve `503`, a refusal of the user
+/// `403`, and a fault of FerroTASK's own configuration `503` with no retry.
 fn judge(refusal: OnwardRefusal) -> UserRefusal {
-    let OnwardRefusal::Exchange(error) = &refusal else {
-        return UserRefusal::NotConfigured(Some(refusal));
+    let error = match &refusal {
+        OnwardRefusal::Exchange(error) => error,
+        OnwardRefusal::CeilingUnread => return UserRefusal::Settings(refusal),
+        _ => return UserRefusal::NotConfigured(Some(refusal)),
     };
     match error {
         OnwardError::Token(TokenError::Discovery(_) | TokenError::Malformed { .. }) => {
@@ -177,5 +186,31 @@ fn judge(refusal: OnwardRefusal) -> UserRefusal {
         | OnwardError::IssuedTokenType { .. }
         | OnwardError::InteractionRequired { .. } => UserRefusal::Refused(refusal),
         _ => UserRefusal::NotConfigured(Some(refusal)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrotask_cdr::onward::OnwardRefusal;
+    use http::StatusCode;
+
+    use super::{UserRefusal, judge};
+
+    #[test]
+    fn settings_the_replica_cannot_serve_are_an_outage_a_retry_may_outlast() {
+        let refused = judge(OnwardRefusal::CeilingUnread);
+        assert!(matches!(refused, UserRefusal::Settings(_)), "{refused:?}");
+        assert_eq!(StatusCode::SERVICE_UNAVAILABLE, refused.status());
+        assert!(refused.retry(), "the answer carries Retry-After");
+    }
+
+    #[test]
+    fn no_scope_ceiling_is_a_fault_of_the_configuration() {
+        let refused = judge(OnwardRefusal::NoCeiling);
+        assert!(
+            matches!(refused, UserRefusal::NotConfigured(Some(_))),
+            "{refused:?}"
+        );
+        assert!(!refused.retry(), "no retry outlasts a missing ceiling");
     }
 }

@@ -24,7 +24,7 @@ use ferrohealth_smart::profile::{Profile, ProfileKeys};
 use ferrohealth_smart::resource::{Caller, Settings};
 use ferrohealth_smart::scope::ScopeSet;
 use ferrotask_cdr::adapter::ItsRestCdr;
-use ferrotask_cdr::onward::{CdrOnward, OnwardRefusal, refusal_in};
+use ferrotask_cdr::onward::{CdrOnward, CeilingUnread, OnwardRefusal, refusal_in};
 use ferrotask_engine::cdr::{CdrPort, Subject};
 use http::StatusCode;
 use serde_json::{Map, Value, json};
@@ -154,7 +154,7 @@ impl Respond for Exchange {
 struct Case {
     server: MockServer,
     clock: Arc<TestClock>,
-    ceiling: Arc<Mutex<Option<ScopeSet>>>,
+    ceiling: Arc<Mutex<Result<Option<ScopeSet>, CeilingUnread>>>,
     lane: CdrOnward,
 }
 
@@ -184,9 +184,9 @@ impl Case {
             onward,
             target: Target::new([AUDIENCE]).with_indicator(AUDIENCE),
         };
-        let ceiling = Arc::new(Mutex::new(
-            ceiling.map(|scope| ScopeSet::parse(scope).unwrap()),
-        ));
+        let ceiling = Arc::new(Mutex::new(Ok(
+            ceiling.map(|scope| ScopeSet::parse(scope).unwrap())
+        )));
         let read = Arc::clone(&ceiling);
         let lane = CdrOnward::new(lane, ISSUER, move || read.lock().unwrap().clone());
         Self {
@@ -376,6 +376,21 @@ async fn no_ceiling_asks_for_nothing() {
     assert_eq!(0, case.exchanges().await.len());
 }
 
+#[tokio::test]
+async fn an_unread_ceiling_asks_for_nothing_and_never_reads_as_no_ceiling() {
+    let case = Case::start(Some("user/composition-*.r")).await;
+    case.issuing().await;
+    *case.ceiling.lock().unwrap() = Err(CeilingUnread);
+    let (caller, token) = case.caller(ISSUER);
+    let refused = case.lane.for_caller(&caller, token).await.unwrap_err();
+    assert!(
+        matches!(refused, OnwardRefusal::CeilingUnread),
+        "{refused:?}"
+    );
+    assert_eq!(None, refused.status());
+    assert_eq!(0, case.exchanges().await.len());
+}
+
 /// Mounts a CDR that knows no EHR of any subject.
 async fn no_ehr(case: &Case) {
     Mock::given(method("GET"))
@@ -417,6 +432,23 @@ async fn a_deferred_identity_with_no_ceiling_fails_its_call_with_the_typed_refus
     let failed = cdr.ehr_of(&subject()).await.unwrap_err();
     assert!(
         matches!(refusal_in(&failed), Some(OnwardRefusal::NoCeiling)),
+        "{failed:?}"
+    );
+    assert_eq!(0, case.exchanges().await.len());
+    assert!(case.cdr_calls().await.is_empty(), "nothing reaches the CDR");
+}
+
+#[tokio::test]
+async fn a_deferred_identity_with_an_unread_ceiling_fails_its_call_with_the_typed_refusal() {
+    let case = Case::start(Some("user/composition-*.r")).await;
+    case.issuing().await;
+    no_ehr(&case).await;
+    *case.ceiling.lock().unwrap() = Err(CeilingUnread);
+    let (caller, token) = case.caller(ISSUER);
+    let cdr = case.adapter(case.lane.deferred(&caller, token));
+    let failed = cdr.ehr_of(&subject()).await.unwrap_err();
+    assert!(
+        matches!(refusal_in(&failed), Some(OnwardRefusal::CeilingUnread)),
         "{failed:?}"
     );
     assert_eq!(0, case.exchanges().await.len());
@@ -472,7 +504,7 @@ async fn a_lowered_ceiling_bounds_the_next_exchange() {
     case.issuing().await;
     let (caller, token) = case.caller(ISSUER);
     case.lane.for_caller(&caller, token.clone()).await.unwrap();
-    *case.ceiling.lock().unwrap() = Some(ScopeSet::parse("user/composition-*.r").unwrap());
+    *case.ceiling.lock().unwrap() = Ok(Some(ScopeSet::parse("user/composition-*.r").unwrap()));
     case.lane.for_caller(&caller, token).await.unwrap();
     let exchanges = case.exchanges().await;
     assert_eq!(2, exchanges.len(), "the lowered ceiling is a new exchange");
