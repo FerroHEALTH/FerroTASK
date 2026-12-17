@@ -23,6 +23,10 @@ No HL7 or OMG text defines a test model for decision logic: CQL, the FHIR Clinic
 * *Unattended acts*: the outputs the engine would act on without a person, judged by <<_automation_ceiling_and_action_classes>> against the case's ceiling with an authorisation that covers exactly `authorised_outputs` and is bound to the module as loaded, are exactly `expected_unattended`. An engine computes this without acting.
 * *Expected refusal*: the case's request is refused with the stated request refusal code (`R-` codes of <<_conformance>>), and no evaluation runs. A module that is itself refused cannot run its own tests; refusals at load are tested by the conformance suite of <<_conformance>>.
 
+== The test report
+
+`run_tests` (<<_the_evaluation_service>>) answers a `TEST_REPORT` with one `TEST_CASE_RESULT` per case, in the module's order. A case's result holds its `EVALUATION_RESULT` as its trace: the parameters and supplied inputs in force, the rows each data requirement kept, and the state of every applicability condition, rule, table, output, action and card, `not_reached` and unknown included. It lists each stated expectation that did not hold as a `TEST_DIFFERENCE`, in the order the case runs: a refused request, a composition that does not read and a terminology question no answer matches first, then the comparison rules in their order above. The first difference is the first step at which the case departs from what it states. Ground: an author reads why a case fails from the step that differs and the trace that led to it, and a failing case found only at publication tells the author nothing of where. FerroHEALTH's own design.
+
 == Classes
 
 === TEST_CASE class
@@ -94,4 +98,65 @@ h|Attribute h|Type h|Card. h|Meaning
 |`true` |`True`.
 |`false` |`False`.
 |`failure` |The server fails.
+|===
+
+=== TEST_REPORT class
+
+[cols="2,3,1,5"]
+|===
+4+h|*TEST_REPORT*
+4+|The answer of `run_tests`: every test case of one module, run.
+h|Attribute h|Type h|Card. h|Meaning
+|`module` |`MODULE_ID` |1..1 |The module whose cases ran.
+|`engine` |`String` |1..1 |The name and version of the engine that ran them.
+|`tzdb_version` |`String` |1..1 |The IANA time zone database version the engine used.
+|`cases` |`List<TEST_CASE_RESULT>` |0..1 |One per test case, in the module's order; absent for a module with no test case.
+|===
+
+=== TEST_CASE_RESULT class
+
+[cols="2,3,1,5"]
+|===
+4+h|*TEST_CASE_RESULT*
+4+|The outcome of one test case.
+h|Attribute h|Type h|Card. h|Meaning
+|`name` |`String` |1..1 |The case's name.
+|`passed` |`Boolean` |1..1 |Whether every stated expectation held.
+|`differences` |`List<TEST_DIFFERENCE>` |0..1 |Each stated expectation that did not hold, in the order the case runs; the first is the first step that differs.
+|`refusal` |`String` |0..1 |The request refusal code (`R-`) the case's request was refused with.
+|`result` |`EVALUATION_RESULT` |0..1 |The result of the case's evaluation, its trace; absent when the request was refused or a composition did not read.
+|`unattended` |`List<String>` |0..1 |The outputs the engine would act on without a person in the case; absent means none.
+4+h|Invariants
+4+|`Inv_passed`: `passed` exactly when `differences` is empty.
+4+|`Inv_refused_no_result`: `refusal` present implies no `result`.
+|===
+
+=== TEST_DIFFERENCE class
+
+[cols="2,3,1,5"]
+|===
+4+h|*TEST_DIFFERENCE*
+4+|One stated expectation of a test case that did not hold.
+h|Attribute h|Type h|Card. h|Meaning
+|`expectation` |`TEST_EXPECTATION` |1..1 |What the case states.
+|`name` |`String` |0..1 |The output, rule or table the expectation names.
+|`message` |`String` |1..1 |What the case expects and what the engine gave.
+|===
+
+=== TEST_EXPECTATION enumeration
+
+[cols="2,5"]
+|===
+2+h|*TEST_EXPECTATION* enumeration
+2+|The expectations a test case states, and the steps of a case that make it fail.
+|`refusal` |The request is refused, or admitted, against `expected_refusal`.
+|`composition` |A composition's `uid` is no `OBJECT_VERSION_ID`, or the composition does not read.
+|`terminology` |A terminology question no `TERMINOLOGY_FIXTURE` answers.
+|`status` |The status.
+|`output` |An output's state or value.
+|`rule_outcome` |A rule's outcome or reasons.
+|`table_outcome` |A table's state or rows.
+|`actions` |The names of the emitted actions.
+|`cards` |The names of the emitted cards.
+|`unattended` |The outputs the engine would act on without a person.
 |===
