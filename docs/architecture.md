@@ -3701,9 +3701,8 @@ server binary carries no example; only the testkit loads them.
   verbatim. openEHR CKM content is CC BY-SA 3.0. An artefact's own
   `description.licence` item is its upstream licence, and a vendor script
   takes only files that carry the statement.
-- Content with no stated licence is never committed. Its vendor script
-  fetches it at build time into an ignored directory and writes its
-  provenance beside it there.
+- Content with no stated licence is never committed: its vendor script
+  fetches it at build time into an ignored directory, with its provenance.
 - FerroTASK's own example archetypes, templates, task plans and guidelines
   are CC BY-SA 4.0.
 - The code stays BUSL-1.1.
@@ -3713,6 +3712,7 @@ server binary carries no example; only the testkit loads them.
 | `openEHR/specifications-LANG` | `46406fe57c606aba7c0c7a9fd60a31bc7749c175` | CC BY-ND 3.0 (documents), CC BY-SA 3.0 (repository) | the EL text |
 | `openEHR/openEHR-antlr4`, `reader_common/src/main/antlr/` | `767ce2137eef5fbf4e74251280244a831c2c874c`, the commit `openehr-lang` parses (section 3) | Apache-2.0 | not vendored by FerroTASK: the grammar lives in `openehr-lang`, which vendors it, and FerroTASK records only the pin, which moves with `openehr-lang` |
 | `openEHR/specifications-ITS-REST` | `24058992d5fa96e8dfbd855d9c133f328387fc09` | CC BY-ND 3.0 (documents' `info.license`), Apache-2.0 (repository `LICENSE`) | the CDR wire, as FerroBRIDGE vendors it |
+| `openEHR/specifications-BASE`, `computable/BMM/openehr_base_1.3.0.bmm.json` | `8c3b8514af0718c6e64360321cea2f4e95121443`, the drafts' pin | CC BY-SA 3.0 (repository and computable artefacts), CC BY-ND 3.0 governing (section 2.2) | the BASE resource classes both definition roots inherit, read by the console's authoring coverage test |
 | `conformance/tp-cases/bases/` | FerroTASK's own commit | FerroTASK's own | the base definitions the TP corpus cases edit, for development and tests only; the CDS corpus edits the worked modules under `docs/drafts/cds/examples/` |
 
 **Conformance cases.** `conformance/tp-cases/` holds FerroTASK's own
@@ -3832,7 +3832,7 @@ the testkit are not published. FerroTASK's own design, the family's practice.
 | `crates/ferrotask-cds-hooks` | the CDS Hooks 2.0.1 discovery, request, response, card and feedback types | hand-written |
 | `crates/ferrotask-operator-api` | the operator documents, the five lifecycle states of an artefact (which the console, `ferrotask-tp`, `ferrotask-engine`, `ferrotask-cds` and the server read) and every runtime settings group schema of section 25.11 as serde types, shared by the server and the console, linking `serde`, `serde_json`, `serde_path_to_error` and `ferrohealth-smart` with its `jws-algorithm` feature alone (its `boundary` test) | hand-written |
 | `app/ferrotask-server` | the binary `ferrotask`: `serve`, `config check`, `healthcheck`, `artefact check`, `artefact sign`, `migrate` (the store schema, then the runtime settings of section 25.11), and the separately credentialled jobs of section 8.5: `retention run` (retention role), `anchor sign`, `restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` (signer role), `verify` and `restore-report`, and `erasure run --ehr <id>`, `erasure run --pending`, `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay` (privacy role), and `keys journal-key`, `keys journal-certificates`, `keys anchor-key`, `keys publication-key` and `keys rotate-lookup`; the REST API, CDS Hooks, the scheduler, the SMART resource server, the audit lane, the terminology port's adapter over `ferrobridge-term`, on the family crates of section 24 | hand-written |
-| `app/ferrotask-console` | the binary `ferrotask-console`, the console of section 12 on FerroUI and `ferrohealth-session`, in two areas: definitions (the artefacts with their approvals, grants and load report; planned: the plan graph, #88, and authoring, #1036) and operations: the instance pages, settings with their change requests and the first start, the halts with their held commit points, deployments, queues, rates and the audit, linking `ferrotask-operator-api` alone among the workspace crates (its `boundary` test), and for the planned pages the draft models of `openehr-proc` and `openehr-cds` | hand-written |
+| `app/ferrotask-console` | the binary `ferrotask-console`, the console of section 12 on FerroUI and `ferrohealth-session`, in two areas: definitions (the artefacts with their approvals, grants and load report, the plan graph and the authoring forms) and operations: the instance pages, settings with their change requests and the first start, the halts with their held commit points, deployments, queues, rates and the audit, linking `ferrotask-operator-api` alone among the workspace crates (its `boundary` test), and the draft models of `openehr-proc` and `openehr-cds` for the plan graph and the authoring forms | hand-written |
 | `tools/ferrotask-testkit` | the fixture CDR adapter, the fixture terminology adapter, the corpus runners, the clock sidecars, containers (PostgreSQL 19 or 18 and the reference CDR, each image by digest) behind an end-to-end gate, and the seeding of the reference CDR from FerroTASK's own template | test support |
 | `tools/ferrotask-draft-bmm` | generates each draft's P_BMM 2.4 schema from its class and enumeration tables, held by `scripts/checks/draft-bmm.sh` (section 4.1) | tool |
 | `tools/ferrotask-bench` | the benchmarks behind the `bench` badges | tool |

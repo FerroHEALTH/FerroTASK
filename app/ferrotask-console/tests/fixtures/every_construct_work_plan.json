@@ -1,16 +1,51 @@
 {
   "_type": "WORK_PLAN",
   "original_language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"},
+  "uid": {"_type": "UUID", "value": "6f1d0c3e-2b7a-4c55-9e1f-0a3b5c7d9e21"},
+  "is_controlled": true,
+  "annotations": {
+    "_type": "RESOURCE_ANNOTATIONS",
+    "documentation": {
+      "en": {
+        "/plans/0": {"design_note": "A synthetic annotation.", "reviewed": "no"},
+        "/plans/1": {}
+      }
+    }
+  },
+  "translations": [{
+    "_type": "TRANSLATION_DETAILS",
+    "language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "nl"},
+    "author": {"name": "Synthetic Translator", "organisation": "Example Translations"},
+    "accreditation": "Synthetic accreditation",
+    "other_details": {"review": "none"},
+    "version_last_translated": "1.0.0-alpha.1",
+    "other_contributors": ["Synthetic Reviewer", "Second Synthetic Reviewer"]
+  }],
   "description": {
     "_type": "RESOURCE_DESCRIPTION",
     "original_author": {"name": "Synthetic Author"},
     "lifecycle_state": "development",
+    "title": "Every construct",
+    "original_namespace": "org.example.hospital",
+    "original_publisher": "Example Hospital",
+    "custodian_namespace": "org.example.hospital",
+    "custodian_organisation": "Example Hospital",
+    "copyright": "Synthetic copyright statement",
+    "licence": "Synthetic licence statement",
+    "resource_package_uri": "https://example.org/packages/every-construct",
+    "ip_acknowledgements": {"synthetic_terminology": "Synthetic acknowledgement"},
+    "references": {"1": "A synthetic reference.", "2": "A second synthetic reference."},
+    "conversion_details": {"source": "none"},
+    "other_details": {"audience": "tests"},
     "details": [{
       "_type": "RESOURCE_DESCRIPTION_ITEM",
       "language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"},
       "purpose": "Use every construct of the work plan form, for tests only.",
       "use": "Tests of the console's authoring forms.",
-      "misuse": "Not for clinical use."
+      "misuse": "Not for clinical use.",
+      "keywords": ["synthetic", "every construct"],
+      "original_resource_uri": {"en": "https://example.org/every-construct"},
+      "other_details": {"title": "Every construct"}
     }]
   },
   "definition_id": {"_type": "DEFINITION_ID", "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.every_construct.v1.0.0-alpha.1"},

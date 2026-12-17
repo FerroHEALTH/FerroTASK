@@ -12,9 +12,9 @@
 //! class's attribute name, so a field's pointer is its member's.
 
 use super::data::{DATA_REQUIREMENTS, NAME};
-use super::plans::{ORIGINAL_LANGUAGE, flag};
+use super::plans::flag;
+use super::resource::AUTHORED_RESOURCE;
 use super::spec::{Encoding, FieldSpec, NodeSpec, Part, SectionSpec, Shape, Specs};
-use super::values::DESCRIPTION_SECTION;
 use crate::locale::messages::Msg;
 
 pub mod cases;
@@ -98,121 +98,122 @@ static DECISION_MODULE: NodeSpec = NodeSpec {
     class: "DECISION_MODULE",
     label: Msg::KindModule,
     title: None,
-    parts: &[&Part {
-        fields: &[
-            FieldSpec::required(
-                "id",
-                Msg::AuthoringFieldDefinitionId,
-                Shape::Identifier,
-                Encoding::Wrapped("MODULE_ID"),
-            )
-            .help(Msg::AuthoringFieldDefinitionIdHelp),
-            FieldSpec::required(
-                "kind",
-                Msg::AuthoringFieldModuleKind,
-                Shape::Choice(&[
-                    ("calculator", Msg::AuthoringModuleCalculator),
-                    ("decision", Msg::AuthoringModuleDecision),
-                    ("library", Msg::AuthoringModuleLibrary),
-                ]),
-                Encoding::Text,
-            )
-            .starting("calculator"),
-            FieldSpec::identifier("language_version", Msg::AuthoringFieldLanguageVersion)
-                .starting("3.0.0-draft"),
-            RM_RELEASE,
-            ORIGINAL_LANGUAGE,
-            FieldSpec::optional(
-                "population",
-                Msg::AuthoringFieldPopulation,
-                Shape::Identifier,
-                Encoding::Text,
-            ),
-            FieldSpec::optional(
-                "intended_users",
-                Msg::AuthoringFieldIntendedUsers,
-                Shape::Identifier,
-                Encoding::Words,
-            )
-            .help(Msg::AuthoringFieldCodesHelp),
-            FieldSpec::optional(
-                "automation_ceiling",
-                Msg::AuthoringFieldAutomationCeiling,
-                Shape::Choice(CEILINGS),
-                Encoding::Text,
-            ),
-            lines("applicability", Msg::AuthoringFieldApplicability),
-        ],
-        sections: &[
-            DESCRIPTION_SECTION,
-            SectionSpec::member(
-                "lifecycle",
-                (Msg::AuthoringSectionLifecycle, Msg::AuthoringEmptyLifecycle),
-                &["LIFECYCLE_RECORD"],
-                false,
-            ),
-            list("inputs", Msg::AuthoringSectionInputs, &["INPUT_DEFINITION"]),
-            list(
-                "parameters",
-                Msg::AuthoringSectionParameters,
-                &["PARAMETER_DEFINITION"],
-            ),
-            list("imports", Msg::AuthoringSectionImports, &["MODULE_IMPORT"]),
-            DATA_REQUIREMENTS,
-            list(
-                "definitions",
-                Msg::AuthoringSectionDefinitions,
-                &["DEFINITION"],
-            ),
-            list(
-                "functions",
-                Msg::AuthoringSectionFunctions,
-                &["FUNCTION_DEFINITION"],
-            ),
-            list(
-                "decision_tables",
-                Msg::AuthoringSectionDecisionTables,
-                &["DECISION_TABLE"],
-            ),
-            list("rule_sets", Msg::AuthoringSectionRuleSets, &["RULE_SET"]),
-            SectionSpec::list(
-                "outputs",
-                (Msg::AuthoringSectionOutputs, Msg::AuthoringEmptyOutputs),
-                &["OUTPUT_DEFINITION"],
-                0,
-            ),
-            list(
-                "actions",
-                Msg::AuthoringSectionActions,
-                &["ACTION_DEFINITION"],
-            ),
-            list("cards", Msg::AuthoringSectionCards, &["CARD_DEFINITION"]),
-            list(
-                "evidence",
-                Msg::AuthoringSectionEvidence,
-                &["EVIDENCE_REFERENCE"],
-            ),
-            SectionSpec::member(
-                "terminology",
-                (
-                    Msg::AuthoringSectionTerminology,
-                    Msg::AuthoringEmptyTerminology,
+    parts: &[
+        &Part {
+            fields: &[
+                FieldSpec::required(
+                    "id",
+                    Msg::AuthoringFieldDefinitionId,
+                    Shape::Identifier,
+                    Encoding::Wrapped("MODULE_ID"),
+                )
+                .help(Msg::AuthoringFieldDefinitionIdHelp),
+                FieldSpec::required(
+                    "kind",
+                    Msg::AuthoringFieldModuleKind,
+                    Shape::Choice(&[
+                        ("calculator", Msg::AuthoringModuleCalculator),
+                        ("decision", Msg::AuthoringModuleDecision),
+                        ("library", Msg::AuthoringModuleLibrary),
+                    ]),
+                    Encoding::Text,
+                )
+                .starting("calculator"),
+                FieldSpec::identifier("language_version", Msg::AuthoringFieldLanguageVersion)
+                    .starting("3.0.0-draft"),
+                RM_RELEASE,
+                FieldSpec::optional(
+                    "population",
+                    Msg::AuthoringFieldPopulation,
+                    Shape::Identifier,
+                    Encoding::Text,
                 ),
-                &["MODULE_TERMINOLOGY"],
-                true,
-            ),
-            SectionSpec::member(
-                "dependencies",
-                (
-                    Msg::AuthoringSectionDependencies,
-                    Msg::AuthoringEmptyDependencies,
+                FieldSpec::optional(
+                    "intended_users",
+                    Msg::AuthoringFieldIntendedUsers,
+                    Shape::Identifier,
+                    Encoding::Words,
+                )
+                .help(Msg::AuthoringFieldCodesHelp),
+                FieldSpec::optional(
+                    "automation_ceiling",
+                    Msg::AuthoringFieldAutomationCeiling,
+                    Shape::Choice(CEILINGS),
+                    Encoding::Text,
                 ),
-                &["DEPENDENCY_MANIFEST"],
-                true,
-            ),
-            list("test_cases", Msg::AuthoringSectionTestCases, &["TEST_CASE"]),
-        ],
-    }],
+                lines("applicability", Msg::AuthoringFieldApplicability),
+            ],
+            sections: &[
+                SectionSpec::member(
+                    "lifecycle",
+                    (Msg::AuthoringSectionLifecycle, Msg::AuthoringEmptyLifecycle),
+                    &["LIFECYCLE_RECORD"],
+                    false,
+                ),
+                list("inputs", Msg::AuthoringSectionInputs, &["INPUT_DEFINITION"]),
+                list(
+                    "parameters",
+                    Msg::AuthoringSectionParameters,
+                    &["PARAMETER_DEFINITION"],
+                ),
+                list("imports", Msg::AuthoringSectionImports, &["MODULE_IMPORT"]),
+                DATA_REQUIREMENTS,
+                list(
+                    "definitions",
+                    Msg::AuthoringSectionDefinitions,
+                    &["DEFINITION"],
+                ),
+                list(
+                    "functions",
+                    Msg::AuthoringSectionFunctions,
+                    &["FUNCTION_DEFINITION"],
+                ),
+                list(
+                    "decision_tables",
+                    Msg::AuthoringSectionDecisionTables,
+                    &["DECISION_TABLE"],
+                ),
+                list("rule_sets", Msg::AuthoringSectionRuleSets, &["RULE_SET"]),
+                SectionSpec::list(
+                    "outputs",
+                    (Msg::AuthoringSectionOutputs, Msg::AuthoringEmptyOutputs),
+                    &["OUTPUT_DEFINITION"],
+                    0,
+                ),
+                list(
+                    "actions",
+                    Msg::AuthoringSectionActions,
+                    &["ACTION_DEFINITION"],
+                ),
+                list("cards", Msg::AuthoringSectionCards, &["CARD_DEFINITION"]),
+                list(
+                    "evidence",
+                    Msg::AuthoringSectionEvidence,
+                    &["EVIDENCE_REFERENCE"],
+                ),
+                SectionSpec::member(
+                    "terminology",
+                    (
+                        Msg::AuthoringSectionTerminology,
+                        Msg::AuthoringEmptyTerminology,
+                    ),
+                    &["MODULE_TERMINOLOGY"],
+                    true,
+                ),
+                SectionSpec::member(
+                    "dependencies",
+                    (
+                        Msg::AuthoringSectionDependencies,
+                        Msg::AuthoringEmptyDependencies,
+                    ),
+                    &["DEPENDENCY_MANIFEST"],
+                    true,
+                ),
+                list("test_cases", Msg::AuthoringSectionTestCases, &["TEST_CASE"]),
+            ],
+        },
+        &AUTHORED_RESOURCE,
+    ],
 };
 
 /// `LIFECYCLE_RECORD`.
@@ -469,6 +470,7 @@ pub const DECISION_MODULE_SPECS: Specs = Specs(&[
     cases::NODES,
     super::data::NODES,
     super::values::NODES,
+    super::resource::NODES,
     super::values::VALUES,
 ]);
 

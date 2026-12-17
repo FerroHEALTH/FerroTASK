@@ -176,6 +176,10 @@ pub struct SectionSpec {
     /// For a list, the fewest children it keeps; for a member, whether it
     /// must hold one when it is greater than zero.
     pub min: usize,
+    /// Whether the list is a BASE `Hash<String, V>` written as a JSON
+    /// object, each child giving its key in its `key` field and its value
+    /// in its `value` member.
+    pub keyed: bool,
 }
 
 impl SectionSpec {
@@ -194,6 +198,7 @@ impl SectionSpec {
             admits,
             list: true,
             min,
+            keyed: false,
         }
     }
 
@@ -213,6 +218,22 @@ impl SectionSpec {
             admits,
             list: false,
             min: if required { 1 } else { 0 },
+            keyed: false,
+        }
+    }
+
+    /// The hash `key` of the entry class `entry`, which must hold an entry
+    /// when `required`.
+    #[must_use]
+    pub const fn hash(
+        key: &'static str,
+        (label, empty): (Msg, Msg),
+        entry: &'static [&'static str],
+        required: bool,
+    ) -> Self {
+        Self {
+            keyed: true,
+            ..Self::list(key, (label, empty), entry, if required { 1 } else { 0 })
         }
     }
 }
@@ -237,7 +258,8 @@ pub struct NodeSpec {
     pub label: Msg,
     /// The field whose value names the node in its heading.
     pub title: Option<&'static str>,
-    /// The parts of its ancestors, the most general first, then its own.
+    /// The parts its class declares and inherits, in the order the form
+    /// draws them.
     pub parts: &'static [&'static Part],
 }
 
