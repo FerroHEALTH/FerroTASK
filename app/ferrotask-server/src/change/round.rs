@@ -9,6 +9,7 @@ use super::{
     unpositioned,
 };
 use crate::audit::cdr::Recorded;
+use crate::settings::snapshot::SettingsCache;
 use ferrohealth_smart::scope::ScopeSet;
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
@@ -135,29 +136,18 @@ impl<S: ChangeSink> ChangeLane<S> {
         Ok(polled)
     }
 
-    /// The reader the current settings name, if any.
-    pub(super) fn reader(&self) -> Option<Reader> {
-        let snapshot = self.settings.current().ok()?;
-        let name = snapshot.groups().cdr.change_feed_reader.clone()?;
-        Reader::new(&name).ok()
-    }
-
-    /// The bound on the deployment's AQL queries in flight the current
-    /// settings name.
+    /// The bound on the deployment's AQL queries in flight the `cdr`
+    /// settings in force name.
     fn in_flight(&self) -> u32 {
-        self.settings
-            .current()
-            .map_or(1, |snapshot| snapshot.groups().cdr.poll_in_flight)
+        self.settings.in_force(|groups| groups.cdr.poll_in_flight)
     }
 
-    /// The round interval the current settings name.
     /// The backoff of the `poll_interval_seconds` in force, at least one
     /// second.
     pub(super) fn rounds(&self) -> Backoff {
         let seconds = self
             .settings
-            .current()
-            .map_or(60, |snapshot| snapshot.groups().cdr.poll_interval_seconds);
+            .in_force(|groups| groups.cdr.poll_interval_seconds);
         Backoff::rounds(NonZeroU64::new(u64::from(seconds)).unwrap_or(NonZeroU64::MIN))
     }
 
@@ -247,5 +237,68 @@ impl<S: ChangeSink> ChangeLane<S> {
             feed::record_floor(self.store.pool(), domain, first).await?;
         }
         Ok(feed::position(self.store.pool(), domain).await?)
+    }
+}
+
+/// The reader the `cdr` settings in force name, if any.
+///
+/// The settings validation refuses a name that names no reader, so a stored
+/// name that does not read is a defect the lane reports, never a fallback
+/// to the AQL poll.
+///
+/// # Errors
+///
+/// Returns [`RoundError::Reader`] when the stored name names no reader.
+pub(super) fn reader(settings: &SettingsCache) -> Result<Option<Reader>, RoundError> {
+    settings
+        .in_force(|groups| groups.cdr.change_feed_reader.clone())
+        .map(|name| Reader::new(&name).map_err(RoundError::Reader))
+        .transpose()
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrotask_operator_api::settings::schema::Groups;
+
+    use super::{RoundError, reader};
+    use crate::settings::snapshot::SettingsCache;
+
+    fn naming(name: Option<&str>) -> Groups {
+        let mut groups = Groups::default();
+        groups.cdr.change_feed_reader = name.map(str::to_owned);
+        groups
+    }
+
+    #[tokio::test]
+    async fn a_stored_reader_name_names_the_reader() {
+        let settings = SettingsCache::unread().await;
+        settings.serve(naming(Some("ferrotask-1")));
+        let named = reader(&settings).unwrap();
+        assert_eq!(
+            Some("ferrotask-1"),
+            named.as_ref().map(ferrotask_cdr::feed::Reader::as_str)
+        );
+    }
+
+    #[tokio::test]
+    async fn no_stored_reader_name_names_no_reader() {
+        let settings = SettingsCache::unread().await;
+        settings.serve(naming(None));
+        assert!(
+            reader(&settings).unwrap().is_none(),
+            "the lane polls by AQL"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stored_reader_name_that_names_no_reader_is_a_typed_error() {
+        let settings = SettingsCache::unread().await;
+        for bad in ["", "Ferrotask", "a_b", "1abc"] {
+            settings.serve(naming(Some(bad)));
+            assert!(
+                matches!(reader(&settings), Err(RoundError::Reader(_))),
+                "{bad:?} is refused, never read as no reader"
+            );
+        }
     }
 }

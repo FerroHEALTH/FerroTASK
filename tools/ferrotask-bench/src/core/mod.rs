@@ -42,6 +42,7 @@ use ferrotask_server::journal::Lane;
 use ferrotask_server::scheduler::{
     Applied, EffectError, EffectFuture, FetchFuture, Scheduler, Service, TimerEffect,
 };
+use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::clock;
 use ferrotask_store::executor;
 use ferrotask_store::scope::{self};
@@ -264,10 +265,11 @@ struct Shared {
     service: Service,
 }
 
-/// One replica: its pool and its scheduler.
+/// One replica: its pool, its scheduler and the settings it has read.
 struct Replica {
     store: Store,
     scheduler: Scheduler,
+    settings: Arc<SettingsCache>,
 }
 
 /// A replica over a pool of its own, as one `serve` process holds,
@@ -298,7 +300,13 @@ async fn replica(
         ),
     });
     let scheduler = Scheduler::new(store.clone(), lane, name.to_owned(), effect);
-    Ok(Replica { store, scheduler })
+    let settings = SettingsCache::new(store.clone());
+    settings.refresh().await;
+    Ok(Replica {
+        store,
+        scheduler,
+        settings,
+    })
 }
 
 /// The service identity over a CDR the burst's effects never call: a

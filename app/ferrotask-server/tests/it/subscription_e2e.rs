@@ -18,6 +18,7 @@
 use std::sync::Arc;
 
 use axum::http::StatusCode;
+use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::subscription::Deliveries;
 use ferrotask_store::event_subscription::{self, NewSubscription};
 use ferrotask_store::history::{self, EventTarget};
@@ -257,7 +258,9 @@ async fn an_event_recorded_while_the_delivery_lane_rests_is_delivered_at_once() 
     let kek = Arc::new(Kek::new("kek-a", &[0x4b; 32]).unwrap());
     let lane = Deliveries::new(stores.application.clone(), kek, &peer.tls).unwrap();
     let (stop, stopped) = tokio::sync::watch::channel(false);
-    let running = tokio::spawn(lane.run(stopped));
+    let settings = SettingsCache::new(stores.application.clone());
+    settings.refresh().await;
+    let running = tokio::spawn(lane.run(settings, stopped));
     tokio::time::sleep(std::time::Duration::from_secs(3)).await;
 
     let filter: SubscriptionFilter = serde_json::from_value(json!({

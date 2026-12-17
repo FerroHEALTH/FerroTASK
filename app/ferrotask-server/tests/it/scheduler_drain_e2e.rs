@@ -407,7 +407,10 @@ async fn a_tick_that_stops_at_its_limit_says_so_and_run_drains_the_backlog() {
 
     let late = fleet(&stores, &plan, backlog, "2020-01-01T00:00:00Z", &[]).await;
     let (stop, stopping) = watch::channel(false);
-    let looping = tokio::spawn(scheduler.run(stopping));
+    let looping = tokio::spawn(scheduler.run(
+        crate::support::read_settings(&stores.application).await,
+        stopping,
+    ));
     tokio::time::timeout(Duration::from_secs(120), async {
         while fired(&stores, &late).await < i64::try_from(backlog).unwrap() {
             tokio::time::sleep(Duration::from_millis(50)).await;

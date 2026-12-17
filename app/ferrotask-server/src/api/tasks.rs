@@ -39,9 +39,10 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::api::binding::{self, Created, Prefer, Tag};
+use crate::api::error::executor::executor_error;
 use crate::api::error::{ApiError, proc};
 use crate::api::external;
-use crate::api::{Api, Principal, Shared, executor_error, not_found, uid};
+use crate::api::{Api, Principal, Shared, not_found, uid};
 use crate::settings::rights::Role;
 use crate::task::{self, Performed, PerformerCommit, Request, TaskError};
 

@@ -28,9 +28,22 @@
         },
         "purpose": "Use every construct of the decision module form, for tests only.",
         "use": "Tests of the console's authoring forms.",
-        "misuse": "Not for clinical use."
+        "misuse": "Not for clinical use.",
+        "keywords": [
+          "synthetic"
+        ],
+        "other_details": {
+          "title": "Every construct"
+        }
       }
-    ]
+    ],
+    "title": "Every construct",
+    "copyright": "Synthetic copyright statement",
+    "licence": "Synthetic licence statement",
+    "custodian_organisation": "Example",
+    "other_details": {
+      "audience": "tests"
+    }
   },
   "lifecycle": {
     "_type": "LIFECYCLE_RECORD",
@@ -527,6 +540,208 @@
             "text": "Since"
           }
         ]
+      },
+      {
+        "_type": "TERM_SET",
+        "language": "nl",
+        "terms": [
+          {
+            "_type": "TERM",
+            "code": "population_text",
+            "text": "Synthetic test subjects"
+          },
+          {
+            "_type": "TERM",
+            "code": "users_tests",
+            "text": "The console's tests"
+          },
+          {
+            "_type": "TERM",
+            "code": "extra",
+            "text": "Extra points"
+          },
+          {
+            "_type": "TERM",
+            "code": "threshold",
+            "text": "Threshold"
+          },
+          {
+            "_type": "TERM",
+            "code": "notes",
+            "text": "Synthetic notes"
+          },
+          {
+            "_type": "TERM",
+            "code": "text",
+            "text": "Note text"
+          },
+          {
+            "_type": "TERM",
+            "code": "base_score",
+            "text": "Base score"
+          },
+          {
+            "_type": "TERM",
+            "code": "doubled",
+            "text": "Doubled"
+          },
+          {
+            "_type": "TERM",
+            "code": "points",
+            "text": "Points"
+          },
+          {
+            "_type": "TERM",
+            "code": "advice",
+            "text": "Advice"
+          },
+          {
+            "_type": "TERM",
+            "code": "high_score",
+            "text": "High score"
+          },
+          {
+            "_type": "TERM",
+            "code": "total",
+            "text": "Total"
+          },
+          {
+            "_type": "TERM",
+            "code": "advice_card",
+            "text": "Advice card"
+          },
+          {
+            "_type": "TERM",
+            "code": "card_summary",
+            "text": "Consider a follow-up."
+          },
+          {
+            "_type": "TERM",
+            "code": "card_detail",
+            "text": "The synthetic score is high.",
+            "description": "Synthetic detail."
+          },
+          {
+            "_type": "TERM",
+            "code": "source_label",
+            "text": "Synthetic guideline"
+          },
+          {
+            "_type": "TERM",
+            "code": "suggestion_label",
+            "text": "Plan a follow-up"
+          },
+          {
+            "_type": "TERM",
+            "code": "link_label",
+            "text": "Read the guideline"
+          },
+          {
+            "_type": "TERM",
+            "code": "reason_declined",
+            "text": "Declined"
+          },
+          {
+            "_type": "TERM",
+            "code": "synthetic_citation",
+            "text": "A synthetic citation."
+          },
+          {
+            "_type": "TERM",
+            "code": "note_texts",
+            "text": "Note texts"
+          },
+          {
+            "_type": "TERM",
+            "code": "high",
+            "text": "High"
+          },
+          {
+            "_type": "TERM",
+            "code": "score",
+            "text": "Score"
+          },
+          {
+            "_type": "TERM",
+            "code": "row_high",
+            "text": "High row"
+          },
+          {
+            "_type": "TERM",
+            "code": "row_low",
+            "text": "Low row"
+          },
+          {
+            "_type": "TERM",
+            "code": "synthetic",
+            "text": "Synthetic codes"
+          },
+          {
+            "_type": "TERM",
+            "code": "synthetic_set",
+            "text": "Synthetic set"
+          },
+          {
+            "_type": "TERM",
+            "code": "note_action",
+            "text": "Draft a note"
+          },
+          {
+            "_type": "TERM",
+            "code": "follow_up",
+            "text": "Follow up"
+          },
+          {
+            "_type": "TERM",
+            "code": "seed_notes",
+            "text": "Seed notes"
+          },
+          {
+            "_type": "TERM",
+            "code": "note",
+            "text": "Note"
+          },
+          {
+            "_type": "TERM",
+            "code": "weight",
+            "text": "Weight"
+          },
+          {
+            "_type": "TERM",
+            "code": "flagged",
+            "text": "Flagged"
+          },
+          {
+            "_type": "TERM",
+            "code": "label",
+            "text": "Label"
+          },
+          {
+            "_type": "TERM",
+            "code": "sex",
+            "text": "Sex"
+          },
+          {
+            "_type": "TERM",
+            "code": "seen_on",
+            "text": "Seen on"
+          },
+          {
+            "_type": "TERM",
+            "code": "seen_at",
+            "text": "Seen at"
+          },
+          {
+            "_type": "TERM",
+            "code": "seen_time",
+            "text": "Seen time"
+          },
+          {
+            "_type": "TERM",
+            "code": "since",
+            "text": "Since"
+          }
+        ]
       }
     ],
     "code_systems": [
@@ -733,6 +948,36 @@
           "expression": "note"
         }
       ]
+    }
+  ],
+  "uid": {
+    "_type": "UUID",
+    "value": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+  },
+  "is_controlled": true,
+  "annotations": {
+    "_type": "RESOURCE_ANNOTATIONS",
+    "documentation": {
+      "en": {
+        "/outputs/0": {
+          "note": "A synthetic annotation."
+        }
+      }
+    }
+  },
+  "translations": [
+    {
+      "_type": "TRANSLATION_DETAILS",
+      "language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "nl"
+      },
+      "author": {
+        "name": "Synthetic Translator"
+      },
+      "accreditation": "Synthetic accreditation",
+      "version_last_translated": "0.1.0-alpha.1"
     }
   ]
 }

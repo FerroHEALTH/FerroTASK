@@ -167,7 +167,13 @@ async fn a_definition_using_every_construct_composes_to_its_json_and_saves() {
 /// A field of each construct of the work plan form, in the definition that
 /// uses every construct.
 const PLAN_FIELDS: &[&str] = &[
+    "/uid",
+    "/is_controlled",
+    "/description/copyright",
     "/description/details/0/use",
+    "/description/details/0/keywords",
+    "/translations/0/accreditation",
+    "/translations/0/other_contributors",
     "/context/0/initial/expression",
     "/context/4/is_mandatory",
     "/context/6/output",

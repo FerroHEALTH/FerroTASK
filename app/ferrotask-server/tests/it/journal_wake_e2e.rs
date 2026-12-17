@@ -52,7 +52,8 @@ async fn an_entry_another_lane_writes_is_published_on_its_notification() {
     let cache = SettingsCache::new(stores.application.clone());
     cache.refresh().await;
     let publisher = stores.lane(&stores.application);
-    let following = tokio::spawn(Arc::clone(&publisher).follow(cache));
+    let (_stop, stopped) = tokio::sync::watch::channel(false);
+    let following = tokio::spawn(Arc::clone(&publisher).follow(cache, stopped));
     assert!(
         drained(&stores, Duration::from_secs(10)).await,
         "the first pass publishes what is there"

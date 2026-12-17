@@ -31,6 +31,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::scheduler::TICK;
+use crate::settings::snapshot::SettingsCache;
 use crate::wake::Wake;
 
 /// The most deliveries one round claims.
@@ -107,13 +108,27 @@ impl Deliveries {
         Ok(Self { store, kek, client })
     }
 
-    /// Runs a round, then sleeps until the next delivery falls due, at most
-    /// a minute, woken early when an event is recorded, a subscription or
-    /// an execution is added or a delivery retimed, until `stop` is set;
-    /// it returns once the round in hand has committed or rolled back. A
-    /// failed round is tried again after [`TICK`].
-    pub async fn run(self, mut stop: tokio::sync::watch::Receiver<bool>) {
-        let wake = Wake::follow(&self.store, ferrotask_store::wake::DELIVERY, TICK);
+    /// Runs a round once `settings` are read, then sleeps until the next
+    /// delivery falls due, at most a minute, woken early when an event is
+    /// recorded, a subscription or an execution is added or a delivery
+    /// retimed, until `stop` is set; it returns once the round in hand has
+    /// committed or rolled back. A failed round is tried again after
+    /// [`TICK`].
+    pub async fn run(
+        self,
+        settings: Arc<SettingsCache>,
+        mut stop: tokio::sync::watch::Receiver<bool>,
+    ) {
+        let Some(wake) = Wake::after_first_read(
+            ferrotask_store::wake::DELIVERY,
+            settings.read(),
+            &mut stop,
+            &self.store,
+        )
+        .await
+        else {
+            return;
+        };
         let mut rest = Duration::ZERO;
         while wake.rest(rest, &mut stop).await {
             rest = match self.round().await {
@@ -246,19 +261,19 @@ impl Deliveries {
     }
 }
 
-/// Starts the delivery lane over `store` when `outbound` names the roots
+/// Starts the delivery lane over `store`, once `settings` are read, when `outbound` names the roots
 /// its posts verify and `kek` opens the sealed history; `None`, logged,
 /// otherwise, and no subscription is taken.
 #[must_use]
 pub fn start(
-    store: &Store,
+    (store, settings): (&Store, &Arc<SettingsCache>),
     outbound: Option<&rustls::ClientConfig>,
     kek: Option<Arc<Kek>>,
     stop: tokio::sync::watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
     let (tls, kek) = outbound.zip(kek)?;
     match Deliveries::new(store.clone(), kek, tls) {
-        Ok(lane) => Some(tokio::spawn(lane.run(stop))),
+        Ok(lane) => Some(tokio::spawn(lane.run(Arc::clone(settings), stop))),
         Err(error) => {
             tracing::error!(error = %error, "the subscription delivery lane does not build; no subscription is taken");
             None
@@ -298,4 +313,29 @@ fn item_of<'a>(items: &BTreeMap<String, &'a str>, event: &'a ExecutionEvent) -> 
             .and_then(|change| change.get("item_id"))
             .and_then(|value| value.as_str())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use ferrotask_store::seal::Kek;
+
+    use crate::settings::snapshot::{SettingsCache, assert_waits_for_the_first_read};
+
+    use super::Deliveries;
+
+    #[tokio::test]
+    async fn the_delivery_lane_runs_no_round_before_the_first_read() {
+        let cache = SettingsCache::unread().await;
+        let tls = ferrotask_cdr::adapter::client_tls(rustls::RootCertStore::empty()).unwrap();
+        let lane = Deliveries::new(
+            cache.store().clone(),
+            Arc::new(Kek::new("kek-a", &[0x4b; 32]).unwrap()),
+            &tls,
+        )
+        .unwrap();
+        let (stopping, stop) = tokio::sync::watch::channel(false);
+        assert_waits_for_the_first_read(&cache, &stopping, lane.run(Arc::clone(&cache), stop));
+    }
 }

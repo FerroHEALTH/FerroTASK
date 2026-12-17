@@ -1,14 +1,28 @@
 {
   "_type": "TASK_DEFINITION",
   "original_language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"},
+  "uid": {"_type": "UUID", "value": "1c2e4a6b-8d0f-4a1b-b3c5-d7e9f1a3b5c7"},
+  "is_controlled": false,
+  "annotations": {
+    "_type": "RESOURCE_ANNOTATIONS",
+    "documentation": {"en": {"/call": {"note": "A synthetic annotation."}}}
+  },
+  "translations": [{
+    "_type": "TRANSLATION_DETAILS",
+    "language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "de"},
+    "author": {"name": "Synthetic Translator"}
+  }],
   "description": {
     "_type": "RESOURCE_DESCRIPTION",
     "original_author": {"name": "Synthetic Author"},
     "lifecycle_state": "development",
+    "licence": "Synthetic licence statement",
+    "references": {"1": "A synthetic reference."},
     "details": [{
       "_type": "RESOURCE_DESCRIPTION_ITEM",
       "language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"},
-      "purpose": "Use every construct of the task definition form, for tests only."
+      "purpose": "Use every construct of the task definition form, for tests only.",
+      "keywords": ["synthetic"]
     }]
   },
   "definition_id": {"_type": "DEFINITION_ID", "value": "org.example.hospital::openEHR-PROC-TASK_DEFINITION.every_construct.v1.0.0-alpha.1"},
