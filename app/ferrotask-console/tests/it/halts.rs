@@ -10,7 +10,7 @@ use http::StatusCode;
 use wiremock::matchers::{body_string_contains, header, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
-use crate::support::{Console, FIRST_TOKEN, bearer};
+use crate::support::{Console, FIRST_TOKEN, bearer, marked_entries};
 
 /// The id of the synthetic held commit point.
 pub(crate) const COMMIT: &str = "5b0e1c7a-0000-4000-8000-00000000d001";
@@ -190,4 +190,14 @@ async fn releasing_a_held_point_posts_its_decision() {
         "/halts?done=released",
         crate::support::header(&response, "location")
     );
+}
+
+#[tokio::test]
+async fn a_refused_halt_draws_its_page_under_halts_in_the_navigation() {
+    let console = Console::start().await;
+    mount_halts(&console).await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (response, body) = console.post("/halts/set", &cookie, &[("reason", "")]).await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, response.status());
+    assert_eq!(vec!["/halts"], marked_entries(&body));
 }

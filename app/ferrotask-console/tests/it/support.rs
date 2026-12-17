@@ -453,3 +453,17 @@ fn first_cookie(response: &Response<()>) -> String {
         .expect("a cookie")
         .to_owned()
 }
+
+/// The addresses of the navigation entries `body` marks as the current
+/// page, in the order the page draws them.
+pub(crate) fn marked_entries(body: &str) -> Vec<&str> {
+    body.split("<a href=\"")
+        .skip(1)
+        .filter_map(|anchor| {
+            let tag = anchor.split_once('>')?.0;
+            (tag.contains("aria-current=\"page\"") && tag.contains("class=\"fui-nav-entry\""))
+                .then(|| tag.split_once('"').map(|(href, _)| href))
+                .flatten()
+        })
+        .collect()
+}

@@ -12,6 +12,7 @@ This chapter gives one exact definition for every temporal operation a module ca
 * *Instants* compare on the UTC time line. A date-time from data that carries an offset is that instant. A date-time with no offset is a civil date-time and is read in the evaluation zone.
 * *Leap seconds* are not counted: every UTC day has 86 400 seconds, as POSIX time counts them.
 * *A calendar date* of a date-time is its civil date in the evaluation zone (`date_of`), except where this chapter says otherwise.
+* *A date has no zone.* An `Iso8601_date` or a `DV_DATE` is a civil date and carries no offset: BASE at the pin of the preface defines `timezone()` on `Iso8601_date_time` and `Iso8601_time` only (SPECPR-426). Where a date meets an instant, it is read as its whole day in the evaluation zone.
 * *Dates and date-times do not mix.* An operation that takes two temporal points SHALL be given two dates or two date-times; a mix is refused at load. `date_of` converts. The one place a date meets a date-time is an anchor time against a window, below.
 
 == Partial dates and times
