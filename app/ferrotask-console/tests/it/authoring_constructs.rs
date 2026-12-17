@@ -359,6 +359,7 @@ const RM_MODULE_FIELDS: &[&str] = &[
     "/test_cases/0/compositions/0/composer/name",
     "/test_cases/0/compositions/0/context/setting/defining_code/code_string",
     "/test_cases/0/compositions/0/content/0/data/origin/value",
+    "/test_cases/0/inputs/4/value/terminology_version",
 ];
 
 #[tokio::test]

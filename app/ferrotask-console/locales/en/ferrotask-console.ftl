@@ -1372,6 +1372,8 @@ authoring-field-target-id = Target item
 authoring-field-target-plan = Target task plan
 # The label of a terminology.
 authoring-field-terminology-id = Terminology
+# The label of the version of a terminology a code is taken from.
+authoring-field-terminology-version = Terminology version
 # The help under a time of day.
 authoring-field-time-help = An ISO 8601 time, such as 08:00:00.
 # The label of a time of day.

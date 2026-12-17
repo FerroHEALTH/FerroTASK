@@ -230,6 +230,12 @@ pub static TERMINOLOGY_CODE: NodeSpec = NodeSpec {
     parts: &[&Part {
         fields: &[
             FieldSpec::identifier("terminology_id", Msg::AuthoringFieldTerminologyId),
+            FieldSpec::optional(
+                "terminology_version",
+                Msg::AuthoringFieldTerminologyVersion,
+                Shape::Identifier,
+                Encoding::Text,
+            ),
             FieldSpec::identifier("code_string", Msg::AuthoringFieldCode),
             FieldSpec::optional(
                 "uri",
