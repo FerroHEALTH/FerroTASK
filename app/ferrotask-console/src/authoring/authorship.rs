@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! Who wrote a definition and the version it is authored under: its
-//! authorship, the lifecycle state its identifier's version modifier
-//! requires, and the identifier a new version is offered under.
+//! Who wrote a definition and the lifecycle state its identifier requires,
+//! both of which the console writes into the description itself.
 
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;

@@ -30,9 +30,8 @@ use ferrotask_operator_api::settings::schema::ArtefactKind;
 use http::StatusCode;
 
 use crate::app::{Drawn, framed_page};
-use crate::authoring::authorship::{self, Authorship};
-use crate::authoring::findings;
-use crate::authoring::{self, Authored, spec};
+use crate::authoring::authorship::{Authorship, next_version};
+use crate::authoring::{Authored, definition, dry_run, spec};
 use crate::client::CallError;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
@@ -192,8 +191,8 @@ pub async fn edit(visit: Visit, Path(id): Path<String>) -> Response {
             .ok()
             .and_then(|typed| Authored::of_class(&typed.class)),
     };
-    let next = authorship::next_version(&read.artefact.declared_id);
-    let opened = form.map(|form| (form, authoring::open(form, json, Some(&next))));
+    let next = next_version(&read.artefact.declared_id);
+    let opened = form.map(|form| (form, definition::open(form, json, Some(&next))));
     match opened {
         Some((form, Ok(root))) => page(&visit, Sheet::new(form, &root, Some(&id))),
         Some((_, Err(_))) | None => uncovered(&visit, &id),
@@ -323,27 +322,27 @@ async fn checked(
         sheet.findings = findings;
         page(visit, sheet)
     };
-    let body = match authoring::compose(form, root, &authorship) {
+    let body = match definition::compose(form, root, &authorship) {
         Ok(body) => body,
         Err(unplaced) => {
             let findings = unplaced
                 .into_iter()
                 .map(|place| {
-                    findings::finding(place.pointer.to_string(), "", tr(locale, place.words))
+                    dry_run::finding(place.pointer.to_string(), "", tr(locale, place.words))
                 })
                 .collect();
             return refusing(findings, root);
         }
     };
     // NOTE: no specification governs this: our own design; the form is drawn again from the canonical JSON sent, so each pointer the server answers names the place it names in the form.
-    let canonical = authoring::open(form, body.get(), None).unwrap_or_else(|_| root.clone());
+    let canonical = definition::open(form, body.get(), None).unwrap_or_else(|_| root.clone());
     let report = match client.validate(&visit.token, &body).await {
         Ok(report) => report,
         Err(error) => return refused(visit, &error),
     };
-    let findings: Vec<TreeFinding> = findings::findings(&report)
+    let findings: Vec<TreeFinding> = dry_run::findings(&report)
         .into_iter()
-        .map(|(pointer, code, words)| findings::finding(pointer, &code, tr(locale, words)))
+        .map(|(pointer, code, words)| dry_run::finding(pointer, &code, tr(locale, words)))
         .collect();
     if !findings.is_empty() {
         return refusing(findings, &canonical);
@@ -369,7 +368,7 @@ async fn checked(
             let findings = codes
                 .iter()
                 .map(|code| {
-                    findings::finding(String::new(), code, tr(locale, Msg::AuthoringFindingLoad))
+                    dry_run::finding(String::new(), code, tr(locale, Msg::AuthoringFindingLoad))
                 })
                 .collect();
             refusing(findings, &canonical)

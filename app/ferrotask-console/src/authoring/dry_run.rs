@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The findings of a dry run, drawn on the tree form's fields.
+//! The findings of a dry run's validation report, in the console's words.
 
 use ferrohealth_ui::view::code::Gravity;
 use ferrohealth_ui::view::tree_form::TreeFinding;
