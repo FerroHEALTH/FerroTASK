@@ -22,7 +22,7 @@ the design of record. Its sources are:
 Every decision below names its ground. Where a specification is silent, the
 decision is labelled "no specification governs this: FerroTASK's own design". Where a
 specification contradicts itself or another source, the contradiction is
-named and listed in section 21 as an upstream report. The official sources
+filed as an upstream report (section 21). The official sources
 lead: where this document adds what no source asks for, or disagrees with
 one, the source wins and this document changes.
 
@@ -2886,7 +2886,7 @@ unreadable), `conflict` `409` (refused by the state), `lost-in-restore`
 | Resource | Routes |
 |---|---|
 | Definitions | one tree, `/definition/{id}`, for work plan and task definitions and decision modules, each route checked in the `plan-` or `module-` family by the artefact's kind: `POST /definition` loads either, its kind read from the content's `_type` (the PROC draft's `load_definition`, the CDS load of section 6.8), one identifier holding one artefact of either kind, `POST /definition?dry_run=true` validates either without storing (the PROC draft's `validate_definition`, the CDS draft's `validate_module`), answering the `VALIDATION_REPORT` of every rule or `L-` code with its JSON pointer, `GET /definition` lists both, sorted by a `sort` key from its closed set (`uploaded`, `definition`, `kind`) in an `order`, `GET /definition/{id}` reads with its content hash and lifecycle state in its tag, and with `view=load_report` the automation policy's report, and `PUT .../lifecycle_state` moves either under `If-Match` |
-| Approvals and grants | records about an artefact, under its path so its family's scope covers them: `POST /definition/{id}/approval` of a row by its `_type`: an `APPROVAL` with the confirmed action classes, an `AUTOMATION_GRANT` on a module naming the `score` outputs it covers, and a `GRANT_WITHDRAWAL` naming a grant under `If-Match`, which keeps the grant and its withdrawal; `GET .../approval` lists every row and `.../approval/{row}` reads one (a grant's row is `grant-{n}`), and `POST .../retirement` with its reason and risk reference retires the artefact (section 25.10) and keeps it readable; each a separate person from the uploader, the authors and the deployer where section 10.2 says so |
+| Approvals and grants | records about an artefact, under its path so its family's scope covers them: `POST /definition/{id}/approval` of a row by its `_type`: an `APPROVAL` with the confirmed action classes, an `AUTOMATION_GRANT` naming the `score` outputs of a module or the tasks of a work plan whose patient-derived priority it covers (the governance profile, "Grants on plans"), and a `GRANT_WITHDRAWAL` naming a grant under `If-Match`, which keeps the grant and its withdrawal; `GET .../approval` lists every row and `.../approval/{row}` reads one (a grant's row is `grant-{n}`), and `POST .../retirement` with its reason and risk reference retires the artefact (section 25.10) and keeps it readable; each a separate person from the uploader, the authors and the deployer where section 10.2 says so |
 | Deployments | `POST /deployment`, `GET` and `PUT /deployment/{deployment_id}`, `GET .../history` and `DELETE /deployment/{version_uid}`, which withdraws it, versioned as an ITS-REST `COMPOSITION`, each authorised under the scope of the deployed definition's kind, `module-` for a decision module and `plan-` for a work plan, a module's answering the CDS binding's codes (the governance profile, `docs/governance/ferrohealth_governance_profile.adoc`, "Deployments"; section 8.1) |
 | Work plan executions | `POST /work_plan_execution` (an individual subject's EHR in `openehr-ehr-id`, or a group subject), `GET` and `PUT` by uid, `POST .../status` for `activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution` and `mark_execution_in_error`, `POST .../notification`, `GET .../history` (by sequence or history segment) and `.../history/{sequence}`, `GET /work_plan_execution` the one search, by the `POPULATION_FILTER` members and `ehr_id`, answering `query_population` under `view=population`, and `GET /task_plan_execution/{uid}` (sections 7.2, 7.5, 7.8 and 8.4) |
 | Groups | `GET /group_execution/{uid}`, `POST .../branch_choice`, `POST .../discretionary_item` (section 7.4) |
@@ -2897,7 +2897,7 @@ unreadable), `conflict` `409` (refused by the state), `lost-in-restore`
 | Callbacks | `POST /callback_notification` with a `CALLBACK_NOTIFICATION` from a configured system, authenticated as that system, matched by `correlation_id` alone and accepted only from the dispatch's target (7.6) |
 | Evaluations | `POST /evaluation` (`evaluate` for the EHR its `subject` names, with the composition being edited as a draft input: `201` and the result for a request that names its module and whose result is kept, `200` and the result alone when it is not, `200` and one `EVALUATION_ANSWER` per bound deployment for a request with only a `context.trigger`), `GET /evaluation/{uid}` (`get_result` for a caller who reads that EHR, and `?view=explanation`), `GET /deployment` (the descriptors of the deployments that bind a trigger), `POST /decision_record/{uid}/feedback` and `GET /definition/{id}?view=data_requirement` (master10); a deployment's `TRIGGER_BINDING`s choose what a trigger evaluates and what discovery lists |
 | Decision records and contests | `GET /decision_record/{uid}` (11.4); `GET /unattended_act?ehr_id=` and `GET /unattended_act/{uid}` by the act's own `UNATTENDED_ACT_RECORD.uid` (master10), `POST .../contest` and `.../contest/{cid}/review` under `If-Match` with the contest's tag (section 10.2, GDPR Art 22(3)) |
-| Settings, user mapping, halts | `GET /setting` and `GET /setting/{group}`, the group's settings version in its tag, the group `user_mapping` holding the user mappings; a change to a setting or a user mapping is a `change_request` decided by a second person (`POST /change_request` naming the group and its new value, under `If-Match` on a setting group's tag, `GET /change_request`, `POST /change_request/{id}/decision`, `DELETE /change_request/{id}` by its proposer; a user mapping's request is named by the mapping's UUID, a setting's by an integer, and a user mapping proposal is never refused or withdrawn, a later proposal replaces it); `POST /halt`, `GET` and `DELETE /halt/{id}` with `id` `global` or an artefact's complete identifier and a release's reason in `openehr-audit-details`, `GET /halt` listing the held commit points and `POST /held_commit/{commit_id}/decision`, and safe mode as the halt `safe_mode`, lifted by its `DELETE` (sections 11.3, 25.1, 25.10, 25.11) |
+| Settings, user mapping, halts | `GET /setting` and `GET /setting/{group}`, the group's settings version in its tag, the group `user_mapping` holding the user mappings; a change to a setting or a user mapping is a `change_request`, effective at once in the classes section 25.11 lets one person change and otherwise decided by a second person (`POST /change_request` naming the group and its new value, under `If-Match` on a setting group's tag, `GET /change_request`, `POST /change_request/{id}/decision`, `DELETE /change_request/{id}` by its proposer; a user mapping's request is named by the mapping's UUID, a setting's by an integer, and a user mapping proposal is never refused or withdrawn, a later proposal replaces it); `POST /halt`, `GET` and `DELETE /halt/{id}` with `id` `global` or an artefact's complete identifier and a release's reason in `openehr-audit-details`, `GET /halt` listing the held commit points and `POST /held_commit/{commit_id}/decision`, and safe mode as the halt `safe_mode`, lifted by its `DELETE` (sections 11.3, 25.1, 25.10, 25.11) |
 | Subscriptions | `POST /subscription` with a `SUBSCRIPTION`, `GET` and `DELETE /subscription/{uid}` under `If-Match`, which records `ended_time` and keeps it (PROC draft, "Event subscription"). A subscription needs `admin-subscription` and the subscriber's `execution-<definitionId>.r` for every definition its filter can match (`execution-*.r` when it names neither a definition nor an execution); each subject of the filter is stored by its EHR's key, its `PARTY_REF` sealed under that key, so an erasure takes it out. The delivery lane posts one `EVENT_DELIVERY` per execution to the `https` endpoint, verified against `[credentials.outbound] trust_roots_file`, from the event after the last one recorded before the subscription was made (or from `from_sequence`), in sequence order, and retries each until a `2xx` answer, at least once (rule R17); without `[credentials.outbound]` no subscription is taken |
 
 Outside the binding stay CDS Hooks 2.0.1 under `{base}/cds-services` with
@@ -3421,116 +3421,159 @@ record is built: FerroTASK's own design, in FerroBRIDGE's shape.
 ## 12. The console
 
 `app/ferrotask-console` is its own binary and image (#90) with two areas:
-**definitions**, where an author writes and reads work plans, task
-definitions and decision modules, and **operations**, where an operator
-runs the service. It is a client of FerroTASK's APIs only, built as
-FerroUI's consumer guide (`docs/consoles.md` at the tag of the
-`ferrohealth-ui` pin) says a console builds:
+**definitions**, where an author writes and reads work plans, task definitions
+and decision modules, and **operations**, where an operator runs the service.
+Its top bar has four entries: Definitions opens the definitions area;
+Executions, Operations and Settings open the parts of the operations area. It
+is a client of FerroTASK's APIs only, built as FerroUI's consumer guide and
+console rules (at the tag of the `ferrohealth-ui` pin) say: pages drawn whole
+on the server from FerroUI components, complete without script, with nothing
+of its own, under the CSP `default-src 'self'; script-src 'self'; style-src
+'self'`. A boundary test holds `ferrotask-operator-api` as the one workspace
+crate it links; the draft models come from the published `openehr-proc` and
+`openehr-cds`, and a definition travels as the draft's JSON.
 
-- each request read once and its page drawn whole from FerroUI components,
-  with no script, component or icon of its own (a missing part is FerroUI's);
-- a form that changes state answers `303 See Other` with a flash; one that
-  changes nothing, such as a refused change, answers its own post with the
-  page, the posted fields and the failing field paths;
-- a listing posts its page, size and sort, out of the URL (FerroUI's
-  console rules, §0);
-- no WebAssembly, no npm, and the CSP `default-src 'self'; script-src 'self';
-  style-src 'self'`;
-- a boundary test that holds `ferrotask-operator-api` as the one workspace
-  crate it links; the forms and the graph take the draft models from the
-  published `openehr-proc` and `openehr-cds`, outside the workspace, and a
-  definition travels as the draft's JSON, which the server validates.
+**Shared parts** (#1295, planned). The top bar marks its entry `aria-current`
+and waits on a FerroUI part, since FerroUI 0.6.14's has no area entries; the
+sidebar is the one vertical navigation (FerroUI design, family rule 2). Every
+page has an empty state naming the next step, and error states for `403`,
+`404`, a sign-in server or CDR that does not answer (status, refusal class
+and request id, 9.1) and a change another person made first (`409`, `412`).
+The bar is WCAG 2.2 AA as FerroUI holds it: reflow at 320 px (SC 1.4.10),
+targets of SC 2.5.8 at FerroUI's sizes (a larger minimum is FerroUI's), and
+every state and graph mark a shape, a colour and a word, checked for contrast
+in dark and forced colours (SC 1.4.1, 1.4.11; FerroUI family rules 12, 14).
 
 **Sign-in and the token.** The console is a SMART App Launch 2.2.0 app: a
 person signs in through `ferrohealth-session` by the code flow with PKCE, by
 standalone launch or by EHR launch from an EHR or portal that supports SMART
-(FerroHEALTH/FerroSMART#1255), asking for `launch` with no `launch/`
-context scope and no `patient/` scope. An EHR launch's `aud` is its `iss`
-(App Launch, `aud`), so the console takes one only when `iss` is
-`[auth] public_url`, the Platform base whose SMART configuration lists
-FerroTASK (11.1), and refuses any other before the authorisation request;
-it keeps no context member the token answer carries. A confidential client, it
-authenticates by `private_key_jwt`, which SMART says it "SHOULD use", or by
-a client secret, SMART's MAY (App Launch, Client Authentication). It has
-no identity of its own at FerroTASK and calls it with the person's access
-token, audience `[auth] public_url`. A page needs what its routes need
-(11.5): an instance page `admin-operator.r` and the operator role, a
-settings, halt or held-commit page the scope and role of that step, a
-definitions page the `plan-` or `module-` scope of the artefact's kind, and
-an approval, grant or lifecycle move the role 11.5 names beside it. Only
-instance pages show instance data. At first start only the bootstrap
-administrator maps to a role (25.11), and names the operator role.
+(FerroHEALTH/FerroSMART#1255), asking for `launch` with no `launch/` context
+scope and no `patient/` scope. An EHR launch's `aud` is its `iss` (App
+Launch, `aud`), so the console takes one only when `iss` is `[auth]
+public_url`, the Platform base whose SMART configuration lists FerroTASK
+(11.1), and refuses any other before the authorisation request; it keeps no
+context member the token answer carries. A confidential client, it
+authenticates by `private_key_jwt`, which SMART says it "SHOULD use", or by a
+client secret, SMART's MAY (App Launch, Client Authentication). It has no
+identity of its own at FerroTASK and calls it with the person's access token,
+audience `[auth] public_url`. A page needs the scope and role its routes need
+(11.5), and only instance pages show instance data. At first start only the
+bootstrap administrator maps to a role (25.11), and names the operator role.
+The sign-in page describes the console in the words of 13.1.
 
 **Definitions.** The area shows no patient data and no execution, and writes
-no access record: a module's test case compositions are what the author
-types or uploads, synthetic (CDS master11, `Inv_no_patient_data`), and no
-form reads the CDR. It shows artefacts with their state, hash, author,
-approver and grants and the load report of each, and the plan definition
-graph (#88), drawn from FerroUI components over the draft's definition model
-(plans joined by sub-plan and hand-off `target_plan`, their groups, choice
-branches, discretionary items and task definitions, each item's `repeat` and
-`exit`); TP-VML iconography waits until the draft adopts it (Q12). An author
-writes a definition or a new version of one in forms over the same model
-(#1036), which fill `description.original_author` from the signed-in person
-and add each later editor to `other_contributors`, and draw an RM member
-against its RM 1.2.0 class in `openehr-rm`. The console authors `development`
-and `release_candidate` versions only. A loaded definition never changes (PROC
-2.0.0 draft, "Versioning"), so a save of changed content and a move that
-changes the identifier's modifier are each a new load, under the next modifier
-of its state (`alpha.N`, `beta.N`, `rc.N`); `set_lifecycle_state` serves only
-the moves from `development` or `release_candidate` to `rejected` and from
-`published` to `deprecated`. The dry run (`POST /definition?dry_run=true`,
-11.1) validates a plan or a module, each refusal's rule or `L-` code drawn on
-the field its JSON pointer names, and `POST /definition` saves it.
-**Publication is signed outside FerroTASK** (#1062): a signature a deployment
-trusts for D9 and `Inv_published_authenticated` is the publisher's, so
-FerroTASK holds no publication key. A trusted signer runs `ferrotask artefact
-sign` on the release candidate whose digest the console shows. It refuses any
-other input and a module with no test case or a failing one (CDS master03,
-"Approval and publication", `Inv_published_complete`), and writes the published
-identifier, the published form's canonical digest, the signature and the
-approval of that digest, whose approver is no author `description` names
-(10.2). The result is uploaded here or by `POST /definition`, and the loader
-verifies it against `[[keys.artefact_trust]]`, one section for plans and
-modules (25.11). Granting follows 10.2 and retiring 25.10, and a retired
-artefact offers no move, approval or grant; deploying stays in operations.
+no access record: a module's test case compositions are what the author types
+or uploads, synthetic (CDS master11, `Inv_no_patient_data`), and no form
+reads the CDR. The list filters by kind and lifecycle state (#1295).
 
-**Operations: no patient's identity and no clinical data.** No patient
-name, identifier, EHR id or clinical value appears on any page, and the
-console cannot resolve an instance to a patient. An instance page still
-shows personal data with no direct identifier (GDPR Recital 26),
-attributable through the CDR's `workflow_id` or FerroTASK's encrypted link
-(8.5), and data concerning health (Art 4(15)), whose access by operators
-needs the controller's Art 9(2) ground. Every view of an instance writes
-the access record of 11.5, failing closed, as EHDS Annex II §3.2 asks of
-"every access event" by "other individuals": the operator, the patient
-summary category, the time, FerroTASK as origin and the instance's EHR,
-which the server holds and the console never receives. The area shows:
+- **The definition page** (#1289, planned): tabs Overview, Approvals,
+  Automation and History over the state, hash, authors, approvers, grants and
+  load report. A Next step card names the one move the state allows; More
+  offers only `set_lifecycle_state`'s moves (to `rejected`, to `deprecated`),
+  and a retired artefact none. The approve dialog links to the comparison
+  with the last published version and warns an author `description` names;
+  the server's check decides (10.2). The grant flow offers only what a grant
+  covers (a module's `score` outputs, a work plan's patient-derived task
+  priorities), names the never-unattended classes (10.4), and asks the
+  controller's four recorded facts and the risk reference (10.2).
+- **Versions.** The console authors `development` and `release_candidate`
+  versions only, and a loaded one never changes (PROC 2.0.0 draft,
+  "Versioning"): a save or a modifier move is a new load under the state's
+  next modifier (`alpha.N`, `beta.N`, `rc.N`), and "Edit as a new version" of
+  a read-only published version starts a `development` one.
+- **Publication** (#1289, planned) **is signed outside the FerroTASK
+  service** (#1062): the signature D9 and `Inv_published_authenticated` trust
+  is the publisher's, so the server holds no publication key. The page shows
+  the release candidate's canonical digest; a trusted signer's `ferrotask
+  artefact sign` refuses any other input and a module with a missing or
+  failing test case (CDS master03, `Inv_published_complete`), and writes the
+  published identifier, digest, signature and an approval whose approver is
+  no author `description` names (10.2). The page uploads the result and draws
+  its `L-DIGEST` and `L-SIGNATURE*` results under `[[keys.artefact_trust]]`.
+- **The task definition library** (#1291, planned): a searchable list, and a
+  definition's role, instructions, inputs, what it records and the plans that
+  use it (#1302).
+- **The plan graph** (#88) is FerroUI's K1 over the draft's definition model
+  (plans joined by sub-plan and hand-off `target_plan`, their groups, choice
+  branches, discretionary items and task definitions, each item's `repeat`
+  and `exit`), its list form below 40 rem. It draws the notation of the PROC
+  draft's visual notation section in design and run modes once #1296 defines
+  it (Q12) and FerroHEALTH/FerroUI#750 draws it (#1297).
+- **Authoring.** Forms over the draft model (#1036, FerroUI's K2) fill
+  `description.original_author` from the signed-in person, add each later
+  editor to `other_contributors`, and draw an RM member against its RM 1.2.0
+  class. A work plan is also authored on its graph (#1298, planned, K3 of
+  FerroHEALTH/FerroUI#751): a palette of the plan item classes, the graph,
+  and the selected step's essential fields, the rest under Advanced, and the
+  forms without K3's module. Check is the dry run (11.1), each rule or `L-`
+  code drawn on the step and field its JSON pointer names.
+- **Decision modules** (#1299, planned): a page of how a module decides (data,
+  definitions, tables, rule sets, outputs and cards), its kind, lifecycle,
+  tests and approval; authoring in sections with EL definitions, decision
+  tables (FerroHEALTH/FerroUI#752), rule sets of unique priorities (CDS
+  master08), each output and action with its action class (master09), and a
+  card preview from a test case as master09 renders a card for CDS Hooks.
+- **Test cases** (#1300, planned): the server runs each case of the module
+  being edited (#1301; master11, "How a case runs"); the page shows pass or
+  fail and, for the selected case, its given values, instant, zone and
+  terminology fixtures, the expected and actual outputs and status, and the
+  result's trace of definitions, table rows and rule outcomes (master10,
+  `not_reached` and unknown included), marking the first that differs.
+- **Compare** (#1294, planned): two loaded versions of one artefact, each
+  change by JSON pointer with its old and new value, and for a work plan both
+  graphs side by side with added and removed steps marked.
 
-- deployments and the automation policy in force, with its switch;
-- running executions by uid, each with its states over the plan graph (#88),
-  each execution record with its definition, the uids that link the
-  records, its `status` or `state`, `execution_number`, `iteration`,
-  `chosen_branch`, `added_items`, `priority` and times; `subject`,
-  `ehr_id`, `encounter`, `based_on`, `focus`, `owner`, `performer`,
-  `business_status`, `entries`, `reported_entries`, `decision_result` and
-  every `CONTEXT_VALUE` stay out (GDPR Art 5(1)(c), 25(2)). The history
-  shows each event's sequence, verb, time, states and `source` kind, never
-  the actor or a payload;
-- queues: the count of commit points in each state, each `held` point
-  (25.10) with the CDR status, the typed refusal class and the request id
-  only, never an error body (9.1), the `commit pending` points listed the
-  same way (25.8), timers overdue and scheduler health;
-- acceptance and override rates per artefact (10.5), the halt switches
-  (25.10) and the audit of operator actions;
-- the runtime settings of 25.11, each group's version and whether it holds
-  its default, with the forms that propose, approve, refuse and withdraw.
+**Operations: no patient's identity and no clinical data.** No patient name,
+identifier, EHR id or clinical value appears on any page, and the console
+cannot resolve an instance to a patient. An instance page still shows
+personal data with no direct identifier (GDPR Recital 26), attributable
+through the CDR's `workflow_id` or FerroTASK's encrypted link (8.5), and data
+concerning health (Art 4(15)), whose access by operators needs the
+controller's Art 9(2) ground. Every view of an instance writes the access
+record of 11.5, failing closed, as EHDS Annex II §3.2 asks of "every access
+event" by "other individuals": the operator, the patient summary category,
+the time, FerroTASK as origin and the instance's EHR, which the server holds
+and the console never receives. The console is never used for patient care
+(13.1): no page claims a task, decides a proposal or acknowledges a hold. The
+operator API under `/ferrotask/operator/v1` (`admin-operator.r` and the
+operator role, 11.5) serves the instance reads, queues, deployments, rates
+and operator actions; settings, halts, held points, change requests and
+artefacts keep their one REST API address.
 
-A support case that needs the patient goes through the customer's EHR or
-CDR under its own access control and logging, for example by the instance
-id in a committed entry's `workflow_id`. Ground: owner decision 8
-(2026-12-09) and the owner's decision of 2026-12-15 (#1036); the EHDS
-reading is in 13.3.
+- **Executions** (#1290, planned): the list leads with what needs attention
+  (an overdue timer, a `failed` item, a `held` or `commit pending` point),
+  filtered and counted with active and ended (#1302). The page opens with a
+  banner for what is overdue or failed, then the run graph (#1297: the nine
+  task states, "not reached", overdue, proposals, holds and group members),
+  the history (each event's sequence, verb, time, states and `source` kind,
+  never the actor or a payload) and the records, collapsed: each with its
+  definition, the uids that link the records, its `status` or `state`,
+  `execution_number`, `iteration`, `chosen_branch`, `added_items`, `priority`
+  and times, and of a `PROPOSAL` or `HOLD` its `kind` or `cause`, `outcome`,
+  `state` and times. `subject`, `ehr_id`, `encounter`, `based_on`, `focus`,
+  `owner`, `performer`, `business_status`, `entries`, `reported_entries`,
+  `decision_result`, every `CONTEXT_VALUE` and a proposal's `arguments`,
+  `basis`, `results` and `decided_by` stay out (GDPR Art 5(1)(c), 25(2)).
+- **Queues** (#1292, planned): the count of commit points in each state, each
+  `held` (25.10) and `commit pending` (25.8) point with the CDR status, the
+  typed refusal class and the request id only, never an error body (9.1),
+  timers overdue and scheduler health. Once its halt is lifted, an
+  administrator or clinical approver (11.5) releases or discards selected
+  held points, one recorded decision with its reason per point.
+- **Deployments** with the automation policy and its switch, **Halts** (25.10),
+  **Rates** per artefact (10.5), each chart with its table, and **Audit** of
+  operator actions from the journal (#1293, planned).
+- **Settings** (#1293, planned): each group of 25.11 with its version and
+  whether it holds its default, and the forms that propose, approve, refuse
+  and withdraw; an operational or safe-direction change takes effect on one
+  person's act, any other when the second person 25.11 names approves.
+
+A support case that needs the patient goes through the customer's EHR or CDR
+under its own access control and logging, for example by the instance id in
+a committed entry's `workflow_id`. Ground: owner decision 8 (2026-12-09) and
+the owner's decisions of 2026-12-15 (#1036) and 2026-12-17 (the v0.0.8
+redesign); the EHDS reading is in 13.3. No specification governs the pages:
+FerroTASK's own design, on FerroUI's.
 
 ## 13. The regulatory frame
 
@@ -4154,23 +4197,25 @@ flowchart LR
     D --> E["v0.0.5<br/>CDS Hooks and worklist:<br/>REST API, SMART, cards,<br/>feedback, explanations, audit"]
     E --> F["v0.0.6<br/>operator console:<br/>operator API, image, fixes"]
     F --> G["v0.0.7<br/>console definitions area:<br/>launch, authoring, plan graph"]
-    G --> H["v0.1.0<br/>first stable release"]
+    G --> I["v0.0.8<br/>console redesign:<br/>notation, graph authoring, tests"]
+    I --> H["v0.1.0<br/>first stable release"]
 ```
 
-- **v0.0.1 to v0.0.5, released.** The working discipline, the CI and
+- **v0.0.1 to v0.0.7, released.** The working discipline, the CI and
   release lanes, the workspace, the store with its hash-chained history,
   journal, anchors, retention and erasure, the server on the
   `ferrohealth-*` crates, the CDR and terminology ports, the automation
   policy, the decision record, both drafts' engines with data requirements
-  over AQL, commit points and change detection; then the REST API with its
+  over AQL, commit points and change detection; the REST API with its
   OpenAPI document, the SMART resource server, CDS Hooks with cards and
-  feedback, the worklist, explanations and the `ehds-logging` and ATNA lane.
-- **v0.0.6, the operator console.** The operations area of section 12 with
-  the operator API and the console image, and the store, API and family
-  fixes found on the way.
-- **v0.0.7, the console's definitions area.** SMART standalone and EHR
-  launch, authoring validated by the dry run, publication signed outside
-  FerroTASK, the plan graph and theme on FerroUI 0.6.12, and journeys.
+  feedback, the worklist, explanations and the `ehds-logging` and ATNA lane;
+  then the console's operations area with the operator API and image, and
+  its definitions area with SMART launch, authoring, publication signed
+  outside the service, the plan graph and journeys.
+- **v0.0.8, the console redesign.** Section 12's pages marked planned: the
+  four top-bar entries, the definition, publication, execution, queue and
+  operations pages, authoring on the graph, decision module pages, test
+  cases, compare, and the plan notation in the PROC draft.
 - **v0.1.0, the first stable release.** The documentation, the intended
   purpose and module boundary statement published, the manufacturer pack
   and the DPIA input pack, the perf gate against the previous release, and
@@ -4261,51 +4306,9 @@ stay in this repository, and the issue is the record. Every report has a milesto
 FerroTASK's decided, cited and tested behaviour (owner decision 10).
 
 The reports concern the openEHR texts FerroTASK reads: the Expression
-Language, ITS-REST and the openEHR licence statements.
-
-1. **EL:** Appendix A includes
-   `openEHR-antlr4/master/combined/src/main/antlr/ElParser.g4`, a path that
-   does not exist, and the published page shows "Unresolved directive"; the
-   grammar is at `reader_common/src/main/antlr/` (#106).
-2. **Licence statements:** the `specifications-*` repositories' `LICENSE`
-   files say CC BY-SA 3.0; the published documents and the governance page
-   say CC BY-ND 3.0 for specifications. No patch: a licence is the openEHR
-   Foundation's decision, and FerroTASK cannot correct it (#110).
-3. **EL:** the operator tables (LANG EL §5.2, normative by §5.2.2) put
-   `or` above `xor`, the relational operators on one level and `not` below
-   them. The grammar the appendix includes puts `or` and `xor` on one level
-   at `767ce213` (`elOrBinop`), equality below comparison, and one `not`
-   over a terminal above every binary operator. The grammar is the syntax:
-   #114 patches the tables to it, and `openehr-lang` implements its levels.
-4. **EL:** the text writes the syntax otherwise than the grammar it
-   includes, and each difference is patched to the grammar: `--` and `|`
-   comments where the grammar has `||` (#232), `choice in … :` condition
-   chains where it has `when … ->` (#233), `{TypeName}` type references
-   (#234), `attached (x)` where it has `∃ x` (#235), `Self` as a qualifier
-   (#236), and three §5.4 decision-table examples that do not parse
-   (#238). `ElLexer.g4` lexes `⇔` and `↔` with no production that reaches
-   them (#237, no patch: the defect is in the grammar).
-5. **EL:** the operator tables name `not()` and `modulus()`, which BASE
-   names `negation` and `modulo` (#239, #240).
-6. **EL:** more of the text's syntax is outside the grammar, each patched
-   to it: `in` and `|` in the quantifiers where the grammar has `:` and
-   `¦` (#287), `or else` (#288), `:=` assignments and declarations in the
-   examples (#289), `[i]` item access where the grammar has the `item`
-   call (#290), and the `++` and `--` date operators, lexed with no
-   production (#291).
-7. **EL:** the text defines agents (§4.6, #301), a `[expr]` selection
-   syntax with lambdas (§4.4.7, #300) and agent-based functional
-   equivalents of the quantifiers (§5.3.1, #299), none of which the grammar
-   derives. The quantifier examples are patched to the grammar's
-   quantifier; agents and selection have no equivalent and are removed.
-8. **ITS-REST:** the error body of a refusal is shown in the Overview's
-   "HTTP status codes" as `message`, `code` and coded `errors`, while the
-   OpenAPI `Error` schema requires `message` and `validationErrors`. The
-   binding answers RFC 9457 problems instead (11.1, #759). No patch.
-9. **ITS-REST:** Overview, "ETag and Last-Modified", asks for a weak
-   `ETag`, which a client returns in `If-Match`, while RFC 9110 §13.1.1
-   requires the strong comparison for `If-Match`, under which a weak tag
-   never matches. The binding answers strong tags (section 11.1, #760).
+Language's text against the grammar it includes, ITS-REST's error body and
+weak `ETag` against RFC 9110, and the openEHR licence statements. The issues
+labelled `upstream-report` are the list; this section copies none of them.
 
 ## 22. Owner calls
 
@@ -4316,11 +4319,9 @@ These calls remain the owner's.
   MDCG 2019-11 rev.1 Figure 1 by a regulatory professional, and whether to ask
   the IGJ for a view.
 - **OC2. EHDS scope of the engine.** Whether the engine API "intermediates"
-  priority-category data (Art 2(2)(k)). Whether FerroTASK is "general purpose
-  software used in a healthcare environment", to which Chapter III "shall not
-  apply" (Art 25(2), with Recital 38's "general-purpose middleware"), which
-  section 13.3 weighs. And whether to declare FerroTASK an EHR system ahead
-  of time with the family's `eehrxf` and `ehds-logging` components.
+  priority-category data (Art 2(2)(k)) and whether Art 25(2) excludes it as
+  general purpose software, which section 13.3 weighs; and whether to declare
+  FerroTASK an EHR system ahead of time with `eehrxf` and `ehds-logging`.
 - **OC3. EHDS Art 8 per Member State.** The restriction handling of section
   11.3 checked against the Member State rules, starting with the Netherlands.
 - **OC7. Hosting and liability.** The processor terms when Cadasto hosts
@@ -4611,9 +4612,9 @@ recorded:
    `lost_instance`. Such executions cannot be reconstructed. Their entries
    stay in the CDR, and FerroTASK never restarts them by itself. The signer role runs `ferrotask restore-anchor
    --lost-instances`, which signs the lost-instance record of the restore
-   epoch (section 8.5). The console shows them as lost, with their
-   artefacts and the CDR entries that name them, and the operator decides
-   whether to start a new instance.
+   epoch (section 8.5). The console lists them as lost by uid with their
+   artefacts, and a new instance for the patient is started through the
+   customer's EHR, since the console cannot name the patient (section 12).
 
 **A journal fork.** When the publisher reports a fork (section 8.5), no
 step resolves it by itself. A human reviews the store's rows and the
@@ -4757,9 +4758,8 @@ carries a clinical value, an EHR id or a token.
   interval, if longer), plus up to a tenth of that drawn at random, never
   less than the interval (`Backoff::rounds`, section 9.3).
 - An engine commit point whose `commit_attempts` (5 by default) run out
-  moves to a visible `commit pending` state. The console shows it
-  with the last CDR status, typed refusal class and request id, never the
-  error body (section 9.1). It is never dropped. It is retried every
+  moves to a visible `commit pending` state, shown in the console's queues
+  (section 12), and is never dropped. It is retried every
   `commit_retry_cap_seconds` by the commit lane of `serve`, or at once by
   an operator action (`ferrotask_store::commit::retry_now`), with
   reconciliation (section 9.4) before each new attempt.
