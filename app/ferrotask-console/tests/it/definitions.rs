@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 
+use ferrohealth_ui::serve::PREFIX;
 use ferrotask_operator_api::artefact::{
     Approval, ApprovalRecord, ApprovalState, Artefact, Grant, Handled, Handling, LoadReport,
 };
@@ -18,7 +19,10 @@ use http::StatusCode;
 use wiremock::matchers::{header, method, path, path_regex, query_param};
 use wiremock::{Mock, ResponseTemplate};
 
+use crate::authoring::{AUTHOR, AUTHORED, PLAN_ID, mount_dry_run, mount_load, plan_post};
+use crate::authoring_kinds::mount_artefact;
 use crate::governance::json;
+use crate::lifecycle::encoded;
 use crate::support::{Console, FIRST_TOKEN, SECOND_TOKEN, assert_no_error_body, bearer, problem};
 
 /// The declared id of the synthetic decision module.
@@ -207,6 +211,72 @@ async fn refuse_the_operator_routes(console: &Console) {
 }
 
 #[tokio::test]
+async fn no_authoring_page_reads_an_instance_or_a_patient() {
+    let console = Console::start().await;
+    mount_artefact(&console, PLAN_ID, ArtefactKind::Tp, AUTHORED).await;
+    mount_dry_run(
+        &console,
+        ResponseTemplate::new(200).set_body_string(r#"{"_type":"VALIDATION_REPORT"}"#),
+    )
+    .await;
+    mount_load(
+        &console,
+        ResponseTemplate::new(201).set_body_string(format!(r#"{{"uid":"{PLAN_ID}"}}"#)),
+    )
+    .await;
+    refuse_the_operator_routes(&console).await;
+    let cookie = console.sign_in(AUTHOR, SECOND_TOKEN).await;
+    let mut drawn = Vec::new();
+    for page in [
+        String::from("/authoring/work-plan"),
+        String::from("/authoring/task-definition"),
+        String::from("/authoring/decision-module"),
+        format!("/definitions/{}/edit", encoded(PLAN_ID)),
+    ] {
+        let (response, body) = console.get(&page, &cookie).await;
+        assert_eq!(StatusCode::OK, response.status(), "{page}");
+        drawn.push((page, body));
+    }
+    let (response, body) = console
+        .post(
+            "/authoring/work-plan",
+            &cookie,
+            &plan_post(&[("intent", "check")]),
+        )
+        .await;
+    assert_eq!(StatusCode::OK, response.status());
+    drawn.push((String::from("the checked work plan"), body));
+    let (response, _) = console
+        .post(
+            "/authoring/work-plan",
+            &cookie,
+            &plan_post(&[("intent", "save")]),
+        )
+        .await;
+    assert_eq!(StatusCode::SEE_OTHER, response.status());
+    for (page, body) in &drawn {
+        for leak in ["ehr_id", "/ehr/", "/instances/", "patient/"] {
+            assert!(!body.contains(leak), "{page} shows {leak}");
+        }
+    }
+    let read: Vec<String> = console
+        .ferrotask
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|request| request.url.path().to_owned())
+        .collect();
+    assert!(!read.is_empty(), "the pages call the server");
+    for route in &read {
+        assert!(
+            route.starts_with(&format!("{REST}/definition")),
+            "an authoring page calls only the definitions, never {route}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn an_author_without_the_operator_role_reaches_the_definitions_and_no_instance_page() {
     let console = Console::start().await;
     mount_definitions(&console, SECOND_TOKEN).await;
@@ -268,5 +338,75 @@ async fn no_definitions_page_reads_an_instance_or_a_patient() {
             !route.starts_with(OPERATOR),
             "no definitions page calls an operator route, whose instance views write an access record"
         );
+    }
+}
+
+/// Asserts `page`, answered as `response` with `body`, takes every
+/// stylesheet and script from FerroUI's served prefix and carries no style
+/// or script of its own.
+fn assert_drawn_from_ferroui(page: &str, response: &http::Response<()>, body: &str) {
+    let policy = response
+        .headers()
+        .get("content-security-policy")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    for directive in ["script-src 'self'", "style-src 'self'"] {
+        assert!(policy.contains(directive), "{page} answers {policy}");
+    }
+    assert!(!policy.contains("unsafe-inline"), "{page} answers {policy}");
+    for own in [
+        "<style",
+        " style=\"",
+        " onclick=",
+        " onload=",
+        " onsubmit=",
+        " onchange=",
+    ] {
+        assert!(!body.contains(own), "{page} carries {own}");
+    }
+    let served = format!("=\"{PREFIX}/");
+    for (start, _) in body.match_indices("<script") {
+        let rest = body.get(start..).expect("the tag starts on a character");
+        let tag = rest
+            .get(..rest.find('>').expect("the tag ends"))
+            .expect("the tag ends on a character");
+        assert!(tag.contains(&format!("src{served}")), "{page}: {tag}");
+        assert!(
+            rest.get(tag.len()..)
+                .is_some_and(|after| after.starts_with("></script>")),
+            "{page}: a script with a body"
+        );
+    }
+    let mut sheets = 0;
+    for (start, _) in body.match_indices("<link") {
+        let rest = body.get(start..).expect("the tag starts on a character");
+        let tag = rest
+            .get(..rest.find('>').expect("the tag ends"))
+            .expect("the tag ends on a character");
+        if tag.contains("rel=\"stylesheet\"") {
+            assert!(tag.contains(&format!("href{served}")), "{page}: {tag}");
+            sheets += 1;
+        }
+    }
+    assert!(sheets > 0, "{page} links FerroUI's stylesheet");
+}
+
+#[tokio::test]
+async fn every_definitions_page_is_drawn_from_ferroui_alone() {
+    let console = Console::start().await;
+    mount_definitions(&console, FIRST_TOKEN).await;
+    mount_artefact(&console, PLAN_ID, ArtefactKind::Tp, AUTHORED).await;
+    let cookie = console.sign_in(AUTHOR, FIRST_TOKEN).await;
+    let mut drawn = pages().to_vec();
+    drawn.extend([
+        String::from("/authoring/work-plan"),
+        String::from("/authoring/task-definition"),
+        String::from("/authoring/decision-module"),
+        format!("/definitions/{}/edit", encoded(PLAN_ID)),
+    ]);
+    for page in drawn {
+        let (response, body) = console.get(&page, &cookie).await;
+        assert_eq!(StatusCode::OK, response.status(), "{page}");
+        assert_drawn_from_ferroui(&page, &response, &body);
     }
 }
