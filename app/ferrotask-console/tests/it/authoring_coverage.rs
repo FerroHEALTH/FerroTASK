@@ -38,7 +38,7 @@ const SERVER_WRITTEN: &[(&str, &str)] = &[
 /// The attributes the console writes itself, by the class that declares
 /// them.
 const CONSOLE_WRITTEN: &[(&str, &str)] = &[
-    // NOTE: no specification governs this: our own design; the signed-in person is the original author or a contributor (`ferrotask_console::authoring::Authorship`).
+    // NOTE: no specification governs this: our own design; the signed-in person is the original author or a contributor (`ferrotask_console::authoring::authorship::Authorship`).
     ("RESOURCE_DESCRIPTION", "original_author"),
     // NOTE: no specification governs this: our own design; a later editor is added as a contributor.
     ("RESOURCE_DESCRIPTION", "other_contributors"),

@@ -21,19 +21,18 @@
     reason = "the wire seam: the draft's JSON is completed with its authorship before the generated model reads it"
 )]
 
-use ferrohealth_ui::view::code::Gravity;
-use ferrohealth_ui::view::tree_form::TreeFinding;
 use ferrohealth_ui::view::tree_form::pointer::Pointer;
 use ferrohealth_ui::view::tree_form::posted::PostedNode;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
-use openehr_proc::draft::proc_2_0::binding::validation_report::ValidationReport;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
 use crate::locale::messages::Msg;
 
+pub mod authorship;
 pub mod data;
+pub mod findings;
 pub mod modules;
 pub mod plans;
 pub mod resource;
@@ -41,6 +40,7 @@ pub mod spec;
 pub mod values;
 pub mod wire;
 
+use authorship::{Authorship, authored_state};
 use spec::{NodeSpec, Specs};
 
 /// A kind of definition the console authors.
@@ -139,130 +139,6 @@ impl Authored {
     pub fn blank(self) -> Option<PostedNode> {
         self.root().map(|root| spec::blank(self.specs(), root))
     }
-}
-
-/// Who wrote a definition, as its description names them (BASE
-/// `RESOURCE_DESCRIPTION.original_author` and `other_contributors`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Authorship {
-    /// The original author's name.
-    pub original_author: String,
-    /// Every later editor's name.
-    pub other_contributors: Vec<String>,
-}
-
-impl Authorship {
-    /// The authorship of a new definition written by `person`.
-    #[must_use]
-    pub fn new(person: &str) -> Self {
-        Self {
-            original_author: person.to_owned(),
-            other_contributors: Vec::new(),
-        }
-    }
-
-    /// The authorship of a new version by `person` of a definition `source`
-    /// names, `person` added as a contributor unless the source names them.
-    #[must_use]
-    pub fn continued(source: Self, person: &str) -> Self {
-        let mut authorship = source;
-        let named = authorship.original_author == person
-            || authorship
-                .other_contributors
-                .iter()
-                .any(|name| name == person);
-        if !named {
-            authorship.other_contributors.push(person.to_owned());
-        }
-        authorship
-    }
-
-    /// The authorship the definition `json` of `form` names, `None` when
-    /// it does not read or names no original author.
-    #[must_use]
-    pub fn of(form: Authored, json: &str) -> Option<Self> {
-        let description = match form {
-            Authored::WorkPlan | Authored::TaskDefinition => {
-                match serde_json::from_str::<ProcDefinition>(json).ok()? {
-                    ProcDefinition::WorkPlan(plan) => plan.description,
-                    ProcDefinition::TaskDefinition(task) => task.description,
-                }
-            }
-            Authored::DecisionModule => {
-                serde_json::from_str::<DecisionModule>(json)
-                    .ok()?
-                    .description
-            }
-        }?;
-        Some(Self {
-            original_author: description.original_author.get("name")?.clone(),
-            other_contributors: description.other_contributors.unwrap_or_default(),
-        })
-    }
-}
-
-/// The lifecycle state a complete identifier's version modifier requires,
-/// of the two the console authors.
-///
-/// `alpha` or `beta` is `development` and `rc` is `release_candidate`
-/// (PROC 2.0.0 draft, "Identification and versioning",
-/// `Inv_identifier_matches_state`; CDS 3.0.0 draft master03, "Lifecycle");
-/// an identifier with no modifier, or one that does not read, is `None`.
-#[must_use]
-pub fn authored_state(id: &str) -> Option<&'static str> {
-    let (_, label) = version_label(id)?;
-    let (_, modifier) = label.split_once('-')?;
-    let (name, number) = modifier
-        .split_once('.')
-        .map_or((modifier, None), |(name, number)| (name, Some(number)));
-    if number.is_some_and(|number| number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()))
-    {
-        return None;
-    }
-    match name {
-        "alpha" | "beta" => Some("development"),
-        "rc" => Some("release_candidate"),
-        _ => None,
-    }
-}
-
-/// The identifier `id` split before its version label, the text after its
-/// last `.v` that a digit follows.
-fn version_label(id: &str) -> Option<(&str, &str)> {
-    id.rmatch_indices(".v").map(|(at, _)| at).find_map(|at| {
-        let split = at.checked_add(2)?;
-        let (prefix, label) = (id.get(..split)?, id.get(split..)?);
-        label
-            .starts_with(|c: char| c.is_ascii_digit())
-            .then_some((prefix, label))
-    })
-}
-
-/// The identifier a new version of `id` is offered under: the next number
-/// of its version modifier, or, for a version with none, the next patch
-/// release's first `alpha`.
-#[must_use]
-pub fn next_version(id: &str) -> String {
-    let Some((prefix, label)) = version_label(id) else {
-        return id.to_owned();
-    };
-    let next = if let Some((release, modifier)) = label.split_once('-') {
-        match modifier.split_once('.') {
-            Some((name, number)) => number
-                .parse::<u64>()
-                .ok()
-                .and_then(|number| Some(format!("{release}-{name}.{}", number.checked_add(1)?))),
-            None => Some(format!("{release}-{modifier}.1")),
-        }
-    } else {
-        let mut parts = label.splitn(3, '.');
-        let (major, minor, patch) = (parts.next(), parts.next(), parts.next());
-        patch
-            .and_then(|patch| patch.parse::<u64>().ok()?.checked_add(1))
-            .zip(major.zip(minor))
-            .map(|(patch, (major, minor))| format!("{major}.{minor}.{patch}-alpha.1"))
-    };
-    next.map_or_else(|| id.to_owned(), |next| format!("{prefix}{next}"))
 }
 
 /// The tree that draws the definition `json` of `form`, under `id` when it
@@ -411,44 +287,6 @@ pub struct Unplaced {
     pub words: Msg,
 }
 
-/// The findings of a dry run's `report`.
-///
-/// Each is its pointer as the server wrote it, its code and the console's words for a definition rule or a load check (PROC
-/// 2.0.0 draft and CDS 3.0.0 draft master10, `VALIDATION_REPORT`).
-#[must_use]
-pub fn findings(report: &ValidationReport) -> Vec<(String, String, Msg)> {
-    let pointers = report.pointers.as_deref().unwrap_or_default();
-    report
-        .refusals
-        .as_deref()
-        .unwrap_or_default()
-        .iter()
-        .enumerate()
-        .map(|(index, refusal)| {
-            let code = refusal.defining_code.code_string.clone();
-            let words = if code.starts_with("L-") {
-                Msg::AuthoringFindingLoadCheck
-            } else {
-                Msg::AuthoringFindingRule
-            };
-            // NOTE: PROC 2.0.0 draft, `VALIDATION_REPORT`: `pointers` holds one per refusal, so a refusal past its end names the whole definition.
-            let pointer = pointers.get(index).cloned().unwrap_or_default();
-            (pointer, code, words)
-        })
-        .collect()
-}
-
-/// The tree form finding of `pointer`, `code` and `message`, an error.
-#[must_use]
-pub fn finding(pointer: String, code: &str, message: String) -> TreeFinding {
-    TreeFinding {
-        pointer,
-        gravity: Gravity::Error,
-        code: code.to_owned(),
-        message,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     #![expect(
@@ -458,12 +296,9 @@ mod tests {
 
     use ferrohealth_ui::view::tree_form::pointer::Pointer;
     use ferrohealth_ui::view::tree_form::posted::PostedChild;
-    use openehr_proc::draft::proc_2_0::binding::validation_report::ValidationReport;
     use serde_json::Value;
 
-    use super::{
-        Authored, Authorship, authored_state, compose, findings, next_version, open, spec, wire,
-    };
+    use super::{Authored, Authorship, compose, open, spec, wire};
     use crate::locale::messages::Msg;
 
     /// The work plan the console test authors, as the console sends it.
@@ -482,54 +317,6 @@ mod tests {
 
     fn json(text: &str) -> Value {
         serde_json::from_str(text).expect("the text is JSON")
-    }
-
-    #[test]
-    fn the_version_modifier_decides_the_authored_state() {
-        let id = |label: &str| format!("org.example::openEHR-PROC-WORK_PLAN.a.v{label}");
-        assert_eq!(Some("development"), authored_state(&id("1.0.0-alpha.1")));
-        assert_eq!(Some("development"), authored_state(&id("1.0.0-beta")));
-        assert_eq!(Some("release_candidate"), authored_state(&id("1.0.0-rc.2")));
-        for refused in ["1.0.0", "1.0.0-gamma.1", "1.0.0-rc.", "1.0.0-rc.x"] {
-            assert_eq!(None, authored_state(&id(refused)), "{refused}");
-        }
-        assert_eq!(None, authored_state("no-version"));
-        assert_eq!(None, authored_state(""));
-    }
-
-    #[test]
-    fn a_new_version_is_offered_under_the_next_identifier_of_its_state() {
-        let base = "org.example::m.v";
-        for (from, to) in [
-            ("1.0.0-alpha.1", "1.0.0-alpha.2"),
-            ("1.0.0-rc.2", "1.0.0-rc.3"),
-            ("1.0.0-beta", "1.0.0-beta.1"),
-            ("1.2.3", "1.2.4-alpha.1"),
-        ] {
-            assert_eq!(
-                format!("{base}{to}"),
-                next_version(&format!("{base}{from}"))
-            );
-        }
-        assert_eq!("no-version", next_version("no-version"));
-    }
-
-    #[test]
-    fn a_later_editor_is_added_as_a_contributor_once() {
-        let original = Authorship::new("Synthetic Author");
-        let continued = Authorship::continued(original.clone(), "Second Editor");
-        assert_eq!(
-            vec![String::from("Second Editor")],
-            continued.other_contributors
-        );
-        assert_eq!(
-            continued,
-            Authorship::continued(continued.clone(), "Second Editor")
-        );
-        assert_eq!(
-            original,
-            Authorship::continued(original.clone(), "Synthetic Author")
-        );
     }
 
     #[test]
@@ -742,38 +529,5 @@ mod tests {
         let mut root = Authored::WorkPlan.blank().expect("the root");
         root.kind = spec::kind("DECISION_MODULE");
         assert!(!spec::drawn_by(Authored::WorkPlan.specs(), &root));
-    }
-
-    #[test]
-    fn a_report_gives_each_code_its_pointer_and_the_consoles_words() {
-        let report: ValidationReport = serde_json::from_value(serde_json::json!({
-            "_type": "VALIDATION_REPORT",
-            "refusals": [
-                {"_type": "DV_CODED_TEXT", "value": "D3", "defining_code": {"terminology_id": {"value": "openehr_proc"}, "code_string": "D3"}},
-                {"_type": "DV_CODED_TEXT", "value": "L-TERM-TEXT", "defining_code": {"terminology_id": {"value": "openehr_cds"}, "code_string": "L-TERM-TEXT"}}
-            ],
-            "pointers": ["/plans/0/id"],
-            "messages": ["synthetic server message", "synthetic server message"]
-        }))
-        .expect("a report");
-        assert_eq!(
-            vec![
-                (
-                    String::from("/plans/0/id"),
-                    String::from("D3"),
-                    Msg::AuthoringFindingRule
-                ),
-                (
-                    String::new(),
-                    String::from("L-TERM-TEXT"),
-                    Msg::AuthoringFindingLoadCheck
-                ),
-            ],
-            findings(&report)
-        );
-        assert_eq!(
-            Vec::<(String, String, Msg)>::new(),
-            findings(&serde_json::from_str("{}").expect("an empty report"))
-        );
     }
 }

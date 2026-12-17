@@ -30,7 +30,9 @@ use ferrotask_operator_api::settings::schema::ArtefactKind;
 use http::StatusCode;
 
 use crate::app::{Drawn, framed_page};
-use crate::authoring::{self, Authored, Authorship, spec};
+use crate::authoring::authorship::{self, Authorship};
+use crate::authoring::findings;
+use crate::authoring::{self, Authored, spec};
 use crate::client::CallError;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
@@ -190,7 +192,7 @@ pub async fn edit(visit: Visit, Path(id): Path<String>) -> Response {
             .ok()
             .and_then(|typed| Authored::of_class(&typed.class)),
     };
-    let next = authoring::next_version(&read.artefact.declared_id);
+    let next = authorship::next_version(&read.artefact.declared_id);
     let opened = form.map(|form| (form, authoring::open(form, json, Some(&next))));
     match opened {
         Some((form, Ok(root))) => page(&visit, Sheet::new(form, &root, Some(&id))),
@@ -327,7 +329,7 @@ async fn checked(
             let findings = unplaced
                 .into_iter()
                 .map(|place| {
-                    authoring::finding(place.pointer.to_string(), "", tr(locale, place.words))
+                    findings::finding(place.pointer.to_string(), "", tr(locale, place.words))
                 })
                 .collect();
             return refusing(findings, root);
@@ -339,9 +341,9 @@ async fn checked(
         Ok(report) => report,
         Err(error) => return refused(visit, &error),
     };
-    let findings: Vec<TreeFinding> = authoring::findings(&report)
+    let findings: Vec<TreeFinding> = findings::findings(&report)
         .into_iter()
-        .map(|(pointer, code, words)| authoring::finding(pointer, &code, tr(locale, words)))
+        .map(|(pointer, code, words)| findings::finding(pointer, &code, tr(locale, words)))
         .collect();
     if !findings.is_empty() {
         return refusing(findings, &canonical);
@@ -367,7 +369,7 @@ async fn checked(
             let findings = codes
                 .iter()
                 .map(|code| {
-                    authoring::finding(String::new(), code, tr(locale, Msg::AuthoringFindingLoad))
+                    findings::finding(String::new(), code, tr(locale, Msg::AuthoringFindingLoad))
                 })
                 .collect();
             refusing(findings, &canonical)
