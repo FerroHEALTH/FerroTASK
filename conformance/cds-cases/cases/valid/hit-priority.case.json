@@ -50,9 +50,8 @@
                 "name": "sex",
                 "value": {
                   "_type": "Terminology_code",
-                  "terminology_id": "http://hl7.org/fhir/administrative-gender",
-                  "code_string": "female",
-                  "uri": "http://hl7.org/fhir/administrative-gender|female"
+                  "terminology_id": "administrative_gender",
+                  "code_string": "female"
                 }
               }
             ],

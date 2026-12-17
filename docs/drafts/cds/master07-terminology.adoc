@@ -26,15 +26,15 @@ A placeholder changes no value; it is a rendering of a value that the evaluation
 
 == Terminology references
 
-A *code system reference* names a FHIR code system by its canonical URI and version, and the identifier openEHR data uses for it in `TERMINOLOGY_ID`, so a coded value read from the EHR can be matched to it. A *value set reference* names a FHIR value set by canonical URL and version; an implicit value set such as a SNOMED CT reference set or ECL expression is named by its implicit URL (FHIR R4, Using SNOMED CT with HL7 Standards, implicit value sets). A *code reference* names one code in a referenced code system.
+A *code system reference* names a FHIR code system by its canonical URI and version, and the terminology names openEHR data uses for it, so a coded value read from the EHR can be matched to it. A *value set reference* names a FHIR value set by canonical URL and version; an implicit value set such as a SNOMED CT reference set or ECL expression is named by its implicit URL (FHIR R4, Using SNOMED CT with HL7 Standards, implicit value sets). A *code reference* names one code in a referenced code system.
 
-In an expression, `#name` is the `Terminology_code` of the code reference `name`. A value set is passed to `in_value_set` by the name of its reference as a `String` literal.
+In an expression, `#name` is the `Terminology_code` of the code reference `name`: its `terminology_id` is the first `openehr_ids` value of the code system reference the code reference names, its `terminology_version` that reference's `version`, when it has one, its `code_string` the code, and it has no `uri`. A code system reference that a code reference names SHALL carry an `openehr_ids` value, so every code a module writes names its terminology as openEHR data does (master12, "Terminology codes"). A value set is passed to `in_value_set` by the name of its reference as a `String` literal.
 
 A module in `published` SHALL give every code system and value set reference a version. Ground: a membership answered today can change with the next release of a value set, and the module's tests prove its behaviour only at the versions they ran against.
 
 == The terminology functions
 
-Each function asks the deployment's FHIR terminology server one question at the versions the module pins. The server is the only source of terminology answers: an engine embeds no code system and no value set expansion. A function's arguments are `Terminology_code` values; an RM `DV_CODED_TEXT` or `CODE_PHRASE` converts through its `defining_code`, and its `terminology_id` is matched to a code system reference by `openehr_id`.
+Each function asks the deployment's FHIR terminology server one question at the versions the module pins. The server is the only source of terminology answers: an engine embeds no code system and no value set expansion. A function's arguments are `Terminology_code` values; an RM `DV_CODED_TEXT` or `CODE_PHRASE` converts through its `defining_code` (<<_the_type_environment>>). A value is matched to the code system reference one of whose `openehr_ids` values equals its `terminology_id`, the terminology name with no version part; the version a value carries takes no part in the match, and the function asks at the version the module pins.
 
 [cols="2,3,3",options="header"]
 |===
@@ -121,7 +121,7 @@ h|Attribute h|Type h|Card. h|Meaning
 |`name` |`String` |1..1 |The name code references use.
 |`system` |`String` |1..1 |The canonical URI, such as `http://snomed.info/sct`.
 |`version` |`String` |0..1 |The version, in the form the code system defines, such as a SNOMED CT edition and version URI.
-|`openehr_ids` |`List<String>` |0..1 |The `TERMINOLOGY_ID` values by which openEHR data names this code system, such as `SNOMED-CT`.
+|`openehr_ids` |`List<String>` |0..1 |The terminology names, with no version part, by which openEHR data names this code system in a `TERMINOLOGY_ID` or a `Terminology_code`, such as `SNOMED-CT`.
 4+h|Invariants
 4+|`Inv_ids_disjoint`: no `openehr_ids` value appears in two code system references.
 |===

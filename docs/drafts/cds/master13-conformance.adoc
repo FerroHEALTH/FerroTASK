@@ -82,7 +82,7 @@ An engine of class *Core engine* SHALL refuse to load a module that fails any ch
 |`L-INPUT` |an input's data requirement does not exist or its value type does not conform to the input's type, or an input of non-list type has a `max`.
 |`L-PARAM` |a parameter's default is not a literal of its type or fails its constraint (deployment: the deployed value).
 |`L-TERM-TEXT` |a term code used in the module has no text in the original language or in a language the module claims.
-|`L-TERM-REF` |`#name` names no code reference, a value set name passed to `in_value_set` names no value set reference, or a code reference names no code system.
+|`L-TERM-REF` |`#name` names no code reference, a value set name passed to `in_value_set` names no value set reference, or a code reference names no code system or a code system reference with no `openehr_ids` value.
 |`L-TERM-VERSION` |a `published` module has a code system or value set reference with no version.
 |`L-TERM-IDS` |an `openehr_ids` value appears in two code system references.
 |`L-CARD-TEXT` |a card summary holds a placeholder or has 140 characters or more, a placeholder names no definition or output of a renderable type, or the module uses a placeholder and defines no `not_available` term.
