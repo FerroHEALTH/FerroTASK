@@ -2716,8 +2716,8 @@ in one atomic step with the change.
 |not loaded.
 
 |`list_definitions`
-|Optional filters by namespace, concept, class and lifecycle state; returns identifiers.
-|never.
+|Optional filters, each given at most once and all of those given holding together: `namespace`, the definitions whose `definition_id.namespace ()` equals it; `concept`, those whose `definition_id.concept_id ()` equals it, in every version; `class`, those whose `definition_id.definition_class ()` equals it; `lifecycle_state`, those whose `description._lifecycle_state_` is that state now, after any `set_lifecycle_state`; `dependency`, a complete `DEFINITION_ID`, those whose `dependencies ()` name it. Returns identifiers.
+|a `namespace` that does not match the `namespace` production of <<_identification>>, a `concept` that does not match `concept-id`, a `class` that does not match `class`, a `lifecycle_state` that is none of the five lifecycle states, or a `dependency` that does not match `definition-id`.
 
 |`set_lifecycle_state`
 |A `DEFINITION_ID` and a state; moves the loaded definition from `published` to `deprecated`, or from `development` or `release_candidate` to `rejected`, changing only `description._lifecycle_state_` (<<_identification>>, "Versioning").
@@ -3158,7 +3158,7 @@ The terminology `openehr_proc` holds these codes, and the definition rules
 |===
 |Code |Status |Meaning
 
-|`P-REQUEST` |400 |The body, a header or a path parameter is not what the route reads.
+|`P-REQUEST` |400 |The body, a header, a path parameter or a query parameter is not what the route reads.
 |`P-IF-MATCH` |400 |The request changes a record and carries no `If-Match`.
 |`P-UNAUTHENTICATED` |401 |The request carries no valid access token.
 |`P-FORBIDDEN` |403 |The access token does not permit the request.
@@ -3213,7 +3213,7 @@ The terminology `openehr_proc` holds these codes, and the definition rules
 
 |`POST /definition` |`load_definition` |`WORK_PLAN` or `TASK_DEFINITION` |`201`, `Location: /definition/{definition_id}`; `200` when the same content is loaded
 |`POST /definition?dry_run=true` |`validate_definition`, the dry run of the load: nothing is stored |the definition |`200`, `VALIDATION_REPORT`
-|`GET /definition` |`list_definitions` |none; `namespace`, `concept`, `class`, `lifecycle_state` |`200`
+|`GET /definition` |`list_definitions` |none; `namespace`, `concept`, `class`, `lifecycle_state`, `dependency` |`200`
 |`GET /definition/{definition_id}` |`get_definition` |none |`200`
 |`PUT /definition/{definition_id}/lifecycle_state` |`set_lifecycle_state` |the state; IM |`200` or `204`
 |`POST /work_plan_execution` with `openehr-ehr-id` |`create_execution`, an individual subject |`CREATE_WORK_PLAN_EXECUTION` |`201`
