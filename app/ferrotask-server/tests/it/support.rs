@@ -15,6 +15,8 @@ use ferrotask_store::store::Store;
 use ferrotask_store::transport::StoreOptions;
 use tempfile::NamedTempFile;
 
+use crate::deploy_e2e::run_sql;
+
 /// The binary under test.
 pub(crate) const BINARY: &str = env!("CARGO_BIN_EXE_ferrotask");
 
@@ -248,14 +250,13 @@ pub(crate) async fn job_stores(owner_url: String, application: String) -> (Store
     )
     .await
     .unwrap();
-    sqlx::raw_sql(sqlx::AssertSqlSafe(
+    run_sql(
+        &owner,
         "CREATE ROLE task_app LOGIN PASSWORD 'task_app' IN ROLE ferrotask_application; \
          CREATE ROLE task_privacy LOGIN PASSWORD 'task_privacy' IN ROLE ferrotask_privacy"
             .to_owned(),
-    ))
-    .execute(owner.pool())
-    .await
-    .unwrap();
+    )
+    .await;
     let app = Store::connect(
         &StoreOptions::from_url("store.url", &SecretUrl::new(application)).unwrap(),
         1,

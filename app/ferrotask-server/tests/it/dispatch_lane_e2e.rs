@@ -37,8 +37,9 @@ use uuid::Uuid;
 use crate::callback_e2e::{
     LAB, body, callbacks, configure_at, dispatch_state, lab_channel, notification, operations,
 };
+use crate::executing::kek;
 use crate::settings_e2e::admitted;
-use crate::task_e2e::{Case, case, definition, kek, nurse};
+use crate::task_e2e::{Case, case, definition, nurse};
 
 /// The signature the laboratory's `order` operation is declared with.
 const SIGNATURE: &str = "order(ward: String) -> ()";

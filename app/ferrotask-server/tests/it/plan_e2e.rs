@@ -24,7 +24,7 @@ use ferrotask_cdr::commit::compose::{CommitTemplate, FlatDocument};
 use ferrotask_cdr::commit::point;
 use ferrotask_cdr::credentials::ServiceCdr;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
-use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
+use ferrotask_engine::execution::{Act, Loaded};
 use ferrotask_engine::perform::Rights;
 use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
@@ -34,7 +34,7 @@ use ferrotask_server::task::{self, Performed, PerformerCommit, Request};
 use ferrotask_store::execution;
 use ferrotask_store::executor;
 use ferrotask_store::history::{self};
-use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
+use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::subject;
 use ferrotask_store::timer::ClaimInstant;
 use ferrotask_store::transition::Recording;
@@ -57,9 +57,11 @@ use tokio::sync::watch;
 use uuid::Uuid;
 use wiremock::MockServer;
 
-use crate::commit_e2e::adapter;
 use crate::deploy_e2e::run_sql;
+use crate::executing::{kek, lookup};
+use crate::reference_cdr_e2e::adapter;
 use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase, stores};
+use crate::task_e2e::nurse;
 
 /// The execution of the plan.
 const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_c691);
@@ -69,21 +71,6 @@ const SERVICE: &str = "ferrotask";
 
 /// The activation's instant.
 const ACTIVATED: &str = "2026-12-11T09:00:00Z";
-
-fn kek() -> Kek {
-    Kek::new("kek-a", &[0x4b; 32]).unwrap()
-}
-
-fn lookup() -> LookupKeys {
-    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
-}
-
-fn nurse() -> Caller {
-    Caller {
-        source: Source::Performer,
-        actor: PartyProxy::PartySelf(PartySelf { external_ref: None }),
-    }
-}
 
 fn instant(at: &str) -> Iso8601DateTime {
     Iso8601DateTime {

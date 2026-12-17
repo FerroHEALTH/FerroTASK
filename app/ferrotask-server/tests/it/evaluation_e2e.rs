@@ -26,7 +26,6 @@ use ferrotask_engine::cdr::{CdrPort, EhrId, Template, TemplateId};
 use ferrotask_server::deploy::{Deployer, Request};
 use ferrotask_server::evaluation::StoreResults;
 use ferrotask_store::history;
-use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_testkit::containers::cdr;
 use ferrotask_testkit::seed::{NOTE_ARCHETYPE, NOTE_TEXT_PATH, TEMPLATE_ID};
 use ferrotask_tp::source::DefinitionSource;
@@ -38,6 +37,7 @@ use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use uuid::Uuid;
 
 use crate::deploy_e2e::approve;
+use crate::executing::{kek, lookup};
 use crate::reference_cdr_e2e::{adapter, seeded};
 use crate::settings_e2e::{admitted, deviates_on_ehrbase, stores};
 
@@ -144,14 +144,6 @@ impl TerminologyServer for NoTerminology {
     fn ask(&self, _question: &Question) -> impl Future<Output = Result<Answer, Asked>> + Send {
         ready(Err(Asked))
     }
-}
-
-fn lookup() -> LookupKeys {
-    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
-}
-
-fn kek() -> Kek {
-    Kek::new("kek-a", &[0x4b; 32]).unwrap()
 }
 
 /// Loads the module against the template the CDR serves.

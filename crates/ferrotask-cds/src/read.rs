@@ -51,8 +51,8 @@ pub(crate) fn read(text: &str, findings: &mut Findings) -> Option<Read> {
     let module: DecisionModule = match serde_path_to_error::deserialize(deserializer) {
         Ok(module) => module,
         Err(error) => {
-            let at = json_pointer(error.path());
             let message = error.inner().to_string();
+            let at = member(json_pointer(error.path()), &message);
             let code = classify(&form, &at, &message);
             findings.refuse(code, at, message);
             return None;
@@ -72,6 +72,20 @@ pub(crate) fn read(text: &str, findings: &mut Findings) -> Option<Read> {
     compare(&form, &written, "", findings);
     codes(&form, "", findings);
     findings.is_clean().then_some(Read { module, form })
+}
+
+/// Returns the pointer of the member a codec refusal at `at` concerns: for
+/// a missing member, serde names the object that lacks it, so the member's
+/// name is appended (master13, Load refusals: the pointer of the member).
+fn member(at: String, message: &str) -> String {
+    // NOTE: serde reports a missing member only in its message, in the fixed form "missing field `name`".
+    match message
+        .strip_prefix("missing field `")
+        .and_then(|rest| rest.split_once('`'))
+    {
+        Some((name, _)) => pointer(&at, name),
+        None => at,
+    }
 }
 
 /// Chooses the code of a refusal the codec reported at `at`.

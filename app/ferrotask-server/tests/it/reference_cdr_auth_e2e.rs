@@ -41,7 +41,6 @@ use ferrotask_server::commit::{Committer, Ended, Intent};
 use ferrotask_server::declaration::{CdrDeclaration, Declaration};
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::watch::Watches;
-use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::subject;
 use ferrotask_testkit::containers::{Cdr, CdrOptions, cdr_with};
 use ferrotask_testkit::issuer::{ISSUER, TestIssuer};
@@ -54,7 +53,8 @@ use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::commit_e2e::{self, ARTEFACT, EXECUTION, execution, intend, template_shaped};
+use crate::commit_e2e::{ARTEFACT, EXECUTION, execution, intend, template_shaped};
+use crate::executing::{kek_1, lookup};
 use crate::settings_e2e::{admitted, offered, stores};
 
 /// FerroTASK's service identity, and the change feed reader it is granted.
@@ -110,14 +110,6 @@ pub(crate) async fn adapter_over(
     (cdr, server)
 }
 
-fn lookup() -> LookupKeys {
-    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
-}
-
-fn kek() -> Kek {
-    Kek::new("kek-1", &[0x4b; 32]).unwrap()
-}
-
 #[tokio::test]
 async fn under_a_restricted_default_the_service_identity_reads_the_feed_and_a_tombstone_queues_the_erasure()
  {
@@ -151,7 +143,7 @@ async fn under_a_restricted_default_the_service_identity_reads_the_feed_and_a_to
         stores.application.pool(),
         erased.as_str(),
         &lookup(),
-        &kek(),
+        &kek_1(),
     )
     .await
     .unwrap();
@@ -554,13 +546,13 @@ async fn an_engine_commit_under_the_service_identity_names_its_agent_and_the_dec
         return;
     };
     cdr.grant_system_queries(ISSUER, SERVICE).await.unwrap();
-    let (template, flat) = template_shaped(&commit_e2e::adapter(&cdr), relayed).await;
+    let (template, flat) = template_shaped(&crate::reference_cdr_e2e::adapter(&cdr), relayed).await;
     let issuer = TestIssuer::new().unwrap();
     cdr.restart_authenticated(&issuer, "", None).await.unwrap();
 
     let stores = stores().await;
     execution(&stores).await;
-    let subject = subject::key_for(stores.application.pool(), ehr.as_str(), &lookup(), &kek())
+    let subject = subject::key_for(stores.application.pool(), ehr.as_str(), &lookup(), &kek_1())
         .await
         .unwrap();
     let key = CommitKey::new(EXECUTION, "/definition/tasks/1", "follow-up", 0).unwrap();
@@ -590,7 +582,7 @@ async fn an_engine_commit_under_the_service_identity_names_its_agent_and_the_dec
         stores.application.clone(),
         service.cdr().clone(),
         SERVICE,
-        Arc::new(kek()),
+        Arc::new(kek_1()),
         Backoff::default(),
     );
     let pass = committer.pass().await.unwrap();

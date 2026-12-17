@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-EXPR-PROFILE",
+  "title": "A coded literal in the openEHR form #terminology::code, which the EL profile refuses",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/definitions/7/expression",
+        "value": "sex = #snomed::248152002"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-EXPR-PROFILE",
+        "pointer": "/definitions/7/expression"
+      }
+    ]
+  }
+}
