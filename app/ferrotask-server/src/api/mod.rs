@@ -69,15 +69,8 @@ use axum::routing::{MethodRouter, delete, get, options, patch, post, put};
 use ferrotask_cdr::adapter::ItsRestCdr;
 
 use crate::audit::cdr::Recorded;
-use ferrotask_engine::arm::events::NotifyRefusal;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
-use ferrotask_engine::control::ControlError;
-use ferrotask_engine::execution::{EndError, ReplaceError};
-use ferrotask_engine::perform::TransitionRefusal;
-use ferrotask_engine::phase::{CreateError, UpdateError};
 use ferrotask_store::clock;
-use ferrotask_store::execution::ExecutionError;
-use ferrotask_store::executor::ExecutorError;
 use ferrotask_store::seal::{Kek, LookupKeys, SubjectKey};
 use ferrotask_store::store::Store;
 use ferrotask_store::subject::{self, Keyring};
@@ -489,124 +482,5 @@ pub(crate) fn uid(text: &str) -> Result<Uuid, ApiError> {
     Uuid::try_parse(text).map_err(|_not_uuid| ApiError::new(proc::REQUEST, "the uid is no UUID"))
 }
 
-/// The refusal that answers an executor's failure: the draft's refusals by
-/// their state, a stale row version as `412`, an unknown record as `404`,
-/// anything else as the store's.
-fn executor_error(error: ExecutorError) -> ApiError {
-    match error {
-        ExecutorError::Conflict { .. } | ExecutorError::Execution(ExecutionError::Conflict) => {
-            ApiError::new(proc::STALE, "the record changed since it was read")
-        }
-        // NOTE: PROC 2.0.0 draft, "Errors and refusal codes": P-DEFINITION answers a definition not loaded or not in a lifecycle state the operation admits.
-        ExecutorError::Create(refusal @ (CreateError::NotLoaded | CreateError::NotUsable)) => {
-            ApiError::new(proc::DEFINITION, refusal.to_string())
-        }
-        ExecutorError::Create(refusal) => ApiError::new(proc::PARAMETER, refusal.to_string()),
-        ExecutorError::Execution(refusal @ ExecutionError::NotDeployed(_)) => {
-            ApiError::new(proc::NOT_DEPLOYABLE, refusal.to_string())
-        }
-        ExecutorError::Execution(refusal @ ExecutionError::Artefact(_)) => {
-            ApiError::new(proc::DEFINITION, refusal.to_string())
-        }
-        ExecutorError::Execution(
-            refusal @ (ExecutionError::Ended(_) | ExecutionError::NotPlanned(_)),
-        ) => ApiError::new(proc::STATE, refusal.to_string()),
-        ExecutorError::Activate(refusal) => ApiError::new(proc::STATE, refusal.to_string()),
-        ExecutorError::Origin(refusal) => ApiError::new(proc::PARAMETER, refusal.to_string()),
-        ExecutorError::Transition(refusal) => transition_refused(&refusal),
-        ExecutorError::Execution(ExecutionError::Unknown)
-        | ExecutorError::NotATask
-        | ExecutorError::NotInDefinition => not_found(),
-        ExecutorError::Update(refusal @ UpdateError::NotPlanned(_)) => {
-            ApiError::new(proc::STATE, refusal.to_string())
-        }
-        ExecutorError::Update(refusal) => ApiError::new(proc::PARAMETER, refusal.to_string()),
-        ExecutorError::End(refusal) => end_refused(&refusal),
-        ExecutorError::Replace(refusal) => match *refusal {
-            ReplaceError::End(refusal) => end_refused(&refusal),
-            refusal @ ReplaceError::ConceptDiffers => {
-                ApiError::new(proc::CONCEPT, refusal.to_string())
-            }
-            ReplaceError::Parameter(refusal) => ApiError::new(proc::PARAMETER, refusal.to_string()),
-            refusal @ (ReplaceError::NotLoaded | ReplaceError::NotUsable) => {
-                ApiError::new(proc::DEFINITION, refusal.to_string())
-            }
-            refusal => ApiError::new(proc::STATE, refusal.to_string()),
-        },
-        ExecutorError::Execution(refusal @ ExecutionError::NotANewVersion) => {
-            ApiError::new(proc::STATE, refusal.to_string())
-        }
-        ExecutorError::Control(refusal @ ControlError::NoRightToCorrect) => {
-            ApiError::new(proc::RIGHT, refusal.to_string())
-        }
-        ExecutorError::Control(
-            refusal @ (ControlError::NotActive(_)
-            | ControlError::NotSuspended(_)
-            | ControlError::InError),
-        ) => ApiError::new(proc::STATE, refusal.to_string()),
-        ExecutorError::Notify(refusal @ NotifyRefusal::NotAllowed) => {
-            ApiError::new(proc::FROM, refusal.to_string())
-        }
-        ExecutorError::Retry(refusal) => ApiError::new(proc::RETRY, refusal.to_string()),
-        ExecutorError::NoServiceIdentity => ApiError::new(
-            proc::STATE,
-            "no service identity is configured to attribute an engine-created record to",
-        ),
-        error => ApiError::store(&error),
-    }
-}
-
-/// The draft's code for a refused transition.
-fn transition_refused(refusal: &TransitionRefusal) -> ApiError {
-    let code = match refusal {
-        TransitionRefusal::Required => proc::REQUIRED,
-        TransitionRefusal::NotOwner => proc::OWNER,
-        TransitionRefusal::NotCorrector => proc::RIGHT,
-        TransitionRefusal::EntriesNeedCommit => proc::COMMIT,
-        TransitionRefusal::NoOverride | TransitionRefusal::NoReason => proc::PARAMETER,
-        _ => proc::STATE,
-    };
-    ApiError::new(code, refusal.to_string())
-}
-
-/// The refusal of an execution's end: one that has ended is refused in its
-/// state, anything else is the store's.
-fn end_refused(refusal: &EndError) -> ApiError {
-    match refusal {
-        EndError::Ended(_) => ApiError::new(proc::STATE, refusal.to_string()),
-        refusal => ApiError::store(refusal),
-    }
-}
-
 /// The state every handler reads.
 type Shared = State<Api>;
-
-#[cfg(test)]
-mod tests {
-    use ferrotask_engine::execution::ReplaceError;
-    use ferrotask_engine::phase::CreateError;
-    use ferrotask_store::executor::ExecutorError;
-    use http::StatusCode;
-
-    use super::executor_error;
-
-    // NOTE: PROC 2.0.0 draft, "Execution operations" and "Errors and refusal codes": a definition not loaded or not in published or release_candidate answers P-DEFINITION.
-    #[test]
-    fn a_creation_or_replacement_of_an_unusable_definition_answers_p_definition() {
-        let cases: [fn() -> ExecutorError; 4] = [
-            || ExecutorError::Create(CreateError::NotUsable),
-            || ExecutorError::Create(CreateError::NotLoaded),
-            || ExecutorError::Replace(Box::new(ReplaceError::NotUsable)),
-            || ExecutorError::Replace(Box::new(ReplaceError::NotLoaded)),
-        ];
-        for error in cases {
-            let text = error().to_string();
-            let refused = executor_error(error());
-            assert_eq!(
-                ("P-DEFINITION", StatusCode::CONFLICT),
-                (refused.codes()[0].code(), refused.status()),
-                "{text}"
-            );
-        }
-    }
-}
