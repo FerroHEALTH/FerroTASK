@@ -21,6 +21,7 @@ use std::path::Path;
 
 use ferrotask_console::authoring::Authored;
 use ferrotask_console::authoring::spec::{Encoding, NodeSpec, Shape, Specs};
+use ferrotask_console::authoring::values::VALUE_KINDS;
 use serde_json::Value;
 
 /// The attributes the server writes and no author does, by the class that
@@ -28,6 +29,8 @@ use serde_json::Value;
 const SERVER_WRITTEN: &[(&str, &str)] = &[
     // NOTE: PROC 2.0.0 draft, "Approval and publication": a definition's authentication is its signatures and approvals over its digest, written when it is published.
     ("PROC_DEFINITION", "authentication"),
+    // NOTE: CDS 3.0.0 draft master03, "Approval and publication": a module's authentication is its digest, signatures and approvals, written when it is published.
+    ("DECISION_MODULE", "authentication"),
 ];
 
 /// The attributes whose values are RM objects the tree form cannot draw
@@ -35,6 +38,8 @@ const SERVER_WRITTEN: &[(&str, &str)] = &[
 const AWAITING_FERROUI: &[(&str, &str)] = &[
     // TODO(#1216): FerroHEALTH/FerroUI#738 draws an RM entry against its template, and the prototype entries of an `ENTRY_ACTION` are written there.
     ("ENTRY_ACTION", "prototype"),
+    // TODO(#1216): FerroHEALTH/FerroUI#738 draws an RM composition against its template, and the compositions a module's test case reads are written there.
+    ("TEST_CASE", "compositions"),
 ];
 
 /// Every class of both drafts, by name.
@@ -177,7 +182,9 @@ impl Model {
 fn mismatch(model: &Model, specs: Specs, node: &NodeSpec, attribute: &Attribute) -> Option<String> {
     let at = format!("{}.{}", node.class, attribute.name);
     if let Some(section) = node.section(&attribute.name) {
-        let expected = if model.defines(&attribute.class) {
+        let expected = if attribute.class == "Any" {
+            VALUE_KINDS.iter().map(|&kind| kind.to_owned()).collect()
+        } else if model.defines(&attribute.class) {
             model.concrete(&attribute.class)
         } else {
             BTreeSet::from([attribute.class.clone()])
@@ -284,9 +291,13 @@ fn walk(model: &Model, form: Authored) -> (BTreeSet<String>, Vec<String>) {
 }
 
 #[test]
-fn the_work_plan_and_task_definition_forms_draw_the_whole_proc_model() {
+fn every_form_draws_the_whole_of_its_drafts_model() {
     let model = Model { classes: classes() };
-    for form in [Authored::WorkPlan, Authored::TaskDefinition] {
+    for form in [
+        Authored::WorkPlan,
+        Authored::TaskDefinition,
+        Authored::DecisionModule,
+    ] {
         assert_eq!(Vec::<String>::new(), walk(&model, form).1, "{form:?}");
     }
 }
