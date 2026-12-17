@@ -137,7 +137,17 @@ pub const REST: &[Admits] = &[
     },
     Admits {
         operation: "list_definitions",
-        once: &["offset", "fetch", sort::SORT, sort::ORDER, "dependency"],
+        once: &[
+            "offset",
+            "fetch",
+            sort::SORT,
+            sort::ORDER,
+            "namespace",
+            "concept",
+            "class",
+            "lifecycle_state",
+            "dependency",
+        ],
         repeated: &[],
     },
     Admits {

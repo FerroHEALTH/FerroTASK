@@ -23,6 +23,29 @@ CREATE TABLE artefact (
   content_hash bytea PRIMARY KEY CHECK (octet_length(content_hash) = 32),
   kind text NOT NULL CHECK (kind IN ('cds', 'tp')),
   declared_id text NOT NULL CHECK (declared_id <> ''),
+  -- The parts of the declared identifier list_definitions filters by (PROC
+  -- 2.0.0 draft, "Definition identifiers" and "Definition operations"; the
+  -- CDS 3.0.0 draft's module-id has the same namespace and concept), NULL
+  -- where the identifier holds none. A module has no definition class.
+  namespace text GENERATED ALWAYS AS (
+    CASE WHEN strpos(declared_id, '::') > 0 THEN split_part(declared_id, '::', 1) END
+  ) STORED,
+  concept text GENERATED ALWAYS AS (
+    CASE kind
+      WHEN 'tp' THEN substring(declared_id FROM '::openEHR-PROC-[A-Z_]+\.([^.]+)\.v[0-9]')
+      ELSE substring(declared_id FROM '::([^.]+)\.v[0-9]')
+    END
+  ) STORED,
+  definition_class text GENERATED ALWAYS AS (
+    CASE kind
+      WHEN 'tp' THEN substring(declared_id FROM '::openEHR-PROC-(WORK_PLAN|TASK_DEFINITION)\.')
+    END
+  ) STORED,
+  -- The lifecycle state the description declares at upload, NULL when it
+  -- declares none; a move in artefact_lifecycle supersedes it.
+  declared_state text CHECK (
+    declared_state IN ('development', 'release_candidate', 'published', 'deprecated', 'rejected')
+  ),
   version_label text NOT NULL,
   canonical bytea NOT NULL,
   CONSTRAINT artefact_canonical_size CHECK (octet_length(canonical) <= 1048576),
@@ -42,6 +65,11 @@ CREATE TABLE artefact (
   uploaded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   journal_entry bytea NOT NULL CHECK (octet_length(journal_entry) = 32)
 );
+-- The list_definitions filters, each read by its own index.
+CREATE INDEX artefact_by_namespace ON artefact (namespace, uploaded_at);
+CREATE INDEX artefact_by_concept ON artefact (concept, uploaded_at);
+CREATE INDEX artefact_by_definition_class ON artefact (definition_class, uploaded_at);
+CREATE INDEX artefact_by_declared_state ON artefact (declared_state, uploaded_at);
 
 -- Each OPT an artefact compiled against; insert only, the hash is the key.
 CREATE TABLE template (

@@ -82,6 +82,21 @@ pub async fn state(
 ///
 /// Returns [`ArtefactError::Description`] when `canonical` does not read.
 pub fn effective(moved: Option<String>, canonical: &[u8]) -> Result<String, ArtefactError> {
+    if let Some(moved) = moved {
+        return Ok(moved);
+    }
+    Ok(declared(canonical)
+        .map_err(ArtefactError::Description)?
+        .unwrap_or_default())
+}
+
+/// Returns the lifecycle state the canonical form `canonical` declares in
+/// its `description`, `None` when it declares none.
+///
+/// # Errors
+///
+/// Returns the parse error when `canonical` does not read.
+pub fn declared(canonical: &[u8]) -> Result<Option<String>, serde_json::Error> {
     #[derive(serde::Deserialize)]
     struct Head {
         description: Option<Description>,
@@ -90,14 +105,10 @@ pub fn effective(moved: Option<String>, canonical: &[u8]) -> Result<String, Arte
     struct Description {
         lifecycle_state: Option<String>,
     }
-    if let Some(moved) = moved {
-        return Ok(moved);
-    }
-    let head: Head = serde_json::from_slice(canonical).map_err(ArtefactError::Description)?;
+    let head: Head = serde_json::from_slice(canonical)?;
     Ok(head
         .description
-        .and_then(|description| description.lifecycle_state)
-        .unwrap_or_default())
+        .and_then(|description| description.lifecycle_state))
 }
 
 /// Records `change` inside `tx` and returns the entry's sequence.
