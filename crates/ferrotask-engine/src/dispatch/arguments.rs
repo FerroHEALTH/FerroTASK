@@ -18,13 +18,13 @@ use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpres
 use openehr_proc::draft::proc_2_0::definition::parameter_mapping::ParameterMapping;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
-use serde::ser::{Error as _, SerializeSeq as _};
+use serde::ser::{Error as _, SerializeMap as _, SerializeSeq as _};
 
 use crate::condition::armed::Basis;
 use crate::condition::compile::{Condition, ConditionError};
 use crate::condition::context::{PlanContext, PlanContextError};
 use crate::condition::outcome::{BindError, bind};
-use crate::condition::values::ContextValues;
+use crate::condition::values::{ContextValues, iso8601_written};
 
 /// An `input_map` that does not evaluate; nothing is sent.
 #[derive(Debug, thiserror::Error)]
@@ -163,8 +163,9 @@ fn compile(
 }
 
 /// An EL value in the JSON form a `CONTEXT_VALUE` holds it in: a model
-/// object as its canonical JSON, a primitive or a temporal value as its
-/// JSON form, and a list or set item by item.
+/// object as its canonical JSON, a temporal value as its `Iso8601_*`
+/// object, another primitive as its JSON form, and a list or set item by
+/// item.
 struct Written<'a>(&'a ElValue);
 
 impl serde::Serialize for Written<'_> {
@@ -175,11 +176,15 @@ impl serde::Serialize for Written<'_> {
             ElValue::Integer64(value) => serializer.serialize_i64(*value),
             ElValue::Real(value) => serializer.serialize_f32(*value),
             ElValue::Double(value) => serializer.serialize_f64(*value),
-            ElValue::String(text)
-            | ElValue::Date(text)
-            | ElValue::Time(text)
-            | ElValue::DateTime(text)
-            | ElValue::Duration(text) => serializer.serialize_str(text),
+            ElValue::String(text) => serializer.serialize_str(text),
+            ElValue::Date(_) | ElValue::Time(_) | ElValue::DateTime(_) | ElValue::Duration(_) => {
+                let (class, text) = iso8601_written(self.0)
+                    .ok_or_else(|| S::Error::custom("the temporal value has no class"))?;
+                let mut object = serializer.serialize_map(Some(2))?;
+                object.serialize_entry("_type", class)?;
+                object.serialize_entry("value", text)?;
+                object.end()
+            }
             ElValue::List(items) | ElValue::Set(items) => {
                 let mut sequence = serializer.serialize_seq(Some(items.len()))?;
                 for item in items {

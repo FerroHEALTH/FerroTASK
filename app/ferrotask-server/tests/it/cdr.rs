@@ -61,7 +61,7 @@ fn the_scope_ceiling_is_the_cdr_setting_and_none_while_empty() {
 
 #[test]
 fn an_assurance_refusal_degrades_the_health_document_with_its_status_and_request_id() {
-    use ferrotask_server::change::Refused;
+    use ferrotask_server::change::health::Refused;
     use ferrotask_server::indicator::assurance_outcome;
 
     assert_eq!(Outcome::up(), assurance_outcome(None));

@@ -94,7 +94,7 @@ async fn parameterised() {
     deployment["parameters"] = json!([{
         "_type": "NAMED_VALUE",
         "name": "surgery",
-        "value": "2027-01-05T08:00:00"
+        "value": {"_type": "Iso8601_date_time", "value": "2027-01-05T08:00:00"}
     }]);
     deployment["data_category"] = json!({"terminology_id": "local", "code_string": "surgical"});
     let (status, deployed) = case.post("/deployment", &deployment).await;
@@ -177,7 +177,11 @@ async fn withdrawn() {
 
 /// The `surgery` parameter value `at`, as a request supplies it.
 fn surgery(at: &str) -> Value {
-    json!([{"name": "surgery", "type": "Iso8601_date_time", "value": at}])
+    json!([{
+        "name": "surgery",
+        "type": "Iso8601_date_time",
+        "value": {"_type": "Iso8601_date_time", "value": at}
+    }])
 }
 
 /// Replaces the running execution `old` with one of `scheduled ("1.1.0")`,
@@ -242,7 +246,7 @@ async fn replaced() {
     deployment["parameters"] = json!([{
         "_type": "NAMED_VALUE",
         "name": "surgery",
-        "value": "2027-01-06T08:00:00"
+        "value": {"_type": "Iso8601_date_time", "value": "2027-01-06T08:00:00"}
     }]);
     let (status, deployed) = case.post("/deployment", &deployment).await;
     assert_eq!(StatusCode::CREATED, status, "{deployed}");

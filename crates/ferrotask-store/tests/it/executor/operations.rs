@@ -343,7 +343,7 @@ async fn activation_evaluates_the_definitions_timeline_origin() {
     let surgery = Supplied {
         name: "surgery".to_owned(),
         r#type: "Iso8601_date_time".to_owned(),
-        value: json!("2027-01-05T08:00:00Z"),
+        value: json!({"_type": "Iso8601_date_time", "value": "2027-01-05T08:00:00Z"}),
     };
     create_with(&store, &plan, &key, &[volume(), surgery])
         .await

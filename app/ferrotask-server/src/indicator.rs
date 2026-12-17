@@ -20,7 +20,8 @@ use std::sync::Arc;
 
 use ferrotask_store::store::{Schema, Store};
 
-use crate::change::{AssuranceRefusal, FeedGaps, NarrowedScope, Refused};
+use crate::change::health::{AssuranceRefusal, FeedGaps, Refused};
+use crate::change::scope::NarrowedScope;
 use crate::settings::snapshot::SettingsCache;
 use ferrotask_operator_api::settings::SCHEMA_VERSION;
 
@@ -297,7 +298,9 @@ pub const FEED_GAP: &str = "cdr_feed_gap";
 /// Returns the feed gap indicator's outcome over `gaps`: degraded naming
 /// each domain and the oldest `seq` the CDR held, up for none.
 #[must_use]
-pub fn feed_gap_outcome(gaps: &std::collections::BTreeSet<crate::change::FeedGap>) -> Outcome {
+pub fn feed_gap_outcome(
+    gaps: &std::collections::BTreeSet<crate::change::health::FeedGap>,
+) -> Outcome {
     if gaps.is_empty() {
         return Outcome::up();
     }

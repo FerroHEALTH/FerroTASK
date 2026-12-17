@@ -28,11 +28,15 @@ fn surgical(expression: &str) -> WorkPlan {
     serde_json::from_value(plan).unwrap()
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test writes the supplied value as its JSON"
+)]
 fn surgery(value: &str) -> Supplied {
     Supplied {
         name: "surgery".to_owned(),
         r#type: "Iso8601_date_time".to_owned(),
-        value: json!(value),
+        value: json!({"_type": "Iso8601_date_time", "value": value}),
     }
 }
 
@@ -101,4 +105,16 @@ fn a_value_that_is_no_instant_is_refused() {
 fn a_value_of_another_type_is_refused() {
     let got = evaluated(&surgical("target_volume"), &[volume()]);
     assert!(matches!(got, Err(OriginError::NotADateTime)), "{got:?}");
+}
+
+#[test]
+fn a_date_time_supplied_as_a_plain_string_is_refused() {
+    // NOTE: PROC 2.0.0 draft, "Serialisation": an `Iso8601_date_time` value is its typed object, never a bare string.
+    let plain = Supplied {
+        name: "surgery".to_owned(),
+        r#type: "Iso8601_date_time".to_owned(),
+        value: json!("2027-01-05T08:00:00Z"),
+    };
+    let got = evaluated(&surgical("surgery"), &[volume(), plain]);
+    assert!(matches!(got, Err(OriginError::Evaluation(_))), "{got:?}");
 }
