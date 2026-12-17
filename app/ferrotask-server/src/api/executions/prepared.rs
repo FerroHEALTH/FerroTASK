@@ -36,8 +36,9 @@ use uuid::Uuid;
 use openehr_proc::draft::proc_2_0::binding::create_work_plan_execution::CreateWorkPlanExecution;
 
 use crate::api::binding::{Created, Prefer, Tag};
+use crate::api::error::executor::executor_error;
 use crate::api::error::{ApiError, proc};
-use crate::api::{Api, Principal, executor_error};
+use crate::api::{Api, Principal};
 use crate::smart::table::Family;
 
 /// Where a new execution is made: under an individual subject's EHR, or

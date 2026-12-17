@@ -38,11 +38,12 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::api::binding::{self, Created, Prefer, Tag};
+use crate::api::error::executor::executor_error;
 use crate::api::error::{ApiError, proc};
 use crate::api::executions::caller;
 use crate::api::executions::prepared::{Prepared, prepare_member};
 use crate::api::task_ops::{allocation_refused, operation};
-use crate::api::{Api, Principal, Shared, executor_error, not_found, uid};
+use crate::api::{Api, Principal, Shared, not_found, uid};
 use crate::settings::rights::Role;
 use crate::smart::table::Family;
 use openehr_proc::draft::proc_2_0::binding::update_allocation::UpdateAllocation;
