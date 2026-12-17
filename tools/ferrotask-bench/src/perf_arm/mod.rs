@@ -168,6 +168,9 @@ pub(crate) enum ArmError {
     /// A value did not read.
     #[error("a value did not read")]
     Json(#[from] serde_json::Error),
+    /// The settings the server runs with could not be read.
+    #[error("the server's settings were not read")]
+    SettingsUnread(#[from] ferrotask_server::settings::snapshot::Unavailable),
     /// The server did not settle under the idle limit.
     #[error(
         "the database ran {rate} transactions a second, over {limit}; see settle-statements.tsv"

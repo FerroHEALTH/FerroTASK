@@ -56,12 +56,12 @@ pub mod task;
 pub mod terminology;
 pub mod usage_report;
 pub mod user_mapping;
+pub mod wake;
 pub mod watch;
 pub mod worklist;
 
 mod erasure_cli;
 mod journal_cli;
-mod wake;
 
 use std::process::ExitCode;
 use std::sync::Arc;
