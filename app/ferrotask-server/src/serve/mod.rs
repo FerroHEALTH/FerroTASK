@@ -34,7 +34,7 @@ use crate::METER;
 use crate::audit::cdr::{Recorded, Recorder};
 use crate::audit::{AccessLog, Recording};
 use crate::callback::{Callbacks, Identity};
-use crate::change::LaneHealth;
+use crate::change::health::LaneHealth;
 use crate::config::Settings;
 use crate::config::audit::AuditSettings;
 use crate::config::credentials::{CredentialsSettings, PrivacyCdr};
