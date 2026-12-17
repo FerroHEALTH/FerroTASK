@@ -363,6 +363,7 @@ pub async fn decide(visit: Visit, Form(deciding): Form<DecidingPoint>) -> Respon
                 &CallError::Refused {
                     status: StatusCode::BAD_REQUEST,
                     violations: Vec::new(),
+                    codes: Vec::new(),
                 },
             );
         }

@@ -19,8 +19,6 @@
 //! authored the artefact. A retirement stops every grant on the artefact.
 //! No specification governs the binding: our own design.
 
-use std::collections::BTreeMap;
-
 use axum::body::Bytes;
 use axum::extract::{Path, RawQuery};
 use axum::http::HeaderMap;
@@ -28,6 +26,7 @@ use axum::response::Response;
 use ferrotask_engine::automation::approval::{ApprovalRefused, Confirmation, approve as policy};
 use ferrotask_engine::automation::load::{Handling, LoadReport};
 use ferrotask_operator_api::artefact::{ApprovalRecord, Handled};
+use ferrotask_operator_api::artefact_change::ApprovalPost;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::approval::{self, Approval, ApprovalRow};
 use ferrotask_store::artefact::{self, ArtefactError, Retirement};
@@ -122,34 +121,6 @@ pub(crate) fn holding(person: &Person, roles: &[Role]) -> Result<(), ApiError> {
     }
 }
 
-/// One operation whose declared class the approver confirms.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConfirmedOperation {
-    /// `SYSTEM_CALL.service`.
-    pub service: String,
-    /// `SYSTEM_CALL.operation`.
-    pub operation: String,
-    /// The class the approver confirms.
-    pub class: String,
-}
-
-/// An approval the caller asks for.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Approve {
-    /// The class of every output, by output name, as confirmed.
-    #[serde(default)]
-    pub outputs: BTreeMap<String, String>,
-    /// The class of every configured operation the artefact calls.
-    #[serde(default)]
-    pub operations: Vec<ConfirmedOperation>,
-    /// Why it is approved.
-    pub reason: String,
-    /// The customer's risk assessment reference.
-    pub risk_reference: String,
-}
-
 /// A retirement the caller asks for.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -158,22 +129,6 @@ pub struct Retire {
     pub reason: String,
     /// The customer's risk assessment reference.
     pub risk_reference: String,
-}
-
-/// A row the caller posts to an artefact's approval records, by its
-/// `_type`.
-#[derive(Debug, Deserialize)]
-#[serde(tag = "_type")]
-enum Posted {
-    /// An approval of the draft artefact.
-    #[serde(rename = "APPROVAL")]
-    Approval(Approve),
-    /// An A2b grant on the approved module.
-    #[serde(rename = "AUTOMATION_GRANT")]
-    Grant(crate::api::grants::Enable),
-    /// The withdrawal of a grant in force.
-    #[serde(rename = "GRANT_WITHDRAWAL")]
-    Withdrawal(crate::api::grants::Withdraw),
 }
 
 /// The approval or retirement row `row` as an approval record.
@@ -338,15 +293,15 @@ pub async fn approve(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
-    let posted: Posted = binding::json(&body)?;
+    let posted: ApprovalPost = binding::json(&body)?;
     let stored = artefact(&api, &principal, &id).await?;
     let body = match posted {
-        Posted::Approval(body) => body,
-        Posted::Grant(body) => {
+        ApprovalPost::Approval(body) => body,
+        ApprovalPost::Grant(body) => {
             return crate::api::grants::enable(&api, &principal, (&id, &stored), &body, &headers)
                 .await;
         }
-        Posted::Withdrawal(body) => {
+        ApprovalPost::Withdrawal(body) => {
             return crate::api::grants::withdraw(&api, &principal, (&id, &stored), &body, &headers)
                 .await;
         }

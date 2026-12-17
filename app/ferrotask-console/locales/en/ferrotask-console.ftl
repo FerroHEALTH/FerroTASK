@@ -692,3 +692,127 @@ state-abandoned-meaning = the work could not be done or finished
 state-failed-meaning = a system or performer failure stopped the work
 # The meaning of the state entered in error.
 state-entered-in-error-meaning = recorded in error; it counts as no outcome
+# The outcome of a lifecycle move.
+done-moved = The artefact moved to its new lifecycle state.
+# The outcome of a version loaded.
+done-loaded = The version is loaded.
+# The outcome of an approval of an artefact.
+done-recorded = The artefact is approved.
+# The outcome of a grant recorded.
+done-granted = The grant is recorded.
+# The outcome of a grant withdrawn.
+done-ungranted = The grant is withdrawn.
+# The notice above a refused change on an artefact's page.
+change-refused = FerroTASK refused the change. Each code names what it refused.
+# The card of an artefact's lifecycle.
+lifecycle-title = Lifecycle
+# The accessible name of an artefact's lifecycle steps.
+lifecycle-label = Where this version stands in its lifecycle
+# The lifecycle state development.
+lifecycle-development = Development
+# The lifecycle state release candidate.
+lifecycle-release-candidate = Release candidate
+# The lifecycle state published.
+lifecycle-published = Published
+# The lifecycle state deprecated.
+lifecycle-deprecated = Deprecated
+# The lifecycle state rejected.
+lifecycle-rejected = Rejected
+# An artefact whose lifecycle state could not be read.
+lifecycle-unread = The lifecycle state could not be read, so no move is offered.
+# The label of an artefact's content digest.
+digest = Digest
+# A lifecycle state with no move from it.
+no-move = No lifecycle move is made from this state.
+# The submit that rejects a version.
+reject-version = Reject this version
+# The submit that deprecates a version.
+deprecate-version = Deprecate this version
+# The label of a new version's version label.
+new-version-label = Version label of the new version
+# The help under a new version's version label.
+new-version-help = The new version is loaded under the identifier with this label; this version keeps its state.
+# The submit that loads a version as a release candidate.
+load-release-candidate = Load as release candidate
+# The submit that loads a version back in development.
+load-development = Load as development version
+# The label of a signed published version.
+published-version = Signed published version
+# The chooser of a signed published version.
+choose-published = Choose the signed JSON file
+# The line on how a release candidate is published.
+publication-lead = A trusted signer runs ferrotask artefact sign on this release candidate. Check the digest above, then load the published version they signed.
+# The submit that loads a signed published version.
+load-published = Load the published version
+# A lifecycle move to a state no form offers.
+move-unknown = This lifecycle move is not offered.
+# A lifecycle move the server refused.
+move-refused = The lifecycle move is refused.
+# A new version with no usable version label.
+version-label-required = Give the version label as one word, such as 1.0.0-rc.1.
+# A definition whose identifier or lifecycle state does not read.
+definition-unread = The definition's identifier or lifecycle state does not read.
+# A new version the server refused to load.
+version-refused = The new version is not loaded.
+# A published version the server refused.
+publication-refused = The published version is not loaded.
+# The card of an approval.
+approve-title = Approve this version
+# The legend of the classes an approver confirms.
+confirm-classes = Confirm the action class of each output and operation
+# The label of a risk assessment reference.
+risk-reference = Risk assessment reference
+# An approval that leaves a class unconfirmed.
+confirm-every-class = Confirm the class of every output and operation.
+# An approval or grant with no risk reference.
+risk-reference-required = Give the risk assessment reference.
+# An approval the server refused.
+approval-refused = The approval is refused.
+# The card of a grant.
+grant-title = Record an automation grant
+# The legend of the outputs a grant covers.
+grant-outputs = Score outputs the grant covers
+# The label of the tasks a grant covers.
+grant-tasks = Plan items whose priority the grant covers
+# The help under the tasks a grant covers.
+grant-tasks-help = The plan item ids, separated by commas.
+# The empty choice of a list.
+no-choice = Choose
+# The label of the GDPR Art 22(2) ground.
+art22-ground = GDPR Art 22(2) ground
+# The label of the GDPR Art 9(2) ground.
+art9-ground = GDPR Art 9(2) ground
+# Art 22(2)(a).
+art22-contract = (a) a contract
+# Art 22(2)(b).
+art22-law = (b) Union or Member State law
+# Art 22(2)(c).
+art22-explicit-consent = (c) explicit consent
+# Art 9(2)(a).
+art9-explicit-consent = (a) explicit consent
+# Art 9(2)(g).
+art9-substantial-public-interest = (g) substantial public interest
+# The label of the suitable measures reference.
+measures-reference = Suitable measures reference
+# The label of the Art 35 assessment reference.
+assessment-reference = Art 35 assessment reference
+# The submit that records a grant.
+record-grant-action = Record the grant
+# A grant that covers nothing.
+grant-covers-nothing = Name at least one output or plan item the grant covers.
+# A ground no list offers.
+ground-unknown = Choose a ground from the list.
+# A grant the server refused.
+grant-refused = The grant is refused.
+# The table of grants in force.
+grants-in-force = Grants in force
+# No grant in force.
+no-grant-in-force = No grant is in force.
+# The column of a grant's withdrawal.
+column-withdraw = Withdraw
+# The submit that withdraws a grant.
+withdraw-grant = Withdraw the grant
+# A withdrawal naming no grant.
+no-such-grant = Name the grant to withdraw.
+# A withdrawal the server refused.
+withdrawal-refused = The withdrawal is refused.

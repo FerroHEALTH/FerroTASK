@@ -392,6 +392,21 @@ pub(crate) fn problem(status: u16, violations: &[&str]) -> ResponseTemplate {
         ))
 }
 
+/// An RFC 9457 problem the server answers with `status`, naming `codes` of
+/// the `openehr_proc` terminology and carrying a detail no page may show.
+pub(crate) fn coded_problem(status: u16, codes: &[&str]) -> ResponseTemplate {
+    let codes = codes
+        .iter()
+        .map(|code| format!(r#"{{"terminology":"openehr_proc","code":"{code}"}}"#))
+        .collect::<Vec<_>>()
+        .join(",");
+    ResponseTemplate::new(status)
+        .insert_header("content-type", "application/problem+json")
+        .set_body_string(format!(
+            r#"{{"type":"https://ferrotask.eu/problems/synthetic","title":"Synthetic server title","status":{status},"detail":"{SERVER_DETAIL}","codes":[{codes}],"violations":["synthetic-rule /synthetic/path: {SERVER_DETAIL}"]}}"#
+        ))
+}
+
 /// The detail every synthetic problem carries, which no page may show.
 pub(crate) const SERVER_DETAIL: &str = "synthetic server detail text";
 

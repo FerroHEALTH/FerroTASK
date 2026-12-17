@@ -9,6 +9,8 @@
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
 
 #[cfg(test)]
+mod approvals;
+#[cfg(test)]
 mod boundary;
 #[cfg(test)]
 mod client_authentication;
@@ -24,6 +26,8 @@ mod instances;
 mod launch;
 #[cfg(test)]
 mod leakage;
+#[cfg(test)]
+mod lifecycle;
 #[cfg(test)]
 mod plan_graph;
 #[cfg(test)]

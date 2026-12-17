@@ -34,11 +34,13 @@ use ferrotask_operator_api::artefact::{
 };
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_operator_api::sort::DefinitionKey;
+use http::StatusCode;
 
 use crate::app::{Drawn, framed_page};
+use crate::client::CallError;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
-use crate::pages::{Paged, offset_pager, refused};
+use crate::pages::{Done, Paged, done, offset_pager, refused};
 use crate::paths::ARTEFACTS;
 use crate::server::visit::Visit;
 
@@ -144,46 +146,176 @@ fn artefact_row(locale: &Locale, columns: &[Column; 7], artefact: &Artefact) -> 
     ))
 }
 
-/// `GET /definitions/{id}`: one artefact's approval records, its load
-/// report and, for a work plan, its plan graph.
+/// `GET /definitions/{id}`: one artefact's lifecycle, approval records,
+/// load report and, for a work plan, its plan graph.
 pub async fn artefact(visit: Visit, Path(id): Path<String>) -> Response {
+    draw(&visit, &id, None).await
+}
+
+/// A refused change on an artefact's page.
+///
+/// It holds the status the page is answered with, the codes the server
+/// named, the field it names when the console refused it, and what is
+/// refused in the console's own words.
+#[derive(Debug, Clone)]
+pub struct Refusal {
+    /// The status the page is answered with.
+    pub status: StatusCode,
+    /// The `openehr_proc` or `openehr_cds` codes the server named.
+    pub codes: Vec<String>,
+    /// The form field at fault, when the console refused the change.
+    pub field: Option<&'static str>,
+    /// What is refused.
+    pub words: Msg,
+    /// The posted fields the page draws again, by name.
+    pub kept: Vec<(&'static str, String)>,
+}
+
+impl Refusal {
+    /// A change the console refuses before it calls the server: `field`
+    /// breaks `words`.
+    #[must_use]
+    pub const fn field(field: &'static str, words: Msg) -> Self {
+        Self {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            codes: Vec::new(),
+            field: Some(field),
+            words,
+            kept: Vec::new(),
+        }
+    }
+
+    /// The refusal with the posted fields `kept` drawn again.
+    #[must_use]
+    pub fn keeping(mut self, kept: Vec<(&'static str, String)>) -> Self {
+        self.kept = kept;
+        self
+    }
+
+    /// The value posted as `name`, if the page draws it again.
+    #[must_use]
+    pub fn kept(&self, name: &str) -> Option<&str> {
+        self.kept
+            .iter()
+            .find(|(kept, _)| *kept == name)
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// The refusal drawn as a notice and the list of its codes or field.
+    fn view(&self, locale: &Locale) -> Html {
+        let issues: Vec<Issue> = if self.codes.is_empty() {
+            let issue = Issue::new(Severity::Error, tr(locale, Msg::FieldRefused))
+                .text(tr(locale, self.words));
+            vec![match self.field {
+                Some(field) => issue.place(field),
+                None => issue,
+            }]
+        } else {
+            self.codes
+                .iter()
+                .map(|code| Issue::new(Severity::Error, code).text(tr(locale, self.words)))
+                .collect()
+        };
+        notice_text(Tone::Bad, Announce::Alert, tr(locale, Msg::ChangeRefused))
+            .then(issue_list(locale, &issues))
+    }
+}
+
+/// Answers a change on the artefact `id`.
+///
+/// It answers its flash on the artefact's page when it took, the stale flash when the artefact moved since the page
+/// was drawn, the page with the codes of a refusal the state or the
+/// content explains and the fields `kept`, and the refusal page otherwise.
+pub async fn answer(
+    visit: &Visit,
+    id: &str,
+    result: Result<Done, CallError>,
+    words: Msg,
+    kept: Vec<(&'static str, String)>,
+) -> Response {
+    match result {
+        Ok(outcome) => done(&crate::paths::artefact(id), outcome),
+        Err(CallError::Refused { status, .. }) if status == StatusCode::PRECONDITION_FAILED => {
+            done(&crate::paths::artefact(id), Done::Stale)
+        }
+        Err(CallError::Refused { status, codes, .. })
+            if [
+                StatusCode::BAD_REQUEST,
+                StatusCode::CONFLICT,
+                StatusCode::UNPROCESSABLE_ENTITY,
+            ]
+            .contains(&status) =>
+        {
+            let refusal = Refusal {
+                status,
+                codes,
+                field: None,
+                words,
+                kept,
+            };
+            draw(visit, id, Some(refusal)).await
+        }
+        Err(error) => refused(visit, &error),
+    }
+}
+
+/// Draws the page of the artefact `id`, with `refusal` above it when a
+/// change on it was refused.
+pub async fn draw(visit: &Visit, id: &str, refusal: Option<Refusal>) -> Response {
     let locale = visit.locale();
     let client = visit.state().ferrotask();
-    let records = match client.approvals(&visit.token, &id).await {
+    let records = match client.approvals(&visit.token, id).await {
         Ok(records) => records,
-        Err(error) => return refused(&visit, &error),
+        Err(error) => return refused(visit, &error),
     };
-    let report = match client.load_report(&visit.token, &id).await {
+    let report = match client.load_report(&visit.token, id).await {
         Ok(report) => report,
-        Err(error) => return refused(&visit, &error),
+        Err(error) => return refused(visit, &error),
     };
-    let graph = if crate::pages::plan_graph::is_work_plan(&id) {
-        crate::pages::plan_graph::graph_panel(
-            locale,
-            client.definition(&visit.token, &id).await,
-            None,
-        )
+    let (read, tag) = match client.tagged_definition(&visit.token, id).await {
+        Ok(tagged) => (Ok(tagged.described), tagged.tag),
+        Err(error) => (Err(error), None),
+    };
+    let artefact = read.as_ref().ok().map(|described| &described.artefact);
+    let kept = refusal.as_ref();
+    let lifecycle = crate::pages::lifecycle::card(locale, id, artefact, tag.as_deref(), kept);
+    let approvals = artefact.map_or_else(Html::empty, |artefact| {
+        crate::pages::approvals::forms(locale, id, artefact, (&records, &report), kept)
+    });
+    let graph = if crate::pages::plan_graph::is_work_plan(id) {
+        crate::pages::plan_graph::graph_panel(locale, read, None)
     } else {
         Html::empty()
     };
     let heading = page_heading(
         locale,
         Header {
-            title: id.clone().into(),
+            title: id.to_owned().into(),
             subtitle: Some(tr(locale, Msg::ArtefactLead).into()),
             crumbs: vec![Crumb::new(tr(locale, Msg::Artefacts), ARTEFACTS)],
             ..Header::default()
         },
         ActionGroup::default(),
     );
+    let refusal_view = refusal
+        .as_ref()
+        .map_or_else(Html::empty, |refusal| refusal.view(locale));
     let content = stack_at(
         Gap::Loose,
         heading
+            .then(refusal_view)
+            .then(lifecycle)
             .then(graph)
             .then(records_table(locale, &records))
+            .then(approvals)
             .then(report_view(locale, &report)),
     );
-    framed_page(&visit, Drawn::new(id, content))
+    let drawn = Drawn::new(id.to_owned(), content).with_flash(crate::pages::flash(&visit.guest));
+    let drawn = match refusal {
+        Some(refusal) => drawn.with_status(refusal.status),
+        None => drawn,
+    };
+    framed_page(visit, drawn)
 }
 
 /// The approval, grant and withdrawal records, oldest first.
