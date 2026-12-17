@@ -199,7 +199,10 @@ async fn a_timer_armed_while_the_scheduler_rests_fires_when_due() {
     }
     let stores = seeded().await;
     let (stop, running) = watch::channel(false);
-    let looping = tokio::spawn(scheduler(&stores, "replica").run(running));
+    let looping = tokio::spawn(scheduler(&stores, "replica").run(
+        crate::support::read_settings(&stores.application).await,
+        running,
+    ));
     // NOTE: no specification governs this: our own design; with nothing armed the loop rests for its longest sleep, a minute, unless the arm wakes it.
     tokio::time::sleep(Duration::from_secs(1)).await;
     let due = database_now(&stores.owner).await + SignedDuration::from_secs(3);
@@ -223,7 +226,10 @@ async fn a_halt_set_on_another_connection_holds_the_next_claim_and_its_release_w
     }
     let stores = seeded().await;
     let (stop, running) = watch::channel(false);
-    let looping = tokio::spawn(scheduler(&stores, "replica").run(running));
+    let looping = tokio::spawn(scheduler(&stores, "replica").run(
+        crate::support::read_settings(&stores.application).await,
+        running,
+    ));
     tokio::time::sleep(Duration::from_secs(1)).await;
     sql(
         &stores.owner,
@@ -303,9 +309,15 @@ async fn a_stopped_scheduler_claims_nothing_more_and_returns() {
         stopped.fired.is_empty(),
         "a tick after the stop claims nothing"
     );
-    tokio::time::timeout(Duration::from_secs(30), scheduler.run(stopping))
-        .await
-        .expect("the stopped loop returns");
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        scheduler.run(
+            crate::support::read_settings(&stores.application).await,
+            stopping,
+        ),
+    )
+    .await
+    .expect("the stopped loop returns");
     let fired: i64 = sqlx::query_scalar("SELECT count(*) FROM timer WHERE fired_at IS NOT NULL")
         .fetch_one(stores.owner.pool())
         .await

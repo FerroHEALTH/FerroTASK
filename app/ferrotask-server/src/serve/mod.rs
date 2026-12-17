@@ -201,7 +201,7 @@ fn cdr_lanes(
         stop.subscribe(),
     );
     let deliveries = crate::subscription::start(
-        store,
+        (store, cache),
         credentials.outbound.as_deref(),
         kek_for_deliveries,
         stop.subscribe(),
@@ -289,7 +289,7 @@ fn scheduler(
         Some(reevaluator) => scheduler.with_reevaluation(reevaluator),
         None => scheduler,
     };
-    tokio::spawn(scheduler.run(stop.subscribe()))
+    tokio::spawn(scheduler.run(Arc::clone(cache), stop.subscribe()))
 }
 
 /// The service identity `identity` as the scheduler acts under it, with
@@ -568,8 +568,8 @@ pub async fn serve(
     let cache = SettingsCache::new(store.clone());
     let follower = tokio::spawn(Arc::clone(&cache).follow(TICK));
     let lane = Lane::new(store.clone(), sink, journal);
-    let publisher = tokio::spawn(Arc::clone(&lane).follow(Arc::clone(&cache)));
     let stop = tokio::sync::watch::Sender::new(false);
+    let publisher = tokio::spawn(Arc::clone(&lane).follow(Arc::clone(&cache), stop.subscribe()));
     let acting = Acting {
         credentials: &credentials,
         access: access.as_ref(),

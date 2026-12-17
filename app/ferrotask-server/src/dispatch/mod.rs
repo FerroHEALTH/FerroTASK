@@ -539,16 +539,25 @@ pub(crate) async fn verdict(
 }
 
 /// Runs the cancellation round and, under a service identity, the dispatch
-/// round, then sleeps until a mark or an owed cancellation falls due, at
-/// most a minute, woken early when one is made or a halt, a setting or a
-/// suspension moves, until `stop` is set; a failed round is tried again
-/// after [`TICK`].
+/// round, once the settings of the channel are read, then sleeps until a
+/// mark or an owed cancellation falls due, at most a minute, woken early
+/// when one is made or a halt, a setting or a suspension moves, until
+/// `stop` is set; a failed round is tried again after [`TICK`].
 async fn run<C: CdrPort<Error = CdrError> + Sync>(
     cancellations: Cancellations,
     dispatcher: Option<Dispatcher<C>>,
     mut stop: tokio::sync::watch::Receiver<bool>,
 ) {
-    let wake = Wake::follow(&cancellations.store, ferrotask_store::wake::DISPATCH, TICK);
+    let Some(wake) = Wake::after_first_read(
+        cancellations.channel.cache.read(),
+        &mut stop,
+        &cancellations.store,
+        ferrotask_store::wake::DISPATCH,
+    )
+    .await
+    else {
+        return;
+    };
     let mut rest = Duration::ZERO;
     while wake.rest(rest, &mut stop).await {
         rest = Duration::ZERO;
@@ -617,7 +626,8 @@ pub fn channel(
 }
 
 /// Starts the cancellation lane over `channel`, and the dispatch lane
-/// acting as `service` with sealed records opened through `keyring`.
+/// acting as `service` with sealed records opened through `keyring`, both
+/// once the settings of `channel` are read.
 #[must_use]
 pub fn start<C: CdrPort<Error = CdrError> + Send + Sync + 'static>(
     store: &Store,
@@ -632,4 +642,37 @@ pub fn start<C: CdrPort<Error = CdrError> + Send + Sync + 'static>(
         dispatcher,
         stop,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use ferrotask_cdr::adapter::ItsRestCdr;
+
+    use crate::settings::snapshot::{SettingsCache, assert_waits_for_the_first_read};
+
+    use super::{Cancellations, Dispatcher, HttpChannel, run};
+
+    #[tokio::test]
+    async fn the_dispatch_lane_runs_no_round_before_the_first_read() {
+        let cache = SettingsCache::unread().await;
+        let store = cache.store().clone();
+        let channel = HttpChannel::new(
+            (store.clone(), Arc::clone(&cache)),
+            BTreeMap::new(),
+            "https://ferrotask.example/callback_notification",
+        );
+        let (stopping, stop) = tokio::sync::watch::channel(false);
+        assert_waits_for_the_first_read(
+            &cache,
+            &stopping,
+            run(
+                Cancellations::new(store, channel),
+                None::<Dispatcher<ItsRestCdr>>,
+                stop,
+            ),
+        );
+    }
 }

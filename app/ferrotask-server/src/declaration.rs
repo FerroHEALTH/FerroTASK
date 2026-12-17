@@ -23,7 +23,7 @@ use ferrotask_cdr::credentials::ServiceCdr;
 use tokio::sync::watch;
 
 use crate::config::credentials::PrivacyCdr;
-use crate::settings::snapshot::SettingsCache;
+use crate::settings::snapshot::{SettingsCache, first_read};
 
 /// What FerroTASK knows of the CDR's declaration.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -98,21 +98,12 @@ impl CdrDeclaration {
         settings: Arc<SettingsCache>,
         mut stop: watch::Receiver<bool>,
     ) {
-        loop {
-            tokio::select! {
-                () = settings.read() => break,
-                changed = stop.changed() => {
-                    if changed.is_err() || *stop.borrow() {
-                        return;
-                    }
-                }
-            }
+        if !first_read(settings.read(), &mut stop).await {
+            return;
         }
         loop {
             self.refresh(&cdr).await;
-            let seconds = settings.current().map_or(3600, |snapshot| {
-                snapshot.groups().cdr.capability_interval_seconds
-            });
+            let seconds = settings.in_force(|groups| groups.cdr.capability_interval_seconds);
             tokio::select! {
                 () = tokio::time::sleep(Duration::from_secs(u64::from(seconds.max(1)))) => {}
                 changed = stop.changed() => {
@@ -207,5 +198,27 @@ impl HealthIndicator for DeclarationIndicator {
                 .is_ok_and(|snapshot| snapshot.groups().automation.unattended_clinical);
             outcome(unattended, self.declaration.state())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use crate::config::credentials::PrivacyCdr;
+    use crate::settings::snapshot::{SettingsCache, assert_waits_for_the_first_read};
+
+    use super::CdrDeclaration;
+
+    #[tokio::test]
+    async fn the_declaration_reader_reads_nothing_before_the_first_read() {
+        let cache = SettingsCache::unread().await;
+        let cdr = crate::cdr::service_cdr(&PrivacyCdr::invented(), &cache, None).unwrap();
+        let (stopping, stop) = tokio::sync::watch::channel(false);
+        assert_waits_for_the_first_read(
+            &cache,
+            &stopping,
+            CdrDeclaration::default().run(cdr, Arc::clone(&cache), stop),
+        );
     }
 }

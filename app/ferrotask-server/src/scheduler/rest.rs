@@ -6,23 +6,30 @@
 //! store notifies a change (#1000). No specification governs this: our own
 //! design.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use ferrotask_store::timer::{self, ClaimInstant};
 use tokio::sync::watch;
 
 use super::{Scheduler, TICK};
+use crate::settings::snapshot::SettingsCache;
 use crate::wake::{self, Wake};
 
 impl Scheduler {
-    /// Ticks by the database clock until `stop` is set, then returns once
-    /// the firing in hand has committed or rolled back. A tick that stops
-    /// at its limit is followed by the next at once; once a tick has
-    /// drained the due timers and holds, the loop sleeps until the next due
-    /// instant, at most a minute, and wakes early when the store notifies
-    /// a change.
-    pub async fn run(self, mut stop: watch::Receiver<bool>) {
-        let wake = Wake::follow(&self.store, timer::DUE_CHANNEL, TICK);
+    /// Ticks by the database clock, once `settings` are read, until `stop`
+    /// is set, then returns once the firing in hand has committed or rolled
+    /// back. A tick that stops at its limit is followed by the next at
+    /// once; once a tick has drained the due timers and holds, the loop
+    /// sleeps until the next due instant, at most a minute, and wakes early
+    /// when the store notifies a change.
+    pub async fn run(self, settings: Arc<SettingsCache>, mut stop: watch::Receiver<bool>) {
+        let Some(wake) =
+            Wake::after_first_read(settings.read(), &mut stop, &self.store, timer::DUE_CHANNEL)
+                .await
+        else {
+            return;
+        };
         loop {
             loop {
                 if *stop.borrow() {
@@ -64,5 +71,23 @@ impl Scheduler {
         } else {
             wake::until(due, next.now)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use crate::journal::Lane;
+    use crate::scheduler::Scheduler;
+    use crate::settings::snapshot::{SettingsCache, assert_waits_for_the_first_read};
+
+    #[tokio::test]
+    async fn the_scheduler_runs_no_tick_before_the_first_read() {
+        let cache = SettingsCache::unread().await;
+        let store = cache.store().clone();
+        let scheduler = Scheduler::applying(store.clone(), Lane::invented(&store), None, None);
+        let (stopping, stop) = tokio::sync::watch::channel(false);
+        assert_waits_for_the_first_read(&cache, &stopping, scheduler.run(Arc::clone(&cache), stop));
     }
 }

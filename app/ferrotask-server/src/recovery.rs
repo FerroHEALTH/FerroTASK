@@ -330,12 +330,21 @@ impl RecoveryLane {
         Ok(())
     }
 
-    /// Runs the steps a safe mode still owes, then sleeps until safe mode
-    /// or a restore epoch changes, at most a minute, until `stop` is set;
-    /// a failed read or step is tried again after
-    /// [`crate::scheduler::TICK`].
+    /// Runs the steps a safe mode still owes once the settings are read,
+    /// then sleeps until safe mode or a restore epoch changes, at most a
+    /// minute, until `stop` is set; a failed read or step is tried again
+    /// after [`crate::scheduler::TICK`].
     pub async fn run(self, mut stop: watch::Receiver<bool>) {
-        let wake = Wake::follow(&self.store, ferrotask_store::wake::RECOVERY, TICK);
+        let Some(wake) = Wake::after_first_read(
+            self.settings.read(),
+            &mut stop,
+            &self.store,
+            ferrotask_store::wake::RECOVERY,
+        )
+        .await
+        else {
+            return;
+        };
         let mut marks = Marks::default();
         let mut rest = Duration::ZERO;
         while wake.rest(rest, &mut stop).await {
@@ -586,6 +595,39 @@ mod tests {
                 lost::query().query().name()
             ),
             scopes(&templates)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_recovery_lane_runs_no_round_before_the_first_read() {
+        let cache = crate::settings::snapshot::SettingsCache::unread().await;
+        let store = cache.store().clone();
+        let key = ferrohealth_openpgp_pq::key::Key::generate(&["recovery-test"]).unwrap();
+        let certificate = key.certificate().clone();
+        let lane = super::RecoveryLane {
+            lane: crate::journal::Lane::invented(&store),
+            store,
+            keyring: std::sync::Arc::new(ferrotask_store::journal::replay::Keyring::new(
+                certificate.clone(),
+                certificate.clone(),
+                certificate,
+            )),
+            settings: std::sync::Arc::clone(&cache),
+            identity: crate::config::credentials::PrivacyCdr::invented(),
+            kek: std::sync::Arc::new(
+                ferrotask_store::seal::Kek::new("kek-a", &[0x4b; 32]).unwrap(),
+            ),
+            recorder: crate::audit::cdr::Recorder::new(
+                crate::audit::AccessLog::refusing(),
+                crate::audit::system("ferrotask-test"),
+                crate::cdr::location(std::sync::Arc::clone(&cache)),
+            ),
+        };
+        let (stopping, stop) = tokio::sync::watch::channel(false);
+        crate::settings::snapshot::assert_waits_for_the_first_read(
+            &cache,
+            &stopping,
+            lane.run(stop),
         );
     }
 }
