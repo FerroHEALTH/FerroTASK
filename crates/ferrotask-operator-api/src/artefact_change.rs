@@ -71,7 +71,7 @@ pub struct Approve {
 }
 
 /// The grounds of GDPR Art 22(2) (profile, `ART22_GROUND`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Art22Ground {
     /// Art 22(2)(a), necessary for a contract.
@@ -98,7 +98,7 @@ impl Art22Ground {
 }
 
 /// The GDPR Art 9(2) grounds Art 22(4) admits (profile, `ART9_GROUND`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Art9Ground {
     /// Art 9(2)(a).

@@ -417,6 +417,35 @@ fn keep(form: &Posted, names: &[&'static str]) -> Vec<(&'static str, String)> {
         .collect()
 }
 
+/// The refusal of a row that records no reason or no risk reference.
+fn unrecorded(fields: &Posted) -> Option<Refusal> {
+    if posted(fields, "reason").is_empty() {
+        Some(Refusal::field("reason", Msg::ReasonRequired))
+    } else if posted(fields, "risk_reference").is_empty() {
+        Some(Refusal::field("risk_reference", Msg::RiskReferenceRequired))
+    } else {
+        None
+    }
+}
+
+/// Posts `row` to the approval records of the artefact `id` and answers
+/// with `done` when it took, or with the refusal `words` name and the
+/// fields `kept`.
+async fn post(
+    visit: &Visit,
+    id: &str,
+    row: &ApprovalPost,
+    (done, words): (Done, Msg),
+    kept: Vec<(&'static str, String)>,
+) -> Response {
+    let result = visit
+        .state()
+        .ferrotask()
+        .post_approval(&visit.token, id, row)
+        .await;
+    answer(visit, id, result.map(|()| done), words, kept).await
+}
+
 /// `POST /definitions/{id}/approval`: approves the draft artefact once
 /// every class its load report names is confirmed.
 pub async fn approve(visit: Visit, Path(id): Path<String>, body: String) -> Response {
@@ -429,17 +458,13 @@ pub async fn approve(visit: Visit, Path(id): Path<String>, body: String) -> Resp
     };
     let named = confirmations(&report);
     let ticked = posted_all(&fields, "confirmed");
-    let refusal = if !named
+    let refusal = if named
         .iter()
         .all(|each| ticked.contains(&each.key().as_str()))
     {
-        Some(Refusal::field("confirmed", Msg::ConfirmEveryClass))
-    } else if posted(&fields, "reason").is_empty() {
-        Some(Refusal::field("reason", Msg::ReasonRequired))
-    } else if posted(&fields, "risk_reference").is_empty() {
-        Some(Refusal::field("risk_reference", Msg::RiskReferenceRequired))
+        unrecorded(&fields)
     } else {
-        None
+        Some(Refusal::field("confirmed", Msg::ConfirmEveryClass))
     };
     if let Some(refusal) = refusal {
         return draw(&visit, &id, Some(refusal.keeping(kept))).await;
@@ -449,12 +474,11 @@ pub async fn approve(visit: Visit, Path(id): Path<String>, body: String) -> Resp
         posted(&fields, "reason"),
         posted(&fields, "risk_reference"),
     ));
-    let result = client.post_approval(&visit.token, &id, &row).await;
-    answer(
+    post(
         &visit,
         &id,
-        result.map(|()| Done::Recorded),
-        Msg::ApprovalRefused,
+        &row,
+        (Done::Recorded, Msg::ApprovalRefused),
         kept,
     )
     .await
@@ -499,12 +523,8 @@ pub async fn grant(visit: Visit, Path(id): Path<String>, body: String) -> Respon
         Some(Refusal::field("art22", Msg::GroundUnknown))
     } else if art9.is_none() && !posted(&fields, "art9").is_empty() {
         Some(Refusal::field("art9", Msg::GroundUnknown))
-    } else if posted(&fields, "reason").is_empty() {
-        Some(Refusal::field("reason", Msg::ReasonRequired))
-    } else if posted(&fields, "risk_reference").is_empty() {
-        Some(Refusal::field("risk_reference", Msg::RiskReferenceRequired))
     } else {
-        None
+        unrecorded(&fields)
     };
     if let Some(refusal) = refusal {
         return draw(&visit, &id, Some(refusal.keeping(kept))).await;
@@ -525,19 +545,7 @@ pub async fn grant(visit: Visit, Path(id): Path<String>, body: String) -> Respon
             assessment_reference: reference("assessment_reference"),
         },
     });
-    let result = visit
-        .state()
-        .ferrotask()
-        .post_approval(&visit.token, &id, &row)
-        .await;
-    answer(
-        &visit,
-        &id,
-        result.map(|()| Done::Granted),
-        Msg::GrantRefused,
-        kept,
-    )
-    .await
+    post(&visit, &id, &row, (Done::Granted, Msg::GrantRefused), kept).await
 }
 
 /// `POST /definitions/{id}/withdrawal`: withdraws the grant in force the
@@ -560,16 +568,11 @@ pub async fn withdraw(visit: Visit, Path(id): Path<String>, body: String) -> Res
         grant: grant.to_owned(),
         reason: posted(&fields, "reason").to_owned(),
     });
-    let result = visit
-        .state()
-        .ferrotask()
-        .post_approval(&visit.token, &id, &row)
-        .await;
-    answer(
+    post(
         &visit,
         &id,
-        result.map(|()| Done::Ungranted),
-        Msg::WithdrawalRefused,
+        &row,
+        (Done::Ungranted, Msg::WithdrawalRefused),
         Vec::new(),
     )
     .await

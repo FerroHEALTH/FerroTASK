@@ -31,9 +31,8 @@ use ferrotask_engine::automation::approval::{
 };
 use ferrotask_engine::automation::class::A2bAction;
 use ferrotask_engine::automation::load::{Handling, LoadReport};
-use ferrotask_engine::governance::{Art9Ground, Art22Ground};
 use ferrotask_operator_api::artefact::ApprovalRecord;
-use ferrotask_operator_api::artefact_change::{self, Enable, Withdraw};
+use ferrotask_operator_api::artefact_change::{Enable, Withdraw};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::approval::{self, Enabling, GrantRow, Withdrawal};
 use ferrotask_store::artefact::ApprovalState;
@@ -55,25 +54,6 @@ pub(crate) const ROW: &str = "grant-";
 /// The grant id the row uid `text` names, `None` for another row.
 pub(crate) fn row_id(text: &str) -> Option<i64> {
     text.strip_prefix(ROW)?.parse().ok()
-}
-
-/// The engine's Art 22(2) ground for the one a grant names.
-const fn art22(ground: artefact_change::Art22Ground) -> Art22Ground {
-    match ground {
-        artefact_change::Art22Ground::Contract => Art22Ground::Contract,
-        artefact_change::Art22Ground::Law => Art22Ground::Law,
-        artefact_change::Art22Ground::ExplicitConsent => Art22Ground::ExplicitConsent,
-    }
-}
-
-/// The engine's Art 9(2) ground for the one a grant names.
-const fn art9(ground: artefact_change::Art9Ground) -> Art9Ground {
-    match ground {
-        artefact_change::Art9Ground::ExplicitConsent => Art9Ground::ExplicitConsent,
-        artefact_change::Art9Ground::SubstantialPublicInterest => {
-            Art9Ground::SubstantialPublicInterest
-        }
-    }
 }
 
 /// The grant or withdrawal row `row` as an approval record.
@@ -200,8 +180,8 @@ async fn checked(
         reason: body.reason.clone(),
         risk_reference: body.risk_reference.clone(),
         basis: BasisRequest {
-            art22: body.basis.art22.map(art22),
-            art9: body.basis.art9.map(art9),
+            art22: body.basis.art22,
+            art9: body.basis.art9,
             measures_reference: body.basis.measures_reference.clone(),
             assessment_reference: body.basis.assessment_reference.clone(),
         },

@@ -25,7 +25,7 @@ use crate::automation::class::A2bAction;
 use crate::automation::load::{
     ArtefactDecl, Dispatch, LoadRefused, LoadReport, Operation, Systems, classify,
 };
-use crate::governance::{Art9Ground, Art22Ground};
+use ferrotask_operator_api::artefact_change::{Art9Ground, Art22Ground};
 
 /// An operation by its service and operation name.
 pub type OperationName = (String, String);
