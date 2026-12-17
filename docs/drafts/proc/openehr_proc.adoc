@@ -3631,7 +3631,7 @@ optional `terminology_version` and `uri`, never a `CODE_PHRASE` (CDS,
 form"), so the two drafts serialise alike: every object carries `_type`,
 and one without it, or with one that names neither the declared type nor a
 descendant, is refused; an optional attribute with no value is omitted and
-`null` is refused; an empty list is omitted and `[]` is refused; a reader
+`null` is refused; an empty list is omitted and `[]` is refused; a mandatory `Boolean`, `Integer` or `Real` member is always written, `false` and `0` included, and a reader refuses its absence and supplies no default; a reader
 refuses a member the class model does not define. The P_BMM schema beside
 this document is the class model a reader and writer check against.
 

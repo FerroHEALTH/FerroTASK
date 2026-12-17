@@ -118,10 +118,16 @@ GDL2 defines no null semantics, CQL defines a single null with per-operator rule
 * `round(x, places)` rounds half away from zero to `places` decimal places, `places` from 0 to 15, on the shortest decimal string that converts back to the same binary64 value. `floor`, `ceiling` and `truncate` take the same `places` argument. This one rounding rule is also the rule for output precision (<<_outputs_actions_and_cards>>).
 * Decimal literals convert once to the nearest binary64 value, ties to even.
 
+Ground for binary64 over a decimal type: EL and BASE define `Real` and `Double` as IEEE 754 types and no decimal type, and RM `DV_QUANTITY.magnitude` is a `Double`, so every number a module reads from the EHR is binary64 already. A clinical score is compared and shown after rounding to its output's `precision` by the one rounding rule above, so two engines that follow these rules give the same result. A decimal type would add a second number model that no openEHR data carries.
+
 == Quantities
 
 [[cds-quantities]]
 `DV_QUANTITY` values compare and add only after conversion by UCUM (The Unified Code for Units of Measure, version 2.2). Two quantities are compared by converting the second into the first's unit. Units that are not commensurable, a unit that is not a valid UCUM expression, a `units_system` other than UCUM (an absent `units_system` reads as UCUM, as the RM states), and a conversion that overflows all give unknown. `convert(q, unit)` gives `q` in `unit` by the same rules, and `magnitude_in(q, unit)` gives the converted magnitude as a `Real`. Addition and subtraction of quantities give the first operand's unit. Multiplication and division of a quantity by a number scale the magnitude and keep the unit; multiplication and division of two quantities are refused at load, since the unit algebra of a product is rarely what a clinical author means, and `magnitude_in` states it explicitly.
+
+== Ordinals and scales
+
+`DV_ORDINAL` and `DV_SCALE` values compare by their `value`, and an author reads `.value` to compute a score from them. An archetype may give an option a value that records no score point, such as 98 for "not assessed" or 99 for "not evaluable". Nothing in an archetype or an operational template tells such a value from a score point, so an engine computes with it as with any other value. The record of "not assessed" this specification reads as missing is `ELEMENT.null_flavour` (RM Data Structures, `ELEMENT`): such an element is absent, so a sum over it is unknown and the score is not given (<<cds-absent-unknown>>). A module that reads an element whose archetype records "not assessed" as an option value SHALL test for each such value before it computes with the element, and SHALL hold a test case for each (<<_tests>>). Ground: a score is defined only when every item it counts is assessed, and a value that is counted as a point when it records no assessment gives a wrong score with no warning. FerroHEALTH's own design.
 
 == Text
 

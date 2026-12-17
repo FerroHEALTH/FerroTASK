@@ -61,6 +61,8 @@ A module in `published` carries, in `authentication`, its content digest, at lea
 
 The intended use states for whom the module is written and how far it may run without a person. The purpose, use and misuse stay where BASE puts them, as translated prose in the inherited `description.details` (`RESOURCE_DESCRIPTION_ITEM.purpose`, `use`, `misuse`). A module's title in a language is the entry `title` of that language's `RESOURCE_DESCRIPTION_ITEM.other_details`, since BASE gives an authored resource no title of its own; a module without one is named by the concept part of its identifier. GDL2 had only that prose, which no engine can read; the automation ceiling is the part an engine enforces.
 
+A module that implements a score, scale or questionnaire under copyright or a licence of its holder SHALL name the holder, the copyright statement and where a licence is asked for in the inherited `description.ip_acknowledgements`, keyed by a short name of the instrument, as an archetype of a licensed instrument does (BASE, `RESOURCE_DESCRIPTION.ip_acknowledgements`). `description.licence` states the licence of the module's own text, and `ip_acknowledgements` states the terms of the instrument it implements, so the two do not contradict each other. FerroHEALTH's own design.
+
 == Automation ceiling and action classes
 
 [[cds-automation]]
