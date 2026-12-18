@@ -5,7 +5,7 @@
 //! deployments, the queues, the commit points, the rates and the operator
 //! actions, each over the operator API.
 
-use ferrotask_operator_api::execution::{ExecutionPage, WorkPlanExecution};
+use ferrotask_operator_api::execution::{ExecutionCounts, ExecutionPage, WorkPlanExecution};
 use ferrotask_operator_api::governance::{
     ActionPage, CommitPointPage, DeploymentPage, QueueReport, RatePage,
 };
@@ -17,8 +17,9 @@ use super::{AccessToken, CallError, Ferrotask, MAX_FETCH, sorted, window};
 
 impl Ferrotask {
     /// `list_executions`: one page of running executions in the order `sort`
-    /// names, of the statuses `statuses` names (every status when empty), at
-    /// most `fetch`, after `continuation`.
+    /// names, of the statuses `statuses` names (every status when empty),
+    /// only those that need attention when `attention`, at most `fetch`,
+    /// after `continuation`.
     ///
     /// # Errors
     ///
@@ -26,7 +27,7 @@ impl Ferrotask {
     pub async fn executions(
         &self,
         token: &AccessToken,
-        statuses: &[&str],
+        (statuses, attention): (&[&str], bool),
         sort: Sort<ExecutionKey>,
         fetch: u32,
         continuation: Option<&str>,
@@ -35,6 +36,9 @@ impl Ferrotask {
             let mut query = url::form_urlencoded::Serializer::new(String::new());
             for status in statuses {
                 query.append_pair("status", status);
+            }
+            if attention {
+                query.append_pair("attention", "true");
             }
             query.extend_pairs(sort.pairs());
             query.append_pair("fetch", &fetch.clamp(1, MAX_FETCH).to_string());
@@ -45,6 +49,21 @@ impl Ferrotask {
         };
         let route = format!("{OPERATOR}/work_plan_execution?{query}");
         self.read(token, &route).await
+    }
+
+    /// `count_executions`: the counts of active executions, of those that
+    /// need attention and of those ended since the start of the current UTC
+    /// day; the counts name no execution.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`CallError`] of a call that brought back no counts.
+    pub async fn execution_counts(
+        &self,
+        token: &AccessToken,
+    ) -> Result<ExecutionCounts, CallError> {
+        self.read(token, &format!("{OPERATOR}/execution_count"))
+            .await
     }
 
     /// `get_execution`: the execution `uid` with its records.
