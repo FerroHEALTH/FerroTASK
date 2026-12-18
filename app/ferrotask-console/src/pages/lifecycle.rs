@@ -38,7 +38,8 @@ use crate::paths::{ArtefactChange, artefact_change};
 use crate::server::visit::Visit;
 
 /// The words of `state`.
-const fn words(state: LifecycleState) -> Msg {
+#[must_use]
+pub const fn words(state: LifecycleState) -> Msg {
     match state {
         LifecycleState::Development => Msg::LifecycleDevelopment,
         LifecycleState::ReleaseCandidate => Msg::LifecycleReleaseCandidate,

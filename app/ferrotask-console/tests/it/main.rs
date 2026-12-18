@@ -60,4 +60,6 @@ mod sorting;
 #[cfg(test)]
 mod support;
 #[cfg(test)]
+mod task_definitions;
+#[cfg(test)]
 mod theme;

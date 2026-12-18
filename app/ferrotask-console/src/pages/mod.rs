@@ -48,6 +48,7 @@ pub mod preferences;
 pub mod queues;
 pub mod settings;
 pub mod sign_in;
+pub mod task_definitions;
 
 /// The outcome of a post, which its redirect names in `done` and the next
 /// page draws as a toast.

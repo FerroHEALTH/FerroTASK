@@ -3491,9 +3491,9 @@ reads the CDR. The list filters by kind and lifecycle state (#1295).
   published identifier, digest, signature and an approval whose approver is
   no author `description` names (10.2). The page uploads the result and draws
   its `L-DIGEST` and `L-SIGNATURE*` results under `[[keys.artefact_trust]]`.
-- **The task definition library** (#1291, planned): a searchable list, and a
-  definition's role, instructions, inputs, what it records and the plans that
-  use it, read by `GET /definition?dependency=` (11.1).
+- **The task definition library** (#1291): `class=TASK_DEFINITION`, found by
+  identifier or author, and a definition's role, instructions, inputs, records
+  and the plans that use it, read by `GET /definition?dependency=` (11.1).
 - **The plan graph** (#88) is FerroUI's K1 over the draft's definition model
   (plans joined by sub-plan and hand-off `target_plan`, their groups, choice
   branches, discretionary items and task definitions, each item's `repeat`

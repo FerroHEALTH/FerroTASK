@@ -57,7 +57,8 @@ pub fn kind_name(kind: ArtefactKind) -> Msg {
 }
 
 /// The mark and the words of an approval state.
-fn approval_state(locale: &Locale, approval: ApprovalState) -> Html {
+#[must_use]
+pub fn approval_state(locale: &Locale, approval: ApprovalState) -> Html {
     let (mark, words) = match approval {
         ApprovalState::Draft => (Mark::Neutral, Msg::StateDraft),
         ApprovalState::Approved => (Mark::Ok, Msg::StateApproved),
@@ -75,7 +76,7 @@ pub async fn list(visit: Visit, Form(asked): Form<Paged>) -> Response {
     let artefacts = match visit
         .state()
         .ferrotask()
-        .artefacts(&visit.token, sorted.asked, offset, paging.size)
+        .artefacts(&visit.token, sorted.asked, offset, paging.size, &[])
         .await
     {
         Ok(artefacts) => artefacts,
