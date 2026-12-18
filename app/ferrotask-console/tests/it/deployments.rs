@@ -13,9 +13,7 @@ use wiremock::matchers::{body_string_contains, header, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::governance::json;
-use crate::support::{
-    Console, FIRST_TOKEN, assert_no_error_body, bearer, header as answer, problem,
-};
+use crate::support::{Console, FIRST_TOKEN, assert_no_error_body, bearer, problem};
 
 /// The settings version of the synthetic `automation` row.
 const VERSION: &str = "4";
@@ -102,7 +100,10 @@ async fn turning_the_switch_off_takes_effect_at_once() {
         )
         .await;
     assert_eq!(StatusCode::SEE_OTHER, response.status());
-    assert_eq!("/deployments?done=applied", answer(&response, "location"));
+    assert_eq!(
+        "/deployments?done=applied",
+        crate::support::header(&response, "location")
+    );
 }
 
 #[tokio::test]
@@ -122,7 +123,10 @@ async fn turning_the_switch_on_waits_for_its_approver() {
         )
         .await;
     assert_eq!(StatusCode::SEE_OTHER, response.status());
-    assert_eq!("/deployments?done=proposed", answer(&response, "location"));
+    assert_eq!(
+        "/deployments?done=proposed",
+        crate::support::header(&response, "location")
+    );
     let (_, body) = console.get("/deployments?done=proposed", &cookie).await;
     assert!(body.contains("waits for a second person to approve it"));
 }
@@ -141,7 +145,10 @@ async fn a_switch_changed_meanwhile_is_answered_as_stale() {
         )
         .await;
     assert_eq!(StatusCode::SEE_OTHER, response.status());
-    assert_eq!("/deployments?done=stale", answer(&response, "location"));
+    assert_eq!(
+        "/deployments?done=stale",
+        crate::support::header(&response, "location")
+    );
 }
 
 #[tokio::test]
