@@ -46,8 +46,10 @@ pub mod lifecycle;
 pub mod operations;
 pub mod plan_graph;
 pub mod preferences;
+pub mod queues;
 pub mod settings;
 pub mod sign_in;
+pub mod task_definitions;
 
 /// The outcome of a post, which its redirect names in `done` and the next
 /// page draws as a toast.
@@ -75,6 +77,8 @@ pub enum Done {
     Discarded,
     /// The CDR already held a commit point, so it is recorded as committed.
     Committed,
+    /// A commit point in `commit pending` is due now.
+    Retried,
     /// An artefact moved to another lifecycle state.
     Moved,
     /// A version of an artefact was loaded.
@@ -91,7 +95,7 @@ pub enum Done {
 
 impl Done {
     /// Every outcome, with the key its redirect names it by.
-    const ALL: [(Self, &'static str); 17] = [
+    const ALL: [(Self, &'static str); 18] = [
         (Self::Applied, "applied"),
         (Self::Proposed, "proposed"),
         (Self::Approved, "approved"),
@@ -103,6 +107,7 @@ impl Done {
         (Self::Released, "released"),
         (Self::Discarded, "discarded"),
         (Self::Committed, "committed"),
+        (Self::Retried, "retried"),
         (Self::Moved, "moved"),
         (Self::Loaded, "loaded"),
         (Self::Recorded, "recorded"),
@@ -141,6 +146,7 @@ impl Done {
             Self::Released => (Tone::Ok, Msg::DoneReleased),
             Self::Discarded => (Tone::Ok, Msg::DoneDiscarded),
             Self::Committed => (Tone::Info, Msg::DoneCommitted),
+            Self::Retried => (Tone::Ok, Msg::DoneRetried),
             Self::Moved => (Tone::Ok, Msg::DoneMoved),
             Self::Loaded => (Tone::Ok, Msg::DoneLoaded),
             Self::Recorded => (Tone::Ok, Msg::DoneRecorded),

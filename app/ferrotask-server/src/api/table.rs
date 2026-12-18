@@ -6,7 +6,7 @@
 
 use super::{
     Routes, approvals, change_sets, definitions, execution_ops, executions, group_ops, halts,
-    listing, modules, proposal_ops, records, settings, task_ops, tasks, worklist,
+    listing, modules, pending, proposal_ops, records, settings, task_ops, tasks, worklist,
 };
 use http::Method;
 
@@ -133,6 +133,12 @@ impl Routes {
                 "/held_commit/{commit_id}/decision",
                 "decide_held_commit",
                 halts::decide,
+            )
+            .route(
+                &Method::POST,
+                "/pending_commit/{commit_id}/retry",
+                "retry_pending_commit",
+                pending::retry,
             )
     }
 }

@@ -26,6 +26,28 @@ pub fn same_artefact(first: &str, second: &str) -> bool {
     }
 }
 
+/// The `list_definitions` filters that select every loaded version of the
+/// artefact `id` names: its namespace, its concept and, for a Task Planning
+/// definition, its class; `None` when `id` names no version.
+// NOTE: PROC 2.0.0 draft, "Definition operations", `list_definitions`: it filters by namespace,
+// concept, class and lifecycle state, the parts "Definition identifiers" names.
+#[must_use]
+pub fn filters(id: &str) -> Option<Vec<(&'static str, &str)>> {
+    let (prefix, label) = version_label(id)?;
+    precedence(label)?;
+    let (namespace, named) = prefix.split_once("::")?;
+    let named = named.strip_suffix(".v")?;
+    let mut filters = vec![("namespace", namespace)];
+    match named
+        .strip_prefix("openEHR-PROC-")
+        .and_then(|classed| classed.split_once('.'))
+    {
+        Some((class, concept)) => filters.extend([("concept", concept), ("class", class)]),
+        None => filters.push(("concept", named)),
+    }
+    Some(filters)
+}
+
 /// The precedence of the version label `label`, `None` when it does not
 /// read as a version.
 // NOTE: CDS 3.0.0 draft, "Module identifiers": alpha precedes beta precedes rc, a lower build
@@ -102,7 +124,7 @@ pub fn last_published<'a>(id: &str, loaded: impl IntoIterator<Item = &'a str>) -
 
 #[cfg(test)]
 mod tests {
-    use super::{last_published, others, precedence, same_artefact};
+    use super::{filters, last_published, others, precedence, same_artefact};
 
     const PLAN: &str = "org.example::openEHR-PROC-WORK_PLAN.synthetic_plan.v";
 
@@ -128,6 +150,32 @@ mod tests {
             String::from("no-version"),
         ] {
             assert!(!same_artefact(&plan("1.0.0"), &other), "{other}");
+        }
+    }
+
+    #[test]
+    fn the_listing_is_filtered_to_the_artefact_of_each_kind() {
+        assert_eq!(
+            Some(vec![
+                ("namespace", "org.example"),
+                ("concept", "synthetic_plan"),
+                ("class", "WORK_PLAN"),
+            ]),
+            filters(&plan("1.0.0-rc.1"))
+        );
+        assert_eq!(
+            Some(vec![
+                ("namespace", "org.example"),
+                ("concept", "synthetic_module")
+            ]),
+            filters("org.example::synthetic_module.v2.0.0")
+        );
+        for refused in [
+            "no-version",
+            "org.example::synthetic_module.v2.0",
+            "synthetic.v1.0.0",
+        ] {
+            assert_eq!(None, filters(refused), "{refused}");
         }
     }
 

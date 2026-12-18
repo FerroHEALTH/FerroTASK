@@ -8,13 +8,17 @@
 
 use std::collections::BTreeMap;
 
+use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_operator_api::sort::{DefinitionKey, Key as _};
 use ferrotask_store::journal::publish::{Outcome, publish};
 use ferrotask_store::journal::replay::{Refusal, Replayed, replay};
 use ferrotask_store::journal::safe_mode::enter_safe_mode;
+use ferrotask_store::library::Filter;
+use ferrotask_store::lifecycle::{self, Move};
 use ferrotask_store::store::Store;
 use ferrotask_store::upload::{TemplateFormat, Upload, UploadedTemplate, upload};
+use ferrotask_tp::id::DefinitionClass;
 
 use crate::journal_sink::{POLICY, UNREAD, application, highest, keyring, sink};
 use crate::support::{Served, admitted, application_store, login_as, migrated};
@@ -177,11 +181,23 @@ const USED_TASK: &str = "org.example::openEHR-PROC-TASK_DEFINITION.observe.v1.0.
 /// Lists the declared ids of the artefacts whose dependencies name
 /// `dependency`.
 async fn dependents(store: &Store, dependency: &str) -> Vec<String> {
+    listed(
+        store,
+        &Filter {
+            dependency: Some(dependency.to_owned()),
+            ..Filter::default()
+        },
+    )
+    .await
+}
+
+/// Lists the declared ids of the artefacts `filter` selects, in upload
+/// order.
+async fn listed(store: &Store, filter: &Filter) -> Vec<String> {
     let mut conn = store.pool().acquire().await.unwrap();
     ferrotask_store::library::list(
         &mut conn,
-        None,
-        Some(dependency),
+        filter,
         DefinitionKey::DEFAULT,
         ferrotask_store::page::Window::ALL,
     )
@@ -245,5 +261,209 @@ async fn a_definition_is_listed_by_each_dependency_its_upload_and_its_replay_rec
         vec![USING_PLAN.to_owned()],
         dependents(&restored, USED_TASK).await,
         "the replayed entry records the dependencies it names"
+    );
+}
+
+/// A work plan of another namespace and the decision module of the task
+/// definition's concept, invented for the case.
+const OTHER_PLAN: &str = "org.other::openEHR-PROC-WORK_PLAN.round.v2.0.0-rc.1";
+const MODULE_ID: &str = "org.example::observe.v1.0.0";
+
+/// Uploads `canonical` as the artefact `declared_id` of `kind`, naming
+/// `dependencies`, and returns its content hash.
+async fn stored(
+    store: &Store,
+    kind: ArtefactKind,
+    declared_id: &str,
+    canonical: &[u8],
+    dependencies: &[String],
+) -> [u8; 32] {
+    let mut tx = store.pool().begin().await.unwrap();
+    let hash = upload(
+        &mut tx,
+        application(),
+        UNREAD,
+        &Upload {
+            kind,
+            declared_id,
+            version_label: "1.0.0",
+            canonical,
+            authentication: None,
+            authors: &["author-1".to_owned()],
+            uploader: "uploader-1",
+            dependencies,
+            templates: &[],
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    hash
+}
+
+/// Uploads the plan that uses the task definition, the task definition,
+/// the plan of the other namespace and the module, in that order, and
+/// returns the task definition's content hash.
+async fn four_artefacts(store: &Store) -> [u8; 32] {
+    stored(
+        store,
+        ArtefactKind::Tp,
+        USING_PLAN,
+        br#"{"_type":"WORK_PLAN","description":{"lifecycle_state":"published"}}"#,
+        &[USED_TASK.to_owned()],
+    )
+    .await;
+    let task = stored(
+        store,
+        ArtefactKind::Tp,
+        USED_TASK,
+        br#"{"_type":"TASK_DEFINITION","description":{"lifecycle_state":"release_candidate"}}"#,
+        &[],
+    )
+    .await;
+    stored(
+        store,
+        ArtefactKind::Tp,
+        OTHER_PLAN,
+        br#"{"_type":"WORK_PLAN","description":{"lifecycle_state":"release_candidate"}}"#,
+        &[],
+    )
+    .await;
+    stored(
+        store,
+        ArtefactKind::Cds,
+        MODULE_ID,
+        br#"{"_type":"DECISION_MODULE","description":{"lifecycle_state":"published"}}"#,
+        &[],
+    )
+    .await;
+    task
+}
+
+/// The filter of the lifecycle state `state` alone.
+fn in_state(state: LifecycleState) -> Filter {
+    Filter {
+        lifecycle_state: Some(state),
+        ..Filter::default()
+    }
+}
+
+#[tokio::test]
+async fn the_definitions_are_listed_by_each_part_of_their_identifier() {
+    if !admitted("the_definitions_are_listed_by_each_part_of_their_identifier") {
+        return;
+    }
+    let (_postgres, _owner, store) = application_store().await;
+    four_artefacts(&store).await;
+    let namespace = |value: &str| Filter {
+        namespace: Some(value.to_owned()),
+        ..Filter::default()
+    };
+    let concept = |value: &str| Filter {
+        concept: Some(value.to_owned()),
+        ..Filter::default()
+    };
+    let class = |value: DefinitionClass| Filter {
+        class: Some(value),
+        ..Filter::default()
+    };
+
+    assert_eq!(
+        vec![USING_PLAN, USED_TASK, MODULE_ID],
+        listed(&store, &namespace("org.example")).await,
+        "a namespace selects the definitions and the modules in it"
+    );
+    assert_eq!(
+        vec![OTHER_PLAN],
+        listed(&store, &namespace("org.other")).await
+    );
+    assert_eq!(
+        Vec::<String>::new(),
+        listed(&store, &namespace("org")).await,
+        "a namespace is matched whole"
+    );
+    assert_eq!(
+        vec![USING_PLAN, OTHER_PLAN],
+        listed(&store, &concept("round")).await,
+        "a concept selects every version and namespace"
+    );
+    assert_eq!(
+        vec![USED_TASK, MODULE_ID],
+        listed(&store, &concept("observe")).await
+    );
+    assert_eq!(
+        vec![USING_PLAN, OTHER_PLAN],
+        listed(&store, &class(DefinitionClass::WorkPlan)).await
+    );
+    assert_eq!(
+        vec![USED_TASK],
+        listed(&store, &class(DefinitionClass::TaskDefinition)).await,
+        "a module has no definition class"
+    );
+    assert_eq!(
+        vec![USED_TASK],
+        listed(
+            &store,
+            &Filter {
+                namespace: Some("org.example".to_owned()),
+                concept: Some("observe".to_owned()),
+                class: Some(DefinitionClass::TaskDefinition),
+                ..Filter::default()
+            }
+        )
+        .await,
+        "the filters given all hold"
+    );
+}
+
+#[tokio::test]
+async fn the_definitions_are_listed_by_the_lifecycle_state_they_are_in() {
+    if !admitted("the_definitions_are_listed_by_the_lifecycle_state_they_are_in") {
+        return;
+    }
+    let (_postgres, _owner, store) = application_store().await;
+    let task = four_artefacts(&store).await;
+    assert_eq!(
+        vec![USING_PLAN, MODULE_ID],
+        listed(&store, &in_state(LifecycleState::Published)).await,
+        "the state the description declares"
+    );
+    let using = |state: LifecycleState| Filter {
+        dependency: Some(USED_TASK.to_owned()),
+        lifecycle_state: Some(state),
+        ..Filter::default()
+    };
+    assert_eq!(
+        vec![USING_PLAN],
+        listed(&store, &using(LifecycleState::Published)).await
+    );
+    assert_eq!(
+        Vec::<String>::new(),
+        listed(&store, &using(LifecycleState::ReleaseCandidate)).await,
+        "a dependency combines with a state"
+    );
+
+    let mut tx = store.pool().begin().await.unwrap();
+    lifecycle::set(
+        &mut tx,
+        application(),
+        UNREAD,
+        &Move {
+            artefact: &task,
+            state: "rejected",
+            set_by: "author-1",
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        vec![USED_TASK],
+        listed(&store, &in_state(LifecycleState::Rejected)).await,
+        "a move supersedes the declared state"
+    );
+    assert_eq!(
+        vec![OTHER_PLAN],
+        listed(&store, &in_state(LifecycleState::ReleaseCandidate)).await
     );
 }

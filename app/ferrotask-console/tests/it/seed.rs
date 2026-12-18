@@ -45,6 +45,9 @@ const SEPSIS_JSON: &str =
 const STROKE_JSON: &str =
     include_str!("../../../../docs/drafts/cds/examples/cha2ds2_vasc.module.json");
 
+/// The invented task definition the library shows, published.
+const TASK_DEFINITION_JSON: &str = include_str!("../fixtures/library_task_definition.json");
+
 /// The example work plan's identifier.
 pub(crate) const WORK_PLAN: &str =
     "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0-alpha";
@@ -53,6 +56,10 @@ pub(crate) const WORK_PLAN: &str =
 /// it, which its comparison opens with.
 pub(crate) const WORK_PLAN_EARLIER: &str =
     "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v0.9.0";
+
+/// The task definition's identifier.
+pub(crate) const TASK_DEFINITION: &str =
+    "org.example.hospital::openEHR-PROC-TASK_DEFINITION.take_blood_cultures.v1.0.0";
 
 /// The sepsis screening module's identifier.
 pub(crate) const SEPSIS: &str = "org.example::sepsis_screen.v1.2.0";
@@ -70,9 +77,10 @@ const PLAN_EXECUTION: &str = "3f1d2c4b-0000-4000-8000-00000000f001";
 pub(crate) const SETTING: &str = "retention";
 
 /// The content hash of each artefact, invented for the capture.
-const HASHES: [(&str, &str); 4] = [
+const HASHES: [(&str, &str); 5] = [
     (WORK_PLAN, "9c4e1f0a7b3d"),
     (WORK_PLAN_EARLIER, "4b7d20e91a6c"),
+    (TASK_DEFINITION, "0f1e2d3c4b5a"),
     (SEPSIS, "51ab07c2e9f4"),
     (STROKE, "d2e8a63f10bc"),
 ];
@@ -122,6 +130,12 @@ fn artefacts() -> Vec<Artefact> {
             WORK_PLAN,
             ArtefactKind::Tp,
             "FerroHEALTH example author",
+            ApprovalState::Approved,
+        ),
+        artefact(
+            TASK_DEFINITION,
+            ArtefactKind::Tp,
+            "Example Clinical Content Team",
             ApprovalState::Approved,
         ),
         artefact(
@@ -551,20 +565,34 @@ fn operations() -> (DeploymentPage, QueueReport, RatePage, ActionPage) {
     (deployments, queues, rates, actions)
 }
 
-/// The commit points waiting on the CDR.
+/// The commit points waiting on the CDR or an operator: one in `commit
+/// pending` and the one the halts page shows held.
 fn waiting() -> CommitPointPage {
     CommitPointPage {
-        commit_points: vec![WaitingCommit {
-            commit_id: String::from("3f1d2c4b-0000-4000-8000-0000000c0001"),
-            state: WaitingState::CommitPending,
-            artefact: hash(SEPSIS),
-            template_id: String::from("example.sepsis_screen.v1"),
-            attempts: 2,
-            cdr_status: Some(503),
-            refusal_class: Some(String::from("unavailable")),
-            request_id: Some(String::from("example-request-0001")),
-            next_attempt: Some(String::from("2026-12-16T08:35:00.000000Z")),
-        }],
+        commit_points: vec![
+            WaitingCommit {
+                commit_id: String::from("3f1d2c4b-0000-4000-8000-0000000c0001"),
+                state: WaitingState::CommitPending,
+                artefact: hash(SEPSIS),
+                template_id: String::from("example.sepsis_screen.v1"),
+                attempts: 2,
+                cdr_status: Some(503),
+                refusal_class: Some(String::from("unavailable")),
+                request_id: Some(String::from("example-request-0001")),
+                next_attempt: Some(String::from("2026-12-16T08:35:00.000000Z")),
+            },
+            WaitingCommit {
+                commit_id: String::from("3f1d2c4b-0000-4000-8000-0000000c0002"),
+                state: WaitingState::Held,
+                artefact: hash(SEPSIS),
+                template_id: String::from("example.sepsis_screen.v1"),
+                attempts: 1,
+                cdr_status: Some(409),
+                refusal_class: Some(String::from("conflict")),
+                request_id: Some(String::from("example-request-0002")),
+                next_attempt: None,
+            },
+        ],
     }
 }
 
@@ -618,6 +646,7 @@ async fn answer(server: &MockServer, route: String, body: String) {
 pub(crate) async fn mount(server: &MockServer) {
     let (deployments, queues, rates, actions) = operations();
     let reads = [
+        (format!("{REST}/definition"), json(&artefacts())),
         (
             format!("{OPERATOR}/work_plan_execution"),
             json(&executions()),
@@ -642,21 +671,32 @@ pub(crate) async fn mount(server: &MockServer) {
     for (route, body) in reads {
         answer(server, route, body).await;
     }
-    // The listing holds every artefact on its first page and none past it, as the
-    // server pages it by offset.
-    Mock::given(method("GET"))
-        .and(path(format!("{REST}/definition")))
-        .and(query_param("offset", "0"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(json(&artefacts())))
-        .with_priority(1)
-        .mount(server)
-        .await;
-    answer(server, format!("{REST}/definition"), String::from("[]")).await;
+    let only = |id: &str| -> String {
+        json(
+            &artefacts()
+                .into_iter()
+                .filter(|artefact| artefact.declared_id == id)
+                .collect::<Vec<_>>(),
+        )
+    };
+    for (filter, value, listed) in [
+        ("class", "TASK_DEFINITION", only(TASK_DEFINITION)),
+        ("dependency", TASK_DEFINITION, only(WORK_PLAN)),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!("{REST}/definition")))
+            .and(query_param(filter, value))
+            .respond_with(ResponseTemplate::new(200).set_body_string(listed))
+            .with_priority(1)
+            .mount(server)
+            .await;
+    }
     let earlier = earlier_work_plan();
     for (id, text, state) in [
         (WORK_PLAN, WORK_PLAN_JSON, "development"),
         (WORK_PLAN_EARLIER, earlier.as_str(), "published"),
         (SEPSIS, SEPSIS_JSON, "published"),
+        (TASK_DEFINITION, TASK_DEFINITION_JSON, "published"),
         (STROKE, STROKE_JSON, "release_candidate"),
     ] {
         let tag = format!("\"{id}::{}:{state}\"", hash(id));

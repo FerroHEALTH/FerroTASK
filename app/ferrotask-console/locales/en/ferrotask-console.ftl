@@ -288,12 +288,8 @@ column-cdr-status = CDR status
 column-refusal-class = Refusal class
 # The column of a request id.
 column-request-id = Request id
-# The column of the release and discard forms.
-column-decide = Decide
-# The release submit.
-release = Release
-# The discard submit.
-discard = Discard
+# The way from the halts page to the decision on the held points.
+decide-held = Release or discard held points on the queues page
 # The notice of a refused halt form.
 halt-refused = The change was not made. Correct the field below and try again.
 # A form with no reason.
@@ -325,6 +321,8 @@ done-released = The commit point is released to the commit lane.
 done-discarded = The commit point is discarded.
 # The toast of a point the CDR already held.
 done-committed = The CDR already held this commit, so it is recorded as committed.
+# The toast of a commit pending point retried now.
+done-retried = The commit point is due now; the commit lane attempts it next.
 
 # The title of the forbidden page.
 forbidden-title = You may not see this page
@@ -407,6 +405,75 @@ session-gone = Your session ended.
 # The group of the pages that review what was done.
 nav-review = Review
 
+# The task definition library, its page's title and navigation entry.
+task-definitions = Task definitions
+# The line under the task definition library's title.
+task-definitions-lead = The task definitions your grant covers, which the tasks of any work plan reference and refine.
+# The accessible name of the task definition library's pager.
+task-definitions-pager = Task definitions pages
+# The rows of the task definition library.
+noun-task-definitions = { $count ->
+    [one] task definition
+   *[other] task definitions
+}
+    .empty = No task definitions
+    .opening = Task definitions
+# The find field over the task definition library.
+task-definitions-find = Find by identifier or author
+# No task definition is loaded.
+no-task-definitions = No task definition is loaded. New task definition writes the first.
+# No task definition matches the words of the find field.
+no-task-definition-matches = No task definition matches these words.
+# The notice above a published task definition.
+task-definition-published = This version is published and read-only. Edit as a new version starts a development version from it.
+# The notice when the class model refuses a loaded task definition.
+task-definition-unread = The class model refuses this definition, so its parts are not drawn.
+# The card of a task definition's role and instructions.
+task-definition-overview = Overview
+# The class of task a definition is for.
+task-definition-kind = Task kind
+# The performer roles a task definition names.
+task-definition-role = Role
+# The instructions to the performer.
+task-definition-instructions = Instructions
+# The typical duration of the task.
+task-definition-duration = Expected duration
+# The More menu of a task definition.s page.
+task-definition-more = More
+# The link to a task definition.s artefact page, with its approvals and lifecycle.
+task-definition-open-artefact = Approvals and lifecycle
+# The table of a task definition's parameters.
+task-definition-inputs = Inputs
+# The column of a parameter's name.
+column-input = Input
+# The column of a parameter's type.
+column-type = Type
+# The column that says whether a parameter must be bound.
+column-required = Required
+# The column of a parameter's description.
+column-description = Description
+# A parameter that must be bound.
+input-required = Required
+# A parameter that may be left unbound.
+input-optional = Optional
+# A task definition with no parameters.
+task-definition-no-inputs = It takes no inputs.
+# The card of what a task definition records.
+task-definition-records = What it records
+# The template of the entry a performable task commits.
+task-definition-entry = Entry template
+# The care step the entry records.
+task-definition-transition = Care step
+# The data set the performer captures.
+task-definition-capture = Captured data set
+# The data set shown to the performer.
+task-definition-display = Shown data set
+# A task definition that records nothing.
+task-definition-records-nothing = It records nothing in the EHR.
+# The table of the plans that use a task definition.
+task-definition-users = Plans that use it
+# No loaded plan uses the task definition.
+task-definition-no-users = No loaded plan uses this definition.
 # The artefacts page.
 artefacts = Artefacts
 # The line under the artefacts page's title.
@@ -539,8 +606,8 @@ commit-pending = Commit pending
 commit-held = Held by a halt
 # The next commit attempt.
 next-attempt = Next attempt
-# The link to the held points.
-show-held = Show the held commit points
+# The link to the halts that hold points.
+show-halts = Show the halts
 # The table of the commit points in commit pending or held.
 waiting-commits = Waiting commit points
 # No waiting commit point on the page.
@@ -558,6 +625,32 @@ noun-waiting-commits = { $count ->
 column-template = Template
 # The column of an attempt count.
 column-attempts = Attempts
+# The column of the selection of held points.
+column-select = Select
+# The accessible name of a held point's checkbox.
+select-point = Select the commit point { $value }
+# The column of a row's action.
+column-act = Action
+# The retry now submit of a commit pending point.
+retry-now = Retry now
+# The help line of the held points' reason.
+held-decision-help = Each selected point records its own decision with this reason. A point is decided only once its halt is lifted.
+# The submit that releases the selected held points.
+release-selected = Release selected
+# The submit that discards the selected held points.
+discard-selected = Discard selected
+# The notice of a refused post on the queues page.
+queue-refused = The change was not made. Look at the item below.
+# A decision form with no point selected.
+selection-required = Select at least one held commit point.
+# The head of a point the server would not decide or retry.
+point-refused = Point not changed
+# Why a point was not decided or retried.
+point-not-in-state = This point is no longer in that state, or a halt still holds its artefact. { $count ->
+    [0] No point was decided.
+    [one] One point before it was decided.
+   *[other] { $count } points before it were decided.
+}
 # The card of the dispatch lane.
 dispatch-lane = Dispatch lane
 # Dispatches due.

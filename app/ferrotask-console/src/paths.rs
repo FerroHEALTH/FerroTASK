@@ -43,8 +43,11 @@ pub const HALT_SET: &str = "/halts/set";
 /// The form that lifts a halt.
 pub const HALT_LIFT: &str = "/halts/lift";
 
-/// The form that releases or discards a held commit point.
-pub const HELD_DECISION: &str = "/halts/held";
+/// The form that releases or discards the selected held commit points.
+pub const HELD_DECISION: &str = "/queues/held";
+
+/// The retry now of a commit point in `commit pending`.
+pub const PENDING_RETRY: &str = "/queues/retry";
 
 /// The definitions area's artefacts with their approval state.
 pub const ARTEFACTS: &str = "/definitions";
@@ -71,6 +74,13 @@ pub const ARTEFACT_GRANT: &str = "/definitions/{id}/grant";
 
 /// The withdrawal of a grant on an artefact, `/definitions/{id}/withdrawal`.
 pub const ARTEFACT_WITHDRAWAL: &str = "/definitions/{id}/withdrawal";
+
+/// The task definition library: the loaded task definitions.
+pub const TASK_DEFINITIONS: &str = "/task-definitions";
+
+/// One task definition of the library with the plans that use it,
+/// `/task-definitions/{id}`.
+pub const TASK_DEFINITION: &str = "/task-definitions/{id}";
 
 /// The authoring form of a new definition of one kind, `/authoring/{form}`.
 pub const AUTHORING: &str = "/authoring/{form}";
@@ -149,6 +159,12 @@ pub fn history(uid: &str) -> String {
 #[must_use]
 pub fn artefact(id: &str) -> String {
     format!("/definitions/{}", segment(id))
+}
+
+/// The address of the task definition loaded under `id` in the library.
+#[must_use]
+pub fn task_definition(id: &str) -> String {
+    format!("/task-definitions/{}", segment(id))
 }
 
 /// The address of the authoring form whose segment is `form`.
@@ -322,6 +338,10 @@ pub enum Page {
     ArtefactEdit,
     /// [`ARTEFACT_COMPARE`].
     ArtefactCompare,
+    /// [`TASK_DEFINITIONS`].
+    TaskDefinitions,
+    /// [`TASK_DEFINITION`].
+    TaskDefinition,
     /// [`AUTHORING`].
     Authoring,
     /// [`DEPLOYMENTS`].
@@ -344,7 +364,7 @@ pub enum Page {
 
 impl Page {
     /// Every page of the console.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 21] = [
         Self::Instances,
         Self::Instance,
         Self::History,
@@ -355,6 +375,8 @@ impl Page {
         Self::Artefact,
         Self::ArtefactEdit,
         Self::ArtefactCompare,
+        Self::TaskDefinitions,
+        Self::TaskDefinition,
         Self::Authoring,
         Self::Deployments,
         Self::Queues,
@@ -380,6 +402,8 @@ impl Page {
             Self::Artefact => ARTEFACT,
             Self::ArtefactEdit => ARTEFACT_EDIT,
             Self::ArtefactCompare => ARTEFACT_COMPARE,
+            Self::TaskDefinitions => TASK_DEFINITIONS,
+            Self::TaskDefinition => TASK_DEFINITION,
             Self::Authoring => AUTHORING,
             Self::Deployments => DEPLOYMENTS,
             Self::Queues => QUEUES,
@@ -395,8 +419,8 @@ impl Page {
     /// The page whose navigation entry this page marks as current, `None`
     /// for a page outside the navigation: an execution and its history are
     /// the instances', an artefact's pages and the authoring forms (whose
-    /// breadcrumb is Artefacts) the artefacts', and a settings group the
-    /// settings'.
+    /// breadcrumb is Artefacts) the artefacts', a task definition the
+    /// library's, and a settings group the settings'.
     #[must_use]
     pub const fn section(self) -> Option<Self> {
         match self {
@@ -406,6 +430,7 @@ impl Page {
             | Self::ArtefactEdit
             | Self::ArtefactCompare
             | Self::Authoring => Some(Self::Artefacts),
+            Self::TaskDefinitions | Self::TaskDefinition => Some(Self::TaskDefinitions),
             Self::Settings | Self::Setting => Some(Self::Settings),
             Self::Halts => Some(Self::Halts),
             Self::Deployments => Some(Self::Deployments),

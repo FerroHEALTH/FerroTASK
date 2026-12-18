@@ -386,6 +386,13 @@ pub(super) fn every() -> Vec<Rule> {
         ),
         admin(
             Method::POST,
+            "/pending_commit/{commit_id}/retry",
+            Update,
+            "operator",
+            Roles::Operator,
+        ),
+        admin(
+            Method::POST,
             "/subscription",
             Create,
             "subscription",

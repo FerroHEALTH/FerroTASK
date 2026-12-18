@@ -76,7 +76,7 @@ pub async fn list(visit: Visit, Form(asked): Form<Paged>) -> Response {
     let artefacts = match visit
         .state()
         .ferrotask()
-        .artefacts(&visit.token, sorted.asked, offset, paging.size)
+        .artefacts(&visit.token, sorted.asked, offset, paging.size, &[])
         .await
     {
         Ok(artefacts) => artefacts,

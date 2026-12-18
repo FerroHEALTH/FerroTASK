@@ -795,7 +795,7 @@
       "get": {
         "operationId": "list_definitions",
         "summary": "List the work plan or task definitions",
-        "description": "The PROC 2.0.0 draft's list_definitions: the definitions and modules the caller's grant covers in their kind's family, in the order sort and order name, upload order by default, without their content.",
+        "description": "The PROC 2.0.0 draft's list_definitions: the definitions and modules the caller's grant covers in their kind's family, in the order sort and order name, upload order by default, without their content. Every filter given holds for each artefact listed.",
         "tags": [
           "artefacts"
         ],
@@ -856,6 +856,53 @@
               "enum": [
                 "asc",
                 "desc"
+              ]
+            }
+          },
+          {
+            "name": "namespace",
+            "in": "query",
+            "required": false,
+            "description": "The namespace of the declared identifier, a definition's or a module's: only the artefacts in it. A value that does not match the namespace production of the PROC draft's identifier grammar is refused with 400.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "concept",
+            "in": "query",
+            "required": false,
+            "description": "The concept part of the declared identifier: only the artefacts of that concept, in every version. A value that does not match the concept-id production of the PROC draft's identifier grammar is refused with 400.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "class",
+            "in": "query",
+            "required": false,
+            "description": "The definition class: only the definitions of that class, and no decision module. Any other value is refused with 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "WORK_PLAN",
+                "TASK_DEFINITION"
+              ]
+            }
+          },
+          {
+            "name": "lifecycle_state",
+            "in": "query",
+            "required": false,
+            "description": "The lifecycle state an artefact is in now, after any set_lifecycle_state move: only the artefacts in it. Any other value is refused with 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "development",
+                "release_candidate",
+                "published",
+                "deprecated",
+                "rejected"
               ]
             }
           },
@@ -3099,6 +3146,58 @@
                 "$ref": "#/components/schemas/Acknowledgement"
               }
             }
+          }
+        }
+      }
+    },
+    "/pending_commit/{commit_id}/retry": {
+      "post": {
+        "operationId": "retry_pending_commit",
+        "summary": "Retry a commit pending point now",
+        "description": "Makes a commit point in commit pending due now, so the commit lane attempts it at once after reconciling it by its key; the point keeps its state until that attempt. It takes no body and writes no journal entry.",
+        "tags": [
+          "governance"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-operator.u"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "commit_id",
+            "in": "path",
+            "required": true,
+            "description": "The commit point's id, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The point is due now."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -5688,6 +5787,7 @@
               "user/admin-halt.r": "Read the halt governance records.",
               "user/admin-halt.s": "List the halt governance records.",
               "user/admin-halt.u": "Decide the halt governance records.",
+              "user/admin-operator.u": "Retry a commit point in commit pending now.",
               "user/admin-setting.r": "Read the setting governance records.",
               "user/admin-setting.s": "List the setting governance records.",
               "user/admin-subscription.c": "Make an event subscription.",

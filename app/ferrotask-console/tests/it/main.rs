@@ -44,6 +44,7 @@ mod leakage;
 mod lifecycle;
 #[cfg(test)]
 mod plan_graph;
+mod queues;
 #[cfg(test)]
 mod retirement;
 #[cfg(test)]
@@ -60,5 +61,7 @@ mod settings;
 mod sorting;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod task_definitions;
 #[cfg(test)]
 mod theme;

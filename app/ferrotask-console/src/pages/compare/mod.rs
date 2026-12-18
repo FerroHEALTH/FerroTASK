@@ -37,12 +37,10 @@ use ferrohealth_ui::view::surface::{
     Crumb, Header, Stat, card, facts_row, or_none, page_heading, stat_card,
 };
 use ferrotask_operator_api::artefact::Artefact;
-use ferrotask_operator_api::sort::{DefinitionKey, Key as _};
 use http::StatusCode;
 
 use self::changes::{Change, Kind, Step, Summary};
 use crate::app::{Drawn, framed_page};
-use crate::client::{CallError, MAX_FETCH};
 use crate::locale::messages::Msg;
 use crate::locale::{tr, tr_with};
 use crate::pages::{form, refused, select_input, submit};
@@ -64,27 +62,24 @@ pub struct Asked {
 pub async fn page(visit: Visit, Path(id): Path<String>, Form(asked): Form<Asked>) -> Response {
     let locale = visit.locale();
     let chosen = asked.with.filter(|with| !with.is_empty());
-    if let Some(with) = &chosen
-        && !versions::same_artefact(&id, with)
-    {
-        let refusal = notice_text(
-            Tone::Bad,
-            Announce::Alert,
-            tr(locale, Msg::CompareUnrelated),
-        );
-        let content = stack_at(Gap::Loose, heading(locale, &id).then(refusal));
-        return framed_page(
+    let filters = versions::filters(&id).filter(|_| {
+        chosen
+            .as_deref()
+            .is_none_or(|with| versions::same_artefact(&id, with))
+    });
+    let Some(filters) = filters else {
+        return refusal(
             &visit,
-            Drawn::new(tr(locale, Msg::CompareTitle), content)
-                .with_status(StatusCode::UNPROCESSABLE_ENTITY),
+            &id,
+            (Msg::CompareUnrelated, StatusCode::UNPROCESSABLE_ENTITY),
         );
-    }
+    };
     let client = visit.state().ferrotask();
     let later = match client.definition(&visit.token, &id).await {
         Ok(later) => later,
         Err(error) => return refused(&visit, &error),
     };
-    let loaded = match loaded(&visit).await {
+    let loaded = match client.every_artefact(&visit.token, &filters).await {
         Ok(loaded) => loaded,
         Err(error) => return refused(&visit, &error),
     };
@@ -110,16 +105,10 @@ pub async fn page(visit: Visit, Path(id): Path<String>, Form(asked): Form<Asked>
     let found = match changes::changes(&earlier.definition, &later.definition) {
         Ok(found) => found,
         Err(_unreadable) => {
-            let refusal = notice_text(
-                Tone::Bad,
-                Announce::Alert,
-                tr(locale, Msg::CompareUnreadable),
-            );
-            let content = stack_at(Gap::Loose, heading(locale, &id).then(refusal));
-            return framed_page(
+            return refusal(
                 &visit,
-                Drawn::new(tr(locale, Msg::CompareTitle), content)
-                    .with_status(StatusCode::BAD_GATEWAY),
+                &id,
+                (Msg::CompareUnreadable, StatusCode::BAD_GATEWAY),
             );
         }
     };
@@ -141,27 +130,16 @@ pub async fn page(visit: Visit, Path(id): Path<String>, Form(asked): Form<Asked>
     framed_page(&visit, Drawn::new(tr(locale, Msg::CompareTitle), content))
 }
 
-/// Reads every artefact the person's grant lists, page by page.
-///
-/// The listing pages before the grant applies, so a short page does not
-/// end it; an empty one does.
-async fn loaded(visit: &Visit) -> Result<Vec<Artefact>, CallError> {
-    let client = visit.state().ferrotask();
-    let mut all = Vec::new();
-    let mut offset = 0_u32;
-    loop {
-        let page = client
-            .artefacts(&visit.token, DefinitionKey::DEFAULT, offset, MAX_FETCH)
-            .await?;
-        if page.is_empty() {
-            return Ok(all);
-        }
-        all.extend(page);
-        let Some(next) = offset.checked_add(MAX_FETCH) else {
-            return Ok(all);
-        };
-        offset = next;
-    }
+/// Draws the page of the artefact `id` with the refusal `words`, answered
+/// with `status`.
+fn refusal(visit: &Visit, id: &str, (words, status): (Msg, StatusCode)) -> Response {
+    let locale = visit.locale();
+    let notice = notice_text(Tone::Bad, Announce::Alert, tr(locale, words));
+    let content = stack_at(Gap::Loose, heading(locale, id).then(notice));
+    framed_page(
+        visit,
+        Drawn::new(tr(locale, Msg::CompareTitle), content).with_status(status),
+    )
 }
 
 /// The page's heading over the artefact `id`, leading back to it.

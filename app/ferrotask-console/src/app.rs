@@ -31,7 +31,7 @@ use crate::locale::messages::Msg;
 use crate::locale::tr;
 use crate::paths::{
     ARTEFACTS, AUDIT, DEPLOYMENTS, EXPIRED, FAVICON, HALTS, INSTANCES, MARK_DARK, MARK_LIGHT,
-    PREFERENCE, PREFERENCES, Page, QUEUES, RATES, SETTINGS,
+    PREFERENCE, PREFERENCES, Page, QUEUES, RATES, SETTINGS, TASK_DEFINITIONS,
 };
 use crate::server::visit::{Guest, Visit};
 
@@ -146,7 +146,10 @@ fn navigation(visit: &Visit) -> Vec<Group> {
         Group {
             id: "nav-definitions",
             title: tr(locale, Msg::NavDefinitions).into(),
-            entries: vec![entry(ARTEFACTS, Msg::Artefacts, Glyph::FILE_CODE)],
+            entries: vec![
+                entry(ARTEFACTS, Msg::Artefacts, Glyph::FILE_CODE),
+                entry(TASK_DEFINITIONS, Msg::TaskDefinitions, Glyph::BOOK_OPEN),
+            ],
         },
         Group {
             id: "nav-run",
