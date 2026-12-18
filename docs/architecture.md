@@ -3564,8 +3564,8 @@ artefacts keep their one REST API address.
   held points, one recorded decision with its reason per point.
 - **Deployments**, its switch off at once or proposed on (25.11), **Halts** set
   in a dialog (25.10), and in one sub-navigation with them **Rates** per artefact
-  (10.5), each chart with its table (#1293, planned), and **Audit** of the journal.
-- **Settings** (#1293, planned): each group of 25.11 with its version and
+  (10.5), each chart with its table, and **Audit** of the journal (#1293).
+- **Settings** (#1293): each group of 25.11 with its version and
   whether it holds its default, and the forms that propose, approve, refuse
   and withdraw; an operational or safe-direction change takes effect on one
   person's act, any other when the second person 25.11 names approves.

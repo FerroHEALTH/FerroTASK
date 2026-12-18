@@ -173,6 +173,30 @@ settings = Settings
 settings-lead = The runtime settings, each group with its version and whether it holds its default.
 # The table of settings groups.
 settings-groups = Settings groups
+# The card of who may change what (docs/architecture.md section 25.11).
+settings-rights = Who may change what
+# How an operational change takes effect.
+rights-operational-name = At once, by one administrator
+# The operational changes.
+rights-operational = journal, limits, worklist, the default language and a client's card language.
+# How a change in the safe direction takes effect.
+rights-safe-name = At once, by one administrator or clinical approver
+# The changes in the safe direction.
+rights-safe = Turning unattended_clinical off, or removing a trusted client, key or external system.
+# How a security change takes effect.
+rights-security-name = When a second administrator approves
+# The security changes.
+rights-security = cds_clients when it adds a client or a key or widens an allow-list, cdr, systems and roles.
+# How a clinical safety change takes effect.
+rights-clinical-name = When a clinical approver or a second administrator approves
+# The clinical safety changes.
+rights-clinical = terminology, the time zone and automation. Turning unattended_clinical on needs a clinical approver.
+# How a privacy change takes effect.
+rights-privacy-name = When the privacy officer approves
+# The privacy changes.
+rights-privacy = retention and decision_record.
+# The rule every approval keeps.
+rights-note = Nobody approves a change they proposed. The server decides the class of each change, and the journal records every proposal, approval, refusal and withdrawal.
 # The column of a group.
 column-group = Group
 # The column of a version.
@@ -727,6 +751,12 @@ column-accepted = Accepted
 column-overridden = Overridden
 # A count with its rate.
 rate-of = { $count } ({ $value } %)
+# The card that charts the rates of each decision module.
+rates-chart = Rates per decision module
+# The figure beside an acceptance rate's bar.
+rate-accepted-bar = Accepted: { $count } of { $value } cards
+# The figure beside an override rate's bar.
+rate-overridden-bar = Overridden: { $count } of { $value } cards
 
 # The audit page.
 audit = Audit

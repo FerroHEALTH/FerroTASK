@@ -261,3 +261,147 @@ async fn a_first_start_with_no_claim_draws_the_failing_field() {
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, response.status());
     assert!(body.contains("Name the claim of the operator role."));
 }
+
+#[tokio::test]
+async fn an_operational_change_takes_effect_at_once() {
+    let console = Console::start().await;
+    mount_settings(&console, Some("synthetic-operator"), "first-subject").await;
+    Mock::given(method("POST"))
+        .and(path(format!("{REST}/change_request")))
+        .and(header("if-match", "\"retention::2\""))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&console.ferrotask)
+        .await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let value = serde_json::to_string(&Retention::default()).expect("the fixture serializes");
+    let (response, _) = console
+        .post(
+            "/settings/retention",
+            &cookie,
+            &[("version", VERSION), ("value", &value)],
+        )
+        .await;
+    assert_eq!(StatusCode::SEE_OTHER, response.status());
+    assert_eq!(
+        "/settings/retention?done=applied",
+        crate::support::header(&response, "location")
+    );
+}
+
+#[tokio::test]
+async fn a_proposal_against_an_older_version_is_answered_as_stale() {
+    let console = Console::start().await;
+    mount_settings(&console, Some("synthetic-operator"), "first-subject").await;
+    Mock::given(method("POST"))
+        .and(path(format!("{REST}/change_request")))
+        .respond_with(problem(412, &[]))
+        .expect(1)
+        .mount(&console.ferrotask)
+        .await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let value = serde_json::to_string(&Retention::default()).expect("the fixture serializes");
+    let (response, _) = console
+        .post(
+            "/settings/retention",
+            &cookie,
+            &[("version", VERSION), ("value", &value)],
+        )
+        .await;
+    assert_eq!(StatusCode::SEE_OTHER, response.status());
+    assert_eq!(
+        "/settings/retention?done=stale",
+        crate::support::header(&response, "location")
+    );
+}
+
+#[tokio::test]
+async fn the_second_person_refuses_a_change_request() {
+    let console = Console::start().await;
+    mount_settings(&console, Some("synthetic-operator"), "first-subject").await;
+    Mock::given(method("POST"))
+        .and(path(format!("{REST}/change_request/{REQUEST}/decision")))
+        .and(header("authorization", bearer(SECOND_TOKEN).as_str()))
+        .and(body_string_contains("\"state\":\"refused\""))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"state":"refused"}"#))
+        .expect(1)
+        .mount(&console.ferrotask)
+        .await;
+    let second = console.sign_in("Operator Two", SECOND_TOKEN).await;
+    let (response, _) = console
+        .post(
+            &format!("/change-requests/{REQUEST}/decision"),
+            &second,
+            &[("state", "refused")],
+        )
+        .await;
+    assert_eq!(StatusCode::SEE_OTHER, response.status());
+    assert_eq!(
+        "/settings/retention?done=refused",
+        crate::support::header(&response, "location")
+    );
+}
+
+#[tokio::test]
+async fn the_proposer_withdraws_a_change_request() {
+    let console = Console::start().await;
+    mount_settings(&console, Some("synthetic-operator"), "first-subject").await;
+    Mock::given(method("DELETE"))
+        .and(path(format!("{REST}/change_request/{REQUEST}")))
+        .and(header("authorization", bearer(FIRST_TOKEN).as_str()))
+        .and(header("if-match", "\"7::proposed\""))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&console.ferrotask)
+        .await;
+    let first = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (response, _) = console
+        .post(&format!("/change-requests/{REQUEST}/withdraw"), &first, &[])
+        .await;
+    assert_eq!(StatusCode::SEE_OTHER, response.status());
+    assert_eq!(
+        "/settings/retention?done=withdrawn",
+        crate::support::header(&response, "location")
+    );
+}
+
+#[tokio::test]
+async fn a_withdrawal_by_another_person_meets_the_forbidden_page() {
+    let console = Console::start().await;
+    mount_settings(&console, Some("synthetic-operator"), "first-subject").await;
+    Mock::given(method("DELETE"))
+        .and(path(format!("{REST}/change_request/{REQUEST}")))
+        .respond_with(problem(403, &[]))
+        .expect(1)
+        .mount(&console.ferrotask)
+        .await;
+    let second = console.sign_in("Operator Two", SECOND_TOKEN).await;
+    let (response, body) = console
+        .post(
+            &format!("/change-requests/{REQUEST}/withdraw"),
+            &second,
+            &[],
+        )
+        .await;
+    assert_eq!(StatusCode::FORBIDDEN, response.status());
+    assert_no_error_body(&body);
+}
+
+#[tokio::test]
+async fn the_overview_says_who_may_change_what() {
+    let console = Console::start().await;
+    mount_settings(&console, Some("synthetic-operator"), "first-subject").await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (response, body) = console.get("/settings", &cookie).await;
+    assert_eq!(StatusCode::OK, response.status());
+    for drawn in [
+        "Who may change what",
+        "At once, by one administrator",
+        "When a second administrator approves",
+        "When a clinical approver or a second administrator approves",
+        "When the privacy officer approves",
+        "Nobody approves a change they proposed.",
+    ] {
+        assert!(body.contains(drawn), "{drawn} is drawn");
+    }
+}

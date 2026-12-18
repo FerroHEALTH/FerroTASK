@@ -347,3 +347,38 @@ async fn every_operations_page_draws_the_sub_navigation_with_its_own_tab_current
         }
     }
 }
+
+#[tokio::test]
+async fn the_rates_chart_draws_each_rate_as_a_bar_beside_its_figure_and_its_table() {
+    let console = Console::start().await;
+    mount_governance(&console).await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (_, body) = console.get("/rates", &cookie).await;
+    assert!(body.contains("Rates per decision module"));
+    assert!(body.contains("Accepted: 39 of 40 cards"));
+    assert!(body.contains("Overridden: 1 of 40 cards"));
+    assert!(
+        body.contains("<rect width=\"97\" height=\"6\""),
+        "the acceptance bar is 97 % long"
+    );
+    assert!(
+        body.contains("<rect width=\"2\" height=\"6\""),
+        "the override bar is 2 % long"
+    );
+    assert!(body.contains("39 (97 %)"), "the table follows the chart");
+}
+
+#[tokio::test]
+async fn no_card_issued_draws_no_chart() {
+    let console = Console::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("{OPERATOR}/acceptance_rate")))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"artefacts":[]}"#))
+        .mount(&console.ferrotask)
+        .await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (response, body) = console.get("/rates", &cookie).await;
+    assert_eq!(StatusCode::OK, response.status());
+    assert!(!body.contains("Rates per decision module"));
+    assert!(body.contains("No decision module has issued a card."));
+}
