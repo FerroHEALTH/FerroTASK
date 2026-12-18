@@ -192,7 +192,7 @@ async fn an_item_with_no_execution_is_not_reached() {
 #[tokio::test]
 async fn a_branch_not_chosen_is_not_reached_and_the_chosen_one_carries_no_mark() {
     let body = page(&execution()).await;
-    assert!(body.contains("Branch: $lactate_high. Not reached."));
+    assert!(body.contains("Branch: lactate_high. Not reached."));
     assert!(body.contains("Sub-plan: Start fluids. Not reached."));
     assert!(body.contains("Branch: Otherwise."));
     assert!(!body.contains("Branch: Otherwise. Not reached."));
