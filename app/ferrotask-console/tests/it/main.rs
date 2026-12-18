@@ -47,6 +47,8 @@ mod leakage;
 #[cfg(test)]
 mod lifecycle;
 #[cfg(test)]
+mod malformed;
+#[cfg(test)]
 mod plan_graph;
 mod queues;
 #[cfg(test)]

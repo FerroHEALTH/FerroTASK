@@ -440,6 +440,10 @@ refused-title = FerroTASK refused the request
 refused-body = The request was refused. Go back and try again.
 # The status line of a refused call.
 refused-status = FerroTASK answered { $status }.
+# The title of a post whose form the console could not read.
+malformed-title = The form could not be read
+# The body of a post whose form the console could not read.
+malformed-body = The console could not read what the form sent. Go back, reload the page and try again.
 # The title of an unreachable server.
 unreachable-title = FerroTASK did not answer
 # The body of an unreachable server.

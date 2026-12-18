@@ -184,7 +184,7 @@ async fn a_decision_no_button_names_is_refused_and_decides_nothing() {
             ],
         )
         .await;
-    assert_eq!(StatusCode::BAD_GATEWAY, response.status());
+    assert_eq!(StatusCode::BAD_REQUEST, response.status());
 }
 
 #[tokio::test]

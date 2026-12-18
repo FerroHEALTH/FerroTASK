@@ -7,7 +7,7 @@
 //! moved its record to and its `source` kind, never the actor or a payload (`docs/architecture.md` section 12; PROC 2.0.0
 //! draft, "History model").
 
-use axum::extract::{Form, Path};
+use axum::extract::Path;
 use axum::response::Response;
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
@@ -20,7 +20,7 @@ use ferrotask_operator_api::history::{EventClass, HistoryEvent};
 use crate::app::{Drawn, framed_page};
 use crate::locale::messages::Msg;
 use crate::locale::tr;
-use crate::pages::{Paged, offset_pager, refused};
+use crate::pages::{Paged, Submitted, offset_pager, refused};
 use crate::paths::{INSTANCES, instance};
 use crate::server::visit::Visit;
 
@@ -28,7 +28,11 @@ use super::optional;
 
 /// `GET` and `POST /instances/{uid}/history`: the page and the size the
 /// pager names, the first page of the execution's events when none.
-pub async fn history(visit: Visit, Path(uid): Path<String>, Form(asked): Form<Paged>) -> Response {
+pub async fn history(
+    visit: Visit,
+    Path(uid): Path<String>,
+    Submitted(asked): Submitted<Paged>,
+) -> Response {
     let (visit, uid) = (&visit, uid.as_str());
     let locale = visit.locale();
     let (paging, offset) = asked.window();

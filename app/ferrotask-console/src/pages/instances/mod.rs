@@ -23,7 +23,6 @@ mod attention;
 pub mod execution;
 pub mod history;
 
-use axum::extract::Form;
 use axum::response::Response;
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
@@ -45,7 +44,7 @@ use crate::app::{Drawn, framed_page};
 use crate::client::CallError;
 use crate::locale::messages::Msg;
 use crate::locale::{catalog, tr, tr_with};
-use crate::pages::{Sorted, form, hidden, refused, select_input, submit};
+use crate::pages::{Sorted, Submitted, form, hidden, refused, select_input, submit};
 use crate::paths::{INSTANCES, instance};
 use crate::server::visit::Visit;
 
@@ -220,7 +219,7 @@ async fn fetch(
 /// A tab, the pager, a sortable header or the filter form names them; with
 /// none it is the first page of the executions that need attention, oldest
 /// first.
-pub async fn list(visit: Visit, Form(listed): Form<Listed>) -> Response {
+pub async fn list(visit: Visit, Submitted(listed): Submitted<Listed>) -> Response {
     let visit = &visit;
     let locale = visit.locale();
     let paging = Paging::read(listed.page.as_deref(), listed.size.as_deref());
