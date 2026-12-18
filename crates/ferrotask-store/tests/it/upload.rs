@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 
+use ferrotask_operator_api::definition_class::DefinitionClass;
 use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_operator_api::sort::{DefinitionKey, Key as _};
@@ -18,7 +19,6 @@ use ferrotask_store::library::Filter;
 use ferrotask_store::lifecycle::{self, Move};
 use ferrotask_store::store::Store;
 use ferrotask_store::upload::{TemplateFormat, Upload, UploadedTemplate, upload};
-use ferrotask_tp::id::DefinitionClass;
 
 use crate::journal_sink::{POLICY, UNREAD, application, highest, keyring, sink};
 use crate::support::{Served, admitted, application_store, login_as, migrated};
@@ -199,6 +199,7 @@ async fn listed(store: &Store, filter: &Filter) -> Vec<String> {
         &mut conn,
         filter,
         DefinitionKey::DEFAULT,
+        |_kind, _declared_id| true,
         ferrotask_store::page::Window::ALL,
     )
     .await
@@ -465,5 +466,63 @@ async fn the_definitions_are_listed_by_the_lifecycle_state_they_are_in() {
     assert_eq!(
         vec![OTHER_PLAN],
         listed(&store, &in_state(LifecycleState::ReleaseCandidate)).await
+    );
+}
+
+/// Lists the declared ids of the artefacts `readable` admits that `window`
+/// selects, in upload order.
+async fn paged(
+    store: &Store,
+    readable: impl Fn(ArtefactKind, &str) -> bool,
+    window: ferrotask_store::page::Window,
+) -> Vec<String> {
+    let mut conn = store.pool().acquire().await.unwrap();
+    ferrotask_store::library::list(
+        &mut conn,
+        &Filter::default(),
+        DefinitionKey::DEFAULT,
+        readable,
+        window,
+    )
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|stored| stored.declared_id)
+    .collect()
+}
+
+// NOTE: PROC 2.0.0 draft, "Definition operations": `list_definitions` answers what the caller may read, so the grant decides before the page is cut.
+#[tokio::test]
+async fn the_grant_decides_before_the_definitions_are_paged() {
+    if !admitted("the_grant_decides_before_the_definitions_are_paged") {
+        return;
+    }
+    let (_postgres, _owner, store) = application_store().await;
+    four_artefacts(&store).await;
+    let readable = |_kind: ArtefactKind, declared_id: &str| declared_id != USING_PLAN;
+    let page = |offset| ferrotask_store::page::Window::new(offset, 2);
+    assert_eq!(
+        vec![USED_TASK, OTHER_PLAN],
+        paged(&store, readable, page(0)).await,
+        "the first page is full though the grant hides the first artefact"
+    );
+    assert_eq!(
+        vec![MODULE_ID],
+        paged(&store, readable, page(2)).await,
+        "the second page holds the next readable artefact, short as the last"
+    );
+    assert!(
+        paged(&store, readable, page(4)).await.is_empty(),
+        "no page lies past the last readable artefact"
+    );
+    assert_eq!(
+        vec![USED_TASK, MODULE_ID],
+        paged(
+            &store,
+            |kind, declared_id| kind == ArtefactKind::Cds || declared_id == USED_TASK,
+            ferrotask_store::page::Window::ALL
+        )
+        .await,
+        "the grant answers by the artefact's kind and identifier"
     );
 }

@@ -40,6 +40,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use ferrotask_engine::automation::load::classify;
 use ferrotask_operator_api::artefact::{ApprovalState, Artefact, Described, LoadReport};
+use ferrotask_operator_api::definition_class::DefinitionClass;
 use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_operator_api::sort::DefinitionKey;
@@ -47,7 +48,7 @@ use ferrotask_store::library::{self, Filter, StoredArtefact, by_declared_id, loc
 use ferrotask_store::lifecycle;
 use ferrotask_store::upload::{TemplateFormat, Upload, UploadedTemplate, upload};
 use ferrotask_tp::canonical::{artefact_bytes, authentication_bytes, signed_form};
-use ferrotask_tp::id::{self, DefinitionClass};
+use ferrotask_tp::id;
 use ferrotask_tp::read::read;
 use ferrotask_tp::refusal::Refusal;
 use ferrotask_tp::source::DefinitionSource;
@@ -486,10 +487,9 @@ async fn tagged(
 ///
 /// Each is listed when the caller's grant covers it in its kind's family,
 /// in the order `sort` and `order` name, upload order by default, and
-/// without its content, paged by `offset` and `fetch` before the grant is
-/// applied, so a page carries no artefact the caller may not list. The
-/// draft's filters, read from the query, narrow the list in the store
-/// before it is paged.
+/// without its content. The draft's filters, read from the query, and the
+/// grant narrow the list in the store before `offset` and `fetch` page it,
+/// so every page but the last is full and a short page is the last.
 ///
 /// # Errors
 ///
@@ -510,15 +510,12 @@ pub async fn list(
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let artefacts = library::list(&mut conn, &filter, sort, page.window())
+    let readable =
+        |kind, declared_id: &str| principal.authorise_as(family(kind), declared_id).is_ok();
+    let artefacts = library::list(&mut conn, &filter, sort, readable, page.window())
         .await
         .map_err(|error| ApiError::store(&error))?
         .iter()
-        .filter(|stored| {
-            principal
-                .authorise_as(family(stored.kind), &stored.declared_id)
-                .is_ok()
-        })
         .map(described)
         .collect::<Result<Vec<_>, _>>()?;
     Ok(binding::read(&artefacts, None))
@@ -654,9 +651,9 @@ pub async fn set_lifecycle(
 
 #[cfg(test)]
 mod tests {
+    use ferrotask_operator_api::definition_class::DefinitionClass;
     use ferrotask_operator_api::lifecycle::LifecycleState;
     use ferrotask_store::library::Filter;
-    use ferrotask_tp::id::DefinitionClass;
     use http::StatusCode;
 
     use super::filter;

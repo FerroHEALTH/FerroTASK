@@ -56,6 +56,17 @@ impl Window {
     ) -> QueryAs<'_, Postgres, O, PgArguments> {
         query.bind(self.offset).bind(self.limit)
     }
+
+    /// Returns the rows of `rows` the window selects, for a listing whose
+    /// rows are decided on after the statement reads them.
+    pub fn over<T>(self, rows: Vec<T>) -> impl Iterator<Item = T> {
+        // NOTE: no specification governs this: our own design; both counts come from `usize` through `saturated`, so each converts back whole.
+        let offset = usize::try_from(self.offset).unwrap_or(usize::MAX);
+        let limit = self
+            .limit
+            .map_or(usize::MAX, |limit| usize::try_from(limit).unwrap_or(0));
+        rows.into_iter().skip(offset).take(limit)
+    }
 }
 
 /// The `ORDER BY` keyword of `direction`.
@@ -92,5 +103,18 @@ mod tests {
         let window = Window::new(usize::MAX, 20);
         assert_eq!((i64::MAX, Some(20)), (window.offset(), window.limit()));
         assert_eq!((0, None), (Window::ALL.offset(), Window::ALL.limit()));
+    }
+
+    #[test]
+    fn a_window_over_rows_skips_its_offset_and_takes_its_limit() {
+        let rows = || vec![1, 2, 3, 4, 5];
+        assert_eq!(
+            vec![3, 4],
+            Window::new(2, 2).over(rows()).collect::<Vec<_>>()
+        );
+        assert_eq!(vec![5], Window::new(4, 2).over(rows()).collect::<Vec<_>>());
+        assert!(Window::new(5, 2).over(rows()).next().is_none());
+        assert!(Window::new(usize::MAX, 2).over(rows()).next().is_none());
+        assert_eq!(rows(), Window::ALL.over(rows()).collect::<Vec<_>>());
     }
 }

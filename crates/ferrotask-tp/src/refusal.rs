@@ -9,8 +9,9 @@ use std::fmt;
 
 use openehr_adl::instance::InstanceFinding;
 
-use crate::id::{DefinitionClass, IdError};
+use crate::id::IdError;
 use crate::signature::SignatureFault;
+use ferrotask_operator_api::definition_class::DefinitionClass;
 
 /// A definition rule of the PROC 2.0.0 draft's Conformance chapter
 /// ("Definition rules (D, L)").

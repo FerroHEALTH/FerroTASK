@@ -14,9 +14,10 @@ use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use openehr_proc::draft::proc_2_0::definition::refresh_policy::RefreshPolicy;
 
-use crate::id::{self, DefinitionClass, DefinitionIdParts};
+use crate::id::{self, DefinitionIdParts};
 use crate::refusal::{DecisionCallFault, Fault};
 use crate::rules::{Checker, closed};
+use ferrotask_operator_api::definition_class::DefinitionClass;
 
 /// The parts of a `CONTEXT_EXPRESSION` the rules read.
 struct Form<'e> {

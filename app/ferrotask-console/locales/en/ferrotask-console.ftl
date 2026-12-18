@@ -537,8 +537,10 @@ column-content-hash = Content hash
 column-authors = Authors
 # The column of an upload time.
 column-uploaded = Uploaded
-# A Task Planning plan.
+# A Task Planning work plan.
 kind-plan = Work plan
+# A Task Planning task definition.
+kind-task-definition = Task definition
 # A decision module.
 kind-module = Decision module
 # An artefact not yet approved.

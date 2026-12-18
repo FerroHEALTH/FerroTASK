@@ -37,10 +37,11 @@ use openehr_proc::draft::proc_2_0::definition::refresh_policy::RefreshPolicy;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 
-use crate::id::{self, DefinitionClass, DefinitionIdParts};
+use crate::id::{self, DefinitionIdParts};
 use crate::refusal::{Fault, Refusal};
 use crate::signature::SignatureCheck;
 use crate::source::{DefinitionSource, ExpressionCheck, ModuleSource};
+use ferrotask_operator_api::definition_class::DefinitionClass;
 
 /// What the check reaches beyond the definition.
 #[derive(Clone, Copy)]
