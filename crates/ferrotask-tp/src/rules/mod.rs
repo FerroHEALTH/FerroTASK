@@ -215,22 +215,27 @@ impl<'a> Checker<'a> {
             let held = std::mem::replace(&mut checker.openehr_codes, &Priority::CODES);
             checker.context_expression(priority, Some("Terminology_code"));
             checker.openehr_codes = held;
+            checker.priority_move(priority);
         });
+    }
+
+    /// Records, at the current element, the move of the priority `priority`
+    /// gives from the variables its inline expression reads: a task's own,
+    /// or at the task, the one it takes from the task definition it refines.
+    pub(super) fn priority_move(&mut self, priority: &ContextExpression) {
         // NOTE: no specification governs this: our own design; the engine evaluates only an inline priority, so a library one holds no move.
         let Some(source) = priority.expression.as_deref() else {
             return;
         };
         let reads = self.ports.expressions.reads(source);
-        self.at("priority", |checker| {
-            // NOTE: PROC 2.0.0 draft, "Task priority": a priority from patient data takes effect without a person only under an authorisation of the implementation.
-            let person_confirms = checker.reads_patient(&reads);
-            checker.moves.push(Move {
-                path: checker.pointer(),
-                kind: MoveKind::Priority,
-                confirmation: None,
-                person_confirms,
-                authorisation_lifts: person_confirms,
-            });
+        // NOTE: PROC 2.0.0 draft, "Task priority": a priority from patient data takes effect without a person only under an authorisation of the implementation.
+        let person_confirms = self.reads_patient(&reads);
+        self.moves.push(Move {
+            path: self.pointer(),
+            kind: MoveKind::Priority,
+            confirmation: None,
+            person_confirms,
+            authorisation_lifts: person_confirms,
         });
     }
 
