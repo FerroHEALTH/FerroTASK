@@ -448,3 +448,43 @@ async fn every_definitions_page_is_drawn_from_ferroui_alone() {
         assert_drawn_from_ferroui(&page, &response, &body);
     }
 }
+
+// NOTE: PROC 2.0.0 draft, "Definition identifiers": the `class` part of a `DEFINITION_ID` names a work plan or a task definition.
+#[tokio::test]
+async fn the_definitions_page_names_a_work_plan_and_a_task_definition_by_their_class() {
+    let console = Console::start().await;
+    let listed = |kind, declared_id: &str| Artefact {
+        content_hash: format!("{:x}", declared_id.len()),
+        kind,
+        declared_id: declared_id.to_owned(),
+        version_label: String::from("1.0.0"),
+        authors: vec![String::from("Synthetic Author")],
+        approval_state: ApprovalState::Draft,
+        uploaded_at: String::from("2026-12-01T09:00:00Z"),
+    };
+    let plan = "org.example::openEHR-PROC-WORK_PLAN.synthetic_round.v1.0.0";
+    let task = "org.example::openEHR-PROC-TASK_DEFINITION.synthetic_check.v1.0.0";
+    Mock::given(method("GET"))
+        .and(path(format!("{REST}/definition")))
+        .and(header("authorization", bearer(FIRST_TOKEN).as_str()))
+        .respond_with(ResponseTemplate::new(200).set_body_string(json(&vec![
+            listed(ArtefactKind::Tp, plan),
+            listed(ArtefactKind::Tp, task),
+            listed(ArtefactKind::Cds, MODULE),
+        ])))
+        .mount(&console.ferrotask)
+        .await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (response, body) = console.get("/definitions", &cookie).await;
+    assert_eq!(StatusCode::OK, response.status());
+    let row = |id: &str| {
+        body.split("<tr>")
+            .find(|row| row.contains(id))
+            .unwrap_or_else(|| panic!("no row of {id}: {body}"))
+            .to_owned()
+    };
+    assert!(row(plan).contains("Work plan"), "{}", row(plan));
+    assert!(row(task).contains("Task definition"), "{}", row(task));
+    assert!(!row(task).contains("Work plan"), "{}", row(task));
+    assert!(row(MODULE).contains("Decision module"), "{}", row(MODULE));
+}

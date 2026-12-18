@@ -40,6 +40,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use ferrotask_engine::automation::load::classify;
 use ferrotask_operator_api::artefact::{ApprovalState, Artefact, Described, LoadReport};
+use ferrotask_operator_api::definition_class::DefinitionClass;
 use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_operator_api::sort::DefinitionKey;
@@ -47,7 +48,7 @@ use ferrotask_store::library::{self, Filter, StoredArtefact, by_declared_id, loc
 use ferrotask_store::lifecycle;
 use ferrotask_store::upload::{TemplateFormat, Upload, UploadedTemplate, upload};
 use ferrotask_tp::canonical::{artefact_bytes, authentication_bytes, signed_form};
-use ferrotask_tp::id::{self, DefinitionClass};
+use ferrotask_tp::id;
 use ferrotask_tp::read::read;
 use ferrotask_tp::refusal::Refusal;
 use ferrotask_tp::source::DefinitionSource;
@@ -654,9 +655,9 @@ pub async fn set_lifecycle(
 
 #[cfg(test)]
 mod tests {
+    use ferrotask_operator_api::definition_class::DefinitionClass;
     use ferrotask_operator_api::lifecycle::LifecycleState;
     use ferrotask_store::library::Filter;
-    use ferrotask_tp::id::DefinitionClass;
     use http::StatusCode;
 
     use super::filter;

@@ -34,6 +34,7 @@ use ferrohealth_ui::view::surface::{Crumb, Header, card, or_none, page_heading};
 use ferrotask_operator_api::artefact::{
     ApprovalRecord, ApprovalState, Artefact, Handled, Handling, LoadReport,
 };
+use ferrotask_operator_api::definition_class::DefinitionClass;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_operator_api::sort::DefinitionKey;
 use http::StatusCode;
@@ -47,12 +48,16 @@ use crate::pages::{Done, Paged, done, offset_pager, refused};
 use crate::paths::ARTEFACTS;
 use crate::server::visit::Visit;
 
-/// The words of an artefact kind.
+/// The words of an artefact of `kind` declared as `declared_id`: a Task
+/// Planning artefact by the class its identifier names.
 #[must_use]
-pub fn kind_name(kind: ArtefactKind) -> Msg {
-    match kind {
-        ArtefactKind::Tp => Msg::KindPlan,
-        ArtefactKind::Cds => Msg::KindModule,
+pub fn kind_name(kind: ArtefactKind, declared_id: &str) -> Msg {
+    // NOTE: PROC 2.0.0 draft, "Definition identifiers": the `class` part of a `DEFINITION_ID` tells a work plan from a task definition.
+    match (kind, DefinitionClass::of(declared_id)) {
+        (ArtefactKind::Tp, Some(DefinitionClass::WorkPlan)) => Msg::KindPlan,
+        (ArtefactKind::Tp, Some(DefinitionClass::TaskDefinition)) => Msg::KindTaskDefinition,
+        (ArtefactKind::Tp, None) => Msg::ValueUnread,
+        (ArtefactKind::Cds, _) => Msg::KindModule,
     }
 }
 
@@ -174,7 +179,10 @@ fn artefact_row(locale: &Locale, columns: &[Column; 7], artefact: &Artefact) -> 
             Html::text(&artefact.declared_id),
             None
         ),
-        cell(kind, Html::text(tr(locale, kind_name(artefact.kind)))),
+        cell(
+            kind,
+            Html::text(tr(locale, kind_name(artefact.kind, &artefact.declared_id)))
+        ),
         cell(version, Html::text(&artefact.version_label)),
         cell(approval, approval_state(locale, artefact.approval_state)),
         cell(hash, Html::text(&artefact.content_hash)),

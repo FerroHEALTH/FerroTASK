@@ -22,10 +22,10 @@ use std::collections::BTreeSet;
 
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 
-use crate::id::DefinitionClass;
 use crate::refusal::{DecisionCallFault, Fault};
 use crate::rules::Checker;
 use crate::rules::items::expression_type;
+use ferrotask_operator_api::definition_class::DefinitionClass;
 
 /// The attributes every `TASK` has.
 struct TaskCommon<'t> {

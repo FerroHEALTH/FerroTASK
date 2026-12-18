@@ -16,12 +16,14 @@
 //! answers about an artefact, which the console reads at that address, and
 //! [`artefact_change`] what a caller sends to move one or to add a row to its
 //! approval records. [`lifecycle`] holds the five lifecycle states of an
-//! artefact, which the console and the CDS loader both read. [`sort`] holds
+//! artefact, which the console and the CDS loader both read, and
+//! [`definition_class`] the class a definition's identifier names. [`sort`] holds
 //! the closed key set each operator list sorts by. The crate links no
 //! runtime, database or HTTP crate.
 
 pub mod artefact;
 pub mod artefact_change;
+pub mod definition_class;
 pub mod execution;
 pub mod governance;
 pub mod halt;
