@@ -12,9 +12,10 @@ use ferrohealth_ui::tone::Tone;
 use ferrohealth_ui::view::action::action_button;
 use ferrohealth_ui::view::action_menu::{Act, Action};
 use ferrohealth_ui::view::button::Variant;
+use ferrohealth_ui::view::copy::copy_button;
 use ferrohealth_ui::view::lifecycle::{PendingCard, pending_card};
 use ferrohealth_ui::view::notice::{Announce, notice_text};
-use ferrohealth_ui::view::surface::disclosure;
+use ferrohealth_ui::view::surface::{definitions, disclosure};
 use ferrotask_operator_api::artefact::{ApprovalState, Artefact};
 use ferrotask_operator_api::lifecycle::LifecycleState;
 
@@ -112,10 +113,14 @@ pub(super) fn card(locale: &Locale, read: &Read<'_>, kept: Option<&Refusal>) -> 
         ),
         NextStep::Publish => (
             None,
-            Some(publication(locale, id, kept).then(disclosure(
-                tr(locale, Msg::NextOtherMove),
-                version_form(locale, id, (artefact, LifecycleState::Development), kept),
-            ))),
+            Some(
+                digest(locale, artefact)
+                    .then(publication(locale, id, kept))
+                    .then(disclosure(
+                        tr(locale, Msg::NextOtherMove),
+                        version_form(locale, id, (artefact, LifecycleState::Development), kept),
+                    )),
+            ),
         ),
         NextStep::Approve => (
             Some(action_button(
@@ -143,6 +148,20 @@ pub(super) fn card(locale: &Locale, read: &Read<'_>, kept: Option<&Refusal>) -> 
         actions,
         body,
     )
+}
+
+/// Returns the release candidate's digest, the value a signer passes to
+/// `ferrotask artefact sign --digest`, with a button that copies it.
+fn digest(locale: &Locale, artefact: &Artefact) -> Html {
+    definitions(vec![(
+        tr(locale, Msg::Digest),
+        Html::text(&artefact.content_hash).then(copy_button(
+            locale,
+            "copy-digest",
+            tr(locale, Msg::CopyDigest),
+            artefact.content_hash.clone(),
+        )),
+    )])
 }
 
 #[cfg(test)]

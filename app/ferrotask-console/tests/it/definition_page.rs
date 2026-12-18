@@ -197,6 +197,14 @@ async fn the_history_draws_the_records_of_the_version_and_no_reason() {
     assert!(body.contains("Uploaded"), "the upload is a record");
     assert!(body.contains("synthetic-approver"), "the approver is drawn");
     assert!(
+        body.contains("clinical_approver"),
+        "the approval is titled by the role it was recorded in"
+    );
+    assert!(
+        body.contains("1.0.0<"),
+        "the upload is titled by its version label"
+    );
+    assert!(
         body.contains("No other version of this artefact is loaded."),
         "the listing holds this version alone"
     );
@@ -227,5 +235,27 @@ async fn a_refused_field_is_marked_invalid_with_its_error_under_it() {
     assert!(
         body.contains("id=\"version-release_candidate-error\""),
         "its error line is under it"
+    );
+}
+
+#[tokio::test]
+async fn the_publish_step_shows_the_digest_the_signer_signs() {
+    let artefact = Fixture::module("1.0.0-rc.1", "release_candidate", ApprovalState::Draft);
+    let (_, body) = drawn(&artefact, &artefact.page()).await;
+    let card = body
+        .split("Next step: a trusted signer publishes it")
+        .last()
+        .and_then(|after| after.split("data-tab=").next())
+        .unwrap_or_default();
+    assert!(card.contains(HASH), "the card draws the digest");
+    assert!(card.contains("id=\"copy-digest\""), "the digest is copied");
+    let (_, body) = drawn(
+        &Fixture::module("1.0.0", "published", ApprovalState::Draft),
+        &artefact.page(),
+    )
+    .await;
+    assert!(
+        !body.contains("id=\"copy-digest\""),
+        "only a release candidate waits for a signer"
     );
 }

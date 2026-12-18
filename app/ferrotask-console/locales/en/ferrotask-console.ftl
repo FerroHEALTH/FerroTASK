@@ -1082,6 +1082,8 @@ lifecycle-rejected = Rejected
 lifecycle-unread = The lifecycle state could not be read, so no move is offered.
 # The label of an artefact's content digest.
 digest = Digest
+# The button that copies a release candidate's digest for its signer.
+copy-digest = Copy the digest
 # A lifecycle state with no move from it.
 no-move = No lifecycle move is made from this state.
 # A retired artefact, which offers no move.

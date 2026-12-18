@@ -17,7 +17,7 @@ use ferrohealth_ui::table::view::{Body, Column, DataTable, Shape, cell, data_tab
 use ferrohealth_ui::tone::Tone;
 use ferrohealth_ui::view::surface::card_action;
 use ferrohealth_ui::view::timeline::{Event, timeline};
-use ferrotask_operator_api::artefact::{ApprovalRecord, Artefact};
+use ferrotask_operator_api::artefact::{ApprovalRecord, Artefact, Grant};
 
 use super::Read;
 use crate::client::CallError;
@@ -108,43 +108,60 @@ fn versions_table(locale: &Locale, listed: &[&Artefact]) -> Html {
 }
 
 /// The dated records of the version: its upload and each row of its
-/// approval record, with who recorded it and no reason.
+/// approval record, each titled by what it covers, with who recorded it,
+/// its state as the code and no reason.
 fn events(locale: &Locale, read: &Read<'_>) -> Vec<Event> {
-    let event = |key: String, (at, kind, tone): (&str, Msg, Tone), actor: Option<&str>| Event {
+    let event = |(key, title): (String, String),
+                 (at, kind, tone): (&str, Msg, Tone),
+                 (actor, code): (Option<&str>, Option<&str>)| Event {
         key,
         at: at.to_owned(),
         kind: tr(locale, kind),
-        code: None,
+        code: code.map(str::to_owned),
         tone,
         actor: actor.map(str::to_owned),
-        title: read.id.to_owned(),
+        title,
         identifiers: Vec::new(),
         reason: None,
         body: None,
     };
     let uploaded = read.artefact.map(|artefact| {
         event(
-            String::from("uploaded"),
+            (String::from("uploaded"), artefact.version_label.clone()),
             (&artefact.uploaded_at, Msg::EventUploaded, Tone::Info),
-            None,
+            (None, None),
         )
     });
     let rows = read.records.iter().map(|record| match record {
         ApprovalRecord::Approval(approval) => event(
-            format!("approval-{}", approval.uid),
+            (format!("approval-{}", approval.uid), approval.role.clone()),
             (&approval.at, Msg::RecordApproval, Tone::Ok),
-            Some(&approval.approver),
+            (Some(&approval.approver), Some(&approval.state)),
         ),
         ApprovalRecord::Grant(grant) => event(
-            format!("grant-{}", grant.uid),
+            (format!("grant-{}", grant.uid), covered(grant)),
             (&grant.at, Msg::RecordGrant, Tone::Ok),
-            Some(&grant.approver),
+            (Some(&grant.approver), Some(&grant.state)),
         ),
         ApprovalRecord::Withdrawal(withdrawal) => event(
-            format!("withdrawal-{}", withdrawal.uid),
+            (
+                format!("withdrawal-{}", withdrawal.uid),
+                covered(withdrawal),
+            ),
             (&withdrawal.at, Msg::RecordWithdrawal, Tone::Warn),
-            Some(&withdrawal.approver),
+            (Some(&withdrawal.approver), Some(&withdrawal.state)),
         ),
     });
     uploaded.into_iter().chain(rows).collect()
+}
+
+/// What a grant or its withdrawal covers: its outputs and tasks.
+fn covered(grant: &Grant) -> String {
+    grant
+        .outputs
+        .iter()
+        .chain(&grant.tasks)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
