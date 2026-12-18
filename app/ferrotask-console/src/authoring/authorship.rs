@@ -95,8 +95,10 @@ pub fn authored_state(id: &str) -> Option<&'static str> {
 }
 
 /// The identifier `id` split before its version label, the text after its
-/// last `.v` that a digit follows.
-fn version_label(id: &str) -> Option<(&str, &str)> {
+/// last `.v` that a digit follows: the part that names the artefact across
+/// its versions, `.v` included, and the version label.
+#[must_use]
+pub fn version_label(id: &str) -> Option<(&str, &str)> {
     id.rmatch_indices(".v").map(|(at, _)| at).find_map(|at| {
         let split = at.checked_add(2)?;
         let (prefix, label) = (id.get(..split)?, id.get(split..)?);

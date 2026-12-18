@@ -185,8 +185,9 @@ fn signed_in(
 }
 
 /// The screens of the definitions area: its listing, an artefact of each
-/// kind, the new-version form, the three authoring forms and the task
-/// definition library with one of its definitions.
+/// kind, the new-version form, the comparison of the work plan with its
+/// published version, the three authoring forms and the task definition
+/// library with one of its definitions.
 fn definition_screens() -> Vec<Screen> {
     let plan = encoded(WORK_PLAN);
     let module = encoded(SEPSIS);
@@ -214,6 +215,12 @@ fn definition_screens() -> Vec<Screen> {
             "definition-edit",
             Page::ArtefactEdit,
             format!("/definitions/{plan}/edit"),
+            artefacts,
+        ),
+        signed_in(
+            "definition-compare",
+            Page::ArtefactCompare,
+            format!("/definitions/{plan}/compare"),
             artefacts,
         ),
         signed_in(
