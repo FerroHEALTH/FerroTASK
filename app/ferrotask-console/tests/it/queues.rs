@@ -58,7 +58,7 @@ async fn a_held_point_has_its_checkbox_and_a_pending_one_its_retry() {
     );
     assert!(
         body.contains(&format!(
-            "name=\"retry\" value=\"{PENDING}\" formaction=\"/queues/retry\" formnovalidate"
+            "type=\"submit\" formaction=\"/queues/retry?retry={PENDING}\""
         )),
         "the pending point offers its retry now"
     );
@@ -250,9 +250,9 @@ async fn a_retry_now_makes_the_pending_point_due() {
     let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
     let (response, _) = console
         .post(
-            "/queues/retry",
+            &format!("/queues/retry?retry={PENDING}"),
             &cookie,
-            &[("retry", PENDING), ("reason", ""), ("commit_id", HELD)],
+            &[("reason", ""), ("commit_id", HELD)],
         )
         .await;
     assert_eq!(StatusCode::SEE_OTHER, response.status());
@@ -274,7 +274,7 @@ async fn a_retry_of_a_point_no_longer_pending_names_it() {
         .await;
     let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
     let (response, body) = console
-        .post("/queues/retry", &cookie, &[("retry", PENDING)])
+        .post(&format!("/queues/retry?retry={PENDING}"), &cookie, &[])
         .await;
     assert_eq!(StatusCode::CONFLICT, response.status());
     assert!(body.contains("No point was decided."));
@@ -293,7 +293,7 @@ async fn a_retry_without_the_role_draws_the_forbidden_page() {
         .await;
     let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
     let (response, body) = console
-        .post("/queues/retry", &cookie, &[("retry", PENDING)])
+        .post(&format!("/queues/retry?retry={PENDING}"), &cookie, &[])
         .await;
     assert_eq!(StatusCode::FORBIDDEN, response.status());
     assert_no_error_body(&body);

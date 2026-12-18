@@ -3556,7 +3556,7 @@ artefacts keep their one REST API address.
   `entries`, `reported_entries`, `decision_result`, every `CONTEXT_VALUE` and
   a proposal's `source`, `branch_id`, `priority`, `arguments`, `basis`,
   `results` and `decided_by` stay out (GDPR Art 5(1)(c), 25(2)).
-- **Queues** (#1292, planned): the count of commit points in each state, each
+- **Queues** (#1292): the count of commit points in each state, each
   `held` (25.10) and `commit pending` (25.8) point with the CDR status, the
   typed refusal class and the request id only, never an error body (9.1),
   timers overdue and scheduler health. Once its halt is lifted, an
