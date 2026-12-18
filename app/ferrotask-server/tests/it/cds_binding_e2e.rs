@@ -10,7 +10,8 @@
 #![expect(clippy::disallowed_types, reason = "the binding's bodies are JSON")]
 
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
-use ferrotask_server::settings::rights::{Person, Role};
+use ferrotask_operator_api::settings::rights::Role;
+use ferrotask_server::settings::rights::Person;
 use ferrotask_store::decision;
 use std::sync::Arc;
 

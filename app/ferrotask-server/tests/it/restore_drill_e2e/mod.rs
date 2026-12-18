@@ -48,6 +48,7 @@ use ferrotask_engine::cdr::{CdrPort as _, EhrId, EngineAudit, Template, Template
 use ferrotask_engine::change::FeedDomain;
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::phase::{Create, Supplied};
+use ferrotask_operator_api::settings::rights::Role;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_server::change::ChangeLane;
 use ferrotask_server::commit::{Committer, Ended, Intent};
@@ -57,7 +58,7 @@ use ferrotask_server::journal::Lane;
 use ferrotask_server::recovery::{find_done, find_lost, lines, rearm_timers, replay_window};
 use ferrotask_server::scheduler::{Recorded, Scheduler, TimerEffect};
 use ferrotask_server::settings::migrate::run;
-use ferrotask_server::settings::rights::{Person, Role};
+use ferrotask_server::settings::rights::Person;
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::watch::Watches;
 use ferrotask_store::artefact::{ApprovalState, Retirement, retire, state};

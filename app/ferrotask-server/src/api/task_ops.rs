@@ -41,7 +41,7 @@ use crate::api::error::{ApiError, proc};
 use crate::api::executions::caller;
 use crate::api::tasks::task_event;
 use crate::api::{Api, Principal, Shared, not_found, uid};
-use crate::settings::rights::Role;
+use ferrotask_operator_api::settings::rights::Role;
 
 impl Api {
     /// The recording of an act on a task sealed under `key`.

@@ -24,7 +24,8 @@ use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::journal::Lane;
-use crate::settings::rights::{Person, Role};
+use crate::settings::rights::Person;
+use ferrotask_operator_api::settings::rights::Role;
 
 /// A mapping step the service refuses; nothing was stored.
 #[derive(Debug, thiserror::Error)]

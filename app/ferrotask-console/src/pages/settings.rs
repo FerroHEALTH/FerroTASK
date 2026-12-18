@@ -31,6 +31,7 @@ use ferrohealth_ui::view::refusal::{Issue, Severity, issue_list};
 use ferrohealth_ui::view::state::{Mark, state};
 use ferrohealth_ui::view::surface::{Crumb, Header, card, definitions, or_none, page_heading};
 use ferrotask_operator_api::settings::change::{Current, Decided, Outcome, SettingChange};
+use ferrotask_operator_api::settings::rights::Class;
 use ferrotask_operator_api::settings::{Group, GroupValue, typed};
 use http::StatusCode;
 use serde_json::value::RawValue;
@@ -126,22 +127,29 @@ pub async fn overview(visit: Visit) -> Response {
     )
 }
 
-/// Who may change what (`docs/architecture.md` section 25.11): how each
-/// class of change takes effect and the groups and changes it holds. The
-/// server decides the class of each change.
+/// How a change of `class` takes effect, and the groups and changes it
+/// holds.
+const fn class_words(class: Class) -> (Msg, Msg) {
+    match class {
+        Class::SafeDirection => (Msg::RightsSafeName, Msg::RightsSafe),
+        Class::Operational => (Msg::RightsOperationalName, Msg::RightsOperational),
+        Class::Security => (Msg::RightsSecurityName, Msg::RightsSecurity),
+        Class::ClinicalSafety => (Msg::RightsClinicalName, Msg::RightsClinical),
+        Class::UnattendedOn => (Msg::RightsUnattendedName, Msg::RightsUnattended),
+        Class::Privacy => (Msg::RightsPrivacyName, Msg::RightsPrivacy),
+    }
+}
+
+/// Who may change what (`docs/architecture.md` section 25.11): each class
+/// of change the server decides, how it takes effect and the groups and
+/// changes it holds.
 fn rights(locale: &Locale) -> Html {
-    let classes = [
-        (Msg::RightsOperationalName, Msg::RightsOperational),
-        (Msg::RightsSafeName, Msg::RightsSafe),
-        (Msg::RightsSecurityName, Msg::RightsSecurity),
-        (Msg::RightsClinicalName, Msg::RightsClinical),
-        (Msg::RightsPrivacyName, Msg::RightsPrivacy),
-    ];
     card(
         tr(locale, Msg::SettingsRights),
         definitions(
-            classes
+            Class::ALL
                 .into_iter()
+                .map(class_words)
                 .map(|(name, holds)| (tr(locale, name), Html::text(tr(locale, holds))))
                 .collect(),
         )

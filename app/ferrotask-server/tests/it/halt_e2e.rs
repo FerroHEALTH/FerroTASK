@@ -7,8 +7,9 @@
 //! a restore, its restore epoch is written.
 
 use ehds_logging::record::Outcome;
+use ferrotask_operator_api::settings::rights::Role;
 use ferrotask_server::halt::{HaltService, Refusal};
-use ferrotask_server::settings::rights::{Person, Role};
+use ferrotask_server::settings::rights::Person;
 use ferrotask_store::halt::Scope;
 use ferrotask_store::journal::SinkHead;
 use ferrotask_store::journal::safe_mode::enter_safe_mode;

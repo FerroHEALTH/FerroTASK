@@ -32,9 +32,10 @@ use crate::audit::AccessLog;
 use crate::audit::step::{self, SettingStep, Step};
 use crate::declaration::CdrDeclaration;
 use crate::journal::Lane;
-use crate::settings::rights::{Class, Person, classify};
+use crate::settings::rights::Person;
 use crate::settings::validate::{Context, FieldError, Invalid, parse};
 use crate::settings::{Refused, judge};
+use ferrotask_operator_api::settings::rights::{Class, classify};
 use ferrotask_operator_api::settings::typed;
 use ferrotask_operator_api::settings::{Group, GroupValue, SCHEMA_VERSION};
 
@@ -345,7 +346,7 @@ impl SettingsService {
             });
         }
         let class = classify(&stored(group, &current)?, &value);
-        if !class.may_propose(person) {
+        if !person.may_propose(class) {
             return Err(Refusal::Forbidden(class));
         }
         let raw = serde_json::value::to_raw_value(&value)?;
@@ -464,7 +465,7 @@ impl SettingsService {
                 }
             }
             State::Approved => {
-                if !class.may_approve(person, &open.proposer) {
+                if !person.may_approve(class, &open.proposer) {
                     return Err(Refusal::Forbidden(class));
                 }
                 if open.replaces != Some(current.id) {
@@ -476,7 +477,7 @@ impl SettingsService {
                 crate::settings::validate::validate(&value, &self.context())?;
             }
             State::Refused | State::Proposed => {
-                if !class.may_approve(person, &open.proposer) {
+                if !person.may_approve(class, &open.proposer) {
                     return Err(Refusal::Forbidden(class));
                 }
             }

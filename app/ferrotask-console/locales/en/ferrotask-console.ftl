@@ -190,7 +190,11 @@ rights-security = cds_clients when it adds a client or a key or widens an allow-
 # How a clinical safety change takes effect.
 rights-clinical-name = When a clinical approver or a second administrator approves
 # The clinical safety changes.
-rights-clinical = terminology, the time zone and automation. Turning unattended_clinical on needs a clinical approver.
+rights-clinical = terminology, the time zone and automation.
+# How turning `unattended_clinical` on takes effect.
+rights-unattended-name = When a clinical approver approves
+# The change that turns `unattended_clinical` on.
+rights-unattended = Turning unattended_clinical on.
 # How a privacy change takes effect.
 rights-privacy-name = When the privacy officer approves
 # The privacy changes.

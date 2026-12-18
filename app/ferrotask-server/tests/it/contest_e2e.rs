@@ -10,9 +10,10 @@
 use std::sync::Arc;
 
 use ehds_logging::record::Outcome;
+use ferrotask_operator_api::settings::rights::Role;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_server::contest::{Contests, Refusal};
-use ferrotask_server::settings::rights::{Person, Role};
+use ferrotask_server::settings::rights::Person;
 use ferrotask_store::contest::{self, Output};
 use ferrotask_store::decision::{self, NewRecord};
 use ferrotask_store::subject;

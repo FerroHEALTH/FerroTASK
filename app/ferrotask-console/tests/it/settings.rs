@@ -6,6 +6,7 @@
 //! token, and the first start names the operator role.
 
 use ferrotask_operator_api::paths::REST;
+use ferrotask_operator_api::settings::rights::Class;
 use ferrotask_operator_api::settings::schema::{Retention, Roles};
 use http::StatusCode;
 use wiremock::matchers::{body_string_contains, header, method, path};
@@ -403,5 +404,41 @@ async fn the_overview_says_who_may_change_what() {
         "Nobody approves a change they proposed.",
     ] {
         assert!(body.contains(drawn), "{drawn} is drawn");
+    }
+}
+
+#[tokio::test]
+async fn the_overview_names_each_class_of_change() {
+    let console = Console::start().await;
+    mount_settings(&console, Some("synthetic-operator"), "first-subject").await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (response, body) = console.get("/settings", &cookie).await;
+    assert_eq!(StatusCode::OK, response.status());
+    for class in Class::ALL {
+        let (name, holds) = match class {
+            Class::SafeDirection => (
+                "At once, by one administrator or clinical approver",
+                "Turning unattended_clinical off, or removing a trusted client",
+            ),
+            Class::Operational => ("At once, by one administrator", "journal, limits, worklist"),
+            Class::Security => (
+                "When a second administrator approves",
+                "cds_clients when it adds a client",
+            ),
+            Class::ClinicalSafety => (
+                "When a clinical approver or a second administrator approves",
+                "terminology, the time zone and automation.",
+            ),
+            Class::UnattendedOn => (
+                "When a clinical approver approves",
+                "Turning unattended_clinical on.",
+            ),
+            Class::Privacy => (
+                "When the privacy officer approves",
+                "retention and decision_record.",
+            ),
+        };
+        assert!(body.contains(name), "{class:?} says how it takes effect");
+        assert!(body.contains(holds), "{class:?} says what it holds");
     }
 }
