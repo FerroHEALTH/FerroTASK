@@ -14,6 +14,7 @@
 
 use std::fmt::Write as _;
 
+use axum::extract::{Form, FromRequest, FromRequestParts as _, Request};
 use axum::response::{IntoResponse as _, Redirect, Response};
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::{Locale, Message};
@@ -28,6 +29,7 @@ use ferrohealth_ui::view::session::sign_in_address;
 use ferrohealth_ui::view::toast::Flash;
 use ferrotask_operator_api::sort::{Direction, Key, Sort};
 use http::StatusCode;
+use serde::de::DeserializeOwned;
 
 use crate::app::{Drawn, framed_page};
 use crate::client::CallError;
@@ -226,6 +228,39 @@ pub fn refused(visit: &Visit, error: &CallError) -> Response {
         ))
     });
     error_shell(visit, (page, answered), (title, body), hint)
+}
+
+/// Answers a post whose form the console cannot read with `400 Bad
+/// Request`, in the console's own words.
+///
+/// A form the console cannot read is the request's fault, never the
+/// server's (RFC 9110 section 15.5.1).
+#[must_use]
+pub fn malformed(visit: &Visit) -> Response {
+    error_shell(
+        visit,
+        (Status::BadRequest, StatusCode::BAD_REQUEST),
+        (Msg::MalformedTitle, Msg::MalformedBody),
+        None,
+    )
+}
+
+/// A page's form, read as axum's [`Form`] reads it, whose malformed post
+/// answers the console's own `400` page ([`malformed`]).
+#[derive(Debug)]
+pub struct Submitted<T>(pub T);
+
+impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for Submitted<T> {
+    type Rejection = Response;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let (mut parts, body) = request.into_parts();
+        let visit = Visit::from_request_parts(&mut parts, state).await?;
+        match Form::<T>::from_request(Request::from_parts(parts, body), state).await {
+            Ok(Form(read)) => Ok(Self(read)),
+            Err(_unread) => Err(malformed(&visit)),
+        }
+    }
 }
 
 /// Draws the FerroUI error page `page` titled `title` with `body` and

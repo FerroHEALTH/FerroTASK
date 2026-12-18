@@ -71,7 +71,7 @@
   "display": {"_type": "DATA_SET_SPEC", "template_id": {"_type": "TEMPLATE_ID", "value": "ferrotask.e2e_note.v1"}, "form_id": "synthetic_form"},
   "preconditions": [{"_type": "CONTEXT_EXPRESSION", "expression": "ready", "type": "Boolean"}],
   "expected_duration": {"_type": "Iso8601_duration", "value": "PT15M"},
-  "priority": {"_type": "CONTEXT_EXPRESSION", "expression": "urgency", "type": "Integer"},
+  "priority": {"_type": "CONTEXT_EXPRESSION", "expression": "[openehr::urgent]", "type": "Terminology_code"},
   "call": {
     "_type": "SYSTEM_CALL",
     "service": {"_type": "DV_URI", "value": "urn:example:synthetic-lab"},

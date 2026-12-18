@@ -1022,22 +1022,22 @@ against the task's `PERFORMER_SPEC` by the roles the caller states in
 `UPDATE_ALLOCATION.owner_roles`, refuses a mismatch `P-PERFORMER`, and
 records those roles in the event's `owner_roles` (rule W6).
 
-A task execution's priority is the plan's own expression (PROC 2.0.0
-draft, "Task priority"): `TASK.priority`, else its task definition's, an EL
-expression of type `Terminology_code`. A constant such as
-`[openehr::urgent]` is set when the reach creates the task; an expression
-over variables is evaluated whenever the execution settles and whenever a
-variable it reads changes (`ferrotask_engine::priority`,
-`ferrotask_store::timing::priority`). A value from workflow facts applies at
-once. A value that reads a patient-derived variable applies without a
-person only under a grant on the work plan definition: an
-`automation_grant` row with the action `priority` that names the task's
-item in `tasks`, under the switch and approver rules of section 10.2; the
-event records the grant as its `authorisation`. Otherwise it is a
-`PROPOSAL` of kind `priority`. `set_priority` pins a person's code, the
-engine leaves a pinned task alone, and a `null` priority clears the pin and
-evaluates the expression again. Absent or unknown data gives no priority,
-and the task keeps the one it holds.
+A task execution's priority is the plan's own expression (PROC 2.0.0 draft,
+"Task priority"): `TASK.priority`, else its task definition's, an EL
+expression of type `Terminology_code`, checked at load by rule D4. The PROC
+profile admits the openEHR form only as `[openehr::<code>]` for the four
+`task priority` codes. A constant such as `[openehr::urgent]` is set when the
+reach creates the task; an expression over variables is evaluated when the
+execution settles and when a variable it reads changes
+(`ferrotask_engine::priority`, `ferrotask_store::timing::priority`). A value
+from workflow facts applies at once. A patient-derived value applies without
+a person only under a grant on the work plan definition: an
+`automation_grant` row with the action `priority` that names the task's item
+in `tasks`, under the switch and approver rules of section 10.2; the event
+records the grant as its `authorisation`. Otherwise it is a `PROPOSAL` of
+kind `priority`. `set_priority` pins a person's code, which the engine leaves
+alone; a `null` priority clears the pin and the expression applies again.
+Absent or unknown data gives no priority; the task keeps its own.
 
 The worklist is a view over the open task executions across executions and
 subjects; it stores nothing of its own. `query_worklist` orders entries by
@@ -3435,7 +3435,7 @@ crate it links; the draft models come from the published `openehr-proc` and
 `openehr-cds`, and a definition travels as the draft's JSON.
 
 **Shared parts** (#1295, planned). The top bar marks its entry `aria-current`
-and waits on a FerroUI part, since FerroUI 0.6.14's has no area entries; the
+and waits on a FerroUI part, since FerroUI 0.7.0's has no area entries; the
 sidebar is the one vertical navigation (FerroUI design, family rule 2). Every
 page has an empty state naming the next step, and error states for `403`,
 `404`, a sign-in server or CDR that does not answer (status, refusal class
@@ -3494,12 +3494,12 @@ reads the CDR. The list filters by kind and lifecycle state (#1295).
 - **The task definition library** (#1291): `class=TASK_DEFINITION`, found by
   identifier or author, and a definition's role, instructions, inputs, records
   and the plans that use it, read by `GET /definition?dependency=` (11.1).
-- **The plan graph** (#88) is FerroUI's K1 over the draft's definition model
-  (plans joined by sub-plan and hand-off `target_plan`, their groups, choice
-  branches, discretionary items and task definitions, each item's `repeat`
-  and `exit`), its list form below 40 rem. It draws the PROC draft's appendix
-  "Visual notation" in design and run modes once FerroHEALTH/FerroUI#750
-  draws it (#1297).
+- **The plan graph** (#88, #1297) is FerroUI's K1 drawing the PROC draft's
+  appendix "Visual notation" from the draft's definition model: in design
+  mode each item class, group, badge, repeat and tag, "a person confirms"
+  where the load report's `moves` say so, and in run mode the run marks. A
+  value the draft does not define refuses the graph with a notice. Below 40
+  rem it is K1's list form.
 - **Authoring.** Forms over the draft model (#1036, FerroUI's K2) fill
   `description.original_author` from the signed-in person, add each later
   editor to `other_contributors`, and draw an RM member against its RM 1.2.0
@@ -3556,7 +3556,7 @@ artefacts keep their one REST API address.
   `entries`, `reported_entries`, `decision_result`, every `CONTEXT_VALUE` and
   a proposal's `source`, `branch_id`, `priority`, `arguments`, `basis`,
   `results` and `decided_by` stay out (GDPR Art 5(1)(c), 25(2)).
-- **Queues** (#1292, planned): the count of commit points in each state, each
+- **Queues** (#1292): the count of commit points in each state, each
   `held` (25.10) and `commit pending` (25.8) point with the CDR status, the
   typed refusal class and the request id only, never an error body (9.1),
   timers overdue and scheduler health. Once its halt is lifted, an

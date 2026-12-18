@@ -16,7 +16,7 @@
 //! written by a person and may name anything. No specification governs the
 //! console's pages: our own design.
 
-use axum::extract::{Form, Path};
+use axum::extract::Path;
 use axum::response::Response;
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
@@ -44,7 +44,7 @@ use crate::authoring::Authored;
 use crate::client::CallError;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
-use crate::pages::{Done, Paged, done, offset_pager, refused};
+use crate::pages::{Done, Paged, Submitted, done, offset_pager, refused};
 use crate::paths::ARTEFACTS;
 use crate::server::visit::Visit;
 
@@ -74,7 +74,7 @@ pub fn approval_state(locale: &Locale, approval: ApprovalState) -> Html {
 
 /// `GET` and `POST /definitions`: the page of the artefacts the pager
 /// names, in the order the sortable headers post.
-pub async fn list(visit: Visit, Form(asked): Form<Paged>) -> Response {
+pub async fn list(visit: Visit, Submitted(asked): Submitted<Paged>) -> Response {
     let locale = visit.locale();
     let (paging, offset) = asked.window();
     let sorted = asked.sorted::<DefinitionKey>();
@@ -328,7 +328,7 @@ pub async fn draw(visit: &Visit, id: &str, refusal: Option<Refusal>) -> Response
         crate::pages::approvals::cards::forms(locale, id, artefact, (&records, &report), kept)
     });
     let graph = if crate::pages::plan_graph::is_work_plan(id) {
-        crate::pages::plan_graph::graph_panel(locale, read, None)
+        crate::pages::plan_graph::graph_panel(locale, read, Some(&report.moves), None)
     } else {
         Html::empty()
     };

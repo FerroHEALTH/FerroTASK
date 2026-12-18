@@ -84,9 +84,9 @@ impl Pass<'_> {
         scope: &Scope,
     ) -> Option<ElType> {
         let result = match &site.expect {
-            Expect::Boolean => expression::check(site.source, scope, &ElType::Boolean),
-            Expect::Type(t) => expression::check(site.source, scope, t),
-            Expect::Any => expression::check(site.source, scope, &ElType::Any),
+            Expect::Boolean => expression::check(site.source, scope, &ElType::Boolean, &[]),
+            Expect::Type(t) => expression::check(site.source, scope, t, &[]),
+            Expect::Any => expression::check(site.source, scope, &ElType::Any, &[]),
         };
         match result {
             Ok(checked) => {

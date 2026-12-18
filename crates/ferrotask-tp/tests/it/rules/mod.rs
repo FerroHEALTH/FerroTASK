@@ -448,6 +448,33 @@ fn d4_an_assignment_is_refused() {
 }
 
 #[test]
+fn d4_a_priority_of_another_type_is_refused() {
+    // NOTE: PROC 2.0.0 draft, TASK.priority: an expression of type `Terminology_code`, checked by D4.
+    let document =
+        edited(|d| at(d, &format!("{CULTURES}/priority"))["expression"] = "1 + 1".into());
+    assert_refused(
+        &document,
+        Rule::D4,
+        &format!("{CULTURES}/priority/expression"),
+        None,
+    );
+}
+
+#[test]
+fn d4_a_priority_code_outside_the_task_priority_group_is_refused() {
+    // NOTE: PROC 2.0.0 draft, "The expression profile": only the four `task priority` codes take the openEHR form.
+    let document = edited(|d| {
+        at(d, &format!("{CULTURES}/priority"))["expression"] = "[openehr::elective]".into();
+    });
+    assert_refused(
+        &document,
+        Rule::D4,
+        &format!("{CULTURES}/priority/expression"),
+        None,
+    );
+}
+
+#[test]
 fn d5_a_module_that_is_not_loaded_is_refused() {
     let document = example();
     let Err(ferrotask_tp::library::LoadError::Refused(found)) =

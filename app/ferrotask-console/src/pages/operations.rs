@@ -12,7 +12,6 @@
 //! checks on the operator's own token. No specification governs the
 //! console's pages: our own design.
 
-use axum::extract::Form;
 use axum::response::Response;
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
@@ -48,7 +47,9 @@ use crate::locale::messages::Msg;
 use crate::locale::{tr, tr_with};
 use crate::pages::artefacts::kind_name;
 use crate::pages::settings::refused_fields;
-use crate::pages::{Done, Paged, done, flash, hidden, offset_pager, refused, submit};
+use crate::pages::{
+    Done, Paged, Submitted, done, flash, hidden, malformed, offset_pager, refused, submit,
+};
 use crate::paths::{AUDIT, AUTOMATION_SWITCH, DEPLOYMENTS, Page, RATES};
 use crate::server::visit::Visit;
 
@@ -181,7 +182,7 @@ const SWITCH_ON_DIALOG: &str = "automation-on";
 /// `GET` and `POST /deployments`: the page of the deployments the pager
 /// names in the order the sortable headers post, with the automation
 /// policy in force and its switch.
-pub async fn deployments(visit: Visit, Form(asked): Form<Paged>) -> Response {
+pub async fn deployments(visit: Visit, Submitted(asked): Submitted<Paged>) -> Response {
     let shown = flash(&visit.guest);
     draw_deployments(&visit, &asked, &[], shown).await
 }
@@ -433,28 +434,18 @@ pub struct Switching {
 /// The server decides the class of the change (`docs/architecture.md`
 /// section 25.11): turning the switch off takes effect at once, turning it
 /// on waits for a clinical approver.
-pub async fn switch(visit: Visit, Form(switching): Form<Switching>) -> Response {
-    let malformed = || {
-        refused(
-            &visit,
-            &CallError::Refused {
-                status: StatusCode::BAD_REQUEST,
-                violations: Vec::new(),
-                codes: Vec::new(),
-            },
-        )
-    };
+pub async fn switch(visit: Visit, Submitted(switching): Submitted<Switching>) -> Response {
     let (Some(wanted), Ok(version)) = (
         Switch::read(&switching.unattended_clinical),
         switching.version.trim().parse::<i64>(),
     ) else {
-        return malformed();
+        return malformed(&visit);
     };
     let value = GroupValue::Automation(Automation {
         unattended_clinical: wanted == Switch::On,
     });
     let Ok(value) = serde_json::value::to_raw_value(&value) else {
-        return malformed();
+        return refused(&visit, &CallError::Unreadable);
     };
     match visit
         .state()
@@ -506,7 +497,7 @@ fn deployment_row(locale: &Locale, columns: &[Column; 8], deployment: &Deploymen
 
 /// `GET` and `POST /rates`: the acceptance and override rates per decision
 /// module, in the order the sortable headers post.
-pub async fn rates(visit: Visit, Form(asked): Form<Paged>) -> Response {
+pub async fn rates(visit: Visit, Submitted(asked): Submitted<Paged>) -> Response {
     let locale = visit.locale();
     let sorted = asked.sorted::<RateKey>();
     let page = match visit
@@ -579,7 +570,13 @@ fn rates_chart(locale: &Locale, artefacts: &[ArtefactRate]) -> Html {
             // NOTE: no specification governs this: our own design; a rate out of 0 to 100,
             // which no consistent count gives, is drawn at the nearer end beside its figure.
             let length = percent(part, artefact.cards).map_or(0, |whole| whole.clamp(0, 100));
-            Html::text(figure).then(proportion(u8::try_from(length).unwrap_or(0), None))
+            #[expect(
+                clippy::expect_used,
+                reason = "the length is clamped to 0 to 100 above, which every u8 holds"
+            )]
+            let length =
+                u8::try_from(length).expect("a length clamped to 0 to 100 should fit a u8");
+            Html::text(figure).then(proportion(length, None))
         })
         .collect::<Html>()
     };
@@ -645,7 +642,7 @@ fn rate_row(locale: &Locale, columns: &[Column; 5], artefact: &ArtefactRate) -> 
 
 /// `GET` and `POST /audit`: the page of the operator actions the pager
 /// names, newest first unless the sortable headers post another order.
-pub async fn audit(visit: Visit, Form(asked): Form<Paged>) -> Response {
+pub async fn audit(visit: Visit, Submitted(asked): Submitted<Paged>) -> Response {
     let locale = visit.locale();
     let (paging, offset) = asked.window();
     let sorted = asked.sorted::<ActionKey>();

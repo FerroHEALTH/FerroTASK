@@ -480,8 +480,12 @@ async fn the_seeded_work_plan_draws_its_graph() {
             "{address} draws the example's plan graph"
         );
         assert!(
-            body.contains("Take blood cultures"),
+            body.contains("Task: blood_cultures"),
             "{address} draws the example's tasks"
+        );
+        assert!(
+            body.contains("A person confirms: choice"),
+            "{address} draws the choice a person confirms"
         );
     }
 }

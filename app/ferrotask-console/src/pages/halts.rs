@@ -17,7 +17,6 @@
 //! 11.5 and 25.10). No specification governs the console's pages: our own
 //! design.
 
-use axum::extract::Form;
 use axum::response::Response;
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
@@ -44,7 +43,9 @@ use crate::locale::messages::Msg;
 use crate::locale::tr;
 use crate::pages::operations::{Operation, operations_sheet, part, refusal_part};
 use crate::pages::queues::last_attempt;
-use crate::pages::{Done, done, flash, form, hidden, outcome, refused, submit, text_input};
+use crate::pages::{
+    Done, Submitted, done, flash, form, hidden, outcome, refused, submit, text_input,
+};
 use crate::paths::{HALT_LIFT, HALT_SET, HALTS, QUEUES};
 use crate::server::visit::Visit;
 
@@ -387,7 +388,7 @@ impl Halting {
 
 /// `POST /halts/set`: sets the global halt, or the halt of the artefact
 /// the dialog names.
-pub async fn set(visit: Visit, Form(halting): Form<Halting>) -> Response {
+pub async fn set(visit: Visit, Submitted(halting): Submitted<Halting>) -> Response {
     let halt = match halting.halt() {
         Ok(halt) => halt,
         Err((path, rule)) => {
@@ -414,7 +415,7 @@ pub async fn set(visit: Visit, Form(halting): Form<Halting>) -> Response {
 }
 
 /// `POST /halts/lift`: lifts the halt the form names, recording its reason.
-pub async fn lift(visit: Visit, Form(halting): Form<Halting>) -> Response {
+pub async fn lift(visit: Visit, Submitted(halting): Submitted<Halting>) -> Response {
     if !recordable(&halting.reason) {
         let refusal = Refused {
             path: "reason",
