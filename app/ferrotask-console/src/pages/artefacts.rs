@@ -61,7 +61,7 @@ pub fn kind_name(kind: ArtefactKind, declared_id: &str) -> Msg {
     }
 }
 
-/// The mark and the words of an approval state.
+/// Returns the mark and the words of an approval state.
 #[must_use]
 pub fn approval_state(locale: &Locale, approval: ApprovalState) -> Html {
     let (mark, words) = match approval {

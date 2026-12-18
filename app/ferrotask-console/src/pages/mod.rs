@@ -39,6 +39,7 @@ use crate::server::visit::{Guest, Visit};
 pub mod approvals;
 pub mod artefacts;
 pub mod authoring;
+pub mod compare;
 pub mod halts;
 pub mod instances;
 pub mod lifecycle;

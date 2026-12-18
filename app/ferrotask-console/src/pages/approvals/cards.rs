@@ -10,7 +10,7 @@ use ferrohealth_ui::tone::Tone;
 use ferrohealth_ui::view::button::Variant;
 use ferrohealth_ui::view::form::{Field, chip_choices};
 use ferrohealth_ui::view::notice::{Announce, notice_text};
-use ferrohealth_ui::view::surface::card;
+use ferrohealth_ui::view::surface::{Container, card, card_action, titled_panel};
 use ferrotask_operator_api::artefact::{
     ApprovalRecord, ApprovalState, Artefact, Grant, LoadReport,
 };
@@ -21,7 +21,7 @@ use crate::locale::messages::Msg;
 use crate::locale::tr;
 use crate::pages::artefacts::Refusal;
 use crate::pages::{form, hidden, select_input, submit, text_input};
-use crate::paths::{ArtefactChange, artefact_change};
+use crate::paths::{ArtefactChange, artefact_change, artefact_compare};
 
 use super::{RETIREMENT_REASON, RETIREMENT_RISK, confirmations, grantable, in_force};
 
@@ -68,9 +68,10 @@ fn approval_card(locale: &Locale, id: &str, report: &LoadReport, kept: Option<&R
     } else {
         chip_choices("confirmed", tr(locale, Msg::ConfirmClasses), chips, &[])
     };
-    card(
+    titled_panel(
         tr(locale, Msg::ApproveTitle),
-        form(
+        card_action(artefact_compare(id), tr(locale, Msg::CompareReview)),
+        Container::PanelBody.wrap(form(
             &artefact_change(id, ArtefactChange::Approval),
             confirm
                 .then(line(
@@ -86,7 +87,7 @@ fn approval_card(locale: &Locale, id: &str, report: &LoadReport, kept: Option<&R
                     value(kept, "risk_reference"),
                 ))
                 .then(submit(Variant::Primary, &tr(locale, Msg::Approve), None)),
-        ),
+        )),
     )
 }
 

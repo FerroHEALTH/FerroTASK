@@ -2500,3 +2500,55 @@ authoring-rm-member-wf-details = Wf details
 authoring-rm-member-width = Width
 # The RM attribute `workflow_id`.
 authoring-rm-member-workflow-id = Workflow ID
+# The title of the page that compares two versions of an artefact.
+compare-title = Compare versions
+# The line under the comparison's title.
+compare-lead = Every change from the version compared with to { $value }, by its place in the definition.
+# The action that leads from the comparison back to the artefact.
+compare-back = Back to the definition
+# The link of the approval card to the comparison with the last published version.
+compare-review = Review the changes
+# The card of the version choice.
+compare-versions = Versions
+# The label of the version to compare with.
+compare-with = Compare with
+# The submit of the version choice.
+compare-submit = Compare
+# A version choice with no other version of the definition loaded.
+compare-no-other = No other version of this definition is loaded.
+# The earlier side of a comparison.
+compare-before = Before
+# The later side of a comparison.
+compare-after = After
+# The card and the table of the changes.
+compare-changes = Changes
+# A place only the later version holds.
+compare-added = Added
+# A place only the earlier version holds.
+compare-removed = Removed
+# A place whose value differs.
+compare-changed = Changed
+# Elements of a list that stand in another order.
+compare-reordered = Reordered
+# The place of a change to the whole definition.
+compare-root = The whole definition
+# An element of a list by its position.
+compare-position = Item { $count }
+# A comparison that found no change.
+compare-same = No changes
+# The line of a comparison that found no change.
+compare-same-line = The two versions hold the same definition.
+# A comparison with no version chosen and no published one before this.
+compare-no-published = No published version to compare with
+# The line of a comparison with no version to compare with.
+compare-no-published-line = No published version of this definition precedes this one. Choose a version to compare with.
+# A comparison of two identifiers that are not versions of one definition.
+compare-unrelated = Only two versions of one definition compare: the version chosen is not a version of this definition.
+# A comparison whose definitions do not read as JSON.
+compare-unreadable = The two versions cannot be compared: a definition the server served does not read.
+# The column of a change's place.
+column-place = Place
+# The column of a change's JSON pointer.
+column-pointer = Pointer
+# The column of what changed.
+column-change = Change

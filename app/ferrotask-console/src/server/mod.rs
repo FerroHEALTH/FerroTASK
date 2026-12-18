@@ -45,8 +45,8 @@ use crate::config::settings::Settings;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
 use crate::pages::{
-    approvals, artefacts, authoring, halts, instances, lifecycle, operations, preferences, queues,
-    settings, task_definitions,
+    approvals, artefacts, authoring, compare, halts, instances, lifecycle, operations, preferences,
+    queues, settings, task_definitions,
 };
 use crate::paths::{self, Page};
 
@@ -263,6 +263,7 @@ fn page_handlers(page: Page) -> MethodRouter {
         Page::Artefacts => get(artefacts::list).post(artefacts::list),
         Page::Artefact => get(artefacts::artefact),
         Page::ArtefactEdit => get(authoring::edit),
+        Page::ArtefactCompare => get(compare::page).post(compare::page),
         Page::TaskDefinitions => get(task_definitions::list).post(task_definitions::list),
         Page::TaskDefinition => get(task_definitions::definition),
         Page::Authoring => get(authoring::blank).post(authoring::post),

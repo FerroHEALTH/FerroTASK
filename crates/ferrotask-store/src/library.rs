@@ -84,6 +84,21 @@ type ArtefactRow = (
 const COLUMNS: &str = "content_hash, kind, declared_id, version_label, canonical, \
      authentication, authors, uploader, (extract(epoch FROM uploaded_at) * 1000000)::bigint";
 
+/// The content hash a row holds.
+fn content_hash(hash: &[u8]) -> Result<[u8; 32], ArtefactError> {
+    <[u8; 32]>::try_from(hash)
+        .map_err(|_length| ArtefactError::State("an artefact hash of another length".to_owned()))
+}
+
+/// The artefact kind a row names.
+fn kind_named(kind: &str) -> Result<ArtefactKind, ArtefactError> {
+    match kind {
+        "tp" => Ok(ArtefactKind::Tp),
+        "cds" => Ok(ArtefactKind::Cds),
+        _ => Err(ArtefactError::State(kind.to_owned())),
+    }
+}
+
 /// The artefact a row holds, with its approval state.
 async fn stored(
     conn: &mut PgConnection,
@@ -100,16 +115,10 @@ async fn stored(
         uploader,
         micros,
     ) = row;
-    let content_hash = <[u8; 32]>::try_from(hash.as_slice())
-        .map_err(|_length| ArtefactError::State("an artefact hash of another length".to_owned()))?;
-    let kind = match kind.as_str() {
-        "tp" => ArtefactKind::Tp,
-        "cds" => ArtefactKind::Cds,
-        _ => return Err(ArtefactError::State(kind)),
-    };
+    let content_hash = content_hash(&hash)?;
     Ok(StoredArtefact {
         content_hash,
-        kind,
+        kind: kind_named(&kind)?,
         declared_id,
         version_label,
         canonical,
@@ -164,16 +173,24 @@ pub struct Filter {
     pub dependency: Option<String>,
 }
 
-/// Returns the stored artefacts `filter` selects that `window` selects, in
-/// the order `sort` names, then in upload order and by content hash.
+/// Returns the stored artefacts `filter` selects and `readable` admits that
+/// `window` selects, in the order `sort` names, then in upload order and by
+/// content hash.
+///
+/// `readable` answers for an artefact's kind and declared identifier
+/// whether the caller may read it, and it decides before `window` applies,
+/// so every page holds `window`'s count of readable artefacts until the
+/// last, which is the only short one.
 ///
 /// # Errors
 ///
-/// As [`read`].
+/// As [`read`], and [`ArtefactError::Unknown`] when an artefact listed is
+/// gone by the time its row is read.
 pub async fn list(
     conn: &mut PgConnection,
     filter: &Filter,
     sort: Sort<DefinitionKey>,
+    readable: impl Fn(ArtefactKind, &str) -> bool,
     window: Window,
 ) -> Result<Vec<StoredArtefact>, ArtefactError> {
     let direction = page::keyword(sort.direction);
@@ -182,33 +199,42 @@ pub async fn list(
         DefinitionKey::Definition => format!("declared_id {direction}, "),
         DefinitionKey::Kind => format!("kind {direction}, "),
     };
-    let rows: Vec<ArtefactRow> = window
-        .bind(
-            sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                "SELECT {COLUMNS} FROM artefact \
-                 WHERE ($1::text IS NULL OR content_hash IN \
-                   (SELECT artefact_hash FROM artefact_dependency WHERE dependency = $1)) \
-                 AND ($2::text IS NULL OR namespace = $2) \
-                 AND ($3::text IS NULL OR concept = $3) \
-                 AND ($4::text IS NULL OR definition_class = $4) \
-                 AND ($5::text IS NULL OR coalesce( \
-                   (SELECT state FROM artefact_lifecycle \
-                    WHERE artefact_lifecycle.artefact_hash = artefact.content_hash \
-                    ORDER BY lifecycle_id DESC LIMIT 1), \
-                   declared_state) = $5) \
-                 ORDER BY {lead}uploaded_at {direction}, content_hash {direction} OFFSET $6 LIMIT $7"
-            )))
-            .bind(filter.dependency.as_deref())
-            .bind(filter.namespace.as_deref())
-            .bind(filter.concept.as_deref())
-            .bind(filter.class.map(DefinitionClass::as_str))
-            .bind(filter.lifecycle_state.map(LifecycleState::as_str)),
-        )
-        .fetch_all(&mut *conn)
-        .await?;
-    let mut listed = Vec::with_capacity(rows.len());
-    for row in rows {
-        listed.push(stored(conn, row).await?);
+    let selected: Vec<(Vec<u8>, String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT content_hash, kind, declared_id FROM artefact \
+         WHERE ($1::text IS NULL OR content_hash IN \
+           (SELECT artefact_hash FROM artefact_dependency WHERE dependency = $1)) \
+         AND ($2::text IS NULL OR namespace = $2) \
+         AND ($3::text IS NULL OR concept = $3) \
+         AND ($4::text IS NULL OR definition_class = $4) \
+         AND ($5::text IS NULL OR coalesce( \
+           (SELECT state FROM artefact_lifecycle \
+            WHERE artefact_lifecycle.artefact_hash = artefact.content_hash \
+            ORDER BY lifecycle_id DESC LIMIT 1), \
+           declared_state) = $5) \
+         ORDER BY {lead}uploaded_at {direction}, content_hash {direction}"
+    )))
+    .bind(filter.dependency.as_deref())
+    .bind(filter.namespace.as_deref())
+    .bind(filter.concept.as_deref())
+    .bind(filter.class.map(DefinitionClass::as_str))
+    .bind(filter.lifecycle_state.map(LifecycleState::as_str))
+    .fetch_all(&mut *conn)
+    .await?;
+    // NOTE: PROC 2.0.0 draft, "Definition operations": `list_definitions` answers what the caller may read, and paging that set is ours (no specification governs this: our own design).
+    let mut admitted = Vec::new();
+    for (hash, kind, declared_id) in selected {
+        if readable(kind_named(&kind)?, &declared_id) {
+            admitted.push(hash);
+        }
+    }
+    let mut listed = Vec::new();
+    for hash in window.over(admitted) {
+        let content_hash = content_hash(&hash)?;
+        listed.push(
+            read(conn, &content_hash)
+                .await?
+                .ok_or(ArtefactError::Unknown)?,
+        );
     }
     Ok(listed)
 }
