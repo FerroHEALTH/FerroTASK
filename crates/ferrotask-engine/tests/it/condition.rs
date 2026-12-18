@@ -49,7 +49,7 @@ fn context() -> PlanContext {
         .constant("dose_limit", ElType::Integer, ElValue::Integer(500))
         .expect("dose_limit should declare");
     builder
-        .expression("pulse_pressure", "$bp_systolic - $bp_diastolic")
+        .expression("pulse_pressure", "bp_systolic - bp_diastolic")
         .expect("pulse_pressure should declare");
     builder.build().expect("the test context should build")
 }
@@ -77,7 +77,7 @@ fn quantity(magnitude: f64, units: &str) -> DataValue {
 #[test]
 fn a_boolean_condition_resolves_each_name_and_classifies_it() {
     let context = context();
-    let condition = Condition::compile_boolean("$heart_rate > 100.0 and $consent_given", &context)
+    let condition = Condition::compile_boolean("heart_rate > 100.0 and consent_given", &context)
         .expect("the condition should compile");
     assert_eq!(&ElType::Boolean, condition.ty());
     assert_eq!(
@@ -94,7 +94,7 @@ fn a_boolean_condition_resolves_each_name_and_classifies_it() {
 #[test]
 fn a_condition_on_workflow_data_only_is_workflow() {
     let context = context();
-    let condition = Condition::compile_boolean("$consent_given and $dose_limit = 500", &context)
+    let condition = Condition::compile_boolean("consent_given and dose_limit = 500", &context)
         .expect("the condition should compile");
     assert_eq!(Origin::Workflow, condition.origin());
 }
@@ -103,7 +103,18 @@ fn a_condition_on_workflow_data_only_is_workflow() {
 fn a_camel_case_reference_names_no_variable() {
     // NOTE: PROC 2.0.0 draft, CONTEXT_VARIABLE: a name matches `[a-z][a-z0-9_]*`, one spelling only.
     let context = context();
-    let refused = Condition::compile_boolean("$heartRate > 100.0", &context);
+    let refused = Condition::compile_boolean("heartRate > 100.0", &context);
+    let Err(ConditionError::Type(error)) = refused else {
+        panic!("expected a type error, got {refused:?}");
+    };
+    assert!(matches!(error.kind, ElTypeErrorKind::Unresolved { .. }));
+}
+
+#[test]
+fn a_dollar_reference_names_no_variable() {
+    // NOTE: PROC 2.0.0 draft, "Plan data context": an expression reads a variable by its name alone, so `$name` resolves to nothing.
+    let context = context();
+    let refused = Condition::compile_boolean("$heart_rate > 100.0", &context);
     let Err(ConditionError::Type(error)) = refused else {
         panic!("expected a type error, got {refused:?}");
     };
@@ -113,18 +124,18 @@ fn a_camel_case_reference_names_no_variable() {
 #[test]
 fn a_name_the_context_does_not_declare_refuses_the_condition() {
     let context = context();
-    let refused = Condition::compile_boolean("$respiration_rate > 20", &context);
+    let refused = Condition::compile_boolean("respiration_rate > 20", &context);
     let Err(ConditionError::Type(error)) = refused else {
         panic!("expected a type error, got {refused:?}");
     };
-    assert_eq!(0, error.at, "the error locates the `$` reference");
+    assert_eq!(0, error.at, "the error locates the reference");
     assert!(matches!(error.kind, ElTypeErrorKind::Unresolved { .. }));
 }
 
 #[test]
 fn an_ill_typed_condition_is_refused() {
     let context = context();
-    let refused = Condition::compile_boolean(r#"$heart_rate > "fast""#, &context);
+    let refused = Condition::compile_boolean(r#"heart_rate > "fast""#, &context);
     assert!(
         matches!(refused, Err(ConditionError::Type(_))),
         "a Real does not compare with a String: {refused:?}"
@@ -134,7 +145,7 @@ fn an_ill_typed_condition_is_refused() {
 #[test]
 fn a_boolean_condition_of_another_type_is_refused() {
     let context = context();
-    let refused = Condition::compile_boolean("$heart_rate + 1", &context);
+    let refused = Condition::compile_boolean("heart_rate + 1", &context);
     assert_eq!(
         Err(ConditionError::NotBoolean {
             found: ElType::Real
@@ -146,7 +157,7 @@ fn a_boolean_condition_of_another_type_is_refused() {
 #[test]
 fn a_production_the_reader_refuses_refuses_the_artefact_with_its_location() {
     let context = context();
-    let refused = Condition::compile_boolean("not not $consent_given", &context);
+    let refused = Condition::compile_boolean("not not consent_given", &context);
     let Err(ConditionError::Parse(ElError::Parse { at, .. })) = refused else {
         panic!("expected a located parse error, got {refused:?}");
     };
@@ -159,7 +170,7 @@ fn a_value_expression_compiles_and_evaluates() {
     // any type, whose result each branch's `value_constraint` tests.
     let context = context();
     let condition =
-        Condition::compile("$heart_rate * 2.0", &context).expect("the value should compile");
+        Condition::compile("heart_rate * 2.0", &context).expect("the value should compile");
     assert_eq!(&ElType::Real, condition.ty());
     let mut values = ContextValues::new(&context);
     values
@@ -176,7 +187,7 @@ fn a_value_expression_compiles_and_evaluates() {
 #[test]
 fn a_condition_holds_or_fails_on_the_values_set() {
     let context = context();
-    let condition = Condition::compile_boolean("$heart_rate > 100.0", &context)
+    let condition = Condition::compile_boolean("heart_rate > 100.0", &context)
         .expect("the condition should compile");
     let mut values = ContextValues::new(&context);
     values
@@ -192,7 +203,7 @@ fn a_condition_holds_or_fails_on_the_values_set() {
 #[test]
 fn an_absent_variable_leaves_the_condition_unknown() {
     let context = context();
-    let condition = Condition::compile_boolean("$heart_rate > 100.0", &context)
+    let condition = Condition::compile_boolean("heart_rate > 100.0", &context)
         .expect("the condition should compile");
     assert_eq!(Ok(None), condition.holds(&ContextValues::new(&context)));
 }
@@ -200,7 +211,7 @@ fn an_absent_variable_leaves_the_condition_unknown() {
 #[test]
 fn an_unknown_operand_does_not_hide_a_disjunction_that_holds() {
     let context = context();
-    let condition = Condition::compile_boolean("$heart_rate > 100.0 or $consent_given", &context)
+    let condition = Condition::compile_boolean("heart_rate > 100.0 or consent_given", &context)
         .expect("the condition should compile");
     let mut values = ContextValues::new(&context);
     values
@@ -212,7 +223,7 @@ fn an_unknown_operand_does_not_hide_a_disjunction_that_holds() {
 #[test]
 fn a_context_expression_is_read_through_its_variables() {
     let context = context();
-    let condition = Condition::compile_boolean("$pulse_pressure > 60.0", &context)
+    let condition = Condition::compile_boolean("pulse_pressure > 60.0", &context)
         .expect("the condition should compile");
     assert_eq!(
         Some(&Origin::Patient),
@@ -233,7 +244,7 @@ fn a_context_expression_is_read_through_its_variables() {
 #[test]
 fn a_constant_is_workflow_data_with_its_declared_value() {
     let context = context();
-    let condition = Condition::compile_boolean("for_all d : $doses ¦ d <= $dose_limit", &context)
+    let condition = Condition::compile_boolean("for_all d : doses ¦ d <= dose_limit", &context)
         .expect("the quantified condition should compile");
     assert_eq!(
         Some(&Origin::Workflow),
@@ -256,11 +267,9 @@ fn a_constant_is_workflow_data_with_its_declared_value() {
 #[test]
 fn an_rm_data_value_is_read_by_its_rm_attributes() {
     let context = context();
-    let condition = Condition::compile_boolean(
-        r#"$bp.magnitude > 140.0 and $bp.units = "mm[Hg]""#,
-        &context,
-    )
-    .expect("the condition over DV_QUANTITY should compile");
+    let condition =
+        Condition::compile_boolean(r#"bp.magnitude > 140.0 and bp.units = "mm[Hg]""#, &context)
+            .expect("the condition over DV_QUANTITY should compile");
     let mut values = ContextValues::new(&context);
     values
         .set_data_value("bp", &quantity(150.0, "mm[Hg]"))
@@ -271,7 +280,7 @@ fn an_rm_data_value_is_read_by_its_rm_attributes() {
 #[test]
 fn an_attribute_the_rm_type_lacks_refuses_the_condition() {
     let context = context();
-    let refused = Condition::compile_boolean("$bp.numerator > 1.0", &context);
+    let refused = Condition::compile_boolean("bp.numerator > 1.0", &context);
     assert!(
         matches!(refused, Err(ConditionError::Type(_))),
         "DV_QUANTITY has no numerator: {refused:?}"
@@ -300,10 +309,10 @@ fn a_value_of_another_type_than_its_variable_is_refused() {
 fn expressions_that_refer_to_each_other_in_a_cycle_are_refused() {
     let mut builder = PlanContext::builder();
     builder
-        .expression("first", "$second + 1")
+        .expression("first", "second + 1")
         .expect("first should declare");
     builder
-        .expression("second", "$first + 1")
+        .expression("second", "first + 1")
         .expect("second should declare");
     assert!(matches!(builder.build(), Err(ContextError::Cycle { .. })));
 }
@@ -315,7 +324,7 @@ fn a_boolean_context_expression_of_another_type_is_refused() {
         .variable("heart_rate", ElType::Real, Origin::Patient)
         .expect("heart_rate should declare");
     builder
-        .boolean_expression("tachycardic", "$heart_rate + 1")
+        .boolean_expression("tachycardic", "heart_rate + 1")
         .expect("tachycardic should declare");
     assert!(matches!(
         builder.build(),

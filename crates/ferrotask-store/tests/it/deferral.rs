@@ -72,7 +72,7 @@ fn deferring(members: &[Value], dose_timeout: Option<Value>) -> WorkPlan {
         "max_count": 4,
         "parallel": false,
         "instance_is_focus": false,
-        "until_condition": {"_type": "CONTEXT_EXPRESSION", "expression": "$stop",
+        "until_condition": {"_type": "CONTEXT_EXPRESSION", "expression": "stop",
             "type": "Boolean"}
     });
     if let Some(bound) = dose_timeout {

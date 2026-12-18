@@ -77,7 +77,7 @@
                     "is_default": false,
                     "condition": {
                       "_type": "CONTEXT_EXPRESSION",
-                      "expression": "$lactate > 2.0"
+                      "expression": "lactate > 2.0"
                     },
                     "body": {
                       "_type": "PERFORMABLE_TASK",

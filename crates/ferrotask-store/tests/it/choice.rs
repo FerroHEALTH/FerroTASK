@@ -47,7 +47,7 @@ fn volume(value: i64) -> Supplied {
 
 /// A plan whose body holds one choice group `pick` of `kind`, with
 /// `override` and `confirmation`, between a `big` branch guarded by
-/// `$target_volume > 100` (none for a performer choice) and a `small`
+/// `target_volume > 100` (none for a performer choice) and a `small`
 /// default, each with one task.
 #[expect(
     clippy::disallowed_types,
@@ -64,7 +64,7 @@ fn choosing(kind: &str, overriding: &str, confirmation: &str, patient: bool) -> 
     if guarded {
         big["condition"] = json!({
             "_type": "CONTEXT_EXPRESSION",
-            "expression": "$target_volume > 100",
+            "expression": "target_volume > 100",
             "type": "Boolean"
         });
     }
