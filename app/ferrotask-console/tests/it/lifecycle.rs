@@ -181,6 +181,7 @@ pub(crate) fn report() -> LoadReport {
         }],
         a2b: vec![String::from("score")],
         refusals: Vec::new(),
+        moves: Vec::new(),
     }
 }
 

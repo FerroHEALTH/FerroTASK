@@ -77,6 +77,12 @@ fn calling_plan() -> Value {
                     "archetype_node_id": "id4",
                     "name": {"_type": "DV_TEXT", "value": "Count the notes"},
                     "required": true,
+                    "exit": {
+                        "_type": "EXIT_SPEC",
+                        "condition": {"_type": "CONTEXT_EXPRESSION", "expression": "count > 2", "type": "Boolean"},
+                        "interrupting": false,
+                        "outcome": "cancelled"
+                    },
                     "call": {
                         "_type": "DECISION_CALL",
                         "module": {"_type": "MODULE_ID", "value": MODULE_ID},
@@ -201,6 +207,21 @@ async fn through_the_routes() {
     assert_eq!("note_count", report["outputs"][0]["output"]);
     assert_eq!("observation_note", report["outputs"][0]["class"]);
     assert_eq!("attended", report["outputs"][0]["handling"]);
+    assert_eq!(
+        json!([]),
+        report["moves"],
+        "a decision module holds no move"
+    );
+    let (status, report) = case
+        .get(&format!("/definition/{PLAN_ID}?view=load_report"))
+        .await;
+    assert_eq!(StatusCode::OK, status, "{report}");
+    // NOTE: PROC 2.0.0 draft, "Engine moves, confirmation and the never-list": an exit whose condition reads a patient-derived variable waits for a person.
+    assert_eq!(
+        json!([{"path": "/plans/0/body/members/0/exit", "kind": "exit",
+            "person_confirms": true, "authorisation_lifts": false}]),
+        report["moves"]
+    );
 
     let approve = format!("/definition/{MODULE_ID}/approval");
     let approving = (Method::POST, approve.as_str());

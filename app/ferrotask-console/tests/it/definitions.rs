@@ -84,6 +84,7 @@ fn artefact_fixtures() -> (Artefact, Vec<ApprovalRecord>, LoadReport) {
         dispatches: Vec::new(),
         a2b: vec![String::from("synthetic_output")],
         refusals: Vec::new(),
+        moves: Vec::new(),
     };
     (artefact, records, report)
 }
@@ -197,7 +198,7 @@ async fn a_refused_load_report_draws_each_refusal() {
         .and(path(format!("{REST}/definition/{MODULE}")))
         .and(query_param("view", "load_report"))
         .respond_with(ResponseTemplate::new(200).set_body_string(
-            r#"{"outputs":[],"dispatches":[],"a2b":[],"refusals":["/outputs/0 synthetic refusal"]}"#,
+            r#"{"outputs":[],"dispatches":[],"a2b":[],"refusals":["/outputs/0 synthetic refusal"],"moves":[]}"#,
         ))
         .mount(&console.ferrotask)
         .await;

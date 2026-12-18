@@ -202,6 +202,9 @@ pub struct Handled {
 /// The automation policy's load report of an artefact under the current
 /// `systems` setting: every output and dispatch with its handling and the
 /// A2b actions a grant may cover, or every element it refuses.
+///
+/// Of a work plan or task definition it also names each engine move and
+/// whether a person confirms it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LoadReport {
@@ -213,4 +216,50 @@ pub struct LoadReport {
     pub a2b: Vec<String>,
     /// Each refused element, its JSON pointer and why.
     pub refusals: Vec<String>,
+    /// The engine moves of a work plan or task definition, in document
+    /// order; empty for a decision module.
+    pub moves: Vec<Move>,
+}
+
+/// The kind of an engine move, named by the definition element that holds
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MoveKind {
+    /// An enable: a `START_SPEC`'s preconditions or one of its state
+    /// triggers.
+    Start,
+    /// An exit: an `EXIT_SPEC`'s condition or one of its state triggers.
+    Exit,
+    /// A `CHOICE_GROUP`'s choice: its guards, its `selector` or a branch's
+    /// state trigger.
+    Choice,
+    /// The end of a repeat: a state trigger in a `REPEAT_SPEC`'s `until`.
+    Repeat,
+    /// A dispatch: a `DISPATCH_TASK`'s call arguments.
+    Dispatch,
+    /// A task's `priority`.
+    Priority,
+}
+
+/// One engine move of a work plan or task definition and whether a person
+/// confirms it, as the loader derives it from what the move reads.
+// NOTE: PROC 2.0.0 draft, "Engine moves, confirmation and the never-list": a move derived from patient data is a `PROPOSAL` a person confirms, and one from workflow facts takes effect at once.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Move {
+    /// The JSON pointer of the element that holds the move: the start,
+    /// exit, state trigger, choice group or task, or a task's `priority`.
+    pub path: String,
+    /// What the move is.
+    pub kind: MoveKind,
+    /// The `CONFIRMATION_POLICY` value in force for it, absent where the
+    /// definition states none, which reads as `required`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmation: Option<String>,
+    /// Whether a person confirms it: it reads a patient-derived variable.
+    pub person_confirms: bool,
+    /// Whether an authorisation of the implementation lifts the person's
+    /// confirmation, which holds only for a priority a person confirms.
+    pub authorisation_lifts: bool,
 }

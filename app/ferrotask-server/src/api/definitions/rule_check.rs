@@ -5,6 +5,7 @@
 //! and modules, and the templates it names.
 
 use super::{Finding, Stored};
+use crate::api::Shared;
 use crate::api::error::{ApiError, Terminology};
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::expression::proc::ProcExpressions;
@@ -47,6 +48,20 @@ pub(super) async fn stored_modules(conn: &mut PgConnection) -> Result<Modules, A
         modules.entry(module.id.value.clone()).or_insert(module);
     }
     Ok(Modules(modules))
+}
+
+/// Reads every stored definition and decision module, which a definition's
+/// dependencies and decision calls resolve against.
+pub(super) async fn sources(api: &Shared) -> Result<(Stored, Modules), ApiError> {
+    let mut conn = api
+        .store
+        .pool()
+        .acquire()
+        .await
+        .map_err(|error| ApiError::store(&error))?;
+    let definitions = super::stored(&mut conn).await?;
+    let modules = stored_modules(&mut conn).await?;
+    Ok((definitions, modules))
 }
 
 /// Reads `body` and checks it against the definition rules, with its

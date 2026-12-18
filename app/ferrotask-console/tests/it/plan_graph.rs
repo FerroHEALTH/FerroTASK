@@ -239,8 +239,9 @@ async fn mount_artefact(console: &Console, status: u16, body: String) {
         .and(path(format!("{REST}/definition/{}", encoded(WORK_PLAN))))
         .and(query_param("view", "load_report"))
         .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_string(r#"{"outputs":[],"dispatches":[],"a2b":[],"refusals":[]}"#),
+            ResponseTemplate::new(200).set_body_string(
+                r#"{"outputs":[],"dispatches":[],"a2b":[],"refusals":[],"moves":[]}"#,
+            ),
         )
         .mount(&console.ferrotask)
         .await;
