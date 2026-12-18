@@ -419,7 +419,7 @@ noun-task-definitions = { $count ->
     .empty = No task definitions
     .opening = Task definitions
 # The find field over the task definition library.
-task-definitions-find = Find a task definition by its identifier or author
+task-definitions-find = Find by identifier or author
 # No task definition is loaded.
 no-task-definitions = No task definition is loaded. New task definition writes the first.
 # No task definition matches the words of the find field.
