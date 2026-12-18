@@ -139,6 +139,9 @@ impl Checker<'_> {
         }
         if let Some(priority) = task.priority {
             self.priority(priority);
+        } else if let Some(inherited) = definition.and_then(|d| d.priority.as_deref()) {
+            // NOTE: PROC 2.0.0 draft, "Task priority": a task without its own priority takes its task definition's, so the check and the move are the task's.
+            self.inherited_priority(inherited);
         }
         if let Some(duration) = task.expected_duration {
             self.duration("expected_duration", duration);

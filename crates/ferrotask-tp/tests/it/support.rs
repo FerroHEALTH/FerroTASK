@@ -173,12 +173,21 @@ pub(crate) fn published() -> Value {
 /// The engine moves of `document` with the example's modules and no other
 /// definition, as the loader derives them.
 pub(crate) fn moves(document: &Value) -> Vec<ferrotask_operator_api::artefact::Move> {
+    moves_in(&Library::default(), document)
+}
+
+/// The engine moves of `document` with the example's modules and the
+/// definitions of `library`, as the loader derives them.
+pub(crate) fn moves_in(
+    library: &Library,
+    document: &Value,
+) -> Vec<ferrotask_operator_api::artefact::Move> {
     let bytes = serde_json::to_vec(document).expect("writes");
     let definition = ferrotask_tp::read::read(&bytes).expect("the definition reads");
     ferrotask_tp::rules::moves(
         &definition,
         ferrotask_tp::rules::Ports {
-            definitions: &Library::default(),
+            definitions: library,
             modules: &Modules::example(),
             expressions: &ProcExpressions,
             signatures: &*TRUST,
