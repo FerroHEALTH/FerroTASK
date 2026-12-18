@@ -20,11 +20,12 @@ use ferrotask_cdr::commit::key::CommitKey;
 use ferrotask_cdr::commit::point::{self, AttemptError, Outcome};
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, Commit, EhrId, EngineAudit, Template, TemplateId};
+use ferrotask_operator_api::settings::rights::Role;
 use ferrotask_server::commit::{
     CommitError, Committer, Composed, DecisionRefusal, Discarded, Ended, HeldPoints, Intent,
 };
 use ferrotask_server::halt::HaltService;
-use ferrotask_server::settings::rights::{Person, Role};
+use ferrotask_server::settings::rights::Person;
 use ferrotask_store::commit::{self, State};
 use ferrotask_store::halt::Scope;
 use ferrotask_store::seal::SubjectKey;

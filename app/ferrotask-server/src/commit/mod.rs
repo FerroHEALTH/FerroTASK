@@ -31,8 +31,9 @@ use crate::audit::cdr::{Recorded, Recorder};
 use crate::config::credentials::{CredentialsSettings, PrivacyCdr};
 use crate::declaration::CdrDeclaration;
 use crate::journal::Lane;
-use crate::settings::rights::{Person, Role};
+use crate::settings::rights::Person;
 use crate::settings::snapshot::SettingsCache;
+use ferrotask_operator_api::settings::rights::Role;
 
 use ferrotask_cdr::commit::compose::{CommitTemplate, ComposeError, FlatDocument, Origin};
 use ferrotask_cdr::commit::key::{CommitKey, KeyError};

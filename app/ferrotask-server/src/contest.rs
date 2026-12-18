@@ -30,7 +30,8 @@ use zeroize::Zeroizing;
 use crate::audit::AccessLog;
 use crate::audit::step::{self, Step};
 use crate::journal::Lane;
-use crate::settings::rights::{Person, Role};
+use crate::settings::rights::Person;
+use ferrotask_operator_api::settings::rights::Role;
 
 /// A contest step that was refused or failed; nothing was stored.
 #[derive(Debug, thiserror::Error)]

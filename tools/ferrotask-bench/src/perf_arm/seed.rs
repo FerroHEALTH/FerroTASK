@@ -10,10 +10,11 @@ use std::sync::Arc;
 
 use ehds_logging::map::CategoryMap;
 use ferrotask_operator_api::settings::Group;
+use ferrotask_operator_api::settings::rights::Role;
 use ferrotask_server::audit::AccessLog;
 use ferrotask_server::declaration::{CdrDeclaration, Declaration};
 use ferrotask_server::journal::Lane;
-use ferrotask_server::settings::rights::{Person, Role};
+use ferrotask_server::settings::rights::Person;
 use ferrotask_server::settings::service::{Committed, SettingsService};
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::store::Store;

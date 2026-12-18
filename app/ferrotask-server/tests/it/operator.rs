@@ -14,10 +14,11 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ehds_logging::category::Category;
+use ferrotask_operator_api::settings::rights::Role;
 use ferrotask_server::api::error::ApiError;
 use ferrotask_server::api::operator::project;
 use ferrotask_server::api::operator::record::{UNRECORDED, View, Viewed, viewed};
-use ferrotask_server::settings::rights::{Person, Role};
+use ferrotask_server::settings::rights::Person;
 use http::StatusCode;
 use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
 use openehr_proc::draft::proc_2_0::execution::hold::Hold;
