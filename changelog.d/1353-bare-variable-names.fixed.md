@@ -1,0 +1,1 @@
+- The engine reads a context variable by its bare name only, as the loader does (PROC 2.0.0 draft, "Plan data context"); an expression that writes `$name` is refused. The TP conformance cases read every variable by its name, and the store's case runner refuses a case whose definition the loader refuses under rule D4.

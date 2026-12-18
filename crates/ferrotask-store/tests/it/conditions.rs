@@ -157,10 +157,10 @@ fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
 // NOTE: PROC 2.0.0 draft, "Availability": false keeps the task planned, absent-driven raises a
 // data_absent proposal, and true enables it; a workflow-derived enable takes effect at once.
 /// A dose task whose start waits for a patient-derived precondition on the
-/// recorded lactate, `$lactate > 2.0`.
+/// recorded lactate, `lactate > 2.0`.
 fn lactate_gated() -> WorkPlan {
     plan(
-        &dose(Some(start_spec(&["$lactate > 2.0"], &[])), None),
+        &dose(Some(start_spec(&["lactate > 2.0"], &[])), None),
         &[("lactate", "Real", true)],
     )
 }
@@ -183,7 +183,7 @@ async fn a_workflow_precondition_waits_asks_for_absent_data_and_enables_once_tru
         return;
     }
     let plan = plan(
-        &dose(Some(start_spec(&["$ready"], &[])), None),
+        &dose(Some(start_spec(&["ready"], &[])), None),
         &[("ready", "Boolean", false)],
     );
     let (_owner, application, key, _postgres) = activated(&plan).await;
@@ -278,7 +278,7 @@ async fn an_exit_condition_ends_the_scope_once_true_or_is_proposed_on_patient_da
         return;
     }
     let plan = plan(
-        &dose(None, Some(exit_spec("$stop or $lactate > 4.0"))),
+        &dose(None, Some(exit_spec("stop or lactate > 4.0"))),
         &[("stop", "Boolean", false), ("lactate", "Real", true)],
     );
     let (_owner, application, key, _postgres) = activated(&plan).await;
@@ -294,7 +294,7 @@ async fn an_exit_condition_ends_the_scope_once_true_or_is_proposed_on_patient_da
     assert_eq!(vec!["available"], states(&application, &key, "dose").await);
     assert_eq!(pairs(&[("exit", "pending")]), proposals(&application).await);
 
-    let workflow = plan_with_exit("$stop");
+    let workflow = plan_with_exit("stop");
     let (_owner, application, key, _postgres) = activated(&workflow).await;
     set(
         &application,
@@ -338,7 +338,7 @@ async fn a_state_trigger_start_event_occurs_on_its_change_to_true() {
     if !admitted("a_state_trigger_start_event_occurs_on_its_change_to_true") {
         return;
     }
-    let trigger = json!({"_type": "STATE_TRIGGER", "condition": condition("$go"),
+    let trigger = json!({"_type": "STATE_TRIGGER", "condition": condition("go"),
         "edge": "becomes_true"});
     let plan = plan(
         &dose(Some(start_spec(&[], &[trigger])), None),
@@ -470,7 +470,7 @@ async fn a_proposed_exit_ends_the_scope_once_confirmed() {
         return;
     }
     let plan = plan(
-        &dose(None, Some(exit_spec("$lactate > 4.0"))),
+        &dose(None, Some(exit_spec("lactate > 4.0"))),
         &[("lactate", "Real", true)],
     );
     let (_owner, application, key, _postgres) = activated(&plan).await;
@@ -504,7 +504,7 @@ async fn a_patient_derived_trigger_is_proposed_and_occurs_once_confirmed() {
     if !admitted("a_patient_derived_trigger_is_proposed_and_occurs_once_confirmed") {
         return;
     }
-    let trigger = json!({"_type": "STATE_TRIGGER", "condition": condition("$lactate > 2.0"),
+    let trigger = json!({"_type": "STATE_TRIGGER", "condition": condition("lactate > 2.0"),
         "edge": "becomes_true"});
     let plan = plan(
         &dose(Some(start_spec(&[], &[trigger])), None),

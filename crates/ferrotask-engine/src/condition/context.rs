@@ -224,11 +224,6 @@ impl TypeEnv for PlanContext {
         }
     }
 
-    fn bound_variable(&self, name: &str) -> Option<ElType> {
-        let name = VariableName::new(name).ok()?;
-        self.type_of(&name).cloned()
-    }
-
     fn model_conforms(&self, sub: &str, sup: &str) -> bool {
         openehr_rm::v1_1::model::is_a(sub, sup)
     }
