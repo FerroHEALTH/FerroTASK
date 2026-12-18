@@ -9,7 +9,8 @@ use super::{CHOICE, CULTURES, edited};
 use crate::support::{Modules, TRUST, at, example, moves, moves_in, validate, validate_in};
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_operator_api::artefact::{Move, MoveKind};
-use ferrotask_tp::library::Library;
+use ferrotask_tp::library::{Library, LoadError};
+use ferrotask_tp::refusal::Rule;
 use ferrotask_tp::template::Templates;
 use serde_json::{Value, json};
 
@@ -292,4 +293,30 @@ fn a_task_with_its_own_priority_records_no_inherited_move() {
         .map(|found| found.path.as_str())
         .collect();
     assert_eq!(vec![format!("{CULTURES}/priority")], priorities);
+}
+
+#[test]
+fn d4_an_inherited_priority_whose_variable_the_plan_declares_loads() {
+    let library = library_with_priority("screen_priority");
+    validate_in(&library, &TRUST, &Modules::example(), &refining())
+        .expect("the plan declares `screen_priority`");
+}
+
+#[test]
+fn d4_an_inherited_priority_whose_variable_the_plan_lacks_is_refused_at_the_task() {
+    let library = library_with_priority("screen_priority");
+    let mut document = refining();
+    document["context"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|variable| variable["name"] != "screen_priority");
+    // NOTE: PROC 2.0.0 draft, "Task priority" and rule D4: the engine evaluates an inherited priority over the plan's context, so the plan must declare what it reads.
+    let Err(LoadError::Refused(found)) =
+        validate_in(&library, &TRUST, &Modules::example(), &document)
+    else {
+        panic!("a priority over a variable the plan lacks is refused");
+    };
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].rule(), Rule::D4);
+    assert_eq!(found[0].path, CULTURES);
 }
