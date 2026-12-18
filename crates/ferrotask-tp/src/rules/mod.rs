@@ -43,6 +43,7 @@ use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 
 use crate::id::{self, DefinitionIdParts};
+use crate::priority::Priority;
 use crate::refusal::{Fault, Refusal};
 use crate::signature::SignatureCheck;
 use crate::source::{DefinitionSource, ExpressionCheck, ModuleSource};
@@ -129,6 +130,9 @@ pub(super) struct Checker<'a> {
     // The move a state trigger causes: the one of the spec that holds it, and
     // a repeat's `until`, the one place a trigger sits outside them all.
     trigger: MoveKind,
+    // The codes of the `openehr` terminology the expression being checked may
+    // write in the openEHR form: the task priority codes inside a `priority`.
+    openehr_codes: &'static [&'static str],
     moves: Vec<Move>,
 }
 
@@ -168,6 +172,7 @@ impl<'a> Checker<'a> {
             derived: BTreeSet::new(),
             confirmation: None,
             trigger: MoveKind::Repeat,
+            openehr_codes: &[],
             moves: Vec::new(),
         }
     }
@@ -202,9 +207,15 @@ impl<'a> Checker<'a> {
         });
     }
 
-    /// Records the move of a task's `priority` from the variables its inline
-    /// expression reads.
+    /// Checks a task's `priority` as a `Terminology_code` (D4) and records its
+    /// move from the variables its inline expression reads.
     pub(super) fn priority(&mut self, priority: &ContextExpression) {
+        self.at("priority", |checker| {
+            // NOTE: PROC 2.0.0 draft, TASK.priority and "The expression profile": a `Terminology_code`, `[openehr::<code>]` for a `task priority` code.
+            let held = std::mem::replace(&mut checker.openehr_codes, &Priority::CODES);
+            checker.context_expression(priority, Some("Terminology_code"));
+            checker.openehr_codes = held;
+        });
         // NOTE: no specification governs this: our own design; the engine evaluates only an inline priority, so a library one holds no move.
         let Some(source) = priority.expression.as_deref() else {
             return;

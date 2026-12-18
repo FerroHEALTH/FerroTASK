@@ -1022,22 +1022,22 @@ against the task's `PERFORMER_SPEC` by the roles the caller states in
 `UPDATE_ALLOCATION.owner_roles`, refuses a mismatch `P-PERFORMER`, and
 records those roles in the event's `owner_roles` (rule W6).
 
-A task execution's priority is the plan's own expression (PROC 2.0.0
-draft, "Task priority"): `TASK.priority`, else its task definition's, an EL
-expression of type `Terminology_code`. A constant such as
-`[openehr::urgent]` is set when the reach creates the task; an expression
-over variables is evaluated whenever the execution settles and whenever a
-variable it reads changes (`ferrotask_engine::priority`,
-`ferrotask_store::timing::priority`). A value from workflow facts applies at
-once. A value that reads a patient-derived variable applies without a
-person only under a grant on the work plan definition: an
-`automation_grant` row with the action `priority` that names the task's
-item in `tasks`, under the switch and approver rules of section 10.2; the
-event records the grant as its `authorisation`. Otherwise it is a
-`PROPOSAL` of kind `priority`. `set_priority` pins a person's code, the
-engine leaves a pinned task alone, and a `null` priority clears the pin and
-evaluates the expression again. Absent or unknown data gives no priority,
-and the task keeps the one it holds.
+A task execution's priority is the plan's own expression (PROC 2.0.0 draft,
+"Task priority"): `TASK.priority`, else its task definition's, an EL
+expression of type `Terminology_code`, checked at load by rule D4. The PROC
+profile admits the openEHR form only as `[openehr::<code>]` for the four
+`task priority` codes. A constant such as `[openehr::urgent]` is set when the
+reach creates the task; an expression over variables is evaluated when the
+execution settles and when a variable it reads changes
+(`ferrotask_engine::priority`, `ferrotask_store::timing::priority`). A value
+from workflow facts applies at once. A patient-derived value applies without
+a person only under a grant on the work plan definition: an
+`automation_grant` row with the action `priority` that names the task's item
+in `tasks`, under the switch and approver rules of section 10.2; the event
+records the grant as its `authorisation`. Otherwise it is a `PROPOSAL` of
+kind `priority`. `set_priority` pins a person's code, which the engine leaves
+alone; a `null` priority clears the pin and the expression applies again.
+Absent or unknown data gives no priority; the task keeps its own.
 
 The worklist is a view over the open task executions across executions and
 subjects; it stores nothing of its own. `query_worklist` orders entries by
