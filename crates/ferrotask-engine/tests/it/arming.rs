@@ -60,7 +60,7 @@ fn plan() -> WorkPlan {
             "body": {"_type": "TASK_GROUP", "id": "body", "archetype_node_id": "id8",
                 "name": {"_type": "DV_TEXT", "value": "body"}, "required": true,
                 "ordering": "parallel", "join": "all", "members": [
-                    task("dose", Some("$lactate > 2.0 and $sodium < 150.0")),
+                    task("dose", Some("lactate > 2.0 and sodium < 150.0")),
                     task("plain", None),
                 ]}}]
     }))

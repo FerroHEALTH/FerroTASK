@@ -55,7 +55,7 @@
                 },
                 "priority": {
                   "_type": "CONTEXT_EXPRESSION",
-                  "expression": "$screen_priority"
+                  "expression": "screen_priority"
                 }
               },
               {

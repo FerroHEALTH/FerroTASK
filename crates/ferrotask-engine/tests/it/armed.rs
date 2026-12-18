@@ -84,7 +84,7 @@ fn value(variable: &str, state: &str, value: Option<Value>) -> ContextValue {
 fn preconditions_hold_only_when_every_one_is_true() {
     let high = value("lactate", "present", Some(json!(4.5)));
     let rounds = value("rounds", "present", Some(json!(2)));
-    let both = start(&["$lactate > 2.0", "$rounds > 1"]);
+    let both = start(&["lactate > 2.0", "rounds > 1"]);
     let held = preconditions(&plan(), &both, &[&high, &rounds])
         .unwrap()
         .unwrap();
@@ -100,7 +100,7 @@ fn preconditions_hold_only_when_every_one_is_true() {
             .verdict,
         "one false member keeps the task planned"
     );
-    let workflow = preconditions(&plan(), &start(&["$rounds > 1"]), &[&rounds])
+    let workflow = preconditions(&plan(), &start(&["rounds > 1"]), &[&rounds])
         .unwrap()
         .unwrap();
     assert_eq!(Origin::Workflow, workflow.basis.origin);
@@ -111,7 +111,7 @@ fn preconditions_hold_only_when_every_one_is_true() {
 // recorded raises a data_absent proposal; an unknown one keeps the task waiting.
 #[test]
 fn an_absent_driven_precondition_asks_for_the_data_and_an_unknown_one_waits() {
-    let spec = start(&["$lactate > 2.0"]);
+    let spec = start(&["lactate > 2.0"]);
     assert_eq!(
         Preconditions::DataAbsent,
         preconditions(&plan(), &spec, &[]).unwrap().unwrap().verdict
@@ -127,7 +127,7 @@ fn an_absent_driven_precondition_asks_for_the_data_and_an_unknown_one_waits() {
     let low = value("rounds", "present", Some(json!(0)));
     assert_eq!(
         Preconditions::Wait,
-        preconditions(&plan(), &start(&["$lactate > 2.0", "$rounds > 1"]), &[&low])
+        preconditions(&plan(), &start(&["lactate > 2.0", "rounds > 1"]), &[&low])
             .unwrap()
             .unwrap()
             .verdict,
@@ -146,7 +146,7 @@ fn an_absent_driven_precondition_asks_for_the_data_and_an_unknown_one_waits() {
 #[test]
 fn an_exit_condition_fires_on_true_alone() {
     let exit: ExitSpec = serde_json::from_value(json!({
-        "_type": "EXIT_SPEC", "condition": condition("$lactate > 2.0"),
+        "_type": "EXIT_SPEC", "condition": condition("lactate > 2.0"),
         "interrupting": false, "outcome": "cancelled", "confirmation": "required"
     }))
     .unwrap();
@@ -176,7 +176,7 @@ fn an_exit_condition_fires_on_true_alone() {
 
 fn state_trigger(edge: &str) -> StateTrigger {
     serde_json::from_value(json!({
-        "_type": "STATE_TRIGGER", "condition": condition("$lactate > 2.0"), "edge": edge
+        "_type": "STATE_TRIGGER", "condition": condition("lactate > 2.0"), "edge": edge
     }))
     .unwrap()
 }

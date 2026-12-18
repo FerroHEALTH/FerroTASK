@@ -3,8 +3,8 @@
 
 //! The free variables of an EL tree.
 //!
-//! A free variable is every `$name` and every unscoped `Feature` with no
-//! arguments that no enclosing quantifier binds (`docs/architecture.md`
+//! A free variable is every unscoped `Feature` with no arguments that no
+//! enclosing quantifier binds (`docs/architecture.md`
 //! section 5.1). Our own design: the walk is what the automation policy
 //! classifies a condition by.
 
@@ -32,9 +32,6 @@ struct Walk {
 impl Walk {
     fn visit(&mut self, expr: &Expr) {
         match &expr.kind {
-            ExprKind::BoundVariable(name) => {
-                self.free.insert(name.clone());
-            }
             ExprKind::Feature {
                 scoper: None,
                 name,
@@ -112,6 +109,7 @@ impl Walk {
             | ExprKind::Structure(_)
             | ExprKind::SelfRef
             | ExprKind::ResultRef
+            | ExprKind::BoundVariable(_)
             | ExprKind::TypeRef(_) => {}
         }
     }
@@ -129,10 +127,10 @@ mod tests {
     }
 
     #[test]
-    fn every_dollar_name_is_free() {
+    fn every_unscoped_name_is_free() {
         assert_eq!(
             BTreeSet::from(["bp_diastolic".to_owned(), "bp_systolic".to_owned()]),
-            free("$bp_systolic - $bp_diastolic > 40")
+            free("bp_systolic - bp_diastolic > 40")
         );
     }
 
@@ -140,7 +138,7 @@ mod tests {
     fn a_quantified_name_is_bound_inside_its_condition_only() {
         assert_eq!(
             BTreeSet::from(["doses".to_owned(), "limit".to_owned()]),
-            free("for_all d : $doses ¦ d < $limit")
+            free("for_all d : doses ¦ d < limit")
         );
     }
 
@@ -148,7 +146,7 @@ mod tests {
     fn an_unscoped_feature_outside_a_quantifier_is_free() {
         assert_eq!(
             BTreeSet::from(["d".to_owned(), "doses".to_owned()]),
-            free("(for_all d : $doses ¦ d > 0) and d")
+            free("(for_all d : doses ¦ d > 0) and d")
         );
     }
 
@@ -156,7 +154,7 @@ mod tests {
     fn a_feature_of_a_value_and_a_call_are_no_free_names() {
         assert_eq!(
             BTreeSet::from(["bp".to_owned()]),
-            free("$bp.magnitude > 140")
+            free("bp.magnitude > 140")
         );
     }
 
@@ -164,7 +162,7 @@ mod tests {
     fn every_operand_of_a_ternary_is_walked() {
         assert_eq!(
             BTreeSet::from(["a".to_owned(), "b".to_owned(), "c".to_owned()]),
-            free("$a ? $b : $c")
+            free("a ? b : c")
         );
     }
 }

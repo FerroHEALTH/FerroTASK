@@ -117,7 +117,7 @@
                   "preconditions": [
                     {
                       "_type": "CONTEXT_EXPRESSION",
-                      "expression": "$lactate > 2.0 or $weight > 100.0"
+                      "expression": "lactate > 2.0 or weight > 100.0"
                     }
                   ]
                 }

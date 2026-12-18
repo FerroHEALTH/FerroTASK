@@ -41,7 +41,7 @@ async fn leaving_a_scope_leaves_every_scope_inside_and_disarms_their_arms() {
     .unwrap();
     let inner = arm(&mut tx, id, execution, noon(), "inner").await.unwrap();
     let outer = arm(&mut tx, id, work_plan, noon(), "global").await.unwrap();
-    let expressions = RawValue::from_string("[\"$x > 1\"]".to_owned()).unwrap();
+    let expressions = RawValue::from_string("[\"x > 1\"]".to_owned()).unwrap();
     let subscription = timer::arm_subscription(
         &mut tx,
         &NewSubscription {
@@ -388,7 +388,7 @@ async fn no_arm_outlives_its_scope() {
     }
     let (_postgres, owner) = migrated().await;
     let pool = owner.pool().clone();
-    let expressions = RawValue::from_string("[\"$x\"]".to_owned()).unwrap();
+    let expressions = RawValue::from_string("[\"x\"]".to_owned()).unwrap();
     for seed in 1..=12_u64 {
         let id = instance(&owner).await;
         let (work_plan, _) = plan_scopes(&pool, id).await;

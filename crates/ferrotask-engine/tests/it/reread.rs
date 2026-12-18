@@ -21,7 +21,7 @@ fn context() -> PlanContext {
         .variable("sodium", ElType::Real, Origin::Patient)
         .unwrap();
     builder
-        .boolean_expression("hyperkalaemia", "$potassium > 5.5")
+        .boolean_expression("hyperkalaemia", "potassium > 5.5")
         .unwrap();
     builder.build().unwrap()
 }
@@ -29,9 +29,9 @@ fn context() -> PlanContext {
 #[test]
 fn only_the_armed_conditions_that_read_the_variable_are_re_evaluated() {
     let context = context();
-    let direct = Condition::compile_boolean("$potassium < 3.5", &context).unwrap();
-    let other = Condition::compile_boolean("$sodium > 145.0", &context).unwrap();
-    let through = Condition::compile_boolean("$hyperkalaemia", &context).unwrap();
+    let direct = Condition::compile_boolean("potassium < 3.5", &context).unwrap();
+    let other = Condition::compile_boolean("sodium > 145.0", &context).unwrap();
+    let through = Condition::compile_boolean("hyperkalaemia", &context).unwrap();
     let armed = [
         Armed {
             key: "low",

@@ -370,7 +370,7 @@ fn a_task_execution_takes_the_priority_of_its_task_else_of_its_definition() {
     let mut own = task("own");
     own["priority"] = priority("stat");
     let mut reads = task("reads");
-    reads["priority"] = json!({"_type": "CONTEXT_EXPRESSION", "expression": "$screen_priority"});
+    reads["priority"] = json!({"_type": "CONTEXT_EXPRESSION", "expression": "screen_priority"});
     let body: PlanItem = serde_json::from_value(group(
         "round",
         "parallel",
