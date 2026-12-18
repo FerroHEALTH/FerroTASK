@@ -36,8 +36,9 @@ async fn paged() {
         assert_eq!(StatusCode::CREATED, status, "{loaded}");
     }
     let concept = "org.example.hospital::openEHR-PROC-WORK_PLAN.api_note";
+    // The listing route asks for the `s` permission of the `plan-` family.
     let scope =
-        format!("user/plan-{concept}.v2*.r user/plan-{concept}.v3*.r user/plan-{concept}.v4*.r");
+        format!("user/plan-{concept}.v2*.s user/plan-{concept}.v3*.s user/plan-{concept}.v4*.s");
     let api = api_as(
         &case.stores,
         case.service.clone(),
