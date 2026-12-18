@@ -11,8 +11,9 @@
 )]
 
 use ferrotask_engine::worklist::{
-    Offered, Priority, Viewer, WorklistError, matches, order, party_ref, visible,
+    Offered, Viewer, WorklistError, matches, order, party_ref, visible,
 };
+use ferrotask_tp::priority::Priority;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;

@@ -1106,7 +1106,8 @@ Inline expressions are written in the openEHR Expression Language (LANG
 development, EL), and they mean what the companion CDS draft says an
 expression means. This draft defines no expression semantics of its own;
 it adopts these chapters of the CDS draft (`docs/drafts/cds/openehr_cds.adoc`)
-by reference, so the two drafts can never differ:
+by reference, so the two drafts differ only in the one profile construct
+stated below:
 
 * the EL profile (CDS, "Expressions and types", "The EL profile"): which EL
   constructs an expression may use;
@@ -1136,6 +1137,16 @@ function. Procedures, assignments and any agent call are refused. Every
 expression is type-checked against the context when the definition is
 loaded, and a definition with an expression that does not type-check is
 refused.
+
+One construct differs from the CDS profile, which refuses every terminology
+code in the openEHR form. Where an expression gives a `Terminology_code` of
+the openEHR terminology group `task priority` (`TASK._priority_` and
+`TASK_DEFINITION._priority_`), a code of that group may be written in the
+openEHR form `[openehr::<code>]`, such as `[openehr::urgent]`, with the
+terminology `openehr`, no version and a code among `routine`, `urgent`,
+`asap` and `stat`. Every other code in the openEHR form is refused, there and
+elsewhere. Ground: this draft fixes the group's four codes, which `query_worklist`
+ranks, so a priority names them as written. FerroHEALTH's own design.
 
 Each place this draft evaluates a condition says what `False`, `absent` and
 `unknown` lead to there, so no condition leaves an item waiting without a

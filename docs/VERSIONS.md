@@ -228,8 +228,8 @@ dependency line that names a crate of this table with another version. `ferrohea
 | `ferrohealth-perf` | `0.33.2` | FerroSYS |
 | `ferrohealth-openpgp-pq` | `=0.2.0` | FerroSYS |
 | `ferrohealth-smart` | `0.45.0` | FerroSMART |
-| `ferrohealth-session` | `0.43.0` | FerroSMART |
-| `ferrohealth-ui` | `=0.6.14` | FerroUI |
+| `ferrohealth-session` | `0.44.0` | FerroSMART |
+| `ferrohealth-ui` | `=0.7.0` | FerroUI |
 | `ehds-logging` | `0.50.0` | FerroAUDIT |
 | `ihe-atna` | `0.50.0` | FerroAUDIT |
 | `fhir-types` | `0.10.0` | FerroBRIDGE |

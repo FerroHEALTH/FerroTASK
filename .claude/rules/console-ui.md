@@ -12,20 +12,20 @@ repository FerroHEALTH/FerroUI) is the family's component library and the
 one source of its console design and component rules. Read these first,
 before any console change:
 
-- the consumer guide, [`docs/consoles.md`](https://github.com/FerroHEALTH/FerroUI/blob/v0.6.14/docs/consoles.md):
+- the consumer guide, [`docs/consoles.md`](https://github.com/FerroHEALTH/FerroUI/blob/v0.7.0/docs/consoles.md):
   how a console takes the library, what it keeps local, the top bar's
   search wire, the session's end and how it moves to a new release;
-- the component rules, [`.claude/rules/console-ui.md`](https://github.com/FerroHEALTH/FerroUI/blob/v0.6.14/.claude/rules/console-ui.md):
+- the component rules, [`.claude/rules/console-ui.md`](https://github.com/FerroHEALTH/FerroUI/blob/v0.7.0/.claude/rules/console-ui.md):
   the mandates (§0), the interaction contract (§1), templates and markup,
   modules, forms, tables and paging, accessibility to WCAG 2.2 AA, tokens
   and themes, testing (§10), the script budget (§12) and the catalogs (§13);
-- the reviewed design, [`design/README.md`](https://github.com/FerroHEALTH/FerroUI/blob/v0.6.14/design/README.md)
-  and [`design/COMPONENTS.md`](https://github.com/FerroHEALTH/FerroUI/blob/v0.6.14/design/COMPONENTS.md)
+- the reviewed design, [`design/README.md`](https://github.com/FerroHEALTH/FerroUI/blob/v0.7.0/design/README.md)
+  and [`design/COMPONENTS.md`](https://github.com/FerroHEALTH/FerroUI/blob/v0.7.0/design/COMPONENTS.md)
   (the component IDs, the family rules, the page templates).
 
 **The pin decides the version you read.** The console pins
-`ferrohealth-ui = "=0.6.14"` (root `Cargo.toml`, `docs/VERSIONS.md`), so
-every document above is read at the tag `v0.6.14`, and the links move with
+`ferrohealth-ui = "=0.7.0"` (root `Cargo.toml`, `docs/VERSIONS.md`), so
+every document above is read at the tag `v0.7.0`, and the links move with
 the pin. FerroUI's `design/` is the only design source.
 
 **Nothing FerroUI has or should have is built here.** A missing component,
