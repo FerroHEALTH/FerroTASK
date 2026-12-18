@@ -88,18 +88,28 @@ pub fn type_conforms(sub: &str, sup: &str) -> bool {
 
 /// Checks `source` in `scope` and holds its type to `declared`.
 ///
+/// `openehr_codes` are the codes of the `openehr` terminology the place
+/// expects, which the PROC profile admits in the openEHR form
+/// `[openehr::<code>]` (PROC 2.0.0 draft, "The expression profile"); the
+/// CDS profile admits none, so a CDS module passes an empty slice.
+///
 /// # Errors
 ///
 /// [`ExpressionError`] naming the first refusal, in the order parse,
 /// temporal, quantity and interval forms, profile and names, type.
-pub fn check(source: &str, scope: &Scope, declared: &ElType) -> Result<Checked, ExpressionError> {
+pub fn check(
+    source: &str,
+    scope: &Scope,
+    declared: &ElType,
+    openehr_codes: &[&str],
+) -> Result<Checked, ExpressionError> {
     let tree = parse_expression(source).map_err(|error| ExpressionError {
         at: parse_offset(&error),
         kind: ExpressionErrorKind::Parse(error),
     })?;
     let env = Env::new(scope);
     profile::forms(&tree, &env)?;
-    let reads = profile::screen(&tree, scope)?;
+    let reads = profile::screen(&tree, scope, openehr_codes)?;
     let ty = el::check::check(&tree, &env).map_err(|error| type_error(&error))?;
     if !conforms(&ty, declared, &env) {
         return Err(ExpressionError {

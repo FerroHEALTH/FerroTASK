@@ -30,8 +30,8 @@ use paging::paged;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use ferrotask_engine::worklist::Priority;
 use ferrotask_engine::{perform, phase};
+use ferrotask_tp::priority::Priority;
 use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
 use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
