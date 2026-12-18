@@ -484,7 +484,13 @@ fn deployment_row(locale: &Locale, columns: &[Column; 8], deployment: &Deploymen
         title_cell(None, None, Html::text(&deployment.uid), None),
         cell(version, Html::text(deployment.version.to_string())),
         cell(definition, Html::text(&deployment.definition)),
-        cell(kind, Html::text(tr(locale, kind_name(deployment.kind)))),
+        cell(
+            kind,
+            Html::text(tr(
+                locale,
+                kind_name(deployment.kind, &deployment.definition)
+            ))
+        ),
         cell(
             ceiling,
             or_none(
