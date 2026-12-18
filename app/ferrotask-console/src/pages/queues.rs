@@ -16,7 +16,8 @@
 //! and role (section 11.5). No specification governs the console's pages:
 //! our own design.
 
-use axum::extract::{Form, Query, RawForm};
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{Query, RawForm};
 use axum::response::Response;
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
@@ -42,7 +43,9 @@ use crate::client::CallError;
 use crate::locale::messages::Msg;
 use crate::locale::{tr, tr_with};
 use crate::pages::operations::{Operation, concern, count, operations_sheet, part, refusal_part};
-use crate::pages::{Done, Paged, done, flash, offset_pager, refused, submit, text_input};
+use crate::pages::{
+    Done, Paged, Submitted, done, flash, malformed, offset_pager, refused, submit, text_input,
+};
 use crate::paths::{HALTS, HELD_DECISION, PENDING_RETRY, QUEUES};
 use crate::server::visit::Visit;
 
@@ -74,7 +77,7 @@ enum Refused {
 /// `GET` and `POST /queues`: the depth of every work queue and the
 /// scheduler's health, with the page of the waiting commit points the
 /// pager names.
-pub async fn page(visit: Visit, Form(asked): Form<Paged>) -> Response {
+pub async fn page(visit: Visit, Submitted(asked): Submitted<Paged>) -> Response {
     let shown = flash(&visit.guest);
     draw(&visit, &asked, None, shown).await
 }
@@ -471,14 +474,7 @@ fn refused_in_state(error: &CallError) -> bool {
 pub async fn decide(visit: Visit, RawForm(body): RawForm) -> Response {
     let selection = Selection::read(&body);
     let Some(outcome) = selection.outcome() else {
-        return refused(
-            &visit,
-            &CallError::Refused {
-                status: StatusCode::BAD_REQUEST,
-                violations: Vec::new(),
-                codes: Vec::new(),
-            },
-        );
+        return malformed(&visit);
     };
     if let Some(refusal) = selection.refusal() {
         return draw(&visit, &Paged::default(), Some(refusal), None).await;
@@ -510,7 +506,10 @@ pub async fn decide(visit: Visit, RawForm(body): RawForm) -> Response {
 }
 
 /// `POST /queues/retry`: makes the point the pressed retry names due now.
-pub async fn retry(visit: Visit, Query(retried): Query<Retried>) -> Response {
+pub async fn retry(visit: Visit, retried: Result<Query<Retried>, QueryRejection>) -> Response {
+    let Ok(Query(retried)) = retried else {
+        return malformed(&visit);
+    };
     match visit
         .state()
         .ferrotask()

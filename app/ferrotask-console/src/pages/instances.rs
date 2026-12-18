@@ -13,7 +13,7 @@
 //! own, under `admin-operator.r` and the operator role, which the server
 //! checks. No specification governs the console's pages: our own design.
 
-use axum::extract::{Form, Path};
+use axum::extract::Path;
 use axum::response::Response;
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
@@ -37,7 +37,7 @@ use ferrotask_operator_api::sort::{ExecutionKey, Sort};
 use crate::app::{Drawn, framed_page};
 use crate::locale::messages::Msg;
 use crate::locale::{catalog, tr, tr_with};
-use crate::pages::{Paged, Sorted, form, hidden, offset_pager, refused, submit};
+use crate::pages::{Paged, Sorted, Submitted, form, hidden, offset_pager, refused, submit};
 use crate::paths::{INSTANCES, instance};
 use crate::server::visit::Visit;
 
@@ -129,7 +129,7 @@ async fn fetch(
 /// `GET /` and `POST /`: the page, the size, the sort and the status filter
 /// the pager, a sortable header or the filter form names, the first page of
 /// every execution oldest first when none.
-pub async fn list(visit: Visit, Form(listed): Form<Listed>) -> Response {
+pub async fn list(visit: Visit, Submitted(listed): Submitted<Listed>) -> Response {
     let visit = &visit;
     let locale = visit.locale();
     let paging = Paging::read(listed.page.as_deref(), listed.size.as_deref());
@@ -520,7 +520,11 @@ fn item_row(locale: &Locale, columns: &[Column; 10], item: &ItemExecution) -> Ht
 
 /// `GET` and `POST /instances/{uid}/history`: the page and the size the
 /// pager names, the first page of the execution's events when none.
-pub async fn history(visit: Visit, Path(uid): Path<String>, Form(asked): Form<Paged>) -> Response {
+pub async fn history(
+    visit: Visit,
+    Path(uid): Path<String>,
+    Submitted(asked): Submitted<Paged>,
+) -> Response {
     let (visit, uid) = (&visit, uid.as_str());
     let locale = visit.locale();
     let (paging, offset) = asked.window();
