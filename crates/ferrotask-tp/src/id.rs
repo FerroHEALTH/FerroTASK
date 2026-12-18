@@ -10,41 +10,7 @@
 //! `release-version` and `version-modifier` productions, which this module
 //! reads once for both.
 
-use std::fmt;
-
-/// The class part of a `DEFINITION_ID`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum DefinitionClass {
-    /// `WORK_PLAN`.
-    WorkPlan,
-    /// `TASK_DEFINITION`.
-    TaskDefinition,
-}
-
-impl DefinitionClass {
-    /// Returns the class name as the identifier spells it.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::WorkPlan => "WORK_PLAN",
-            Self::TaskDefinition => "TASK_DEFINITION",
-        }
-    }
-
-    /// The class the identifier spells `text`, `None` for any other text.
-    #[must_use]
-    pub fn named(text: &str) -> Option<Self> {
-        [Self::WorkPlan, Self::TaskDefinition]
-            .into_iter()
-            .find(|class| class.as_str() == text)
-    }
-}
-
-impl fmt::Display for DefinitionClass {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
+use ferrotask_operator_api::definition_class::DefinitionClass;
 
 /// The parts of a complete identifier both grammars share.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,14 +80,7 @@ pub enum IdError {
 /// [`IdError`] naming the first part the `definition-id` production refuses.
 pub fn definition_id(value: &str) -> Result<DefinitionIdParts, IdError> {
     let (namespace, rest) = split_namespace(value)?;
-    let rest = rest.strip_prefix("openEHR-PROC-").ok_or(IdError::Class)?;
-    let (class, rest) = if let Some(rest) = rest.strip_prefix("WORK_PLAN.") {
-        (DefinitionClass::WorkPlan, rest)
-    } else if let Some(rest) = rest.strip_prefix("TASK_DEFINITION.") {
-        (DefinitionClass::TaskDefinition, rest)
-    } else {
-        return Err(IdError::Class);
-    };
+    let (class, rest) = DefinitionClass::split(rest).ok_or(IdError::Class)?;
     let (concept, version) = split_version(rest)?;
     if !is_concept_id(concept) {
         return Err(IdError::Concept);
@@ -378,16 +337,6 @@ mod tests {
         }
         for refused in ["", "s", "1ab", "_ab", "sepsis.bundle", "sepsis bundle"] {
             assert!(!is_concept_id(refused), "{refused}");
-        }
-    }
-
-    #[test]
-    fn a_class_reads_only_as_the_identifier_spells_it() {
-        for class in [DefinitionClass::WorkPlan, DefinitionClass::TaskDefinition] {
-            assert_eq!(Some(class), DefinitionClass::named(class.as_str()));
-        }
-        for refused in ["work_plan", "TASK", "DECISION_MODULE", ""] {
-            assert_eq!(None, DefinitionClass::named(refused), "{refused}");
         }
     }
 }

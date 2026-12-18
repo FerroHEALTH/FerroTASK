@@ -26,7 +26,8 @@ use crate::card_text::placeholders;
 use crate::check::data::generation;
 use crate::check::{Ctx, items};
 use crate::refusal::LoadCode;
-use ferrotask_tp::id::{DefinitionClass, definition_id};
+use ferrotask_operator_api::definition_class::DefinitionClass;
+use ferrotask_tp::id::definition_id;
 
 /// The summary length CDS Hooks admits is under 140 characters (master09,
 /// `CARD_DEFINITION`).

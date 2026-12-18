@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 
+use ferrotask_operator_api::definition_class::DefinitionClass;
 use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_operator_api::sort::{DefinitionKey, Key as _};
@@ -18,7 +19,6 @@ use ferrotask_store::library::Filter;
 use ferrotask_store::lifecycle::{self, Move};
 use ferrotask_store::store::Store;
 use ferrotask_store::upload::{TemplateFormat, Upload, UploadedTemplate, upload};
-use ferrotask_tp::id::DefinitionClass;
 
 use crate::journal_sink::{POLICY, UNREAD, application, highest, keyring, sink};
 use crate::support::{Served, admitted, application_store, login_as, migrated};

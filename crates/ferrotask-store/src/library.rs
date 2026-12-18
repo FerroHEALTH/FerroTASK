@@ -26,10 +26,10 @@ use sqlx::PgConnection;
 
 use crate::artefact::{ApprovalState, ArtefactError, state};
 use crate::page::{self, Window};
+use ferrotask_operator_api::definition_class::DefinitionClass;
 use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_operator_api::sort::{DefinitionKey, Sort};
-use ferrotask_tp::id::DefinitionClass;
 
 /// An artefact as its upload stored it, with its approval state.
 #[derive(Clone, PartialEq, Eq)]

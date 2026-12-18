@@ -20,7 +20,8 @@ homepage.workspace = true
 authors.workspace = true
 
 [dependencies]
-# The five lifecycle states a definition's description names.
+# The five lifecycle states a definition's description names, and the
+# class its identifier names.
 ferrotask-operator-api = { path = "../ferrotask-operator-api", version = "0.0.0" }
 fluent-uri.workspace = true
 hex.workspace = true
