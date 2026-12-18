@@ -515,7 +515,7 @@ task-definition-no-users = No loaded plan uses this definition.
 # The artefacts page.
 artefacts = Artefacts
 # The line under the artefacts page's title.
-artefacts-lead = The work plan definitions and decision modules your grant covers, in upload order unless you sort them.
+artefacts-lead = The work plan definitions, task definitions and decision modules your grant covers, in upload order unless you sort them.
 # The accessible name of the artefacts pager.
 artefacts-pager = Artefacts pages
 # The rows of the artefacts listing.
