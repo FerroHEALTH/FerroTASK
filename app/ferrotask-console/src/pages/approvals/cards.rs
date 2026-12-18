@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The forms of an artefact's page in its approval state.
+//! The forms of an artefact's Approvals and Automation tabs in its approval
+//! state, each a part of the tab's panel, a refused field drawn with its
+//! error under it.
 
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
@@ -10,7 +12,7 @@ use ferrohealth_ui::tone::Tone;
 use ferrohealth_ui::view::button::Variant;
 use ferrohealth_ui::view::form::{Field, chip_choices};
 use ferrohealth_ui::view::notice::{Announce, notice_text};
-use ferrohealth_ui::view::surface::{Container, card, card_action, titled_panel};
+use ferrohealth_ui::view::surface::card_action;
 use ferrotask_operator_api::artefact::{
     ApprovalRecord, ApprovalState, Artefact, Grant, LoadReport,
 };
@@ -19,19 +21,37 @@ use ferrotask_operator_api::settings::schema::ArtefactKind;
 
 use crate::locale::messages::Msg;
 use crate::locale::tr;
-use crate::pages::artefacts::Refusal;
+use crate::pages::definition::{Refusal, field_error};
+use crate::pages::operations::part;
 use crate::pages::{form, hidden, select_input, submit, text_input};
 use crate::paths::{ArtefactChange, artefact_change, artefact_compare};
 
 use super::{RETIREMENT_REASON, RETIREMENT_RISK, confirmations, grantable, in_force};
 
-/// Returns the forms of the artefact `id` in its approval state.
+/// Returns the forms of the Approvals tab of the artefact `id`.
 ///
-/// A draft offers its approval, and an approved one its grant, the
-/// withdrawals and its retirement, the fields a refused form posted drawn
-/// again from `kept`. A retired artefact offers none.
+/// A draft offers its approval and an approved one its retirement, the
+/// fields a refused form posted drawn again from `kept`. A retired artefact
+/// offers none.
 #[must_use]
-pub fn forms(
+pub fn approval_forms(
+    locale: &Locale,
+    id: &str,
+    artefact: &Artefact,
+    report: &LoadReport,
+    kept: Option<&Refusal>,
+) -> Html {
+    match artefact.approval_state {
+        ApprovalState::Draft => approval_part(locale, id, report, kept),
+        ApprovalState::Approved => retirement_part(locale, id, kept),
+        ApprovalState::Retired => Html::empty(),
+    }
+}
+
+/// Returns the forms of the Automation tab of the artefact `id`: the grant
+/// of an approved artefact and the withdrawal of each grant in force.
+#[must_use]
+pub fn automation_forms(
     locale: &Locale,
     id: &str,
     artefact: &Artefact,
@@ -39,11 +59,9 @@ pub fn forms(
     kept: Option<&Refusal>,
 ) -> Html {
     match artefact.approval_state {
-        ApprovalState::Draft => approval_card(locale, id, report, kept),
-        ApprovalState::Approved => grant_card(locale, id, artefact.kind, report, kept)
-            .then(withdrawals(locale, id, &in_force(records)))
-            .then(retirement_card(locale, id, kept)),
-        ApprovalState::Retired => Html::empty(),
+        ApprovalState::Approved => grant_part(locale, id, artefact.kind, report, kept)
+            .then(withdrawals(locale, id, &in_force(records))),
+        ApprovalState::Draft | ApprovalState::Retired => Html::empty(),
     }
 }
 
@@ -52,13 +70,31 @@ fn value<'a>(kept: Option<&'a Refusal>, name: &str) -> &'a str {
     kept.and_then(|kept| kept.kept(name)).unwrap_or_default()
 }
 
-/// A text field `id` named `name` labelled `label`, holding `value`.
-fn line(locale: &Locale, (id, name): (&str, &str), label: Msg, value: &str) -> Html {
-    Field::new(id, tr(locale, label)).view(text_input(id, name, value, true))
+/// A text field `id` named `name` labelled `label`, holding the value
+/// `kept` holds for it and its error when `kept` refused it.
+fn line(locale: &Locale, (id, name): (&str, &str), label: Msg, kept: Option<&Refusal>) -> Html {
+    let error = field_error(locale, kept, (id, name));
+    let invalid = error.is_some();
+    let field = Field::new(id, tr(locale, label));
+    let field = match error {
+        Some(error) => field.after(error),
+        None => field,
+    };
+    field.view(text_input(id, name, value(kept, name), (true, invalid)))
+}
+
+/// `choices` with the error `kept` names on the field `name` after them.
+fn checked(
+    locale: &Locale,
+    choices: Html,
+    (id, name): (&str, &str),
+    kept: Option<&Refusal>,
+) -> Html {
+    choices.then(field_error(locale, kept, (id, name)).unwrap_or_else(Html::empty))
 }
 
 /// The approval form of a draft artefact.
-fn approval_card(locale: &Locale, id: &str, report: &LoadReport, kept: Option<&Refusal>) -> Html {
+fn approval_part(locale: &Locale, id: &str, report: &LoadReport, kept: Option<&Refusal>) -> Html {
     let chips = confirmations(report)
         .iter()
         .map(|each| (each.key(), each.words()))
@@ -66,33 +102,42 @@ fn approval_card(locale: &Locale, id: &str, report: &LoadReport, kept: Option<&R
     let confirm = if chips.is_empty() {
         Html::empty()
     } else {
-        chip_choices("confirmed", tr(locale, Msg::ConfirmClasses), chips, &[])
+        checked(
+            locale,
+            chip_choices("confirmed", tr(locale, Msg::ConfirmClasses), chips, &[]),
+            ("confirmed", "confirmed"),
+            kept,
+        )
     };
-    titled_panel(
+    part(
+        locale,
         tr(locale, Msg::ApproveTitle),
-        card_action(artefact_compare(id), tr(locale, Msg::CompareReview)),
-        Container::PanelBody.wrap(form(
+        Some(card_action(
+            artefact_compare(id),
+            tr(locale, Msg::CompareReview),
+        )),
+        form(
             &artefact_change(id, ArtefactChange::Approval),
             confirm
                 .then(line(
                     locale,
                     ("approval-reason", "reason"),
                     Msg::Reason,
-                    value(kept, "reason"),
+                    kept,
                 ))
                 .then(line(
                     locale,
                     ("approval-risk", "risk_reference"),
                     Msg::RiskReference,
-                    value(kept, "risk_reference"),
+                    kept,
                 ))
                 .then(submit(Variant::Primary, &tr(locale, Msg::Approve), None)),
-        )),
+        ),
     )
 }
 
 /// The grant form of an approved artefact of `kind`.
-fn grant_card(
+fn grant_part(
     locale: &Locale,
     id: &str,
     kind: ArtefactKind,
@@ -108,16 +153,26 @@ fn grant_card(
             if outputs.is_empty() {
                 return Html::empty();
             }
-            chip_choices("covered", tr(locale, Msg::GrantOutputs), outputs, &[])
+            checked(
+                locale,
+                chip_choices("covered", tr(locale, Msg::GrantOutputs), outputs, &[]),
+                ("covered", "covered"),
+                kept,
+            )
         }
-        ArtefactKind::Tp => Field::new("grant-tasks", tr(locale, Msg::GrantTasks))
-            .help(tr(locale, Msg::GrantTasksHelp))
-            .view(text_input(
-                "grant-tasks",
-                "tasks",
-                value(kept, "tasks"),
-                true,
-            )),
+        ArtefactKind::Tp => {
+            let error = field_error(locale, kept, ("grant-tasks", "covered"));
+            let invalid = error.is_some();
+            Field::new("grant-tasks", tr(locale, Msg::GrantTasks))
+                .help(tr(locale, Msg::GrantTasksHelp))
+                .after(error.unwrap_or_else(Html::empty))
+                .view(text_input(
+                    "grant-tasks",
+                    "tasks",
+                    value(kept, "tasks"),
+                    (true, invalid),
+                ))
+        }
     };
     let mut art22 = vec![("", tr(locale, Msg::NoChoice))];
     art22.extend(
@@ -131,50 +186,39 @@ fn grant_card(
             .iter()
             .map(|ground| (ground.as_str(), tr(locale, art9_words(*ground)))),
     );
-    let basis = Field::new("grant-art22", tr(locale, Msg::Art22Ground))
-        .view(select_input(
-            "grant-art22",
-            "art22",
-            &art22,
-            value(kept, "art22"),
-        ))
-        .then(
-            Field::new("grant-art9", tr(locale, Msg::Art9Ground)).view(select_input(
-                "grant-art9",
-                "art9",
-                &art9,
-                value(kept, "art9"),
-            )),
-        )
+    let ground = |(id, name): (&str, &str), label: Msg, options: &[(&str, String)]| {
+        Field::new(id, tr(locale, label))
+            .after(field_error(locale, kept, (id, name)).unwrap_or_else(Html::empty))
+            .view(select_input(id, name, options, value(kept, name)))
+    };
+    let basis = ground(("grant-art22", "art22"), Msg::Art22Ground, &art22)
+        .then(ground(("grant-art9", "art9"), Msg::Art9Ground, &art9))
         .then(line(
             locale,
             ("grant-measures", "measures_reference"),
             Msg::MeasuresReference,
-            value(kept, "measures_reference"),
+            kept,
         ))
         .then(line(
             locale,
             ("grant-assessment", "assessment_reference"),
             Msg::AssessmentReference,
-            value(kept, "assessment_reference"),
+            kept,
         ));
-    card(
+    part(
+        locale,
         tr(locale, Msg::GrantTitle),
+        None,
         form(
             &artefact_change(id, ArtefactChange::Grant),
             covers
                 .then(basis)
-                .then(line(
-                    locale,
-                    ("grant-reason", "reason"),
-                    Msg::Reason,
-                    value(kept, "reason"),
-                ))
+                .then(line(locale, ("grant-reason", "reason"), Msg::Reason, kept))
                 .then(line(
                     locale,
                     ("grant-risk", "risk_reference"),
                     Msg::RiskReference,
-                    value(kept, "risk_reference"),
+                    kept,
                 ))
                 .then(submit(
                     Variant::Primary,
@@ -186,22 +230,24 @@ fn grant_card(
 }
 
 /// The retirement form of an approved artefact.
-fn retirement_card(locale: &Locale, id: &str, kept: Option<&Refusal>) -> Html {
-    card(
+fn retirement_part(locale: &Locale, id: &str, kept: Option<&Refusal>) -> Html {
+    part(
+        locale,
         tr(locale, Msg::RetireTitle),
+        None,
         notice_text(Tone::Warn, Announce::Status, tr(locale, Msg::RetireLead)).then(form(
             &artefact_change(id, ArtefactChange::Retirement),
             line(
                 locale,
                 ("retirement-reason", RETIREMENT_REASON),
                 Msg::Reason,
-                value(kept, RETIREMENT_REASON),
+                kept,
             )
             .then(line(
                 locale,
                 ("retirement-risk", RETIREMENT_RISK),
                 Msg::RiskReference,
-                value(kept, RETIREMENT_RISK),
+                kept,
             ))
             .then(submit(
                 Variant::Danger,
@@ -259,7 +305,7 @@ fn withdrawals(locale: &Locale, id: &str, grants: &[&Grant]) -> Html {
                 form(
                     &artefact_change(id, ArtefactChange::Withdrawal),
                     hidden("grant", &grant.uid)
-                        .then(line(locale, (&reason_id, "reason"), Msg::Reason, ""))
+                        .then(line(locale, (&reason_id, "reason"), Msg::Reason, None))
                         .then(submit(
                             Variant::Danger,
                             &tr(locale, Msg::WithdrawGrant),
@@ -275,5 +321,10 @@ fn withdrawals(locale: &Locale, id: &str, grants: &[&Grant]) -> Html {
         Body::Rows(Html::join(rows))
     };
     let caption = tr(locale, Msg::GrantsInForce);
-    data_table(DataTable::new(&caption, &columns, body))
+    part(
+        locale,
+        caption.clone(),
+        None,
+        data_table(DataTable::new(&caption, &columns, body)),
+    )
 }

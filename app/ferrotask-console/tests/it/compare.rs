@@ -138,7 +138,10 @@ async fn a_version_the_server_does_not_hold_is_not_found() {
 async fn the_approval_card_links_to_the_comparison() {
     let (console, cookie) = seeded().await;
     let (_, body) = console
-        .get(&format!("/definitions/{}", encoded(STROKE)), &cookie)
+        .get(
+            &format!("/definitions/{}/approvals", encoded(STROKE)),
+            &cookie,
+        )
         .await;
     assert!(
         body.contains(&format!("href=\"{}\"", compare(STROKE, None))),

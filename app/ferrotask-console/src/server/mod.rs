@@ -45,8 +45,8 @@ use crate::config::settings::Settings;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
 use crate::pages::{
-    approvals, artefacts, authoring, compare, halts, instances, lifecycle, operations, preferences,
-    queues, settings, task_definitions,
+    approvals, artefacts, authoring, compare, definition, halts, instances, lifecycle, operations,
+    preferences, queues, settings, task_definitions,
 };
 use crate::paths::{self, Page};
 
@@ -261,7 +261,10 @@ fn page_handlers(page: Page) -> MethodRouter {
         Page::Setting => get(settings::group).post(settings::propose),
         Page::Halts => get(halts::page),
         Page::Artefacts => get(artefacts::list).post(artefacts::list),
-        Page::Artefact => get(artefacts::artefact),
+        Page::Artefact
+        | Page::ArtefactApprovals
+        | Page::ArtefactAutomation
+        | Page::ArtefactHistory => get(definition::page),
         Page::ArtefactEdit => get(authoring::edit),
         Page::ArtefactCompare => get(compare::page).post(compare::page),
         Page::TaskDefinitions => get(task_definitions::list).post(task_definitions::list),
@@ -329,22 +332,22 @@ fn actions() -> [(&'static str, Option<Page>, MethodRouter); 17] {
         ),
         (
             paths::ARTEFACT_APPROVAL,
-            Some(Page::Artefact),
+            Some(Page::ArtefactApprovals),
             post(approvals::posting::approve),
         ),
         (
             paths::ARTEFACT_GRANT,
-            Some(Page::Artefact),
+            Some(Page::ArtefactAutomation),
             post(approvals::posting::grant),
         ),
         (
             paths::ARTEFACT_WITHDRAWAL,
-            Some(Page::Artefact),
+            Some(Page::ArtefactAutomation),
             post(approvals::posting::withdraw),
         ),
         (
             paths::ARTEFACT_RETIREMENT,
-            Some(Page::Artefact),
+            Some(Page::ArtefactApprovals),
             post(approvals::posting::retire),
         ),
         (paths::PREFERENCE, None, post(crate::preferences::choose)),

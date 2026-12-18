@@ -3467,16 +3467,16 @@ no access record: a module's test case compositions are what the author types
 or uploads, synthetic (CDS master11, `Inv_no_patient_data`), and no form
 reads the CDR. The list filters by kind and lifecycle state (#1295).
 
-- **The definition page** (#1289, planned): tabs Overview, Approvals,
-  Automation and History over the state, hash, authors, approvers, grants and
-  load report. A Next step card names the one move the state allows; More
-  offers only `set_lifecycle_state`'s moves (to `rejected`, to `deprecated`),
-  and a retired artefact none. The approve dialog links to the comparison
-  with the last published version and warns an author `description` names;
-  the server's check decides (10.2). The grant flow offers only what a grant
-  covers (a module's `score` outputs, a work plan's patient-derived task
-  priorities), names the never-unattended classes (10.4), and asks the
-  controller's four recorded facts and the risk reference (10.2).
+- **The definition page** (#1289): tabs Overview, Approvals, Automation and
+  History over the state, hash, authors, approvers, grants, load report and
+  versions. A Next step card names the one move the state allows; More offers
+  only `set_lifecycle_state`'s moves (to `rejected`, to `deprecated`), each
+  confirmed, and a retired artefact none. Planned: the approve dialog links to
+  the comparison with the last published version and warns an author
+  `description` names; the server's check decides (10.2). The grant flow offers
+  only what a grant covers (a module's `score` outputs, a work plan's
+  patient-derived task priorities), names the never-unattended classes (10.4),
+  and asks the controller's four recorded facts and the risk reference (10.2).
 - **Versions.** The console authors `development` and `release_candidate`
   versions only, and a loaded one never changes (PROC 2.0.0 draft,
   "Versioning"): a save or a modifier move is a new load under the state's

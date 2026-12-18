@@ -70,7 +70,7 @@ async fn a_draft_offers_its_approval_with_each_class_to_confirm() {
     let artefact = draft();
     artefact.mount(&console).await;
     let cookie = console.sign_in("Approver One", FIRST_TOKEN).await;
-    let (response, body) = console.get(&artefact.page(), &cookie).await;
+    let (response, body) = console.get(&artefact.tab("approvals"), &cookie).await;
     assert_eq!(StatusCode::OK, response.status());
     assert!(body.contains("Approve this version"));
     assert!(body.contains("synthetic_score: score"));
@@ -103,7 +103,7 @@ async fn an_approval_confirms_every_class_the_report_names() {
         .await;
     assert_eq!(StatusCode::SEE_OTHER, response.status());
     assert_eq!(
-        format!("{}?done=recorded", artefact.page()),
+        format!("{}?done=recorded", artefact.tab("approvals")),
         location(&response)
     );
 }
@@ -183,7 +183,7 @@ async fn an_approved_module_offers_its_grant_and_the_withdrawal_of_each_grant_in
     let artefact = approved();
     artefact.mount(&console).await;
     let cookie = console.sign_in("Approver One", FIRST_TOKEN).await;
-    let (response, body) = console.get(&artefact.page(), &cookie).await;
+    let (response, body) = console.get(&artefact.tab("automation"), &cookie).await;
     assert_eq!(StatusCode::OK, response.status());
     assert!(body.contains("Record an automation grant"));
     assert!(
@@ -203,6 +203,12 @@ async fn an_approved_module_offers_its_grant_and_the_withdrawal_of_each_grant_in
         "a withdrawn grant is not offered"
     );
     assert!(
+        !body.contains(GRANT_REASON),
+        "a reason a person wrote is not drawn"
+    );
+    let (response, body) = console.get(&artefact.tab("approvals"), &cookie).await;
+    assert_eq!(StatusCode::OK, response.status());
+    assert!(
         !body.contains("Approve this version"),
         "an approved artefact is not approved again"
     );
@@ -218,10 +224,16 @@ async fn a_retired_artefact_offers_no_approval_or_grant() {
     let artefact = Fixture::module("1.0.0", "deprecated", ApprovalState::Retired);
     artefact.mount(&console).await;
     let cookie = console.sign_in("Approver One", FIRST_TOKEN).await;
-    let (response, body) = console.get(&artefact.page(), &cookie).await;
-    assert_eq!(StatusCode::OK, response.status());
-    assert!(!body.contains("Approve this version"));
-    assert!(!body.contains("Record an automation grant"));
+    for page in [
+        artefact.page(),
+        artefact.tab("approvals"),
+        artefact.tab("automation"),
+    ] {
+        let (response, body) = console.get(&page, &cookie).await;
+        assert_eq!(StatusCode::OK, response.status(), "{page}");
+        assert!(!body.contains("Approve this version"), "{page}");
+        assert!(!body.contains("Record an automation grant"), "{page}");
+    }
 }
 
 /// The body of a grant with the whole basis, its `OUTPUTS` and `TASKS` to fill.
@@ -260,7 +272,7 @@ async fn a_grant_records_its_outputs_and_the_controller_s_basis() {
         .await;
     assert_eq!(StatusCode::SEE_OTHER, response.status());
     assert_eq!(
-        format!("{}?done=granted", artefact.page()),
+        format!("{}?done=granted", artefact.tab("automation")),
         location(&response)
     );
 }
@@ -413,7 +425,7 @@ async fn withdrawing_a_grant_names_the_tag_of_the_grant_in_force() {
         .await;
     assert_eq!(StatusCode::SEE_OTHER, response.status());
     assert_eq!(
-        format!("{}?done=ungranted", artefact.page()),
+        format!("{}?done=ungranted", artefact.tab("automation")),
         location(&response)
     );
 }
@@ -492,7 +504,7 @@ async fn a_withdrawal_of_a_grant_no_longer_in_force_answers_the_stale_flash() {
         .await;
     assert_eq!(StatusCode::SEE_OTHER, response.status());
     assert_eq!(
-        format!("{}?done=stale", artefact.page()),
+        format!("{}?done=stale", artefact.tab("automation")),
         location(&response)
     );
 }

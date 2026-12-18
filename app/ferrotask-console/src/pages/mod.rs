@@ -42,6 +42,7 @@ pub mod approvals;
 pub mod artefacts;
 pub mod authoring;
 pub mod compare;
+pub mod definition;
 pub mod halts;
 pub mod instances;
 pub mod lifecycle;
@@ -479,12 +480,21 @@ pub fn form(action: &str, body: Html) -> Html {
     ))
 }
 
-/// A one-line text input `id`, named `name`, holding `value`.
+/// A one-line text input `id`, named `name`, holding `value`, marked
+/// invalid and described by its error line when `invalid`.
 #[must_use]
-pub fn text_input(id: &str, name: &str, value: &str, required: bool) -> Html {
+pub fn text_input(id: &str, name: &str, value: &str, (required, invalid): (bool, bool)) -> Html {
     let required = if required { " required" } else { "" };
+    let invalid = if invalid {
+        format!(
+            " aria-invalid=\"true\" aria-describedby=\"{}\"",
+            Html::text(ferrohealth_ui::view::form::error_id(id))
+        )
+    } else {
+        String::new()
+    };
     Html::raw(format!(
-        "<input id=\"{}\" name=\"{}\" type=\"text\" class=\"{}\" value=\"{}\"{required}>",
+        "<input id=\"{}\" name=\"{}\" type=\"text\" class=\"{}\" value=\"{}\"{required}{invalid}>",
         Html::text(id),
         Html::text(name),
         ferrohealth_ui::view::form::INPUT,

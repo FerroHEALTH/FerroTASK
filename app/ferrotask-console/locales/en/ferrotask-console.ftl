@@ -612,7 +612,63 @@ state-approved = Approved
 # A retired artefact.
 state-retired = Retired
 # The line under an artefact's title.
-artefact-lead = The artefact's approvals, grants and load report. A reason a person wrote is not shown.
+artefact-lead = A version of a work plan, task definition or decision module: its state, approvals, automation and history. A reason a person wrote is not shown.
+# The accessible name of the tabs of an artefact's page.
+artefact-tabs = Sections of this version
+# The tab of an artefact's facts.
+tab-overview = Overview
+# The tab of an artefact's approval records.
+tab-approvals = Approvals
+# The tab of an artefact's load report and grants.
+tab-automation = Automation
+# The tab of an artefact's versions and dated records.
+tab-history = History
+# The trigger of the More menu on an artefact's page.
+definition-more = More
+# The card of the one move an artefact waits for, when its state does not read.
+next-step-title = Next step
+# The next step of a development version.
+next-release-candidate = Next step: load it as a release candidate
+# What loading a release candidate needs.
+next-release-candidate-line = It needs a version label of the form 1.2.0-rc.1, and its content passes the load checks again.
+# The next step of a release candidate.
+next-publish = Next step: a trusted signer publishes it
+# What publishing needs.
+next-publish-line = It needs a signer outside FerroTASK to run ferrotask artefact sign over this digest, and the signed version they write loaded here.
+# The next step of a published version not yet approved.
+next-approve = Next step: approve it
+# What an approval needs.
+next-approve-line = It needs a clinical approver who is no author, uploader or deployer to confirm the action class of every output and operation.
+# The state of a published and approved version.
+next-deploy = Ready to deploy
+# What a published and approved version waits for.
+next-deploy-line = It is published and approved. A deployment in Operations puts it to use.
+# The state of a retired version.
+next-retired = Retired
+# The state of a deprecated or rejected version.
+next-ended = No next step
+# The summary of the other move of a release candidate.
+next-other-move = Other move: back to development
+# The link from the next step to the Approvals tab.
+open-approvals = Open approvals
+# The question before a version is rejected.
+reject-question = Reject this version?
+# What rejecting a version does.
+reject-message = It moves to rejected and stays readable. No move is made from rejected, so a new version starts again from development.
+# The question before a version is deprecated.
+deprecate-question = Deprecate this version?
+# What deprecating a version does.
+deprecate-message = It moves to deprecated and stays readable. No move is made from deprecated.
+# A lifecycle state that does not read.
+state-unread = Not read
+# The section of the other loaded versions of an artefact.
+other-versions = Other versions
+# An artefact with no other loaded version.
+no-other-version = No other version of this artefact is loaded.
+# The section of the dated records of a version.
+version-records = Records of this version
+# The record of a version's upload.
+event-uploaded = Uploaded
 # The table of approval records.
 approval-records = Approvals and grants
 # No approval record.

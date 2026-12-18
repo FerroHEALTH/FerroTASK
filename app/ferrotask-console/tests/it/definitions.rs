@@ -111,10 +111,13 @@ pub(crate) async fn mount_definitions(console: &Console, token: &str) {
 }
 
 /// The pages of the definitions area.
-pub(crate) fn pages() -> [String; 2] {
+pub(crate) fn pages() -> [String; 5] {
     [
         String::from("/definitions"),
         format!("/definitions/{MODULE}"),
+        format!("/definitions/{MODULE}/approvals"),
+        format!("/definitions/{MODULE}/automation"),
+        format!("/definitions/{MODULE}/history"),
     ]
 }
 
@@ -151,11 +154,19 @@ async fn an_artefact_draws_its_approvals_grants_and_load_report() {
     mount_definitions(&console, FIRST_TOKEN).await;
     let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
     let (response, body) = console
-        .get(&format!("/definitions/{MODULE}"), &cookie)
+        .get(&format!("/definitions/{MODULE}/approvals"), &cookie)
         .await;
     assert_eq!(StatusCode::OK, response.status());
     assert!(body.contains("synthetic-approver"), "the approver is drawn");
     assert!(body.contains("Automation grant"), "the grant is drawn");
+    assert!(
+        !body.contains(REASON),
+        "a reason a person wrote is not drawn"
+    );
+    let (response, body) = console
+        .get(&format!("/definitions/{MODULE}/automation"), &cookie)
+        .await;
+    assert_eq!(StatusCode::OK, response.status());
     assert!(body.contains("Grantable"), "the handling is drawn");
     assert!(
         !body.contains(REASON),
@@ -192,7 +203,7 @@ async fn an_approval_covers_the_action_classes_it_confirms() {
     }
     let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
     let (response, body) = console
-        .get(&format!("/definitions/{MODULE}"), &cookie)
+        .get(&format!("/definitions/{MODULE}/approvals"), &cookie)
         .await;
     assert_eq!(StatusCode::OK, response.status());
     assert!(
@@ -219,7 +230,7 @@ async fn a_refused_load_report_draws_each_refusal() {
         .await;
     let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
     let (response, body) = console
-        .get(&format!("/definitions/{MODULE}"), &cookie)
+        .get(&format!("/definitions/{MODULE}/automation"), &cookie)
         .await;
     assert_eq!(StatusCode::OK, response.status());
     assert!(body.contains("/outputs/0 synthetic refusal"));
