@@ -16,32 +16,42 @@ use axum::extract::Form;
 use axum::response::Response;
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
+use ferrohealth_ui::icon::Glyph;
 use ferrohealth_ui::query::SIZE_KEY;
 use ferrohealth_ui::table::model::Paging;
 use ferrohealth_ui::table::view::{Body, Column, DataTable, Shape, cell, data_table, title_cell};
 use ferrohealth_ui::tone::Tone;
-use ferrohealth_ui::view::action::ActionGroup;
+use ferrohealth_ui::view::action::{ActionGroup, action_button};
+use ferrohealth_ui::view::action_menu::{Act, Action};
 use ferrohealth_ui::view::button::{Variant, link_button};
+use ferrohealth_ui::view::dialog::{ConfirmForm, Confirmation, Stakes, confirm_dialog};
 use ferrohealth_ui::view::layout::{Gap, stack_at};
 use ferrohealth_ui::view::notice::{Announce, notice_text};
+use ferrohealth_ui::view::refusal::issue_list;
 use ferrohealth_ui::view::state::{Mark, state};
 use ferrohealth_ui::view::surface::{Header, card, definitions, or_none, page_heading};
+use ferrohealth_ui::view::tabs::{Tab, binder};
+use ferrohealth_ui::view::toast::Flash;
 use ferrotask_operator_api::governance::{ArtefactRate, DeploymentSummary, OperatorAction};
+use ferrotask_operator_api::settings::change::Current;
+use ferrotask_operator_api::settings::schema::Automation;
 use ferrotask_operator_api::settings::{Group, GroupValue, typed};
 use ferrotask_operator_api::sort::{ActionKey, DeploymentKey, RateKey};
 use http::StatusCode;
 
 use crate::app::{Drawn, framed_page};
-use crate::client::CallError;
+use crate::client::{CallError, Proposed, Violation};
 use crate::locale::messages::Msg;
 use crate::locale::tr;
 use crate::pages::artefacts::kind_name;
-use crate::pages::{Paged, offset_pager, refused};
-use crate::paths::{AUDIT, DEPLOYMENTS, RATES};
+use crate::pages::settings::refused_fields;
+use crate::pages::{Done, Paged, done, flash, hidden, offset_pager, refused, submit};
+use crate::paths::{AUDIT, AUTOMATION_SWITCH, DEPLOYMENTS, Page, RATES};
 use crate::server::visit::Visit;
 
-/// The page heading titled `title` with the line `lead` under it.
-pub(super) fn heading(locale: &Locale, title: Msg, lead: String) -> Html {
+/// The page heading titled `title` with the line `lead` under it and the
+/// page's `actions`.
+pub(super) fn heading(locale: &Locale, title: Msg, lead: String, actions: ActionGroup) -> Html {
     page_heading(
         locale,
         Header {
@@ -49,7 +59,36 @@ pub(super) fn heading(locale: &Locale, title: Msg, lead: String) -> Html {
             subtitle: Some(lead.into()),
             ..Header::default()
         },
-        ActionGroup::default(),
+        actions,
+    )
+}
+
+/// The pages of the operations sub-navigation, in its order.
+const OPERATIONS: [(Page, Msg); 5] = [
+    (Page::Queues, Msg::Queues),
+    (Page::Deployments, Msg::Deployments),
+    (Page::Halts, Msg::Halts),
+    (Page::Rates, Msg::Rates),
+    (Page::Audit, Msg::Audit),
+];
+
+/// The operations page `current` under its `heading`: the operations
+/// sub-navigation, the page's own tab marked `aria-current`, joined to
+/// `panel`.
+pub(super) fn operations_sheet(locale: &Locale, current: Page, heading: Html, panel: Html) -> Html {
+    let tabs = OPERATIONS
+        .iter()
+        .map(|(page, words)| Tab::new(page.route(), page.route(), tr(locale, *words)))
+        .collect();
+    stack_at(
+        Gap::Loose,
+        heading.then(binder(
+            locale,
+            tr(locale, Msg::OperationsNavigation),
+            tabs,
+            current.route(),
+            stack_at(Gap::Loose, panel),
+        )),
     )
 }
 
@@ -70,10 +109,26 @@ pub(super) fn concern(value: i64) -> Html {
     state(mark, value.to_string(), None)
 }
 
+/// The dialog that proposes turning `unattended_clinical` on.
+const SWITCH_ON_DIALOG: &str = "automation-on";
+
 /// `GET` and `POST /deployments`: the page of the deployments the pager
 /// names in the order the sortable headers post, with the automation
-/// policy in force.
+/// policy in force and its switch.
 pub async fn deployments(visit: Visit, Form(asked): Form<Paged>) -> Response {
+    let shown = flash(&visit.guest);
+    draw_deployments(&visit, &asked, &[], shown).await
+}
+
+/// Draws the deployments page at the page `asked` names, with the
+/// `violations` of a refused switch or the flash `done` of the change
+/// before it.
+async fn draw_deployments(
+    visit: &Visit,
+    asked: &Paged,
+    violations: &[Violation],
+    done: Option<Flash>,
+) -> Response {
     let locale = visit.locale();
     let (paging, offset) = asked.window();
     let sorted = asked.sorted::<DeploymentKey>();
@@ -83,7 +138,7 @@ pub async fn deployments(visit: Visit, Form(asked): Form<Paged>) -> Response {
         .await
     {
         Ok(page) => page,
-        Err(error) => return refused(&visit, &error),
+        Err(error) => return refused(visit, &error),
     };
     // NOTE: docs/architecture.md section 11.5: the policy is the `automation` setting, whose
     // own scope an operator may lack; that refusal leaves the deployments readable.
@@ -94,7 +149,7 @@ pub async fn deployments(visit: Visit, Form(asked): Form<Paged>) -> Response {
             Announce::Status,
             tr(locale, Msg::PolicyForbidden),
         ),
-        Err(error) => return refused(&visit, &error),
+        Err(error) => return refused(visit, &error),
     };
     let columns = [
         Column::text("deployment", tr(locale, Msg::ColumnDeployment)).sortable(),
@@ -123,9 +178,23 @@ pub async fn deployments(visit: Visit, Form(asked): Form<Paged>) -> Response {
         ("deployments", DEPLOYMENTS),
         &sorted.fields,
     );
-    let content = stack_at(
-        Gap::Loose,
-        heading(locale, Msg::Deployments, tr(locale, Msg::DeploymentsLead))
+    let refusal = if violations.is_empty() {
+        Html::empty()
+    } else {
+        let issues = refused_fields(locale, violations);
+        notice_text(Tone::Bad, Announce::Alert, tr(locale, Msg::SwitchRefused))
+            .then(issue_list(locale, &issues))
+    };
+    let content = operations_sheet(
+        locale,
+        Page::Deployments,
+        heading(
+            locale,
+            Msg::Deployments,
+            tr(locale, Msg::DeploymentsLead),
+            ActionGroup::default(),
+        ),
+        refusal
             .then(card(tr(locale, Msg::AutomationPolicy), policy))
             .then(data_table(
                 DataTable::new(&caption, &columns, body)
@@ -134,29 +203,203 @@ pub async fn deployments(visit: Visit, Form(asked): Form<Paged>) -> Response {
             ))
             .then(pager),
     );
-    framed_page(&visit, Drawn::new(caption, content))
+    let drawn = Drawn::new(caption, content).with_flash(done);
+    let drawn = if violations.is_empty() {
+        drawn
+    } else {
+        drawn.with_status(StatusCode::UNPROCESSABLE_ENTITY)
+    };
+    framed_page(visit, drawn)
 }
 
 /// The automation policy in force: the deployment switch of the
-/// `automation` group, with the way to its settings page.
-fn policy(locale: &Locale, groups: &[ferrotask_operator_api::settings::change::Current]) -> Html {
-    let switch = groups
+/// `automation` group with the move it offers, and the way to its
+/// settings page.
+fn policy(locale: &Locale, groups: &[Current]) -> Html {
+    let row = groups
         .iter()
-        .find(|current| current.group == Group::Automation.name())
-        .map(|current| typed(Group::Automation, current.value.get()));
-    let shown = match switch {
-        Some(Ok(GroupValue::Automation(automation))) if automation.unattended_clinical => {
-            state(Mark::Warn, tr(locale, Msg::SwitchOn), None)
+        .find(|current| current.group == Group::Automation.name());
+    let switch = row.map(|current| {
+        (
+            current.version,
+            typed(Group::Automation, current.value.get()),
+        )
+    });
+    let (shown, act) = match switch {
+        Some((version, Ok(GroupValue::Automation(automation)))) => {
+            if automation.unattended_clinical {
+                (
+                    state(Mark::Warn, tr(locale, Msg::SwitchOn), None),
+                    switch_off(locale, version),
+                )
+            } else {
+                (
+                    state(Mark::Off, tr(locale, Msg::SwitchOff), None),
+                    switch_on(locale, version),
+                )
+            }
         }
-        Some(Ok(GroupValue::Automation(_))) => state(Mark::Off, tr(locale, Msg::SwitchOff), None),
-        _ => state(Mark::Bad, tr(locale, Msg::ValueUnread), None),
+        _ => (
+            state(Mark::Bad, tr(locale, Msg::ValueUnread), None),
+            Html::empty(),
+        ),
     };
-    definitions(vec![(tr(locale, Msg::UnattendedClinical), shown)]).then(link_button(
-        crate::paths::setting(Group::Automation.name()),
-        Variant::Secondary,
-        None,
-        tr(locale, Msg::ShowSetting),
+    definitions(vec![(tr(locale, Msg::UnattendedClinical), shown)])
+        .then(act)
+        .then(link_button(
+            crate::paths::setting(Group::Automation.name()),
+            Variant::Secondary,
+            None,
+            tr(locale, Msg::ShowSetting),
+        ))
+}
+
+/// The fields a switch posts: the settings version the page read and the
+/// state it asks for.
+fn switch_fields(version: i64, wanted: Switch) -> Vec<(String, String)> {
+    vec![
+        (String::from("version"), version.to_string()),
+        (
+            String::from("unattended_clinical"),
+            String::from(wanted.key()),
+        ),
+    ]
+}
+
+/// Turning the switch off: a change in the safe direction, one person's
+/// act that takes effect at once (`docs/architecture.md` section 25.11).
+fn switch_off(locale: &Locale, version: i64) -> Html {
+    Html::text(tr(locale, Msg::SwitchOffHelp)).then(action_button(
+        locale,
+        Action::new(
+            Some(Glyph::SHIELD_CHECK),
+            tr(locale, Msg::SwitchTurnOff),
+            Act::Post {
+                action: String::from(AUTOMATION_SWITCH),
+                fields: switch_fields(version, Switch::Off),
+            },
+        ),
+        Variant::Primary,
     ))
+}
+
+/// Turning the switch on: a proposal that takes effect once a clinical
+/// approver approves it (`docs/architecture.md` sections 10.2 and 25.11),
+/// asked in a confirmation.
+fn switch_on(locale: &Locale, version: i64) -> Html {
+    let fields = switch_fields(version, Switch::On)
+        .iter()
+        .map(|(name, value)| hidden(name, value))
+        .collect::<Html>();
+    Html::text(tr(locale, Msg::SwitchOnHelp))
+        .then(action_button(
+            locale,
+            Action::new(
+                Some(Glyph::PLAY),
+                tr(locale, Msg::SwitchTurnOn),
+                Act::Dialog(String::from(SWITCH_ON_DIALOG)),
+            ),
+            Variant::Secondary,
+        ))
+        .then(confirm_dialog(
+            locale,
+            Confirmation {
+                id: SWITCH_ON_DIALOG.into(),
+                title: tr(locale, Msg::SwitchOnTitle).into(),
+                message: tr(locale, Msg::SwitchOnMessage).into(),
+            },
+            Stakes::Danger,
+            Some(ConfirmForm {
+                action: String::from(AUTOMATION_SWITCH),
+                fields,
+            }),
+            submit(Variant::Destructive, &tr(locale, Msg::SwitchPropose), None),
+        ))
+}
+
+/// The state a switch post asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Switch {
+    /// `unattended_clinical` on.
+    On,
+    /// `unattended_clinical` off.
+    Off,
+}
+
+impl Switch {
+    /// The value the switch's form posts.
+    const fn key(self) -> &'static str {
+        match self {
+            Self::On => "on",
+            Self::Off => "off",
+        }
+    }
+
+    /// The state `posted` names, `None` for any other value.
+    fn read(posted: &str) -> Option<Self> {
+        [Self::On, Self::Off]
+            .into_iter()
+            .find(|switch| switch.key() == posted)
+    }
+}
+
+/// What the switch's forms post.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct Switching {
+    /// The settings version of the `automation` group the page read.
+    version: String,
+    /// `on` or `off`.
+    unattended_clinical: String,
+}
+
+/// `POST /deployments/automation`: asks for the switch state the form
+/// names, against the settings version the page read.
+///
+/// The server decides the class of the change (`docs/architecture.md`
+/// section 25.11): turning the switch off takes effect at once, turning it
+/// on waits for a clinical approver.
+pub async fn switch(visit: Visit, Form(switching): Form<Switching>) -> Response {
+    let malformed = || {
+        refused(
+            &visit,
+            &CallError::Refused {
+                status: StatusCode::BAD_REQUEST,
+                violations: Vec::new(),
+                codes: Vec::new(),
+            },
+        )
+    };
+    let (Some(wanted), Ok(version)) = (
+        Switch::read(&switching.unattended_clinical),
+        switching.version.trim().parse::<i64>(),
+    ) else {
+        return malformed();
+    };
+    let value = GroupValue::Automation(Automation {
+        unattended_clinical: wanted == Switch::On,
+    });
+    let Ok(value) = serde_json::value::to_raw_value(&value) else {
+        return malformed();
+    };
+    match visit
+        .state()
+        .ferrotask()
+        .propose(&visit.token, Group::Automation.name(), version, value)
+        .await
+    {
+        Ok(Proposed::Applied) => done(DEPLOYMENTS, Done::Applied),
+        Ok(Proposed::Waiting) => done(DEPLOYMENTS, Done::Proposed),
+        Err(CallError::Refused { status, .. }) if status == StatusCode::PRECONDITION_FAILED => {
+            done(DEPLOYMENTS, Done::Stale)
+        }
+        Err(CallError::Refused {
+            status, violations, ..
+        }) if status == StatusCode::UNPROCESSABLE_ENTITY => {
+            draw_deployments(&visit, &Paged::default(), &violations, None).await
+        }
+        Err(error) => refused(&visit, &error),
+    }
 }
 
 /// The row of one deployment.
@@ -212,13 +455,20 @@ pub async fn rates(visit: Visit, Form(asked): Form<Paged>) -> Response {
                 .map(|rate| rate_row(locale, &columns, rate)),
         ))
     };
-    let content = stack_at(
-        Gap::Loose,
-        heading(locale, Msg::Rates, tr(locale, Msg::RatesLead)).then(data_table(
+    let content = operations_sheet(
+        locale,
+        Page::Rates,
+        heading(
+            locale,
+            Msg::Rates,
+            tr(locale, Msg::RatesLead),
+            ActionGroup::default(),
+        ),
+        data_table(
             DataTable::new(&caption, &columns, body)
                 .with_shape(Shape::Wide)
                 .with_sorting(sorted.sorting(RATES, &[])),
-        )),
+        ),
     );
     framed_page(&visit, Drawn::new(caption, content))
 }
@@ -311,15 +561,21 @@ pub async fn audit(visit: Visit, Form(asked): Form<Paged>) -> Response {
         ("audit", AUDIT),
         &sorted.fields,
     );
-    let content = stack_at(
-        Gap::Loose,
-        heading(locale, Msg::Audit, tr(locale, Msg::AuditLead))
-            .then(data_table(
-                DataTable::new(&caption, &columns, body)
-                    .with_shape(Shape::Wide)
-                    .with_sorting(sorted.sorting(AUDIT, &size(paging))),
-            ))
-            .then(pager),
+    let content = operations_sheet(
+        locale,
+        Page::Audit,
+        heading(
+            locale,
+            Msg::Audit,
+            tr(locale, Msg::AuditLead),
+            ActionGroup::default(),
+        ),
+        data_table(
+            DataTable::new(&caption, &columns, body)
+                .with_shape(Shape::Wide)
+                .with_sorting(sorted.sorting(AUDIT, &size(paging))),
+        )
+        .then(pager),
     );
     framed_page(&visit, Drawn::new(caption, content))
 }

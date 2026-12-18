@@ -23,9 +23,9 @@ use ferrohealth_ui::table::view::{
     Body, Column, DataTable, Role, RowCheck, Shape, cell, check_cell, data_table, title_cell,
 };
 use ferrohealth_ui::tone::Tone;
+use ferrohealth_ui::view::action::ActionGroup;
 use ferrohealth_ui::view::button::{Variant, label, link_button};
 use ferrohealth_ui::view::form::Field;
-use ferrohealth_ui::view::layout::{Gap, stack_at};
 use ferrohealth_ui::view::notice::{Announce, notice_text};
 use ferrohealth_ui::view::refusal::{Issue, Severity, issue_list};
 use ferrohealth_ui::view::surface::{card, definitions, or_none};
@@ -38,9 +38,9 @@ use crate::app::{Drawn, framed_page};
 use crate::client::CallError;
 use crate::locale::messages::Msg;
 use crate::locale::{tr, tr_with};
-use crate::pages::operations::{concern, count, heading};
+use crate::pages::operations::{concern, count, heading, operations_sheet};
 use crate::pages::{Done, Paged, done, flash, offset_pager, refused, submit, text_input};
-use crate::paths::{HALTS, HELD_DECISION, PENDING_RETRY, QUEUES};
+use crate::paths::{HALTS, HELD_DECISION, PENDING_RETRY, Page, QUEUES};
 use crate::server::visit::Visit;
 
 /// The field each held point's checkbox posts its id under.
@@ -114,10 +114,11 @@ async fn draw(
     let refusal_view = refusal
         .as_ref()
         .map_or_else(Html::empty, |refusal| refusal_notice(locale, refusal));
-    let content = stack_at(
-        Gap::Loose,
-        heading(locale, Msg::Queues, lead)
-            .then(refusal_view)
+    let content = operations_sheet(
+        locale,
+        Page::Queues,
+        heading(locale, Msg::Queues, lead, ActionGroup::default()),
+        refusal_view
             .then(queue_cards(locale, &report))
             .then(waiting_form(locale, &waiting.commit_points))
             .then(pager),

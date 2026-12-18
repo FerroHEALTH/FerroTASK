@@ -3562,9 +3562,9 @@ artefacts keep their one REST API address.
   timers overdue and scheduler health. Once its halt is lifted, an
   administrator or clinical approver (11.5) releases or discards selected
   held points, one recorded decision with its reason per point.
-- **Deployments** with the automation policy and its switch, **Halts** (25.10),
-  **Rates** per artefact (10.5), each chart with its table, and **Audit** of
-  operator actions from the journal (#1293, planned).
+- **Deployments**, its switch off at once or proposed on (25.11), **Halts** set
+  in a dialog (25.10), and in one sub-navigation with them **Rates** per artefact
+  (10.5), each chart with its table (#1293, planned), and **Audit** of the journal.
 - **Settings** (#1293, planned): each group of 25.11 with its version and
   whether it holds its default, and the forms that propose, approve, refuse
   and withdraw; an operational or safe-direction change takes effect on one
