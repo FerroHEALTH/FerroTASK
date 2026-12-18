@@ -221,13 +221,11 @@ impl Page {
     }
 
     /// The rows of `rows` this page holds, for a listing whose rows the
-    /// caller's CDR decides on after the read.
+    /// caller decides on after the read, as the store's [`Window::over`]
+    /// selects them.
     #[must_use]
     pub fn apply<T>(self, rows: Vec<T>) -> Vec<T> {
-        rows.into_iter()
-            .skip(self.offset)
-            .take(self.fetch)
-            .collect()
+        self.window().over(rows).collect()
     }
 }
 
