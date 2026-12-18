@@ -7,11 +7,16 @@
 //! Each record carries its definition, the uids that link the records, its
 //! `status` or `state`, `execution_number`, `iteration`, `chosen_branch`,
 //! `added_items`, `priority` and times, under the PROC 2.0.0 draft's
-//! attribute names ("Execution records"). `subject`, `ehr_id`, `encounter`,
-//! `based_on`, `focus`, `owner`, `performer`, `business_status`, `entries`,
-//! `reported_entries`, `decision_result` and every `CONTEXT_VALUE` have no
-//! member here (GDPR Art 5(1)(c) and 25(2)). A uid is the record's own
-//! FerroTASK uid, and an instant is the draft's ISO 8601 text.
+//! attribute names ("Execution records"); a `PROPOSAL` carries its `kind`,
+//! `transition`, `state` and times, and a `HOLD` its `cause`, `outcome`,
+//! `state` and times, each with the uids that link it to its target.
+//! `subject`, `ehr_id`, `encounter`, `based_on`, `focus`, `owner`,
+//! `performer`, `business_status`, `entries`, `reported_entries`,
+//! `decision_result`, every `CONTEXT_VALUE` and a proposal's `source`,
+//! `branch_id`, `priority`, `arguments`, `basis`, `results` and
+//! `decided_by` have no member here (GDPR Art 5(1)(c) and 25(2)). A uid is
+//! the record's own FerroTASK uid, and an instant is the draft's ISO 8601
+//! text.
 
 use serde::{Deserialize, Serialize};
 
@@ -110,6 +115,10 @@ pub struct WorkPlanExecution {
     /// Its group and task executions, in plan execution, item and execution
     /// number order.
     pub items: Vec<ItemExecution>,
+    /// Its `PROPOSAL`s, in creation order.
+    pub proposals: Vec<Proposal>,
+    /// Its `HOLD`s, in creation order.
+    pub holds: Vec<Hold>,
 }
 
 /// One `TASK_PLAN_EXECUTION`.
@@ -209,4 +218,62 @@ pub struct Code {
     pub terminology: String,
     /// The code.
     pub code: String,
+}
+
+/// One `PROPOSAL`: an engine move derived from patient data that waits for
+/// a person's confirmation.
+// NOTE: PROC 2.0.0 draft, "PROPOSAL class": `basis`, `results`, `arguments`, `priority` and `branch_id` carry what the patient data gave, so only the move's kind, verb, state and times are served.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Proposal {
+    /// The proposal's uid.
+    pub uid: String,
+    /// The work plan execution it belongs to.
+    pub work_plan_execution: String,
+    /// The item execution or task plan execution the move applies to.
+    pub target: String,
+    /// Its `PROPOSAL_KIND`.
+    pub kind: String,
+    /// For a move of a task, the `TASK_TRANSITION` it would apply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition: Option<String>,
+    /// Its `PROPOSAL_STATE`.
+    pub state: String,
+    /// When the engine made it.
+    pub created_time: String,
+    /// When it left `pending`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided_time: Option<String>,
+}
+
+/// One `HOLD`: the hold on a person's underway or suspended task that an
+/// interrupting scope end asked to cancel.
+// NOTE: PROC 2.0.0 draft, "HOLD class": every attribute of a hold is a workflow fact, so each is served.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hold {
+    /// The hold's uid.
+    pub uid: String,
+    /// The work plan execution it belongs to.
+    pub work_plan_execution: String,
+    /// The held task execution.
+    pub task_execution: String,
+    /// Its `HOLD_CAUSE`.
+    pub cause: String,
+    /// The `TASK_TRANSITION` applied when it ends.
+    pub outcome: String,
+    /// When it ends by itself.
+    #[expect(
+        clippy::struct_field_names,
+        reason = "the draft names the attribute `hold_until`"
+    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold_until: Option<String>,
+    /// Its `HOLD_STATE`.
+    pub state: String,
+    /// When it was opened.
+    pub created_time: String,
+    /// When it left `open`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_time: Option<String>,
 }

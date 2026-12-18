@@ -11,14 +11,14 @@
 )]
 
 use ferrotask_operator_api::execution::{
-    Code, ExecutionPage, ExecutionSummary, ItemExecution, ItemKind, TaskPlanExecution,
-    WorkPlanExecution,
+    Code, ExecutionPage, ExecutionSummary, Hold, ItemExecution, ItemKind, Proposal,
+    TaskPlanExecution, WorkPlanExecution,
 };
 use ferrotask_operator_api::history::{EventClass, HistoryEvent, HistoryPage};
 use serde_json::Value;
 
 /// The attributes of the draft's records and events no document carries.
-const LEFT_OUT: [&str; 16] = [
+const LEFT_OUT: [&str; 20] = [
     "subject",
     "ehr_id",
     "encounter",
@@ -35,6 +35,10 @@ const LEFT_OUT: [&str; 16] = [
     "reason",
     "comment",
     "change",
+    "arguments",
+    "basis",
+    "results",
+    "decided_by",
 ];
 
 fn item(kind: ItemKind) -> ItemExecution {
@@ -88,6 +92,27 @@ fn execution() -> WorkPlanExecution {
             item(ItemKind::TaskExecution),
             item(ItemKind::GroupExecution),
         ],
+        proposals: vec![Proposal {
+            uid: "proposal-1".to_owned(),
+            work_plan_execution: "execution-1".to_owned(),
+            target: "item-1".to_owned(),
+            kind: "enable".to_owned(),
+            transition: Some("enable".to_owned()),
+            state: "confirmed".to_owned(),
+            created_time: "2026-03-01T08:05:00Z".to_owned(),
+            decided_time: Some("2026-03-01T08:06:00Z".to_owned()),
+        }],
+        holds: vec![Hold {
+            uid: "hold-1".to_owned(),
+            work_plan_execution: "execution-1".to_owned(),
+            task_execution: "item-1".to_owned(),
+            cause: "exit".to_owned(),
+            outcome: "cancel".to_owned(),
+            hold_until: Some("2026-03-01T09:30:00Z".to_owned()),
+            state: "acknowledged".to_owned(),
+            created_time: "2026-03-01T09:00:00Z".to_owned(),
+            ended_time: Some("2026-03-01T09:10:00Z".to_owned()),
+        }],
     }
 }
 
@@ -197,4 +222,31 @@ fn an_erased_event_says_so_and_a_kept_one_names_no_erasure() {
         serde_json::json!({"sequence": 2, "class": "DECISION_EVENT", "erased": true}),
         written["events"][1]
     );
+}
+
+#[test]
+fn a_proposal_naming_what_its_move_rests_on_is_refused() {
+    for left_out in [
+        "source",
+        "branch_id",
+        "priority",
+        "arguments",
+        "basis",
+        "results",
+        "decided_by",
+    ] {
+        let mut execution = serde_json::to_value(execution()).unwrap();
+        execution["proposals"][0][left_out] = Value::from("systolic_pressure");
+        assert!(
+            serde_json::from_value::<WorkPlanExecution>(execution).is_err(),
+            "{left_out} is refused on a proposal"
+        );
+    }
+}
+
+#[test]
+fn a_hold_naming_an_attribute_the_draft_does_not_give_it_is_refused() {
+    let mut execution = serde_json::to_value(execution()).unwrap();
+    execution["holds"][0]["performer"] = Value::from("operator-1");
+    assert!(serde_json::from_value::<WorkPlanExecution>(execution).is_err());
 }
