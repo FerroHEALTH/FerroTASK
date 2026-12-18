@@ -3,7 +3,6 @@
 # The key of every forwarder scripts/checks/forwarders.sh counts, written
 # by --update: the path, the owner and the call it makes. A tab and a
 # reason after a key record why that forwarder stays.
-app/ferrotask-console/src/pages/artefacts.rs: artefact -> draw(&visit, &id, None)
 app/ferrotask-server/src/api/binding.rs: Created::answer -> self.answer_with(StatusCode::CREATED, prefer)
 app/ferrotask-server/src/api/error/cds.rs: cds -> Code::of(Terminology::Cds, code, status)
 app/ferrotask-server/src/api/error/proc.rs: proc -> Code::of(Terminology::Proc, code, status)
