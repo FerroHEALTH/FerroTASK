@@ -275,3 +275,44 @@ fn a_task_definition_depends_on_nothing() {
     let read = ferrotask_tp::read::read(&bytes(&task_definition("PERFORMABLE_TASK"))).unwrap();
     assert!(ferrotask_tp::derived::dependencies(&read).is_empty());
 }
+
+fn load_with_priority(expression: &str) -> Result<(), LoadError> {
+    let mut definition = task_definition("PERFORMABLE_TASK");
+    definition["priority"] = json!({"_type": "CONTEXT_EXPRESSION", "expression": expression});
+    Library::default()
+        .load(
+            &bytes(&definition),
+            &Modules::example(),
+            &ProcExpressions,
+            &Templates::default(),
+            &*TRUST,
+        )
+        .map(|_| ())
+}
+
+#[test]
+fn a_task_definition_priority_in_the_task_priority_group_loads() {
+    // NOTE: PROC 2.0.0 draft, "The expression profile": `[openehr::<code>]` stands for a `task priority` code.
+    load_with_priority("[openehr::stat]").expect("the task definition loads");
+}
+
+#[test]
+fn d4_a_task_definition_priority_of_another_type_is_refused() {
+    // NOTE: PROC 2.0.0 draft, TASK_DEFINITION.priority: an expression of type `Terminology_code`, checked by D4.
+    let Err(LoadError::Refused(found)) = load_with_priority("1 + 1") else {
+        panic!("an Integer priority is refused");
+    };
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].rule(), Rule::D4);
+    assert_eq!(found[0].path, "/priority/expression");
+}
+
+#[test]
+fn d4_a_task_definition_priority_code_outside_the_group_is_refused() {
+    let Err(LoadError::Refused(found)) = load_with_priority("[openehr::elective]") else {
+        panic!("a code outside the group is refused");
+    };
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].rule(), Rule::D4);
+    assert_eq!(found[0].path, "/priority/expression");
+}

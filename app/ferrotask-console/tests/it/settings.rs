@@ -208,7 +208,7 @@ async fn a_decision_naming_no_state_is_refused_at_the_console() {
             &[("state", "maybe")],
         )
         .await;
-    assert_eq!(StatusCode::BAD_GATEWAY, response.status());
+    assert_eq!(StatusCode::BAD_REQUEST, response.status());
 }
 
 #[tokio::test]

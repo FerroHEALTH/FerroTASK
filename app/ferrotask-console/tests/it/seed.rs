@@ -13,7 +13,7 @@
 
 use ferrotask_operator_api::artefact::{
     Approval, ApprovalRecord, ApprovalState, Artefact, Described, Grant, Handled, Handling,
-    LoadReport,
+    LoadReport, Move, MoveKind,
 };
 use ferrotask_operator_api::execution::{
     ExecutionPage, ExecutionSummary, ItemExecution, ItemKind, TaskPlanExecution, WorkPlanExecution,
@@ -263,12 +263,25 @@ fn report(id: &str) -> LoadReport {
         ),
         _ => (Vec::new(), Vec::new()),
     };
+    // NOTE: PROC 2.0.0 draft, "Engine moves, confirmation and the never-list": the example's
+    // choice reads the patient-derived `sepsis_likely`, so a person confirms it.
+    let moves = if id == WORK_PLAN {
+        vec![Move {
+            path: String::from("/plans/0/body/members/1"),
+            kind: MoveKind::Choice,
+            confirmation: Some(String::from("required")),
+            person_confirms: true,
+            authorisation_lifts: false,
+        }]
+    } else {
+        Vec::new()
+    };
     LoadReport {
         outputs,
         dispatches: Vec::new(),
         a2b,
         refusals: Vec::new(),
-        moves: Vec::new(),
+        moves,
     }
 }
 

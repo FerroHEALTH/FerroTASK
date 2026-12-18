@@ -105,10 +105,12 @@ mod tests {
     #[test]
     fn every_message_is_in_the_english_catalog() {
         let english = fluent_templates::langid!("en");
-        let args: HashMap<Cow<'static, str>, FluentValue<'_>> = ["count", "value", "uid", "status"]
-            .into_iter()
-            .map(|name| (Cow::Borrowed(name), FluentValue::from(1)))
-            .collect();
+        let args: HashMap<Cow<'static, str>, FluentValue<'_>> = [
+            "count", "value", "uid", "status", "from", "hold", "item", "most", "point", "time",
+        ]
+        .into_iter()
+        .map(|name| (Cow::Borrowed(name), FluentValue::from(1)))
+        .collect();
         for msg in Msg::ALL {
             assert!(
                 catalog()

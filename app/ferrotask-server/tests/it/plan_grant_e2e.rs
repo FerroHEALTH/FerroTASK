@@ -33,7 +33,7 @@ fn prioritised(version: &str) -> Value {
         "is_mandatory": true
     }]);
     plan["plans"][0]["body"]["members"][0]["priority"] =
-        json!({"_type": "CONTEXT_EXPRESSION", "expression": "$screen_priority"});
+        json!({"_type": "CONTEXT_EXPRESSION", "expression": "screen_priority"});
     plan
 }
 

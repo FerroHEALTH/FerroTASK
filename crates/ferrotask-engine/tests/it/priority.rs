@@ -193,6 +193,21 @@ fn a_constant_is_read_without_a_context_and_an_expression_over_a_variable_is_not
 }
 
 #[test]
+fn a_constant_the_loader_refuses_gives_no_priority() {
+    // NOTE: PROC 2.0.0 draft, "The expression profile": only the four `task priority` codes take the openEHR form.
+    for refused in [
+        "[openehr::elective]",
+        "[openehr(1.0)::stat]",
+        "[snomed::stat]",
+    ] {
+        assert!(
+            priority::constant(&expression(refused)).is_none(),
+            "{refused}"
+        );
+    }
+}
+
+#[test]
 fn setting_a_priority_records_the_change_with_the_authorisation() {
     let open = task(Some("urgent"), false);
     let code = priority::constant(&expression("[openehr::stat]")).unwrap();

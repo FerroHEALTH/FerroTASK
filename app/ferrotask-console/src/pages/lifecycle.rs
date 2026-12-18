@@ -14,7 +14,7 @@
 //! FerroTASK. The server checks every move and its role (section 11.5);
 //! the console draws a refusal with its code.
 
-use axum::extract::{Form, Path};
+use axum::extract::Path;
 use axum::response::Response;
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
@@ -33,7 +33,7 @@ use serde_json::value::RawValue;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
 use crate::pages::artefacts::{Refusal, answer, draw};
-use crate::pages::{Done, done, form, hidden, refused, submit, text_input};
+use crate::pages::{Done, Submitted, done, form, hidden, refused, submit, text_input};
 use crate::paths::{ArtefactChange, artefact_change};
 use crate::server::visit::Visit;
 
@@ -339,7 +339,7 @@ pub struct Moving {
 pub async fn set_state(
     visit: Visit,
     Path(id): Path<String>,
-    Form(moving): Form<Moving>,
+    Submitted(moving): Submitted<Moving>,
 ) -> Response {
     let to = LifecycleState::named(&moving.state)
         .filter(|to| matches!(to, LifecycleState::Rejected | LifecycleState::Deprecated));
@@ -383,7 +383,7 @@ fn plain_label(label: &str) -> bool {
 pub async fn new_version(
     visit: Visit,
     Path(id): Path<String>,
-    Form(versioning): Form<Versioning>,
+    Submitted(versioning): Submitted<Versioning>,
 ) -> Response {
     let label = versioning.version.trim().to_owned();
     let kept = vec![("version", label.clone())];
@@ -437,7 +437,7 @@ pub struct Publishing {
 pub async fn publish(
     visit: Visit,
     Path(id): Path<String>,
-    Form(publishing): Form<Publishing>,
+    Submitted(publishing): Submitted<Publishing>,
 ) -> Response {
     let kept = vec![("published-text", publishing.text.clone())];
     let Ok(body) = RawValue::from_string(publishing.text.clone()) else {

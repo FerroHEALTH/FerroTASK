@@ -20,13 +20,15 @@
 //! table and compiled to OPT2s through `openehr-adl`. [`signature`] is the
 //! port a published definition's signatures are verified through.
 //! [`terminology_code`] reads and checks the one JSON form of a
-//! `Terminology_code` that both drafts share.
+//! `Terminology_code` that both drafts share. [`priority`] is the set of task
+//! priority codes the loader admits and the engine ranks.
 
 pub mod canonical;
 pub mod depth;
 pub mod derived;
 pub mod id;
 pub mod library;
+pub mod priority;
 pub mod read;
 pub mod refusal;
 pub mod rules;

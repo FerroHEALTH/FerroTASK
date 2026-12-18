@@ -25,6 +25,7 @@ impl ExpressionCheck for ProcExpressions {
         &self,
         expression: &str,
         declared: &str,
+        openehr_codes: &[&str],
         scope: &ExpressionScope,
     ) -> Result<BTreeSet<String>, Box<dyn Error + Send + Sync>> {
         let mut names = Scope::default();
@@ -32,7 +33,7 @@ impl ExpressionCheck for ProcExpressions {
             names.variable(name.clone(), parse_type(ty)?);
         }
         let declared = parse_type(declared)?;
-        let checked = check(expression, &names, &declared)?;
+        let checked = check(expression, &names, &declared, openehr_codes)?;
         Ok(checked.features().clone())
     }
 
