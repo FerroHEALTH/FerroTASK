@@ -67,6 +67,8 @@ tracing.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+# The catalog test reads each message's placeholders from its AST.
+fluent-syntax.workspace = true
 # The parts of a client assertion a test reads.
 base64.workspace = true
 jiff.workspace = true

@@ -2270,6 +2270,7 @@ dependencies = [
  "ferrohealth-telemetry",
  "ferrohealth-ui",
  "ferrotask-operator-api",
+ "fluent-syntax",
  "fluent-templates",
  "http",
  "jiff 1.1.1",

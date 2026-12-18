@@ -98,18 +98,110 @@ mod tests {
     use super::catalog;
     use super::messages::Msg;
     use ferrohealth_ui::i18n::Locale;
-    use fluent_templates::fluent_bundle::FluentValue;
+    use fluent_syntax::ast::{
+        Entry, Expression, InlineExpression, Pattern, PatternElement, Resource,
+    };
+    use fluent_templates::fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
     use std::borrow::Cow;
-    use std::collections::HashMap;
+    use std::collections::{BTreeSet, HashMap};
+
+    /// The English catalog's source.
+    const ENGLISH: &str = include_str!("../../locales/en/ferrotask-console.ftl");
+
+    /// Adds to `into` the placeholder of every variable `pattern` reads,
+    /// through the messages it references in `resource`.
+    fn placeholders<'s>(
+        resource: &Resource<&'s str>,
+        pattern: &Pattern<&'s str>,
+        into: &mut BTreeSet<&'s str>,
+    ) {
+        for element in &pattern.elements {
+            if let PatternElement::Placeable { expression } = element {
+                expression_placeholders(resource, expression, into);
+            }
+        }
+    }
+
+    /// Adds to `into` the placeholders `expression` reads.
+    fn expression_placeholders<'s>(
+        resource: &Resource<&'s str>,
+        expression: &Expression<&'s str>,
+        into: &mut BTreeSet<&'s str>,
+    ) {
+        match expression {
+            Expression::Inline(inline) => inline_placeholders(resource, inline, into),
+            Expression::Select { selector, variants } => {
+                inline_placeholders(resource, selector, into);
+                for variant in variants {
+                    placeholders(resource, &variant.value, into);
+                }
+            }
+        }
+    }
+
+    /// Adds to `into` the placeholders `inline` reads.
+    fn inline_placeholders<'s>(
+        resource: &Resource<&'s str>,
+        inline: &InlineExpression<&'s str>,
+        into: &mut BTreeSet<&'s str>,
+    ) {
+        match inline {
+            InlineExpression::VariableReference { id } => {
+                into.insert(id.name);
+            }
+            InlineExpression::FunctionReference { arguments, .. }
+            | InlineExpression::TermReference {
+                arguments: Some(arguments),
+                ..
+            } => {
+                for argument in arguments
+                    .positional
+                    .iter()
+                    .chain(arguments.named.iter().map(|named| &named.value))
+                {
+                    inline_placeholders(resource, argument, into);
+                }
+            }
+            InlineExpression::MessageReference { id, .. } => {
+                into.extend(placeholders_of(resource, id.name));
+            }
+            InlineExpression::Placeable { expression } => {
+                expression_placeholders(resource, expression, into);
+            }
+            InlineExpression::StringLiteral { .. }
+            | InlineExpression::NumberLiteral { .. }
+            | InlineExpression::TermReference {
+                arguments: None, ..
+            } => {}
+        }
+    }
+
+    /// The placeholders the message `id` of `resource` reads.
+    fn placeholders_of<'s>(resource: &Resource<&'s str>, id: &str) -> BTreeSet<&'s str> {
+        let mut read = BTreeSet::new();
+        for entry in &resource.body {
+            if let Entry::Message(message) = entry
+                && message.id.name == id
+                && let Some(value) = &message.value
+            {
+                placeholders(resource, value, &mut read);
+            }
+        }
+        read
+    }
 
     #[test]
     fn every_message_is_in_the_english_catalog() {
         let english = fluent_templates::langid!("en");
-        let args: HashMap<Cow<'static, str>, FluentValue<'_>> = ["count", "value", "uid", "status"]
-            .into_iter()
-            .map(|name| (Cow::Borrowed(name), FluentValue::from(1)))
-            .collect();
+        let resource = fluent_syntax::parser::parse(ENGLISH).expect("the English catalog parses");
         for msg in Msg::ALL {
+            // NOTE: no specification governs this: our own design; the number one fills a
+            // plural selector and a text placeholder alike.
+            let args: HashMap<Cow<'static, str>, FluentValue<'_>> =
+                placeholders_of(&resource, msg.id())
+                    .into_iter()
+                    .map(|name| (Cow::Owned(name.to_owned()), FluentValue::from(1)))
+                    .collect();
             assert!(
                 catalog()
                     .try_lookup_with_args(&english, msg.id(), &args)
@@ -119,5 +211,37 @@ mod tests {
             );
         }
         assert_eq!("en", Locale::default().tag());
+    }
+
+    #[test]
+    fn a_message_formats_with_a_placeholder_of_any_name() {
+        let source = "synthetic-reason = Held { $reason } for { $count ->\n    [one] one point\n   *[other] { $count } points\n}, as { synthetic-cause }.\nsynthetic-cause = { $cause }\n";
+        let resource = fluent_syntax::parser::parse(source).expect("the synthetic catalog parses");
+        let names = placeholders_of(&resource, "synthetic-reason");
+        assert_eq!(
+            vec!["cause", "count", "reason"],
+            names.iter().copied().collect::<Vec<_>>()
+        );
+        let mut bundle = FluentBundle::new(vec![fluent_templates::langid!("en")]);
+        bundle
+            .add_resource(
+                FluentResource::try_new(source.to_owned()).expect("the synthetic catalog reads"),
+            )
+            .expect("the synthetic catalog joins the bundle");
+        let pattern = bundle
+            .get_message("synthetic-reason")
+            .and_then(|message| message.value())
+            .expect("the synthetic message has a value");
+        let mut args = FluentArgs::new();
+        for name in names {
+            args.set(name, FluentValue::from(1));
+        }
+        let mut errors = Vec::new();
+        let words = bundle.format_pattern(pattern, Some(&args), &mut errors);
+        assert!(errors.is_empty(), "no placeholder is missing: {errors:?}");
+        assert!(
+            !words.contains("{$"),
+            "every placeholder is filled: {words}"
+        );
     }
 }
