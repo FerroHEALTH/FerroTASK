@@ -18,7 +18,7 @@
 
 pub mod library;
 
-use axum::extract::{Form, Path};
+use axum::extract::Path;
 use axum::response::Response;
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
@@ -45,7 +45,7 @@ use crate::locale::messages::Msg;
 use crate::locale::tr;
 use crate::pages::artefacts::{approval_state, edit_version};
 use crate::pages::lifecycle::{tagged_state, words};
-use crate::pages::{not_found, refused};
+use crate::pages::{Submitted, not_found, refused};
 use crate::paths::TASK_DEFINITIONS;
 use crate::server::visit::Visit;
 use library::{Facts, Read, found, read};
@@ -73,7 +73,7 @@ pub struct Finding {
 
 /// `GET` and `POST /task-definitions`: the page of the task definitions
 /// the find keeps, in the order of their identifiers.
-pub async fn list(visit: Visit, Form(asked): Form<Finding>) -> Response {
+pub async fn list(visit: Visit, Submitted(asked): Submitted<Finding>) -> Response {
     let locale = visit.locale();
     let listed = match visit
         .state()
