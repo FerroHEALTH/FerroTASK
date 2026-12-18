@@ -29,7 +29,9 @@ use ferrohealth_ui::view::layout::{Gap, stack_at};
 use ferrohealth_ui::view::notice::{Announce, notice_text};
 use ferrohealth_ui::view::refusal::issue_list;
 use ferrohealth_ui::view::state::{Mark, state};
-use ferrohealth_ui::view::surface::{Header, card, definitions, or_none, page_heading};
+use ferrohealth_ui::view::surface::{
+    Container, Header, SectionHead, definitions, or_none, page_heading, panel_section,
+};
 use ferrohealth_ui::view::tabs::{Tab, binder};
 use ferrohealth_ui::view::toast::Flash;
 use ferrotask_operator_api::governance::{ArtefactRate, DeploymentSummary, OperatorAction};
@@ -49,36 +51,79 @@ use crate::pages::{Done, Paged, done, flash, hidden, offset_pager, refused, subm
 use crate::paths::{AUDIT, AUTOMATION_SWITCH, DEPLOYMENTS, Page, RATES};
 use crate::server::visit::Visit;
 
-/// The page heading titled `title` with the line `lead` under it and the
-/// page's `actions`.
-pub(super) fn heading(locale: &Locale, title: Msg, lead: String, actions: ActionGroup) -> Html {
-    page_heading(
+/// A page of the operations sub-navigation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Operation {
+    /// The work queues.
+    Queues,
+    /// The deployments and the automation policy.
+    Deployments,
+    /// The halts.
+    Halts,
+    /// The acceptance and override rates.
+    Rates,
+    /// The audit of operator actions.
+    Audit,
+}
+
+impl Operation {
+    /// Every page of the sub-navigation, in its order.
+    const ALL: [Self; 5] = [
+        Self::Queues,
+        Self::Deployments,
+        Self::Halts,
+        Self::Rates,
+        Self::Audit,
+    ];
+
+    /// The console's page.
+    const fn page(self) -> Page {
+        match self {
+            Self::Queues => Page::Queues,
+            Self::Deployments => Page::Deployments,
+            Self::Halts => Page::Halts,
+            Self::Rates => Page::Rates,
+            Self::Audit => Page::Audit,
+        }
+    }
+
+    /// The page's title and its tab's words.
+    const fn title(self) -> Msg {
+        match self {
+            Self::Queues => Msg::Queues,
+            Self::Deployments => Msg::Deployments,
+            Self::Halts => Msg::Halts,
+            Self::Rates => Msg::Rates,
+            Self::Audit => Msg::Audit,
+        }
+    }
+}
+
+/// The operations page `current`: its heading with the line `lead` and the
+/// page's `actions`, then the operations sub-navigation, the page's own tab
+/// marked `aria-current`, joined to the panel of `sections`, each a
+/// [`panel_section`].
+pub(super) fn operations_sheet(
+    locale: &Locale,
+    current: Operation,
+    (lead, actions): (String, ActionGroup),
+    sections: Vec<Html>,
+) -> Html {
+    let heading = page_heading(
         locale,
         Header {
-            title: tr(locale, title).into(),
+            title: tr(locale, current.title()).into(),
             subtitle: Some(lead.into()),
             ..Header::default()
         },
         actions,
-    )
-}
-
-/// The pages of the operations sub-navigation, in its order.
-const OPERATIONS: [(Page, Msg); 5] = [
-    (Page::Queues, Msg::Queues),
-    (Page::Deployments, Msg::Deployments),
-    (Page::Halts, Msg::Halts),
-    (Page::Rates, Msg::Rates),
-    (Page::Audit, Msg::Audit),
-];
-
-/// The operations page `current` under its `heading`: the operations
-/// sub-navigation, the page's own tab marked `aria-current`, joined to
-/// `panel`.
-pub(super) fn operations_sheet(locale: &Locale, current: Page, heading: Html, panel: Html) -> Html {
-    let tabs = OPERATIONS
+    );
+    let tabs = Operation::ALL
         .iter()
-        .map(|(page, words)| Tab::new(page.route(), page.route(), tr(locale, *words)))
+        .map(|operation| {
+            let route = operation.page().route();
+            Tab::new(route, route, tr(locale, operation.title()))
+        })
         .collect();
     stack_at(
         Gap::Loose,
@@ -86,10 +131,30 @@ pub(super) fn operations_sheet(locale: &Locale, current: Page, heading: Html, pa
             locale,
             tr(locale, Msg::OperationsNavigation),
             tabs,
-            current.route(),
-            stack_at(Gap::Loose, panel),
+            current.page().route(),
+            Container::PanelSections.wrap(Html::join(sections)),
         )),
     )
+}
+
+/// One part of an operations page's panel titled `title`, with `actions`
+/// in its heading row.
+pub(super) fn part(locale: &Locale, title: String, actions: Option<Html>, body: Html) -> Html {
+    panel_section(
+        locale,
+        Some(SectionHead {
+            title,
+            count: None,
+            actions,
+        }),
+        body,
+    )
+}
+
+/// The part of an operations page that answers a refused post with
+/// `notice`, above the others; nothing when no post was refused.
+pub(super) fn refusal_part(locale: &Locale, notice: Option<Html>) -> Html {
+    notice.map_or_else(Html::empty, |notice| panel_section(locale, None, notice))
 }
 
 /// The posted field that keeps the page size `paging` names when a
@@ -142,12 +207,15 @@ async fn draw_deployments(
     };
     // NOTE: docs/architecture.md section 11.5: the policy is the `automation` setting, whose
     // own scope an operator may lack; that refusal leaves the deployments readable.
-    let policy = match client.settings(&visit.token).await {
+    let (policy, moves) = match client.settings(&visit.token).await {
         Ok(groups) => policy(locale, &groups),
-        Err(CallError::Refused { status, .. }) if status == StatusCode::FORBIDDEN => notice_text(
-            Tone::Neutral,
-            Announce::Status,
-            tr(locale, Msg::PolicyForbidden),
+        Err(CallError::Refused { status, .. }) if status == StatusCode::FORBIDDEN => (
+            notice_text(
+                Tone::Neutral,
+                Announce::Status,
+                tr(locale, Msg::PolicyForbidden),
+            ),
+            None,
         ),
         Err(error) => return refused(visit, &error),
     };
@@ -178,30 +246,29 @@ async fn draw_deployments(
         ("deployments", DEPLOYMENTS),
         &sorted.fields,
     );
-    let refusal = if violations.is_empty() {
-        Html::empty()
-    } else {
+    let refusal = (!violations.is_empty()).then(|| {
         let issues = refused_fields(locale, violations);
         notice_text(Tone::Bad, Announce::Alert, tr(locale, Msg::SwitchRefused))
             .then(issue_list(locale, &issues))
-    };
+    });
     let content = operations_sheet(
         locale,
-        Page::Deployments,
-        heading(
-            locale,
-            Msg::Deployments,
-            tr(locale, Msg::DeploymentsLead),
-            ActionGroup::default(),
-        ),
-        refusal
-            .then(card(tr(locale, Msg::AutomationPolicy), policy))
-            .then(data_table(
-                DataTable::new(&caption, &columns, body)
-                    .with_shape(Shape::Wide)
-                    .with_sorting(sorted.sorting(DEPLOYMENTS, &size(paging))),
-            ))
-            .then(pager),
+        Operation::Deployments,
+        (tr(locale, Msg::DeploymentsLead), ActionGroup::default()),
+        vec![
+            refusal_part(locale, refusal),
+            part(locale, tr(locale, Msg::AutomationPolicy), moves, policy),
+            panel_section(
+                locale,
+                None,
+                data_table(
+                    DataTable::new(&caption, &columns, body)
+                        .with_shape(Shape::Wide)
+                        .with_sorting(sorted.sorting(DEPLOYMENTS, &size(paging))),
+                )
+                .then(pager),
+            ),
+        ],
     );
     let drawn = Drawn::new(caption, content).with_flash(done);
     let drawn = if violations.is_empty() {
@@ -212,10 +279,11 @@ async fn draw_deployments(
     framed_page(visit, drawn)
 }
 
-/// The automation policy in force: the deployment switch of the
-/// `automation` group with the move it offers, and the way to its
-/// settings page.
-fn policy(locale: &Locale, groups: &[Current]) -> Html {
+/// The automation policy in force, the deployment switch of the
+/// `automation` group with what a change of it does, and the actions of
+/// its heading row: the move the switch offers and the way to its settings
+/// page.
+fn policy(locale: &Locale, groups: &[Current]) -> (Html, Option<Html>) {
     let row = groups
         .iter()
         .find(|current| current.group == Group::Automation.name());
@@ -225,33 +293,39 @@ fn policy(locale: &Locale, groups: &[Current]) -> Html {
             typed(Group::Automation, current.value.get()),
         )
     });
-    let (shown, act) = match switch {
+    let (shown, help, act) = match switch {
         Some((version, Ok(GroupValue::Automation(automation)))) => {
             if automation.unattended_clinical {
                 (
                     state(Mark::Warn, tr(locale, Msg::SwitchOn), None),
+                    Some(Msg::SwitchOffHelp),
                     switch_off(locale, version),
                 )
             } else {
                 (
                     state(Mark::Off, tr(locale, Msg::SwitchOff), None),
+                    Some(Msg::SwitchOnHelp),
                     switch_on(locale, version),
                 )
             }
         }
         _ => (
             state(Mark::Bad, tr(locale, Msg::ValueUnread), None),
+            None,
             Html::empty(),
         ),
     };
-    definitions(vec![(tr(locale, Msg::UnattendedClinical), shown)])
-        .then(act)
-        .then(link_button(
-            crate::paths::setting(Group::Automation.name()),
-            Variant::Secondary,
-            None,
-            tr(locale, Msg::ShowSetting),
-        ))
+    let mut facts = vec![(tr(locale, Msg::UnattendedClinical), shown)];
+    if let Some(help) = help {
+        facts.push((tr(locale, Msg::SwitchChange), Html::text(tr(locale, help))));
+    }
+    let actions = act.then(link_button(
+        crate::paths::setting(Group::Automation.name()),
+        Variant::Secondary,
+        None,
+        tr(locale, Msg::ShowSetting),
+    ));
+    (definitions(facts), Some(actions))
 }
 
 /// The fields a switch posts: the settings version the page read and the
@@ -269,7 +343,7 @@ fn switch_fields(version: i64, wanted: Switch) -> Vec<(String, String)> {
 /// Turning the switch off: a change in the safe direction, one person's
 /// act that takes effect at once (`docs/architecture.md` section 25.11).
 fn switch_off(locale: &Locale, version: i64) -> Html {
-    Html::text(tr(locale, Msg::SwitchOffHelp)).then(action_button(
+    action_button(
         locale,
         Action::new(
             Some(Glyph::SHIELD_CHECK),
@@ -280,7 +354,7 @@ fn switch_off(locale: &Locale, version: i64) -> Html {
             },
         ),
         Variant::Primary,
-    ))
+    )
 }
 
 /// Turning the switch on: a proposal that takes effect once a clinical
@@ -291,30 +365,29 @@ fn switch_on(locale: &Locale, version: i64) -> Html {
         .iter()
         .map(|(name, value)| hidden(name, value))
         .collect::<Html>();
-    Html::text(tr(locale, Msg::SwitchOnHelp))
-        .then(action_button(
-            locale,
-            Action::new(
-                Some(Glyph::PLAY),
-                tr(locale, Msg::SwitchTurnOn),
-                Act::Dialog(String::from(SWITCH_ON_DIALOG)),
-            ),
-            Variant::Secondary,
-        ))
-        .then(confirm_dialog(
-            locale,
-            Confirmation {
-                id: SWITCH_ON_DIALOG.into(),
-                title: tr(locale, Msg::SwitchOnTitle).into(),
-                message: tr(locale, Msg::SwitchOnMessage).into(),
-            },
-            Stakes::Danger,
-            Some(ConfirmForm {
-                action: String::from(AUTOMATION_SWITCH),
-                fields,
-            }),
-            submit(Variant::Destructive, &tr(locale, Msg::SwitchPropose), None),
-        ))
+    action_button(
+        locale,
+        Action::new(
+            Some(Glyph::PLAY),
+            tr(locale, Msg::SwitchTurnOn),
+            Act::Dialog(String::from(SWITCH_ON_DIALOG)),
+        ),
+        Variant::Secondary,
+    )
+    .then(confirm_dialog(
+        locale,
+        Confirmation {
+            id: SWITCH_ON_DIALOG.into(),
+            title: tr(locale, Msg::SwitchOnTitle).into(),
+            message: tr(locale, Msg::SwitchOnMessage).into(),
+        },
+        Stakes::Danger,
+        Some(ConfirmForm {
+            action: String::from(AUTOMATION_SWITCH),
+            fields,
+        }),
+        submit(Variant::Destructive, &tr(locale, Msg::SwitchPropose), None),
+    ))
 }
 
 /// The state a switch post asks for.
@@ -457,18 +530,17 @@ pub async fn rates(visit: Visit, Form(asked): Form<Paged>) -> Response {
     };
     let content = operations_sheet(
         locale,
-        Page::Rates,
-        heading(
+        Operation::Rates,
+        (tr(locale, Msg::RatesLead), ActionGroup::default()),
+        vec![panel_section(
             locale,
-            Msg::Rates,
-            tr(locale, Msg::RatesLead),
-            ActionGroup::default(),
-        ),
-        data_table(
-            DataTable::new(&caption, &columns, body)
-                .with_shape(Shape::Wide)
-                .with_sorting(sorted.sorting(RATES, &[])),
-        ),
+            None,
+            data_table(
+                DataTable::new(&caption, &columns, body)
+                    .with_shape(Shape::Wide)
+                    .with_sorting(sorted.sorting(RATES, &[])),
+            ),
+        )],
     );
     framed_page(&visit, Drawn::new(caption, content))
 }
@@ -563,19 +635,18 @@ pub async fn audit(visit: Visit, Form(asked): Form<Paged>) -> Response {
     );
     let content = operations_sheet(
         locale,
-        Page::Audit,
-        heading(
+        Operation::Audit,
+        (tr(locale, Msg::AuditLead), ActionGroup::default()),
+        vec![panel_section(
             locale,
-            Msg::Audit,
-            tr(locale, Msg::AuditLead),
-            ActionGroup::default(),
-        ),
-        data_table(
-            DataTable::new(&caption, &columns, body)
-                .with_shape(Shape::Wide)
-                .with_sorting(sorted.sorting(AUDIT, &size(paging))),
-        )
-        .then(pager),
+            None,
+            data_table(
+                DataTable::new(&caption, &columns, body)
+                    .with_shape(Shape::Wide)
+                    .with_sorting(sorted.sorting(AUDIT, &size(paging))),
+            )
+            .then(pager),
+        )],
     );
     framed_page(&visit, Drawn::new(caption, content))
 }

@@ -335,6 +335,10 @@ async fn every_operations_page_draws_the_sub_navigation_with_its_own_tab_current
             crate::support::current_tabs(&body),
             "{page} marks its own tab"
         );
+        assert!(
+            !body.contains("class=\"fui-card\""),
+            "{page} draws its parts as panel sections, no card inside the tab panel"
+        );
         for tab in ["/queues", "/deployments", "/halts", "/rates", "/audit"] {
             assert!(
                 body.contains(&format!("<a href=\"{tab}\"")),

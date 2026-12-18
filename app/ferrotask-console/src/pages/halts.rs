@@ -33,7 +33,7 @@ use ferrohealth_ui::view::notice::{Announce, notice_text};
 use ferrohealth_ui::view::refusal::{Issue, Severity, issue_list};
 use ferrohealth_ui::view::segmented::choice_reveal;
 use ferrohealth_ui::view::state::{Mark, state};
-use ferrohealth_ui::view::surface::{card, definitions};
+use ferrohealth_ui::view::surface::definitions;
 use ferrohealth_ui::view::toast::Flash;
 use ferrotask_operator_api::halt::{Halts, HeldCommit, SetHalt};
 use http::StatusCode;
@@ -42,10 +42,10 @@ use crate::app::{Drawn, framed_page};
 use crate::client::CallError;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
-use crate::pages::operations::{heading, operations_sheet};
+use crate::pages::operations::{Operation, operations_sheet, part, refusal_part};
 use crate::pages::queues::last_attempt;
 use crate::pages::{Done, done, flash, form, hidden, outcome, refused, submit, text_input};
-use crate::paths::{HALT_LIFT, HALT_SET, HALTS, Page, QUEUES};
+use crate::paths::{HALT_LIFT, HALT_SET, HALTS, QUEUES};
 use crate::server::visit::Visit;
 
 /// The id of the global halt.
@@ -100,7 +100,7 @@ async fn draw(visit: &Visit, refusal: Option<Refused<'_>>, done: Option<Flash>) 
             posted: Some(posted),
         }) => (
             halt_dialog(locale, posted, Some(issues(locale, path, *rule))),
-            Html::empty(),
+            None,
         ),
         Some(Refused {
             path,
@@ -108,22 +108,23 @@ async fn draw(visit: &Visit, refusal: Option<Refused<'_>>, done: Option<Flash>) 
             posted: None,
         }) => (
             halt_dialog(locale, &Halting::default(), None),
-            notice_text(Tone::Bad, Announce::Alert, tr(locale, Msg::HaltRefused))
-                .then(issues(locale, path, *rule)),
+            Some(
+                notice_text(Tone::Bad, Announce::Alert, tr(locale, Msg::HaltRefused))
+                    .then(issues(locale, path, *rule)),
+            ),
         ),
-        None => (
-            halt_dialog(locale, &Halting::default(), None),
-            Html::empty(),
-        ),
+        None => (halt_dialog(locale, &Halting::default(), None), None),
     };
     let content = operations_sheet(
         locale,
-        Page::Halts,
-        heading(locale, Msg::Halts, tr(locale, Msg::HaltsLead), set_halt),
-        page_refusal
-            .then(switches(locale, &halts))
-            .then(artefacts(locale, &halts))
-            .then(held_table(locale, &halts.held_commits)),
+        Operation::Halts,
+        (tr(locale, Msg::HaltsLead), set_halt),
+        vec![
+            refusal_part(locale, page_refusal),
+            switches(locale, &halts),
+            artefacts(locale, &halts),
+            held_table(locale, &halts.held_commits),
+        ],
     )
     .then(dialog);
     let drawn = Drawn::new(tr(locale, Msg::Halts), content).with_flash(done);
@@ -231,8 +232,10 @@ fn switches(locale: &Locale, halts: &Halts) -> Html {
             Html::empty()
         }
     };
-    card(
+    part(
+        locale,
         tr(locale, Msg::Switches),
+        None,
         definitions(vec![
             (tr(locale, Msg::GlobalHalt), shown(halts.global, Mark::Bad)),
             (
@@ -284,7 +287,12 @@ fn artefacts(locale: &Locale, halts: &Halts) -> Html {
         Body::Rows(Html::join(rows))
     };
     let caption = tr(locale, Msg::ArtefactHalts);
-    data_table(DataTable::new(&caption, &columns, body))
+    part(
+        locale,
+        caption.clone(),
+        None,
+        data_table(DataTable::new(&caption, &columns, body)),
+    )
 }
 
 /// The commit points a halt holds: the CDR's status, the typed refusal
@@ -320,12 +328,18 @@ fn held_table(locale: &Locale, held: &[HeldCommit]) -> Html {
         Body::Rows(Html::join(rows))
     };
     let caption = tr(locale, Msg::HeldCommits);
-    data_table(DataTable::new(&caption, &columns, body)).then(link_button(
+    let decide = link_button(
         String::from(QUEUES),
         Variant::Secondary,
         None,
         tr(locale, Msg::DecideHeld),
-    ))
+    );
+    part(
+        locale,
+        caption.clone(),
+        Some(decide),
+        data_table(DataTable::new(&caption, &columns, body)),
+    )
 }
 
 /// Whether `reason` can be recorded: a non-empty line of printable ASCII

@@ -28,7 +28,7 @@ use ferrohealth_ui::view::button::{Variant, label, link_button};
 use ferrohealth_ui::view::form::Field;
 use ferrohealth_ui::view::notice::{Announce, notice_text};
 use ferrohealth_ui::view::refusal::{Issue, Severity, issue_list};
-use ferrohealth_ui::view::surface::{card, definitions, or_none};
+use ferrohealth_ui::view::surface::{definitions, or_none, panel_section};
 use ferrohealth_ui::view::toast::Flash;
 use ferrotask_operator_api::governance::{QueueReport, WaitingCommit, WaitingState};
 use ferrotask_operator_api::halt::{PointDecided, PointDecision, PointOutcome};
@@ -38,9 +38,9 @@ use crate::app::{Drawn, framed_page};
 use crate::client::CallError;
 use crate::locale::messages::Msg;
 use crate::locale::{tr, tr_with};
-use crate::pages::operations::{concern, count, heading, operations_sheet};
+use crate::pages::operations::{Operation, concern, count, operations_sheet, part, refusal_part};
 use crate::pages::{Done, Paged, done, flash, offset_pager, refused, submit, text_input};
-use crate::paths::{HALTS, HELD_DECISION, PENDING_RETRY, Page, QUEUES};
+use crate::paths::{HALTS, HELD_DECISION, PENDING_RETRY, QUEUES};
 use crate::server::visit::Visit;
 
 /// The field each held point's checkbox posts its id under.
@@ -113,15 +113,20 @@ async fn draw(
     );
     let refusal_view = refusal
         .as_ref()
-        .map_or_else(Html::empty, |refusal| refusal_notice(locale, refusal));
+        .map(|refusal| refusal_notice(locale, refusal));
     let content = operations_sheet(
         locale,
-        Page::Queues,
-        heading(locale, Msg::Queues, lead, ActionGroup::default()),
-        refusal_view
-            .then(queue_cards(locale, &report))
-            .then(waiting_form(locale, &waiting.commit_points))
-            .then(pager),
+        Operation::Queues,
+        (lead, ActionGroup::default()),
+        vec![
+            refusal_part(locale, refusal_view),
+            queue_cards(locale, &report),
+            panel_section(
+                locale,
+                None,
+                waiting_form(locale, &waiting.commit_points).then(pager),
+            ),
+        ],
     );
     let drawn = Drawn::new(tr(locale, Msg::Queues), content).with_flash(done);
     let drawn = match refusal {
@@ -296,13 +301,21 @@ fn waiting_table(locale: &Locale, points: &[WaitingCommit]) -> Html {
     data_table(DataTable::new(&caption, &columns, body).with_shape(Shape::Wide))
 }
 
-/// One card per queue and the scheduler's.
+/// One part per queue and the scheduler's.
 fn queue_cards(locale: &Locale, report: &QueueReport) -> Html {
     let at = |value: &Option<String>| or_none(locale, value.clone().unwrap_or_default());
     let commits = &report.commit_points;
     let scheduler = &report.scheduler;
-    let commit_card = card(
+    let halts = link_button(
+        String::from(HALTS),
+        Variant::Secondary,
+        None,
+        tr(locale, Msg::ShowHalts),
+    );
+    let commit_card = part(
+        locale,
         tr(locale, Msg::CommitPoints),
+        Some(halts),
         definitions(vec![
             (tr(locale, Msg::CommitIntent), count(commits.intent)),
             (
@@ -311,17 +324,13 @@ fn queue_cards(locale: &Locale, report: &QueueReport) -> Html {
             ),
             (tr(locale, Msg::CommitHeld), concern(commits.held)),
             (tr(locale, Msg::NextAttempt), at(&commits.next_attempt)),
-        ])
-        .then(link_button(
-            String::from(HALTS),
-            Variant::Secondary,
-            None,
-            tr(locale, Msg::ShowHalts),
-        )),
+        ]),
     );
     let dispatch = &report.dispatch;
-    let dispatch_card = card(
+    let dispatch_card = part(
+        locale,
         tr(locale, Msg::DispatchLane),
+        None,
         definitions(vec![
             (tr(locale, Msg::DispatchDue), count(dispatch.due)),
             (tr(locale, Msg::DispatchHeld), count(dispatch.held)),
@@ -332,8 +341,10 @@ fn queue_cards(locale: &Locale, report: &QueueReport) -> Html {
             ),
         ]),
     );
-    let outbound = card(
+    let outbound = part(
+        locale,
         tr(locale, Msg::Outbound),
+        None,
         definitions(vec![
             (
                 tr(locale, Msg::DeliveriesFailing),
@@ -345,8 +356,10 @@ fn queue_cards(locale: &Locale, report: &QueueReport) -> Html {
             ),
         ]),
     );
-    let scheduler_card = card(
+    let scheduler_card = part(
+        locale,
         tr(locale, Msg::Scheduler),
+        None,
         definitions(vec![
             (tr(locale, Msg::TimersArmed), count(scheduler.armed)),
             (tr(locale, Msg::TimersOverdue), concern(scheduler.overdue)),

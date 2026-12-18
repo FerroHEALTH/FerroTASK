@@ -607,6 +607,8 @@ show-setting = Show the setting
 policy-forbidden = Your token does not carry the scope that reads the automation setting.
 # The line beside a switch that is on.
 switch-off-help = Turning it off takes effect at once.
+# The term of what a change of the deployment switch does.
+switch-change = A change
 # The action that turns the deployment switch off.
 switch-turn-off = Turn off
 # The line beside a switch that is off.
