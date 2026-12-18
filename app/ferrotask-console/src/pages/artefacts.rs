@@ -328,7 +328,7 @@ pub async fn draw(visit: &Visit, id: &str, refusal: Option<Refusal>) -> Response
         crate::pages::approvals::cards::forms(locale, id, artefact, (&records, &report), kept)
     });
     let graph = if crate::pages::plan_graph::is_work_plan(id) {
-        crate::pages::plan_graph::graph_panel(locale, read, None)
+        crate::pages::plan_graph::graph_panel(locale, read, Some(&report.moves), None)
     } else {
         Html::empty()
     };
