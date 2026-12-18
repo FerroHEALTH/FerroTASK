@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! An artefact's lifecycle on its page, and the moves the console offers
-//! (`docs/architecture.md` section 12).
+//! An artefact's lifecycle on its page: the steps, the More menu and the
+//! forms of the moves the console offers (`docs/architecture.md` section
+//! 12).
 //!
 //! The state is the one the artefact's entity tag names (section 11.1). A
 //! move that keeps the identifier, to `rejected` or from `published` to
@@ -18,23 +19,26 @@ use axum::extract::Path;
 use axum::response::Response;
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
+use ferrohealth_ui::icon::Glyph;
 use ferrohealth_ui::tone::Tone;
+use ferrohealth_ui::view::action_menu::{Act, Action, Item, Menu};
 use ferrohealth_ui::view::button::Variant;
+use ferrohealth_ui::view::dialog::{ConfirmForm, Confirmation, Stakes, confirm_dialog};
 use ferrohealth_ui::view::form::Field;
-use ferrohealth_ui::view::lifecycle::{Lifecycle, Step, StepState, lifecycle};
+use ferrohealth_ui::view::lifecycle::{Lifecycle, Step, StepState};
 use ferrohealth_ui::view::notice::{Announce, notice_text};
-use ferrohealth_ui::view::surface::definitions;
+use ferrohealth_ui::view::state::Mark;
 use ferrohealth_ui::view::upload::{Sending, Upload, UploadWords, upload_field};
-use ferrotask_operator_api::artefact::{ApprovalState, Artefact};
+use ferrotask_operator_api::artefact::Artefact;
 use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use serde_json::value::RawValue;
 
 use crate::locale::messages::Msg;
 use crate::locale::tr;
-use crate::pages::artefacts::{Refusal, answer, draw};
+use crate::pages::definition::{Refusal, answer, draw, field_error};
 use crate::pages::{Done, Submitted, done, form, hidden, refused, submit, text_input};
-use crate::paths::{ArtefactChange, artefact_change};
+use crate::paths::{ArtefactChange, ArtefactTab, artefact_change};
 use crate::server::visit::Visit;
 
 /// The words of `state`.
@@ -47,6 +51,19 @@ pub const fn words(state: LifecycleState) -> Msg {
         LifecycleState::Deprecated => Msg::LifecycleDeprecated,
         LifecycleState::Rejected => Msg::LifecycleRejected,
     }
+}
+
+/// Returns `state` as a state mark (FerroUI F12): its shape, its colour and
+/// its words.
+#[must_use]
+pub fn badge(locale: &Locale, state: LifecycleState) -> Html {
+    let mark = match state {
+        LifecycleState::Development | LifecycleState::ReleaseCandidate => Mark::Neutral,
+        LifecycleState::Published => Mark::Ok,
+        LifecycleState::Deprecated => Mark::Off,
+        LifecycleState::Rejected => Mark::Bad,
+    };
+    ferrohealth_ui::view::state::state(mark, tr(locale, words(state)), None)
 }
 
 /// The lifecycle state the entity tag `tag` names, `"{id}::{hash}:{state}"`
@@ -139,60 +156,100 @@ pub fn versioned(
     serde_json::value::to_raw_value(&document).ok()
 }
 
-/// Returns the lifecycle card of the artefact `id`.
+/// Returns the More menu of an artefact in `state` at the tag `tag`, and
+/// the confirmation each of its items opens.
 ///
-/// It draws its state among the drafts' states, its digest and the forms
-/// of the moves it offers, the fields a refused move posted drawn again
-/// from `kept`. With no artefact or no state read, or a retired artefact,
-/// the card says so and offers no move.
+/// It holds only the moves `set_lifecycle_state` serves from the state, to
+/// `rejected` or to `deprecated`, each a destructive item last (FerroUI
+/// family rule 7). A retired artefact, one whose state did not read and one
+/// in a state with no such move have no menu.
 #[must_use]
-pub fn card(
+pub fn more(
     locale: &Locale,
     id: &str,
-    artefact: Option<&Artefact>,
-    tag: Option<&str>,
-    kept: Option<&Refusal>,
-) -> Html {
-    let title = tr(locale, Msg::LifecycleTitle);
-    let (Some(artefact), Some(tag), Some(state)) = (artefact, tag, tag.and_then(tagged_state))
-    else {
-        return ferrohealth_ui::view::surface::card(
-            title,
-            notice_text(
-                Tone::Warn,
-                Announce::Status,
-                tr(locale, Msg::LifecycleUnread),
-            ),
-        );
+    (state, tag): (Option<LifecycleState>, Option<&str>),
+    retired: bool,
+) -> (Option<Menu>, Html) {
+    let (Some(state), Some(tag)) = (state, tag) else {
+        return (None, Html::empty());
     };
-    let facts = definitions(vec![
-        (
-            tr(locale, Msg::ColumnVersionLabel),
-            Html::text(&artefact.version_label),
-        ),
-        (tr(locale, Msg::Digest), Html::text(&artefact.content_hash)),
-    ]);
-    let offered = moves(state);
-    let forms = if artefact.approval_state == ApprovalState::Retired {
-        // NOTE: docs/architecture.md section 25.10: a retired artefact stays readable and
-        // nothing new starts from it, so no lifecycle move is offered.
-        notice_text(Tone::Info, Announce::Status, tr(locale, Msg::RetiredNoMove))
-    } else if offered.is_empty() {
-        notice_text(Tone::Info, Announce::Status, tr(locale, Msg::NoMove))
-    } else {
-        Html::join(
-            offered
-                .into_iter()
-                .map(|offer| move_form(locale, id, (artefact, tag), offer, kept)),
+    // NOTE: docs/architecture.md section 25.10: a retired artefact stays readable and
+    // nothing new starts from it, so no lifecycle move is offered.
+    if retired {
+        return (None, Html::empty());
+    }
+    let set: Vec<LifecycleState> = moves(state)
+        .into_iter()
+        .filter_map(|offer| match offer {
+            Move::Set(to) => Some(to),
+            Move::NewVersion(_) | Move::Publish => None,
+        })
+        .collect();
+    if set.is_empty() {
+        return (None, Html::empty());
+    }
+    let items = set
+        .iter()
+        .map(|to| {
+            Item::new(Action::new(
+                Some(Glyph::BAN),
+                tr(locale, set_words(*to).0),
+                Act::Dialog(dialog_id(*to)),
+            ))
+        })
+        .collect();
+    let dialogs = Html::join(set.into_iter().map(|to| {
+        let (words, question, message) = set_words(to);
+        confirm_dialog(
+            locale,
+            Confirmation {
+                id: dialog_id(to).into(),
+                title: tr(locale, question).into(),
+                message: tr(locale, message).into(),
+            },
+            Stakes::Danger,
+            Some(ConfirmForm {
+                action: artefact_change(id, ArtefactChange::Lifecycle),
+                fields: hidden("state", to.as_str()).then(hidden("tag", tag)),
+            }),
+            submit(Variant::Destructive, &tr(locale, words), None),
         )
-    };
-    ferrohealth_ui::view::surface::card(title, steps(locale, state).then(facts).then(forms))
+    }));
+    let menu = Menu::new(
+        "definition-more",
+        tr(locale, Msg::DefinitionMore),
+        Vec::new(),
+    )
+    .destructive(items);
+    (Some(menu), dialogs)
+}
+
+/// The id of the confirmation of the move to `to`.
+fn dialog_id(to: LifecycleState) -> String {
+    format!("lifecycle-{}", to.as_str())
+}
+
+/// The words of the move to `to`, the question its confirmation asks and
+/// what confirming does.
+const fn set_words(to: LifecycleState) -> (Msg, Msg, Msg) {
+    match to {
+        LifecycleState::Rejected => (Msg::RejectVersion, Msg::RejectQuestion, Msg::RejectMessage),
+        LifecycleState::Development
+        | LifecycleState::ReleaseCandidate
+        | LifecycleState::Published
+        | LifecycleState::Deprecated => (
+            Msg::DeprecateVersion,
+            Msg::DeprecateQuestion,
+            Msg::DeprecateMessage,
+        ),
+    }
 }
 
 /// The steps of the drafts' lifecycle with `state` current: the states
 /// before it done and the ones after it waiting, or, for a rejected
 /// artefact, every release step skipped and the rejection failed.
-fn steps(locale: &Locale, state: LifecycleState) -> Html {
+#[must_use]
+pub fn steps(locale: &Locale, state: LifecycleState) -> Lifecycle {
     let line = [
         LifecycleState::Development,
         LifecycleState::ReleaseCandidate,
@@ -223,61 +280,44 @@ fn steps(locale: &Locale, state: LifecycleState) -> Html {
         tr(locale, words(LifecycleState::Rejected)),
         String::new(),
     ));
-    lifecycle(
-        locale,
-        Lifecycle {
-            label: tr(locale, Msg::LifecycleLabel),
-            steps,
-        },
-    )
+    Lifecycle {
+        label: tr(locale, Msg::LifecycleLabel),
+        steps,
+    }
 }
 
-/// The form of the move `offer` on the artefact `id`, at the tag `tag`.
-fn move_form(
+/// Returns the form that loads the artefact `id` again as a new version in
+/// `to`, its label offered from `artefact`'s or kept from a refused post.
+#[must_use]
+pub fn version_form(
     locale: &Locale,
     id: &str,
-    (artefact, tag): (&Artefact, &str),
-    offer: Move,
+    (artefact, to): (&Artefact, LifecycleState),
     kept: Option<&Refusal>,
 ) -> Html {
-    match offer {
-        Move::Set(to) => {
-            let (variant, words) = if to == LifecycleState::Rejected {
-                (Variant::Danger, Msg::RejectVersion)
-            } else {
-                (Variant::Secondary, Msg::DeprecateVersion)
-            };
-            form(
-                &artefact_change(id, ArtefactChange::Lifecycle),
-                hidden("state", to.as_str())
-                    .then(hidden("tag", tag))
-                    .then(submit(variant, &tr(locale, words), None)),
+    let field_id = format!("version-{}", to.as_str());
+    let offered = offered_label(&artefact.version_label, to);
+    let value = kept
+        .and_then(|kept| kept.kept("version"))
+        .unwrap_or(&offered);
+    let words = if to == LifecycleState::ReleaseCandidate {
+        Msg::LoadReleaseCandidate
+    } else {
+        Msg::LoadDevelopment
+    };
+    let error = field_error(locale, kept, (&field_id, "version"));
+    let invalid = error.is_some();
+    form(
+        &artefact_change(id, ArtefactChange::Version),
+        hidden("state", to.as_str())
+            .then(
+                Field::new(field_id.clone(), tr(locale, Msg::NewVersionLabel))
+                    .help(tr(locale, Msg::NewVersionHelp))
+                    .after(error.unwrap_or_else(Html::empty))
+                    .view(text_input(&field_id, "version", value, (true, invalid))),
             )
-        }
-        Move::NewVersion(to) => {
-            let field_id = format!("version-{}", to.as_str());
-            let offered = offered_label(&artefact.version_label, to);
-            let value = kept
-                .and_then(|kept| kept.kept("version"))
-                .unwrap_or(&offered);
-            let words = if to == LifecycleState::ReleaseCandidate {
-                Msg::LoadReleaseCandidate
-            } else {
-                Msg::LoadDevelopment
-            };
-            form(
-                &artefact_change(id, ArtefactChange::Version),
-                hidden("state", to.as_str())
-                    .then(
-                        Field::new(field_id.clone(), tr(locale, Msg::NewVersionLabel))
-                            .help(tr(locale, Msg::NewVersionHelp))
-                            .view(text_input(&field_id, "version", value, true)),
-                    )
-                    .then(submit(Variant::Primary, &tr(locale, words), None)),
-            )
-        }
-        Move::Publish => publication(locale, id, kept),
-    }
+            .then(submit(Variant::Primary, &tr(locale, words), None)),
+    )
 }
 
 /// The largest signed version the publication field reads, in bytes.
@@ -286,9 +326,10 @@ const MAX_PUBLISHED_BYTES: u64 = 4 * 1024 * 1024;
 /// The extensions of a signed version.
 const PUBLISHED_KINDS: &[&str] = &[".json"];
 
-/// The publication of a release candidate: the signer's step and the
-/// upload of the version they signed.
-fn publication(locale: &Locale, id: &str, kept: Option<&Refusal>) -> Html {
+/// Returns the publication of the release candidate `id`: the signer's step
+/// and the upload of the version they signed, its refusal drawn on it.
+#[must_use]
+pub fn publication(locale: &Locale, id: &str, kept: Option<&Refusal>) -> Html {
     let upload = Upload {
         id: "published",
         label: tr(locale, Msg::PublishedVersion).into(),
@@ -301,6 +342,9 @@ fn publication(locale: &Locale, id: &str, kept: Option<&Refusal>) -> Html {
     let text = kept
         .and_then(|kept| kept.kept("published-text"))
         .unwrap_or_default();
+    let refused = kept
+        .filter(|kept| kept.field == Some("published-text"))
+        .map(|kept| tr(locale, kept.words));
     notice_text(
         Tone::Info,
         Announce::Status,
@@ -313,7 +357,7 @@ fn publication(locale: &Locale, id: &str, kept: Option<&Refusal>) -> Html {
             Sending {
                 text,
                 busy: false,
-                refusal: None,
+                refusal: refused.as_deref(),
             },
         )
         .then(submit(
@@ -344,7 +388,13 @@ pub async fn set_state(
     let to = LifecycleState::named(&moving.state)
         .filter(|to| matches!(to, LifecycleState::Rejected | LifecycleState::Deprecated));
     let Some(to) = to else {
-        return draw(&visit, &id, Some(Refusal::field("state", Msg::MoveUnknown))).await;
+        return draw(
+            &visit,
+            &id,
+            ArtefactTab::Overview,
+            Some(Refusal::field("state", Msg::MoveUnknown)),
+        )
+        .await;
     };
     let result = visit
         .state()
@@ -353,7 +403,7 @@ pub async fn set_state(
         .await;
     answer(
         &visit,
-        &id,
+        (&id, ArtefactTab::Overview),
         result.map(|()| Done::Moved),
         Msg::MoveRefused,
         Vec::new(),
@@ -394,11 +444,17 @@ pub async fn new_version(
         )
     });
     let Some(to) = to else {
-        return draw(&visit, &id, Some(Refusal::field("state", Msg::MoveUnknown))).await;
+        return draw(
+            &visit,
+            &id,
+            ArtefactTab::Overview,
+            Some(Refusal::field("state", Msg::MoveUnknown)),
+        )
+        .await;
     };
     if !plain_label(&label) {
         let refusal = Refusal::field("version", Msg::VersionLabelRequired).keeping(kept);
-        return draw(&visit, &id, Some(refusal)).await;
+        return draw(&visit, &id, ArtefactTab::Overview, Some(refusal)).await;
     }
     let client = visit.state().ferrotask();
     let read = match client.tagged_definition(&visit.token, &id).await {
@@ -415,11 +471,20 @@ pub async fn new_version(
         .and_then(|new_id| versioned(read.definition.get(), artefact.kind, new_id, to));
     let Some(body) = body else {
         let refusal = Refusal::field("version", Msg::DefinitionUnread).keeping(kept);
-        return draw(&visit, &id, Some(refusal)).await;
+        return draw(&visit, &id, ArtefactTab::Overview, Some(refusal)).await;
     };
     match client.load(&visit.token, &body).await {
         Ok(loaded) => done(&crate::paths::artefact(&loaded), Done::Loaded),
-        Err(error) => answer(&visit, &id, Err(error), Msg::VersionRefused, kept).await,
+        Err(error) => {
+            answer(
+                &visit,
+                (&id, ArtefactTab::Overview),
+                Err(error),
+                Msg::VersionRefused,
+                kept,
+            )
+            .await
+        }
     }
 }
 
@@ -442,13 +507,22 @@ pub async fn publish(
     let kept = vec![("published-text", publishing.text.clone())];
     let Ok(body) = RawValue::from_string(publishing.text.clone()) else {
         let refusal = Refusal::field("published-text", Msg::ValueNotJson).keeping(kept);
-        return draw(&visit, &id, Some(refusal)).await;
+        return draw(&visit, &id, ArtefactTab::Overview, Some(refusal)).await;
     };
     // NOTE: PROC 2.0.0 draft, "Approval and publication", and rule D9: the server
     // refuses a published version with no verified signature or no approval.
     match visit.state().ferrotask().load(&visit.token, &body).await {
         Ok(loaded) => done(&crate::paths::artefact(&loaded), Done::Loaded),
-        Err(error) => answer(&visit, &id, Err(error), Msg::PublicationRefused, kept).await,
+        Err(error) => {
+            answer(
+                &visit,
+                (&id, ArtefactTab::Overview),
+                Err(error),
+                Msg::PublicationRefused,
+                kept,
+            )
+            .await
+        }
     }
 }
 

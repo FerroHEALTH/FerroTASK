@@ -31,10 +31,11 @@ use http::request::Parts;
 use http::{Extensions, HeaderValue, Method, Uri};
 
 use crate::api::error::{ApiError, Code, Terminology, cds, proc};
-use crate::settings::rights::{Person, Role};
+use crate::settings::rights::Person;
 use crate::settings::snapshot::SettingsCache;
 use crate::smart::Smart;
 use crate::smart::table::{self, Place, Resource, Roles, Rule};
+use ferrotask_operator_api::settings::rights::Role;
 use ferrotask_operator_api::settings::schema;
 
 /// The detail of a request that carries no valid access token.

@@ -5,7 +5,8 @@
 //! from the operator API with the operator's own token.
 
 use ferrotask_operator_api::execution::{
-    ExecutionPage, ExecutionSummary, ItemExecution, ItemKind, TaskPlanExecution, WorkPlanExecution,
+    ExecutionCounts, ExecutionPage, ExecutionSummary, ItemExecution, ItemKind, TaskPlanExecution,
+    WorkPlanExecution,
 };
 use ferrotask_operator_api::history::{EventClass, HistoryEvent, HistoryPage};
 use ferrotask_operator_api::paths::OPERATOR;
@@ -103,8 +104,34 @@ pub(crate) fn history() -> HistoryPage {
     }
 }
 
-/// Mounts the operator API's three reads of the synthetic execution.
+/// The counts the operator API answers: three that need attention, five
+/// active and two ended today.
+pub(crate) fn counts() -> ExecutionCounts {
+    ExecutionCounts {
+        measured_at: String::from("2026-12-01T10:00:00Z"),
+        active: 5,
+        attention: 3,
+        ended: 2,
+        ended_since: String::from("2026-12-01T00:00:00Z"),
+    }
+}
+
+/// Mounts the operator API's counts of the executions as `counts`.
+pub(crate) async fn mount_counts(console: &Console, counts: &ExecutionCounts) {
+    Mock::given(method("GET"))
+        .and(path(format!("{OPERATOR}/execution_count")))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_string(serde_json::to_string(counts).expect("the fixture serializes")),
+        )
+        .mount(&console.ferrotask)
+        .await;
+}
+
+/// Mounts the operator API's counts and its three reads of the synthetic
+/// execution.
 pub(crate) async fn mount_reads(console: &Console) {
+    mount_counts(console, &counts()).await;
     let page = ExecutionPage {
         executions: vec![summary()],
         continuation: None,
@@ -157,6 +184,7 @@ async fn the_listing_draws_each_execution_with_its_status() {
 #[tokio::test]
 async fn the_listing_reads_with_the_operators_own_token() {
     let console = Console::start().await;
+    mount_counts(&console, &counts()).await;
     Mock::given(method("GET"))
         .and(path(format!("{OPERATOR}/work_plan_execution")))
         .and(header("authorization", bearer(FIRST_TOKEN).as_str()))

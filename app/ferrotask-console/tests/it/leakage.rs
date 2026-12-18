@@ -80,6 +80,7 @@ async fn a_held_point_shows_no_commit_id_as_text() {
 #[tokio::test]
 async fn an_execution_carrying_patient_fields_is_refused_undrawn() {
     let console = Console::start().await;
+    crate::instances::mount_counts(&console, &crate::instances::counts()).await;
     Mock::given(method("GET"))
         .and(path(format!("{OPERATOR}/work_plan_execution")))
         .respond_with(ResponseTemplate::new(200).set_body_string(format!(

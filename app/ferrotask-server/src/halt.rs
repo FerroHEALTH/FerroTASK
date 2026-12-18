@@ -27,7 +27,8 @@ use ehds_logging::record::Outcome;
 use crate::audit::AccessLog;
 use crate::audit::step::{self, Step};
 use crate::journal::Lane;
-use crate::settings::rights::{Person, Role};
+use crate::settings::rights::Person;
+use ferrotask_operator_api::settings::rights::Role;
 
 /// A halt step the service refuses; nothing was stored.
 #[derive(Debug, thiserror::Error)]

@@ -44,8 +44,8 @@ use crate::api::executions::caller;
 use crate::api::executions::prepared::{Prepared, prepare_member};
 use crate::api::task_ops::{allocation_refused, operation};
 use crate::api::{Api, Principal, Shared, not_found, uid};
-use crate::settings::rights::Role;
 use crate::smart::table::Family;
+use ferrotask_operator_api::settings::rights::Role;
 use openehr_proc::draft::proc_2_0::binding::update_allocation::UpdateAllocation;
 
 /// The change of a member, by its `_type`.

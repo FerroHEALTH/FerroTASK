@@ -78,7 +78,7 @@ async fn an_approved_artefact_offers_its_retirement() {
     let artefact = approved();
     artefact.mount(&console).await;
     let cookie = console.sign_in("Approver One", FIRST_TOKEN).await;
-    let (response, body) = console.get(&artefact.page(), &cookie).await;
+    let (response, body) = console.get(&artefact.tab("approvals"), &cookie).await;
     assert_eq!(StatusCode::OK, response.status());
     assert!(body.contains("Retire this version"));
     assert!(body.contains(&format!("action=\"{}\"", artefact.change("retirement"))));
@@ -92,7 +92,7 @@ async fn a_draft_offers_no_retirement() {
     let artefact = Fixture::module("1.0.0-rc.1", "release_candidate", ApprovalState::Draft);
     artefact.mount(&console).await;
     let cookie = console.sign_in("Approver One", FIRST_TOKEN).await;
-    let (_, body) = console.get(&artefact.page(), &cookie).await;
+    let (_, body) = console.get(&artefact.tab("approvals"), &cookie).await;
     assert!(
         !body.contains("Retire this version"),
         "only an approved artefact is retired"
@@ -121,7 +121,7 @@ async fn a_retirement_posts_its_reason_and_risk_reference() {
         .await;
     assert_eq!(StatusCode::SEE_OTHER, response.status());
     assert_eq!(
-        format!("{}?done=retired", artefact.page()),
+        format!("{}?done=retired", artefact.tab("approvals")),
         location(&response)
     );
 }
@@ -133,16 +133,21 @@ async fn a_retired_artefact_stays_readable_and_says_it_is_retired() {
     artefact.mount(&console).await;
     let cookie = console.sign_in("Approver One", FIRST_TOKEN).await;
     let (response, body) = console
-        .get(&format!("{}?done=retired", artefact.page()), &cookie)
+        .get(
+            &format!("{}?done=retired", artefact.tab("approvals")),
+            &cookie,
+        )
         .await;
     assert_eq!(StatusCode::OK, response.status());
     assert!(body.contains("The artefact is retired. It stays readable."));
     assert!(body.contains("This version is retired."));
-    assert!(body.contains(crate::lifecycle::HASH), "the digest is drawn");
     assert!(
         body.contains(">retired<"),
         "the retirement row is drawn with its state"
     );
+    let (response, body) = console.get(&artefact.page(), &cookie).await;
+    assert_eq!(StatusCode::OK, response.status());
+    assert!(body.contains(crate::lifecycle::HASH), "the digest is drawn");
 }
 
 #[tokio::test]
@@ -151,36 +156,43 @@ async fn a_retired_artefact_offers_no_move_approval_or_grant() {
     let artefact = retired();
     artefact.mount(&console).await;
     let cookie = console.sign_in("Approver One", FIRST_TOKEN).await;
-    let (_, body) = console.get(&artefact.page(), &cookie).await;
-    for offered in [
-        "Deprecate this version",
-        "Reject this version",
-        "Load as release candidate",
-        "Load as development version",
-        "Load the published version",
-        "Approve this version",
-        "Record an automation grant",
-        "Withdraw the grant",
-        "Retire this version",
+    for page in [
+        artefact.page(),
+        artefact.tab("approvals"),
+        artefact.tab("automation"),
+        artefact.tab("history"),
     ] {
-        assert!(
-            !body.contains(offered),
-            "a retired artefact offers {offered}"
-        );
-    }
-    for route in [
-        "lifecycle",
-        "version",
-        "publication",
-        "approval",
-        "grant",
-        "withdrawal",
-        "retirement",
-    ] {
-        assert!(
-            !body.contains(&format!("action=\"{}\"", artefact.change(route))),
-            "a retired artefact posts to {route}"
-        );
+        let (_, body) = console.get(&page, &cookie).await;
+        for offered in [
+            "Deprecate this version",
+            "Reject this version",
+            "Load as release candidate",
+            "Load as development version",
+            "Load the published version",
+            "Approve this version",
+            "Record an automation grant",
+            "Withdraw the grant",
+            "Retire this version",
+        ] {
+            assert!(
+                !body.contains(offered),
+                "a retired artefact offers {offered}"
+            );
+        }
+        for route in [
+            "lifecycle",
+            "version",
+            "publication",
+            "approval",
+            "grant",
+            "withdrawal",
+            "retirement",
+        ] {
+            assert!(
+                !body.contains(&format!("action=\"{}\"", artefact.change(route))),
+                "a retired artefact posts to {route}"
+            );
+        }
     }
 }
 

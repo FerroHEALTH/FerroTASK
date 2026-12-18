@@ -323,8 +323,8 @@ mod tests {
         let group = group(
             "condition",
             &[
-                branch("high", Some(("condition", inline("$lactate > 4.0"))), false),
-                branch("ward_two", Some(("condition", inline("$ward = 2"))), false),
+                branch("high", Some(("condition", inline("lactate > 4.0"))), false),
+                branch("ward_two", Some(("condition", inline("ward = 2"))), false),
                 branch("other", None, true),
             ],
             None,
@@ -358,7 +358,7 @@ mod tests {
     fn a_value_choice_binds_the_selector_as_selected() {
         let selector = json!({
             "_type": "CONTEXT_EXPRESSION",
-            "expression": "$ward",
+            "expression": "ward",
             "type": "Integer"
         });
         let group = group(
@@ -366,12 +366,12 @@ mod tests {
             &[
                 branch(
                     "one",
-                    Some(("value_constraint", inline("$selected = 1"))),
+                    Some(("value_constraint", inline("selected = 1"))),
                     false,
                 ),
                 branch(
                     "two",
-                    Some(("value_constraint", inline("$selected = 2"))),
+                    Some(("value_constraint", inline("selected = 2"))),
                     false,
                 ),
                 branch("other", None, true),

@@ -131,7 +131,7 @@ impl<'e> Marks<'e> {
         node.hold = self.held.get(execution.uid.as_str()).map(|until| Hold {
             until: until.map(str::to_owned),
         });
-        if self.overdue(state, execution)? {
+        if overdue(state, execution, self.now)? {
             for badge in &mut node.badges {
                 if let BadgeRole::Due { overdue } = &mut badge.role {
                     *overdue = true;
@@ -154,21 +154,29 @@ impl<'e> Marks<'e> {
         }
         Ok(())
     }
+}
 
-    /// Whether `execution`, in `state`, is open past its `due_time`.
-    // NOTE: PROC 2.0.0 draft, "Visual notation", "Run marks", "Overdue": while an item
-    // execution is open and the time is after its `due_time`.
-    fn overdue(&self, state: RunState, execution: &ItemExecution) -> Result<bool, Unreadable> {
-        let open = matches!(
-            state,
-            RunState::Planned | RunState::Available | RunState::Underway | RunState::Suspended
-        );
-        let Some(due) = execution.due_time.as_deref() else {
-            return Ok(false);
-        };
-        let due: jiff::Timestamp = due.parse().ok().ok_or(Unreadable::Execution)?;
-        Ok(open && self.now > due)
-    }
+/// Whether `execution`, in `state`, is open past its `due_time` at `now`.
+///
+/// # Errors
+///
+/// [`Unreadable::Execution`] when its `due_time` is no instant.
+// NOTE: PROC 2.0.0 draft, "Visual notation", "Run marks", "Overdue": while an item
+// execution is open and the time is after its `due_time`.
+pub(crate) fn overdue(
+    state: RunState,
+    execution: &ItemExecution,
+    now: jiff::Timestamp,
+) -> Result<bool, Unreadable> {
+    let open = matches!(
+        state,
+        RunState::Planned | RunState::Available | RunState::Underway | RunState::Suspended
+    );
+    let Some(due) = execution.due_time.as_deref() else {
+        return Ok(false);
+    };
+    let due: jiff::Timestamp = due.parse().ok().ok_or(Unreadable::Execution)?;
+    Ok(open && now > due)
 }
 
 /// The run state of the wire state `state`.
@@ -177,7 +185,7 @@ impl<'e> Marks<'e> {
 ///
 /// [`Unreadable::Execution`] for a state outside the nine.
 // NOTE: PROC 2.0.0 draft, "Task lifecycle", "States": the nine states; any other refuses.
-fn run_state(state: &str) -> Result<RunState, Unreadable> {
+pub(crate) fn run_state(state: &str) -> Result<RunState, Unreadable> {
     Ok(match TaskState::from_wire(state) {
         TaskState::Planned => RunState::Planned,
         TaskState::Available => RunState::Available,

@@ -44,7 +44,7 @@ use crate::api::approvals::{holding, policy_refusal, refusal};
 use crate::api::binding::{self, Created, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::{Principal, Shared};
-use crate::settings::rights::Role;
+use ferrotask_operator_api::settings::rights::Role;
 
 /// The prefix of a grant row's uid among an artefact's approval rows.
 pub(crate) const ROW: &str = "grant-";

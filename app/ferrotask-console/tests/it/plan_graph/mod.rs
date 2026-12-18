@@ -120,7 +120,7 @@ fn record() -> Value {
             "start": {
                 "_type": "START_SPEC",
                 "events": [{"_type": "DURATION_EVENT", "duration": duration("PT2H")}],
-                "preconditions": [expression("$ready")],
+                "preconditions": [expression("ready")],
                 "override": "allowed",
             },
             "timeout": {
@@ -130,7 +130,7 @@ fn record() -> Value {
                 "notify": {"_type": "PERFORMER_SPEC", "roles": [coded("Ward nurse", "at10")]},
             },
             "repeat": {"_type": "REPEAT_SPEC", "period": duration("PT3H"), "max_count": 4},
-            "priority": expression("$urgency"),
+            "priority": expression("urgency"),
         }),
     )
 }
@@ -145,7 +145,7 @@ fn checks() -> Value {
         json!({
             "exit": {
                 "_type": "EXIT_SPEC",
-                "condition": expression("$stable"),
+                "condition": expression("stable"),
                 "interrupting": true,
                 "outcome": "completed",
                 "hold": duration("PT15M"),
@@ -202,7 +202,7 @@ fn result() -> Value {
             "repeat": {
                 "_type": "REPEAT_SPEC",
                 "parallel": true,
-                "instances": expression("$tubes"),
+                "instances": expression("tubes"),
                 "join_count": 2,
             },
             "exit": {
@@ -219,7 +219,7 @@ fn result() -> Value {
             "choice_kind": "condition",
             "override": "with_reason",
             "branches": [
-                {"_type": "CHOICE_BRANCH", "id": "high", "condition": expression("$lactate_high"), "body": fluids_run},
+                {"_type": "CHOICE_BRANCH", "id": "high", "condition": expression("lactate_high"), "body": fluids_run},
                 {"_type": "CHOICE_BRANCH", "id": "low", "is_default": true, "body": reassess},
             ],
         }),

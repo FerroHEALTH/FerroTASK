@@ -47,6 +47,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_engine::history::Pending;
 use ferrotask_engine::phase::Supplied;
 use ferrotask_store::execution::{self};
@@ -54,7 +55,14 @@ use ferrotask_store::history::{self};
 use ferrotask_store::seal::{Kek, SubjectKey};
 use ferrotask_store::store::Store;
 use ferrotask_store::subject;
+use ferrotask_tp::library::Library;
+use ferrotask_tp::refusal::Rule;
+use ferrotask_tp::rules::{self, Ports};
+use ferrotask_tp::signature::{SignatureCheck, SignatureFault};
+use ferrotask_tp::source::ModuleSource;
 use jiff::ZonedDateTime;
+use openehr_cds::draft::cds_3_0::module::artefact_signature::ArtefactSignature;
+use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
@@ -93,6 +101,45 @@ fn store_cases(dir: &Path, out: &mut BTreeMap<String, Value>) {
             }
         }
     }
+}
+
+/// No decision module: the store cases call none the D4 check reads.
+struct NoModules;
+
+impl ModuleSource for NoModules {
+    fn module(&self, _id: &str) -> Option<&DecisionModule> {
+        None
+    }
+}
+
+/// No trusted key: the store cases publish nothing.
+struct NoKeys;
+
+impl SignatureCheck for NoKeys {
+    fn verify(&self, _: &ArtefactSignature, _: &[u8]) -> Result<(), SignatureFault> {
+        Err(SignatureFault::Signer)
+    }
+}
+
+/// Each refusal under rule D4 the loader gives `document`, the check every
+/// definition passes before the engine evaluates an expression of it.
+fn d4_refusals(document: &Value) -> Vec<String> {
+    let bytes = serde_json::to_vec(document).unwrap();
+    let definition = match ferrotask_tp::read::read(&bytes) {
+        Ok(definition) => definition,
+        Err(error) => return vec![format!("the definition does not read: {error}")],
+    };
+    let ports = Ports {
+        definitions: &Library::default(),
+        modules: &NoModules,
+        expressions: &ProcExpressions,
+        signatures: &NoKeys,
+    };
+    rules::check(&definition, ports)
+        .into_iter()
+        .filter(|refusal| refusal.rule() == Rule::D4)
+        .map(|refusal| refusal.to_string())
+        .collect()
 }
 
 /// The instant a step takes effect: its `at`, or 12:00.
@@ -543,6 +590,14 @@ async fn read_history(
 
 /// Runs one case; `Ok` when every step has its expected outcome.
 async fn run(case: &Value) -> Result<(), String> {
+    // NOTE: PROC 2.0.0 draft, rule D4 and "Engine moves, confirmation and the never-list": a definition the loader refuses never runs.
+    let refused = d4_refusals(&case["definition"]["document"]);
+    if !refused.is_empty() {
+        return Err(format!(
+            "the loader refuses the definition: {}",
+            refused.join("; ")
+        ));
+    }
     let plan: WorkPlan = serde_json::from_value(case["definition"]["document"].clone())
         .map_err(|error| format!("the definition does not read: {error}"))?;
     let parameters: Vec<Supplied> = case["parameters"]
@@ -662,5 +717,25 @@ async fn the_store_cases_hold_to_the_pass_list() {
         problems.is_empty(),
         "the store cases disagree with the pass list:\n{}",
         problems.join("\n")
+    );
+}
+
+#[test]
+fn every_store_case_listed_as_a_pass_loads_under_d4() {
+    let mut cases = BTreeMap::new();
+    store_cases(&corpus().join("cases"), &mut cases);
+    let passes = listed_passes();
+    let refused: Vec<String> = cases
+        .iter()
+        .filter(|(path, _)| passes.contains(*path))
+        .filter_map(|(path, case)| {
+            let found = d4_refusals(&case["definition"]["document"]);
+            (!found.is_empty()).then(|| format!("{path}: {}", found.join("; ")))
+        })
+        .collect();
+    assert!(
+        refused.is_empty(),
+        "the loader refuses a store case listed as a pass:\n{}",
+        refused.join("\n")
     );
 }

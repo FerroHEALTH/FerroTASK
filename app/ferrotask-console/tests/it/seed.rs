@@ -16,7 +16,8 @@ use ferrotask_operator_api::artefact::{
     LoadReport, Move, MoveKind,
 };
 use ferrotask_operator_api::execution::{
-    ExecutionPage, ExecutionSummary, ItemExecution, ItemKind, TaskPlanExecution, WorkPlanExecution,
+    ExecutionCounts, ExecutionPage, ExecutionSummary, ItemExecution, ItemKind, TaskPlanExecution,
+    WorkPlanExecution,
 };
 use ferrotask_operator_api::governance::{
     ActionPage, ArtefactRate, CommitPointPage, CommitQueue, DeliveryQueue, DeploymentPage,
@@ -424,6 +425,30 @@ fn executions() -> ExecutionPage {
     }
 }
 
+/// The executions of the listing that need attention: the one whose first
+/// antibiotic dose is overdue.
+fn needing_attention() -> ExecutionPage {
+    ExecutionPage {
+        executions: executions()
+            .executions
+            .into_iter()
+            .filter(|summary| summary.uid == EXECUTION)
+            .collect(),
+        continuation: None,
+    }
+}
+
+/// The counts the listing's tabs show.
+fn counts() -> ExecutionCounts {
+    ExecutionCounts {
+        measured_at: String::from("2026-12-16T09:40:00Z"),
+        active: 2,
+        attention: 1,
+        ended: 0,
+        ended_since: String::from("2026-12-16T00:00:00Z"),
+    }
+}
+
 /// The history of [`EXECUTION`], with one erased event.
 fn history() -> HistoryPage {
     let transition =
@@ -675,6 +700,7 @@ pub(crate) async fn mount(server: &MockServer) {
             format!("{OPERATOR}/work_plan_execution/{EXECUTION}/history"),
             json(&history()),
         ),
+        (format!("{OPERATOR}/execution_count"), json(&counts())),
         (format!("{OPERATOR}/deployment"), json(&deployments)),
         (format!("{OPERATOR}/queue"), json(&queues)),
         (format!("{OPERATOR}/commit_point"), json(&waiting())),
@@ -695,6 +721,13 @@ pub(crate) async fn mount(server: &MockServer) {
                 .collect::<Vec<_>>(),
         )
     };
+    Mock::given(method("GET"))
+        .and(path(format!("{OPERATOR}/work_plan_execution")))
+        .and(query_param("attention", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(json(&needing_attention())))
+        .with_priority(1)
+        .mount(server)
+        .await;
     for (filter, value, listed) in [
         ("class", "TASK_DEFINITION", only(TASK_DEFINITION)),
         ("dependency", TASK_DEFINITION, only(WORK_PLAN)),

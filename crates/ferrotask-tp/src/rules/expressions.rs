@@ -4,6 +4,7 @@
 //! Expressions, references, context variables and durations.
 
 use std::collections::BTreeSet;
+use std::error::Error;
 
 use openehr_base::v1_3::foundation_types::time::iso8601_duration::Iso8601Duration;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
@@ -95,21 +96,26 @@ impl<'a> Checker<'a> {
         let Some(text) = form.expression else {
             return BTreeSet::new();
         };
+        self.inline(text, form.ty).unwrap_or_else(|error| {
+            self.refuse_at("expression", Fault::Expression(error));
+            BTreeSet::new()
+        })
+    }
+
+    /// Checks the inline expression `text` against `ty` in the current scope
+    /// (D4) and returns the variables it reads.
+    pub(super) fn inline(
+        &mut self,
+        text: &str,
+        ty: &str,
+    ) -> Result<BTreeSet<String>, Box<dyn Error + Send + Sync>> {
         let scope = self.scope();
-        match self
+        let reads = self
             .ports
             .expressions
-            .check(text, form.ty, self.openehr_codes, &scope)
-        {
-            Ok(reads) => {
-                self.patient_reads(&reads);
-                reads
-            }
-            Err(error) => {
-                self.refuse_at("expression", Fault::Expression(error));
-                BTreeSet::new()
-            }
-        }
+            .check(text, ty, self.openehr_codes, &scope)?;
+        self.patient_reads(&reads);
+        Ok(reads)
     }
 
     /// The load-time checks 6 and 7 of "Decision calls": the named public

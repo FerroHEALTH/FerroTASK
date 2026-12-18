@@ -9,10 +9,11 @@
 //! `FERROTASK_E2E=1`.
 
 use ferrohealth_openpgp_pq::key::Key;
+use ferrotask_operator_api::settings::rights::Role;
 use ferrotask_server::config::keys::journal_user_id;
 use ferrotask_server::halt::{HaltService, Refusal};
 use ferrotask_server::recovery::replay_window;
-use ferrotask_server::settings::rights::{Person, Role};
+use ferrotask_server::settings::rights::Person;
 use ferrotask_store::halt::Scope;
 use ferrotask_store::journal::SigningRole;
 use ferrotask_store::journal::publish::SegmentPolicy;

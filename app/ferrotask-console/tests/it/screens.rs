@@ -10,7 +10,7 @@ use ferrohealth_session::paths::{CALLBACK, LAUNCH, LOGIN};
 use ferrotask_console::paths::Page;
 use http::StatusCode;
 
-use crate::seed::{self, EXECUTION, SEPSIS, SETTING, TASK_DEFINITION, WORK_PLAN, encoded};
+use crate::seed::{self, EXECUTION, SEPSIS, SETTING, STROKE, TASK_DEFINITION, WORK_PLAN, encoded};
 use crate::support::{Console, FIRST_TOKEN, marked_entries, smart_configuration};
 
 /// One screen: its image's name, without the theme suffix and the
@@ -209,6 +209,36 @@ fn definition_screens() -> Vec<Screen> {
             "definition-module",
             Page::Artefact,
             format!("/definitions/{module}"),
+            artefacts,
+        ),
+        signed_in(
+            "definition-release-candidate",
+            Page::Artefact,
+            format!("/definitions/{}", encoded(STROKE)),
+            artefacts,
+        ),
+        signed_in(
+            "definition-approvals",
+            Page::ArtefactApprovals,
+            format!("/definitions/{module}/approvals"),
+            artefacts,
+        ),
+        signed_in(
+            "definition-approvals-draft",
+            Page::ArtefactApprovals,
+            format!("/definitions/{}/approvals", encoded(STROKE)),
+            artefacts,
+        ),
+        signed_in(
+            "definition-automation",
+            Page::ArtefactAutomation,
+            format!("/definitions/{module}/automation"),
+            artefacts,
+        ),
+        signed_in(
+            "definition-history",
+            Page::ArtefactHistory,
+            format!("/definitions/{plan}/history"),
             artefacts,
         ),
         signed_in(
@@ -441,7 +471,7 @@ async fn every_screen_draws_its_page_from_the_seed() {
         assert_eq!(screen.status, response.status(), "{}", screen.address);
         assert!(body.contains("<h1"), "{} draws no heading", screen.address);
         assert!(
-            !body.contains("could not be read"),
+            !drawn_words(&body).contains("could not be read"),
             "{} draws a notice of a read the seed does not answer",
             screen.address
         );
@@ -500,4 +530,26 @@ async fn the_seeded_module_shows_its_grant_in_force() {
         !body.contains("No grant is in force"),
         "the module page draws its grant in force"
     );
+}
+
+/// `body` without the words a FerroUI module carries for its script in a
+/// `data-fui-words` attribute, which the page does not draw until the
+/// module needs them (an upload's warning of a file read lossily).
+fn drawn_words(body: &str) -> String {
+    const WORDS: &str = "data-fui-words=\"";
+    let mut drawn = String::new();
+    let mut rest = body;
+    while let Some((before, after)) = rest.split_once(WORDS) {
+        drawn.push_str(before);
+        rest = after.split_once('"').map_or("", |(_, tail)| tail);
+    }
+    drawn.push_str(rest);
+    drawn
+}
+
+#[test]
+fn a_module_s_words_are_not_drawn_words() {
+    let body = "<div data-fui-words=\"{&quot;w&quot;:&quot;could not be read&quot;}\" class=\"x\">ok</div>";
+    assert!(!drawn_words(body).contains("could not be read"));
+    assert!(drawn_words("<p>could not be read</p>").contains("could not be read"));
 }

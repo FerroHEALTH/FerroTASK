@@ -179,12 +179,21 @@ impl ValueEnv for ContextValues<'_> {
     ) -> Result<Option<ElValue>, ElEvalError> {
         match (scope, args) {
             (ValueScope::Value(ElValue::Object(object)), None) => rm::read(object, name, at),
-            (ValueScope::Context, None) => self.bound_variable(name, at),
+            // NOTE: PROC 2.0.0 draft, "Plan data context": an expression reads a variable by its name.
+            (ValueScope::Context, None) => self.variable(name, at),
             _ => Err(unresolved(name, at)),
         }
     }
 
     fn bound_variable(&self, name: &str, at: usize) -> Result<Option<ElValue>, ElEvalError> {
+        // NOTE: PROC 2.0.0 draft, "Plan data context": a variable is read by its name alone, so `$name` names nothing.
+        Err(unresolved(&format!("${name}"), at))
+    }
+}
+
+impl ContextValues<'_> {
+    /// The value of the context variable `name`.
+    fn variable(&self, name: &str, at: usize) -> Result<Option<ElValue>, ElEvalError> {
         let Ok(key) = VariableName::new(name) else {
             return Err(unresolved(name, at));
         };

@@ -37,7 +37,7 @@ preferences = Your preferences
 # The instances page.
 instances = Instances
 # The line under the instances page's title.
-instances-lead = The work plan executions FerroTASK runs, oldest first, by their own uid.
+instances-lead = The work plan executions FerroTASK runs, by their own uid, opening on those that need attention.
 # The accessible name of the instances pager.
 instances-pager = Instances pages
 # The rows of the instances listing.
@@ -54,6 +54,30 @@ noun-events = { $count ->
 }
     .empty = No events
     .opening = Events
+# The accessible name of the listing's views.
+instances-views = Views of the executions
+# The view of the executions that need attention.
+view-attention = Needs attention
+# The view of the active executions.
+view-active = Active
+# The view of the ended executions.
+view-ended = Ended
+# The view of every execution.
+view-every = All
+# The count of the executions that need attention.
+count-attention = { $count } need attention
+# The count of the active executions.
+count-active = { $count } active
+# The count of the ended executions, since an instant.
+count-ended = { $count } ended since { $since }
+# What the ended view counts and lists.
+ended-count-since = The tab counts the executions ended since { $since }; the list holds every ended execution.
+# The empty view of the executions that need attention.
+no-attention = No execution needs attention.
+# The empty view of the active executions.
+no-active = No execution is active.
+# The empty view of the ended executions.
+no-ended = No execution has ended.
 # The empty instances listing.
 no-executions = No execution has this status.
 # The status filter's label.
@@ -72,9 +96,23 @@ column-status = Status
 column-created = Created
 
 # The line under an execution's title.
-execution-lead = The execution's records: no subject, EHR, performer or value.
+execution-lead = Runs { $definition }. No subject, EHR, owner, performer or value is shown.
 # The card of an execution's own record.
 execution-record = Execution record
+# The disclosure of an execution's records, collapsed.
+execution-records = Execution records
+# The banner's heading.
+attention-title = Needs attention
+# The banner's line of an execution that failed.
+attention-execution-failed = The execution failed.
+# The banner's line of an item open past its due time.
+attention-overdue = { $item }, execution { $number }, is open past its due time { $due }.
+# The banner's line of an item that failed with no retry.
+attention-failed = { $item }, execution { $number }, failed and no retry answers it.
+# The banner when the records do not read.
+attention-unreadable = What needs attention cannot be told: the execution holds a state or a time the Task Planning draft does not define.
+# The history panel when its read was refused.
+history-refused = The history could not be read.
 # The activation time of an execution.
 activation-time = Activated
 # The timeline origin of an execution.
@@ -86,7 +124,7 @@ replaces = Replaces
 # The execution that replaced an execution.
 replaced-by = Replaced by
 # The link to an execution's history.
-show-history = Show the history
+show-history = The whole history
 # The table of task plan executions.
 plan-executions = Plan executions
 # The empty table of task plan executions.
@@ -145,6 +183,26 @@ link-parent = In group { $value }
 link-retry-of = Retries { $value }
 # The execution a hand-off item started.
 link-started-execution = Started execution { $value }
+# The table of proposals.
+proposals = Proposals
+# The empty table of proposals.
+no-proposals = No move waits or waited for a person.
+# The table of holds.
+holds = Holds
+# The empty table of holds.
+no-holds = No task is or was held.
+# The column of a transition.
+column-transition = Transition
+# The column of a hold's cause.
+column-cause = Cause
+# The column of a hold's outcome.
+column-outcome = Outcome
+# A record's creation time.
+time-created = Created { $value }
+# When a proposal was decided.
+time-decided = Decided { $value }
+# When a hold ends by itself.
+time-hold-until = Until { $value }
 
 # The history page.
 history = History
@@ -162,8 +220,8 @@ column-verb = Verb
 column-time = Time
 # The column of a target.
 column-target = Target
-# The column of the actor's kind and role.
-column-source = Actor
+# The column of the kind of input that caused an event.
+column-source = Source
 # The event of a subject whose key an erasure destroyed.
 event-erased = Erased
 
@@ -190,7 +248,11 @@ rights-security = cds_clients when it adds a client or a key or widens an allow-
 # How a clinical safety change takes effect.
 rights-clinical-name = When a clinical approver or a second administrator approves
 # The clinical safety changes.
-rights-clinical = terminology, the time zone and automation. Turning unattended_clinical on needs a clinical approver.
+rights-clinical = terminology, the time zone and automation.
+# How turning `unattended_clinical` on takes effect.
+rights-unattended-name = When a clinical approver approves
+# The change that turns `unattended_clinical` on.
+rights-unattended = Turning unattended_clinical on.
 # How a privacy change takes effect.
 rights-privacy-name = When the privacy officer approves
 # The privacy changes.
@@ -554,7 +616,63 @@ state-approved = Approved
 # A retired artefact.
 state-retired = Retired
 # The line under an artefact's title.
-artefact-lead = The artefact's approvals, grants and load report. A reason a person wrote is not shown.
+artefact-lead = A version of a work plan, task definition or decision module: its state, approvals, automation and history. A reason a person wrote is not shown.
+# The accessible name of the tabs of an artefact's page.
+artefact-tabs = Sections of this version
+# The tab of an artefact's facts.
+tab-overview = Overview
+# The tab of an artefact's approval records.
+tab-approvals = Approvals
+# The tab of an artefact's load report and grants.
+tab-automation = Automation
+# The tab of an artefact's versions and dated records.
+tab-history = History
+# The trigger of the More menu on an artefact's page.
+definition-more = More
+# The card of the one move an artefact waits for, when its state does not read.
+next-step-title = Next step
+# The next step of a development version.
+next-release-candidate = Next step: load it as a release candidate
+# What loading a release candidate needs.
+next-release-candidate-line = It needs a version label of the form 1.2.0-rc.1, and its content passes the load checks again.
+# The next step of a release candidate.
+next-publish = Next step: a trusted signer publishes it
+# What publishing needs.
+next-publish-line = It needs a signer outside FerroTASK to run ferrotask artefact sign over this digest, and the signed version they write loaded here.
+# The next step of a published version not yet approved.
+next-approve = Next step: approve it
+# What an approval needs.
+next-approve-line = It needs a clinical approver who is no author, uploader or deployer to confirm the action class of every output and operation.
+# The state of a published and approved version.
+next-deploy = Ready to deploy
+# What a published and approved version waits for.
+next-deploy-line = It is published and approved. A deployment in Operations puts it to use.
+# The state of a retired version.
+next-retired = Retired
+# The state of a deprecated or rejected version.
+next-ended = No next step
+# The summary of the other move of a release candidate.
+next-other-move = Other move: back to development
+# The link from the next step to the Approvals tab.
+open-approvals = Open approvals
+# The question before a version is rejected.
+reject-question = Reject this version?
+# What rejecting a version does.
+reject-message = It moves to rejected and stays readable. No move is made from rejected, so a new version starts again from development.
+# The question before a version is deprecated.
+deprecate-question = Deprecate this version?
+# What deprecating a version does.
+deprecate-message = It moves to deprecated and stays readable. No move is made from deprecated.
+# A lifecycle state that does not read.
+state-unread = Not read
+# The section of the other loaded versions of an artefact.
+other-versions = Other versions
+# An artefact with no other loaded version.
+no-other-version = No other version of this artefact is loaded.
+# The section of the dated records of a version.
+version-records = Records of this version
+# The record of a version's upload.
+event-uploaded = Uploaded
 # The table of approval records.
 approval-records = Approvals and grants
 # No approval record.
@@ -968,6 +1086,8 @@ lifecycle-rejected = Rejected
 lifecycle-unread = The lifecycle state could not be read, so no move is offered.
 # The label of an artefact's content digest.
 digest = Digest
+# The button that copies a release candidate's digest for its signer.
+copy-digest = Copy the digest
 # A lifecycle state with no move from it.
 no-move = No lifecycle move is made from this state.
 # A retired artefact, which offers no move.

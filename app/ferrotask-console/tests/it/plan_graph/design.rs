@@ -38,7 +38,7 @@ async fn every_plan_item_class_and_group_is_drawn_with_its_kind_and_label() {
         "External request: Order imaging",
         "Task: Ask about allergies",
         "Choice: result",
-        "Branch: $lactate_high",
+        "Branch: lactate_high",
         "Branch: Otherwise",
         "Sub-plan: Start fluids",
         "Task: Reassess",
@@ -125,7 +125,7 @@ async fn a_start_draws_its_event_its_preconditions_its_related_timing_and_its_ov
     let body = artefact_page(&definition()).await;
     for badge in [
         "Starts: after PT2H (duration)",
-        "Starts: when $ready",
+        "Starts: when ready",
         "Starts: may start early",
         "Starts: PT30M to PT60M after cultures ends (related timing)",
     ] {
@@ -149,7 +149,7 @@ async fn a_dispatch_draws_its_callback_timeout() {
 #[tokio::test]
 async fn an_interrupting_exit_draws_its_condition_its_outcome_and_its_hold() {
     let body = artefact_page(&definition()).await;
-    assert!(body.contains("Interrupting exit: when $stable, then completed, held PT15M"));
+    assert!(body.contains("Interrupting exit: when stable, then completed, held PT15M"));
 }
 
 #[tokio::test]
@@ -162,7 +162,7 @@ async fn an_exit_on_an_event_with_no_outcome_cancels_and_does_not_interrupt() {
 async fn a_repeat_draws_its_iterations_or_its_instances() {
     let body = artefact_page(&definition()).await;
     assert!(body.contains("Repeats: every PT3H, 4 times"));
-    assert!(body.contains("Instances: $tubes instances, join 2 of $tubes"));
+    assert!(body.contains("Instances: tubes instances, join 2 of tubes"));
 }
 
 #[tokio::test]

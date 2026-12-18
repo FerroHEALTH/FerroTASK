@@ -75,6 +75,7 @@ async fn posted<K: Key>(list: &List, form: &[(&str, &str)], sort: Sort<K>) -> St
         .expect(1)
         .mount(&console.ferrotask)
         .await;
+    crate::instances::mount_counts(&console, &crate::instances::counts()).await;
     mount_governance(&console).await;
     let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
     let (response, body) = console.post(list.page, &cookie, form).await;

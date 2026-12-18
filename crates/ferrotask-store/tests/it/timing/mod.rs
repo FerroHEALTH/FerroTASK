@@ -610,7 +610,7 @@ fn bounded(name: &str, bound: &Value) -> WorkPlan {
 fn until_stopped() -> WorkPlan {
     bounded(
         "until_condition",
-        &json!({"_type": "CONTEXT_EXPRESSION", "expression": "$stop", "type": "Boolean"}),
+        &json!({"_type": "CONTEXT_EXPRESSION", "expression": "stop", "type": "Boolean"}),
     )
 }
 

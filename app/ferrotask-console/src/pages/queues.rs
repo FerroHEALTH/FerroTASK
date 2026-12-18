@@ -170,7 +170,7 @@ fn waiting_form(locale: &Locale, points: &[WaitingCommit]) -> Html {
     let decision = if held {
         Field::new("held-reason", tr(locale, Msg::Reason))
             .help(tr(locale, Msg::HeldDecisionHelp))
-            .view(text_input("held-reason", "reason", "", false))
+            .view(text_input("held-reason", "reason", "", (false, false)))
             .then(submit(
                 Variant::Primary,
                 &tr(locale, Msg::ReleaseSelected),

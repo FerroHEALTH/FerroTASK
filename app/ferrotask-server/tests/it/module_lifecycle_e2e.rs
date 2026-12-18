@@ -14,8 +14,9 @@
 
 use ferrotask_cds::trust::Keyring;
 use ferrotask_operator_api::lifecycle::LifecycleState;
+use ferrotask_operator_api::settings::rights::Role;
 use ferrotask_server::hooks::catalog::{Catalog as _, StoreCatalog};
-use ferrotask_server::settings::rights::{Person, Role};
+use ferrotask_server::settings::rights::Person;
 use ferrotask_store::lifecycle::{self, Move};
 use ferrotask_testkit::module::MODULE_ID;
 use reqwest::{Method, StatusCode};

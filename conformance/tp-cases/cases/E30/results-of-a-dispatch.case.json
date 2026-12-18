@@ -71,7 +71,7 @@
                       "parameter": "potassium",
                       "expression": {
                         "_type": "CONTEXT_EXPRESSION",
-                        "expression": "$potassium",
+                        "expression": "potassium",
                         "type": "Real"
                       }
                     }

@@ -183,6 +183,36 @@ pub struct CdsClient {
     pub algorithms: Option<Vec<Algorithm>>,
 }
 
+/// The algorithms a CDS client's JWT may use: ES384 and RS384, the two CDS
+/// Hooks 2.0.1 recommends, and the three ML-DSA parameter sets (RFC 9964
+/// §5, section 26).
+pub const ALGORITHMS: [Algorithm; 5] = [
+    Algorithm::Es384,
+    Algorithm::Rs384,
+    Algorithm::MlDsa44,
+    Algorithm::MlDsa65,
+    Algorithm::MlDsa87,
+];
+
+impl CdsClient {
+    /// Returns the algorithms the client's JWT may use: those of
+    /// [`ALGORITHMS`] its `algorithms` names, or all of them when it names
+    /// none.
+    ///
+    /// A name outside [`ALGORITHMS`] admits nothing, so a client's list only
+    /// ever narrows the default one (owner decision 17, section 26.4).
+    #[must_use]
+    pub fn algorithms(&self) -> Vec<Algorithm> {
+        match &self.algorithms {
+            None => ALGORITHMS.to_vec(),
+            Some(names) => ALGORITHMS
+                .into_iter()
+                .filter(|algorithm| names.contains(algorithm))
+                .collect(),
+        }
+    }
+}
+
 /// `cdr`: the CDR the engine reads and commits to (sections 9.3, 9.5,
 /// 11.3).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
