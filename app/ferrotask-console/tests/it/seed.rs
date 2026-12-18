@@ -369,6 +369,8 @@ fn execution() -> WorkPlanExecution {
             ),
             antibiotic,
         ],
+        proposals: Vec::new(),
+        holds: Vec::new(),
     }
 }
 

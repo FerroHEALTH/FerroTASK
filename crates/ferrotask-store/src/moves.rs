@@ -215,15 +215,7 @@ pub async fn pending(
     .fetch_all(&mut *tx)
     .await
     .map_err(MoveError::Store)?;
-    rows.into_iter()
-        .map(|(record, row_version)| {
-            Ok(Stored {
-                execution_id,
-                record: serde_json::from_str(&record).map_err(MoveError::Json)?,
-                row_version,
-            })
-        })
-        .collect()
+    decoded(execution_id, rows)
 }
 
 fn hold_until(hold: &Hold) -> Result<Option<i64>, MoveError> {
@@ -387,6 +379,43 @@ pub async fn due_holds(
         .collect()
 }
 
+/// A record kept in a table of its own: a `PROPOSAL` or a `HOLD`.
+pub trait MoveRecord: serde::de::DeserializeOwned {
+    /// The table that keeps it.
+    const TABLE: &'static str;
+}
+
+impl MoveRecord for Proposal {
+    const TABLE: &'static str = "proposal";
+}
+
+impl MoveRecord for Hold {
+    const TABLE: &'static str = "hold";
+}
+
+/// Reads the proposals or holds of `execution_id` in every state, in
+/// creation order, in one query.
+///
+/// # Errors
+///
+/// Returns [`MoveError::Store`] when the read fails and [`MoveError::Json`]
+/// when a stored record does not decode.
+pub async fn of_execution<T: MoveRecord>(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+) -> Result<Vec<Stored<T>>, MoveError> {
+    let table = T::TABLE;
+    let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT record::text, row_version FROM {table} WHERE execution_id = $1 \
+         ORDER BY record ->> 'created_time', {table}_id"
+    )))
+    .bind(execution_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(MoveError::Store)?;
+    decoded(execution_id, rows)
+}
+
 async fn read<T: serde::de::DeserializeOwned>(
     tx: &mut PgConnection,
     table: &'static str,
@@ -426,4 +455,21 @@ async fn missing_or_conflict(
         Ok(Some(_)) => MoveError::Conflict { expected },
         Err(error) => MoveError::Store(error),
     }
+}
+
+/// The stored records of `execution_id` from their JSON text and row
+/// version.
+fn decoded<T: serde::de::DeserializeOwned>(
+    execution_id: Uuid,
+    rows: Vec<(String, i64)>,
+) -> Result<Vec<Stored<T>>, MoveError> {
+    rows.into_iter()
+        .map(|(record, row_version)| {
+            Ok(Stored {
+                execution_id,
+                record: serde_json::from_str(&record).map_err(MoveError::Json)?,
+                row_version,
+            })
+        })
+        .collect()
 }

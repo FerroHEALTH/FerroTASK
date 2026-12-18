@@ -1,0 +1,1 @@
+- The operator API's `GET /work_plan_execution/{uid}` serves the execution's proposals and holds: of a `PROPOSAL` its `kind`, `transition`, `state` and times, of a `HOLD` its `cause`, `outcome`, `state` and times, each with the uids that link it to its target. A proposal's `source`, `branch_id`, `priority`, `arguments`, `basis`, `results` and `decided_by` are never served.

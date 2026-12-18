@@ -19,8 +19,16 @@ use ferrotask_server::api::operator::project;
 use ferrotask_server::api::operator::record::{UNRECORDED, View, Viewed, viewed};
 use ferrotask_server::settings::rights::{Person, Role};
 use http::StatusCode;
+use openehr_proc::draft::proc_2_0::binding::parameter_value::ParameterValue;
+use openehr_proc::draft::proc_2_0::execution::hold::Hold;
+use openehr_proc::draft::proc_2_0::execution::hold_cause::HoldCause;
+use openehr_proc::draft::proc_2_0::execution::hold_state::HoldState;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
+use openehr_proc::draft::proc_2_0::execution::proposal_kind::ProposalKind;
+use openehr_proc::draft::proc_2_0::execution::proposal_state::ProposalState;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
+use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use serde_json::{Value, json};
@@ -35,7 +43,7 @@ const EHR: &str = "7d1c2b3a-0e1f-4e5f-8a9b-0c1d2e3f4a5b";
 const DECISION: &str = "1a2b3c4d-0000-4000-8000-00000000d0c5";
 
 /// The attributes of the draft's execution records section 12 leaves out.
-const LEFT_OUT: [&str; 13] = [
+const LEFT_OUT: [&str; 18] = [
     "subject",
     "ehr_id",
     "encounter",
@@ -49,6 +57,11 @@ const LEFT_OUT: [&str; 13] = [
     "decision_result",
     "actor",
     "change",
+    "branch_id",
+    "arguments",
+    "basis",
+    "results",
+    "decided_by",
 ];
 
 fn uid(value: &str) -> Value {
@@ -182,7 +195,8 @@ fn clean(document: &Value, at: &str) {
 fn an_execution_document_keeps_the_section_12_attributes_and_nothing_else() {
     let plan = task_plan();
     let items = [task(), group()];
-    let document = serde_json::to_value(project::execution(&work_plan(), [&plan], &items)).unwrap();
+    let document =
+        serde_json::to_value(project::execution(&work_plan(), [&plan], &items, [], [])).unwrap();
     clean(&document, "");
     assert_eq!("active", document["status"]);
     assert_eq!("1a2b3c4d-0000-4000-8000-000000000009", document["replaces"]);
@@ -221,6 +235,165 @@ fn an_execution_document_keeps_the_section_12_attributes_and_nothing_else() {
             .map(String::as_str)
             .collect()
     );
+}
+
+/// A proposal of `kind` in `state` whose every attribute section 12 leaves
+/// out holds the marker or a patient-derived value.
+fn proposal(index: usize, kind: ProposalKind, state: ProposalState) -> Proposal {
+    let decided = !matches!(state, ProposalState::Pending);
+    Proposal {
+        uid: serde_json::from_value(uid(&format!(
+            "1a2b3c4d-0000-4000-8000-0000000001{index:02}"
+        )))
+        .unwrap(),
+        work_plan_execution: serde_json::from_value(uid("1a2b3c4d-0000-4000-8000-000000000001"))
+            .unwrap(),
+        target: serde_json::from_value(uid("1a2b3c4d-0000-4000-8000-000000000004")).unwrap(),
+        source: format!("{SECRET}/start"),
+        transition: Some(TaskTransition::Enable),
+        branch_id: Some(format!("{SECRET}-branch")),
+        priority: Some(Box::new(
+            serde_json::from_value(json!({"terminology_id": "local", "code_string": SECRET}))
+                .unwrap(),
+        )),
+        arguments: Some(vec![ParameterValue {
+            name: format!("{SECRET}-argument"),
+            r#type: "Real".to_owned(),
+            value: json!(SECRET),
+        }]),
+        basis: Some(vec![format!("{SECRET}_pressure")]),
+        results: Some(vec![serde_json::from_value(uid(DECISION)).unwrap()]),
+        state,
+        created_time: serde_json::from_value(time("2026-03-01T08:05:00Z")).unwrap(),
+        decided_time: decided
+            .then(|| Box::new(serde_json::from_value(time("2026-03-01T08:06:00Z")).unwrap())),
+        decided_by: decided.then(|| Box::new(serde_json::from_value(person()).unwrap())),
+        kind,
+    }
+}
+
+#[test]
+fn a_proposal_of_each_kind_and_state_keeps_its_kind_verb_state_and_times() {
+    let kinds = [
+        ProposalKind::Enable,
+        ProposalKind::Choice,
+        ProposalKind::Exit,
+        ProposalKind::Trigger,
+        ProposalKind::DecisionMove,
+        ProposalKind::DataAbsent,
+        ProposalKind::Priority,
+        ProposalKind::Dispatch,
+    ];
+    let states = [
+        ProposalState::Pending,
+        ProposalState::Confirmed,
+        ProposalState::Rejected,
+        ProposalState::Withdrawn,
+    ];
+    let proposals: Vec<Proposal> = kinds
+        .into_iter()
+        .enumerate()
+        .flat_map(|(k, kind)| {
+            states
+                .iter()
+                .enumerate()
+                .map(move |(s, state)| proposal(k * 4 + s, kind.clone(), state.clone()))
+        })
+        .collect();
+    let document =
+        serde_json::to_value(project::execution(&work_plan(), [], [], &proposals, [])).unwrap();
+    clean(&document, "");
+    let served = document["proposals"].as_array().unwrap();
+    assert_eq!(32, served.len());
+    for (record, served) in proposals.iter().zip(served) {
+        let decided = record.state.as_str() != "pending";
+        let mut expected = json!({
+            "uid": record.uid.value(),
+            "work_plan_execution": "1a2b3c4d-0000-4000-8000-000000000001",
+            "target": "1a2b3c4d-0000-4000-8000-000000000004",
+            "kind": record.kind.as_str(),
+            "transition": "enable",
+            "state": record.state.as_str(),
+            "created_time": "2026-03-01T08:05:00Z"
+        });
+        if decided {
+            expected["decided_time"] = json!("2026-03-01T08:06:00Z");
+        }
+        assert_eq!(&expected, served, "{}", record.kind.as_str());
+    }
+}
+
+#[test]
+fn a_hold_of_each_cause_and_state_keeps_its_cause_outcome_state_and_times() {
+    let causes = [
+        (HoldCause::Exit, TaskTransition::Cancel),
+        (HoldCause::Join, TaskTransition::Abandon),
+        (HoldCause::Timeout, TaskTransition::Fail),
+        (HoldCause::ExecutionEnd, TaskTransition::Cancel),
+    ];
+    let states = [
+        HoldState::Open,
+        HoldState::Acknowledged,
+        HoldState::Expired,
+        HoldState::Released,
+    ];
+    let holds: Vec<Hold> = causes
+        .iter()
+        .enumerate()
+        .flat_map(|(c, (cause, outcome))| {
+            states.iter().enumerate().map(move |(s, state)| {
+                let ended = !matches!(state, HoldState::Open);
+                Hold {
+                    uid: serde_json::from_value(uid(&format!(
+                        "1a2b3c4d-0000-4000-8000-0000000002{:02}",
+                        c * 4 + s
+                    )))
+                    .unwrap(),
+                    work_plan_execution: serde_json::from_value(uid(
+                        "1a2b3c4d-0000-4000-8000-000000000001",
+                    ))
+                    .unwrap(),
+                    task_execution: serde_json::from_value(uid(
+                        "1a2b3c4d-0000-4000-8000-000000000004",
+                    ))
+                    .unwrap(),
+                    cause: cause.clone(),
+                    outcome: outcome.clone(),
+                    hold_until: (c % 2 == 0).then(|| {
+                        Box::new(serde_json::from_value(time("2026-03-01T09:30:00Z")).unwrap())
+                    }),
+                    state: state.clone(),
+                    created_time: serde_json::from_value(time("2026-03-01T09:00:00Z")).unwrap(),
+                    ended_time: ended.then(|| {
+                        Box::new(serde_json::from_value(time("2026-03-01T09:10:00Z")).unwrap())
+                    }),
+                }
+            })
+        })
+        .collect();
+    let document =
+        serde_json::to_value(project::execution(&work_plan(), [], [], [], &holds)).unwrap();
+    clean(&document, "");
+    let served = document["holds"].as_array().unwrap();
+    assert_eq!(16, served.len());
+    for (record, served) in holds.iter().zip(served) {
+        let mut expected = json!({
+            "uid": record.uid.value(),
+            "work_plan_execution": "1a2b3c4d-0000-4000-8000-000000000001",
+            "task_execution": "1a2b3c4d-0000-4000-8000-000000000004",
+            "cause": record.cause.as_str(),
+            "outcome": record.outcome.as_str(),
+            "state": record.state.as_str(),
+            "created_time": "2026-03-01T09:00:00Z"
+        });
+        if record.hold_until.is_some() {
+            expected["hold_until"] = json!("2026-03-01T09:30:00Z");
+        }
+        if record.state.as_str() != "open" {
+            expected["ended_time"] = json!("2026-03-01T09:10:00Z");
+        }
+        assert_eq!(&expected, served, "{}", record.cause.as_str());
+    }
 }
 
 #[test]
