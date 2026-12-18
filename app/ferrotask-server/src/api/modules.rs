@@ -167,16 +167,7 @@ fn refused(failure: LoadFailure) -> ApiError {
         LoadFailure::Refused(error) => ApiError::checks(
             Terminology::Cds,
             "the decision module fails one or more load checks",
-            error
-                .refusals()
-                .iter()
-                .map(|refusal| {
-                    (
-                        refusal.code.to_string(),
-                        format!("{} {}: {}", refusal.code, refusal.pointer, refusal.detail),
-                    )
-                })
-                .collect(),
+            error.coded(),
         ),
         LoadFailure::Conflict { .. } => ApiError::new(
             cds::IDENTIFIER,

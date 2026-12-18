@@ -72,6 +72,17 @@ pub fn approval_state(locale: &Locale, approval: ApprovalState) -> Html {
     state(mark, tr(locale, words), None)
 }
 
+/// Returns the action that opens the artefact `id` in its form, to write
+/// its next version.
+#[must_use]
+pub fn edit_version(locale: &Locale, id: &str) -> Action {
+    Action::new(
+        Some(Glyph::PENCIL),
+        tr(locale, Msg::AuthoringEditVersion),
+        Act::Link(crate::paths::artefact_edit(id)),
+    )
+}
+
 /// `GET` and `POST /definitions`: the page of the artefacts the pager
 /// names, in the order the sortable headers post.
 pub async fn list(visit: Visit, Form(asked): Form<Paged>) -> Response {
@@ -340,11 +351,7 @@ pub async fn draw(visit: &Visit, id: &str, refusal: Option<Refusal>) -> Response
             crumbs: vec![Crumb::new(tr(locale, Msg::Artefacts), ARTEFACTS)],
             ..Header::default()
         },
-        ActionGroup::primary(Action::new(
-            Some(Glyph::PENCIL),
-            tr(locale, Msg::AuthoringEditVersion),
-            Act::Link(crate::paths::artefact_edit(id)),
-        )),
+        ActionGroup::primary(edit_version(locale, id)),
     );
     let refusal_view = refusal
         .as_ref()

@@ -43,7 +43,7 @@ use crate::app::{Drawn, framed_page};
 use crate::authoring::Authored;
 use crate::locale::messages::Msg;
 use crate::locale::tr;
-use crate::pages::artefacts::approval_state;
+use crate::pages::artefacts::{approval_state, edit_version};
 use crate::pages::lifecycle::{tagged_state, words};
 use crate::pages::{not_found, refused};
 use crate::paths::TASK_DEFINITIONS;
@@ -231,12 +231,7 @@ pub async fn definition(visit: Visit, Path(id): Path<String>) -> Response {
             }),
             ..Header::default()
         },
-        ActionGroup::primary(Action::new(
-            Some(Glyph::PENCIL),
-            tr(locale, Msg::AuthoringEditVersion),
-            Act::Link(crate::paths::artefact_edit(&id)),
-        ))
-        .more(Menu::new(
+        ActionGroup::primary(edit_version(locale, &id)).more(Menu::new(
             "task-definition-more",
             tr(locale, Msg::TaskDefinitionMore),
             vec![Item::new(Action::new(
