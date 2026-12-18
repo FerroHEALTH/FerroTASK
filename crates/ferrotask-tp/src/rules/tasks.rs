@@ -3,6 +3,7 @@
 
 //! Tasks, task definitions, performers and calls.
 
+use ferrotask_operator_api::artefact::MoveKind;
 use openehr_base::v1_3::foundation_types::time::iso8601_duration::Iso8601Duration;
 use openehr_proc::draft::proc_2_0::definition::call::Call;
 use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
@@ -33,6 +34,7 @@ struct TaskCommon<'t> {
     input_map: Option<&'t Vec<ParameterMapping>>,
     performer: Option<&'t PerformerSpec>,
     focus: Option<&'t ContextExpression>,
+    priority: Option<&'t ContextExpression>,
     capture: Option<&'t DataSetSpec>,
     expected_duration: Option<&'t Iso8601Duration>,
     completes_on_exit: bool,
@@ -45,6 +47,7 @@ macro_rules! task_common {
             input_map: $task.input_map.as_ref(),
             performer: $task.performer.as_ref(),
             focus: $task.focus.as_deref(),
+            priority: $task.priority.as_deref(),
             capture: $task.capture.as_ref(),
             expected_duration: $task.expected_duration.as_deref(),
             completes_on_exit: $task
@@ -134,6 +137,9 @@ impl Checker<'_> {
                 checker.context_expression(focus, Some("OBJECT_REF"));
             });
         }
+        if let Some(priority) = task.priority {
+            self.priority(priority);
+        }
         if let Some(duration) = task.expected_duration {
             self.duration("expected_duration", duration);
         }
@@ -189,7 +195,7 @@ impl Checker<'_> {
                 self.dispatch(resolved, blocking, t.callback_timeout.as_deref());
                 if let Some(call) = &t.call {
                     let reads = self.at("call", |checker| checker.system_call(call));
-                    self.confirmed("confirmation", t.confirmation.as_ref(), &reads);
+                    self.confirmed(MoveKind::Dispatch, t.confirmation.as_ref(), &reads);
                 }
                 let definition_call = definition.and_then(|d| d.call.as_deref());
                 if resolved && t.call.is_none() && definition_call.is_none() {
@@ -484,6 +490,9 @@ impl Checker<'_> {
         }
         if let Some(performer) = &task.performer {
             self.at("performer", |checker| checker.performer(performer));
+        }
+        if let Some(priority) = &task.priority {
+            self.priority(priority);
         }
         if let Some(activity) = task
             .action

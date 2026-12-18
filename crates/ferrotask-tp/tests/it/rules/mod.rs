@@ -20,6 +20,7 @@ use crate::support::{
 };
 
 mod data;
+mod moves;
 
 const SCREEN_TASK: &str = "/plans/0/body/members/0";
 const CHOICE: &str = "/plans/0/body/members/1";

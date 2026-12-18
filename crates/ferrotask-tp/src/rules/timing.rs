@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 
+use ferrotask_operator_api::artefact::MoveKind;
 use openehr_proc::draft::proc_2_0::definition::appointment_event::AppointmentEvent;
 use openehr_proc::draft::proc_2_0::definition::confirmation_policy::ConfirmationPolicy;
 use openehr_proc::draft::proc_2_0::definition::exit_outcome::ExitOutcome;
@@ -56,7 +57,7 @@ impl Checker<'_> {
             self.invariant("START_SPEC", "Inv_not_empty");
         }
         if let Some(events) = &start.events {
-            self.confirming(start.confirmation.as_ref(), |checker| {
+            self.confirming(MoveKind::Start, start.confirmation.as_ref(), |checker| {
                 checker.events(events, holder);
             });
         }
@@ -70,7 +71,7 @@ impl Checker<'_> {
                 }
                 reads
             });
-            self.confirmed("confirmation", start.confirmation.as_ref(), &reads);
+            self.confirmed(MoveKind::Start, start.confirmation.as_ref(), &reads);
         }
         if let Some(related) = &start.related {
             self.at("related", |checker| {
@@ -100,13 +101,13 @@ impl Checker<'_> {
             self.duration("hold", hold);
         }
         if let Some(events) = &exit.events {
-            self.confirming(exit.confirmation.as_ref(), |checker| {
+            self.confirming(MoveKind::Exit, exit.confirmation.as_ref(), |checker| {
                 checker.events(events, holder);
             });
         }
         if let Some(condition) = &exit.condition {
             let reads = self.at("condition", |checker| checker.boolean_expression(condition));
-            self.confirmed("confirmation", exit.confirmation.as_ref(), &reads);
+            self.confirmed(MoveKind::Exit, exit.confirmation.as_ref(), &reads);
         }
     }
 
@@ -292,7 +293,7 @@ impl Checker<'_> {
                     checker.boolean_expression(&e.condition)
                 });
                 let policy = e.confirmation.clone().or_else(|| self.confirmation.clone());
-                self.confirmed("confirmation", policy.as_ref(), &reads);
+                self.confirmed(self.trigger, policy.as_ref(), &reads);
                 self.trigger_reads.extend(reads);
             }
         }

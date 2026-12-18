@@ -579,7 +579,13 @@ fn rates_chart(locale: &Locale, artefacts: &[ArtefactRate]) -> Html {
             // NOTE: no specification governs this: our own design; a rate out of 0 to 100,
             // which no consistent count gives, is drawn at the nearer end beside its figure.
             let length = percent(part, artefact.cards).map_or(0, |whole| whole.clamp(0, 100));
-            Html::text(figure).then(proportion(u8::try_from(length).unwrap_or(0), None))
+            #[expect(
+                clippy::expect_used,
+                reason = "the length is clamped to 0 to 100 above, which every u8 holds"
+            )]
+            let length =
+                u8::try_from(length).expect("a length clamped to 0 to 100 should fit a u8");
+            Html::text(figure).then(proportion(length, None))
         })
         .collect::<Html>()
     };

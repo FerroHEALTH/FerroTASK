@@ -12,10 +12,11 @@
 //! reason, each point its own recorded decision (section 25.10). The table
 //! sits inside the decision form, its rows' checkboxes posting the
 //! selection, and a retry is the same form's button posting to its own
-//! route. The server checks each step's scope and role (section 11.5). No
-//! specification governs the console's pages: our own design.
+//! route with the point in its query. The server checks each step's scope
+//! and role (section 11.5). No specification governs the console's pages:
+//! our own design.
 
-use axum::extract::{Form, RawForm};
+use axum::extract::{Form, Query, RawForm};
 use axum::response::Response;
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
@@ -23,8 +24,9 @@ use ferrohealth_ui::table::view::{
     Body, Column, DataTable, Role, RowCheck, Shape, cell, check_cell, data_table, title_cell,
 };
 use ferrohealth_ui::tone::Tone;
-use ferrohealth_ui::view::action::ActionGroup;
-use ferrohealth_ui::view::button::{Variant, label, link_button};
+use ferrohealth_ui::view::action::{ActionGroup, action_button};
+use ferrohealth_ui::view::action_menu::{Act, Action};
+use ferrohealth_ui::view::button::{Variant, link_button};
 use ferrohealth_ui::view::form::Field;
 use ferrohealth_ui::view::notice::{Announce, notice_text};
 use ferrohealth_ui::view::refusal::{Issue, Severity, issue_list};
@@ -33,6 +35,7 @@ use ferrohealth_ui::view::toast::Flash;
 use ferrotask_operator_api::governance::{QueueReport, WaitingCommit, WaitingState};
 use ferrotask_operator_api::halt::{PointDecided, PointDecision, PointOutcome};
 use http::StatusCode;
+use serde::Deserialize;
 
 use crate::app::{Drawn, framed_page};
 use crate::client::CallError;
@@ -46,7 +49,7 @@ use crate::server::visit::Visit;
 /// The field each held point's checkbox posts its id under.
 const SELECTED: &str = "commit_id";
 
-/// The field a retry button posts its point's id under.
+/// The query field a retry names its point under.
 const RETRIED: &str = "retry";
 
 /// What a refused post names: the field, or the point the server refused
@@ -186,16 +189,31 @@ fn waiting_form(locale: &Locale, points: &[WaitingCommit]) -> Html {
     ))
 }
 
-/// A submit button of the decision form that posts the point `commit_id`
-/// to the retry route instead, with none of the form's checks.
+/// A submit button of the decision form that posts to the retry route
+/// instead, whose query names the point `commit_id`.
 fn retry_button(locale: &Locale, commit_id: &str) -> Html {
-    Html::raw(format!(
-        "<button type=\"submit\" class=\"{}\" name=\"{RETRIED}\" value=\"{}\" formaction=\"{}\" formnovalidate>{}</button>",
-        Variant::Secondary.class(),
-        Html::text(commit_id),
-        Html::text(PENDING_RETRY),
-        label(None, tr(locale, Msg::RetryNow))
-    ))
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair(RETRIED, commit_id)
+        .finish();
+    action_button(
+        locale,
+        Action::new(
+            None,
+            tr(locale, Msg::RetryNow),
+            Act::SubmitTo {
+                action: format!("{PENDING_RETRY}?{query}"),
+                form: None,
+            },
+        ),
+        Variant::Secondary,
+    )
+}
+
+/// The query of a retry: the point it retries.
+#[derive(Debug, Deserialize)]
+pub struct Retried {
+    /// The point's own id.
+    retry: String,
 }
 
 /// The cells of a commit point's last attempt under `columns`: the CDR's
@@ -386,8 +404,6 @@ struct Selection {
     outcome: String,
     /// Why.
     reason: String,
-    /// The point a retry button posted.
-    retry: String,
 }
 
 impl Selection {
@@ -401,7 +417,6 @@ impl Selection {
                 }
                 "outcome" => selection.outcome = value.into_owned(),
                 "reason" => value.trim().clone_into(&mut selection.reason),
-                RETRIED => selection.retry = value.into_owned(),
                 _ => {}
             }
         }
@@ -495,18 +510,17 @@ pub async fn decide(visit: Visit, RawForm(body): RawForm) -> Response {
 }
 
 /// `POST /queues/retry`: makes the point the pressed retry names due now.
-pub async fn retry(visit: Visit, RawForm(body): RawForm) -> Response {
-    let selection = Selection::read(&body);
+pub async fn retry(visit: Visit, Query(retried): Query<Retried>) -> Response {
     match visit
         .state()
         .ferrotask()
-        .retry_pending(&visit.token, &selection.retry)
+        .retry_pending(&visit.token, &retried.retry)
         .await
     {
         Ok(()) => done(QUEUES, Done::Retried),
         Err(error) if refused_in_state(&error) => {
             let refusal = Refused::Point {
-                commit_id: selection.retry,
+                commit_id: retried.retry,
                 decided: 0,
             };
             draw(&visit, &Paged::default(), Some(refusal), None).await
