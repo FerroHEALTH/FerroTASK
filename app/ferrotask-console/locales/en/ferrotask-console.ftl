@@ -806,38 +806,112 @@ plan-graph-refused = The plan graph cannot be drawn: the work plan could not be 
 plan-graph-unreadable = The plan graph cannot be drawn: the definition is not a work plan the Task Planning model reads.
 # The closing paragraph of the dialog that explains the plan graph.
 plan-graph-note = A task opens the definition it carries out, and a plan's name leads to its place in the list.
+# A graph whose work plan's load report the server did not give.
+plan-graph-report-refused = The plan graph cannot be drawn: the work plan's load report could not be read with your access.
+# A graph whose definition holds an enumeration value the draft does not define.
+plan-graph-unknown-value = The plan graph cannot be drawn: the definition holds a value the Task Planning draft does not define.
+# A graph whose execution holds a state or a time the draft does not define.
+plan-graph-unknown-state = The plan graph cannot be drawn: the execution holds a state or a time the Task Planning draft does not define.
 # A branch taken when no other branch's guard holds.
 branch-otherwise = Otherwise
-# A branch taken when its event occurs first.
-branch-event = When its event occurs first
-# A branch a performer chooses.
-branch-performer = When a performer chooses it
-# The branch an execution chose.
-branch-chosen = Chosen
-# A branch an execution did not choose.
-branch-not-chosen = Not chosen
-# A repeat with one instance per element of a list.
-repeat-instances = one instance per { $value }
-# A repeat whose iterations run at once.
-repeat-parallel = all at once
+# Two conditions that must both hold.
+list-and = { $value } and { $item }
+# Two states either of which counts.
+list-or = { $value } or { $item }
+# The condition a start waits for or an exit takes, as written.
+start-when = when { $value }
+# A start a person may override.
+start-early = may start early
+# A start a person confirms.
+confirm-start = start
+# An exit a person confirms.
+confirm-exit = exit
+# A choice a person confirms.
+confirm-choice = choice
+# The end of a repeat a person confirms.
+confirm-repeat = end of repeat
+# A dispatch a person confirms.
+confirm-dispatch = dispatch
+# A priority a person confirms.
+confirm-priority = priority
+# A priority a person confirms unless the implementation authorises it.
+confirm-priority-unless-authorised = priority, unless authorised
+# A due time counted from when the item is reached.
+due-after = { $value } after it is reached
+# The bound of a dispatch task's callback.
+timeout-callback = callback, { $value }
+# An exit that ends the item cancelled.
+outcome-cancelled = cancelled
+# An exit that ends the item completed.
+outcome-completed = completed
+# An exit that ends the item abandoned.
+outcome-abandoned = abandoned
+# An exit's outcome with the hold on started work.
+outcome-held = { $value }, held { $hold }
+# A timeout that abandons the item.
+outcome-abandon = abandon
+# A timeout that fails the item.
+outcome-fail = fail
+# A timeout that notifies.
+outcome-notify = notify
+# A timeout that notifies a performer.
+outcome-notify-whom = notify { $value }
+# Instances of a repeat.
+repeat-instances = { $value } instances
+# The instances a repeat waits for.
+repeat-join = join { $count } of { $value }
 # A repeat with a period between iterations.
 repeat-every = every { $value }
 # A repeat on a calendar schedule.
-repeat-schedule = on its schedule
+repeat-on = on { $value }
+# The most iterations of a repeat.
+repeat-times = { $value } times
 # The fewest iterations of a repeat.
 repeat-at-least = at least { $value } times
-# The most iterations of a repeat.
-repeat-at-most = at most { $value } times
-# A repeat that ends when its condition holds.
+# A repeat that ends when its condition holds or its event occurs.
 repeat-until = until { $value }
-# A repeat that ends after an event.
-repeat-until-event = until its event occurs
 # A repeat bounded only by its scope.
 repeat-again = again until its scope ends
-# An exit when a condition becomes true.
-exit-when = when { $value }
-# An exit on one of its events.
-exit-event = on one of its events
+# A span after the item is reached.
+event-duration = after { $value }
+# A state trigger whose condition counts when already true.
+event-already-true = when { $value }, already true counts
+# A notification from a performer.
+event-notification-from = { $value } from { $from }
+# Another item entering one of its states.
+event-item = when { $item } is { $value }
+# An offset from the timeline origin.
+event-timeline = { $value } from the timeline origin
+# An offset from the timeline origin at a time of day.
+event-timeline-at = { $value } from the timeline origin, at { $time }
+# A point of an appointment.
+event-appointment = the appointment's { $value }
+# An offset from a point of an appointment.
+event-appointment-offset = { $value } from the appointment's { $point }
+# The start of an appointment.
+point-start = start
+# The end of an appointment.
+point-end = end
+# The window of a related timing.
+timing-window = { $value } to { $most }
+# The least offset of a related timing.
+timing-at-least = at least { $value }
+# The most offset of a related timing.
+timing-at-most = at most { $value }
+# A related timing with no window.
+timing-any = any time
+# A related timing before another item starts.
+timing-before-start = { $value } before { $item } starts
+# A related timing before another item ends.
+timing-before-end = { $value } before { $item } ends
+# A related timing with another item's start.
+timing-with-start = { $value } around { $item }'s start
+# A related timing with another item's end.
+timing-with-end = { $value } around { $item }'s end
+# A related timing after another item starts.
+timing-after-start = { $value } after { $item } starts
+# A related timing after another item ends.
+timing-after-end = { $value } after { $item } ends
 # The meaning of the state planned.
 state-planned-meaning = not available yet: its start conditions do not hold
 # The meaning of the state available.
@@ -856,6 +930,8 @@ state-abandoned-meaning = the work could not be done or finished
 state-failed-meaning = a system or performer failure stopped the work
 # The meaning of the state entered in error.
 state-entered-in-error-meaning = recorded in error; it counts as no outcome
+# The meaning of not reached.
+state-not-reached-meaning = no execution has reached it
 # The outcome of a lifecycle move.
 done-moved = The artefact moved to its new lifecycle state.
 # The outcome of a version loaded.

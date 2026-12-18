@@ -3435,7 +3435,7 @@ crate it links; the draft models come from the published `openehr-proc` and
 `openehr-cds`, and a definition travels as the draft's JSON.
 
 **Shared parts** (#1295, planned). The top bar marks its entry `aria-current`
-and waits on a FerroUI part, since FerroUI 0.6.14's has no area entries; the
+and waits on a FerroUI part, since FerroUI 0.7.0's has no area entries; the
 sidebar is the one vertical navigation (FerroUI design, family rule 2). Every
 page has an empty state naming the next step, and error states for `403`,
 `404`, a sign-in server or CDR that does not answer (status, refusal class
@@ -3494,12 +3494,12 @@ reads the CDR. The list filters by kind and lifecycle state (#1295).
 - **The task definition library** (#1291): `class=TASK_DEFINITION`, found by
   identifier or author, and a definition's role, instructions, inputs, records
   and the plans that use it, read by `GET /definition?dependency=` (11.1).
-- **The plan graph** (#88) is FerroUI's K1 over the draft's definition model
-  (plans joined by sub-plan and hand-off `target_plan`, their groups, choice
-  branches, discretionary items and task definitions, each item's `repeat`
-  and `exit`), its list form below 40 rem. It draws the PROC draft's appendix
-  "Visual notation" in design and run modes once FerroHEALTH/FerroUI#750
-  draws it (#1297).
+- **The plan graph** (#88, #1297) is FerroUI's K1 drawing the PROC draft's
+  appendix "Visual notation" from the draft's definition model: in design
+  mode each item class, group, badge, repeat and tag, "a person confirms"
+  where the load report's `moves` say so, and in run mode the run marks. A
+  value the draft does not define refuses the graph with a notice. Below 40
+  rem it is K1's list form.
 - **Authoring.** Forms over the draft model (#1036, FerroUI's K2) fill
   `description.original_author` from the signed-in person, add each later
   editor to `other_contributors`, and draw an RM member against its RM 1.2.0

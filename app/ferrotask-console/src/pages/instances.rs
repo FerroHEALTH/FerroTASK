@@ -286,14 +286,19 @@ pub async fn execution(visit: Visit, Path(uid): Path<String>) -> Response {
         },
         ActionGroup::default(),
     );
+    let client = visit.state().ferrotask();
+    let read = client.definition(&visit.token, &execution.definition).await;
+    let report = client
+        .load_report(&visit.token, &execution.definition)
+        .await;
     let graph = crate::pages::plan_graph::graph_panel(
         locale,
-        visit
-            .state()
-            .ferrotask()
-            .definition(&visit.token, &execution.definition)
-            .await,
-        Some(&execution),
+        read,
+        report.as_ref().ok().map(|report| report.moves.as_slice()),
+        Some(crate::pages::plan_graph::Run {
+            execution: &execution,
+            now: jiff::Timestamp::now(),
+        }),
     );
     let history = link_button(
         crate::paths::history(&execution.uid),
