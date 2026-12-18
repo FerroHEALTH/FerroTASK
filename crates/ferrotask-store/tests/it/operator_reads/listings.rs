@@ -1,0 +1,242 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The reads of the deployments at their latest version, the journal as
+//! operator actions, the queue depths and the counts per decision module.
+
+use ferrotask_operator_api::settings::schema::ArtefactKind;
+use ferrotask_operator_api::sort::{ActionKey, DeploymentKey, Key as _, RateKey};
+use ferrotask_store::deployment::listed;
+use ferrotask_store::page::Window;
+use ferrotask_store::signed_time::SignedTime;
+use ferrotask_store::{audit, hook, queue};
+
+use crate::support::{admitted, login_as, migrated, run};
+
+use super::{MODULE, PLAN, deploy, upload};
+
+#[tokio::test]
+async fn each_deployment_is_listed_once_at_its_latest_version_by_id() {
+    if !admitted("each_deployment_is_listed_once_at_its_latest_version_by_id") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    upload(&application, &MODULE, "cds", "org.example::module").await;
+    upload(&application, &PLAN, "tp", "org.example::plan").await;
+    let module = deploy(&application, None, None, &MODULE, "deployer-1").await;
+    deploy(&application, Some(&module), Some(1), &MODULE, "deployer-2").await;
+    let plan = deploy(&application, None, None, &PLAN, "deployer-3").await;
+    let mut conn = application.pool().acquire().await.unwrap();
+    let every = listed(&mut conn, DeploymentKey::DEFAULT, Window::ALL)
+        .await
+        .unwrap();
+    let mut expected = vec![
+        (
+            module.clone(),
+            ArtefactKind::Cds,
+            "org.example::module",
+            2,
+            "deployer-2",
+        ),
+        (
+            plan.clone(),
+            ArtefactKind::Tp,
+            "org.example::plan",
+            1,
+            "deployer-3",
+        ),
+    ];
+    expected.sort_by(|a, b| a.0.cmp(&b.0));
+    let got: Vec<_> = every
+        .iter()
+        .map(|row| {
+            (
+                row.deployment.clone(),
+                row.kind,
+                row.declared_id.as_str(),
+                row.current.version,
+                row.current.set_by.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(expected, got);
+    let second = listed(&mut conn, DeploymentKey::DEFAULT, Window::new(1, 5))
+        .await
+        .unwrap();
+    assert_eq!(1, second.len(), "the window skips the first deployment");
+    assert_eq!(expected[1].0, second[0].deployment);
+}
+
+#[tokio::test]
+async fn the_journal_reads_newest_first_as_operator_actions() {
+    if !admitted("the_journal_reads_newest_first_as_operator_actions") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    upload(&application, &MODULE, "cds", "org.example::module").await;
+    let first = deploy(&application, None, None, &MODULE, "deployer-1").await;
+    let second = deploy(&application, None, None, &MODULE, "deployer-2").await;
+    let page = audit::actions(application.pool(), ActionKey::DEFAULT, Window::ALL)
+        .await
+        .unwrap();
+    let shown: Vec<_> = page
+        .actions
+        .iter()
+        .map(|action| {
+            (
+                action.entry_type.as_str(),
+                action.signing_role.as_str(),
+                action.actor.as_deref(),
+                action.deployment.as_deref(),
+                action.artefact.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        vec![
+            (
+                "deployment",
+                "application",
+                Some("deployer-2"),
+                Some(second.as_str()),
+                Some(hex::encode(MODULE))
+            ),
+            (
+                "deployment",
+                "application",
+                Some("deployer-1"),
+                Some(first.as_str()),
+                Some(hex::encode(MODULE))
+            ),
+        ],
+        shown
+    );
+    assert!(page.actions[0].sequence > page.actions[1].sequence);
+    let made: Vec<SignedTime> = page
+        .actions
+        .iter()
+        .map(|action| action.made_at.parse().unwrap())
+        .collect();
+    assert!(made[0] >= made[1], "the newer change was made no earlier");
+    let older = audit::actions(application.pool(), ActionKey::DEFAULT, Window::new(1, 1))
+        .await
+        .unwrap();
+    assert_eq!(
+        vec![page.actions[1].clone()],
+        older.actions,
+        "the window pages the entries"
+    );
+}
+
+#[tokio::test]
+async fn the_queues_of_an_idle_store_are_empty_and_the_outbox_counts_its_entries() {
+    if !admitted("the_queues_of_an_idle_store_are_empty_and_the_outbox_counts_its_entries") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let idle = queue::depths(application.pool()).await.unwrap();
+    assert_eq!(
+        (0, 0, 0, None),
+        (
+            idle.commit_points.intent,
+            idle.commit_points.commit_pending,
+            idle.commit_points.held,
+            idle.commit_points.next_attempt
+        )
+    );
+    assert_eq!(
+        (0, 0, 0, 0),
+        (
+            idle.dispatch.due,
+            idle.dispatch.held,
+            idle.dispatch.open,
+            idle.dispatch.cancellations_owed
+        )
+    );
+    assert_eq!(
+        (0, 0, 0, None, 0),
+        (
+            idle.deliveries.failing,
+            idle.scheduler.armed,
+            idle.scheduler.overdue,
+            idle.scheduler.oldest_overdue,
+            idle.scheduler.firing
+        )
+    );
+    assert!(idle.measured_at.ends_with('Z'), "{}", idle.measured_at);
+    let before = idle.journal.unpublished;
+    upload(&application, &MODULE, "cds", "org.example::module").await;
+    deploy(&application, None, None, &MODULE, "deployer-1").await;
+    assert_eq!(
+        before + 1,
+        queue::depths(application.pool())
+            .await
+            .unwrap()
+            .journal
+            .unpublished,
+        "a deployment's entry waits in the outbox until the sink takes it"
+    );
+}
+
+#[tokio::test]
+async fn each_module_counts_its_cards_and_the_cards_accepted_or_overridden() {
+    if !admitted("each_module_counts_its_cards_and_the_cards_accepted_or_overridden") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    upload(&application, &MODULE, "cds", "org.example::module").await;
+    for card in 1..=4 {
+        run(
+            &application,
+            format!(
+                "INSERT INTO hook_card (card_uuid, decision_uid, card_name, artefact_hash, service_id, client_iss, hook_instance, cdr_subject) \
+                 VALUES ('00000000-0000-4000-8000-00000000000{card}', '00000000-0000-4000-8000-0000000000a{card}', 'card', \
+                 decode('{}', 'hex'), 'demo', 'https://epd.example', 'hook-{card}', 'clinician-1')",
+                hex::encode(MODULE)
+            ),
+        )
+        .await
+        .unwrap();
+    }
+    for (card, outcome) in [
+        (1, "accepted"),
+        (1, "accepted"),
+        (2, "accepted"),
+        (3, "overridden"),
+    ] {
+        let suggestions = if outcome == "accepted" {
+            "ARRAY['00000000-0000-4000-8000-0000000000b1']::uuid[]"
+        } else {
+            "ARRAY[]::uuid[]"
+        };
+        run(
+            &application,
+            format!(
+                "INSERT INTO hook_feedback (card_uuid, outcome, accepted_suggestions, outcome_at) \
+                 VALUES ('00000000-0000-4000-8000-00000000000{card}', '{outcome}', {suggestions}, clock_timestamp())"
+            ),
+        )
+        .await
+        .unwrap();
+    }
+    let rates = hook::rates(application.pool(), RateKey::DEFAULT)
+        .await
+        .unwrap();
+    assert_eq!(1, rates.artefacts.len());
+    let rate = &rates.artefacts[0];
+    assert_eq!(
+        ("org.example::module", hex::encode(MODULE), 4, 2, 1),
+        (
+            rate.definition.as_str(),
+            rate.content_hash.clone(),
+            rate.cards,
+            rate.accepted,
+            rate.overridden
+        ),
+        "a card accepted twice counts once, and a card with no feedback counts as issued"
+    );
+}

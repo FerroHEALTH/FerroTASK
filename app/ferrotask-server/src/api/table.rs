@@ -26,7 +26,7 @@ impl Routes {
             &Method::GET,
             "/definition",
             "list_definitions",
-            definitions::list,
+            definitions::listing::list,
         )
         .route(
             &Method::GET,
