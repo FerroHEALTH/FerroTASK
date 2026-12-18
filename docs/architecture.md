@@ -3542,16 +3542,16 @@ operator role, 11.5) serves the instance reads, queues, deployments, rates
 and operator actions; settings, halts, held points, change requests and
 artefacts keep their one REST API address.
 
-- **Executions** (#1290, planned): the list leads with what needs attention
+- **Executions** (#1290): the list opens on the tab of what needs attention
   (`attention=true`: a `held` or `commit pending` point, or in a running execution an overdue timer, a `failed` item no retry answers or a `pending` proposal),
-  counted with active and ended by `/execution_count`, which names no execution and so writes no access record. The page opens with a banner for what is overdue or failed, then the run graph (#1297: the nine
+  beside the tabs Active, Ended (every terminal status) and All (with a status filter), counted by `/execution_count` (ended since the start of the UTC day), which names no execution and so writes no access record. The page opens with a banner for what is overdue (an open item past its `due_time`) or failed (the execution, or an item no retry answers), then the run graph (#1297: the nine
   task states, "not reached", overdue, proposals, holds and group members),
-  the history (each event's sequence, verb, time, states and `source` kind,
-  never the actor or a payload) and the records, collapsed: each with its
+  the history (its first ten events, each with its sequence, verb, time, states and `source` kind,
+  never the actor or a payload, and a link to the whole) and the records, collapsed: each with its
   definition, the uids that link the records, its `status` or `state`,
   `execution_number`, `iteration`, `chosen_branch`, `added_items`, `priority`
   and times, of a `PROPOSAL` its `kind`, `transition`, `state` and times, of
-  a `HOLD` its `cause`, `outcome`, `state` and times. `subject`, `ehr_id`,
+  a `HOLD` its `cause`, `outcome`, `state` and times, each of the two by the uid of its target. `subject`, `ehr_id`,
   `encounter`, `based_on`, `focus`, `owner`, `performer`, `business_status`,
   `entries`, `reported_entries`, `decision_result`, every `CONTEXT_VALUE` and
   a proposal's `source`, `branch_id`, `priority`, `arguments`, `basis`,

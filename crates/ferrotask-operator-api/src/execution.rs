@@ -34,6 +34,17 @@ pub const STATUSES: [&str; 8] = [
     "entered_in_error",
 ];
 
+/// The terminal values of `EXECUTION_STATUS`, those of an execution that
+/// has ended.
+// NOTE: PROC 2.0.0 draft, "EXECUTION_STATUS enumeration": the last five values are terminal.
+pub const TERMINAL: [&str; 5] = [
+    "completed",
+    "cancelled",
+    "abandoned",
+    "failed",
+    "entered_in_error",
+];
+
 /// One page of the work plan executions the operator lists, in the order
 /// its sort names.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
