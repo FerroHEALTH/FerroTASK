@@ -55,6 +55,8 @@ mod contest_e2e;
 #[cfg(test)]
 mod declaration;
 #[cfg(test)]
+mod definition_list_grant_e2e;
+#[cfg(test)]
 mod deploy_e2e;
 #[cfg(test)]
 mod deployment_scope_e2e;
