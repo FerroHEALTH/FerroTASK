@@ -52,9 +52,18 @@ pub const PENDING_RETRY: &str = "/queues/retry";
 /// The definitions area's artefacts with their approval state.
 pub const ARTEFACTS: &str = "/definitions";
 
-/// One artefact of the definitions area with its approval records and its
-/// load report, `/definitions/{id}`.
+/// One artefact of the definitions area on its Overview tab,
+/// `/definitions/{id}`.
 pub const ARTEFACT: &str = "/definitions/{id}";
+
+/// The Approvals tab of an artefact, `/definitions/{id}/approvals`.
+pub const ARTEFACT_APPROVALS: &str = "/definitions/{id}/approvals";
+
+/// The Automation tab of an artefact, `/definitions/{id}/automation`.
+pub const ARTEFACT_AUTOMATION: &str = "/definitions/{id}/automation";
+
+/// The History tab of an artefact, `/definitions/{id}/history`.
+pub const ARTEFACT_HISTORY: &str = "/definitions/{id}/history";
 
 /// A lifecycle move of an artefact, `/definitions/{id}/lifecycle`.
 pub const ARTEFACT_LIFECYCLE: &str = "/definitions/{id}/lifecycle";
@@ -163,6 +172,60 @@ pub fn history(uid: &str) -> String {
 #[must_use]
 pub fn artefact(id: &str) -> String {
     format!("/definitions/{}", segment(id))
+}
+
+/// The address of the tab `tab` of the artefact loaded under `id`.
+#[must_use]
+pub fn artefact_tab(id: &str, tab: ArtefactTab) -> String {
+    match tab.segment() {
+        Some(last) => format!("/definitions/{}/{last}", segment(id)),
+        None => artefact(id),
+    }
+}
+
+/// A tab of an artefact's page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArtefactTab {
+    /// [`ARTEFACT`]: the state, the facts and the next step.
+    Overview,
+    /// [`ARTEFACT_APPROVALS`]: the approval records and the approval.
+    Approvals,
+    /// [`ARTEFACT_AUTOMATION`]: the load report and the grants.
+    Automation,
+    /// [`ARTEFACT_HISTORY`]: the versions and the dated records.
+    History,
+}
+
+impl ArtefactTab {
+    /// Every tab, in the order the page draws them.
+    pub const ALL: [Self; 4] = [
+        Self::Overview,
+        Self::Approvals,
+        Self::Automation,
+        Self::History,
+    ];
+
+    /// The last segment of the tab's route, `None` for the Overview.
+    #[must_use]
+    pub const fn segment(self) -> Option<&'static str> {
+        match self {
+            Self::Overview => None,
+            Self::Approvals => Some("approvals"),
+            Self::Automation => Some("automation"),
+            Self::History => Some("history"),
+        }
+    }
+
+    /// The page the tab is.
+    #[must_use]
+    pub const fn page(self) -> Page {
+        match self {
+            Self::Overview => Page::Artefact,
+            Self::Approvals => Page::ArtefactApprovals,
+            Self::Automation => Page::ArtefactAutomation,
+            Self::History => Page::ArtefactHistory,
+        }
+    }
 }
 
 /// The address of the task definition loaded under `id` in the library.
@@ -338,6 +401,12 @@ pub enum Page {
     Artefacts,
     /// [`ARTEFACT`].
     Artefact,
+    /// [`ARTEFACT_APPROVALS`].
+    ArtefactApprovals,
+    /// [`ARTEFACT_AUTOMATION`].
+    ArtefactAutomation,
+    /// [`ARTEFACT_HISTORY`].
+    ArtefactHistory,
     /// [`ARTEFACT_EDIT`].
     ArtefactEdit,
     /// [`ARTEFACT_COMPARE`].
@@ -368,7 +437,7 @@ pub enum Page {
 
 impl Page {
     /// Every page of the console.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 24] = [
         Self::Instances,
         Self::Instance,
         Self::History,
@@ -377,6 +446,9 @@ impl Page {
         Self::Halts,
         Self::Artefacts,
         Self::Artefact,
+        Self::ArtefactApprovals,
+        Self::ArtefactAutomation,
+        Self::ArtefactHistory,
         Self::ArtefactEdit,
         Self::ArtefactCompare,
         Self::TaskDefinitions,
@@ -404,6 +476,9 @@ impl Page {
             Self::Halts => HALTS,
             Self::Artefacts => ARTEFACTS,
             Self::Artefact => ARTEFACT,
+            Self::ArtefactApprovals => ARTEFACT_APPROVALS,
+            Self::ArtefactAutomation => ARTEFACT_AUTOMATION,
+            Self::ArtefactHistory => ARTEFACT_HISTORY,
             Self::ArtefactEdit => ARTEFACT_EDIT,
             Self::ArtefactCompare => ARTEFACT_COMPARE,
             Self::TaskDefinitions => TASK_DEFINITIONS,
@@ -431,6 +506,9 @@ impl Page {
             Self::Instances | Self::Instance | Self::History => Some(Self::Instances),
             Self::Artefacts
             | Self::Artefact
+            | Self::ArtefactApprovals
+            | Self::ArtefactAutomation
+            | Self::ArtefactHistory
             | Self::ArtefactEdit
             | Self::ArtefactCompare
             | Self::Authoring => Some(Self::Artefacts),

@@ -150,7 +150,7 @@ fn issues(locale: &Locale, path: &str, rule: Msg) -> Html {
 /// The reason field every change carries, named `id` on its form, holding
 /// `value`.
 fn reason(locale: &Locale, id: &str, value: &str) -> Html {
-    Field::new(id, tr(locale, Msg::Reason)).view(text_input(id, "reason", value, true))
+    Field::new(id, tr(locale, Msg::Reason)).view(text_input(id, "reason", value, (true, false)))
 }
 
 /// The halt dialog: the global halt or one artefact's by its declared id,
@@ -168,7 +168,7 @@ fn halt_dialog(locale: &Locale, posted: &Halting, refusal: Option<Html>) -> Html
             "halt-definition",
             "definition",
             &posted.definition,
-            false,
+            (false, false),
         ));
     let fields = choice_reveal(
         "scope",

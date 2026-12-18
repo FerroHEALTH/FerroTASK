@@ -27,6 +27,8 @@ mod client_authentication;
 #[cfg(test)]
 mod compare;
 #[cfg(test)]
+mod definition_page;
+#[cfg(test)]
 mod definitions;
 #[cfg(test)]
 mod deployments;

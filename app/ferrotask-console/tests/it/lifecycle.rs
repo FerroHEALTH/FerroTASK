@@ -76,6 +76,11 @@ impl Fixture {
         format!("/definitions/{}", encoded(&self.id()))
     }
 
+    /// The console's address of the tab `tab` of the artefact's page.
+    pub(crate) fn tab(&self, tab: &str) -> String {
+        format!("{}/{tab}", self.page())
+    }
+
     /// The console's address of the change `action` on the artefact.
     pub(crate) fn change(&self, action: &str) -> String {
         format!("{}/{action}", self.page())
@@ -128,6 +133,13 @@ impl Fixture {
             definition: serde_json::value::RawValue::from_string(self.definition())
                 .expect("the fixture is JSON"),
         };
+        Mock::given(method("GET"))
+            .and(path(format!("{REST}/definition")))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_string(json(&vec![&described.artefact])),
+            )
+            .mount(&console.ferrotask)
+            .await;
         let mut answer = ResponseTemplate::new(200).set_body_string(json(&described));
         if let Some(state) = self.state {
             answer = answer.insert_header("etag", self.tag(state).as_str());

@@ -13,8 +13,9 @@ use http::StatusCode;
 
 use crate::client::CallError;
 use crate::locale::messages::Msg;
-use crate::pages::artefacts::{Refusal, answer, draw};
+use crate::pages::definition::{Refusal, answer, draw};
 use crate::pages::{Done, refused};
+use crate::paths::ArtefactTab;
 use crate::server::visit::Visit;
 
 use super::{RETIREMENT_REASON, RETIREMENT_RISK, approval, confirmations};
@@ -58,7 +59,7 @@ fn unrecorded(fields: &Posted, (reason, risk): (&'static str, &'static str)) -> 
 
 /// Posts `row` to the approval records of the artefact `id` and answers
 /// with `done` when it took, or with the refusal `words` name and the
-/// fields `kept`.
+/// fields `kept`, on the tab that offers its form.
 async fn post(
     visit: &Visit,
     id: &str,
@@ -71,7 +72,11 @@ async fn post(
         .ferrotask()
         .post_approval(&visit.token, id, row)
         .await;
-    answer(visit, id, result.map(|()| done), words, kept).await
+    let tab = match row {
+        ApprovalPost::Approval(_) => ArtefactTab::Approvals,
+        ApprovalPost::Grant(_) | ApprovalPost::Withdrawal(_) => ArtefactTab::Automation,
+    };
+    answer(visit, (id, tab), result.map(|()| done), words, kept).await
 }
 
 /// `POST /definitions/{id}/approval`: approves the draft artefact once
@@ -95,7 +100,13 @@ pub async fn approve(visit: Visit, Path(id): Path<String>, body: String) -> Resp
         Some(Refusal::field("confirmed", Msg::ConfirmEveryClass))
     };
     if let Some(refusal) = refusal {
-        return draw(&visit, &id, Some(refusal.keeping(kept))).await;
+        return draw(
+            &visit,
+            &id,
+            ArtefactTab::Approvals,
+            Some(refusal.keeping(kept)),
+        )
+        .await;
     }
     let row = ApprovalPost::Approval(approval(
         &named,
@@ -155,7 +166,13 @@ pub async fn grant(visit: Visit, Path(id): Path<String>, body: String) -> Respon
         unrecorded(&fields, ROW_FIELDS)
     };
     if let Some(refusal) = refusal {
-        return draw(&visit, &id, Some(refusal.keeping(kept))).await;
+        return draw(
+            &visit,
+            &id,
+            ArtefactTab::Automation,
+            Some(refusal.keeping(kept)),
+        )
+        .await;
     }
     let reference =
         |name: &str| Some(posted(&fields, name).to_owned()).filter(|text| !text.is_empty());
@@ -182,12 +199,19 @@ pub async fn withdraw(visit: Visit, Path(id): Path<String>, body: String) -> Res
     let fields = Posted::read(&body);
     let grant = posted(&fields, "grant");
     if grant.is_empty() {
-        return draw(&visit, &id, Some(Refusal::field("grant", Msg::NoSuchGrant))).await;
+        return draw(
+            &visit,
+            &id,
+            ArtefactTab::Automation,
+            Some(Refusal::field("grant", Msg::NoSuchGrant)),
+        )
+        .await;
     }
     if posted(&fields, "reason").is_empty() {
         return draw(
             &visit,
             &id,
+            ArtefactTab::Automation,
             Some(Refusal::field("reason", Msg::ReasonRequired)),
         )
         .await;
@@ -212,7 +236,13 @@ pub async fn retire(visit: Visit, Path(id): Path<String>, body: String) -> Respo
     let fields = Posted::read(&body);
     let kept = keep(&fields, &[RETIREMENT_REASON, RETIREMENT_RISK]);
     if let Some(refusal) = unrecorded(&fields, (RETIREMENT_REASON, RETIREMENT_RISK)) {
-        return draw(&visit, &id, Some(refusal.keeping(kept))).await;
+        return draw(
+            &visit,
+            &id,
+            ArtefactTab::Approvals,
+            Some(refusal.keeping(kept)),
+        )
+        .await;
     }
     let retirement = Retire {
         reason: posted(&fields, RETIREMENT_REASON).to_owned(),
@@ -237,12 +267,12 @@ pub async fn retire(visit: Visit, Path(id): Path<String>, body: String) -> Respo
                 words: Msg::RetirementRefused,
                 kept,
             };
-            draw(&visit, &id, Some(refusal)).await
+            draw(&visit, &id, ArtefactTab::Approvals, Some(refusal)).await
         }
         result => {
             answer(
                 &visit,
-                &id,
+                (&id, ArtefactTab::Approvals),
                 result.map(|()| Done::Retired),
                 Msg::RetirementRefused,
                 kept,

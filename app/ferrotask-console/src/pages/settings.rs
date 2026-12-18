@@ -164,7 +164,7 @@ fn rights(locale: &Locale) -> Html {
 fn first_start(locale: &Locale) -> Html {
     let field = Field::new("claim", tr(locale, Msg::OperatorClaim))
         .help(tr(locale, Msg::OperatorClaimHelp))
-        .view(text_input("claim", "claim", "", true));
+        .view(text_input("claim", "claim", "", (true, false)));
     card(
         tr(locale, Msg::FirstStart),
         notice_text(
