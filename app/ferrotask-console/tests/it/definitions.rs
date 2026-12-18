@@ -130,6 +130,21 @@ async fn the_definitions_page_lists_each_artefact_with_its_state() {
 }
 
 #[tokio::test]
+async fn the_definitions_page_lede_names_every_kind_it_lists() {
+    let console = Console::start().await;
+    mount_definitions(&console, FIRST_TOKEN).await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (response, body) = console.get("/definitions", &cookie).await;
+    assert_eq!(StatusCode::OK, response.status());
+    assert!(
+        body.contains(
+            "The work plan definitions, task definitions and decision modules your grant covers"
+        ),
+        "the lede names work plans, task definitions and decision modules"
+    );
+}
+
+#[tokio::test]
 async fn an_artefact_draws_its_approvals_grants_and_load_report() {
     let console = Console::start().await;
     mount_definitions(&console, FIRST_TOKEN).await;
