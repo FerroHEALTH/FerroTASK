@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 
 use ferrotask_operator_api::artefact::{
     Approval, ApprovalRecord, ApprovalState, Artefact, Described, Grant, Handled, Handling,
-    LoadReport,
+    LoadReport, Move, MoveKind,
 };
 use ferrotask_operator_api::governance::{
     ActionPage, ArtefactRate, CommitQueue, DeliveryQueue, DeploymentPage, DeploymentSummary,
@@ -182,6 +182,22 @@ fn report() -> LoadReport {
         dispatches: Vec::new(),
         a2b: vec!["score".to_owned()],
         refusals: vec!["/outputs/1: refused".to_owned()],
+        moves: vec![
+            Move {
+                path: "/plans/0/body/members/0/start".to_owned(),
+                kind: MoveKind::Start,
+                confirmation: Some("required".to_owned()),
+                person_confirms: true,
+                authorisation_lifts: false,
+            },
+            Move {
+                path: "/plans/0/body/members/1/priority".to_owned(),
+                kind: MoveKind::Priority,
+                confirmation: None,
+                person_confirms: true,
+                authorisation_lifts: true,
+            },
+        ],
     }
 }
 

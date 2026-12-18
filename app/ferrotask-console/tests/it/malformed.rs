@@ -123,3 +123,11 @@ async fn a_switch_naming_no_version_answers_400() {
         .await;
     assert_malformed("/deployments/automation", response.status(), &body);
 }
+
+#[tokio::test]
+async fn a_retry_naming_no_point_answers_400() {
+    let console = Console::start().await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (response, body) = console.post("/queues/retry", &cookie, &[]).await;
+    assert_malformed("/queues/retry", response.status(), &body);
+}

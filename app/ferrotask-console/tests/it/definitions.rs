@@ -84,6 +84,7 @@ fn artefact_fixtures() -> (Artefact, Vec<ApprovalRecord>, LoadReport) {
         dispatches: Vec::new(),
         a2b: vec![String::from("synthetic_output")],
         refusals: Vec::new(),
+        moves: Vec::new(),
     };
     (artefact, records, report)
 }
@@ -127,6 +128,21 @@ async fn the_definitions_page_lists_each_artefact_with_its_state() {
     assert!(body.contains(MODULE));
     assert!(body.contains("Approved"));
     assert!(body.contains(&format!("/definitions/{MODULE}")));
+}
+
+#[tokio::test]
+async fn the_definitions_page_lede_names_every_kind_it_lists() {
+    let console = Console::start().await;
+    mount_definitions(&console, FIRST_TOKEN).await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (response, body) = console.get("/definitions", &cookie).await;
+    assert_eq!(StatusCode::OK, response.status());
+    assert!(
+        body.contains(
+            "The work plan definitions, task definitions and decision modules your grant covers"
+        ),
+        "the lede names work plans, task definitions and decision modules"
+    );
 }
 
 #[tokio::test]
@@ -197,7 +213,7 @@ async fn a_refused_load_report_draws_each_refusal() {
         .and(path(format!("{REST}/definition/{MODULE}")))
         .and(query_param("view", "load_report"))
         .respond_with(ResponseTemplate::new(200).set_body_string(
-            r#"{"outputs":[],"dispatches":[],"a2b":[],"refusals":["/outputs/0 synthetic refusal"]}"#,
+            r#"{"outputs":[],"dispatches":[],"a2b":[],"refusals":["/outputs/0 synthetic refusal"],"moves":[]}"#,
         ))
         .mount(&console.ferrotask)
         .await;

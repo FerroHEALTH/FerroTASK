@@ -6,6 +6,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ferrotask_operator_api::artefact::MoveKind;
+use openehr_proc::draft::proc_2_0::definition::choice_branch::ChoiceBranch;
 use openehr_proc::draft::proc_2_0::definition::choice_group::ChoiceGroup;
 use openehr_proc::draft::proc_2_0::definition::choice_kind::ChoiceKind;
 use openehr_proc::draft::proc_2_0::definition::confirmation_policy::ConfirmationPolicy;
@@ -331,6 +333,24 @@ impl Checker<'_> {
         });
     }
 
+    /// `CHOICE_GROUP.Inv_branch_count` and `Inv_one_default` over `branches`.
+    fn branch_count(&mut self, branches: &[ChoiceBranch]) {
+        let count_valid =
+            branches.len() >= 2 || branches.iter().all(|b| b.is_default != Some(true));
+        if !count_valid {
+            self.invariant_at("branches", "CHOICE_GROUP", "Inv_branch_count");
+        }
+        let defaults: Vec<usize> = branches
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b.is_default == Some(true))
+            .map(|(i, _)| i)
+            .collect();
+        if defaults.len() > 1 || defaults.first().is_some_and(|i| i + 1 != branches.len()) {
+            self.invariant_at("branches", "CHOICE_GROUP", "Inv_one_default");
+        }
+    }
+
     fn choice_group(&mut self, choice: &ChoiceGroup) {
         closed!(
             self,
@@ -354,20 +374,7 @@ impl Checker<'_> {
             ConfirmationPolicy
         );
         let branches = &choice.branches;
-        let count_valid =
-            branches.len() >= 2 || branches.iter().all(|b| b.is_default != Some(true));
-        if !count_valid {
-            self.invariant_at("branches", "CHOICE_GROUP", "Inv_branch_count");
-        }
-        let defaults: Vec<usize> = branches
-            .iter()
-            .enumerate()
-            .filter(|(_, b)| b.is_default == Some(true))
-            .map(|(i, _)| i)
-            .collect();
-        if defaults.len() > 1 || defaults.first().is_some_and(|i| i + 1 != branches.len()) {
-            self.invariant_at("branches", "CHOICE_GROUP", "Inv_one_default");
-        }
+        self.branch_count(branches);
         if (choice.choice_kind == ChoiceKind::Value) != choice.selector.is_some() {
             self.invariant_at("selector", "CHOICE_GROUP", "Inv_value_kind");
         }
@@ -424,15 +431,20 @@ impl Checker<'_> {
                         checker.bound.pop();
                     }
                     if let Some(event) = &branch.event {
-                        checker.confirming(choice.confirmation.as_ref(), |checker| {
-                            checker.at("event", |checker| checker.plan_event(event, &choice.id));
-                        });
+                        checker.confirming(
+                            MoveKind::Choice,
+                            choice.confirmation.as_ref(),
+                            |checker| {
+                                checker
+                                    .at("event", |checker| checker.plan_event(event, &choice.id));
+                            },
+                        );
                     }
                     checker.at("body", |checker| checker.item(&branch.body));
                 });
             });
         }
-        self.confirmed("confirmation", choice.confirmation.as_ref(), &reads);
+        self.confirmed(MoveKind::Choice, choice.confirmation.as_ref(), &reads);
     }
 }
 

@@ -5,6 +5,9 @@
 //! rules (D, L)"), D1 to D6, over a definition read onto the generated
 //! model, and D6.
 //!
+//! [`moves`] gives, from the same walk, each engine move with whether a
+//! person confirms it.
+//!
 //! [`check`] walks a `WORK_PLAN` or `TASK_DEFINITION` once and returns every
 //! refusal, each naming its rule and the JSON pointer of the member at
 //! fault: D1 every invariant of the definition package and every
@@ -29,8 +32,10 @@ mod timing;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 
+use ferrotask_operator_api::artefact::{Move, MoveKind};
 use ferrotask_operator_api::lifecycle::LifecycleState;
 use openehr_proc::draft::proc_2_0::definition::confirmation_policy::ConfirmationPolicy;
+use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use openehr_proc::draft::proc_2_0::definition::refresh_policy::RefreshPolicy;
@@ -66,6 +71,18 @@ impl std::fmt::Debug for Ports<'_> {
 /// document order; empty when it satisfies them all.
 #[must_use]
 pub fn check(definition: &ProcDefinition, ports: Ports<'_>) -> Vec<Refusal> {
+    walked(definition, ports).refusals
+}
+
+/// Returns each engine move of `definition` in document order, with whether
+/// a person confirms it, as the walk of [`check`] derives it.
+#[must_use]
+pub fn moves(definition: &ProcDefinition, ports: Ports<'_>) -> Vec<Move> {
+    walked(definition, ports).moves
+}
+
+/// The checker after one walk of `definition`.
+fn walked<'a>(definition: &ProcDefinition, ports: Ports<'a>) -> Checker<'a> {
     let mut checker = Checker::new(ports);
     let description = match definition {
         ProcDefinition::WorkPlan(plan) => {
@@ -81,7 +98,7 @@ pub fn check(definition: &ProcDefinition, ports: Ports<'_>) -> Vec<Refusal> {
         definition,
         description.and_then(|description| LifecycleState::named(&description.lifecycle_state)),
     );
-    checker.refusals
+    checker
 }
 
 /// A context variable as the rules read it.
@@ -109,6 +126,10 @@ pub(super) struct Checker<'a> {
     item_plan: BTreeMap<String, String>,
     derived: BTreeSet<String>,
     confirmation: Option<ConfirmationPolicy>,
+    // The move a state trigger causes: the one of the spec that holds it, and
+    // a repeat's `until`, the one place a trigger sits outside them all.
+    trigger: MoveKind,
+    moves: Vec<Move>,
 }
 
 macro_rules! closed {
@@ -146,6 +167,8 @@ impl<'a> Checker<'a> {
             item_plan: BTreeMap::new(),
             derived: BTreeSet::new(),
             confirmation: None,
+            trigger: MoveKind::Repeat,
+            moves: Vec::new(),
         }
     }
 
@@ -157,29 +180,62 @@ impl<'a> Checker<'a> {
         })
     }
 
-    /// D10: refuses `policy` at `segment` when it is `none` on a move whose
-    /// trigger `reads` patient data.
+    /// Records the move of `kind` here, under `policy`, whose trigger `reads`
+    /// the variables given, and refuses its `confirmation` under D10 when it
+    /// is `none` on a move that reads patient data.
     pub(super) fn confirmed(
         &mut self,
-        segment: &str,
+        kind: MoveKind,
         policy: Option<&ConfirmationPolicy>,
         reads: &BTreeSet<String>,
     ) {
-        if policy == Some(&ConfirmationPolicy::None) && self.reads_patient(reads) {
-            self.refuse_at(segment, Fault::UnconfirmedPatientMove);
+        let person_confirms = self.reads_patient(reads);
+        if policy == Some(&ConfirmationPolicy::None) && person_confirms {
+            self.refuse_at("confirmation", Fault::UnconfirmedPatientMove);
         }
+        self.moves.push(Move {
+            path: self.pointer(),
+            kind,
+            confirmation: policy.map(|policy| policy.as_str().to_owned()),
+            person_confirms,
+            authorisation_lifts: false,
+        });
     }
 
-    /// Runs `f` with `policy` as the confirmation a state trigger without
-    /// its own takes.
+    /// Records the move of a task's `priority` from the variables its inline
+    /// expression reads.
+    pub(super) fn priority(&mut self, priority: &ContextExpression) {
+        // NOTE: no specification governs this: our own design; the engine evaluates only an inline priority, so a library one holds no move.
+        let Some(source) = priority.expression.as_deref() else {
+            return;
+        };
+        let reads = self.ports.expressions.reads(source);
+        self.at("priority", |checker| {
+            // NOTE: PROC 2.0.0 draft, "Task priority": a priority from patient data takes effect without a person only under an authorisation of the implementation.
+            let person_confirms = checker.reads_patient(&reads);
+            checker.moves.push(Move {
+                path: checker.pointer(),
+                kind: MoveKind::Priority,
+                confirmation: None,
+                person_confirms,
+                authorisation_lifts: person_confirms,
+            });
+        });
+    }
+
+    /// Runs `f` with `kind` as the move a state trigger causes and `policy`
+    /// as the confirmation a state trigger without its own takes.
     pub(super) fn confirming<R>(
         &mut self,
+        kind: MoveKind,
         policy: Option<&ConfirmationPolicy>,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
         let held = std::mem::replace(&mut self.confirmation, policy.cloned());
+        let trigger = std::mem::replace(&mut self.trigger, kind);
         let result = f(self);
         self.confirmation = held;
+        self.trigger = trigger;
         result
     }
 
