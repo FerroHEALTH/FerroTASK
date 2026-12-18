@@ -221,6 +221,8 @@ fn execution() -> WorkPlanExecution {
             choice,
             item(ItemKind::TaskExecution, "reassess", 1, "suspended"),
         ],
+        proposals: Vec::new(),
+        holds: Vec::new(),
     }
 }
 

@@ -438,6 +438,19 @@ fn pretty(group: Group, json: &str) -> String {
         .unwrap_or_else(|| json.to_owned())
 }
 
+/// The issues of a settings refusal: each failing field with the rule it
+/// breaks, in the server's order.
+pub(super) fn refused_fields(locale: &Locale, violations: &[Violation]) -> Vec<Issue> {
+    violations
+        .iter()
+        .map(|violation| {
+            Issue::new(Severity::Error, tr(locale, Msg::FieldRefused))
+                .text(violation.rule.clone())
+                .place(violation.path.clone())
+        })
+        .collect()
+}
+
 /// The propose form of `group`: the value to replace `current`'s with,
 /// and the failing fields of a refused proposal above it.
 fn propose_card(
@@ -449,15 +462,7 @@ fn propose_card(
     let text = answering
         .posted
         .map_or_else(|| pretty(group, current.value.get()), str::to_owned);
-    let issues: Vec<Issue> = answering
-        .violations
-        .iter()
-        .map(|violation| {
-            Issue::new(Severity::Error, tr(locale, Msg::FieldRefused))
-                .text(violation.rule.clone())
-                .place(violation.path.clone())
-        })
-        .collect();
+    let issues = refused_fields(locale, answering.violations);
     let refusal = if answering.posted.is_some() {
         notice_text(Tone::Bad, Announce::Alert, tr(locale, Msg::ProposalRefused))
             .then(issue_list(locale, &issues))

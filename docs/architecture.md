@@ -3544,27 +3544,27 @@ artefacts keep their one REST API address.
 
 - **Executions** (#1290, planned): the list leads with what needs attention
   (`attention=true`: a `held` or `commit pending` point, or in a running execution an overdue timer, a `failed` item no retry answers or a `pending` proposal),
-  counted with active and ended by `/execution_count`, which names no execution and so writes no access record. The page opens with a
-  banner for what is overdue or failed, then the run graph (#1297: the nine
+  counted with active and ended by `/execution_count`, which names no execution and so writes no access record. The page opens with a banner for what is overdue or failed, then the run graph (#1297: the nine
   task states, "not reached", overdue, proposals, holds and group members),
   the history (each event's sequence, verb, time, states and `source` kind,
   never the actor or a payload) and the records, collapsed: each with its
   definition, the uids that link the records, its `status` or `state`,
   `execution_number`, `iteration`, `chosen_branch`, `added_items`, `priority`
-  and times, and of a `PROPOSAL` or `HOLD` its `kind` or `cause`, `outcome`,
-  `state` and times. `subject`, `ehr_id`, `encounter`, `based_on`, `focus`,
-  `owner`, `performer`, `business_status`, `entries`, `reported_entries`,
-  `decision_result`, every `CONTEXT_VALUE` and a proposal's `arguments`,
-  `basis`, `results` and `decided_by` stay out (GDPR Art 5(1)(c), 25(2)).
+  and times, of a `PROPOSAL` its `kind`, `transition`, `state` and times, of
+  a `HOLD` its `cause`, `outcome`, `state` and times. `subject`, `ehr_id`,
+  `encounter`, `based_on`, `focus`, `owner`, `performer`, `business_status`,
+  `entries`, `reported_entries`, `decision_result`, every `CONTEXT_VALUE` and
+  a proposal's `source`, `branch_id`, `priority`, `arguments`, `basis`,
+  `results` and `decided_by` stay out (GDPR Art 5(1)(c), 25(2)).
 - **Queues** (#1292, planned): the count of commit points in each state, each
   `held` (25.10) and `commit pending` (25.8) point with the CDR status, the
   typed refusal class and the request id only, never an error body (9.1),
   timers overdue and scheduler health. Once its halt is lifted, an
   administrator or clinical approver (11.5) releases or discards selected
   held points, one recorded decision with its reason per point.
-- **Deployments** with the automation policy and its switch, **Halts** (25.10),
-  **Rates** per artefact (10.5), each chart with its table, and **Audit** of
-  operator actions from the journal (#1293, planned).
+- **Deployments**, its switch off at once or proposed on (25.11), **Halts** set
+  in a dialog (25.10), and in one sub-navigation with them **Rates** per artefact
+  (10.5), each chart with its table (#1293, planned), and **Audit** of the journal.
 - **Settings** (#1293, planned): each group of 25.11 with its version and
   whether it holds its default, and the forms that propose, approve, refuse
   and withdraw; an operational or safe-direction change takes effect on one

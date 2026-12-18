@@ -9,12 +9,13 @@
 //! the record holds.
 
 use ferrotask_operator_api::execution::{
-    Code, ExecutionSummary, ItemExecution, ItemKind, TaskPlanExecution, WorkPlanExecution,
+    Code, ExecutionSummary, Hold, ItemExecution, ItemKind, Proposal, TaskPlanExecution,
+    WorkPlanExecution,
 };
 use ferrotask_operator_api::history::{EventClass, HistoryEvent};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
-use openehr_proc::draft::proc_2_0::execution::item_execution;
+use openehr_proc::draft::proc_2_0::execution::{hold, item_execution, proposal};
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 
 /// The text of an optional uid.
@@ -41,7 +42,7 @@ pub fn summary(
 }
 
 /// The document of the work plan execution `record` with its task plan
-/// executions `plans` and item executions `items`.
+/// executions `plans`, item executions `items`, `proposals` and `holds`.
 #[must_use]
 pub fn execution<'a>(
     record: &openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution,
@@ -49,6 +50,8 @@ pub fn execution<'a>(
         Item = &'a openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution,
     >,
     items: impl IntoIterator<Item = &'a item_execution::ItemExecution>,
+    proposals: impl IntoIterator<Item = &'a proposal::Proposal>,
+    holds: impl IntoIterator<Item = &'a hold::Hold>,
 ) -> WorkPlanExecution {
     WorkPlanExecution {
         uid: record.uid.value().to_owned(),
@@ -74,6 +77,8 @@ pub fn execution<'a>(
             })
             .collect(),
         items: items.into_iter().map(item).collect(),
+        proposals: proposals.into_iter().map(proposed).collect(),
+        holds: holds.into_iter().map(held).collect(),
     }
 }
 
@@ -123,6 +128,38 @@ fn item(record: &item_execution::ItemExecution) -> ItemExecution {
             chosen_branch: None,
             added_items: Vec::new(),
         },
+    }
+}
+
+/// The document of the proposal `record`.
+fn proposed(record: &proposal::Proposal) -> Proposal {
+    Proposal {
+        uid: record.uid.value().to_owned(),
+        work_plan_execution: record.work_plan_execution.value().to_owned(),
+        target: record.target.value().to_owned(),
+        kind: record.kind.as_str().to_owned(),
+        transition: record
+            .transition
+            .as_ref()
+            .map(|verb| verb.as_str().to_owned()),
+        state: record.state.as_str().to_owned(),
+        created_time: record.created_time.value.clone(),
+        decided_time: instant(record.decided_time.as_deref()),
+    }
+}
+
+/// The document of the hold `record`.
+fn held(record: &hold::Hold) -> Hold {
+    Hold {
+        uid: record.uid.value().to_owned(),
+        work_plan_execution: record.work_plan_execution.value().to_owned(),
+        task_execution: record.task_execution.value().to_owned(),
+        cause: record.cause.as_str().to_owned(),
+        outcome: record.outcome.as_str().to_owned(),
+        hold_until: instant(record.hold_until.as_deref()),
+        state: record.state.as_str().to_owned(),
+        created_time: record.created_time.value.clone(),
+        ended_time: instant(record.ended_time.as_deref()),
     }
 }
 

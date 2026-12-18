@@ -348,3 +348,153 @@ async fn a_step_with_no_event_is_refused() {
     .await;
     assert!(matches!(refused, Err(MoveError::Invalid)), "{refused:?}");
 }
+
+/// Stores four proposals of the instance, of four kinds, and decides the
+/// first three to `confirmed`, `rejected` and `withdrawn`.
+async fn proposals_in_every_state(tx: &mut sqlx::PgConnection) -> Vec<Proposal> {
+    let mut made = Vec::new();
+    for (index, kind) in [
+        ProposalKind::Enable,
+        ProposalKind::Exit,
+        ProposalKind::Trigger,
+        ProposalKind::Dispatch,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let one = Proposal {
+            kind,
+            created_time: time(&format!("2027-01-04T12:0{index}:00Z")),
+            ..proposal(&format!("7d1e0f3a-8c52-4b8e-9a7d-1f2e3c4b5a6{index}"))
+        };
+        moves::propose(tx, INSTANCE, &one, RECORDING, event("proposal_made"))
+            .await
+            .unwrap();
+        made.push(one);
+    }
+    for (one, (state, step)) in made.iter_mut().zip([
+        (ProposalState::Confirmed, "proposal_confirmed"),
+        (ProposalState::Rejected, "proposal_rejected"),
+        (ProposalState::Withdrawn, "proposal_withdrawn"),
+    ]) {
+        *one = Proposal {
+            state,
+            decided_time: Some(Box::new(time("2027-01-04T12:10:00Z"))),
+            ..one.clone()
+        };
+        moves::decide(tx, one, 0, RECORDING, event(step))
+            .await
+            .unwrap();
+    }
+    made
+}
+
+/// Opens four holds of the instance, one per cause on four tasks, and ends
+/// the last three `acknowledged`, `expired` and `released`.
+async fn holds_in_every_state(tx: &mut sqlx::PgConnection) -> Vec<Hold> {
+    let mut opened = Vec::new();
+    for (index, (task, cause)) in [
+        ("5f7c3a52-0d3f-4f6e-9d1b-2a8f2f4c9e11", HoldCause::Exit),
+        ("5f7c3a52-0d3f-4f6e-9d1b-2a8f2f4c9e12", HoldCause::Join),
+        ("5f7c3a52-0d3f-4f6e-9d1b-2a8f2f4c9e13", HoldCause::Timeout),
+        (
+            "5f7c3a52-0d3f-4f6e-9d1b-2a8f2f4c9e14",
+            HoldCause::ExecutionEnd,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let one = Hold {
+            task_execution: id(task),
+            cause,
+            created_time: time(&format!("2027-01-04T12:0{index}:00Z")),
+            ..hold(&format!("9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6{index}"), None)
+        };
+        moves::open_hold(tx, INSTANCE, &one, RECORDING, event("hold_opened"))
+            .await
+            .unwrap();
+        opened.push(one);
+    }
+    for (one, (state, step)) in opened.iter_mut().skip(1).zip([
+        (HoldState::Acknowledged, "hold_acknowledged"),
+        (HoldState::Expired, "hold_expired"),
+        (HoldState::Released, "hold_released"),
+    ]) {
+        *one = Hold {
+            state,
+            ended_time: Some(Box::new(time("2027-01-04T12:10:00Z"))),
+            ..one.clone()
+        };
+        moves::end_hold(tx, one, 0, RECORDING, event(step))
+            .await
+            .unwrap();
+    }
+    opened
+}
+
+#[tokio::test]
+async fn an_execution_reads_its_own_proposals_and_holds_in_every_state() {
+    const OTHER: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_00d2);
+    if !admitted("an_execution_reads_its_own_proposals_and_holds_in_every_state") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    instance(&owner).await;
+    seed(&owner, OTHER, None, "underway").await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let mut tx = application.pool().begin().await.unwrap();
+    let made = proposals_in_every_state(&mut tx).await;
+    moves::propose(
+        &mut tx,
+        OTHER,
+        &proposal("0c4e5a6b-7d8e-4f9a-8b1c-2d3e4f5a6b7c"),
+        RECORDING,
+        event("proposal_made"),
+    )
+    .await
+    .unwrap();
+    let opened = holds_in_every_state(&mut tx).await;
+    moves::open_hold(
+        &mut tx,
+        OTHER,
+        &hold("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", None),
+        RECORDING,
+        event("hold_opened"),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let mut tx = application.pool().begin().await.unwrap();
+    let proposals = moves::of_execution::<Proposal>(&mut tx, INSTANCE)
+        .await
+        .unwrap();
+    assert_eq!(
+        made,
+        proposals
+            .iter()
+            .map(|stored| stored.record.clone())
+            .collect::<Vec<_>>(),
+        "every state of the execution's own proposals, in creation order"
+    );
+    assert_eq!(
+        vec![1, 1, 1, 0],
+        proposals
+            .iter()
+            .map(|stored| stored.row_version)
+            .collect::<Vec<_>>()
+    );
+    let holds = moves::of_execution::<Hold>(&mut tx, INSTANCE)
+        .await
+        .unwrap();
+    assert_eq!(
+        opened,
+        holds
+            .iter()
+            .map(|stored| stored.record.clone())
+            .collect::<Vec<_>>(),
+        "every state of the execution's own holds, in creation order"
+    );
+    assert!(holds.iter().all(|stored| stored.execution_id == INSTANCE));
+}

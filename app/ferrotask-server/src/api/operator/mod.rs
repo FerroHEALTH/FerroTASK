@@ -29,9 +29,12 @@ use ferrotask_operator_api::sort::{self, ExecutionKey, Sort};
 use ferrotask_store::execution;
 use ferrotask_store::execution::listing::ListPlace;
 use ferrotask_store::history::{self, Slice};
+use ferrotask_store::moves;
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::subject;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
+use openehr_proc::draft::proc_2_0::execution::hold::Hold;
+use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
 use uuid::Uuid;
 
 use crate::api::binding::{self, Page};
@@ -392,7 +395,7 @@ pub async fn list(
 }
 
 /// `get_execution`: the work plan execution with its task plan and item
-/// executions.
+/// executions, proposals and holds.
 ///
 /// # Errors
 ///
@@ -435,6 +438,12 @@ pub async fn get(
         let items = execution::sealed::items_opened(&mut conn, execution_id, &held.keys)
             .await
             .map_err(|error| ApiError::store(&error))?;
+        let proposals = moves::of_execution::<Proposal>(&mut conn, execution_id)
+            .await
+            .map_err(|error| ApiError::store(&error))?;
+        let holds = moves::of_execution::<Hold>(&mut conn, execution_id)
+            .await
+            .map_err(|error| ApiError::store(&error))?;
         ehrs.extend(held.ehrs.into_values());
         if let Some(ehr) = &stored.record.ehr_id {
             ehrs.insert(ehr.value().to_owned());
@@ -444,9 +453,11 @@ pub async fn get(
                 &stored.record,
                 plans.iter().map(|plan| &plan.record),
                 items.iter().map(|item| &item.record),
+                proposals.iter().map(|proposal| &proposal.record),
+                holds.iter().map(|hold| &hold.record),
             ),
             ehrs,
-            delivered: 1 + plans.len() + items.len(),
+            delivered: 1 + plans.len() + items.len() + proposals.len() + holds.len(),
         })
     })
     .await?;

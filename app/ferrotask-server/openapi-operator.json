@@ -1090,7 +1090,9 @@
           "status",
           "created_time",
           "plans",
-          "items"
+          "items",
+          "proposals",
+          "holds"
         ],
         "properties": {
           "uid": {
@@ -1144,6 +1146,150 @@
             "items": {
               "$ref": "#/components/schemas/ItemExecution"
             }
+          },
+          "proposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Proposal"
+            }
+          },
+          "holds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Hold"
+            }
+          }
+        }
+      },
+      "Proposal": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A PROPOSAL: an engine move derived from patient data that waits for a person's confirmation. Its source, branch_id, priority, arguments, basis, results and decided_by are never served.",
+        "required": [
+          "uid",
+          "work_plan_execution",
+          "target",
+          "kind",
+          "state",
+          "created_time"
+        ],
+        "properties": {
+          "uid": {
+            "type": "string",
+            "description": "The proposal's uid."
+          },
+          "work_plan_execution": {
+            "type": "string",
+            "description": "The work plan execution it belongs to."
+          },
+          "target": {
+            "type": "string",
+            "description": "The item execution or task plan execution the move applies to."
+          },
+          "kind": {
+            "enum": [
+              "enable",
+              "choice",
+              "exit",
+              "trigger",
+              "decision_move",
+              "data_absent",
+              "priority",
+              "dispatch"
+            ],
+            "description": "Its PROPOSAL_KIND."
+          },
+          "transition": {
+            "type": "string",
+            "description": "For a move of a task, the TASK_TRANSITION it would apply."
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "confirmed",
+              "rejected",
+              "withdrawn"
+            ],
+            "description": "Its PROPOSAL_STATE."
+          },
+          "created_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the engine made it."
+          },
+          "decided_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it left pending."
+          }
+        }
+      },
+      "Hold": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A HOLD on a person's underway or suspended task that an interrupting scope end asked to cancel.",
+        "required": [
+          "uid",
+          "work_plan_execution",
+          "task_execution",
+          "cause",
+          "outcome",
+          "state",
+          "created_time"
+        ],
+        "properties": {
+          "uid": {
+            "type": "string",
+            "description": "The hold's uid."
+          },
+          "work_plan_execution": {
+            "type": "string",
+            "description": "The work plan execution it belongs to."
+          },
+          "task_execution": {
+            "type": "string",
+            "description": "The held task execution."
+          },
+          "cause": {
+            "enum": [
+              "exit",
+              "join",
+              "timeout",
+              "execution_end"
+            ],
+            "description": "Its HOLD_CAUSE."
+          },
+          "outcome": {
+            "enum": [
+              "cancel",
+              "abandon",
+              "fail"
+            ],
+            "description": "The TASK_TRANSITION applied when it ends."
+          },
+          "hold_until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it ends by itself."
+          },
+          "state": {
+            "enum": [
+              "open",
+              "acknowledged",
+              "expired",
+              "released"
+            ],
+            "description": "Its HOLD_STATE."
+          },
+          "created_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was opened."
+          },
+          "ended_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it left open."
           }
         }
       },

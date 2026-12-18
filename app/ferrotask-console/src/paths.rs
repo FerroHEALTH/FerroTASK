@@ -97,6 +97,10 @@ pub const ARTEFACT_COMPARE: &str = "/definitions/{id}/compare";
 /// The deployments and the automation policy in force.
 pub const DEPLOYMENTS: &str = "/deployments";
 
+/// The form that turns the automation policy's deployment switch on or
+/// off.
+pub const AUTOMATION_SWITCH: &str = "/deployments/automation";
+
 /// The work queues and the scheduler's health.
 pub const QUEUES: &str = "/queues";
 

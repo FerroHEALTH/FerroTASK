@@ -70,6 +70,8 @@ pub(crate) fn execution() -> WorkPlanExecution {
             chosen_branch: None,
             added_items: Vec::new(),
         }],
+        proposals: Vec::new(),
+        holds: Vec::new(),
     }
 }
 

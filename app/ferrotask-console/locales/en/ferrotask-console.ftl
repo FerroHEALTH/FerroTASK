@@ -254,8 +254,6 @@ safe-mode = Safe mode
 halt-on = On
 # A switch that is off.
 halt-off = Off
-# The submit that sets the global halt.
-halt-global = Halt everything
 # The submit that lifts the global halt.
 lift-global = Lift the global halt
 # The submit that lifts safe mode.
@@ -270,8 +268,6 @@ column-artefact = Artefact
 column-lift = Lift
 # The submit that lifts an artefact's halt.
 lift = Lift
-# The card and submit that halt an artefact.
-halt-artefact = Halt an artefact
 # The declared id field.
 declared-id = Declared id
 # The reason field.
@@ -298,6 +294,24 @@ reason-required = Give a reason.
 reason-unrecordable = Give a reason on one line, in plain ASCII letters, with no double quote.
 # A halt naming no known artefact.
 no-such-artefact = No artefact has this declared id.
+# The action and the title of the halt dialog.
+set-halt = Set a halt
+# The sentence of the halt dialog.
+halt-dialog-message = A halt stops every commit of what it names until it is lifted. The commit points it holds wait for a decision on the queues page.
+# The choice of what a halt stops.
+halt-scope = What to halt
+# The choice of the global halt.
+halt-scope-global = Every artefact
+# The choice of one artefact's halt.
+halt-scope-artefact = One artefact
+# The help under the declared id of the artefact to halt.
+halt-definition-help = The declared id of the loaded artefact, such as its work plan or decision module.
+# The confirm of the halt dialog.
+halt-confirm = Set the halt
+# A halt of one artefact with no declared id.
+declared-id-required = Give the declared id of the artefact to halt.
+# A halt that names neither the global halt nor one artefact.
+halt-scope-required = Choose what to halt.
 
 # The toast of a change that took effect.
 done-applied = The change took effect.
@@ -593,6 +607,27 @@ switch-off = Off
 show-setting = Show the setting
 # A policy the operator's token may not read.
 policy-forbidden = Your token does not carry the scope that reads the automation setting.
+# The line beside a switch that is on.
+switch-off-help = Turning it off takes effect at once.
+# The term of what a change of the deployment switch does.
+switch-change = A change
+# The action that turns the deployment switch off.
+switch-turn-off = Turn off
+# The line beside a switch that is off.
+switch-on-help = Turning it on takes effect once a clinical approver approves it.
+# The action that opens the confirmation of turning the switch on.
+switch-turn-on = Turn on
+# The title of the confirmation of turning the switch on.
+switch-on-title = Propose turning on unattended clinical actions?
+# The sentence of the confirmation of turning the switch on.
+switch-on-message = Once a clinical approver approves, actions a grant covers run with no person deciding them. FerroTASK first checks that the CDR declares what they need.
+# The confirm that proposes turning the switch on.
+switch-propose = Propose
+# The notice of a refused switch.
+switch-refused = The switch was not changed. The server refused the value for the reasons below.
+
+# The name of the operations sub-navigation.
+operations-navigation = Operations
 
 # The queues page.
 queues = Queues

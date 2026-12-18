@@ -1,0 +1,1 @@
+- The console's queues, deployments, halts, rates and audit pages share an operations sub-navigation that marks the page in view. The deployments page turns the automation policy's `unattended_clinical` switch off at once and proposes turning it on for a clinical approver, and the halts page sets the global halt or one artefact's in a halt dialog with its reason.

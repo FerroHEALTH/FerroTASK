@@ -322,6 +322,8 @@ fn each_operator_document_schema_has_exactly_the_members_its_type_writes() {
             fields::<execution::TaskPlanExecution>(),
         ),
         ("ItemExecution", fields::<execution::ItemExecution>()),
+        ("Proposal", fields::<execution::Proposal>()),
+        ("Hold", fields::<execution::Hold>()),
         ("Code", fields::<execution::Code>()),
         ("HistoryPage", fields::<history::HistoryPage>()),
         ("HistoryEvent", fields::<history::HistoryEvent>()),
