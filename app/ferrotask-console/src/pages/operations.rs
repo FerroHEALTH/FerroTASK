@@ -24,6 +24,7 @@ use ferrohealth_ui::tone::Tone;
 use ferrohealth_ui::view::action::{ActionGroup, action_button};
 use ferrohealth_ui::view::action_menu::{Act, Action};
 use ferrohealth_ui::view::button::{Variant, link_button};
+use ferrohealth_ui::view::chart::proportion;
 use ferrohealth_ui::view::dialog::{ConfirmForm, Confirmation, Stakes, confirm_dialog};
 use ferrohealth_ui::view::layout::{Gap, stack_at};
 use ferrohealth_ui::view::notice::{Announce, notice_text};
@@ -44,7 +45,7 @@ use http::StatusCode;
 use crate::app::{Drawn, framed_page};
 use crate::client::{CallError, Proposed, Violation};
 use crate::locale::messages::Msg;
-use crate::locale::tr;
+use crate::locale::{tr, tr_with};
 use crate::pages::artefacts::kind_name;
 use crate::pages::settings::refused_fields;
 use crate::pages::{Done, Paged, done, flash, hidden, offset_pager, refused, submit};
@@ -538,17 +539,61 @@ pub async fn rates(visit: Visit, Form(asked): Form<Paged>) -> Response {
         locale,
         Operation::Rates,
         (tr(locale, Msg::RatesLead), ActionGroup::default()),
-        vec![panel_section(
-            locale,
-            None,
-            data_table(
-                DataTable::new(&caption, &columns, body)
-                    .with_shape(Shape::Wide)
-                    .with_sorting(sorted.sorting(RATES, &[])),
+        vec![
+            rates_chart(locale, &page.artefacts),
+            panel_section(
+                locale,
+                None,
+                data_table(
+                    DataTable::new(&caption, &columns, body)
+                        .with_shape(Shape::Wide)
+                        .with_sorting(sorted.sorting(RATES, &[])),
+                ),
             ),
-        )],
+        ],
     );
     framed_page(&visit, Drawn::new(caption, content))
+}
+
+/// The chart of the rates: each decision module's acceptance and override
+/// rate as a bar beside its figure, whose table follows it on the page.
+fn rates_chart(locale: &Locale, artefacts: &[ArtefactRate]) -> Html {
+    if artefacts.is_empty() {
+        return Html::empty();
+    }
+    let bars = |artefact: &ArtefactRate| {
+        [
+            (Msg::RateAcceptedBar, artefact.accepted),
+            (Msg::RateOverriddenBar, artefact.overridden),
+        ]
+        .into_iter()
+        .map(|(words, part)| {
+            let figure = tr_with(
+                locale,
+                words,
+                &[
+                    ("count", part.to_string().as_str().into()),
+                    ("value", artefact.cards.to_string().as_str().into()),
+                ],
+            );
+            // NOTE: no specification governs this: our own design; a rate out of 0 to 100,
+            // which no consistent count gives, is drawn at the nearer end beside its figure.
+            let length = percent(part, artefact.cards).map_or(0, |whole| whole.clamp(0, 100));
+            Html::text(figure).then(proportion(u8::try_from(length).unwrap_or(0), None))
+        })
+        .collect::<Html>()
+    };
+    part(
+        locale,
+        tr(locale, Msg::RatesChart),
+        None,
+        definitions(
+            artefacts
+                .iter()
+                .map(|artefact| (artefact.definition.clone(), bars(artefact)))
+                .collect(),
+        ),
+    )
 }
 
 /// The whole percent `part` is of `cards`, `None` when no card was issued.
@@ -568,7 +613,7 @@ fn rate(locale: &Locale, part: i64, cards: i64) -> Html {
             } else {
                 Mark::Neutral
             },
-            crate::locale::tr_with(
+            tr_with(
                 locale,
                 Msg::RateOf,
                 &[
@@ -670,7 +715,7 @@ fn action_row(locale: &Locale, columns: &[Column; 7], action: &OperatorAction) -
     .filter_map(|(words, value)| {
         value
             .as_ref()
-            .map(|value| crate::locale::tr_with(locale, words, &[("value", value.clone().into())]))
+            .map(|value| tr_with(locale, words, &[("value", value.clone().into())]))
     })
     .collect::<Vec<_>>()
     .join(", ");

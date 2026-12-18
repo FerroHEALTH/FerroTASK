@@ -117,11 +117,35 @@ pub async fn overview(visit: Visit) -> Response {
         heading
             .then(first_start)
             .then(groups_table(locale, &groups, &changes))
-            .then(changes_table(locale, &changes)),
+            .then(changes_table(locale, &changes))
+            .then(rights(locale)),
     );
     framed_page(
         &visit,
         Drawn::new(tr(locale, Msg::Settings), content).with_flash(flash(&visit.guest)),
+    )
+}
+
+/// Who may change what (`docs/architecture.md` section 25.11): how each
+/// class of change takes effect and the groups and changes it holds. The
+/// server decides the class of each change.
+fn rights(locale: &Locale) -> Html {
+    let classes = [
+        (Msg::RightsOperationalName, Msg::RightsOperational),
+        (Msg::RightsSafeName, Msg::RightsSafe),
+        (Msg::RightsSecurityName, Msg::RightsSecurity),
+        (Msg::RightsClinicalName, Msg::RightsClinical),
+        (Msg::RightsPrivacyName, Msg::RightsPrivacy),
+    ];
+    card(
+        tr(locale, Msg::SettingsRights),
+        definitions(
+            classes
+                .into_iter()
+                .map(|(name, holds)| (tr(locale, name), Html::text(tr(locale, holds))))
+                .collect(),
+        )
+        .then(Html::text(tr(locale, Msg::RightsNote))),
     )
 }
 
