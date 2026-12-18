@@ -16,7 +16,7 @@
 //! an execution lends only the fields section 12 lists.
 
 mod design;
-mod run;
+pub(crate) mod run;
 mod words;
 
 use ferrohealth_ui::html::Html;
@@ -67,7 +67,7 @@ const STATES: [(RunState, Msg); 10] = [
 
 /// Why a graph is not drawn from what the server gave.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Unreadable {
+pub(crate) enum Unreadable {
     /// The definition is no work plan the draft's model reads.
     Model,
     /// The definition holds an enumeration value the draft does not

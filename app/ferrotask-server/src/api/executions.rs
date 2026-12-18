@@ -64,7 +64,7 @@ use crate::api::error::executor::executor_error;
 use crate::api::error::{ApiError, proc};
 use crate::api::tasks::event_created;
 use crate::api::{Api, Principal, Shared, not_found, uid};
-use crate::settings::rights::Role;
+use ferrotask_operator_api::settings::rights::Role;
 
 /// The body of a created record under `Prefer: return=identifier`.
 #[derive(Debug, Serialize)]

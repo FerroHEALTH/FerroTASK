@@ -20,7 +20,6 @@
         "code_string": "en"
       },
       "subject_kind": "individual",
-      "context": [],
       "plans": [
         {
           "_type": "TASK_PLAN",

@@ -31,6 +31,8 @@ mod definitions;
 #[cfg(test)]
 mod deployments;
 #[cfg(test)]
+mod executions;
+#[cfg(test)]
 mod governance;
 #[cfg(test)]
 mod halts;

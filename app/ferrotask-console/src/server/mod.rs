@@ -255,8 +255,8 @@ pub fn router(state: ConsoleState) -> axum::Router {
 fn page_handlers(page: Page) -> MethodRouter {
     match page {
         Page::Instances => get(instances::list).post(instances::list),
-        Page::Instance => get(instances::execution),
-        Page::History => get(instances::history).post(instances::history),
+        Page::Instance => get(instances::execution::execution),
+        Page::History => get(instances::history::history).post(instances::history::history),
         Page::Settings => get(settings::overview),
         Page::Setting => get(settings::group).post(settings::propose),
         Page::Halts => get(halts::page),

@@ -11,6 +11,7 @@
 //! the server. No specification governs configuration: our own design.
 
 pub mod change;
+pub mod rights;
 pub mod schema;
 
 use std::fmt;

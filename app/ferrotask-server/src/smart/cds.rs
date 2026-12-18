@@ -22,7 +22,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use ferrohealth_config::units::Duration;
-use ferrohealth_smart::jws::algorithm::Algorithm;
 use ferrohealth_smart::resource::cds_hooks::config::{CdsClientEntry, CdsHooksSection};
 use ferrohealth_smart::resource::cds_hooks::{
     CdsClient, CdsConfigError, CdsHooks, CdsRefusal, Endpoint,
@@ -33,33 +32,6 @@ use http::StatusCode;
 
 use crate::settings::snapshot::SettingsCache;
 use ferrotask_operator_api::settings::schema;
-
-/// The algorithms a CDS client's JWT may use: ES384 and RS384, the two CDS
-/// Hooks 2.0.1 recommends, and the three ML-DSA parameter sets (RFC 9964
-/// §5, section 26).
-pub const ALGORITHMS: [Algorithm; 5] = [
-    Algorithm::Es384,
-    Algorithm::Rs384,
-    Algorithm::MlDsa44,
-    Algorithm::MlDsa65,
-    Algorithm::MlDsa87,
-];
-
-/// Returns the algorithms `client`'s JWT may use: those of [`ALGORITHMS`]
-/// its `algorithms` names, or all of them when it names none.
-///
-/// A name outside [`ALGORITHMS`] admits nothing, so a client's list only
-/// ever narrows the default one (owner decision 17, section 26.4).
-#[must_use]
-pub fn algorithms(client: &schema::CdsClient) -> Vec<Algorithm> {
-    match &client.algorithms {
-        None => ALGORITHMS.to_vec(),
-        Some(names) => ALGORITHMS
-            .into_iter()
-            .filter(|algorithm| names.contains(algorithm))
-            .collect(),
-    }
-}
 
 /// Where the trusted clients are read from.
 pub trait Clients: Send + Sync + 'static {
@@ -224,7 +196,7 @@ fn build(base: &str, client: &schema::CdsClient) -> Result<CdsHooks, CdsConfigEr
     };
     let section = CdsHooksSection {
         base_url: base.to_owned(),
-        algorithms: algorithms(client),
+        algorithms: client.algorithms(),
         clock_skew: Duration::from_secs(u64::from(client.clock_tolerance_seconds)),
         clients: BTreeMap::from([(String::from("client"), entry)]),
         ..CdsHooksSection::default()

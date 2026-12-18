@@ -318,7 +318,7 @@ fn cds_clients(value: &[CdsClient], fail: &mut impl FnMut(String, &'static str))
                 fail(format!("[{index}].algorithms"), "at least one algorithm");
             }
             for (k, algorithm) in algorithms.iter().enumerate() {
-                if !crate::smart::cds::ALGORITHMS.contains(algorithm) {
+                if !ferrotask_operator_api::settings::schema::ALGORITHMS.contains(algorithm) {
                     // NOTE: owner decision 17 (section 26.4): an operator may narrow the default list, never widen it.
                     fail(
                         format!("[{index}].algorithms[{k}]"),

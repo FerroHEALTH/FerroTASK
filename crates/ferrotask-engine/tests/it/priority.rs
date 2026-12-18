@@ -91,7 +91,7 @@ fn task(priority: Option<&str>, pinned: bool) -> TaskExecution {
 #[test]
 fn a_patient_derived_priority_is_proposed_without_an_authorisation_and_applied_with_one() {
     let read = value("screen_priority", "present", Some(stat()));
-    let evaluated = priority::evaluate(&plan(), &expression("$screen_priority"), &[&read]).unwrap();
+    let evaluated = priority::evaluate(&plan(), &expression("screen_priority"), &[&read]).unwrap();
     assert_eq!(Origin::Patient, evaluated.basis.origin);
     assert_eq!(
         vec!["screen_priority".to_owned()],
@@ -119,7 +119,7 @@ fn a_patient_derived_priority_is_proposed_without_an_authorisation_and_applied_w
 #[test]
 fn a_pinned_priority_stays_when_the_value_changes() {
     let read = value("screen_priority", "present", Some(stat()));
-    let evaluated = priority::evaluate(&plan(), &expression("$screen_priority"), &[&read]).unwrap();
+    let evaluated = priority::evaluate(&plan(), &expression("screen_priority"), &[&read]).unwrap();
     let pinned = task(Some("routine"), true);
     assert_eq!(
         Decision::Keep,
@@ -130,7 +130,7 @@ fn a_pinned_priority_stays_when_the_value_changes() {
 #[test]
 fn a_workflow_priority_applies_and_an_absent_one_sets_none() {
     let read = value("ward_priority", "present", Some(stat()));
-    let evaluated = priority::evaluate(&plan(), &expression("$ward_priority"), &[&read]).unwrap();
+    let evaluated = priority::evaluate(&plan(), &expression("ward_priority"), &[&read]).unwrap();
     assert_eq!(Origin::Workflow, evaluated.basis.origin);
     let Decision::Apply {
         authorisation: None,
@@ -146,7 +146,7 @@ fn a_workflow_priority_applies_and_an_absent_one_sets_none() {
     );
     let absent = value("screen_priority", "absent", None);
     let evaluated =
-        priority::evaluate(&plan(), &expression("$screen_priority"), &[&absent]).unwrap();
+        priority::evaluate(&plan(), &expression("screen_priority"), &[&absent]).unwrap();
     assert!(evaluated.code.is_none());
     assert_eq!(
         Decision::Keep,
@@ -160,7 +160,7 @@ fn a_code_read_with_a_uri_is_written_back_with_it_and_one_read_without_with_none
     let mut coded = stat();
     coded["uri"] = json!("https://terminology.example.org/openehr/stat");
     let read = value("screen_priority", "present", Some(coded));
-    let evaluated = priority::evaluate(&plan(), &expression("$screen_priority"), &[&read]).unwrap();
+    let evaluated = priority::evaluate(&plan(), &expression("screen_priority"), &[&read]).unwrap();
     let code = evaluated.code.clone().unwrap();
     assert_eq!(
         Some("https://terminology.example.org/openehr/stat"),
@@ -180,8 +180,7 @@ fn a_code_read_with_a_uri_is_written_back_with_it_and_one_read_without_with_none
         "the task keeps the uri"
     );
     let plain = value("screen_priority", "present", Some(stat()));
-    let evaluated =
-        priority::evaluate(&plan(), &expression("$screen_priority"), &[&plain]).unwrap();
+    let evaluated = priority::evaluate(&plan(), &expression("screen_priority"), &[&plain]).unwrap();
     assert_eq!(None, evaluated.code.unwrap().uri, "no uri is made up");
 }
 
@@ -189,7 +188,7 @@ fn a_code_read_with_a_uri_is_written_back_with_it_and_one_read_without_with_none
 fn a_constant_is_read_without_a_context_and_an_expression_over_a_variable_is_not() {
     let urgent = priority::constant(&expression("[openehr::urgent]")).unwrap();
     assert_eq!("urgent", urgent.code_string);
-    assert!(priority::constant(&expression("$screen_priority")).is_none());
+    assert!(priority::constant(&expression("screen_priority")).is_none());
 }
 
 #[test]
@@ -248,13 +247,13 @@ fn prioritised(priority: &str) -> WorkPlan {
 fn only_a_task_with_a_patient_derived_priority_is_grantable() {
     assert_eq!(
         Origin::Patient,
-        priority::origin(&plan(), &expression("$screen_priority")).unwrap()
+        priority::origin(&plan(), &expression("screen_priority")).unwrap()
     );
     assert_ne!(
         Origin::Patient,
-        priority::origin(&plan(), &expression("$ward_priority")).unwrap()
+        priority::origin(&plan(), &expression("ward_priority")).unwrap()
     );
-    let patient = prioritised("$screen_priority");
+    let patient = prioritised("screen_priority");
     let grantable = priority::grantable(&patient, &[]);
     assert_eq!(
         vec!["cultures"],
@@ -262,7 +261,7 @@ fn only_a_task_with_a_patient_derived_priority_is_grantable() {
         "a group has no priority, and only a plan item is named"
     );
     assert!(!grantable.contains("body") && !grantable.contains("absent"));
-    for workflow_or_constant in ["$ward_priority", "[openehr::urgent]"] {
+    for workflow_or_constant in ["ward_priority", "[openehr::urgent]"] {
         let plan = prioritised(workflow_or_constant);
         assert!(
             priority::grantable(&plan, &[]).is_empty(),

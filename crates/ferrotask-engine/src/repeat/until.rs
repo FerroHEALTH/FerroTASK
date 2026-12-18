@@ -259,24 +259,24 @@ mod tests {
     #[test]
     fn a_true_condition_ends_the_repeat() {
         let lactate = value("lactate", "present", Some(json!(1.5)));
-        assert_eq!(UntilCondition::True, until("$lactate < 2.0", &[lactate]));
+        assert_eq!(UntilCondition::True, until("lactate < 2.0", &[lactate]));
     }
 
     #[test]
     fn a_false_condition_lets_the_next_iteration_start() {
         let lactate = value("lactate", "present", Some(json!(3.5)));
-        assert_eq!(UntilCondition::NotTrue, until("$lactate < 2.0", &[lactate]));
+        assert_eq!(UntilCondition::NotTrue, until("lactate < 2.0", &[lactate]));
     }
 
     #[test]
     fn a_condition_over_data_not_recorded_is_absent_driven_and_counts_as_not_true() {
         assert_eq!(
             UntilCondition::NotTrue,
-            until("$lactate < 2.0", &[]),
+            until("lactate < 2.0", &[]),
             "a variable with no stored value is absent"
         );
         let absent = value("lactate", "absent", None);
-        assert_eq!(UntilCondition::NotTrue, until("$lactate < 2.0", &[absent]));
+        assert_eq!(UntilCondition::NotTrue, until("lactate < 2.0", &[absent]));
     }
 
     #[test]
@@ -284,11 +284,11 @@ mod tests {
         let unknown = value("lactate", "unknown", None);
         assert_eq!(
             UntilCondition::Unknown,
-            until("$lactate < 2.0", std::slice::from_ref(&unknown))
+            until("lactate < 2.0", std::slice::from_ref(&unknown))
         );
         assert_eq!(
             UntilCondition::Unknown,
-            until("$lactate < 2.0 or $pain > 3", &[unknown]),
+            until("lactate < 2.0 or pain > 3", &[unknown]),
             "an unknown variable makes the result unknown even beside an absent one"
         );
     }
@@ -296,7 +296,7 @@ mod tests {
     #[test]
     fn a_variable_the_condition_does_not_read_does_not_classify_it() {
         let unknown = value("pain", "unknown", None);
-        assert_eq!(UntilCondition::NotTrue, until("$lactate < 2.0", &[unknown]));
+        assert_eq!(UntilCondition::NotTrue, until("lactate < 2.0", &[unknown]));
     }
 
     #[test]
@@ -317,7 +317,7 @@ mod tests {
     fn a_present_value_with_no_value_is_refused() {
         let broken = value("lactate", "present", None);
         assert!(matches!(
-            evaluate(&plan(), &repeat(Some(inline("$lactate < 2.0"))), &[&broken]),
+            evaluate(&plan(), &repeat(Some(inline("lactate < 2.0"))), &[&broken]),
             Err(UntilError::Bind(
                 crate::condition::outcome::BindError::State { .. }
             ))
@@ -326,7 +326,7 @@ mod tests {
 
     #[test]
     fn a_change_re_evaluates_only_a_condition_that_reads_it() {
-        let repeat = repeat(Some(inline("$lactate < 2.0")));
+        let repeat = repeat(Some(inline("lactate < 2.0")));
         let lactate = value("lactate", "present", Some(json!(1.5)));
         assert_eq!(
             Some(UntilCondition::True),
@@ -341,7 +341,7 @@ mod tests {
 
     #[test]
     fn a_re_evaluation_classifies_as_the_first_evaluation_does() {
-        let repeat = repeat(Some(inline("$lactate < 2.0")));
+        let repeat = repeat(Some(inline("lactate < 2.0")));
         let unknown = value("lactate", "unknown", None);
         assert_eq!(
             Some(UntilCondition::Unknown),

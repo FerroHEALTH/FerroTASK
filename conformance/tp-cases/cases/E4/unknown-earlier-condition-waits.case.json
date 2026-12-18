@@ -82,7 +82,7 @@
                     "is_default": false,
                     "condition": {
                       "_type": "CONTEXT_EXPRESSION",
-                      "expression": "$level > 2"
+                      "expression": "level > 2"
                     },
                     "body": {
                       "_type": "PERFORMABLE_TASK",
@@ -101,7 +101,7 @@
                     "is_default": false,
                     "condition": {
                       "_type": "CONTEXT_EXPRESSION",
-                      "expression": "$ready"
+                      "expression": "ready"
                     },
                     "body": {
                       "_type": "PERFORMABLE_TASK",

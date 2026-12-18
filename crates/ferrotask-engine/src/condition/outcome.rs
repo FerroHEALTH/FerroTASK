@@ -269,14 +269,14 @@ mod tests {
         let high = value("present", Some(json!(4.5)));
         let absent = value("absent", None);
         let unknown = value("unknown", None);
-        let condition = inline("$lactate > 2.0");
+        let condition = inline("lactate > 2.0");
         assert_eq!(
             Classification::True,
             evaluate(&plan(), &condition, &[&high]).unwrap()
         );
         assert_eq!(
             Classification::False,
-            evaluate(&plan(), &inline("$lactate < 2.0"), &[&high]).unwrap()
+            evaluate(&plan(), &inline("lactate < 2.0"), &[&high]).unwrap()
         );
         assert_eq!(
             Classification::AbsentDriven,

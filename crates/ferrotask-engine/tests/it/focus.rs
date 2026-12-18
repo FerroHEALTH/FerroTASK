@@ -116,22 +116,37 @@ fn created_ehr(reached: &ferrotask_engine::phase::Reached) -> Option<String> {
 
 #[test]
 fn a_task_s_focus_evaluates_over_the_plan_context() {
-    for expression in ["patient", "$patient"] {
-        let focus = plan(&inline(expression));
-        let PlanItem::PerformableTask(task) = &focus.plans[0].body.members[0] else {
-            panic!("a performable task");
-        };
-        let value = focus::evaluate(
+    let focus = plan(&inline("patient"));
+    let PlanItem::PerformableTask(task) = &focus.plans[0].body.members[0] else {
+        panic!("a performable task");
+    };
+    let value = focus::evaluate(
+        &focus,
+        task.focus.as_deref().unwrap(),
+        &patient("synthetic-subject-1"),
+    )
+    .unwrap();
+    let Some(ObjectRef::PartyRef(party)) = value else {
+        panic!("a PARTY_REF: {value:?}");
+    };
+    assert_eq!("PERSON", party.r#type);
+}
+
+#[test]
+fn a_focus_naming_its_variable_with_a_dollar_is_refused() {
+    // NOTE: PROC 2.0.0 draft, "Plan data context": an expression reads a variable by its name alone.
+    let focus = plan(&inline("$patient"));
+    let PlanItem::PerformableTask(task) = &focus.plans[0].body.members[0] else {
+        panic!("a performable task");
+    };
+    assert!(
+        focus::evaluate(
             &focus,
             task.focus.as_deref().unwrap(),
             &patient("synthetic-subject-1"),
         )
-        .unwrap();
-        let Some(ObjectRef::PartyRef(party)) = value else {
-            panic!("a PARTY_REF: {value:?}");
-        };
-        assert_eq!("PERSON", party.r#type);
-    }
+        .is_err()
+    );
 }
 
 #[test]

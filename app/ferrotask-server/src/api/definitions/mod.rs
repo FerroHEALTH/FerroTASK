@@ -58,7 +58,7 @@ use crate::api::approvals::{artefact, family, holding, load_report, refusal};
 use crate::api::binding::{self, Created, Prefer, Return, Tag};
 use crate::api::error::{ApiError, Code, Terminology, proc};
 use crate::api::{Principal, Shared};
-use crate::settings::rights::Role;
+use ferrotask_operator_api::settings::rights::Role;
 
 pub mod listing;
 mod rule_check;

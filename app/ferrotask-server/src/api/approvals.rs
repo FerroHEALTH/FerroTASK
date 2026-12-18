@@ -38,8 +38,9 @@ use serde::Serialize;
 use crate::api::binding::{self, Created, Page, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::{Principal, Shared};
-use crate::settings::rights::{Person, Role};
+use crate::settings::rights::Person;
 use crate::smart::table::Family;
+use ferrotask_operator_api::settings::rights::Role;
 
 /// The resource family of an artefact of `kind`: `plan-` for a work plan
 /// definition, `module-` for a decision module.

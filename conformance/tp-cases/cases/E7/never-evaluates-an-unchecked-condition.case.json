@@ -23,7 +23,7 @@
               "preconditions": [
                 {
                   "_type": "CONTEXT_EXPRESSION",
-                  "expression": "$sepsis_likely > 2"
+                  "expression": "sepsis_likely > 2"
                 }
               ]
             }

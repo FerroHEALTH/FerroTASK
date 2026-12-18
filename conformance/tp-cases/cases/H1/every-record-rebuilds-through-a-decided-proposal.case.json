@@ -65,7 +65,7 @@
                   "preconditions": [
                     {
                       "_type": "CONTEXT_EXPRESSION",
-                      "expression": "$lactate > 2.0"
+                      "expression": "lactate > 2.0"
                     }
                   ]
                 }
