@@ -278,7 +278,7 @@ fn page_handlers(page: Page) -> MethodRouter {
 
 /// The routes a page's forms post to, each with the page it draws again on
 /// a refusal, `None` for a post that only redirects.
-fn actions() -> [(&'static str, Option<Page>, MethodRouter); 16] {
+fn actions() -> [(&'static str, Option<Page>, MethodRouter); 17] {
     [
         (
             paths::OPERATOR_ROLE,
@@ -294,6 +294,11 @@ fn actions() -> [(&'static str, Option<Page>, MethodRouter); 16] {
             paths::WITHDRAW,
             Some(Page::Settings),
             post(settings::withdraw_request),
+        ),
+        (
+            paths::AUTOMATION_SWITCH,
+            Some(Page::Deployments),
+            post(operations::switch),
         ),
         (paths::HALT_SET, Some(Page::Halts), post(halts::set)),
         (paths::HALT_LIFT, Some(Page::Halts), post(halts::lift)),

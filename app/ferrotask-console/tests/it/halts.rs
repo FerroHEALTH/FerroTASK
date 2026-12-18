@@ -150,6 +150,7 @@ async fn setting_an_artefact_halt_names_its_declared_id() {
             "/halts/set",
             &cookie,
             &[
+                ("scope", "artefact"),
                 ("definition", "synthetic.work_plan.v1"),
                 ("reason", "synthetic reason"),
             ],
@@ -170,4 +171,155 @@ async fn a_refused_halt_draws_its_page_under_halts_in_the_navigation() {
     let (response, body) = console.post("/halts/set", &cookie, &[("reason", "")]).await;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, response.status());
     assert_eq!(vec!["/halts"], marked_entries(&body));
+}
+
+#[tokio::test]
+async fn the_page_offers_the_halt_dialog_and_marks_its_own_tab() {
+    let console = Console::start().await;
+    mount_halts(&console).await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (_, body) = console.get("/halts", &cookie).await;
+    assert!(
+        body.contains("commandfor=\"halt-dialog\""),
+        "the primary action opens the dialog"
+    );
+    assert!(body.contains("<dialog id=\"halt-dialog\""));
+    assert!(!body.contains("data-fui-open"), "the dialog is closed");
+    assert!(
+        body.contains("form=\"halt-form\""),
+        "the confirm submits the dialog's form"
+    );
+    assert_eq!(vec!["/halts"], crate::support::current_tabs(&body));
+}
+
+#[tokio::test]
+async fn the_global_halt_names_no_artefact() {
+    let console = Console::start().await;
+    mount_halts(&console).await;
+    Mock::given(method("POST"))
+        .and(path(format!("{REST}/halt")))
+        .and(header("authorization", bearer(FIRST_TOKEN).as_str()))
+        .and(wiremock::matchers::body_string(
+            r#"{"reason":"synthetic incident"}"#,
+        ))
+        .respond_with(ResponseTemplate::new(201))
+        .expect(1)
+        .mount(&console.ferrotask)
+        .await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (response, _) = console
+        .post(
+            "/halts/set",
+            &cookie,
+            &[
+                ("scope", "global"),
+                ("definition", "synthetic.work_plan.v1"),
+                ("reason", "synthetic incident"),
+            ],
+        )
+        .await;
+    assert_eq!(StatusCode::SEE_OTHER, response.status());
+    assert_eq!(
+        "/halts?done=halted",
+        crate::support::header(&response, "location")
+    );
+}
+
+#[tokio::test]
+async fn an_artefact_halt_without_its_declared_id_opens_the_dialog_again() {
+    let console = Console::start().await;
+    mount_halts(&console).await;
+    Mock::given(method("POST"))
+        .and(path(format!("{REST}/halt")))
+        .respond_with(ResponseTemplate::new(201))
+        .expect(0)
+        .mount(&console.ferrotask)
+        .await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (response, body) = console
+        .post(
+            "/halts/set",
+            &cookie,
+            &[
+                ("scope", "artefact"),
+                ("definition", " "),
+                ("reason", "synthetic reason"),
+            ],
+        )
+        .await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, response.status());
+    assert!(body.contains("Give the declared id of the artefact to halt."));
+    assert!(body.contains("data-fui-open"), "the dialog is drawn open");
+    assert!(
+        body.contains("value=\"synthetic reason\""),
+        "the posted reason is kept"
+    );
+    assert!(
+        body.contains("id=\"scope-artefact\" name=\"scope\" value=\"artefact\" checked"),
+        "the posted scope is kept"
+    );
+}
+
+#[tokio::test]
+async fn a_halt_that_names_no_scope_is_refused() {
+    let console = Console::start().await;
+    mount_halts(&console).await;
+    Mock::given(method("POST"))
+        .and(path(format!("{REST}/halt")))
+        .respond_with(ResponseTemplate::new(201))
+        .expect(0)
+        .mount(&console.ferrotask)
+        .await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (response, body) = console
+        .post(
+            "/halts/set",
+            &cookie,
+            &[("definition", "synthetic.work_plan.v1"), ("reason", "why")],
+        )
+        .await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, response.status());
+    assert!(body.contains("Choose what to halt."));
+}
+
+#[tokio::test]
+async fn a_halt_of_an_unknown_artefact_keeps_its_declared_id_in_the_open_dialog() {
+    let console = Console::start().await;
+    mount_halts(&console).await;
+    Mock::given(method("POST"))
+        .and(path(format!("{REST}/halt")))
+        .respond_with(crate::support::problem(404, &[]))
+        .expect(1)
+        .mount(&console.ferrotask)
+        .await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (response, body) = console
+        .post(
+            "/halts/set",
+            &cookie,
+            &[
+                ("scope", "artefact"),
+                ("definition", "synthetic.unknown.v1"),
+                ("reason", "why"),
+            ],
+        )
+        .await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, response.status());
+    assert!(body.contains("No artefact has this declared id."));
+    assert!(body.contains("value=\"synthetic.unknown.v1\""));
+    assert!(body.contains("data-fui-open"));
+    crate::support::assert_no_error_body(&body);
+}
+
+#[tokio::test]
+async fn a_refused_lift_names_its_field_on_the_page_with_the_dialog_closed() {
+    let console = Console::start().await;
+    mount_halts(&console).await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let (response, body) = console
+        .post("/halts/lift", &cookie, &[("id", "global"), ("reason", "")])
+        .await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, response.status());
+    assert!(body.contains("The change was not made."));
+    assert!(!body.contains("data-fui-open"));
 }

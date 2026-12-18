@@ -458,11 +458,24 @@ fn first_cookie(response: &Response<()>) -> String {
 /// The addresses of the navigation entries `body` marks as the current
 /// page, in the order the page draws them.
 pub(crate) fn marked_entries(body: &str) -> Vec<&str> {
+    current_links(body, "fui-nav-entry")
+}
+
+/// The addresses of the operations sub-navigation's tabs `body` marks as
+/// the current page.
+pub(crate) fn current_tabs(body: &str) -> Vec<&str> {
+    current_links(body, "fui-tab")
+}
+
+/// The addresses of the links of `class` that `body` marks as the current
+/// page, in the order the page draws them.
+fn current_links<'a>(body: &'a str, class: &str) -> Vec<&'a str> {
+    let class = format!("class=\"{class}\"");
     body.split("<a href=\"")
         .skip(1)
         .filter_map(|anchor| {
             let tag = anchor.split_once('>')?.0;
-            (tag.contains("aria-current=\"page\"") && tag.contains("class=\"fui-nav-entry\""))
+            (tag.contains("aria-current=\"page\"") && tag.contains(class.as_str()))
                 .then(|| tag.split_once('"').map(|(href, _)| href))
                 .flatten()
         })

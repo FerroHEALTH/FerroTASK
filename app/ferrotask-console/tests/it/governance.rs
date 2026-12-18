@@ -318,3 +318,32 @@ async fn a_refused_commit_point_listing_draws_no_error_body() {
     assert_no_error_body(&body);
     assert!(!body.contains("Waiting commit points"));
 }
+
+#[tokio::test]
+async fn every_operations_page_draws_the_sub_navigation_with_its_own_tab_current() {
+    let console = Console::start().await;
+    mount_governance(&console).await;
+    crate::halts::mount_halts(&console).await;
+    let cookie = console.sign_in("Operator One", FIRST_TOKEN).await;
+    let mut pages = pages().to_vec();
+    pages.push(String::from("/halts"));
+    for page in &pages {
+        let (response, body) = console.get(page, &cookie).await;
+        assert_eq!(StatusCode::OK, response.status(), "{page}");
+        assert_eq!(
+            vec![page.as_str()],
+            crate::support::current_tabs(&body),
+            "{page} marks its own tab"
+        );
+        assert!(
+            !body.contains("class=\"fui-card\""),
+            "{page} draws its parts as panel sections, no card inside the tab panel"
+        );
+        for tab in ["/queues", "/deployments", "/halts", "/rates", "/audit"] {
+            assert!(
+                body.contains(&format!("<a href=\"{tab}\"")),
+                "{page} links {tab}"
+            );
+        }
+    }
+}
