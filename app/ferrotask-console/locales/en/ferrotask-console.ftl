@@ -37,7 +37,7 @@ preferences = Your preferences
 # The instances page.
 instances = Instances
 # The line under the instances page's title.
-instances-lead = The work plan executions FerroTASK runs, oldest first, by their own uid.
+instances-lead = The work plan executions FerroTASK runs, by their own uid, opening on those that need attention.
 # The accessible name of the instances pager.
 instances-pager = Instances pages
 # The rows of the instances listing.
@@ -54,6 +54,30 @@ noun-events = { $count ->
 }
     .empty = No events
     .opening = Events
+# The accessible name of the listing's views.
+instances-views = Views of the executions
+# The view of the executions that need attention.
+view-attention = Needs attention
+# The view of the active executions.
+view-active = Active
+# The view of the ended executions.
+view-ended = Ended
+# The view of every execution.
+view-every = All
+# The count of the executions that need attention.
+count-attention = { $count } need attention
+# The count of the active executions.
+count-active = { $count } active
+# The count of the ended executions, since an instant.
+count-ended = { $count } ended since { $since }
+# What the ended view counts and lists.
+ended-count-since = The tab counts the executions ended since { $since }; the list holds every ended execution.
+# The empty view of the executions that need attention.
+no-attention = No execution needs attention.
+# The empty view of the active executions.
+no-active = No execution is active.
+# The empty view of the ended executions.
+no-ended = No execution has ended.
 # The empty instances listing.
 no-executions = No execution has this status.
 # The status filter's label.
@@ -72,9 +96,23 @@ column-status = Status
 column-created = Created
 
 # The line under an execution's title.
-execution-lead = The execution's records: no subject, EHR, performer or value.
+execution-lead = Runs { $definition }. No subject, EHR, owner, performer or value is shown.
 # The card of an execution's own record.
 execution-record = Execution record
+# The disclosure of an execution's records, collapsed.
+execution-records = Execution records
+# The banner's heading.
+attention-title = Needs attention
+# The banner's line of an execution that failed.
+attention-execution-failed = The execution failed.
+# The banner's line of an item open past its due time.
+attention-overdue = { $item }, execution { $number }, is open past its due time { $due }.
+# The banner's line of an item that failed with no retry.
+attention-failed = { $item }, execution { $number }, failed and no retry answers it.
+# The banner when the records do not read.
+attention-unreadable = What needs attention cannot be told: the execution holds a state or a time the Task Planning draft does not define.
+# The history panel when its read was refused.
+history-refused = The history could not be read.
 # The activation time of an execution.
 activation-time = Activated
 # The timeline origin of an execution.
@@ -86,7 +124,7 @@ replaces = Replaces
 # The execution that replaced an execution.
 replaced-by = Replaced by
 # The link to an execution's history.
-show-history = Show the history
+show-history = The whole history
 # The table of task plan executions.
 plan-executions = Plan executions
 # The empty table of task plan executions.
@@ -145,6 +183,26 @@ link-parent = In group { $value }
 link-retry-of = Retries { $value }
 # The execution a hand-off item started.
 link-started-execution = Started execution { $value }
+# The table of proposals.
+proposals = Proposals
+# The empty table of proposals.
+no-proposals = No move waits or waited for a person.
+# The table of holds.
+holds = Holds
+# The empty table of holds.
+no-holds = No task is or was held.
+# The column of a transition.
+column-transition = Transition
+# The column of a hold's cause.
+column-cause = Cause
+# The column of a hold's outcome.
+column-outcome = Outcome
+# A record's creation time.
+time-created = Created { $value }
+# When a proposal was decided.
+time-decided = Decided { $value }
+# When a hold ends by itself.
+time-hold-until = Until { $value }
 
 # The history page.
 history = History
@@ -162,8 +220,8 @@ column-verb = Verb
 column-time = Time
 # The column of a target.
 column-target = Target
-# The column of the actor's kind and role.
-column-source = Actor
+# The column of the kind of input that caused an event.
+column-source = Source
 # The event of a subject whose key an erasure destroyed.
 event-erased = Erased
 
