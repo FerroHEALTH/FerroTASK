@@ -211,12 +211,10 @@ pub async fn run(module: &LoadedModule, engine: &Engine) -> Vec<CaseReport> {
     reports
 }
 
-/// Runs one case: its differences in the order it runs (master11, "The
-/// test report"), its result, and the automation refusal each output's
-/// unattended act met.
-async fn run_case(module: &LoadedModule, case: &TestCase, engine: &Engine) -> CaseReport {
-    let mut report = CaseReport::of(&case.name);
-    let request = EvaluationRequest {
+/// The request a case makes of `module`: the case's instant, zone, inputs,
+/// parameters and clinical use for a synthetic subject, named by the case.
+fn case_request(module: &LoadedModule, case: &TestCase) -> EvaluationRequest {
+    EvaluationRequest {
         module: Some(module.module().id.clone()),
         subject: synthetic_subject(),
         instant: case.instant.clone(),
@@ -229,7 +227,15 @@ async fn run_case(module: &LoadedModule, case: &TestCase, engine: &Engine) -> Ca
         request_id: Some(case.name.clone()),
         record: None,
         context: None,
-    };
+    }
+}
+
+/// Runs one case: its differences in the order it runs (master11, "The
+/// test report"), its result, and the automation refusal each output's
+/// unattended act met.
+async fn run_case(module: &LoadedModule, case: &TestCase, engine: &Engine) -> CaseReport {
+    let mut report = CaseReport::of(&case.name);
+    let request = case_request(module, case);
     let admitted = match admit(module, request, &BTreeMap::new()) {
         Ok(admitted) => admitted,
         Err(refusal) => {
@@ -418,18 +424,8 @@ where
 {
     let unevaluated = |error: Box<dyn std::error::Error + Send + Sync>| CaseUnevaluated(error);
     let request = EvaluationRequest {
-        module: Some(module.module().id.clone()),
-        subject: synthetic_subject(),
-        instant: case.instant.clone(),
-        time_zone: case.time_zone.clone(),
-        inputs: case.inputs.clone(),
-        parameters: case.parameters.clone(),
-        clinical_use: case.clinical_use,
-        requested_by: "test-suite".to_owned(),
-        requested_time: case.instant.clone(),
         request_id: None,
-        record: None,
-        context: None,
+        ..case_request(module, case)
     };
     let prepared = service
         .prepare::<C, R::Error>(request, cdr)

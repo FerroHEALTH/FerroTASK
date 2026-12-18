@@ -60,6 +60,17 @@ pub async fn page(visit: Visit, Path(id): Path<String>) -> Response {
     draw(&visit, &id, tab, None).await
 }
 
+/// Returns the action that opens the artefact `id` in its form, to write
+/// its next version.
+#[must_use]
+pub fn edit_version(locale: &Locale, id: &str) -> Action {
+    Action::new(
+        Some(Glyph::PENCIL),
+        tr(locale, Msg::AuthoringEditVersion),
+        Act::Link(crate::paths::artefact_edit(id)),
+    )
+}
+
 /// A refused change on an artefact's page.
 ///
 /// It holds the status the page is answered with, the codes the server
@@ -247,11 +258,7 @@ pub async fn draw(visit: &Visit, id: &str, tab: ArtefactTab, refusal: Option<Ref
     let state = read.tag.and_then(tagged_state);
     let retired = read.artefact.is_some_and(next_step::is_retired);
     let (more, dialogs) = crate::pages::lifecycle::more(locale, id, (state, read.tag), retired);
-    let actions = ActionGroup::primary(Action::new(
-        Some(Glyph::PENCIL),
-        tr(locale, Msg::AuthoringEditVersion),
-        Act::Link(crate::paths::artefact_edit(id)),
-    ));
+    let actions = ActionGroup::primary(edit_version(locale, id));
     let heading = page_heading(
         locale,
         Header {

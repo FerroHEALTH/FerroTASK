@@ -300,6 +300,21 @@ impl LoadError {
         &self.refusals
     }
 
+    /// Returns each failing check as its code and the line a problem
+    /// body names it by: the code, the pointer and the detail.
+    #[must_use]
+    pub fn coded(&self) -> Vec<(String, String)> {
+        self.refusals
+            .iter()
+            .map(|refusal| {
+                (
+                    refusal.code.to_string(),
+                    format!("{} {}: {}", refusal.code, refusal.pointer, refusal.detail),
+                )
+            })
+            .collect()
+    }
+
     /// Returns whether a check with `code` failed.
     #[must_use]
     pub fn has(&self, code: LoadCode) -> bool {

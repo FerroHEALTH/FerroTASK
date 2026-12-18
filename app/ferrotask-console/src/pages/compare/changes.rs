@@ -140,6 +140,20 @@ impl Walk {
         }
     }
 
+    /// Records the member or element one side alone holds at the pointer:
+    /// added when `later` holds it, removed when `earlier` does.
+    fn one_sided(
+        &mut self,
+        (earlier, later): (Option<&serde_json::Value>, Option<&serde_json::Value>),
+    ) -> Result<(), serde_json::Error> {
+        let kind = if later.is_some() {
+            Kind::Added
+        } else {
+            Kind::Removed
+        };
+        self.record(self.pointer.clone(), kind, (earlier, later))
+    }
+
     /// Compares two objects member by member, in the order of their names.
     fn object(
         &mut self,
@@ -152,15 +166,7 @@ impl Walk {
             self.enter(&segment, Step::Member(name.clone()));
             let result = match (before.get(name), after.get(name)) {
                 (Some(earlier), Some(later)) => self.value(earlier, later),
-                (earlier, later) => self.record(
-                    self.pointer.clone(),
-                    if later.is_some() {
-                        Kind::Added
-                    } else {
-                        Kind::Removed
-                    },
-                    (earlier, later),
-                ),
+                sides => self.one_sided(sides),
             };
             self.leave(segment.len());
             result?;
@@ -195,15 +201,7 @@ impl Walk {
             self.enter(&segment, Step::Position(index.saturating_add(1)));
             let result = match (before.get(index), after.get(index)) {
                 (Some(earlier), Some(later)) => self.value(earlier, later),
-                (earlier, later) => self.record(
-                    self.pointer.clone(),
-                    if later.is_some() {
-                        Kind::Added
-                    } else {
-                        Kind::Removed
-                    },
-                    (earlier, later),
-                ),
+                sides => self.one_sided(sides),
             };
             self.leave(segment.len());
             result?;

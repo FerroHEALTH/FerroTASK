@@ -159,11 +159,16 @@ async fn no_such_form(visit: Visit) -> Response {
     crate::pages::not_found(Ok(visit)).await
 }
 
+/// The form the segment `segment` names, with its blank tree in the
+/// language of `visit`; `None` for a segment no form has.
+fn named_form(visit: &Visit, segment: &str) -> Option<(Authored, PostedNode)> {
+    Authored::named(segment)
+        .and_then(|form| Some((form, form.blank(&iso_639_1(&visit.locale().tag()))?)))
+}
+
 /// `GET /authoring/{form}`: the form of a new definition of one kind.
 pub async fn blank(visit: Visit, Path(segment): Path<String>) -> Response {
-    let Some((form, root)) = Authored::named(&segment)
-        .and_then(|form| Some((form, form.blank(&iso_639_1(&visit.locale().tag()))?)))
-    else {
+    let Some((form, root)) = named_form(&visit, &segment) else {
         return no_such_form(visit).await;
     };
     page(&visit, Sheet::new(form, &root, None))
@@ -228,9 +233,7 @@ fn unreadable(visit: &Visit, words: Msg, status: StatusCode) -> Response {
 /// `POST /authoring/{form}`: a press of the form's buttons on the whole
 /// posted tree.
 pub async fn post(visit: Visit, Path(segment): Path<String>, body: String) -> Response {
-    let Some((form, blank)) = Authored::named(&segment)
-        .and_then(|form| Some((form, form.blank(&iso_639_1(&visit.locale().tag()))?)))
-    else {
+    let Some((form, blank)) = named_form(&visit, &segment) else {
         return no_such_form(visit).await;
     };
     let unread = || {

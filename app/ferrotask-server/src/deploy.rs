@@ -179,18 +179,7 @@ impl<E: std::error::Error + 'static> From<ArtefactError> for DefinitionError<E> 
 impl<E: std::error::Error + 'static> From<Unloadable> for DefinitionError<E> {
     fn from(unloadable: Unloadable) -> Self {
         match unloadable {
-            Unloadable::Refused(error) => Self::Refused(
-                error
-                    .refusals()
-                    .iter()
-                    .map(|refusal| {
-                        (
-                            refusal.code.to_string(),
-                            format!("{} {}: {}", refusal.code, refusal.pointer, refusal.detail),
-                        )
-                    })
-                    .collect(),
-            ),
+            Unloadable::Refused(error) => Self::Refused(error.coded()),
             Unloadable::Unread(why) => Self::Definition(why),
             Unloadable::Store(error) => Self::Store(Box::new(error)),
         }
