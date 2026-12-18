@@ -39,7 +39,7 @@ use axum::extract::{Path, RawQuery};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use ferrotask_engine::automation::load::classify;
-use ferrotask_operator_api::artefact::{ApprovalState, Artefact, Described, LoadReport};
+use ferrotask_operator_api::artefact::{ApprovalState, Artefact, Described, LoadReport, Move};
 use ferrotask_operator_api::definition_class::DefinitionClass;
 use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
@@ -446,7 +446,7 @@ pub async fn get(
         }
         Some("load_report") if rest.is_empty() => {
             let stored = artefact(&api, &principal, &definition_id).await?;
-            report(&api, &stored)
+            report(&api, &stored).await
         }
         Some("data_requirement") => {
             let stored = artefact(&api, &principal, &definition_id).await?;
@@ -557,13 +557,15 @@ fn filter(query: Option<&str>) -> Result<Filter, ApiError> {
 }
 
 /// `GET /definition/{id}?view=load_report`: the automation policy's load
-/// report of the artefact `stored` (`docs/architecture.md` section 10.3).
-fn report(api: &Shared, stored: &StoredArtefact) -> Result<Response, ApiError> {
+/// report of the artefact `stored` (`docs/architecture.md` section 10.3),
+/// with the engine moves of a work plan or task definition.
+async fn report(api: &Shared, stored: &StoredArtefact) -> Result<Response, ApiError> {
+    let moves = moves(api, stored).await?;
     let decl = crate::approval::declared(stored.kind, &stored.canonical)
         .map_err(|error| ApiError::store(&error))?;
     let settings = api.settings()?;
     let answer = match classify(&decl, &settings.groups().systems) {
-        Ok(report) => load_report(&report),
+        Ok(report) => load_report(&report, moves),
         Err(refused) => LoadReport {
             outputs: Vec::new(),
             dispatches: Vec::new(),
@@ -573,9 +575,30 @@ fn report(api: &Shared, stored: &StoredArtefact) -> Result<Response, ApiError> {
                 .iter()
                 .map(|refusal| format!("{}: {}", refusal.path, refusal.refusal))
                 .collect(),
+            moves,
         },
     };
     Ok(binding::read(&answer, None))
+}
+
+/// The engine moves of the work plan or task definition `artefact`, each
+/// with whether a person confirms it, as the definition rules derive them
+/// against the stored definitions and modules; none for a decision module.
+pub(crate) async fn moves(api: &Shared, artefact: &StoredArtefact) -> Result<Vec<Move>, ApiError> {
+    if artefact.kind != ArtefactKind::Tp {
+        return Ok(Vec::new());
+    }
+    let definition = read(&artefact.canonical).map_err(|error| ApiError::store(&error))?;
+    let (definitions, modules) = rule_check::sources(api).await?;
+    Ok(ferrotask_tp::rules::moves(
+        &definition,
+        ferrotask_tp::rules::Ports {
+            definitions: &definitions,
+            modules: &modules,
+            expressions: &ferrotask_engine::expression::proc::ProcExpressions,
+            signatures: api.artefact_trust.as_ref(),
+        },
+    ))
 }
 
 /// `PUT /definition/{definition_id}/lifecycle_state`: moves a definition's

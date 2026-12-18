@@ -6,6 +6,7 @@
 
 use super::rule_check::check;
 use super::rule_check::definition_id;
+use super::rule_check::sources;
 use super::rule_check::stored_modules;
 use super::rule_check::template_ids;
 use super::{stored, validation_report, version_label};
@@ -117,15 +118,7 @@ pub(super) async fn checked(
     api: &Shared,
     body: &[u8],
 ) -> Result<(ProcDefinition, String, String), ApiError> {
-    let mut conn = api
-        .store
-        .pool()
-        .acquire()
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    let definitions = stored(&mut conn).await?;
-    let modules = stored_modules(&mut conn).await?;
-    drop(conn);
+    let (definitions, modules) = sources(api).await?;
     let definition =
         check(body, &definitions, &modules, &api.artefact_trust).map_err(|refusals| {
             ApiError::coded(

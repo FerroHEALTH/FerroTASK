@@ -268,6 +268,7 @@ fn report(id: &str) -> LoadReport {
         dispatches: Vec::new(),
         a2b,
         refusals: Vec::new(),
+        moves: Vec::new(),
     }
 }
 

@@ -159,8 +159,12 @@ const fn handling(handling: Handling) -> ferrotask_operator_api::artefact::Handl
 }
 
 /// The policy's load `report` as the API answers it: every output and
-/// dispatch with how it is handled, and the A2b actions a grant may cover.
-pub(crate) fn load_report(report: &LoadReport) -> ferrotask_operator_api::artefact::LoadReport {
+/// dispatch with how it is handled, the A2b actions a grant may cover, and
+/// the definition's engine `moves`.
+pub(crate) fn load_report(
+    report: &LoadReport,
+    moves: Vec<ferrotask_operator_api::artefact::Move>,
+) -> ferrotask_operator_api::artefact::LoadReport {
     ferrotask_operator_api::artefact::LoadReport {
         outputs: report
             .outputs
@@ -196,6 +200,7 @@ pub(crate) fn load_report(report: &LoadReport) -> ferrotask_operator_api::artefa
             .map(|action| action.name().to_owned())
             .collect(),
         refusals: Vec::new(),
+        moves,
     }
 }
 
@@ -333,6 +338,7 @@ pub async fn approve(
     .map_err(|e| policy_refusal(&e))?;
     let classes = crate::approval::stored_classes(&confirmation);
     let signatures = crate::approval::stored_signatures(&confirmation, &settings.groups().systems);
+    let moves = crate::api::definitions::moves(&api, &stored).await?;
     let mut tx = api
         .store
         .pool()
@@ -365,7 +371,7 @@ pub async fn approve(
         &row,
         Approved {
             approval: approval_record(row.clone())?,
-            report: load_report(&approved.report),
+            report: load_report(&approved.report, moves),
         },
         &headers,
     );
