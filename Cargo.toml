@@ -207,14 +207,14 @@ ihe-atna = { version = "0.50.0", default-features = false }
 # 12): FerroUI's components, stylesheet, themes and script modules, pinned
 # exactly, the Fluent catalog loader it words its pages with, the sign-in and
 # session of a family console, and the compression of FerroUI's assets.
-# Verified against crates.io on 2026-12-15.
-ferrohealth-ui = "=0.6.14"
+# Verified against crates.io on 2026-12-18.
+ferrohealth-ui = "=0.7.0"
 fluent-templates = { version = "0.15.1", default-features = false, features = ["macros", "walkdir"] }
 # The Fluent AST the console's catalog test reads each message's placeholders
 # from, the parser fluent-templates itself builds on. Verified against
 # crates.io on 2026-12-18.
 fluent-syntax = "0.12.0"
-ferrohealth-session = { version = "0.43.0", default-features = false }
+ferrohealth-session = { version = "0.44.0", default-features = false }
 tower = "0.5.3"
 tower-http = { version = "0.7.1", default-features = false }
 

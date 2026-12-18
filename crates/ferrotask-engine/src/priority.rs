@@ -25,11 +25,14 @@ use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 
+use ferrotask_tp::priority::Priority;
+
 use crate::condition::armed::Basis;
 use crate::condition::compile::{Condition, EvaluationError};
 use crate::condition::context::{Origin, PlanContext};
 use crate::condition::outcome::{self, OutcomeError};
 use crate::condition::values::ContextValues;
+use crate::expression::scope::Scope;
 use crate::history::{self, EventRefusal, Header, Pending};
 use crate::perform;
 
@@ -58,14 +61,24 @@ pub fn expression<'a>(
 }
 
 /// The value of `expression` when it reads no variable, such as the literal
-/// `[openehr::urgent]`; `None` when it reads one, names a library
-/// expression, or gives no code.
+/// `[openehr::urgent]`.
+///
+/// `None` when it reads one, names a library expression, gives no code, or
+/// is outside the profile the loader holds a priority to.
 #[must_use]
 pub fn constant(expression: &ContextExpression) -> Option<TerminologyCode> {
     if expression.library_ref.is_some() {
         return None;
     }
     let source = expression.expression.as_deref()?;
+    // NOTE: PROC 2.0.0 draft, "The expression profile": a priority outside the profile, such as `[openehr::elective]`, gives no value.
+    crate::expression::check(
+        source,
+        &Scope::default(),
+        &ElType::TerminologyCode,
+        &Priority::CODES,
+    )
+    .ok()?;
     // NOTE: an expression with a free variable does not compile in the empty context, so only a constant passes.
     let empty = PlanContext::builder().build().ok()?;
     let condition = Condition::compile(source, &empty).ok()?;

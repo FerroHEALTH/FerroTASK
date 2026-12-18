@@ -53,9 +53,14 @@ fn profile(at: usize, construct: &'static str) -> ExpressionError {
 /// Refuses the constructs the profile refuses, the names that resolve to
 /// nothing and the bound variables that shadow a name, and collects the
 /// names the expression reads.
-pub(super) fn screen(tree: &Expr, scope: &Scope) -> Result<Reads, ExpressionError> {
+pub(super) fn screen(
+    tree: &Expr,
+    scope: &Scope,
+    openehr_codes: &[&str],
+) -> Result<Reads, ExpressionError> {
     let mut screen = Screen {
         scope,
+        openehr_codes,
         locals: Vec::new(),
         reads: Reads::default(),
     };
@@ -65,6 +70,7 @@ pub(super) fn screen(tree: &Expr, scope: &Scope) -> Result<Reads, ExpressionErro
 
 struct Screen<'a> {
     scope: &'a Scope,
+    openehr_codes: &'a [&'a str],
     locals: Vec<String>,
     reads: Reads,
 }
@@ -94,8 +100,8 @@ impl Screen<'_> {
     fn walk(&mut self, expr: &Expr) -> Result<(), ExpressionError> {
         let at = expr.at;
         match &expr.kind {
-            ExprKind::Literal(literal) => literal_profile(literal, at),
-            ExprKind::Structure(structure) => primitive_profile(structure, at),
+            ExprKind::Literal(literal) => literal_profile(literal, self.openehr_codes, at),
+            ExprKind::Structure(structure) => primitive_profile(structure, self.openehr_codes, at),
             ExprKind::ResultRef => Err(profile(at, "`Result`")),
             ExprKind::Attached(_) => Err(profile(at, "the `attached()` predicate")),
             ExprKind::SelfRef | ExprKind::BoundVariable(_) | ExprKind::TypeRef(_) => Ok(()),
@@ -160,7 +166,7 @@ impl Screen<'_> {
             } => {
                 self.walk(subject)?;
                 for (range, value) in branches {
-                    primitive_profile(range, value.at)?;
+                    primitive_profile(range, self.openehr_codes, value.at)?;
                     self.walk(value)?;
                 }
                 otherwise
@@ -224,27 +230,45 @@ impl Screen<'_> {
     }
 }
 
-fn literal_profile(literal: &ElLiteral, at: usize) -> Result<(), ExpressionError> {
-    match literal {
-        // NOTE: CDS master04, "The EL profile": the openEHR form
-        // `#terminology::code` is refused, every code is a local reference.
-        ElLiteral::TermCode(code) if code.contains("::") => {
-            Err(profile(at, "a terminology code in the openEHR form"))
-        }
-        _ => Ok(()),
+/// Refuses a terminology code in the openEHR form, except `[openehr::<code>]`
+/// for a code of `openehr_codes`, the group the place expects.
+fn literal_profile(
+    literal: &ElLiteral,
+    openehr_codes: &[&str],
+    at: usize,
+) -> Result<(), ExpressionError> {
+    let ElLiteral::TermCode(code) = literal else {
+        return Ok(());
+    };
+    if !code.contains("::") {
+        return Ok(());
     }
+    // NOTE: PROC 2.0.0 draft, "The expression profile": `[openehr::<code>]` stands only for a code of the group the place expects.
+    let admitted = code
+        .strip_prefix("[openehr::")
+        .and_then(|rest| rest.strip_suffix(']'))
+        .is_some_and(|code_string| openehr_codes.contains(&code_string));
+    if admitted {
+        return Ok(());
+    }
+    // NOTE: CDS master04, "The EL profile": every other code in the openEHR form `#terminology::code` is refused.
+    Err(profile(at, "a terminology code in the openEHR form"))
 }
 
-fn primitive_profile(primitive: &ElPrimitive, at: usize) -> Result<(), ExpressionError> {
+fn primitive_profile(
+    primitive: &ElPrimitive,
+    openehr_codes: &[&str],
+    at: usize,
+) -> Result<(), ExpressionError> {
     match primitive {
-        ElPrimitive::Value(literal) => literal_profile(literal, at),
+        ElPrimitive::Value(literal) => literal_profile(literal, openehr_codes, at),
         ElPrimitive::List(items) | ElPrimitive::Array(items) | ElPrimitive::Set(items) => items
             .iter()
-            .try_for_each(|literal| literal_profile(literal, at)),
+            .try_for_each(|literal| literal_profile(literal, openehr_codes, at)),
         ElPrimitive::Interval(_) => Ok(()),
         ElPrimitive::Map(entries) => entries.iter().try_for_each(|(key, value)| {
-            literal_profile(key, at)?;
-            primitive_profile(value, at)
+            literal_profile(key, openehr_codes, at)?;
+            primitive_profile(value, openehr_codes, at)
         }),
     }
 }

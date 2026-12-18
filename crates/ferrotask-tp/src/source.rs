@@ -44,6 +44,11 @@ pub trait ExpressionCheck {
     /// Checks `expression` in `scope` against the BMM type `declared`, and
     /// returns the names of `scope` it reads.
     ///
+    /// `openehr_codes` are the codes of the `openehr` terminology the place
+    /// expects, which the profile admits in the openEHR form
+    /// `[openehr::<code>]`: the task priority codes for a `priority`, none
+    /// elsewhere.
+    ///
     /// # Errors
     ///
     /// The check's refusal, which the loader reports as rule D4.
@@ -51,6 +56,7 @@ pub trait ExpressionCheck {
         &self,
         expression: &str,
         declared: &str,
+        openehr_codes: &[&str],
         scope: &ExpressionScope,
     ) -> Result<BTreeSet<String>, Box<dyn Error + Send + Sync>>;
 

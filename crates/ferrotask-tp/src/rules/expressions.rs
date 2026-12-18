@@ -96,7 +96,11 @@ impl<'a> Checker<'a> {
             return BTreeSet::new();
         };
         let scope = self.scope();
-        match self.ports.expressions.check(text, form.ty, &scope) {
+        match self
+            .ports
+            .expressions
+            .check(text, form.ty, self.openehr_codes, &scope)
+        {
             Ok(reads) => {
                 self.patient_reads(&reads);
                 reads

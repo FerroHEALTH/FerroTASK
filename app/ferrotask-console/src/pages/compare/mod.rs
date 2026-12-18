@@ -17,7 +17,7 @@
 pub mod changes;
 pub mod versions;
 
-use axum::extract::{Form, Path};
+use axum::extract::Path;
 use axum::response::Response;
 use ferrohealth_ui::html::Html;
 use ferrohealth_ui::i18n::Locale;
@@ -43,7 +43,7 @@ use self::changes::{Change, Kind, Step, Summary};
 use crate::app::{Drawn, framed_page};
 use crate::locale::messages::Msg;
 use crate::locale::{tr, tr_with};
-use crate::pages::{form, refused, select_input, submit};
+use crate::pages::{Submitted, form, refused, select_input, submit};
 use crate::paths::ARTEFACTS;
 use crate::server::visit::Visit;
 
@@ -59,7 +59,11 @@ pub struct Asked {
 /// `GET` and `POST /definitions/{id}/compare`: the changes from the
 /// version the request names, or the last published one, to the artefact
 /// loaded under `id`.
-pub async fn page(visit: Visit, Path(id): Path<String>, Form(asked): Form<Asked>) -> Response {
+pub async fn page(
+    visit: Visit,
+    Path(id): Path<String>,
+    Submitted(asked): Submitted<Asked>,
+) -> Response {
     let locale = visit.locale();
     let chosen = asked.with.filter(|with| !with.is_empty());
     let filters = versions::filters(&id).filter(|_| {

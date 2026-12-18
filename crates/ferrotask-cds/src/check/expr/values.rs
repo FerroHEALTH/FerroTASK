@@ -92,7 +92,7 @@ pub(crate) fn accepts(parameter: &ParameterDefinition, value: &str) -> Accepted 
         return Accepted::NotALiteral;
     };
     let empty = Scope::default();
-    if literal(value).is_none() || check(value, &empty, &t).is_err() {
+    if literal(value).is_none() || check(value, &empty, &t, &[]).is_err() {
         return Accepted::NotALiteral;
     }
     let value = literal(value).and_then(|expr| evaluate(&expr, &ParameterEnv(None)).ok().flatten());
@@ -122,7 +122,7 @@ pub(super) fn parameters(ctx: &mut Ctx<'_>) {
         if let (Some(constraint), Some(t)) = (&parameter.constraint, declared(&parameter.r#type)) {
             let mut scope = Scope::default();
             scope.variable("value", t);
-            if let Err(error) = check(constraint, &scope, &ElType::Boolean) {
+            if let Err(error) = check(constraint, &scope, &ElType::Boolean, &[]) {
                 refuse(
                     ctx,
                     &format!("/parameters/{index}/constraint"),

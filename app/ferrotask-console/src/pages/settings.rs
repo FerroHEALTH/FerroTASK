@@ -14,7 +14,7 @@
 //! the console draws a refusal as the forbidden page. No specification
 //! governs the console's pages: our own design.
 
-use axum::extract::{Form, Path};
+use axum::extract::Path;
 use axum::response::Response;
 use ferrohealth_ui::highlight::Language;
 use ferrohealth_ui::html::Html;
@@ -39,7 +39,9 @@ use crate::app::{Drawn, framed_page};
 use crate::client::{CallError, MAX_FETCH, Proposed, Violation};
 use crate::locale::messages::Msg;
 use crate::locale::{tr, tr_with};
-use crate::pages::{Done, done, flash, form, hidden, outcome, refused, submit, text_input};
+use crate::pages::{
+    Done, Submitted, done, flash, form, hidden, malformed, outcome, refused, submit, text_input,
+};
 use crate::paths::{OPERATOR_ROLE, SETTINGS, decision, setting, withdraw};
 use crate::server::visit::Visit;
 
@@ -313,7 +315,7 @@ pub async fn group(visit: Visit, Path(name): Path<String>) -> Response {
 pub async fn propose(
     visit: Visit,
     Path(name): Path<String>,
-    Form(proposing): Form<Proposing>,
+    Submitted(proposing): Submitted<Proposing>,
 ) -> Response {
     let Some(group) = Group::named(&name) else {
         return crate::pages::not_found(Ok(visit)).await;
@@ -593,20 +595,13 @@ async fn group_of(visit: &Visit, uid: i64) -> Option<String> {
 pub async fn decide(
     visit: Visit,
     Path(uid): Path<i64>,
-    Form(deciding): Form<Deciding>,
+    Submitted(deciding): Submitted<Deciding>,
 ) -> Response {
     let state = match deciding.state.as_str() {
         "approved" => Decided::Approved,
         "refused" => Decided::Refused,
         _ => {
-            return refused(
-                &visit,
-                &CallError::Refused {
-                    status: StatusCode::BAD_REQUEST,
-                    violations: Vec::new(),
-                    codes: Vec::new(),
-                },
-            );
+            return malformed(&visit);
         }
     };
     let page = group_of(&visit, uid)
@@ -644,7 +639,7 @@ pub struct Naming {
 
 /// `POST /settings/roles/operator`: proposes the `roles` group with the
 /// posted claim as its operator role, at first start.
-pub async fn name_operator(visit: Visit, Form(naming): Form<Naming>) -> Response {
+pub async fn name_operator(visit: Visit, Submitted(naming): Submitted<Naming>) -> Response {
     let (groups, _) = match read(&visit).await {
         Ok(read) => read,
         Err(answer) => return answer,

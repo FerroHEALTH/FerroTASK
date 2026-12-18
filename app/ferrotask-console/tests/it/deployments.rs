@@ -219,7 +219,7 @@ async fn a_malformed_switch_is_refused_before_any_call() {
         let (response, _) = console
             .post("/deployments/automation", &cookie, &form)
             .await;
-        assert_eq!(StatusCode::BAD_GATEWAY, response.status(), "{form:?}");
+        assert_eq!(StatusCode::BAD_REQUEST, response.status(), "{form:?}");
     }
 }
 
