@@ -219,6 +219,21 @@ impl<'a> Checker<'a> {
         });
     }
 
+    /// Checks the priority a task takes from the task definition it refines
+    /// against the plan's context (D4), refused at the task, and records
+    /// its move there.
+    pub(super) fn inherited_priority(&mut self, priority: &ContextExpression) {
+        if let Some(text) = priority.expression.as_deref() {
+            // NOTE: PROC 2.0.0 draft, "Task priority" and rule D4: the engine evaluates an inherited priority over the plan's context, so it is checked there.
+            let held = std::mem::replace(&mut self.openehr_codes, &Priority::CODES);
+            if let Err(error) = self.inline(text, "Terminology_code") {
+                self.refuse(Fault::Expression(error));
+            }
+            self.openehr_codes = held;
+        }
+        self.priority_move(priority);
+    }
+
     /// Records, at the current element, the move of the priority `priority`
     /// gives from the variables its inline expression reads: a task's own,
     /// or at the task, the one it takes from the task definition it refines.
