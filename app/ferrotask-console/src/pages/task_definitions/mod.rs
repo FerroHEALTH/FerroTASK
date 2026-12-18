@@ -357,7 +357,8 @@ fn inputs_table(locale: &Locale, facts: &Facts) -> Html {
         })))
     };
     let caption = tr(locale, Msg::TaskDefinitionInputs);
-    data_table(DataTable::new(&caption, &columns, body).with_shape(Shape::Wide))
+    let table = data_table(DataTable::new(&caption, &columns, body).with_shape(Shape::Wide));
+    card(caption, table)
 }
 
 /// The work plans whose dependencies name the definition.
@@ -376,5 +377,6 @@ fn users_table(locale: &Locale, users: &[Artefact]) -> Html {
         })))
     };
     let caption = tr(locale, Msg::TaskDefinitionUsers);
-    data_table(DataTable::new(&caption, &columns, body).with_shape(Shape::Wide))
+    let table = data_table(DataTable::new(&caption, &columns, body).with_shape(Shape::Wide));
+    card(caption, table)
 }
