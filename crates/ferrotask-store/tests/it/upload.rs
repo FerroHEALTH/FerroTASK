@@ -401,6 +401,19 @@ async fn the_definitions_are_listed_by_each_part_of_their_identifier() {
         listed(&store, &class(DefinitionClass::TaskDefinition)).await,
         "a module has no definition class"
     );
+    let kind = |value: ArtefactKind| Filter {
+        kind: Some(value),
+        ..Filter::default()
+    };
+    assert_eq!(
+        vec![MODULE_ID],
+        listed(&store, &kind(ArtefactKind::Cds)).await,
+        "a kind tells the modules from the definitions"
+    );
+    assert_eq!(
+        vec![USING_PLAN, USED_TASK, OTHER_PLAN],
+        listed(&store, &kind(ArtefactKind::Tp)).await
+    );
     assert_eq!(
         vec![USED_TASK],
         listed(
@@ -462,6 +475,16 @@ async fn the_definitions_are_listed_by_the_lifecycle_state_they_are_in() {
         vec![USED_TASK],
         listed(&store, &in_state(LifecycleState::Rejected)).await,
         "a move supersedes the declared state"
+    );
+    let mut conn = store.pool().acquire().await.unwrap();
+    let read = ferrotask_store::library::read(&mut conn, &task)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        Some(LifecycleState::Rejected),
+        read.lifecycle_state,
+        "a read names the state the move set"
     );
     assert_eq!(
         vec![OTHER_PLAN],

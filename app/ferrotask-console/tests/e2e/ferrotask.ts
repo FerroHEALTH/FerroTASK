@@ -17,6 +17,29 @@ const OPERATOR = '/ferrotask/operator/v1';
 
 const fixtures = new URL('../fixtures/ferrotask/', import.meta.url);
 
+/** One artefact of `definitions.json`, as `GET /definition` lists it. */
+type Listed = { kind: string; declared_id: string; lifecycle_state?: string };
+
+/**
+ * `GET /definition` over `definitions.json`, narrowed by `kind`, `class` and `lifecycle_state`
+ * and paged by `offset` and `fetch`, as the server narrows its store.
+ */
+function definitions(url: URL): string {
+    const all = JSON.parse(readFileSync(new URL('definitions.json', fixtures), 'utf8')) as Listed[];
+    const kind = url.searchParams.get('kind');
+    const definitionClass = url.searchParams.get('class');
+    const state = url.searchParams.get('lifecycle_state');
+    const offset = Number(url.searchParams.get('offset') ?? '0');
+    const fetch = Number(url.searchParams.get('fetch') ?? '25');
+    const kept = all.filter(
+        (artefact) =>
+            (!kind || artefact.kind === kind) &&
+            (!definitionClass || artefact.declared_id.includes(`::openEHR-PROC-${definitionClass}.`)) &&
+            (!state || artefact.lifecycle_state === state),
+    );
+    return JSON.stringify(kept.slice(offset, offset + fetch));
+}
+
 /** The fixture each read is answered with, by method and path. */
 const answers = new Map<string, string>([
     [`GET ${OPERATOR}/execution_count`, 'execution-count.json'],
@@ -44,6 +67,11 @@ const server = createServer((request, response) => {
     ) {
         response.writeHead(204);
         response.end();
+        return;
+    }
+    if (request.method === 'GET' && url.pathname === '/ferrotask/rest/openehr/v1/definition') {
+        response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        response.end(definitions(url));
         return;
     }
     if (request.method === 'GET' && url.pathname === '/up') {

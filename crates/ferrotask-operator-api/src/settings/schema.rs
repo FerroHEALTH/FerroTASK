@@ -133,6 +133,14 @@ impl ArtefactKind {
             Self::Tp => "tp",
         }
     }
+
+    /// Returns the kind the history names `text`, `None` for any other text.
+    #[must_use]
+    pub fn named(text: &str) -> Option<Self> {
+        [Self::Cds, Self::Tp]
+            .into_iter()
+            .find(|kind| kind.name() == text)
+    }
 }
 
 /// `journal`: how often the publisher runs and a new sink segment opens

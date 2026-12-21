@@ -184,3 +184,30 @@ export type Report = {
 
 /** The Queues page (`views::queues::Page`). */
 export type QueuesPage = { tab: 'commit_pending' | 'held'; report: Part<Report>; points: Part<Point[]> };
+
+/** A lifecycle state of the drafts' "Versioning" (`ferrotask_operator_api::lifecycle::LifecycleState`). */
+export type LifecycleState = 'development' | 'release_candidate' | 'published' | 'deprecated' | 'rejected';
+
+/** A tab of the definitions lists (`views::definitions::Tab`). */
+export type DefinitionTab = 'all' | 'workPlans' | 'modules' | 'taskDefinitions';
+
+/** One artefact as a definitions list shows it (`views::definitions::Definition`). */
+export type Definition = {
+    hash: string;
+    id: string;
+    kind: 'workPlan' | 'taskDefinition' | 'module' | null;
+    version: string;
+    lifecycle: LifecycleState | null;
+    approval: 'draft' | 'approved' | 'retired';
+    authors: string[];
+    uploaded: string;
+};
+
+/** A definitions list (`views::definitions::Listing`). */
+export type DefinitionListing = {
+    tab: DefinitionTab;
+    lifecycle: LifecycleState | null;
+    order: { key: 'uploaded' | 'definition' | 'kind'; descending: boolean };
+    page: number;
+    listed: Part<{ definitions: Definition[]; more: boolean }>;
+};

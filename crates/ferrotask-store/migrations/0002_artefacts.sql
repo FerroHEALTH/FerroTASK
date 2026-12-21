@@ -65,11 +65,12 @@ CREATE TABLE artefact (
   uploaded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   journal_entry bytea NOT NULL CHECK (octet_length(journal_entry) = 32)
 );
--- The list_definitions filters, each read by its own index.
+-- The list_definitions filters and the kind, each read by its own index.
 CREATE INDEX artefact_by_namespace ON artefact (namespace, uploaded_at);
 CREATE INDEX artefact_by_concept ON artefact (concept, uploaded_at);
 CREATE INDEX artefact_by_definition_class ON artefact (definition_class, uploaded_at);
 CREATE INDEX artefact_by_declared_state ON artefact (declared_state, uploaded_at);
+CREATE INDEX artefact_by_kind ON artefact (kind, uploaded_at);
 
 -- Each OPT an artefact compiled against; insert only, the hash is the key.
 CREATE TABLE template (
