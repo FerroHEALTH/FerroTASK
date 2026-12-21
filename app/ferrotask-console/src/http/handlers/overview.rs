@@ -23,7 +23,8 @@ const PERIODS: [u16; 3] = [30, 7, 90];
 /// The Overview page, its chart over the period `days` names.
 ///
 /// # Errors
-/// Answers `400` for a `days` that is no period of [`PERIODS`].
+/// Answers `400` for a `days` that is no period the chart offers (7, 30 or
+/// 90).
 pub async fn show(
     ferrotask: Inject<Ferrotask>,
     Signed(token): Signed,

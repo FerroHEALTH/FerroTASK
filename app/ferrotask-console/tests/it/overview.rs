@@ -65,11 +65,23 @@ async fn the_overview_asks_for_the_oldest_executions_that_need_attention() {
         )
         .equals("overview.queues.value.commitPending", 2)
         .equals("overview.queues.value.timersOverdue", 1)
-        .equals("overview.attention.value.0.attention.condition", "timer_overdue")
+        .equals(
+            "overview.attention.value.0.attention.condition",
+            "timer_overdue",
+        )
         .equals("overview.attention.value.0.attention.task", "Draw lactate")
-        .equals("overview.attention.value.0.attention.due", "2026-12-18T10:30:00Z")
-        .equals("overview.attention.value.1.attention.condition", "commit_pending")
-        .equals("overview.attention.value.2.attention.task", "Send referral to physiotherapy");
+        .equals(
+            "overview.attention.value.0.attention.due",
+            "2026-12-18T10:30:00Z",
+        )
+        .equals(
+            "overview.attention.value.1.attention.condition",
+            "commit_pending",
+        )
+        .equals(
+            "overview.attention.value.2.attention.task",
+            "Send referral to physiotherapy",
+        );
 }
 
 #[tokio::test]
@@ -149,7 +161,7 @@ async fn the_chart_reads_thirty_days_unless_the_operator_picks_another_period() 
     for days in ["7", "90"] {
         let page = console
             .app
-            .get(&format!("/?days={days}"))
+            .get(format!("/?days={days}"))
             .cookie(SESSION_COOKIE, &session)
             .await;
         page.assert_ok();
@@ -166,7 +178,7 @@ async fn a_period_the_chart_does_not_offer_is_refused() {
     for days in ["1", "14", "365", "thirty", ""] {
         let page = console
             .app
-            .get(&format!("/?days={days}"))
+            .get(format!("/?days={days}"))
             .cookie(SESSION_COOKIE, &session)
             .await;
         page.assert_status(400);

@@ -11,7 +11,7 @@ test('the overview reads the operator API', async ({ page }) => {
     await expect(page.getByText('Timers overdue: 1').first()).toBeVisible();
     await expect(page.getByText('Executions started per day').first()).toBeVisible();
     await expect(page.getByText('Draw lactate').first()).toBeVisible();
-    await expect(page.getByText('96 offered, not claimed').first()).toBeVisible();
+    await expect(page.getByText('96 offered, not claimed').filter({ visible: true }).first()).toBeVisible();
     await capture(page, 'overview');
 });
 
