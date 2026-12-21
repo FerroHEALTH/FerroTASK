@@ -11,12 +11,12 @@ import {
     StatusBadge,
     useFormat,
     type DataTableColumn,
+    type PageSize,
 } from '@ferrohealth/ui';
 import { Head, Link, router } from '@inertiajs/react';
 import { InboxIcon } from 'lucide-react';
 
 import { FailureNote } from '@/components/FailureNote';
-import { StepPager } from '@/components/StepPager';
 import { useConsoleMessages } from '@/lang';
 import { concept, short, version } from '@/lib/definition';
 import { executionTone, STOPPING } from '@/lib/execution';
@@ -40,9 +40,14 @@ const STATUSES = [
 ] as const;
 
 /** What the list's address carries beside its tab. */
-type Place = { statuses?: readonly string[]; order?: Listing['order']; trail?: readonly string[] };
+type Place = {
+    statuses?: readonly string[];
+    order?: Listing['order'];
+    trail?: readonly string[];
+    size?: PageSize;
+};
 
-/** The address of `tab` with `place`: the statuses, the order and the continuations of the pages before. */
+/** The address of `tab` with `place`: the statuses, the order, the page size and the continuations of the pages before. */
 export function listHref(tab: Tab, place: Place = {}): string {
     const query = new URLSearchParams();
     if (tab !== 'attention') query.append('tab', tab);
@@ -51,6 +56,7 @@ export function listHref(tab: Tab, place: Place = {}): string {
         query.append('sort', place.order.key);
         query.append('order', place.order.descending ? 'desc' : 'asc');
     }
+    if (place.size && place.size !== 25) query.append('size', String(place.size));
     for (const continuation of place.trail ?? []) query.append('trail', continuation);
     const text = query.toString();
     return text ? `/executions?${text}` : '/executions';
@@ -65,7 +71,7 @@ export default function Executions({ listing }: Readonly<{ listing: Listing }>) 
     const counts = listing.counts.state === 'read' ? listing.counts.value : null;
     const rows = listing.page.state === 'read' ? listing.page.value.executions : [];
     const next = listing.page.state === 'read' ? listing.page.value.next : null;
-    const place = { statuses: listing.statuses, order: listing.order };
+    const place = { statuses: listing.statuses, order: listing.order, size: listing.size };
     const count: Record<Tab, number | undefined> = {
         attention: counts?.attention,
         active: counts?.active,
@@ -191,9 +197,15 @@ export default function Executions({ listing }: Readonly<{ listing: Listing }>) 
                     columns={columns}
                     rows={rows}
                     rowId={(row) => row.uid}
-                    page={{ index: 0, size: 25, total: rows.length }}
+                    page={{ index: listing.trail.length, size: listing.size, more: next !== null }}
                     sorting={[{ id: listing.order.key, desc: listing.order.descending }]}
-                    onPageChange={() => undefined}
+                    onPageChange={({ index, size }) => {
+                        if (size !== listing.size) router.get(listHref(listing.tab, { ...place, size }));
+                        else if (index > listing.trail.length && next)
+                            router.get(listHref(listing.tab, { ...place, trail: [...listing.trail, next] }));
+                        else if (index < listing.trail.length)
+                            router.get(listHref(listing.tab, { ...place, trail: listing.trail.slice(0, index) }));
+                    }}
                     onSortingChange={(sorting) => {
                         const first = sorting[0];
                         const key = first?.id === 'status' ? 'status' : 'created';
@@ -216,15 +228,6 @@ export default function Executions({ listing }: Readonly<{ listing: Listing }>) 
                             />
                         ) : undefined
                     }
-                />
-                <StepPager
-                    page={listing.trail.length + 1}
-                    previous={
-                        listing.trail.length > 0
-                            ? listHref(listing.tab, { ...place, trail: listing.trail.slice(0, -1) })
-                            : null
-                    }
-                    next={next ? listHref(listing.tab, { ...place, trail: [...listing.trail, next] }) : null}
                 />
                 {listing.tab === 'ended' && counts ? (
                     <p className="text-sm text-muted-foreground">

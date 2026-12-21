@@ -18,12 +18,11 @@ use crate::ferrotask::Ferrotask;
 use crate::views::definitions::{Listed, Listing, Tab};
 use crate::views::executions::Order;
 use crate::views::operator::Signed;
+use crate::views::page_size::PageSize;
 use crate::views::part::Part;
 
-/// The artefacts one page of a list shows.
-const PAGE: u16 = 25;
-
-/// The last page a list's address may name, so its offset stays bounded.
+/// The last zero-based page a list's address may name, so its offset stays
+/// bounded.
 const MAX_PAGE: u32 = 1000;
 
 /// What a list's address asks for.
@@ -33,6 +32,7 @@ struct Asked {
     key: Option<String>,
     order: Option<String>,
     page: Option<u32>,
+    size: Option<PageSize>,
 }
 
 /// Reads a list's query string; `None` for a name or value it does not
@@ -47,13 +47,9 @@ fn asked(query: Option<&str>) -> Option<Asked> {
             "sort" if asked.key.is_none() => asked.key = Some(value.into_owned()),
             "order" if asked.order.is_none() => asked.order = Some(value.into_owned()),
             "page" if asked.page.is_none() => {
-                asked.page = Some(
-                    value
-                        .parse()
-                        .ok()
-                        .filter(|page| (1..=MAX_PAGE).contains(page))?,
-                );
+                asked.page = Some(value.parse().ok().filter(|page| *page <= MAX_PAGE)?);
             }
+            "size" if asked.size.is_none() => asked.size = Some(PageSize::named(&value)?),
             _ => return None,
         }
     }
@@ -66,8 +62,8 @@ fn asked(query: Option<&str>) -> Option<Asked> {
 /// # Errors
 /// Answers `404` for a tab the lists do not have, and `400` for a query
 /// they do not admit: an unknown name, a name given twice, a lifecycle
-/// state outside the five, an unknown sort or order, or a page outside 1
-/// to `MAX_PAGE`.
+/// state outside the five, an unknown sort or order, a page past `MAX_PAGE`
+/// or a size the table does not offer.
 pub async fn index(
     ferrotask: Inject<Ferrotask>,
     Signed(token): Signed,
@@ -82,15 +78,16 @@ pub async fn index(
     let sort = Sort::<DefinitionKey>::read(asked.key.as_deref(), asked.order.as_deref())
         .ok()
         .or_abort(400)?;
-    let page = asked.page.unwrap_or(1);
-    let size = u32::from(PAGE);
-    let offset = (page - 1) * size;
+    let page = asked.page.unwrap_or_default();
+    let size = asked.size.unwrap_or_default();
+    let rows = u32::from(size.rows());
+    let offset = page * rows;
     let read = ferrotask
         .definitions(
             &token,
             tab.filter(asked.lifecycle),
             sort,
-            (offset, size + 1),
+            (offset, rows + 1),
         )
         .await;
     let listing = Listing {
@@ -101,8 +98,9 @@ pub async fn index(
             descending: sort.direction == Direction::Descending,
         },
         page,
+        size,
         listed: Part::of("definitions", read, |read| {
-            Listed::of(read, usize::from(PAGE))
+            Listed::of(read, usize::from(size.rows()))
         }),
     };
     Ok(inertia::render(

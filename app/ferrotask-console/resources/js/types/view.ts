@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
+import type { PageSize } from '@ferrohealth/ui';
+
 /** How a read of FerroTASK failed (`ferrotask::Failure`). */
 export type Failure = {
     kind: 'forbidden' | 'refused' | 'unreachable' | 'unreadable';
@@ -60,6 +62,7 @@ export type Listing = {
     trail: string[];
     order: { key: 'created' | 'status'; descending: boolean };
     statuses: string[];
+    size: PageSize;
 };
 
 /** What the banner of an execution's page names (`views::execution::Alarm`). */
@@ -153,7 +156,7 @@ export type HistoryEvent = {
 };
 
 /** A page of an execution's events (`views::execution::Events`). */
-export type Events = { rows: HistoryEvent[]; page: number; more: boolean };
+export type Events = { rows: HistoryEvent[]; page: number; size: number; more: boolean };
 
 /** An execution's page (`views::execution::Page`). */
 export type ExecutionPage = { execution: Part<ExecutionRecord>; history: Part<Events> };
@@ -209,5 +212,6 @@ export type DefinitionListing = {
     lifecycle: LifecycleState | null;
     order: { key: 'uploaded' | 'definition' | 'kind'; descending: boolean };
     page: number;
+    size: PageSize;
     listed: Part<{ definitions: Definition[]; more: boolean }>;
 };

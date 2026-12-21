@@ -17,6 +17,7 @@ use serde::Serialize;
 
 use crate::ferrotask::definitions::DefinitionFilter;
 use crate::views::executions::Order;
+use crate::views::page_size::PageSize;
 use crate::views::part::Part;
 
 /// A tab of the definitions lists, one per sidebar entry.
@@ -157,8 +158,10 @@ pub struct Listing {
     pub lifecycle: Option<LifecycleState>,
     /// The order of the page.
     pub order: Order,
-    /// The page shown, from 1.
+    /// The zero-based page shown.
     pub page: u32,
+    /// The rows of a page.
+    pub size: PageSize,
     /// The artefacts of the page.
     pub listed: Part<Listed>,
 }

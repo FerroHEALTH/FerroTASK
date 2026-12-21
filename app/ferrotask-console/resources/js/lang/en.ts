@@ -160,9 +160,6 @@ export const en = {
         statusFilter: 'Status',
         clear: 'Clear',
         endedFoot: '{ended} ended since 00:00 UTC. The list holds every ended execution.',
-        previous: 'Previous page',
-        next: 'Next page',
-        page: 'Page {page}',
         empty: {
             attention: 'No execution needs attention',
             attentionLine: 'Nothing is overdue, failed, held or waiting on a proposal.',

@@ -43,7 +43,8 @@ async fn every_definition_is_listed_by_upload_on_the_first_page() {
     page.assert_inertia()
         .component("Definitions/Index")
         .equals("listing.tab", "all")
-        .equals("listing.page", 1)
+        .equals("listing.page", 0)
+        .equals("listing.size", 25)
         .has_count("listing.listed.value.definitions", 14)
         .equals("listing.listed.value.more", false)
         .equals("listing.listed.value.definitions.0.kind", "workPlan")
@@ -69,7 +70,8 @@ async fn a_tab_asks_for_its_kind_with_the_lifecycle_state_and_the_page() {
             .and(path(LIST))
             .and(query_param("kind", kind))
             .and(query_param("lifecycle_state", "published"))
-            .and(query_param("offset", "25"))
+            .and(query_param("offset", "50"))
+            .and(query_param("fetch", "51"))
             .and(query_param("sort", "definition"))
             .and(query_param("order", "desc"));
         let asked = match class {
@@ -84,14 +86,15 @@ async fn a_tab_asks_for_its_kind_with_the_lifecycle_state_and_the_page() {
         let page = console
             .app
             .get(format!(
-                "/definitions/{tab}?lifecycle=published&page=2&sort=definition&order=desc"
+                "/definitions/{tab}?lifecycle=published&page=1&size=50&sort=definition&order=desc"
             ))
             .cookie(SESSION_COOKIE, &session)
             .await;
         page.assert_ok();
         page.assert_inertia()
             .equals("listing.lifecycle", "published")
-            .equals("listing.page", 2)
+            .equals("listing.page", 1)
+            .equals("listing.size", 50)
             .equals("listing.order.key", "definition")
             .has_count("listing.listed.value.definitions", 0);
         drop(mounted);
@@ -154,7 +157,9 @@ async fn a_list_refuses_what_it_does_not_admit() {
     for query in [
         "lifecycle=draft",
         "lifecycle=published&lifecycle=rejected",
-        "page=0",
+        "page=-1",
+        "size=10",
+        "size=50&size=100",
         "page=1001",
         "page=two",
         "sort=approval_state",

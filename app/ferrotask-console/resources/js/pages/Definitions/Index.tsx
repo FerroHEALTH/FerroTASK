@@ -11,12 +11,12 @@ import {
     StatusBadge,
     useFormat,
     type DataTableColumn,
+    type PageSize,
 } from '@ferrohealth/ui';
 import { Head, Link, router } from '@inertiajs/react';
 import { FileStackIcon } from 'lucide-react';
 
 import { FailureNote } from '@/components/FailureNote';
-import { StepPager } from '@/components/StepPager';
 import { useConsoleMessages } from '@/lang';
 import { concept, LIFECYCLE_STATES, lifecycleTone } from '@/lib/definition';
 import type { FrameProps } from '@/types/global';
@@ -34,9 +34,14 @@ const SEGMENT: Record<DefinitionTab, string> = {
 };
 
 /** What a list's address carries beside its tab. */
-type Place = { lifecycle?: LifecycleState | null; order?: DefinitionListing['order']; page?: number };
+type Place = {
+    lifecycle?: LifecycleState | null;
+    order?: DefinitionListing['order'];
+    page?: number;
+    size?: PageSize;
+};
 
-/** The address of `tab` with `place`: the lifecycle state, the order and the page. */
+/** The address of `tab` with `place`: the lifecycle state, the order, the zero-based page and its size. */
 export function definitionsHref(tab: DefinitionTab, place: Place = {}): string {
     const query = new URLSearchParams();
     if (place.lifecycle) query.append('lifecycle', place.lifecycle);
@@ -44,7 +49,8 @@ export function definitionsHref(tab: DefinitionTab, place: Place = {}): string {
         query.append('sort', place.order.key);
         query.append('order', place.order.descending ? 'desc' : 'asc');
     }
-    if (place.page && place.page > 1) query.append('page', String(place.page));
+    if (place.page) query.append('page', String(place.page));
+    if (place.size && place.size !== 25) query.append('size', String(place.size));
     const text = query.toString();
     return `/definitions${SEGMENT[tab]}${text ? `?${text}` : ''}`;
 }
@@ -62,7 +68,7 @@ export default function Definitions({ listing }: Readonly<{ listing: DefinitionL
     const { moment } = useFormat();
     const rows = listing.listed.state === 'read' ? listing.listed.value.definitions : [];
     const more = listing.listed.state === 'read' && listing.listed.value.more;
-    const place = { lifecycle: listing.lifecycle, order: listing.order };
+    const place = { lifecycle: listing.lifecycle, order: listing.order, size: listing.size };
     const column = listing.order.key === 'definition' ? 'id' : listing.order.key;
 
     const columns: DataTableColumn<Definition>[] = [
@@ -137,7 +143,7 @@ export default function Definitions({ listing }: Readonly<{ listing: DefinitionL
                 description={t.empty.filteredLine}
                 action={
                     <Link
-                        href={definitionsHref(listing.tab, { order: listing.order })}
+                        href={definitionsHref(listing.tab, { order: listing.order, size: listing.size })}
                         className={buttonVariants({ variant: 'outline' })}
                     >
                         {t.clear}
@@ -166,9 +172,17 @@ export default function Definitions({ listing }: Readonly<{ listing: DefinitionL
                     columns={columns}
                     rows={rows}
                     rowId={(row) => row.hash}
-                    page={{ index: 0, size: 25, total: rows.length }}
+                    page={{ index: listing.page, size: listing.size, more }}
                     sorting={[{ id: column, desc: listing.order.descending }]}
-                    onPageChange={() => undefined}
+                    onPageChange={({ index, size }) =>
+                        router.get(
+                            definitionsHref(listing.tab, {
+                                ...place,
+                                size,
+                                page: size === listing.size ? index : 0,
+                            }),
+                        )
+                    }
                     onSortingChange={(sorting) => {
                         const first = sorting[0];
                         router.get(
@@ -192,18 +206,11 @@ export default function Definitions({ listing }: Readonly<{ listing: DefinitionL
                             onChange={(selected) => {
                                 const picked = selected.find((state) => state !== listing.lifecycle);
                                 const lifecycle = LIFECYCLE_STATES.find((state) => state === picked) ?? null;
-                                router.get(definitionsHref(listing.tab, { order: listing.order, lifecycle }));
+                                router.get(definitionsHref(listing.tab, { ...place, lifecycle }));
                             }}
                             clearLabel={t.clear}
                         />
                     }
-                />
-                <StepPager
-                    page={listing.page}
-                    previous={
-                        listing.page > 1 ? definitionsHref(listing.tab, { ...place, page: listing.page - 1 }) : null
-                    }
-                    next={more ? definitionsHref(listing.tab, { ...place, page: listing.page + 1 }) : null}
                 />
             </div>
         </>

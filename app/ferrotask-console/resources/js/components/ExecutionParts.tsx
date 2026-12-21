@@ -9,6 +9,8 @@ import {
     StatusBadge,
     useFormat,
     type DataTableColumn,
+    type DataTableOpenEndedPage,
+    type PageSize,
 } from '@ferrohealth/ui';
 import { AlertTriangleIcon } from 'lucide-react';
 
@@ -85,7 +87,13 @@ export function HistoryTable({
     rows,
     caption,
     empty,
-}: Readonly<{ rows: readonly HistoryEvent[]; caption: string; empty: React.ReactNode }>) {
+    paging,
+}: Readonly<{
+    rows: readonly HistoryEvent[];
+    caption: string;
+    empty: React.ReactNode;
+    paging?: { page: DataTableOpenEndedPage; onPageChange: (page: { index: number; size: PageSize }) => void };
+}>) {
     const t = useConsoleMessages();
     const x = t.execution;
     const { time } = useFormat();
@@ -151,9 +159,9 @@ export function HistoryTable({
             columns={columns}
             rows={[...rows]}
             rowId={(row) => String(row.sequence)}
-            page={{ index: 0, size: 25, total: Math.min(rows.length, 25) }}
+            page={paging?.page ?? { index: 0, size: 25, total: Math.min(rows.length, 25) }}
             sorting={[]}
-            onPageChange={() => undefined}
+            onPageChange={paging?.onPageChange ?? (() => undefined)}
             onSortingChange={() => undefined}
             empty={empty}
         />

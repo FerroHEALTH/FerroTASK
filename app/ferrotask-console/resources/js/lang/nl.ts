@@ -163,9 +163,6 @@ export const nl: ConsoleMessages = {
         statusFilter: 'Status',
         clear: 'Wissen',
         endedFoot: '{ended} beëindigd sinds 00:00 UTC. De lijst bevat elke beëindigde uitvoering.',
-        previous: 'Vorige pagina',
-        next: 'Volgende pagina',
-        page: 'Pagina {page}',
         empty: {
             attention: 'Geen uitvoering vraagt aandacht',
             attentionLine: 'Niets is te laat, mislukt, vastgehouden of wacht op een voorstel.',

@@ -11,6 +11,7 @@ use ferrotask_operator_api::execution::{ExecutionPage, ExecutionSummary};
 use serde::Serialize;
 
 use crate::views::overview::Counts;
+use crate::views::page_size::PageSize;
 use crate::views::part::Part;
 
 /// What an execution needs attention for.
@@ -147,4 +148,6 @@ pub struct Listing {
     pub order: Order,
     /// The statuses the All tab keeps, every status when empty.
     pub statuses: Vec<String>,
+    /// The rows of a page.
+    pub size: PageSize,
 }
