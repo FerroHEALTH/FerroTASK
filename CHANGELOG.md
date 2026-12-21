@@ -12,6 +12,35 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.9] - 2026-12-21
+
+### Added
+
+- The console has a definition's page for a work plan, a task definition or
+  a decision module, opened from its row in the definitions lists. Its
+  Overview shows the facts, the purpose and the next step the version's
+  state allows, with the digest a release candidate's signer signs; a task
+  definition or decision module also lists the work plans that use it.
+  Approvals lists the approval, retirement, grant and withdrawal records and
+  marks the ones in force; Automation shows the load report, each engine
+  move named by its plan item with whether a person confirms it, and the
+  grants in force; History lists every loaded version of the definition and
+  the records of this one (#1289).
+- `GET /definition` names each artefact's `lifecycle_state`, the state it is
+  in now after any `set_lifecycle_state` move, and takes `kind` (`tp` or
+  `cds`) beside the `list_definitions` filters, so the decision modules list
+  apart from the Task Planning definitions (#1383).
+- The console's definitions lists: All definitions, Work plans, Decision
+  modules and Task definitions, each with its kind tabs, a lifecycle filter,
+  its order and pages, and no execution or patient data on them (#1383).
+
+### Changed
+
+- The console uses `@ferrohealth/ui` 0.28.0, whose data table pages a list
+  with no known total: the Executions list, an execution's history and the
+  definitions lists show the page number, Previous and Next, and a page size
+  of 25, 50 or 100 rows the reader picks (#1366).
+
 ## [0.0.8] - 2026-12-21
 
 ### Added
