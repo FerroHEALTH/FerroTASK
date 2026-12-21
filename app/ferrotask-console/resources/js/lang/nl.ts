@@ -360,7 +360,12 @@ export const nl: ConsoleMessages = {
         },
     },
     definition: {
-        tabs: { overview: 'Overzicht', approvals: 'Goedkeuringen', automation: 'Automatisering', history: 'Geschiedenis' },
+        tabs: {
+            overview: 'Overzicht',
+            approvals: 'Goedkeuringen',
+            automation: 'Automatisering',
+            history: 'Geschiedenis',
+        },
         tabsLabel: 'Onderdelen van de definitie',
         line: '{kind} · {version} · geladen {when}',
         copyId: 'Kopieer de identificatie',
@@ -450,7 +455,8 @@ export const nl: ConsoleMessages = {
             noOutputs: 'Geen uitvoer en geen verzending.',
             refusals: 'Geweigerd onder de huidige systeeminstelling',
             grants: 'Machtigingen van kracht',
-            grantsLine: 'Een machtiging laat de engine handelen zonder iemand. Ze vervalt als het artefact of een template verandert.',
+            grantsLine:
+                'Een machtiging laat de engine handelen zonder iemand. Ze vervalt als het artefact of een template verandert.',
             noGrants: 'Er is geen machtiging van kracht.',
             never: 'Nooit zonder toezicht: een keuze, een verzending, een exit.',
         },

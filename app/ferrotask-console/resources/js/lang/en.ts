@@ -445,7 +445,8 @@ export const en = {
             noOutputs: 'No output and no dispatch.',
             refusals: 'Refused under the current systems setting',
             grants: 'Grants in force',
-            grantsLine: 'A grant lets the engine act without a person. It lapses when the artefact or a template changes.',
+            grantsLine:
+                'A grant lets the engine act without a person. It lapses when the artefact or a template changes.',
             noGrants: 'No grant is in force.',
             never: 'Never unattended: a choice, a dispatch, an exit.',
         },
