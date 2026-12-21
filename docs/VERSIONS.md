@@ -218,7 +218,7 @@ dependency line that names a crate of this table with another version. `ferrohea
 | `ferrohealth-secret` | `0.2.3` | FerroSYS |
 | `ferrohealth-telemetry` | `0.6.5` | FerroSYS |
 | `ferrohealth-health` | `0.1.1` | FerroSYS |
-| `ferrohealth-server` | `0.17.0` | FerroSYS |
+| `ferrohealth-server` | `0.17.1` | FerroSYS |
 | `ferrohealth-usage-report` | `0.10.0` | FerroSYS |
 | `ferrohealth-perf` | `0.33.2` | FerroSYS |
 | `ferrohealth-openpgp-pq` | `=0.2.0` | FerroSYS |
