@@ -87,7 +87,7 @@ a CDR that binds the service identity by every EHDS Art 8 restriction, and a swi
 It is for hospitals and regions that keep records in openEHR and want care pathways
 and decision support to run over them, and for vendors of openEHR worklists and apps.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/console/overview-dark.png"><img src="docs/screenshots/console/overview.png" alt="The FerroTASK console: the Overview with the executions that need attention, the commit points waiting, the cards per decision module and the lanes"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/console/overview-dark.png"><img src="docs/screenshots/console/overview.png" alt="The FerroTASK console: the Overview with the open tasks and cards of today, the executions that need attention by their task, the executions started per day and the health of the lanes"></picture>
 
 ## What it implements
 
