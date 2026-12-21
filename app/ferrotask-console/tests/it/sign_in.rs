@@ -97,3 +97,69 @@ async fn an_ehr_launch_from_another_issuer_is_refused_before_the_authorization_r
         .component("Auth/Stopped")
         .equals("code", "untrusted_issuer");
 }
+
+// NOTE: SMART App Launch 2.2.0, App Launch, Launch App: Standalone Launch: the authorization
+// request names the resource server the token is for as `aud`, here FerroTASK's own address.
+#[tokio::test]
+async fn a_standalone_sign_in_asks_for_a_token_for_ferrotask() {
+    let console = Console::start().await.expect("the console starts");
+    let page = console.app.get("/login").await;
+    let location = url::Url::parse(page.header("location").expect("a redirect"))
+        .expect("the redirect is a URL");
+    assert_eq!(
+        format!("{}/authorize", console.provider.uri()),
+        format!(
+            "{}{}",
+            location.origin().ascii_serialization(),
+            location.path()
+        )
+    );
+    let aud = location
+        .query_pairs()
+        .find(|(name, _)| name == "aud")
+        .map(|(_, value)| value.into_owned());
+    assert_eq!(
+        Some(format!("{}/", console.ferrotask.uri())),
+        aud,
+        "the request's aud is FerroTASK's base"
+    );
+}
+
+// NOTE: SMART App Launch 2.2.0, App Launch, Obtain authorization code: an EHR launch's request
+// carries its `launch` and the `aud` equal to its `iss`, FerroTASK's own address.
+#[tokio::test]
+async fn an_ehr_launch_from_ferrotask_asks_for_a_token_for_ferrotask() {
+    let console = Console::start().await.expect("the console starts");
+    let iss = format!("{}/", console.ferrotask.uri());
+    let provider = console.provider.uri();
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path("/.well-known/smart-configuration"))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200).set_body_string(format!(
+            r#"{{"authorization_endpoint":"{provider}/authorize","token_endpoint":"{provider}/token","capabilities":["launch-ehr"]}}"#
+        )),
+        )
+        .mount(&console.ferrotask)
+        .await;
+    let page = console
+        .app
+        .get(format!(
+            "/launch?iss={}&launch=synthetic-launch",
+            url::form_urlencoded::byte_serialize(iss.as_bytes()).collect::<String>()
+        ))
+        .await;
+    let location = url::Url::parse(page.header("location").expect("a redirect"))
+        .expect("the redirect is a URL");
+    let parameter = |wanted: &str| {
+        location
+            .query_pairs()
+            .find(|(name, _)| name == wanted)
+            .map(|(_, value)| value.into_owned())
+    };
+    assert_eq!(Some(iss.clone()), parameter("aud"), "the aud is the iss");
+    assert_eq!(
+        Some(String::from("synthetic-launch")),
+        parameter("launch"),
+        "the launch is passed on"
+    );
+}

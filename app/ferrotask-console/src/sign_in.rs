@@ -64,8 +64,9 @@ impl Pages for ConsolePages {
     }
 }
 
-/// The sign-in of `settings`, its session store counting on `clock`; the
-/// relying party reads the provider's metadata first.
+/// The sign-in of `settings`, its session store counting on `clock`, taking
+/// the launches `[oidc.launch]` configures; the relying party reads the
+/// provider's metadata first.
 ///
 /// # Errors
 /// Returns [`Error::Provider`] when the relying party cannot be built or the
@@ -84,5 +85,11 @@ pub async fn sign_in(settings: &Settings, clock: Clock) -> Result<SignIn<Console
         CookieNames::for_console(COOKIES),
         clock,
     );
-    Ok(SignIn::new(sessions, party, ConsolePages))
+    let sign_in = SignIn::new(sessions, party, ConsolePages);
+    Ok(
+        match settings.oidc.as_ref().and_then(|oidc| oidc.launch()) {
+            Some(launch) => sign_in.with_launch(launch.clone()),
+            None => sign_in,
+        },
+    )
 }
