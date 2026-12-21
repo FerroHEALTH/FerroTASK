@@ -8,7 +8,7 @@ import { capture } from './capture';
 test('the overview reads the operator API', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
-    await expect(page.getByText('1 timers overdue').first()).toBeVisible();
+    await expect(page.getByText('Timers overdue: 1').first()).toBeVisible();
     await expect(page.getByText('Cards per decision module').first()).toBeVisible();
     await expect(page.getByText('sepsis_screening').first()).toBeVisible();
     await capture(page, 'overview');
