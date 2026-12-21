@@ -642,10 +642,19 @@ jobs:
           # it does not list fails here instead of falling back to
           # cargo-binstall (taiki-e/install-action README, "Supported tools").
           fallback: none
+      # The CDS allocation ceilings run in the step below, in the shipped
+      # server's feature set, so the workspace runs leave that binary out.
       - if: github.event_name != 'merge_group'
-        run: cargo nextest run --workspace --locked --no-tests=warn
+        run: cargo nextest run --workspace --locked --no-tests=warn -E 'not (package(ferrotask-cds) & binary(allocations))'
       - if: github.event_name != 'merge_group'
-        run: cargo nextest run --workspace --all-features --locked --no-tests=warn
+        run: cargo nextest run --workspace --all-features --locked --no-tests=warn -E 'not (package(ferrotask-cds) & binary(allocations))'
+      # The allocation ceilings guard what the shipped engine pays per
+      # evaluation (#1379), so they build as the release builds the server,
+      # `-p ferrotask-server` (scripts/release/build.sh), never with the
+      # features another workspace member unifies in. They run in the merge
+      # queue too.
+      - name: allocation ceilings in the shipped feature set
+        run: cargo nextest run -p ferrotask-server -p ferrotask-cds --locked -E 'package(ferrotask-cds) & binary(allocations)'
       - if: github.event_name != 'merge_group'
         run: cargo test --doc --workspace --all-features --locked
       # The merge group's smoke set (.claude/memory/merge-queue-light.md): the
