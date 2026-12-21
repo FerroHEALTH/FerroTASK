@@ -1,5 +1,5 @@
 - The console is rebuilt as a Laravel for Rust app with Inertia and React,
-  drawn with FerroUI's `@ferrohealth/ui` 0.24.0 on the family's approved
+  drawn with FerroUI's `@ferrohealth/ui` 0.25.0 on the family's approved
   design. A person signs in by SMART App Launch 2.2.0 as before and reaches
   the Overview: the executions that need attention, the active executions,
   the commit points waiting, the cards per decision module with their
