@@ -18,13 +18,6 @@ yanked = "deny"
 unmaintained = "all"
 # An exception is dated and names the event that deletes it.
 ignore = [
-  # 2026-12-09: astral-tokio-tar is unmaintained since 2026-11-03, and
-  # testcontainers is its one carrier: 0.28.0, the newest release, needs
-  # ^0.6.1. DELETING EVENT: a testcontainers release that no longer depends
-  # on astral-tokio-tar. Its OpenVEX statement is the RUSTSEC-2026-0440 entry
-  # of security/vex/rust-advisories.toml.
-  # https://rustsec.org/advisories/RUSTSEC-2026-0440
-  { id = "RUSTSEC-2026-0440", reason = "reached only through testcontainers in the ferrotask-testkit test harness, which no shipped artefact links" },
   # 2026-12-09: rsa 0.9, the Marvin timing sidechannel; rsa 0.10 is fixed,
   # but pgp 0.22.1, the line ferrohealth-openpgp-pq 0.2.0 names, requires
   # ^0.9.10. Its OpenVEX statement is the RUSTSEC-2023-0071 entry of

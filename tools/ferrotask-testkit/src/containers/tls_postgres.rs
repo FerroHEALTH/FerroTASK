@@ -122,8 +122,8 @@ mod tests {
         let material = TlsMaterial::generate(&["localhost"]).unwrap();
         let request = tls_postgres_request(POSTGRES, &material, POSTGRES_ROLE, POSTGRES_DB);
         assert_eq!(
-            format!("{}@{}", POSTGRES.tag, POSTGRES.digest),
-            request.image().tag(),
+            POSTGRES.selection(),
+            request.image().image_selection(),
             "the request must resolve the image by digest"
         );
     }
