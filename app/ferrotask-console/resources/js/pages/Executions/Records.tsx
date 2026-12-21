@@ -93,7 +93,12 @@ function ItemSheet({
                                 })}
                             </SheetDescription>
                         </SheetHeader>
-                        <div className="flex flex-col gap-6 overflow-y-auto px-4">
+                        <div
+                            className="flex flex-col gap-6 overflow-y-auto px-4"
+                            role="region"
+                            aria-label={item.itemId}
+                            tabIndex={0}
+                        >
                             <DefinitionList
                                 items={[
                                     { id: 'item', label: x.definitionItem, value: item.itemId },

@@ -75,7 +75,7 @@ fn asked(query: Option<&str>) -> Option<Asked> {
 /// # Errors
 /// Answers `400` for a query the list does not admit: an unknown name or
 /// tab, a status filter outside the All tab, an unknown status, sort or
-/// order, or more than [`MAX_TRAIL`] pages.
+/// order, or more than `MAX_TRAIL` pages.
 pub async fn index(
     ferrotask: Inject<Ferrotask>,
     Signed(token): Signed,
