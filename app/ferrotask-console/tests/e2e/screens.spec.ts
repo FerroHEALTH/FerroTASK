@@ -161,7 +161,7 @@ test.describe('the definitions', () => {
     test('every definition with its kind and lifecycle', async ({ page }) => {
         await page.goto('/definitions');
         await expect(page.getByRole('heading', { level: 1, name: 'Definitions' })).toBeVisible();
-        await expect(page.getByText('Release candidate').first()).toBeVisible();
+        await expect(page.getByText('Release candidate').filter({ visible: true }).first()).toBeVisible();
         await capture(page, 'definitions');
     });
 
@@ -174,13 +174,13 @@ test.describe('the definitions', () => {
 
     test('the decision modules', async ({ page }) => {
         await page.goto('/definitions/modules');
-        await expect(page.getByText('qsofa').first()).toBeVisible();
+        await expect(page.getByText('qsofa').filter({ visible: true }).first()).toBeVisible();
         await capture(page, 'definitions-modules');
     });
 
     test('the task definitions in one lifecycle state', async ({ page }) => {
         await page.goto('/definitions/task-definitions?lifecycle=published');
-        await expect(page.getByText('wound_inspection').first()).toBeVisible();
+        await expect(page.getByText('wound_inspection').filter({ visible: true }).first()).toBeVisible();
         await capture(page, 'definitions-task-definitions');
     });
 
