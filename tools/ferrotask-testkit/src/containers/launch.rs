@@ -252,8 +252,8 @@ mod tests {
         let material = TlsMaterial::generate(&["db"]).unwrap();
         let request = cdr_request("db", "net", &material, CdrOptions::default());
         assert_eq!(
-            format!("{}@{}", CDR.tag, CDR.digest),
-            request.image().tag(),
+            CDR.selection(),
+            request.image().image_selection(),
             "the request must resolve the image by digest"
         );
         let url = env(&request, "FERROEHR__DATABASE__URL").unwrap();
@@ -286,8 +286,8 @@ mod tests {
         let material = TlsMaterial::generate(&["db"]).unwrap();
         let request = ehrbase_request("db", "net", &material);
         assert_eq!(
-            format!("{}@{}", EHRBASE.tag, EHRBASE.digest),
-            request.image().tag(),
+            EHRBASE.selection(),
+            request.image().image_selection(),
             "the request must resolve the image by digest"
         );
         let url = env(&request, "DB_URL").unwrap();

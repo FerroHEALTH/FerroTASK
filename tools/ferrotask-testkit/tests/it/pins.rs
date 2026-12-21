@@ -30,7 +30,7 @@ fn the_harness_starts_no_image_outside_the_pinned_set() {
         1,
         sources
             .iter()
-            .map(|source| source.matches("GenericImage::new(").count())
+            .map(|source| source.matches("GenericImage::new").count())
             .sum::<usize>(),
         "every image is built by PinnedImage::image alone"
     );

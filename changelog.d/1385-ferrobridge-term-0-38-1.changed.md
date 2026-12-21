@@ -1,0 +1,1 @@
+- FerroTASK takes `ferrobridge-term` 0.38.1, whose client gains an optional observer of the operations it sends. FerroTASK sets none, so what a terminology query sends does not change.

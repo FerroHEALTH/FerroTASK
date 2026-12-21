@@ -227,7 +227,7 @@ dependency line that names a crate of this table with another version. `ferrohea
 | `ehds-logging` | `0.50.0` | FerroAUDIT |
 | `ihe-atna` | `0.50.0` | FerroAUDIT |
 | `fhir-types` | `0.10.0` | FerroBRIDGE |
-| `ferrobridge-term` | `0.38.0` | FerroBRIDGE |
+| `ferrobridge-term` | `0.38.1` | FerroBRIDGE |
 | `ferrobridge-fhirpath` | `0.13.0` | FerroBRIDGE |
 
 ## Contracts

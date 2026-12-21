@@ -32,7 +32,7 @@ use runtime::start;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU32;
 use std::time::Duration;
-use testcontainers::core::{IntoContainerPort, WaitFor};
+use testcontainers::core::{ImageSelection, IntoContainerPort, WaitFor};
 use testcontainers::{ContainerAsync, GenericImage, ImageExt};
 use tls_postgres::tls_postgres_request;
 
@@ -161,13 +161,19 @@ impl PinnedImage {
         format!("{}:{}@{}", self.repository, self.tag, self.digest)
     }
 
-    /// Returns the image with the digest in the tag position, which is how
-    /// `testcontainers` spells a reference (`name:tag`).
+    /// Returns the image selected by its tag and, authoritatively, its
+    /// digest.
     pub(crate) fn image(&self) -> GenericImage {
-        GenericImage::new(
-            self.repository.to_owned(),
-            format!("{}@{}", self.tag, self.digest),
-        )
+        GenericImage::new_with_selection(self.repository, self.selection())
+    }
+
+    /// Returns the tag and digest the container runtime selects the image
+    /// by.
+    pub(crate) fn selection(&self) -> ImageSelection {
+        ImageSelection::TagAndDigest {
+            tag: self.tag.to_owned(),
+            digest: self.digest.to_owned(),
+        }
     }
 }
 
