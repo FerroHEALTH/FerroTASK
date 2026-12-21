@@ -126,7 +126,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard spec-pr changelog-released changelog-security changelog-structure release-window writing-style conflict-markers test-timing test-files generated-files one-form renaming-import design-record doc-length ci-gates usage-report-off image-registry family-scripts pin-freshness crate-version-guard semver console-literals vex-shipped; do
+          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard spec-pr changelog-released changelog-security changelog-structure release-window writing-style conflict-markers test-timing test-files generated-files one-form renaming-import design-record doc-length ci-gates usage-report-off image-registry family-scripts pin-freshness crate-version-guard semver vex-shipped; do
             bash "scripts/checks/$guard.sh" --self-test
           done
       - name: self-tests / The apt install reads the Ubuntu sources under any name, writes one where a runner has none, and refuses without a keyring or a release
@@ -362,9 +362,6 @@ jobs:
       - name: doc-length
         if: ${{ !cancelled() }}
         run: bash scripts/checks/doc-length.sh
-      - name: console-literals
-        if: ${{ !cancelled() }}
-        run: bash scripts/checks/console-literals.sh
       - name: ci-gates
         if: ${{ !cancelled() }}
         run: bash scripts/checks/ci-gates.sh
@@ -693,38 +690,70 @@ jobs:
           done
           cargo nextest run --locked --no-fail-fast "${selection[@]}"
 
-  # The console's browser journeys (#89): each journey checks
-  # FERROTASK_JOURNEYS first and returns at once without it, so the nextest
-  # job needs no browser; this job sets the gate and drives headless Chrome
-  # through chromedriver, both the Chrome for Testing release
-  # docs/VERSIONS.md pins, against the console served in process over a
-  # seeded stand-in server. The pull request walked the same change, so a
-  # merge group skips it.
-  journeys:
-    name: journeys
+  # The operator console, app/ferrotask-console (#1368; no specification
+  # governs it: our own design): the Node lane (Vite Plus lint and format,
+  # the type check, the unit tests, the build, npm audit) and the Playwright
+  # screens, each page captured on a desktop, in the dark and on a phone and
+  # held to WCAG 2.2 AA by axe, against the console binary over the stub
+  # server of tests/e2e/ferrotask.ts, which answers the invented fixtures the
+  # Rust suite reads as the operator API's types. The screens are the
+  # `console-screens` artifact a reviewer checks against the design and
+  # scripts/site/console-screens.sh copies into the README. The pull request
+  # took the same screens, so a merge group skips it.
+  console:
+    name: console
     needs: detect
     if: github.event_name != 'merge_group' && contains(format(' {0} ', needs.detect.outputs.packages), ' ferrotask-console ')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
-    env:
-      FERROTASK_JOURNEYS: "1"
+    defaults:
+      run:
+        working-directory: app/ferrotask-console
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: app/ferrotask-console/.node-version
+          package-manager-cache: false
+      - name: npm ci
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Lint and format (Vite Plus)
+        run: npm run check
+      - name: Type check
+        if: ${{ !cancelled() }}
+        run: npm run types:check
+      - name: Unit tests
+        if: ${{ !cancelled() }}
+        run: npm test
+      - name: Build the bundle
+        if: ${{ !cancelled() }}
+        run: npm run build
+      - name: npm audit
+        if: ${{ !cancelled() }}
+        run: npm audit --omit=dev --audit-level=high
       - uses: ./.github/actions/setup-rust
         with:
           cache-save-if: "false"
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      # Built ahead so the 10-minute server timeout covers the start alone.
+      - name: Build the console
+        run: cargo build --locked -p ferrotask-console
+      - name: The screens, with axe
+        run: npm run test:e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
         with:
-          tool: cargo-nextest@0.9.152
-          fallback: none
-      - name: Install Chrome for Testing and chromedriver
-        run: bash scripts/release/journey-tools.sh target/journey-tools
-      - name: Run the journeys
-        run: cargo nextest run -p ferrotask-console --locked -E 'test(/^journeys::/)'
+          name: console-screens
+          path: |
+            app/ferrotask-console/screens
+            app/ferrotask-console/playwright-report
+          if-no-files-found: ignore
+          retention-days: 14
 
   # The pull request documented the change, so a merge group skips rustdoc
   # (.claude/memory/merge-queue-light.md).
@@ -834,7 +863,7 @@ jobs:
       - clippy
       - test
       - e2e
-      - journeys
+      - console
       - doc
       - cargo-deny
       - vex

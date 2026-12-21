@@ -1,0 +1,1172 @@
+{
+  "_type": "DECISION_MODULE",
+  "id": {
+    "_type": "MODULE_ID",
+    "value": "org.example::every_construct.v0.1.0-alpha.1"
+  },
+  "kind": "decision",
+  "language_version": "3.0.0-draft",
+  "rm_release": "1.2.0",
+  "original_language": {
+    "_type": "Terminology_code",
+    "terminology_id": "ISO_639-1",
+    "code_string": "en"
+  },
+  "description": {
+    "_type": "RESOURCE_DESCRIPTION",
+    "original_author": {
+      "name": "Synthetic Author"
+    },
+    "lifecycle_state": "development",
+    "details": [
+      {
+        "_type": "RESOURCE_DESCRIPTION_ITEM",
+        "language": {
+          "_type": "Terminology_code",
+          "terminology_id": "ISO_639-1",
+          "code_string": "en"
+        },
+        "purpose": "Use every construct of the decision module form, for tests only.",
+        "use": "Tests of the console's authoring forms.",
+        "misuse": "Not for clinical use.",
+        "keywords": [
+          "synthetic"
+        ],
+        "other_details": {
+          "title": "Every construct"
+        }
+      }
+    ],
+    "title": "Every construct",
+    "copyright": "Synthetic copyright statement",
+    "licence": "Synthetic licence statement",
+    "custodian_organisation": "Example",
+    "other_details": {
+      "audience": "tests"
+    }
+  },
+  "lifecycle": {
+    "_type": "LIFECYCLE_RECORD",
+    "experimental": true,
+    "effective_from": {
+      "_type": "Iso8601_date",
+      "value": "2026-01-01"
+    },
+    "effective_to": {
+      "_type": "Iso8601_date",
+      "value": "2028-12-31"
+    },
+    "last_review_date": {
+      "_type": "Iso8601_date",
+      "value": "2026-06-01"
+    },
+    "next_review_date": {
+      "_type": "Iso8601_date",
+      "value": "2027-06-01"
+    },
+    "reviewers": [
+      "Synthetic Reviewer"
+    ],
+    "endorsers": [
+      "Synthetic Endorser"
+    ]
+  },
+  "population": "population_text",
+  "intended_users": [
+    "users_tests"
+  ],
+  "automation_ceiling": "proposal",
+  "inputs": [
+    {
+      "_type": "INPUT_DEFINITION",
+      "name": "extra",
+      "type": "Integer",
+      "min": 0
+    },
+    {
+      "_type": "INPUT_DEFINITION",
+      "name": "note_texts",
+      "type": "List<DV_TEXT>",
+      "min": 0,
+      "max": 5,
+      "data_requirement": "notes",
+      "element": "text"
+    },
+    {
+      "_type": "INPUT_DEFINITION",
+      "name": "note",
+      "type": "DV_TEXT",
+      "min": 0
+    },
+    {
+      "_type": "INPUT_DEFINITION",
+      "name": "weight",
+      "type": "Real",
+      "min": 0
+    },
+    {
+      "_type": "INPUT_DEFINITION",
+      "name": "flagged",
+      "type": "Boolean",
+      "min": 0
+    },
+    {
+      "_type": "INPUT_DEFINITION",
+      "name": "label",
+      "type": "String",
+      "min": 0
+    },
+    {
+      "_type": "INPUT_DEFINITION",
+      "name": "sex",
+      "type": "Terminology_code",
+      "min": 0
+    },
+    {
+      "_type": "INPUT_DEFINITION",
+      "name": "seen_on",
+      "type": "Iso8601_date",
+      "min": 0
+    },
+    {
+      "_type": "INPUT_DEFINITION",
+      "name": "seen_at",
+      "type": "Iso8601_date_time",
+      "min": 0
+    },
+    {
+      "_type": "INPUT_DEFINITION",
+      "name": "seen_time",
+      "type": "Iso8601_time",
+      "min": 0
+    },
+    {
+      "_type": "INPUT_DEFINITION",
+      "name": "since",
+      "type": "Iso8601_duration",
+      "min": 0
+    }
+  ],
+  "parameters": [
+    {
+      "_type": "PARAMETER_DEFINITION",
+      "name": "threshold",
+      "type": "Integer",
+      "default_value": "2",
+      "constraint": "value >= 0"
+    }
+  ],
+  "data_requirements": [
+    {
+      "_type": "DATA_REQUIREMENT",
+      "name": "notes",
+      "archetype_id": "openEHR-EHR-EVALUATION.ferrotask_note.v1",
+      "template_id": "ferrotask.e2e_note.v1",
+      "elements": [
+        {
+          "_type": "ELEMENT_BINDING",
+          "name": "text",
+          "path": "/data[at0001]/items[at0002]/value",
+          "rm_type": "DV_TEXT"
+        }
+      ],
+      "window": {
+        "_type": "TIME_WINDOW",
+        "start_offset": {
+          "_type": "Iso8601_duration",
+          "value": "-P30D"
+        }
+      },
+      "currency": {
+        "_type": "Iso8601_duration",
+        "value": "P1D"
+      },
+      "cardinality": "many"
+    }
+  ],
+  "applicability": [
+    "extra >= 0"
+  ],
+  "definitions": [
+    {
+      "_type": "DEFINITION",
+      "name": "base_score",
+      "type": "Integer",
+      "expression": "extra + 1",
+      "public": true
+    }
+  ],
+  "functions": [
+    {
+      "_type": "FUNCTION_DEFINITION",
+      "name": "doubled",
+      "parameters": [
+        {
+          "_type": "FUNCTION_PARAMETER",
+          "name": "x",
+          "type": "Integer"
+        }
+      ],
+      "result_type": "Integer",
+      "body": "x * 2",
+      "public": false
+    }
+  ],
+  "decision_tables": [
+    {
+      "_type": "DECISION_TABLE",
+      "name": "points",
+      "inputs": [
+        {
+          "_type": "TABLE_INPUT",
+          "name": "high",
+          "expression": "extra >= 1",
+          "allowed_values": [
+            "True",
+            "False"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "_type": "TABLE_OUTPUT",
+          "name": "score",
+          "type": "Integer"
+        }
+      ],
+      "hit_policy": "unique",
+      "complete": true,
+      "rows": [
+        {
+          "_type": "TABLE_ROW",
+          "name": "row_high",
+          "input_entries": [
+            "True"
+          ],
+          "output_entries": [
+            "2"
+          ],
+          "evidence": [
+            "synthetic_ref"
+          ]
+        },
+        {
+          "_type": "TABLE_ROW",
+          "name": "row_low",
+          "input_entries": [
+            "False"
+          ],
+          "output_entries": [
+            "1"
+          ]
+        }
+      ]
+    }
+  ],
+  "rule_sets": [
+    {
+      "_type": "RULE_SET",
+      "name": "advice",
+      "policy": "all",
+      "rules": [
+        {
+          "_type": "RULE",
+          "name": "high_score",
+          "priority": 1,
+          "condition": "doubled(base_score) >= threshold",
+          "emits": [
+            "advice_card"
+          ],
+          "evidence": [
+            "synthetic_ref"
+          ]
+        }
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "_type": "OUTPUT_DEFINITION",
+      "name": "total",
+      "type": "Integer",
+      "expression": "points.score"
+    }
+  ],
+  "cards": [
+    {
+      "_type": "CARD_DEFINITION",
+      "name": "advice_card",
+      "summary": "card_summary",
+      "detail": "card_detail",
+      "indicator": "info",
+      "source_label": "source_label",
+      "source_url": "https://guideline.example.org/synthetic",
+      "suggestions": [
+        {
+          "_type": "SUGGESTION_DEFINITION",
+          "name": "follow_up",
+          "label": "suggestion_label",
+          "recommended": true,
+          "actions": [
+            "note_action"
+          ]
+        }
+      ],
+      "selection_behavior": "at_most_one",
+      "override_reasons": [
+        "reason_declined"
+      ],
+      "links": [
+        {
+          "_type": "CARD_LINK",
+          "label": "link_label",
+          "url": "https://guideline.example.org/synthetic",
+          "kind": "absolute"
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "_type": "EVIDENCE_REFERENCE",
+      "name": "synthetic_ref",
+      "citation": "synthetic_citation",
+      "uri": "https://guideline.example.org/synthetic",
+      "quality": "moderate",
+      "strength": "weak"
+    }
+  ],
+  "terminology": {
+    "_type": "MODULE_TERMINOLOGY",
+    "term_definitions": [
+      {
+        "_type": "TERM_SET",
+        "language": "en",
+        "terms": [
+          {
+            "_type": "TERM",
+            "code": "population_text",
+            "text": "Synthetic test subjects"
+          },
+          {
+            "_type": "TERM",
+            "code": "users_tests",
+            "text": "The console's tests"
+          },
+          {
+            "_type": "TERM",
+            "code": "extra",
+            "text": "Extra points"
+          },
+          {
+            "_type": "TERM",
+            "code": "threshold",
+            "text": "Threshold"
+          },
+          {
+            "_type": "TERM",
+            "code": "notes",
+            "text": "Synthetic notes"
+          },
+          {
+            "_type": "TERM",
+            "code": "text",
+            "text": "Note text"
+          },
+          {
+            "_type": "TERM",
+            "code": "base_score",
+            "text": "Base score"
+          },
+          {
+            "_type": "TERM",
+            "code": "doubled",
+            "text": "Doubled"
+          },
+          {
+            "_type": "TERM",
+            "code": "points",
+            "text": "Points"
+          },
+          {
+            "_type": "TERM",
+            "code": "advice",
+            "text": "Advice"
+          },
+          {
+            "_type": "TERM",
+            "code": "high_score",
+            "text": "High score"
+          },
+          {
+            "_type": "TERM",
+            "code": "total",
+            "text": "Total"
+          },
+          {
+            "_type": "TERM",
+            "code": "advice_card",
+            "text": "Advice card"
+          },
+          {
+            "_type": "TERM",
+            "code": "card_summary",
+            "text": "Consider a follow-up."
+          },
+          {
+            "_type": "TERM",
+            "code": "card_detail",
+            "text": "The synthetic score is high.",
+            "description": "Synthetic detail."
+          },
+          {
+            "_type": "TERM",
+            "code": "source_label",
+            "text": "Synthetic guideline"
+          },
+          {
+            "_type": "TERM",
+            "code": "suggestion_label",
+            "text": "Plan a follow-up"
+          },
+          {
+            "_type": "TERM",
+            "code": "link_label",
+            "text": "Read the guideline"
+          },
+          {
+            "_type": "TERM",
+            "code": "reason_declined",
+            "text": "Declined"
+          },
+          {
+            "_type": "TERM",
+            "code": "synthetic_citation",
+            "text": "A synthetic citation."
+          },
+          {
+            "_type": "TERM",
+            "code": "note_texts",
+            "text": "Note texts"
+          },
+          {
+            "_type": "TERM",
+            "code": "high",
+            "text": "High"
+          },
+          {
+            "_type": "TERM",
+            "code": "score",
+            "text": "Score"
+          },
+          {
+            "_type": "TERM",
+            "code": "row_high",
+            "text": "High row"
+          },
+          {
+            "_type": "TERM",
+            "code": "row_low",
+            "text": "Low row"
+          },
+          {
+            "_type": "TERM",
+            "code": "synthetic",
+            "text": "Synthetic codes"
+          },
+          {
+            "_type": "TERM",
+            "code": "synthetic_set",
+            "text": "Synthetic set"
+          },
+          {
+            "_type": "TERM",
+            "code": "note_action",
+            "text": "Draft a note"
+          },
+          {
+            "_type": "TERM",
+            "code": "follow_up",
+            "text": "Follow up"
+          },
+          {
+            "_type": "TERM",
+            "code": "seed_notes",
+            "text": "Seed notes"
+          },
+          {
+            "_type": "TERM",
+            "code": "note",
+            "text": "Note"
+          },
+          {
+            "_type": "TERM",
+            "code": "weight",
+            "text": "Weight"
+          },
+          {
+            "_type": "TERM",
+            "code": "flagged",
+            "text": "Flagged"
+          },
+          {
+            "_type": "TERM",
+            "code": "label",
+            "text": "Label"
+          },
+          {
+            "_type": "TERM",
+            "code": "sex",
+            "text": "Sex"
+          },
+          {
+            "_type": "TERM",
+            "code": "seen_on",
+            "text": "Seen on"
+          },
+          {
+            "_type": "TERM",
+            "code": "seen_at",
+            "text": "Seen at"
+          },
+          {
+            "_type": "TERM",
+            "code": "seen_time",
+            "text": "Seen time"
+          },
+          {
+            "_type": "TERM",
+            "code": "since",
+            "text": "Since"
+          }
+        ]
+      },
+      {
+        "_type": "TERM_SET",
+        "language": "nl",
+        "terms": [
+          {
+            "_type": "TERM",
+            "code": "population_text",
+            "text": "Synthetic test subjects"
+          },
+          {
+            "_type": "TERM",
+            "code": "users_tests",
+            "text": "The console's tests"
+          },
+          {
+            "_type": "TERM",
+            "code": "extra",
+            "text": "Extra points"
+          },
+          {
+            "_type": "TERM",
+            "code": "threshold",
+            "text": "Threshold"
+          },
+          {
+            "_type": "TERM",
+            "code": "notes",
+            "text": "Synthetic notes"
+          },
+          {
+            "_type": "TERM",
+            "code": "text",
+            "text": "Note text"
+          },
+          {
+            "_type": "TERM",
+            "code": "base_score",
+            "text": "Base score"
+          },
+          {
+            "_type": "TERM",
+            "code": "doubled",
+            "text": "Doubled"
+          },
+          {
+            "_type": "TERM",
+            "code": "points",
+            "text": "Points"
+          },
+          {
+            "_type": "TERM",
+            "code": "advice",
+            "text": "Advice"
+          },
+          {
+            "_type": "TERM",
+            "code": "high_score",
+            "text": "High score"
+          },
+          {
+            "_type": "TERM",
+            "code": "total",
+            "text": "Total"
+          },
+          {
+            "_type": "TERM",
+            "code": "advice_card",
+            "text": "Advice card"
+          },
+          {
+            "_type": "TERM",
+            "code": "card_summary",
+            "text": "Consider a follow-up."
+          },
+          {
+            "_type": "TERM",
+            "code": "card_detail",
+            "text": "The synthetic score is high.",
+            "description": "Synthetic detail."
+          },
+          {
+            "_type": "TERM",
+            "code": "source_label",
+            "text": "Synthetic guideline"
+          },
+          {
+            "_type": "TERM",
+            "code": "suggestion_label",
+            "text": "Plan a follow-up"
+          },
+          {
+            "_type": "TERM",
+            "code": "link_label",
+            "text": "Read the guideline"
+          },
+          {
+            "_type": "TERM",
+            "code": "reason_declined",
+            "text": "Declined"
+          },
+          {
+            "_type": "TERM",
+            "code": "synthetic_citation",
+            "text": "A synthetic citation."
+          },
+          {
+            "_type": "TERM",
+            "code": "note_texts",
+            "text": "Note texts"
+          },
+          {
+            "_type": "TERM",
+            "code": "high",
+            "text": "High"
+          },
+          {
+            "_type": "TERM",
+            "code": "score",
+            "text": "Score"
+          },
+          {
+            "_type": "TERM",
+            "code": "row_high",
+            "text": "High row"
+          },
+          {
+            "_type": "TERM",
+            "code": "row_low",
+            "text": "Low row"
+          },
+          {
+            "_type": "TERM",
+            "code": "synthetic",
+            "text": "Synthetic codes"
+          },
+          {
+            "_type": "TERM",
+            "code": "synthetic_set",
+            "text": "Synthetic set"
+          },
+          {
+            "_type": "TERM",
+            "code": "note_action",
+            "text": "Draft a note"
+          },
+          {
+            "_type": "TERM",
+            "code": "follow_up",
+            "text": "Follow up"
+          },
+          {
+            "_type": "TERM",
+            "code": "seed_notes",
+            "text": "Seed notes"
+          },
+          {
+            "_type": "TERM",
+            "code": "note",
+            "text": "Note"
+          },
+          {
+            "_type": "TERM",
+            "code": "weight",
+            "text": "Weight"
+          },
+          {
+            "_type": "TERM",
+            "code": "flagged",
+            "text": "Flagged"
+          },
+          {
+            "_type": "TERM",
+            "code": "label",
+            "text": "Label"
+          },
+          {
+            "_type": "TERM",
+            "code": "sex",
+            "text": "Sex"
+          },
+          {
+            "_type": "TERM",
+            "code": "seen_on",
+            "text": "Seen on"
+          },
+          {
+            "_type": "TERM",
+            "code": "seen_at",
+            "text": "Seen at"
+          },
+          {
+            "_type": "TERM",
+            "code": "seen_time",
+            "text": "Seen time"
+          },
+          {
+            "_type": "TERM",
+            "code": "since",
+            "text": "Since"
+          }
+        ]
+      }
+    ],
+    "code_systems": [
+      {
+        "_type": "CODE_SYSTEM_REF",
+        "name": "synthetic",
+        "system": "urn:example:synthetic-codes",
+        "version": "1",
+        "openehr_ids": [
+          "SYNTHETIC"
+        ]
+      }
+    ],
+    "value_sets": [
+      {
+        "_type": "VALUE_SET_REF",
+        "name": "synthetic_set",
+        "url": "urn:example:synthetic-set",
+        "version": "1"
+      }
+    ],
+    "codes": [
+      {
+        "_type": "CODE_REF",
+        "name": "reason_declined",
+        "system": "synthetic",
+        "code": "declined",
+        "display": "Declined"
+      }
+    ]
+  },
+  "dependencies": {
+    "_type": "DEPENDENCY_MANIFEST",
+    "rm_release": "1.2.0",
+    "artefacts": [
+      {
+        "_type": "ARTEFACT_PIN",
+        "kind": "archetype",
+        "id": "openEHR-EHR-EVALUATION.ferrotask_note.v1"
+      },
+      {
+        "_type": "ARTEFACT_PIN",
+        "kind": "operational_template",
+        "id": "ferrotask.e2e_note.v1"
+      },
+      {
+        "_type": "ARTEFACT_PIN",
+        "kind": "module",
+        "id": "org.ferrotask::e2e_notes.v0.1.0-alpha.1",
+        "digest": {
+          "_type": "CONTENT_DIGEST",
+          "algorithm": "sha-256",
+          "value": "34c2f76537b94d834d79bda9176f4c9b8a3b564ef4b17e904a892558a085e212"
+        }
+      }
+    ]
+  },
+  "test_cases": [
+    {
+      "_type": "TEST_CASE",
+      "name": "one_extra_point",
+      "description": "A synthetic case with one extra point.",
+      "instant": {
+        "_type": "Iso8601_date_time",
+        "value": "2026-12-01T10:00:00+01:00"
+      },
+      "time_zone": "Europe/Amsterdam",
+      "tzdb_version": "2026a",
+      "parameters": [
+        {
+          "_type": "NAMED_VALUE",
+          "name": "threshold",
+          "value": 2
+        }
+      ],
+      "clinical_use": false,
+      "inputs": [
+        {
+          "_type": "NAMED_VALUE",
+          "name": "extra",
+          "value": 1
+        },
+        {
+          "_type": "NAMED_VALUE",
+          "name": "weight",
+          "value": {
+            "_type": "DV_QUANTITY",
+            "magnitude": 72.5,
+            "units": "kg",
+            "accuracy_is_percent": false
+          }
+        },
+        {
+          "_type": "NAMED_VALUE",
+          "name": "flagged",
+          "value": true
+        },
+        {
+          "_type": "NAMED_VALUE",
+          "name": "label",
+          "value": "synthetic"
+        },
+        {
+          "_type": "NAMED_VALUE",
+          "name": "sex",
+          "value": {
+            "_type": "Terminology_code",
+            "terminology_id": "SYNTHETIC",
+            "code_string": "declined",
+            "uri": "urn:example:synthetic-codes:declined",
+            "terminology_version": "2026-01"
+          }
+        },
+        {
+          "_type": "NAMED_VALUE",
+          "name": "seen_on",
+          "value": {
+            "_type": "Iso8601_date",
+            "value": "2026-11-30"
+          }
+        },
+        {
+          "_type": "NAMED_VALUE",
+          "name": "seen_at",
+          "value": {
+            "_type": "Iso8601_date_time",
+            "value": "2026-11-30T09:00:00+01:00"
+          }
+        },
+        {
+          "_type": "NAMED_VALUE",
+          "name": "seen_time",
+          "value": {
+            "_type": "Iso8601_time",
+            "value": "09:00:00"
+          }
+        },
+        {
+          "_type": "NAMED_VALUE",
+          "name": "since",
+          "value": {
+            "_type": "Iso8601_duration",
+            "value": "P1D"
+          }
+        }
+      ],
+      "expected_status": "completed",
+      "expected_outputs": [
+        {
+          "_type": "OUTPUT_VALUE",
+          "name": "total",
+          "state": "present",
+          "value": 2
+        }
+      ],
+      "expected_rule_outcomes": [
+        {
+          "_type": "RULE_OUTCOME",
+          "rule_set": "advice",
+          "rule": "high_score",
+          "outcome": "fired"
+        }
+      ],
+      "expected_table_outcomes": [
+        {
+          "_type": "TABLE_OUTCOME",
+          "table": "points",
+          "rows": [
+            "row_high"
+          ],
+          "state": "present"
+        }
+      ],
+      "expected_cards": [
+        "advice_card"
+      ],
+      "terminology": [
+        {
+          "_type": "TERMINOLOGY_FIXTURE",
+          "function": "in_value_set",
+          "code_a": "urn:example:synthetic-codes|declined",
+          "value_set": "synthetic_set",
+          "answer": "false"
+        }
+      ],
+      "compositions": [
+        {
+          "_type": "COMPOSITION",
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Synthetic encounter"
+          },
+          "archetype_node_id": "openEHR-EHR-COMPOSITION.encounter.v1",
+          "uid": {
+            "_type": "OBJECT_VERSION_ID",
+            "value": "8a2e3d4f-1b5c-4d6e-9f70-223344556677::synthetic.example::1"
+          },
+          "archetype_details": {
+            "_type": "ARCHETYPED",
+            "archetype_id": {
+              "_type": "ARCHETYPE_ID",
+              "value": "openEHR-EHR-COMPOSITION.encounter.v1"
+            },
+            "template_id": {
+              "_type": "TEMPLATE_ID",
+              "value": "synthetic.encounter.v1"
+            },
+            "rm_version": "1.2.0"
+          },
+          "language": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {
+              "_type": "TERMINOLOGY_ID",
+              "value": "ISO_639-1"
+            },
+            "code_string": "en"
+          },
+          "territory": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {
+              "_type": "TERMINOLOGY_ID",
+              "value": "ISO_3166-1"
+            },
+            "code_string": "NL"
+          },
+          "category": {
+            "_type": "DV_CODED_TEXT",
+            "value": "event",
+            "defining_code": {
+              "_type": "CODE_PHRASE",
+              "terminology_id": {
+                "_type": "TERMINOLOGY_ID",
+                "value": "openehr"
+              },
+              "code_string": "433"
+            }
+          },
+          "composer": {
+            "_type": "PARTY_IDENTIFIED",
+            "name": "Synthetic Clinician"
+          },
+          "context": {
+            "_type": "EVENT_CONTEXT",
+            "start_time": {
+              "_type": "DV_DATE_TIME",
+              "value": "2026-11-30T09:00:00+01:00"
+            },
+            "setting": {
+              "_type": "DV_CODED_TEXT",
+              "value": "other care",
+              "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {
+                  "_type": "TERMINOLOGY_ID",
+                  "value": "openehr"
+                },
+                "code_string": "238"
+              }
+            }
+          },
+          "content": [
+            {
+              "_type": "OBSERVATION",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "Synthetic weight"
+              },
+              "archetype_node_id": "openEHR-EHR-OBSERVATION.synthetic_weight.v1",
+              "archetype_details": {
+                "_type": "ARCHETYPED",
+                "archetype_id": {
+                  "_type": "ARCHETYPE_ID",
+                  "value": "openEHR-EHR-OBSERVATION.synthetic_weight.v1"
+                },
+                "rm_version": "1.2.0"
+              },
+              "language": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {
+                  "_type": "TERMINOLOGY_ID",
+                  "value": "ISO_639-1"
+                },
+                "code_string": "en"
+              },
+              "encoding": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {
+                  "_type": "TERMINOLOGY_ID",
+                  "value": "IANA_character-sets"
+                },
+                "code_string": "UTF-8"
+              },
+              "subject": {
+                "_type": "PARTY_SELF"
+              },
+              "data": {
+                "_type": "HISTORY",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "History"
+                },
+                "archetype_node_id": "at0001",
+                "origin": {
+                  "_type": "DV_DATE_TIME",
+                  "value": "2026-11-30T09:00:00+01:00"
+                },
+                "events": [
+                  {
+                    "_type": "POINT_EVENT",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "Any event"
+                    },
+                    "archetype_node_id": "at0002",
+                    "time": {
+                      "_type": "DV_DATE_TIME",
+                      "value": "2026-11-30T09:00:00+01:00"
+                    },
+                    "data": {
+                      "_type": "ITEM_TREE",
+                      "name": {
+                        "_type": "DV_TEXT",
+                        "value": "Tree"
+                      },
+                      "archetype_node_id": "at0003",
+                      "items": [
+                        {
+                          "_type": "ELEMENT",
+                          "name": {
+                            "_type": "DV_TEXT",
+                            "value": "Weight"
+                          },
+                          "archetype_node_id": "at0004",
+                          "value": {
+                            "_type": "DV_QUANTITY",
+                            "magnitude": 72.5,
+                            "units": "kg",
+                            "normal_range": {
+                              "_type": "DV_INTERVAL",
+                              "lower": {
+                                "_type": "DV_QUANTITY",
+                                "magnitude": 40.5,
+                                "units": "kg",
+                                "accuracy_is_percent": false
+                              },
+                              "upper": {
+                                "_type": "DV_QUANTITY",
+                                "magnitude": 120.5,
+                                "units": "kg",
+                                "accuracy_is_percent": false
+                              },
+                              "lower_unbounded": false,
+                              "upper_unbounded": false,
+                              "lower_included": true,
+                              "upper_included": true
+                            },
+                            "accuracy_is_percent": false
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "imports": [
+    {
+      "_type": "MODULE_IMPORT",
+      "module": {
+        "_type": "MODULE_ID",
+        "value": "org.ferrotask::e2e_notes.v0.1.0-alpha.1"
+      },
+      "alias": "seed_notes"
+    }
+  ],
+  "actions": [
+    {
+      "_type": "ACTION_DEFINITION",
+      "name": "note_action",
+      "kind": "draft_entry",
+      "action_class": "observation_note",
+      "rm_class": "EVALUATION",
+      "template_id": "ferrotask.e2e_note.v1",
+      "values": [
+        {
+          "_type": "VALUE_BINDING",
+          "target": "/content[openEHR-EHR-EVALUATION.ferrotask_note.v1]/data[at0001]/items[at0002]/value",
+          "expression": "note"
+        }
+      ]
+    }
+  ],
+  "uid": {
+    "_type": "UUID",
+    "value": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+  },
+  "is_controlled": true,
+  "annotations": {
+    "_type": "RESOURCE_ANNOTATIONS",
+    "documentation": {
+      "en": {
+        "/outputs/0": {
+          "note": "A synthetic annotation."
+        }
+      }
+    }
+  },
+  "translations": [
+    {
+      "_type": "TRANSLATION_DETAILS",
+      "language": {
+        "_type": "Terminology_code",
+        "terminology_id": "ISO_639-1",
+        "code_string": "nl"
+      },
+      "author": {
+        "name": "Synthetic Translator"
+      },
+      "accreditation": "Synthetic accreditation",
+      "version_last_translated": "0.1.0-alpha.1"
+    }
+  ]
+}

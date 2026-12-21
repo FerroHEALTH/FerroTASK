@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The `ferrotask-console` binary: it reads the console's file, signs in at
-//! the provider it names, and runs the Laravel for Rust app. Two jobs run
-//! before any of that: `healthcheck`, the image's probe, and `config check`,
+//! the provider it names, and runs the Laravel for Rust app. Three jobs run
+//! before any of that: `--version`, `healthcheck`, the image's probe, and `config check`,
 //! which checks the file and exits without reaching the provider.
 
 use std::process::ExitCode;
@@ -17,6 +17,7 @@ fn main() -> ExitCode {
         .as_slice()
     {
         ["healthcheck"] => app::healthcheck::probe(),
+        ["--version"] => version(),
         ["config", "check"] => {
             match app::config::Config::load().and_then(|config| config.resolve()) {
                 Ok(_) => ExitCode::SUCCESS,
@@ -28,6 +29,22 @@ fn main() -> ExitCode {
             Err(error) => report(&error),
         },
     }
+}
+
+/// Prints the version and the commit this binary was built from, which the
+/// release rehearsal reads back from the packaged binary.
+#[expect(
+    clippy::print_stdout,
+    reason = "`--version` answers on standard output, as every command line tool does"
+)]
+fn version() -> ExitCode {
+    let commit = app::about::BUILD.commit;
+    if commit.is_empty() {
+        println!("ferrotask-console {}", env!("CARGO_PKG_VERSION"));
+    } else {
+        println!("ferrotask-console {} ({commit})", env!("CARGO_PKG_VERSION"));
+    }
+    ExitCode::SUCCESS
 }
 
 #[expect(

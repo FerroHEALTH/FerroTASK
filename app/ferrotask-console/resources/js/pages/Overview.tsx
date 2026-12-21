@@ -9,246 +9,301 @@ import {
     StatusBadge,
     useFormat,
     type AttentionItem,
+    type DataTableColumn,
     type OverviewStats,
 } from '@ferrohealth/ui';
-import { Head, Link } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
+import { RefreshCwIcon } from 'lucide-react';
 
 import { FailureNote } from '@/components/FailureNote';
-import { useQueryColumns } from '@/components/QueryCells';
 import { useConsoleMessages } from '@/lang';
+import { concept } from '@/lib/definition';
 import { fill } from '@/lib/format';
-import { toneOf } from '@/lib/health';
-import { millis, percent, unanswered } from '@/lib/queries';
 import type { FrameProps } from '@/types/global';
-import type {
-    Deployment,
-    Failure,
-    Federation,
-    FederationNode,
-    Health,
-    Incident,
-    Part,
-    QueryFigures,
-} from '@/types/view';
+import type { Counts, Execution, Failure, ModuleCards, Part, Queues } from '@/types/view';
 
 /** The Overview's props (`views::overview::Overview`). */
 type Props = {
     overview: {
-        federation: Part<Federation>;
-        incidents: Part<{ open: Incident[] }>;
-        deployment: Part<Deployment>;
-        storedQueries: Part<number>;
-        queries: Part<QueryFigures>;
+        counts: Part<Counts>;
+        attention: Part<Execution[]>;
+        queues: Part<Queues>;
+        cards: Part<ModuleCards[]>;
     };
 };
 
-/** The states a node's count is shown for in the status card, worst first. */
-const STATES: readonly Health[] = ['unreachable', 'degraded', 'excluded', 'reachable', 'notProbed'];
-
-/** The federation as the replica sees it: four figures, what needs attention, queries per hour, the state and the newest queries. */
+/** The executions running now, what needs the operator, cards per decision module, the lanes and the oldest executions that need attention. */
 export default function Overview({ overview }: Readonly<Props>) {
     const t = useConsoleMessages();
     const o = t.overview;
-    const { number, moment, shortTime } = useFormat();
-    const recentColumns = useQueryColumns(false);
-    const figures = overview.queries.state === 'read' ? overview.queries.value : null;
-    const summary = figures?.summary ?? null;
-    const federation = overview.federation.state === 'read' ? overview.federation.value : null;
-    const incidents = overview.incidents.state === 'read' ? overview.incidents.value.open : [];
-    const nodes = federation?.organisations.flatMap((organisation) => organisation.nodes) ?? [];
-    const services = federation?.services ?? [];
-    const count = (health: FederationNode['health']) => nodes.filter((node) => node.health === health).length;
-    const replica =
-        federation?.replica ?? (overview.deployment.state === 'read' ? overview.deployment.value.replica : null);
+    const { number, moment } = useFormat();
+    const counts = overview.counts.state === 'read' ? overview.counts.value : null;
+    const queues = overview.queues.state === 'read' ? overview.queues.value : null;
+    const cards = overview.cards.state === 'read' ? overview.cards.value : [];
+    const executions = overview.attention.state === 'read' ? overview.attention.value : [];
+    const total = cards.reduce(
+        (sum, module) => ({
+            cards: sum.cards + module.cards,
+            accepted: sum.accepted + module.accepted,
+            overridden: sum.overridden + module.overridden,
+        }),
+        { cards: 0, accepted: 0, overridden: 0 },
+    );
 
-    const failed = (id: string, part: string, failure: Failure): AttentionItem => ({
-        id: `failed-${id}`,
+    const failed = (part: string, failure: Failure): AttentionItem => ({
+        id: `failed-${part}`,
         title: fill(o.readFailed, { part }),
         meta: t.failure[failure.kind] ?? undefined,
         tone: 'bad',
         state: o.failed,
         href: '/',
     });
+    const parts = [
+        ['counts', overview.counts],
+        ['attention', overview.attention],
+        ['queues', overview.queues],
+        ['cards', overview.cards],
+    ] as const;
     const attention: AttentionItem[] = [
-        ...(overview.federation.state === 'failed'
-            ? [failed('federation', o.parts.federation, overview.federation.failure)]
+        ...parts.flatMap(([key, part]) => (part.state === 'failed' ? [failed(o.parts[key], part.failure)] : [])),
+        ...(queues && queues.held > 0
+            ? [
+                  {
+                      id: 'held',
+                      title: fill(o.heldCommits, { count: number(queues.held) }),
+                      meta: o.heldCommitsMeta,
+                      tone: 'bad' as const,
+                      state: o.held,
+                      href: '/',
+                  },
+              ]
             : []),
-        ...(overview.incidents.state === 'failed'
-            ? [failed('incidents', o.parts.incidents, overview.incidents.failure)]
+        ...(queues && queues.timersOverdue > 0
+            ? [
+                  {
+                      id: 'timers',
+                      title: fill(o.overdueTimers, { count: number(queues.timersOverdue) }),
+                      meta: queues.oldestOverdue
+                          ? fill(o.overdueTimersMeta, { when: moment(queues.oldestOverdue) })
+                          : undefined,
+                      tone: 'warn' as const,
+                      state: o.behind,
+                      href: '/',
+                  },
+              ]
             : []),
-        ...(overview.queries.state === 'failed' ? [failed('queries', o.parts.queries, overview.queries.failure)] : []),
-        ...nodes
-            .filter((node) => node.health === 'unreachable' || node.health === 'degraded')
-            .map((node) => ({
-                id: `node-${node.id}`,
-                title: fill(o.node, { node: node.id }),
-                meta: node.systemId ?? undefined,
-                tone: toneOf(node.health),
-                state: t.health[node.health],
-                href: `/nodes/${node.id}`,
-            })),
-        ...services
-            .filter((service) => service.health === 'unreachable' || service.health === 'degraded')
-            .map((service) => ({
-                id: `service-${service.key}`,
-                title: t.services.names[service.key] ?? service.key,
-                meta: service.fault ? (t.services.faults[service.fault] ?? service.fault) : undefined,
-                tone: toneOf(service.health),
-                state: t.health[service.health],
-                href: `/services/${service.key}`,
-            })),
-        ...incidents.map((incident) => ({
-            id: `incident-${incident.sequence}`,
-            title: t.incidents[incident.kind] ?? incident.kind,
-            meta: `${[...incident.nodes, ...incident.endpoints].join(', ')} · ${moment(incident.at)}`,
+        ...(queues && queues.deliveriesFailing > 0
+            ? [
+                  {
+                      id: 'deliveries',
+                      title: fill(o.failingDeliveries, { count: number(queues.deliveriesFailing) }),
+                      meta: o.failingDeliveriesMeta,
+                      tone: 'warn' as const,
+                      state: o.failing,
+                      href: '/',
+                  },
+              ]
+            : []),
+        ...(queues && queues.journalUnpublished > 0
+            ? [
+                  {
+                      id: 'journal',
+                      title: fill(o.unpublishedJournal, { count: number(queues.journalUnpublished) }),
+                      meta: o.unpublishedJournalMeta,
+                      tone: 'warn' as const,
+                      state: o.waiting,
+                      href: '/',
+                  },
+              ]
+            : []),
+        ...executions.map((execution) => ({
+            id: `execution-${execution.uid}`,
+            title: concept(execution.definition),
+            meta: fill(o.started, { when: moment(execution.created) }),
             tone: 'warn' as const,
-            state: o.incident,
-            href: '/integrity',
+            state: o.executionAttention,
+            href: '/',
         })),
     ];
 
     const stats: OverviewStats = [
         {
-            id: 'nodes',
-            label: o.nodesReachable,
-            value: federation ? fill(o.nodesOf, { reachable: count('reachable'), total: nodes.length }) : '–',
-            line: federation
-                ? fill(o.nodesLine, { unreachable: count('unreachable'), excluded: count('excluded') })
-                : o.unknownLine,
+            id: 'attention',
+            label: o.needAttention,
+            value: counts ? number(counts.attention) : '–',
+            line: counts ? fill(o.needAttentionLine, { active: number(counts.active) }) : o.failed,
         },
         {
-            id: 'queries',
-            label: o.queriesToday,
-            value: summary ? number(summary.queries) : '–',
-            line: o.queriesTodayLine,
+            id: 'active',
+            label: o.active,
+            value: counts ? number(counts.active) : '–',
+            line: counts ? fill(o.activeLine, { ended: number(counts.ended) }) : o.failed,
         },
         {
-            id: 'median',
-            label: o.medianAnswer,
-            value: summary?.medianMs == null ? '–' : millis(summary.medianMs, number),
-            line: summary?.p95Ms == null ? o.unknownLine : fill(o.medianLine, { p95: millis(summary.p95Ms, number) }),
+            id: 'commits',
+            label: o.commitPoints,
+            value: queues ? number(queues.intent + queues.commitPending + queues.held) : '–',
+            line: queues
+                ? fill(o.commitPointsLine, { held: number(queues.held), pending: number(queues.commitPending) })
+                : o.failed,
         },
         {
-            id: 'complete',
-            label: o.completeAnswers,
-            value: summary ? percent(summary.results.complete, summary.queries) : '–',
-            line: summary
-                ? fill(o.completeLine, { partial: number(summary.results.partial), other: number(unanswered(summary)) })
-                : o.unknownLine,
+            id: 'cards',
+            label: o.cards,
+            value: overview.cards.state === 'read' ? number(total.cards) : '–',
+            line:
+                overview.cards.state === 'failed'
+                    ? o.failed
+                    : total.cards === 0
+                      ? o.noCards
+                      : fill(o.cardsLine, { accepted: `${Math.round((100 * total.accepted) / total.cards)}%` }),
         },
     ];
 
-    const hourly = figures?.summary.hourly ?? [];
-    const status =
-        overview.federation.state === 'failed' ? (
-            <FailureNote failure={overview.federation.failure} />
-        ) : (
-            <DefinitionList
-                items={[
-                    {
-                        id: 'organisations',
-                        label: o.organisations,
-                        value: number(overview.federation.value.organisations.length),
-                    },
-                    {
-                        id: 'nodes',
-                        label: o.nodes,
-                        value: (
-                            <span className="flex flex-wrap items-center gap-2">
-                                {STATES.filter((health) => count(health) > 0).map((health) => (
-                                    <StatusBadge key={health} tone={toneOf(health)}>
-                                        {`${number(count(health))} ${t.health[health].toLowerCase()}`}
-                                    </StatusBadge>
-                                ))}
-                                {nodes.length === 0 ? o.noNodes : null}
-                            </span>
-                        ),
-                    },
-                    {
-                        id: 'services',
-                        label: t.nav.services,
-                        value: (
-                            <span className="flex flex-wrap items-center gap-2">
-                                {STATES.map(
-                                    (health) =>
-                                        [
-                                            health,
-                                            services.filter((service) => service.health === health).length,
-                                        ] as const,
-                                )
-                                    .filter(([, many]) => many > 0)
-                                    .map(([health, many]) => (
-                                        <StatusBadge key={health} tone={toneOf(health)}>
-                                            {`${number(many)} ${t.health[health].toLowerCase()}`}
-                                        </StatusBadge>
-                                    ))}
-                                {services.length === 0 ? o.noServices : null}
-                            </span>
-                        ),
-                    },
-                    {
-                        id: 'stored',
-                        label: o.storedQueries,
-                        value:
-                            overview.storedQueries.state === 'read'
-                                ? fill(o.storedCount, { count: number(overview.storedQueries.value) })
-                                : '–',
-                    },
-                ]}
-            />
-        );
+    const lane = (problem: boolean, tone: 'bad' | 'warn', word: string) => (
+        <StatusBadge tone={problem ? tone : 'ok'}>{problem ? word : o.ok}</StatusBadge>
+    );
+    const lanes = queues ? (
+        <DefinitionList
+            items={[
+                {
+                    id: 'commits',
+                    label: o.lane.commits,
+                    value: (
+                        <span className="flex flex-wrap items-center gap-2">
+                            {lane(queues.held > 0, 'bad', o.held)}
+                            {fill(o.laneLine.commits, {
+                                intent: number(queues.intent),
+                                pending: number(queues.commitPending),
+                                held: number(queues.held),
+                            })}
+                        </span>
+                    ),
+                },
+                {
+                    id: 'dispatch',
+                    label: o.lane.dispatch,
+                    value: fill(o.laneLine.dispatch, {
+                        due: number(queues.dispatchDue),
+                        open: number(queues.dispatchOpen),
+                    }),
+                },
+                {
+                    id: 'timers',
+                    label: o.lane.timers,
+                    value: (
+                        <span className="flex flex-wrap items-center gap-2">
+                            {lane(queues.timersOverdue > 0, 'warn', o.behind)}
+                            {fill(o.laneLine.timers, {
+                                armed: number(queues.timersArmed),
+                                overdue: number(queues.timersOverdue),
+                            })}
+                        </span>
+                    ),
+                },
+                {
+                    id: 'callbacks',
+                    label: o.lane.callbacks,
+                    value: (
+                        <span className="flex flex-wrap items-center gap-2">
+                            {lane(queues.deliveriesFailing > 0, 'warn', o.failing)}
+                            {fill(o.laneLine.callbacks, { failing: number(queues.deliveriesFailing) })}
+                        </span>
+                    ),
+                },
+                {
+                    id: 'journal',
+                    label: o.lane.journal,
+                    value: fill(o.laneLine.journal, { unpublished: number(queues.journalUnpublished) }),
+                },
+            ]}
+        />
+    ) : overview.queues.state === 'failed' ? (
+        <FailureNote failure={overview.queues.failure} />
+    ) : null;
+
+    const columns: DataTableColumn<Execution>[] = [
+        {
+            id: 'definition',
+            header: o.definition,
+            cell: ({ row }) => <span className="font-medium">{concept(row.original.definition)}</span>,
+        },
+        {
+            id: 'execution',
+            header: o.execution,
+            cell: ({ row }) => <code className="text-xs">{row.original.uid.slice(0, 8)}</code>,
+        },
+        {
+            id: 'state',
+            header: o.state,
+            cell: ({ row }) => (
+                <StatusBadge tone="warn">{t.status[row.original.status] ?? row.original.status}</StatusBadge>
+            ),
+        },
+        { id: 'started', header: o.startedAt, cell: ({ row }) => moment(row.original.created) },
+    ];
 
     return (
         <>
             <Head title={t.nav.overview} />
             <OverviewPage
-                description={replica ? fill(o.line, { replica }) : o.lineUnknown}
+                description={o.description}
                 primary={
-                    <Link href="/queries/run" className={buttonVariants()}>
-                        {o.runQuery}
-                    </Link>
+                    <button type="button" className={buttonVariants()} onClick={() => router.reload()}>
+                        <RefreshCwIcon aria-hidden="true" />
+                        {o.refresh}
+                    </button>
                 }
                 stats={stats}
-                attention={{ items: attention, empty: o.allClear }}
+                attention={{ items: attention, empty: o.nothing }}
                 charts={[
                     {
-                        title: o.perHour,
-                        data: hourly,
-                        xKey: 'hour',
-                        series: [{ key: 'queries', label: o.queries }],
-                        summary: summary
-                            ? fill(o.perHourSummary, {
-                                  count: number(summary.queries),
-                                  peak: number(Math.max(0, ...hourly.map((hour) => hour.queries))),
-                              })
-                            : fill(o.readFailed, { part: o.parts.queries }),
-                        formatX: (hour) => shortTime(String(hour)),
+                        title: o.chart,
+                        description: o.chartDescription,
+                        kind: 'stacked-bars',
+                        data: cards.map((module) => ({
+                            module: module.definition,
+                            accepted: module.accepted,
+                            overridden: module.overridden,
+                        })),
+                        xKey: 'module',
+                        series: [
+                            { key: 'accepted', label: o.accepted },
+                            { key: 'overridden', label: o.overridden },
+                        ],
+                        summary:
+                            overview.cards.state === 'failed'
+                                ? fill(o.readFailed, { part: o.parts.cards })
+                                : cards.length === 0
+                                  ? o.chartEmpty
+                                  : fill(o.chartSummary, {
+                                        modules: number(cards.length),
+                                        cards: number(total.cards),
+                                        accepted: number(total.accepted),
+                                        overridden: number(total.overridden),
+                                    }),
+                        formatX: concept,
                     },
                 ]}
                 details={{
-                    status: {
-                        title: o.federation,
-                        link: { label: o.organisations, href: '/organisations' },
-                        children: status,
-                    },
+                    status: { title: o.lanes, children: lanes },
                     table: {
-                        title: o.recent,
-                        link: { label: o.viewAll, href: '/queries' },
+                        title: o.oldest,
                         children:
-                            overview.queries.state === 'failed' ? (
-                                <FailureNote failure={overview.queries.failure} />
+                            overview.attention.state === 'failed' ? (
+                                <FailureNote failure={overview.attention.failure} />
                             ) : (
                                 <DataTable
-                                    caption={o.recentCaption}
-                                    columns={recentColumns}
-                                    rows={overview.queries.value.recent}
-                                    rowId={(row) => row.id}
-                                    page={{ index: 0, size: 25, total: overview.queries.value.recent.length }}
+                                    caption={o.oldest}
+                                    columns={columns}
+                                    rows={executions}
+                                    rowId={(row) => row.uid}
+                                    page={{ index: 0, size: 25, total: executions.length }}
                                     sorting={[]}
                                     onSortingChange={() => undefined}
                                     onPageChange={() => undefined}
                                     empty={
-                                        <p className="py-6 text-center text-sm text-muted-foreground">{o.noQueries}</p>
+                                        <p className="py-6 text-center text-sm text-muted-foreground">{o.nothing}</p>
                                     }
                                 />
                             ),

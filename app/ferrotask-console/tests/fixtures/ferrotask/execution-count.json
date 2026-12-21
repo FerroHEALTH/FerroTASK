@@ -1,1 +1,7 @@
-{"measured_at":"2026-12-18T10:42:00Z","active":1284,"attention":3,"ended":212,"ended_since":"2026-12-18T00:00:00Z"}
+{
+    "measured_at": "2026-12-18T10:42:00Z",
+    "active": 1284,
+    "attention": 3,
+    "ended": 212,
+    "ended_since": "2026-12-18T00:00:00Z"
+}

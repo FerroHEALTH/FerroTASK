@@ -9,7 +9,7 @@ import type { Sibling } from '@/types/global';
 const NAMES: Record<FamilyProduct, string> = {
     ferrobridge: 'FerroBRIDGE',
     ferroehr: 'FerroEHR',
-    ferrotask: 'FerroTASK',
+    ferrofed: 'FerroFED',
     ferropix: 'FerroPIX',
     ferrosmart: 'FerroSMART',
     ferrotask: 'FerroTASK',

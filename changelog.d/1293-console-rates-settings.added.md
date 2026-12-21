@@ -1,1 +1,0 @@
-- The console's rates page charts each decision module's acceptance and override rate as a bar beside its figure, with the table of the same counts under it, and the settings overview says who may change what: which changes take effect at once and which wait for a second administrator, a clinical approver or the privacy officer.

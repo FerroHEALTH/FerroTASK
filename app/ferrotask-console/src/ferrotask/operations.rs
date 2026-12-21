@@ -53,8 +53,12 @@ impl Ferrotask {
     ///
     /// # Errors
     /// Returns the [`CallError`] of the call.
-    pub async fn execution_counts(&self, token: &AccessToken) -> Result<ExecutionCounts, CallError> {
-        self.read(token, &format!("{OPERATOR}/execution_count")).await
+    pub async fn execution_counts(
+        &self,
+        token: &AccessToken,
+    ) -> Result<ExecutionCounts, CallError> {
+        self.read(token, &format!("{OPERATOR}/execution_count"))
+            .await
     }
 
     /// The lanes' queues: the commit points, dispatch, deliveries, the
@@ -70,7 +74,11 @@ impl Ferrotask {
     ///
     /// # Errors
     /// Returns the [`CallError`] of the call.
-    pub async fn rates(&self, token: &AccessToken, sort: Sort<RateKey>) -> Result<RatePage, CallError> {
+    pub async fn rates(
+        &self,
+        token: &AccessToken,
+        sort: Sort<RateKey>,
+    ) -> Result<RatePage, CallError> {
         let query = url::form_urlencoded::Serializer::new(String::new())
             .extend_pairs(sort.pairs())
             .finish();

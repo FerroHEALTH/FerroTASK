@@ -34,8 +34,7 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
   - `writing-style.sh`, `readme-badges.sh`, `conformance.sh --check`,
     `conflict-markers.sh`, `test-timing.sh`, `test-files.sh`,
     `generated-files.sh`, `one-form.sh`, `renaming-import.sh`,
-    `design-record.sh`, `doc-length.sh`, `console-literals.sh` and
-    `ci-gates.sh`;
+    `design-record.sh`, `doc-length.sh` and `ci-gates.sh`;
   - `family-scripts.sh --check` over the "Family scripts" table of
     `docs/VERSIONS.md`;
   - on a pull request and in the merge queue, `crate-version-guard.sh` with
@@ -63,10 +62,11 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
   of those packages (`affected.sh`'s `e2e_packages`). A push to `main` and a
   dispatch run every lane over every package. The cargo tools are pinned in
   `docs/VERSIONS.md`.
-  `journeys` walks every page of the console in headless Chrome with
-  `FERROTASK_JOURNEYS=1`, at the Chrome for Testing release
-  `docs/VERSIONS.md` pins, when the change reaches `ferrotask-console`; a
-  merge group skips it.
+  `console` runs the console's Node lane (Vite Plus lint and format, the
+  type check, the unit tests, the build and npm audit) and its Playwright
+  screens, light and dark, desktop and phone, held to WCAG 2.2 AA by axe,
+  and uploads them as `console-screens`, when the change reaches
+  `ferrotask-console`; a merge group skips it.
 - **A merge-group run is light** (owner 2026-11-25, clippy again 2026-12-09,
   `.claude/memory/merge-queue-light.md`): `lint`, `guards`, `rustfmt`,
   `clippy` with and without every feature, `cargo-deny`, `vex`, and in
@@ -90,13 +90,6 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
   and on dispatch, each for a bounded time over the drafts' examples. It is
   the one job on a nightly toolchain, which cargo-fuzz needs, saves no
   cache, gates no merge, and uploads the input that reproduces a crash.
-- `.github/workflows/screenshots.yml`: the console's screenshots, every
-  page in the light and the dark theme at 1440 and 390 px in headless Chrome (Chrome for
-  Testing at the pin of `docs/VERSIONS.md`), on a pull request that changes
-  the console or the capture, and on dispatch. It uploads the images as an
-  artifact and writes to no branch; a maintainer commits them to
-  `docs/screenshots/console/`, which the console's suite holds to one light
-  and one dark image per shot. Informational: it gates no merge.
 - `.github/workflows/codeql.yml`: CodeQL over the `actions` and `rust`
   languages, on a push to `main`, weekly, and on a pull request that
   changes a workflow, an action or a Rust input; never on a merge group.

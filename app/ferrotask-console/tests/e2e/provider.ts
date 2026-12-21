@@ -13,8 +13,8 @@ import { createServer, type ServerResponse } from 'node:http';
 /** Where the provider listens; the console's `[oidc]` names the same address. */
 const ISSUER = 'http://127.0.0.1:18090';
 
-/** The scopes the operator is granted: the gateway's operator scope. */
-const SCOPE = 'openid __ferrotask.operator';
+/** The scopes the operator is granted: the operator API's read scope. */
+const SCOPE = 'openid user/admin-operator.r';
 
 const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const KID = 'screens';

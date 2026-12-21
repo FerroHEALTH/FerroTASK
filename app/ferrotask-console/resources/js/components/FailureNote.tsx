@@ -8,7 +8,7 @@ import { useConsoleMessages } from '@/lang';
 import { fill } from '@/lib/format';
 import type { Failure } from '@/types/view';
 
-/** A read of the gateway that failed, in words, with its status and code where the gateway sent them. */
+/** A read of FerroTASK that failed, in words, with its status and code where the server sent them. */
 export function FailureNote({ failure }: Readonly<{ failure: Failure }>) {
     const t = useConsoleMessages().failure;
     const detail = [

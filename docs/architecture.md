@@ -174,7 +174,7 @@ corpus is pinned by commit, and no moving tag or `latest` URL is used.
 | SMART App Launch | 2.2.0 (STU 2.2), <https://hl7.org/fhir/smart-app-launch/STU2.2/>, through `ferrohealth-smart` | the family's resource-server crate, which FerroSMART builds to that release |
 | PostgreSQL | 18 and 19 | the family's database lines: 19 the default, 18 the oldest the store runs on, refused below at connect and migrate |
 | Rust toolchain | as `docs/VERSIONS.md` pins it (1.100.1, MSRV 1.99, edition 2024) | the family toolchain rule |
-| FerroUI | `ferrohealth-ui`, pinned exactly | the family's console library, section 12 |
+| FerroUI | `@ferrohealth/ui`, pinned exactly | the family's console components, section 12 |
 | Family crates | as `docs/VERSIONS.md` pins them | section 24 |
 | Post-quantum algorithms | X25519MLKEM768 (RFC 10024) for every TLS 1.3 key exchange; ML-DSA-65+Ed25519, RFC 9980 algorithm ID 30, for FerroTASK's OpenPGP signatures through `ferrohealth-openpgp-pq`, pinned exactly; ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9964 §5) for JOSE through `ferrohealth-smart` | owner decision 17 and the family's choices, section 26 |
 
@@ -4271,7 +4271,7 @@ flowchart LR
 | Entity tags | a strong `ETag` on every record a client changes under `If-Match`, compared by the strong comparison | RFC 9110 §13.1.1 and §8.8.3.2; ITS-REST's weak `ETag` never matches under them (11.1, #760): FerroTASK's own decision |
 | CDS Hooks answers | `200` with an empty card list only for a completed evaluation with nothing fired; `503` with or without `Retry-After`, `401`, `403` or `500` for every failure, logged, a CDR `401` or `403` answered `403`; no `412`, since FerroTASK reads no FHIR; no `systemActions`; p99 400 ms at the service with the exchanged token cached in memory | CDS Hooks 2.0.1 (empty cards, 4xx and 5xx, "on the order of 500 ms"); `reliability.md` (11.2) |
 | Art 8 | every user-facing CDR read on a token issued for the user; background reads under FerroTASK's service identity, which must be bound by every restriction on the EHR whoever it names; A2b unavailable unless the CDR declares that (the capability `ferroehr-restriction-binds-system` in its SMART discovery document), read once the CDR is reached and re-checked periodically; worklist items re-checked under the user's token at list time; an A2b output only with every bound input present; a CDR `404` for the EHR read as absent inputs | EHDS Art 8; FerroEHR `access_eval/directive.rs` binds a system caller's reads by every restriction and `smart/discovery.rs` declares it (11.3, 9.1) |
-| Console | FerroUI, server-drawn; no direct identifier, no clinical value, no CDR or terminology error body (status, typed class and request id only) and no instance-to-patient resolution; its instance data, health data with no direct identifier, open to the operator role only and every view recorded as an access | owner decision 8; GDPR Recital 26, Art 4(15), 9; EHDS Art 2(2)(k), Annex II §3.2 (12, 13.3) |
+| Console | Laravel for Rust, Inertia and FerroUI; no direct identifier, no clinical value, no CDR or terminology error body (status, typed class and request id only) and no instance-to-patient resolution; its instance data, health data with no direct identifier, open to the operator role only and every view recorded as an access | owner decision 8; GDPR Recital 26, Art 4(15), 9; EHDS Art 2(2)(k), Annex II §3.2 (12, 13.3) |
 | Publication signing | the console authors `development` and `release_candidate` versions only, a modifier change a new load under the new identifier; a trusted signer signs a `published` definition outside FerroTASK with `ferrotask artefact sign`, verified at load against `[[keys.artefact_trust]]`, one section for plans and modules; its approver is no author `description` names | PROC 2.0.0 draft D9, `Inv_published_authenticated` and "Versioning"; where the signature is made is FerroTASK's own design (10.2, 12) |
 | Examples | vendored verbatim, kept out of the binary; FerroTASK's own conformance cases per rule of the drafts' Conformance chapters | owner decision 7 (14) |
 
@@ -4392,8 +4392,7 @@ crate already does. Versions are pinned in `docs/VERSIONS.md`.
 | `ferrohealth-usage-report` | FerroSYS | the FerroPULSE usage report |
 | `ferrohealth-perf` | FerroSYS | the perf gate against the previous release (section 16) |
 | `ferrohealth-smart` | FerroSMART | the SMART App Launch 2.2.0 resource server and its JWS verification, the CDS Hooks client profile `resource::cds_hooks` of section 11.2 (section 24.5), the RFC 7523 client assertion (`client::assertion`) FerroTASK authenticates with, and the RFC 8693 onward exchange of sections 9.5 and 11.3 |
-| `ferrohealth-session` | FerroSMART | the console's sign-in (section 12) |
-| `ferrohealth-ui` | FerroUI | the server-drawn console components, pinned exactly (section 12) |
+| `ferrohealth-session` | FerroSMART | the console's sign-in and server-side session (section 12) |
 
 ### 24.3 From FerroAUDIT
 

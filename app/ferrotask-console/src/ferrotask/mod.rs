@@ -293,6 +293,9 @@ mod tests {
         assert_eq!(FailureKind::Forbidden, failure.kind);
         assert_eq!(Some(403), failure.status);
         assert_eq!(Some("P-SCOPE"), failure.code.as_deref());
-        assert_eq!(FailureKind::Unreadable, CallError::Unreadable.failure().kind);
+        assert_eq!(
+            FailureKind::Unreadable,
+            CallError::Unreadable.failure().kind
+        );
     }
 }

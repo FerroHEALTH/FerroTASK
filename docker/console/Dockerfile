@@ -2,11 +2,13 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
 # The FerroTASK console image: one static binary on distroless static, per
-# platform, built the way docker/Dockerfile builds the server's. Nothing is
+# platform, with the page bundle and the views it reads from its working
+# directory, built the way docker/Dockerfile builds the server's. Nothing is
 # compiled here. The release lane builds and attests the musl binaries and
-# stages them under dist/<os>_<arch>/ferrotask-console before this file is
-# built for linux/amd64 and linux/arm64 (docs/release.md). .dockerignore
-# holds the build context to that one directory.
+# stages them under dist/<os>_<arch>/ferrotask-console, and the bundle and
+# views under dist/console/<os>_<arch>/, before this file is built for
+# linux/amd64 and linux/arm64 (docs/release.md). .dockerignore holds the
+# build context to dist/.
 #
 # Build from a staged dist/ tree, at the repository root:
 #   docker buildx build -f docker/console/Dockerfile --platform linux/arm64 .
@@ -23,12 +25,14 @@ ARG TARGETARCH
 
 # Root-owned, executable, and not writable by the runtime user.
 COPY --chmod=0555 dist/${TARGETOS}_${TARGETARCH}/ferrotask-console /usr/local/bin/ferrotask-console
+COPY --chmod=0555 dist/console/${TARGETOS}_${TARGETARCH}/public /app/public
+COPY --chmod=0555 dist/console/${TARGETOS}_${TARGETARCH}/resources /app/resources
+WORKDIR /app
 
-# The binary's own default is loopback, which no container can publish, so the
-# image default is every interface on the documented port. The configuration
-# key is `[server] listen`; every override is
-# FERROTASK_CONSOLE__<SECTION>__<KEY>.
-ENV FERROTASK_CONSOLE__SERVER__LISTEN=0.0.0.0:3000
+# Laravel for Rust's own default is loopback, which no container can
+# publish, so the image listens on every interface on the documented port;
+# the console's file is set as FERROTASK_CONSOLE__<SECTION>__<KEY>.
+ENV APP_ENV=production APP_DEBUG=false SERVER_HOST=0.0.0.0 SERVER_PORT=3000
 EXPOSE 3000/tcp
 
 # Numeric on purpose: the kubelet cannot resolve a user name against an image
@@ -36,21 +40,21 @@ EXPOSE 3000/tcp
 USER 65532:65532
 
 # The base has no shell and no HTTP client, so the binary probes itself:
-# `ferrotask-console healthcheck` asks the running console for
-# /health/readiness on loopback and exits 0 only on 200. Kubernetes ignores the instruction and keeps
+# `ferrotask-console healthcheck` asks the running console for /up on
+# loopback and exits 0 only on 200. Kubernetes ignores the instruction and keeps
 # its own probes.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD ["/usr/local/bin/ferrotask-console", "healthcheck"]
 
-# Exec form: the binary is PID 1 and receives SIGTERM itself.
+# Exec form: the binary is PID 1 and receives SIGTERM itself; with no
+# argument it serves.
 ENTRYPOINT ["/usr/local/bin/ferrotask-console"]
-CMD ["serve"]
 
 # Build-independent labels only. The release lane sets the version, revision
 # and created labels at build time and mirrors every label as an index
 # annotation, which is what GHCR reads for the package page.
 LABEL org.opencontainers.image.title="FerroTASK console" \
-      org.opencontainers.image.description="The FerroTASK operator console, drawn on the server with FerroUI, with no patient data" \
+      org.opencontainers.image.description="The FerroTASK operator console on Laravel for Rust, Inertia and React, with no patient data" \
       org.opencontainers.image.url="https://ferrotask.eu" \
       org.opencontainers.image.source="https://github.com/FerroHEALTH/FerroTASK" \
       org.opencontainers.image.vendor="Cadasto B.V." \

@@ -17,7 +17,7 @@ the architecture study.
   provides: the openEHR model, codecs and ITS-REST client (the published
   `openehr-*` crates), the system plumbing (`ferrohealth-config`, `-secret`,
   `-telemetry`, `-health`, `-server`, `-usage-report`), the authorization
-  (`ferrohealth-smart`), the console UI (`ferrohealth-ui`) and the audit
+  (`ferrohealth-smart`), the console UI (`@ferrohealth/ui`) and the audit
   senders (`ihe-atna`). Add a dependency through
   the root `Cargo.toml [workspace.dependencies]` table (`dep.workspace =
   true`), and verify its version against crates.io or docs.rs the day it is

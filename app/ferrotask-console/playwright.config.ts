@@ -3,8 +3,8 @@
 
 import { defineConfig, devices } from '@playwright/test';
 
-// The console over the stub gateway of `tests/e2e/gateway.ts`, which answers the invented fixtures
-// under `tests/fixtures/gateway/`, signed in at the loopback provider of `tests/e2e/provider.ts`.
+// The console over the stub server of `tests/e2e/ferrotask.ts`, which answers the invented fixtures
+// under `tests/fixtures/ferrotask/`, signed in at the loopback provider of `tests/e2e/provider.ts`.
 // It runs in CI only: no browser runs on a shared machine. The screenshots under `screens/` are
 // the pages a reviewer checks against the design, and the book's and the README's pictures.
 const OPERATOR = 'test-results/.auth/operator.json';
@@ -44,7 +44,7 @@ export default defineConfig({
             reuseExistingServer: false,
         },
         {
-            command: 'node tests/e2e/gateway.ts',
+            command: 'node tests/e2e/ferrotask.ts',
             url: 'http://127.0.0.1:18080/up',
             timeout: 30_000,
             reuseExistingServer: false,

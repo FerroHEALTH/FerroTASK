@@ -44,7 +44,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use ferrohealth_config::loader::Loader;
-use ferrohealth_config::units::Duration as Span;
+
 use ferrohealth_session::config::client::OidcSettings;
 use ferrohealth_session::config::oidc::OidcSection;
 use ferrohealth_session::config::session::{SessionSection, SessionSettings};
@@ -138,14 +138,14 @@ pub struct Ferrotask {
     /// REST API.
     pub base_url: String,
     /// How long one call to the server may take.
-    pub timeout: Span,
+    pub timeout: ferrohealth_config::units::Duration,
 }
 
 impl Default for Ferrotask {
     fn default() -> Self {
         Self {
             base_url: String::from("http://127.0.0.1:8080/"),
-            timeout: Span::from_secs(30),
+            timeout: ferrohealth_config::units::Duration::from_secs(30),
         }
     }
 }
@@ -319,14 +319,23 @@ mod tests {
     fn the_base_url_gains_its_closing_slash() {
         let settings = resolved("[ferrotask]\nbase_url = \"https://task.example.org/api\"\n")
             .expect("the file is valid");
-        assert_eq!("https://task.example.org/api/", settings.ferrotask.base.as_str());
+        assert_eq!(
+            "https://task.example.org/api/",
+            settings.ferrotask.base.as_str()
+        );
     }
 
     #[test]
     fn a_base_url_with_userinfo_is_refused() {
         let refused = resolved("[ferrotask]\nbase_url = \"https://a:b@task.example.org/\"\n");
         assert!(
-            matches!(refused, Err(Error::UrlShape { key: "ferrotask.base_url", .. })),
+            matches!(
+                refused,
+                Err(Error::UrlShape {
+                    key: "ferrotask.base_url",
+                    ..
+                })
+            ),
             "{refused:?}"
         );
     }
@@ -335,7 +344,12 @@ mod tests {
     fn a_zero_timeout_is_refused() {
         let refused = resolved("[ferrotask]\ntimeout = \"0s\"\n");
         assert!(
-            matches!(refused, Err(Error::Zero { key: "ferrotask.timeout" })),
+            matches!(
+                refused,
+                Err(Error::Zero {
+                    key: "ferrotask.timeout"
+                })
+            ),
             "{refused:?}"
         );
     }
@@ -367,7 +381,13 @@ mod tests {
     fn a_sign_in_without_a_launch_audience_is_refused() {
         let refused = resolved(OIDC);
         assert!(
-            matches!(refused, Err(Error::Launch { key: "oidc.launch.audience", .. })),
+            matches!(
+                refused,
+                Err(Error::Launch {
+                    key: "oidc.launch.audience",
+                    ..
+                })
+            ),
             "{refused:?}"
         );
     }
@@ -378,7 +398,13 @@ mod tests {
             "{OIDC}scopes = [\"openid\", \"patient/Task.rs\"]\n[oidc.launch]\naudience = \"https://task.example.org/\"\n"
         ));
         assert!(
-            matches!(refused, Err(Error::Launch { key: "oidc.scopes", .. })),
+            matches!(
+                refused,
+                Err(Error::Launch {
+                    key: "oidc.scopes",
+                    ..
+                })
+            ),
             "{refused:?}"
         );
     }
@@ -389,7 +415,13 @@ mod tests {
             "{OIDC}[oidc.launch]\naudience = \"https://task.example.org/\"\ntrusted_issuers = [\"https://other.example.org/\"]\n"
         ));
         assert!(
-            matches!(refused, Err(Error::Launch { key: "oidc.launch.trusted_issuers", .. })),
+            matches!(
+                refused,
+                Err(Error::Launch {
+                    key: "oidc.launch.trusted_issuers",
+                    ..
+                })
+            ),
             "{refused:?}"
         );
     }

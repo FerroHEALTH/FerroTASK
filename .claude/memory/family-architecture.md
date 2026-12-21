@@ -35,7 +35,7 @@ The rules that follow from it:
     a remote PDP) and `ferrohealth-session` (the console sign-in);
   - FerroAUDIT: `ihe-atna` (the whole audit trail: sending, forwarding and
     retrieving) and `ehds-logging` (the EHDS access record);
-  - FerroUI: `ferrohealth-ui` (every console);
+  - FerroUI: `@ferrohealth/ui` (every console);
   - FerroSYS: the system plumbing every product shares (`ferrohealth-secret`,
     `-config`, `-telemetry`, `-health`, `-server`, `-usage-report`: secrets and
     redaction, configuration, logging and OpenTelemetry, health, the HTTP

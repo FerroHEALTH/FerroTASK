@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: BUSL-1.1
 
 # The console the screens photograph: an invented site that runs two other
-# FerroHEALTH consoles, over the stub gateway of `gateway.ts` and signed in at
+# FerroHEALTH consoles, over the stub server of `ferrotask.ts` and signed in at
 # the loopback provider of `provider.ts`.
 
 [site]
-organisation = "Example Federation"
+organisation = "Example Hospital"
 profile_url = "http://127.0.0.1:18090/profile"
 time_zone = "Europe/Amsterdam"
 products = [
@@ -14,9 +14,8 @@ products = [
     { id = "ferropix", url = "http://127.0.0.1:8002/" },
 ]
 
-[gateway]
+[ferrotask]
 base_url = "http://127.0.0.1:18080/"
-admin_url = "http://127.0.0.1:18080/"
 
 [session]
 secure_cookie = false
@@ -31,4 +30,9 @@ revocation_endpoint = "http://127.0.0.1:18090/revoke"
 client_id = "ferrotask-console"
 redirect_uri = "http://127.0.0.1:8000/auth/callback"
 post_logout_redirect_uri = "http://127.0.0.1:8000/signed-out"
-scopes = ["openid", "__ferrotask.operator"]
+scopes = ["openid", "user/admin-operator.r"]
+# The loopback provider signs with ES256 (`provider.ts`).
+algorithms = ["ES256"]
+
+[oidc.launch]
+audience = "http://127.0.0.1:18080/"

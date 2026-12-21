@@ -77,6 +77,8 @@ pub struct Queues {
     pub held: i64,
     /// Dispatches due.
     pub dispatch_due: i64,
+    /// Dispatches open.
+    pub dispatch_open: i64,
     /// Event deliveries failing.
     pub deliveries_failing: i64,
     /// Journal entries not yet published.
@@ -85,6 +87,8 @@ pub struct Queues {
     pub timers_armed: i64,
     /// Timers overdue.
     pub timers_overdue: i64,
+    /// When the oldest overdue timer was due, as the server writes it.
+    pub oldest_overdue: Option<String>,
 }
 
 impl From<QueueReport> for Queues {
@@ -94,10 +98,12 @@ impl From<QueueReport> for Queues {
             commit_pending: report.commit_points.commit_pending,
             held: report.commit_points.held,
             dispatch_due: report.dispatch.due,
+            dispatch_open: report.dispatch.open,
             deliveries_failing: report.deliveries.failing,
             journal_unpublished: report.journal.unpublished,
             timers_armed: report.scheduler.armed,
             timers_overdue: report.scheduler.overdue,
+            oldest_overdue: report.scheduler.oldest_overdue,
         }
     }
 }

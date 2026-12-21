@@ -101,3 +101,17 @@ async fn an_unreachable_server_fails_every_part_and_still_draws_the_page() {
         .equals("overview.queues.state", "failed")
         .equals("overview.cards.state", "failed");
 }
+
+#[tokio::test]
+async fn the_first_answer_carries_the_page_as_plain_json() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    console.serve_fixtures().await.expect("the fixtures mount");
+    let page = console.app.get("/").cookie(SESSION_COOKIE, &session).await;
+    page.assert_ok();
+    let text = page.text();
+    assert!(
+        text.contains(r#""component":"Overview""#) && text.contains(r#""counts":{"state":"read""#),
+        "the release rehearsal reads the page from the document"
+    );
+}

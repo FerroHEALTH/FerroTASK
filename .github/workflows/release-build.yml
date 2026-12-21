@@ -71,6 +71,14 @@ jobs:
           target: ${{ inputs.target }}
           cache: "false"
 
+      # The console's page bundle is built with Node before its binary, and
+      # with no npm cache either.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ inputs.binary == 'ferrotask-console' }}
+        with:
+          node-version-file: app/ferrotask-console/.node-version
+          package-manager-cache: false
+
       # musl needs its C toolchain for the link step. Every target builds on a
       # runner of its own architecture: no cross toolchain, no emulation.
       - name: Install the musl toolchain

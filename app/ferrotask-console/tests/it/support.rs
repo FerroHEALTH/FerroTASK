@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 
-use app::config::{Config, Ferrotask as FerrotaskSection};
+use app::config::Config;
 use app::ferrotask::Ferrotask;
 use app::sign_in::sign_in;
 use ferrohealth_secret::secret_url::SecretUrl;
@@ -107,9 +107,9 @@ impl Console {
         };
         oidc.launch.audience = Some(base.clone());
         let config = Config {
-            ferrotask: FerrotaskSection {
+            ferrotask: app::config::Ferrotask {
                 base_url: base,
-                ..FerrotaskSection::default()
+                ..app::config::Ferrotask::default()
             },
             oidc: Some(oidc),
             session: SessionSection {
@@ -120,12 +120,9 @@ impl Console {
         };
         let settings = config.resolve()?;
         let sign_in = sign_in(&settings, Clock::system()).await?;
-        let app = app::testing::configure(
-            settings.site,
-            sign_in,
-            Ferrotask::new(&settings.ferrotask)?,
-        )
-        .create();
+        let app =
+            app::testing::configure(settings.site, sign_in, Ferrotask::new(&settings.ferrotask)?)
+                .create();
         Ok(Self {
             app,
             provider,
@@ -200,5 +197,10 @@ pub(crate) fn carried(response: &TestResponse) -> String {
         .iter()
         .map(|(name, value)| format!("{name}: {}", String::from_utf8_lossy(value.as_bytes())))
         .collect();
-    format!("{}\n{}\n{}", response.status(), headers.join("\n"), response.text())
+    format!(
+        "{}\n{}\n{}",
+        response.status(),
+        headers.join("\n"),
+        response.text()
+    )
 }

@@ -17,12 +17,16 @@
 #       the console to report it in `--version`.
 #   build.sh build <binary> <target>
 #       Builds <binary> for <target> with cargo auditable, --release and
-#       --locked, from the package its crate directory names.
+#       --locked, from the package its crate directory names. For the
+#       console it first builds the page bundle with `npm ci` and `npm run
+#       build` under app/ferrotask-console.
 #   build.sh package <binary> <tag> <target>
 #       Packages target/<target>/release/<binary>, stripped, with LICENSE,
-#       NOTICE and README.md as <binary>-<tag>-<target>.tar.gz, a flat
-#       archive, and writes its sha256sum beside it. It refuses a binary that
-#       does not carry the revision FERROTASK_GIT_SHA names.
+#       NOTICE and README.md as <binary>-<tag>-<target>.tar.gz, and writes
+#       its sha256sum beside it. The console's archive also holds public/
+#       (the page bundle) and resources/views/, which the binary reads from
+#       its working directory. It refuses a binary that does not carry the
+#       revision FERROTASK_GIT_SHA names, and a console without its bundle.
 #   build.sh sboms <binary> <tag> <target>
 #       Writes the two SBOMs of that tarball: the CycloneDX document of the
 #       binary's source graph (<binary>-<tag>-<target>.cdx.json) and the SPDX
@@ -32,7 +36,8 @@
 #   build.sh stage <binary> <dir> <tag>
 #       Stages the two musl binaries the binary's Dockerfile copies, from the
 #       tarballs under <dir>/amd64 and <dir>/arm64, as
-#       dist/linux_<arch>/<binary>.
+#       dist/linux_<arch>/<binary>, and the console's public/ and resources/
+#       as dist/console/linux_<arch>/ beside its binary.
 #   build.sh --self-test
 #       Proves package and stage offline over fixture binaries.
 #
@@ -96,6 +101,9 @@ revision() {
 build() {
   local name="$1" target="$2" crate
   crate="$(crate_dir "$name")"
+  if [[ "$name" == ferrotask-console ]]; then
+    (cd "$crate" && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
+  fi
   cargo auditable build --release --locked -p "${crate#app/}" --target "$target"
 }
 
@@ -112,15 +120,24 @@ package() {
   work="$(mktemp -d)"
   cp "$binary" "$work/$name"
   cp LICENSE NOTICE README.md "$work/"
+  local members=("$name" LICENSE NOTICE README.md)
+  if [[ "$name" == ferrotask-console ]]; then
+    [[ -f app/ferrotask-console/public/build/manifest.json ]] ||
+      die "app/ferrotask-console/public/build is missing: build the console first"
+    mkdir -p "$work/resources"
+    cp -R app/ferrotask-console/public "$work/public"
+    cp -R app/ferrotask-console/resources/views "$work/resources/views"
+    members+=(public resources)
+  fi
   # The release runners are Linux on the target's own architecture, where an
   # ELF binary is stripped; a rehearsal elsewhere, and the self-test's script
   # fixture, keep the file as built.
   if [[ "$(uname -s)" == Linux ]] && [[ "$(head -c 4 "$work/$name" | od -An -c | tr -d ' ')" == '177ELF' ]]; then
     strip "$work/$name"
   fi
-  # A flat archive: the image lane extracts the one member it needs by name,
-  # and an operator drops the binary where they want it.
-  tar -C "$work" -czf "$asset" "$name" LICENSE NOTICE README.md
+  # The binary at the top: the image lane extracts the members it needs by
+  # name, and an operator drops the binary where they want it.
+  tar -C "$work" -czf "$asset" "${members[@]}"
   rm -r "$work"
   # The bare filename, so `sha256sum -c` works wherever the two files land.
   sha "$asset" >"${asset}.sha256sum"
@@ -169,6 +186,13 @@ stage() {
     tar -C "dist/linux_${arch}" -xzf "$tarball" "$name"
     [[ -x "dist/linux_${arch}/$name" ]] || die "dist/linux_${arch}/$name is not executable"
     echo "staged dist/linux_${arch}/$name from $tarball"
+    if [[ "$name" == ferrotask-console ]]; then
+      mkdir -p "dist/console/linux_${arch}"
+      tar -C "dist/console/linux_${arch}" -xzf "$tarball" public resources
+      [[ -f "dist/console/linux_${arch}/public/build/manifest.json" ]] ||
+        die "$tarball holds no page bundle"
+      echo "staged dist/console/linux_${arch}/{public,resources} from $tarball"
+    fi
   done
 }
 
@@ -242,6 +266,13 @@ self_test() {
   printf '#!/bin/sh\necho console fixture %s\n' "$commit" >"$tmp/repo/target/x86_64-unknown-linux-musl/release/ferrotask-console"
   cp "$tmp/repo/target/x86_64-unknown-linux-musl/release/ferrotask-console" "$tmp/repo/target/aarch64-unknown-linux-musl/release/ferrotask-console"
   chmod +x "$tmp/repo/target/"*/release/ferrotask-console
+  if (cd "$tmp/repo" && GITHUB_ENV="" FERROTASK_GIT_SHA="$commit" bash "$self" package ferrotask-console v9.9.9 x86_64-unknown-linux-musl) >/dev/null 2>&1; then
+    echo "self-test: a console without its page bundle was accepted" >&2
+    failures=1
+  fi
+  mkdir -p "$tmp/repo/app/ferrotask-console/public/build" "$tmp/repo/app/ferrotask-console/resources/views"
+  printf '{}\n' >"$tmp/repo/app/ferrotask-console/public/build/manifest.json"
+  printf 'fixture\n' >"$tmp/repo/app/ferrotask-console/resources/views/app.html"
   (
     cd "$tmp/repo"
     GITHUB_ENV="" FERROTASK_GIT_SHA="$commit" bash "$self" package ferrotask-console v9.9.9 x86_64-unknown-linux-musl >/dev/null
@@ -250,8 +281,8 @@ self_test() {
     echo "self-test: packaging the console was refused" >&2
     failures=1
   }
-  if [[ "$(tar -tzf "$tmp/repo/ferrotask-console-v9.9.9-x86_64-unknown-linux-musl.tar.gz" | sort | tr '\n' ' ')" != "LICENSE NOTICE README.md ferrotask-console " ]]; then
-    echo "self-test: the console tarball is not the flat four-member archive" >&2
+  if [[ "$(tar -tzf "$tmp/repo/ferrotask-console-v9.9.9-x86_64-unknown-linux-musl.tar.gz" | grep -v '/$' | sort | tr '\n' ' ')" != "LICENSE NOTICE README.md ferrotask-console public/build/manifest.json resources/views/app.html " ]]; then
+    echo "self-test: the console tarball does not hold the binary, its bundle and its views" >&2
     failures=1
   fi
   mv "$tmp/repo/ferrotask-console-v9.9.9-x86_64-unknown-linux-musl.tar.gz" "$tmp/repo/in/amd64/"
@@ -262,6 +293,10 @@ self_test() {
   }
   [[ -x "$tmp/repo/dist/linux_amd64/ferrotask-console" && -x "$tmp/repo/dist/linux_arm64/ferrotask-console" ]] || {
     echo "self-test: a platform console binary was not staged" >&2
+    failures=1
+  }
+  [[ -f "$tmp/repo/dist/console/linux_arm64/public/build/manifest.json" && -f "$tmp/repo/dist/console/linux_amd64/resources/views/app.html" ]] || {
+    echo "self-test: the console's bundle and views were not staged" >&2
     failures=1
   }
   local status=0

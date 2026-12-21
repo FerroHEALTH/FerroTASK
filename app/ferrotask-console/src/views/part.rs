@@ -27,7 +27,11 @@ pub enum Part<T> {
 impl<T> Part<T> {
     /// The part of a read that answered `result`; a failure is logged once,
     /// by its kind and status, under `what`.
-    pub fn of<U>(what: &'static str, result: Result<U, CallError>, view: impl FnOnce(U) -> T) -> Self {
+    pub fn of<U>(
+        what: &'static str,
+        result: Result<U, CallError>,
+        view: impl FnOnce(U) -> T,
+    ) -> Self {
         match result {
             Ok(read) => Self::Read { value: view(read) },
             Err(error) => {

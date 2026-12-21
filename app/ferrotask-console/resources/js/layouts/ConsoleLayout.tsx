@@ -11,25 +11,7 @@ import {
     toast,
 } from '@ferrohealth/ui';
 import { Link, router, usePage } from '@inertiajs/react';
-import {
-    Building2Icon,
-    FileCodeIcon,
-    FileCogIcon,
-    FileJsonIcon,
-    HistoryIcon,
-    KeyRoundIcon,
-    LayoutGridIcon,
-    LifeBuoyIcon,
-    NetworkIcon,
-    PlugIcon,
-    ScrollTextIcon,
-    ServerIcon,
-    SettingsIcon,
-    ShieldAlertIcon,
-    ShieldCheckIcon,
-    SlidersHorizontalIcon,
-    TerminalIcon,
-} from 'lucide-react';
+import { LayoutGridIcon, LifeBuoyIcon, SlidersHorizontalIcon } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 
 import { languages, useConsoleMessages } from '@/lang';
@@ -54,110 +36,13 @@ function useNav(url: string): NavGroup[] {
     const t = useConsoleMessages().nav;
     return [
         {
-            label: t.overview,
+            label: t.operate,
             items: [
                 {
                     title: t.overview,
                     href: '/',
                     icon: <LayoutGridIcon aria-hidden="true" />,
                     isActive: within(url, '/'),
-                },
-                {
-                    title: t.topology,
-                    href: '/topology',
-                    icon: <NetworkIcon aria-hidden="true" />,
-                    isActive: within(url, '/topology'),
-                },
-                {
-                    title: t.integrity,
-                    href: '/integrity',
-                    icon: <ShieldAlertIcon aria-hidden="true" />,
-                    isActive: within(url, '/integrity'),
-                },
-            ],
-        },
-        {
-            label: t.federation,
-            items: [
-                {
-                    title: t.organisations,
-                    href: '/organisations',
-                    icon: <Building2Icon aria-hidden="true" />,
-                    isActive: within(url, '/organisations'),
-                },
-                {
-                    title: t.allNodes,
-                    href: '/nodes',
-                    icon: <ServerIcon aria-hidden="true" />,
-                    isActive: within(url, '/nodes'),
-                },
-                {
-                    title: t.services,
-                    href: '/services',
-                    icon: <PlugIcon aria-hidden="true" />,
-                    isActive: within(url, '/services'),
-                },
-                {
-                    title: t.consent,
-                    href: '/consent',
-                    icon: <ShieldCheckIcon aria-hidden="true" />,
-                    isActive: within(url, '/consent'),
-                },
-                {
-                    title: t.audit,
-                    href: '/audit',
-                    icon: <ScrollTextIcon aria-hidden="true" />,
-                    isActive: within(url, '/audit'),
-                },
-            ],
-        },
-        {
-            label: t.queries,
-            items: [
-                {
-                    title: t.queryConsole,
-                    href: '/queries/run',
-                    icon: <TerminalIcon aria-hidden="true" />,
-                    isActive: within(url, '/queries/run'),
-                },
-                {
-                    title: t.queryLog,
-                    href: '/queries',
-                    icon: <HistoryIcon aria-hidden="true" />,
-                    isActive: within(url, '/queries') && !within(url, '/queries/run'),
-                },
-                {
-                    title: t.storedQueries,
-                    href: '/stored-queries',
-                    icon: <FileCodeIcon aria-hidden="true" />,
-                    isActive: within(url, '/stored-queries'),
-                },
-            ],
-        },
-        {
-            label: t.gateway,
-            items: [
-                {
-                    title: t.configuration,
-                    icon: <FileCogIcon aria-hidden="true" />,
-                    isActive: within(url, '/revisions') || within(url, '/resources'),
-                    defaultOpen: within(url, '/revisions') || within(url, '/resources'),
-                    items: [
-                        { title: t.revisions, href: '/revisions', isActive: within(url, '/revisions') },
-                        { title: t.resources, href: '/resources', isActive: within(url, '/resources') },
-                    ],
-                },
-                {
-                    title: t.trust,
-                    href: '/trust',
-                    icon: <KeyRoundIcon aria-hidden="true" />,
-                    isActive: within(url, '/trust'),
-                },
-                {
-                    title: t.selfDescription,
-                    href: '/self-description',
-                    icon: <FileJsonIcon aria-hidden="true" />,
-                    isActive: within(url, '/self-description'),
                 },
             ],
         },
@@ -180,7 +65,6 @@ function useCommands(nav: readonly NavGroup[]): CommandSection[] {
         {
             heading: t.help,
             entries: [
-                { id: '/settings', title: t.settings, href: '/settings', icon: <SettingsIcon aria-hidden="true" /> },
                 {
                     id: '/preferences',
                     title: t.preferences,
@@ -216,9 +100,8 @@ export function ConsoleLayout({ crumbs = [], children }: Readonly<{ crumbs?: Fra
                 organisation={site?.organisation ?? ''}
                 nav={nav}
                 links={{
-                    settingsHref: '/settings',
                     helpHref: '/help',
-                    active: within(page.url, '/settings') ? 'settings' : within(page.url, '/help') ? 'help' : undefined,
+                    active: within(page.url, '/help') ? 'help' : undefined,
                 }}
                 account={{
                     viewer: operator
