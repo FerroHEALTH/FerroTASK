@@ -22,7 +22,7 @@ const answers = new Map<string, string>([
     [`GET ${OPERATOR}/execution_count`, 'execution-count.json'],
     [`GET ${OPERATOR}/work_plan_execution`, 'executions-attention.json'],
     [`GET ${OPERATOR}/queue`, 'queue.json'],
-    [`GET ${OPERATOR}/acceptance_rate`, 'acceptance-rate.json'],
+    [`GET ${OPERATOR}/daily_count`, 'daily-count.json'],
 ]);
 
 const server = createServer((request, response) => {

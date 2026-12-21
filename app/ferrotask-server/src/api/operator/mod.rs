@@ -14,6 +14,7 @@
 //! their one address in the REST API. `openapi-operator.json` beside the
 //! crate describes the routes, and the `api` tests hold the two equal.
 
+pub mod attention;
 pub mod governance;
 pub mod project;
 pub mod record;
@@ -79,9 +80,10 @@ pub const READ_HISTORY: Admits = Admits {
 };
 
 /// What every operator route admits, one entry per route.
-pub const QUERIES: [Admits; 9] = [
+pub const QUERIES: [Admits; 10] = [
     LIST_EXECUTIONS,
     governance::COUNT_EXECUTIONS,
+    governance::COUNT_DAYS,
     GET_EXECUTION,
     READ_HISTORY,
     governance::LIST_DEPLOYMENTS,
@@ -128,6 +130,12 @@ pub fn routes() -> Routes {
             "/execution_count",
             "count_executions",
             governance::count_executions,
+        )
+        .route(
+            &http::Method::GET,
+            "/daily_count",
+            "count_days",
+            governance::count_days,
         )
         .route(
             &http::Method::GET,
@@ -351,6 +359,8 @@ pub async fn list(
         )
         .await
         .map_err(|error| ApiError::store(&error))?;
+        let ids: Vec<Uuid> = rows.iter().map(|row| row.place.execution_id).collect();
+        let mut attended = attention::read(&mut conn, &ids).await?;
         drop(conn);
         let key_ids: Vec<Uuid> = rows.iter().filter_map(|row| row.key_id).collect();
         let keys = api.held_keys(&key_ids).await?;
@@ -358,6 +368,7 @@ pub async fn list(
         let next = rows.last().map(|row| row.place);
         let (mut executions, mut ehrs) = (Vec::with_capacity(rows.len()), BTreeSet::new());
         for row in rows {
+            let execution_id = row.place.execution_id;
             let key = match row.key_id {
                 // NOTE: docs/architecture.md section 8.5: an erased subject's instance has no key, so it reads as absent.
                 Some(key_id) => match keys.open(key_id, &mut ehrs) {
@@ -373,7 +384,7 @@ pub async fn list(
             if let Some(ehr) = &record.ehr_id {
                 ehrs.insert(ehr.value().to_owned());
             }
-            executions.push(project::summary(&record));
+            executions.push(project::summary(&record, attended.remove(&execution_id)));
         }
         let delivered = executions.len();
         Ok(Viewed {

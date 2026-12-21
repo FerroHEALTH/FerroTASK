@@ -67,6 +67,7 @@ pub mod codes;
 pub mod commit;
 pub mod contest;
 pub mod control;
+pub mod daily;
 pub mod decision;
 pub mod deployment;
 pub mod dispatch;

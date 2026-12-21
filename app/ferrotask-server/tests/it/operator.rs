@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ehds_logging::category::Category;
+use ferrotask_operator_api::execution::{Attention, AttentionCondition, AttentionTask};
 use ferrotask_operator_api::settings::rights::Role;
 use ferrotask_server::api::error::ApiError;
 use ferrotask_server::api::operator::project;
@@ -225,7 +226,7 @@ fn an_execution_document_keeps_the_section_12_attributes_and_nothing_else() {
             group["added_items"].clone()
         )
     );
-    let summary = serde_json::to_value(project::summary(&work_plan())).unwrap();
+    let summary = serde_json::to_value(project::summary(&work_plan(), None)).unwrap();
     clean(&summary, "");
     assert_eq!(
         BTreeSet::from(["created_time", "definition", "status", "uid"]),
@@ -235,6 +236,24 @@ fn an_execution_document_keeps_the_section_12_attributes_and_nothing_else() {
             .keys()
             .map(String::as_str)
             .collect()
+    );
+    let attended = serde_json::to_value(project::summary(
+        &work_plan(),
+        Some(Attention {
+            condition: AttentionCondition::TaskFailed,
+            since: None,
+            task: Some(AttentionTask {
+                item_id: String::from("t1"),
+                name: String::from("Check fluid balance"),
+                due_time: Some(String::from("2026-03-01T08:30:00Z")),
+            }),
+        }),
+    ))
+    .unwrap();
+    clean(&attended, "");
+    assert_eq!(
+        json!({"condition": "task_failed", "task": {"item_id": "t1", "name": "Check fluid balance", "due_time": "2026-03-01T08:30:00Z"}}),
+        attended["attention"]
     );
 }
 

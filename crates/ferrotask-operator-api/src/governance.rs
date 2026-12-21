@@ -228,6 +228,41 @@ pub struct ArtefactRate {
     pub overridden: i64,
 }
 
+/// The most days one reading of the daily counts covers.
+pub const MAX_DAYS: u16 = 90;
+
+/// The counts of each of the last days, read at one instant by the database
+/// clock, each day a calendar day in the deployment's time zone; it names
+/// no execution, commit point or card.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DailyCounts {
+    /// The instant of the reading, RFC 3339 in UTC.
+    pub measured_at: String,
+    /// The IANA time zone the days are counted in: `locale.time_zone`, or
+    /// `UTC` while it is not set.
+    pub time_zone: String,
+    /// One entry per day, oldest first, today last.
+    pub days: Vec<DayCount>,
+}
+
+/// What happened on one day.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DayCount {
+    /// The calendar day, `YYYY-MM-DD`.
+    pub day: String,
+    /// The work plan executions created that day, of the subjects not
+    /// erased.
+    pub started: i64,
+    /// The commit points committed to the CDR that day.
+    pub committed: i64,
+    /// The CDS Hooks cards issued that day.
+    pub cards: i64,
+    /// The cards issued that day with an `accepted` feedback item.
+    pub accepted: i64,
+}
+
 /// One page of the operator actions, newest first.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

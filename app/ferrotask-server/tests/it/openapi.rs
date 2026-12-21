@@ -313,6 +313,10 @@ fn each_operator_document_schema_has_exactly_the_members_its_type_writes() {
         ("ExecutionPage", fields::<execution::ExecutionPage>()),
         ("ExecutionSummary", fields::<execution::ExecutionSummary>()),
         ("ExecutionCounts", fields::<execution::ExecutionCounts>()),
+        ("Attention", fields::<execution::Attention>()),
+        ("AttentionTask", fields::<execution::AttentionTask>()),
+        ("DailyCounts", fields::<governance::DailyCounts>()),
+        ("DayCount", fields::<governance::DayCount>()),
         (
             "WorkPlanExecution",
             fields::<execution::WorkPlanExecution>(),
@@ -551,6 +555,28 @@ fn the_waiting_commit_states_are_the_ones_the_document_names() {
         assert_eq!(
             serde_json::json!(state.as_str()),
             serde_json::to_value(state).unwrap()
+        );
+    }
+}
+
+#[test]
+fn the_attention_conditions_are_the_ones_the_document_names_in_their_order() {
+    use ferrotask_operator_api::execution::AttentionCondition;
+    let [_, (_, document, _)] = surfaces();
+    let named: Vec<&str> = AttentionCondition::ALL
+        .map(AttentionCondition::as_str)
+        .to_vec();
+    let listed: Vec<&str> = document["components"]["schemas"]["AttentionCondition"]["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|condition| condition.as_str().unwrap())
+        .collect();
+    assert_eq!(named, listed);
+    for condition in AttentionCondition::ALL {
+        assert_eq!(
+            serde_json::json!(condition.as_str()),
+            serde_json::to_value(condition).unwrap()
         );
     }
 }

@@ -54,6 +54,7 @@ use crate::seal::{Column, SealError, SubjectKey};
 use crate::transition::Recording;
 
 mod append;
+pub mod attention;
 mod codec;
 mod expected;
 pub(crate) mod head;

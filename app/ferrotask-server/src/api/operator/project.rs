@@ -9,7 +9,7 @@
 //! the record holds.
 
 use ferrotask_operator_api::execution::{
-    Code, ExecutionSummary, Hold, ItemExecution, ItemKind, Proposal, TaskPlanExecution,
+    Attention, Code, ExecutionSummary, Hold, ItemExecution, ItemKind, Proposal, TaskPlanExecution,
     WorkPlanExecution,
 };
 use ferrotask_operator_api::history::{EventClass, HistoryEvent};
@@ -28,16 +28,19 @@ fn instant(time: Option<&Iso8601DateTime>) -> Option<String> {
     time.map(|time| time.value.clone())
 }
 
-/// The listing entry of the work plan execution `record`.
+/// The listing entry of the work plan execution `record`, with what it
+/// needs `attention` for.
 #[must_use]
 pub fn summary(
     record: &openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution,
+    attention: Option<Attention>,
 ) -> ExecutionSummary {
     ExecutionSummary {
         uid: record.uid.value().to_owned(),
         definition: record.definition.value.clone(),
         status: record.status.as_str().to_owned(),
         created_time: record.created_time.value.clone(),
+        attention,
     }
 }
 

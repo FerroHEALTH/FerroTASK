@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The reads of the operations pages over the operator API: the executions,
-//! their counts, the queues and the acceptance rates.
+//! their counts, the queues and the counts of each of the last days.
 
 use ferrotask_operator_api::execution::{ExecutionCounts, ExecutionPage};
-use ferrotask_operator_api::governance::{QueueReport, RatePage};
+use ferrotask_operator_api::governance::{DailyCounts, QueueReport};
 use ferrotask_operator_api::paths::OPERATOR;
-use ferrotask_operator_api::sort::{ExecutionKey, RateKey, Sort};
+use ferrotask_operator_api::sort::{ExecutionKey, Sort};
 
 use super::{AccessToken, CallError, Ferrotask, MAX_FETCH};
 
@@ -70,19 +70,16 @@ impl Ferrotask {
         self.read(token, &format!("{OPERATOR}/queue")).await
     }
 
-    /// The cards each decision module issued and the feedback they drew.
+    /// What happened on each of the last `days` days, today included.
     ///
     /// # Errors
     /// Returns the [`CallError`] of the call.
-    pub async fn rates(
+    pub async fn daily_counts(
         &self,
         token: &AccessToken,
-        sort: Sort<RateKey>,
-    ) -> Result<RatePage, CallError> {
-        let query = url::form_urlencoded::Serializer::new(String::new())
-            .extend_pairs(sort.pairs())
-            .finish();
-        self.read(token, &format!("{OPERATOR}/acceptance_rate?{query}"))
+        days: u16,
+    ) -> Result<DailyCounts, CallError> {
+        self.read(token, &format!("{OPERATOR}/daily_count?days={days}"))
             .await
     }
 }

@@ -676,6 +676,60 @@
           }
         }
       }
+    },
+    "/daily_count": {
+      "get": {
+        "operationId": "count_days",
+        "summary": "Count what happened on each of the last days",
+        "description": "The executions created, the commit points committed and the cards issued and accepted on each of the last days, today included, each a calendar day in locale.time_zone, or in UTC while it is not set. The counts name no execution, so the read writes no access record.",
+        "tags": [
+          "governance"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-operator.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "description": "The days counted, today included, from 1 to 90; seven when absent. Any other value is refused with 400.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The counts of each day.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyCounts"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1078,6 +1132,9 @@
             "type": "string",
             "format": "date-time",
             "description": "When it was created."
+          },
+          "attention": {
+            "$ref": "#/components/schemas/Attention"
           }
         }
       },
@@ -1934,13 +1991,15 @@
       "ExecutionCounts": {
         "type": "object",
         "additionalProperties": false,
-        "description": "The counts the executions list leads with. An execution needs attention while a point it commits is held or in commit pending, or, while it has not ended, a timer of it is overdue, one of its items is failed and not retried, or a proposal of it is pending. An execution whose subject was erased is not counted.",
+        "description": "The counts the executions list leads with. An execution needs attention while a point it commits is held or in commit pending, or, while it has not ended, a timer of it is overdue, one of its items is failed and not retried, or a proposal of it is pending. An execution whose subject was erased is not counted. A task of an erased subject is not counted.",
         "required": [
           "measured_at",
           "active",
           "attention",
           "ended",
-          "ended_since"
+          "ended_since",
+          "open_tasks",
+          "unclaimed_tasks"
         ],
         "properties": {
           "measured_at": {
@@ -1967,8 +2026,141 @@
             "type": "string",
             "format": "date-time",
             "description": "The instant the ended count starts at, in UTC."
+          },
+          "open_tasks": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The open tasks of the executions in active: the task executions in available, underway or suspended."
+          },
+          "unclaimed_tasks": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The open tasks in available with no owner: offered, not claimed."
           }
         }
+      },
+      "Attention": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "What the execution needs attention for: the first of its conditions in the order of AttentionCondition, the oldest within it. Absent while it needs none.",
+        "required": [
+          "condition"
+        ],
+        "properties": {
+          "condition": {
+            "$ref": "#/components/schemas/AttentionCondition"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Since when the condition holds, in UTC, where the store records it: the creation of the oldest commit point waiting, or the due instant of the oldest overdue timer."
+          },
+          "task": {
+            "$ref": "#/components/schemas/AttentionTask"
+          }
+        }
+      },
+      "AttentionTask": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The task the condition is about.",
+        "required": [
+          "item_id",
+          "name"
+        ],
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "description": "The plan item it executes."
+          },
+          "name": {
+            "type": "string",
+            "description": "The item's name in the work plan definition."
+          },
+          "due_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it is due, in UTC."
+          }
+        }
+      },
+      "DailyCounts": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The counts of each of the last days, read at one instant by the database clock, each a calendar day in the deployment's time zone. They name no execution, commit point or card.",
+        "required": [
+          "measured_at",
+          "time_zone",
+          "days"
+        ],
+        "properties": {
+          "measured_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The database clock's instant of the reading."
+          },
+          "time_zone": {
+            "type": "string",
+            "description": "The IANA time zone the days are counted in: locale.time_zone, or UTC while it is not set."
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DayCount"
+            },
+            "description": "One entry per day, oldest first, today last."
+          }
+        }
+      },
+      "DayCount": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "What happened on one day.",
+        "required": [
+          "day",
+          "started",
+          "committed",
+          "cards",
+          "accepted"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "description": "The calendar day."
+          },
+          "started": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The work plan executions created that day, of the subjects not erased."
+          },
+          "committed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The commit points committed to the CDR that day."
+          },
+          "cards": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The CDS Hooks cards issued that day."
+          },
+          "accepted": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The cards issued that day with an accepted feedback item."
+          }
+        }
+      },
+      "AttentionCondition": {
+        "type": "string",
+        "enum": [
+          "commit_held",
+          "commit_pending",
+          "task_failed",
+          "timer_overdue",
+          "proposal_pending"
+        ],
+        "description": "Why the execution needs attention, in the order a listing picks the first that holds: a commit point held by a halt, a commit point in commit pending, a failed task no retry answers, an overdue timer, a pending PROPOSAL."
       }
     }
   }

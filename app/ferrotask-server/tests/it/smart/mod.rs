@@ -217,6 +217,7 @@ async fn serve(keys: &[&AssertionKey], extra: &str, base: &str) -> Api {
         )
         .route("/ferrotask/operator/v1/work_plan_execution", get(whoami))
         .route("/ferrotask/operator/v1/execution_count", get(whoami))
+        .route("/ferrotask/operator/v1/daily_count", get(whoami))
         .route("/ferrotask/operator/v1/deployment", get(whoami))
         .route("/ferrotask/operator/v1/queue", get(whoami))
         .route("/ferrotask/operator/v1/commit_point", get(whoami))
@@ -603,8 +604,9 @@ async fn an_operator_instance_view_needs_admin_operator_read_and_the_operator_ro
 }
 
 /// The operator reads that show no instance.
-const GOVERNANCE: [&str; 6] = [
+const GOVERNANCE: [&str; 7] = [
     "/ferrotask/operator/v1/execution_count",
+    "/ferrotask/operator/v1/daily_count",
     "/ferrotask/operator/v1/deployment",
     "/ferrotask/operator/v1/queue",
     "/ferrotask/operator/v1/commit_point",

@@ -3,13 +3,11 @@
 
 import {
     buttonVariants,
-    DataTable,
     DefinitionList,
     OverviewPage,
     StatusBadge,
     useFormat,
     type AttentionItem,
-    type DataTableColumn,
     type OverviewStats,
 } from '@ferrohealth/ui';
 import { Head, router } from '@inertiajs/react';
@@ -20,7 +18,7 @@ import { useConsoleMessages } from '@/lang';
 import { concept } from '@/lib/definition';
 import { fill } from '@/lib/format';
 import type { FrameProps } from '@/types/global';
-import type { Counts, Execution, Failure, ModuleCards, Part, Queues } from '@/types/view';
+import type { Counts, Day, Execution, Failure, Part, Queues } from '@/types/view';
 
 /** The Overview's props (`views::overview::Overview`). */
 type Props = {
@@ -28,27 +26,30 @@ type Props = {
         counts: Part<Counts>;
         attention: Part<Execution[]>;
         queues: Part<Queues>;
-        cards: Part<ModuleCards[]>;
+        days: Part<Day[]>;
+        period: number;
     };
 };
 
-/** The executions running now, what needs the operator, cards per decision module, the lanes and the oldest executions that need attention. */
+/** The periods the chart offers, in days (`handlers::overview::PERIODS`). */
+const PERIODS = [7, 30, 90] as const;
+
+/** The conditions that stop work, drawn in the destructive tone; the rest wait. */
+const STOPPING = new Set(['commit_held', 'task_failed']);
+
+/** A day as an instant at its noon in UTC, so no reader's zone moves it to another date. */
+const noon = (date: string) => `${date}T12:00:00Z`;
+
+/** What needs the operator, the executions running and their open tasks, today's cards, executions started per day and the lanes' health. */
 export default function Overview({ overview }: Readonly<Props>) {
     const t = useConsoleMessages();
     const o = t.overview;
-    const { number, moment } = useFormat();
+    const { number, moment, dayMonth, shortTime } = useFormat();
     const counts = overview.counts.state === 'read' ? overview.counts.value : null;
     const queues = overview.queues.state === 'read' ? overview.queues.value : null;
-    const cards = overview.cards.state === 'read' ? overview.cards.value : [];
+    const days = overview.days.state === 'read' ? overview.days.value : [];
     const executions = overview.attention.state === 'read' ? overview.attention.value : [];
-    const total = cards.reduce(
-        (sum, module) => ({
-            cards: sum.cards + module.cards,
-            accepted: sum.accepted + module.accepted,
-            overridden: sum.overridden + module.overridden,
-        }),
-        { cards: 0, accepted: 0, overridden: 0 },
-    );
+    const today = days.at(-1);
 
     const failed = (part: string, failure: Failure): AttentionItem => ({
         id: `failed-${part}`,
@@ -62,68 +63,79 @@ export default function Overview({ overview }: Readonly<Props>) {
         ['counts', overview.counts],
         ['attention', overview.attention],
         ['queues', overview.queues],
-        ['cards', overview.cards],
+        ['days', overview.days],
     ] as const;
+    const lanes: AttentionItem[] = queues
+        ? [
+              ...(queues.held > 0
+                  ? [
+                        {
+                            id: 'held',
+                            title: fill(o.heldCommits, { count: number(queues.held) }),
+                            meta: o.heldCommitsMeta,
+                            tone: 'bad' as const,
+                            state: o.held,
+                            href: '/',
+                        },
+                    ]
+                  : []),
+              ...(queues.timersOverdue > 0
+                  ? [
+                        {
+                            id: 'timers',
+                            title: fill(o.overdueTimers, { count: number(queues.timersOverdue) }),
+                            meta: queues.oldestOverdue
+                                ? fill(o.overdueTimersMeta, { when: moment(queues.oldestOverdue) })
+                                : undefined,
+                            tone: 'warn' as const,
+                            state: o.behind,
+                            href: '/',
+                        },
+                    ]
+                  : []),
+              ...(queues.deliveriesFailing > 0
+                  ? [
+                        {
+                            id: 'deliveries',
+                            title: fill(o.failingDeliveries, { count: number(queues.deliveriesFailing) }),
+                            meta: o.failingDeliveriesMeta,
+                            tone: 'warn' as const,
+                            state: o.failing,
+                            href: '/',
+                        },
+                    ]
+                  : []),
+              ...(queues.journalUnpublished > 0
+                  ? [
+                        {
+                            id: 'journal',
+                            title: fill(o.unpublishedJournal, { count: number(queues.journalUnpublished) }),
+                            meta: o.unpublishedJournalMeta,
+                            tone: 'warn' as const,
+                            state: o.waiting,
+                            href: '/',
+                        },
+                    ]
+                  : []),
+          ]
+        : [];
+    const attended = (execution: Execution): AttentionItem => {
+        const condition = execution.attention?.condition ?? '';
+        const where = { definition: concept(execution.definition), execution: execution.uid.slice(0, 8) };
+        const due = execution.attention?.due;
+        return {
+            id: `execution-${execution.uid}`,
+            title: execution.attention?.task ?? o.conditionTitle[condition] ?? concept(execution.definition),
+            meta: due ? fill(o.executionDue, { ...where, when: shortTime(due) }) : fill(o.executionMeta, where),
+            tone: STOPPING.has(condition) ? 'bad' : 'warn',
+            state: o.condition[condition] ?? condition,
+            href: '/',
+        };
+    };
     const attention: AttentionItem[] = [
         ...parts.flatMap(([key, part]) => (part.state === 'failed' ? [failed(o.parts[key], part.failure)] : [])),
-        ...(queues && queues.held > 0
-            ? [
-                  {
-                      id: 'held',
-                      title: fill(o.heldCommits, { count: number(queues.held) }),
-                      meta: o.heldCommitsMeta,
-                      tone: 'bad' as const,
-                      state: o.held,
-                      href: '/',
-                  },
-              ]
-            : []),
-        ...(queues && queues.timersOverdue > 0
-            ? [
-                  {
-                      id: 'timers',
-                      title: fill(o.overdueTimers, { count: number(queues.timersOverdue) }),
-                      meta: queues.oldestOverdue
-                          ? fill(o.overdueTimersMeta, { when: moment(queues.oldestOverdue) })
-                          : undefined,
-                      tone: 'warn' as const,
-                      state: o.behind,
-                      href: '/',
-                  },
-              ]
-            : []),
-        ...(queues && queues.deliveriesFailing > 0
-            ? [
-                  {
-                      id: 'deliveries',
-                      title: fill(o.failingDeliveries, { count: number(queues.deliveriesFailing) }),
-                      meta: o.failingDeliveriesMeta,
-                      tone: 'warn' as const,
-                      state: o.failing,
-                      href: '/',
-                  },
-              ]
-            : []),
-        ...(queues && queues.journalUnpublished > 0
-            ? [
-                  {
-                      id: 'journal',
-                      title: fill(o.unpublishedJournal, { count: number(queues.journalUnpublished) }),
-                      meta: o.unpublishedJournalMeta,
-                      tone: 'warn' as const,
-                      state: o.waiting,
-                      href: '/',
-                  },
-              ]
-            : []),
-        ...executions.map((execution) => ({
-            id: `execution-${execution.uid}`,
-            title: concept(execution.definition),
-            meta: fill(o.started, { when: moment(execution.created) }),
-            tone: 'warn' as const,
-            state: o.executionAttention,
-            href: '/',
-        })),
+        ...executions.map(attended),
+        ...lanes,
     ];
 
     const stats: OverviewStats = [
@@ -140,32 +152,34 @@ export default function Overview({ overview }: Readonly<Props>) {
             line: counts ? fill(o.activeLine, { ended: number(counts.ended) }) : o.failed,
         },
         {
-            id: 'commits',
-            label: o.commitPoints,
-            value: queues ? number(queues.intent + queues.commitPending + queues.held) : '–',
-            line: queues
-                ? fill(o.commitPointsLine, { held: number(queues.held), pending: number(queues.commitPending) })
-                : o.failed,
+            id: 'tasks',
+            label: o.openTasks,
+            value: counts ? number(counts.openTasks) : '–',
+            line: counts ? fill(o.openTasksLine, { unclaimed: number(counts.unclaimedTasks) }) : o.failed,
         },
         {
             id: 'cards',
-            label: o.cards,
-            value: overview.cards.state === 'read' ? number(total.cards) : '–',
-            line:
-                overview.cards.state === 'failed'
-                    ? o.failed
-                    : total.cards === 0
-                      ? o.noCards
-                      : fill(o.cardsLine, { accepted: `${Math.round((100 * total.accepted) / total.cards)}%` }),
+            label: o.cardsToday,
+            value: today ? number(today.cards) : '–',
+            line: !today
+                ? o.failed
+                : today.cards === 0
+                  ? o.noCardsToday
+                  : fill(o.cardsTodayLine, { accepted: `${Math.round((100 * today.accepted) / today.cards)}%` }),
         },
     ];
 
     const lane = (problem: boolean, tone: 'bad' | 'warn', word: string) => (
         <StatusBadge tone={problem ? tone : 'ok'}>{problem ? word : o.ok}</StatusBadge>
     );
-    const lanes = queues ? (
+    const health = queues ? (
         <DefinitionList
             items={[
+                {
+                    id: 'committed',
+                    label: o.committedToday,
+                    value: today ? number(today.committed) : o.failed,
+                },
                 {
                     id: 'commits',
                     label: o.lane.commits,
@@ -181,14 +195,6 @@ export default function Overview({ overview }: Readonly<Props>) {
                     ),
                 },
                 {
-                    id: 'dispatch',
-                    label: o.lane.dispatch,
-                    value: fill(o.laneLine.dispatch, {
-                        due: number(queues.dispatchDue),
-                        open: number(queues.dispatchOpen),
-                    }),
-                },
-                {
                     id: 'timers',
                     label: o.lane.timers,
                     value: (
@@ -200,6 +206,14 @@ export default function Overview({ overview }: Readonly<Props>) {
                             })}
                         </span>
                     ),
+                },
+                {
+                    id: 'dispatch',
+                    label: o.lane.dispatch,
+                    value: fill(o.laneLine.dispatch, {
+                        due: number(queues.dispatchDue),
+                        open: number(queues.dispatchOpen),
+                    }),
                 },
                 {
                     id: 'callbacks',
@@ -222,26 +236,7 @@ export default function Overview({ overview }: Readonly<Props>) {
         <FailureNote failure={overview.queues.failure} />
     ) : null;
 
-    const columns: DataTableColumn<Execution>[] = [
-        {
-            id: 'definition',
-            header: o.definition,
-            cell: ({ row }) => <span className="font-medium">{concept(row.original.definition)}</span>,
-        },
-        {
-            id: 'execution',
-            header: o.execution,
-            cell: ({ row }) => <code className="text-xs">{row.original.uid.slice(0, 8)}</code>,
-        },
-        {
-            id: 'state',
-            header: o.state,
-            cell: ({ row }) => (
-                <StatusBadge tone="warn">{t.status[row.original.status] ?? row.original.status}</StatusBadge>
-            ),
-        },
-        { id: 'started', header: o.startedAt, cell: ({ row }) => moment(row.original.created) },
-    ];
+    const started = days.reduce((sum, day) => sum + day.started, 0);
 
     return (
         <>
@@ -260,55 +255,26 @@ export default function Overview({ overview }: Readonly<Props>) {
                     {
                         title: o.chart,
                         description: o.chartDescription,
-                        kind: 'stacked-bars',
-                        data: cards.map((module) => ({
-                            module: module.definition,
-                            accepted: module.accepted,
-                            overridden: module.overridden,
-                        })),
-                        xKey: 'module',
-                        series: [
-                            { key: 'accepted', label: o.accepted },
-                            { key: 'overridden', label: o.overridden },
-                        ],
+                        kind: 'area',
+                        data: days.map((day) => ({ at: noon(day.date), started: day.started })),
+                        xKey: 'at',
+                        series: [{ key: 'started', label: o.chartSeries }],
+                        timeAxis: { tick: dayMonth, point: dayMonth },
+                        periods: PERIODS.map((days) => ({ value: String(days), label: fill(o.period, { days }) })),
+                        period: String(overview.period),
+                        onPeriodChange: (days) =>
+                            router.get('/', { days }, { preserveScroll: true, preserveState: true, replace: true }),
                         summary:
-                            overview.cards.state === 'failed'
-                                ? fill(o.readFailed, { part: o.parts.cards })
-                                : cards.length === 0
-                                  ? o.chartEmpty
-                                  : fill(o.chartSummary, {
-                                        modules: number(cards.length),
-                                        cards: number(total.cards),
-                                        accepted: number(total.accepted),
-                                        overridden: number(total.overridden),
-                                    }),
-                        formatX: concept,
+                            overview.days.state === 'failed'
+                                ? fill(o.readFailed, { part: o.parts.days })
+                                : fill(o.chartSummary, {
+                                      total: number(started),
+                                      days: number(days.length),
+                                      today: number(today?.started ?? 0),
+                                  }),
                     },
                 ]}
-                details={{
-                    status: { title: o.lanes, children: lanes },
-                    table: {
-                        title: o.oldest,
-                        children:
-                            overview.attention.state === 'failed' ? (
-                                <FailureNote failure={overview.attention.failure} />
-                            ) : (
-                                <DataTable
-                                    caption={o.oldest}
-                                    columns={columns}
-                                    rows={executions}
-                                    rowId={(row) => row.uid}
-                                    page={{ index: 0, size: 25, total: executions.length }}
-                                    sorting={[]}
-                                    onSortingChange={() => undefined}
-                                    onPageChange={() => undefined}
-                                    empty={
-                                        <p className="py-6 text-center text-sm text-muted-foreground">{o.nothing}</p>
-                                    }
-                                />
-                            ),
-                    },
-                }}
+                details={{ status: { title: o.health, children: health } }}
             />
         </>
     );

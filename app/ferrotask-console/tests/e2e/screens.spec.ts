@@ -9,9 +9,17 @@ test('the overview reads the operator API', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
     await expect(page.getByText('Timers overdue: 1').first()).toBeVisible();
-    await expect(page.getByText('Cards per decision module').first()).toBeVisible();
-    await expect(page.getByText('sepsis_screening').first()).toBeVisible();
+    await expect(page.getByText('Executions started per day').first()).toBeVisible();
+    await expect(page.getByText('Draw lactate').first()).toBeVisible();
+    await expect(page.getByText('96 offered, not claimed').filter({ visible: true }).first()).toBeVisible();
     await capture(page, 'overview');
+});
+
+test('the chart reads another period when the operator picks it', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: '7 days' }).click();
+    await expect(page).toHaveURL(/[?&]days=7(&|$)/);
+    await expect(page.getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('the preferences page', async ({ page }) => {

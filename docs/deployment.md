@@ -291,6 +291,7 @@ their own scopes and roles.
 | `GET` | `/work_plan_execution/{uid}` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/work_plan_execution/{uid}/history` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/execution_count` | `user/admin-operator.r` | the area `operator` | an operator |
+| `GET` | `/daily_count` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/deployment` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/queue` | `user/admin-operator.r` | the area `operator` | an operator |
 | `GET` | `/commit_point` | `user/admin-operator.r` | the area `operator` | an operator |

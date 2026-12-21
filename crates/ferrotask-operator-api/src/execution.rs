@@ -69,6 +69,79 @@ pub struct ExecutionSummary {
     pub status: String,
     /// When it was created.
     pub created_time: String,
+    /// What it needs attention for, absent while it needs none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attention: Option<Attention>,
+}
+
+/// What a work plan execution needs attention for: the first of its
+/// conditions in the order of [`AttentionCondition`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Attention {
+    /// The condition.
+    pub condition: AttentionCondition,
+    /// Since when the condition holds, RFC 3339 in UTC, where the store
+    /// records it: the creation of the oldest commit point waiting, or the
+    /// due instant of the oldest overdue timer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    /// The task the condition is about, where it is about one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<AttentionTask>,
+}
+
+/// What a work plan execution needs attention for, in the order a listing picks
+/// the first that holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttentionCondition {
+    /// A commit point of it is `held` by a halt.
+    CommitHeld,
+    /// A commit point of it is in `commit pending`.
+    CommitPending,
+    /// A task of it is `failed` and no retry answers it.
+    TaskFailed,
+    /// A timer of it is overdue.
+    TimerOverdue,
+    /// A `PROPOSAL` of it is `pending`.
+    ProposalPending,
+}
+
+impl AttentionCondition {
+    /// Every condition, in the order a listing picks the first that holds.
+    pub const ALL: [Self; 5] = [
+        Self::CommitHeld,
+        Self::CommitPending,
+        Self::TaskFailed,
+        Self::TimerOverdue,
+        Self::ProposalPending,
+    ];
+
+    /// Returns the name the operator API gives the condition.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::CommitHeld => "commit_held",
+            Self::CommitPending => "commit_pending",
+            Self::TaskFailed => "task_failed",
+            Self::TimerOverdue => "timer_overdue",
+            Self::ProposalPending => "proposal_pending",
+        }
+    }
+}
+
+/// The task a work plan execution needs attention for.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AttentionTask {
+    /// The plan item it executes.
+    pub item_id: String,
+    /// The item's `name` in the work plan definition.
+    pub name: String,
+    /// When it is due, RFC 3339 in UTC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_time: Option<String>,
 }
 
 /// The counts of work plan executions the operator's list leads with,
@@ -92,6 +165,11 @@ pub struct ExecutionCounts {
     pub ended: i64,
     /// The instant the ended count starts at, RFC 3339 in UTC.
     pub ended_since: String,
+    /// The open tasks of the executions in `active`: the task executions in
+    /// `available`, `underway` or `suspended`.
+    pub open_tasks: i64,
+    /// The open tasks in `available` with no owner: offered, not claimed.
+    pub unclaimed_tasks: i64,
 }
 
 /// One `WORK_PLAN_EXECUTION` with the records of its task plans and items.
