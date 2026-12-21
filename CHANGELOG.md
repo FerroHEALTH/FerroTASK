@@ -12,6 +12,82 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-12-21
+
+### Added
+
+- The REST API runs a decision module's test cases: `POST /test_report` for
+  a module that is not loaded and `GET /definition/{module_id}/test_report`
+  for a loaded one, the CDS draft's `run_tests`. Each answers the
+  `TEST_REPORT` of every case with its differences in the order the case
+  runs and its `EVALUATION_RESULT` as the trace, reads no EHR and stores
+  nothing. A terminology question no fixture of a case answers now fails
+  the case, as the draft's "How a case runs" requires (#1301).
+- The operator API lists only the executions that need attention with `GET /work_plan_execution?attention=true`: a commit point `held` or in `commit pending`, or, while the execution runs, an overdue timer, a `failed` item no retry answers or a `pending` proposal. `GET /execution_count` counts the executions in `active`, those that need attention and those ended since `ended_since` (the start of the UTC day by default), names no execution and writes no access record (#1302).
+- `GET /definition?dependency=<DEFINITION_ID>` lists the definitions whose `dependencies ()` name that identifier, such as the work plans that use a task definition, each under the caller's own plan scope. A load records its definition's dependencies in its signed journal entry, and a replay restores them (#1302).
+- The operator API's `GET /work_plan_execution/{uid}` serves the execution's proposals and holds: of a `PROPOSAL` its `kind`, `transition`, `state` and times, of a `HOLD` its `cause`, `outcome`, `state` and times, each with the uids that link it to its target. A proposal's `source`, `branch_id`, `priority`, `arguments`, `basis`, `results` and `decided_by` are never served (#1327).
+- A definition's load report (`GET /definition/{id}?view=load_report`) and an approval's answer name each engine move of a work plan or task definition (a start, an exit, a choice, a repeat's end, a dispatch and a task's priority) with its JSON pointer, the `confirmation` in force, whether a person confirms it because it reads a patient-derived variable, and whether an authorisation of the implementation lifts that, which holds only for a priority. Breaking for `ferrotask-operator-api`: `LoadReport` gains the required `moves` member, with the new `Move` and `MoveKind` types (#1328).
+- A work plan's load report records a priority move for a task that states no priority of its own and takes the one of the task definition it refines, at the task's JSON pointer: a person confirms it, unless an authorisation lifts that, when the definition's expression reads a patient-derived variable of the plan (#1343).
+- The console's Executions list opens on the executions that need attention,
+  beside the Active, Ended and All tabs (All filters by status), each page
+  reached by the continuations the operator API gives. An execution's page
+  names each open item past its due time and each failed item no retry
+  answers, with its first ten events; its history and its records (item and
+  plan executions, proposals and holds) have pages of their own, and no
+  subject, EHR, owner, performer or value is shown (#1370).
+- The console's Queues page lists the commit points in `commit pending`, which
+  an operator retries at once, and the held ones, which an operator releases
+  or discards with a reason recorded per point. The Overview's rows open the
+  execution or the queue they name, and the command menu opens an execution
+  by its whole uid (#1370).
+- The operator API serves the figures the console's Overview draws:
+  `/execution_count` adds the open tasks of the active executions and those
+  offered and not claimed, the new `/daily_count` counts the executions
+  created, the commit points committed and the cards issued and accepted on
+  each of the last 1 to 90 days in `locale.time_zone`, and each listed
+  execution that needs attention names its first condition, since when and
+  the task by its name in the definition, with its due time (#1377).
+- The console's Overview shows open tasks, today's cards, each execution that
+  needs attention by its task and due time, a chart of the executions started
+  per day over 7, 30 or 90 days, and a Health card with the commits of today
+  (#1377).
+
+### Changed
+
+- The console uses `@ferrohealth/ui` 0.27.0: on a phone a page's primary
+  action sits after its content, a long word in a page title wraps, and a row
+  of the Executions list keeps its work plan, version and attention on one
+  line (#1366).
+- The console is rebuilt as a Laravel for Rust app with Inertia and React,
+  drawn with FerroUI's `@ferrohealth/ui` on the family's approved
+  design. A person signs in by SMART App Launch 2.2.0 as before and reaches
+  the Overview: the executions that need attention, the active executions,
+  the commit points waiting, the cards per decision module with their
+  accepted share, the state of the commit, dispatch, timer, callback and
+  journal lanes, and the oldest executions that need attention, each part
+  read on its own under the person's token and drawn as its failure when
+  the server refuses it. Preferences, Help, the sign-in pages and the
+  not-found page are built; the definitions, executions, work plans,
+  decision modules, operations, settings and audit pages follow on the same
+  stack. Breaking: the console takes `APP_KEY` and `APP_URL`, listens where
+  `SERVER_HOST` and `SERVER_PORT` say, and reads `[site]` in place of
+  `[server]`; its image holds the page bundle under `/app` and probes
+  `GET /up`, and `ferrotask-console` with no argument serves (#1368).
+
+### Fixed
+
+- `GET /definition` takes the PROC 2.0.0 draft's `list_definitions` filters
+  `namespace`, `concept`, `class` and `lifecycle_state` beside
+  `dependency`, each combined with the others, the sort and the page, and
+  reads them through the store's indexes. A value the draft's identifier
+  grammar or its five lifecycle states refuse answers `400` `P-REQUEST` (#1312).
+- `GET /definition` applies the caller's grant before `offset` and
+  `fetch` page the list, so every page but the last holds `fetch` readable
+  definitions and a short page ends the listing (#1323).
+- The loader type-checks a task's and a task definition's `priority` as a `Terminology_code` under rule D4, so an ill-typed priority is refused at load. The PROC profile admits a code in the openEHR form only as `[openehr::<code>]` for the four `task priority` codes (`routine`, `urgent`, `asap`, `stat`) and refuses every other one; the CDS profile is unchanged. Crate users: `ferrotask_engine::expression::check` and `ferrotask_tp::source::ExpressionCheck::check` take the admitted `openehr` codes, and `Priority` moves from `ferrotask_engine::worklist` to `ferrotask_tp::priority` (#1342).
+- The engine reads a context variable by its bare name only, as the loader does (PROC 2.0.0 draft, "Plan data context"); an expression that writes `$name` is refused. The TP conformance cases read every variable by its name, and the store's case runner refuses a case whose definition the loader refuses under rule D4 (#1353).
+- Loading a work plan type-checks the priority each task takes from the task definition it refines against the plan's context (rule D4), so a plan that lacks a variable the inherited priority reads is refused at the task, before the engine would evaluate it (#1354).
+
 ## [0.0.7] - 2026-12-17
 
 ### Added

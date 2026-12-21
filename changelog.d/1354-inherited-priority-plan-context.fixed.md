@@ -1,1 +1,0 @@
-- Loading a work plan type-checks the priority each task takes from the task definition it refines against the plan's context (rule D4), so a plan that lacks a variable the inherited priority reads is refused at the task, before the engine would evaluate it.
