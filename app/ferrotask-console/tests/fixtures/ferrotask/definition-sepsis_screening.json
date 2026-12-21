@@ -1,0 +1,93 @@
+{
+    "content_hash": "1000000000000000000000000000000000000000000000000000000000000000",
+    "kind": "tp",
+    "declared_id": "org.example.ward::openEHR-PROC-WORK_PLAN.sepsis_screening.v4.2.0-rc.1",
+    "version_label": "4.2.0-rc.1",
+    "authors": ["author-1"],
+    "approval_state": "draft",
+    "lifecycle_state": "release_candidate",
+    "uploaded_at": "2026-12-18T09:40:00Z",
+    "definition": {
+        "_type": "WORK_PLAN",
+        "name": {
+            "_type": "DV_TEXT",
+            "value": "Sepsis screening"
+        },
+        "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+        },
+        "description": {
+            "_type": "RESOURCE_DESCRIPTION",
+            "original_author": {
+                "name": "author-1"
+            },
+            "lifecycle_state": "release_candidate",
+            "details": [
+                {
+                    "_type": "RESOURCE_DESCRIPTION_ITEM",
+                    "language": {
+                        "_type": "Terminology_code",
+                        "terminology_id": "ISO_639-1",
+                        "code_string": "en"
+                    },
+                    "purpose": "Example only, not for clinical use: screen a ward patient for sepsis and start the first steps of care within the hour."
+                }
+            ]
+        },
+        "plans": [
+            {
+                "_type": "TASK_PLAN",
+                "name": {
+                    "_type": "DV_TEXT",
+                    "value": "Sepsis screening"
+                },
+                "body": {
+                    "_type": "TASK_GROUP",
+                    "name": {
+                        "_type": "DV_TEXT",
+                        "value": "Screening"
+                    },
+                    "members": [
+                        {
+                            "_type": "PERFORMABLE_TASK",
+                            "name": {
+                                "_type": "DV_TEXT",
+                                "value": "Triage"
+                            }
+                        },
+                        {
+                            "_type": "CHOICE_GROUP",
+                            "name": {
+                                "_type": "DV_TEXT",
+                                "value": "qSOFA of 2 or more"
+                            }
+                        },
+                        {
+                            "_type": "PERFORMABLE_TASK",
+                            "name": {
+                                "_type": "DV_TEXT",
+                                "value": "Draw lactate"
+                            }
+                        },
+                        {
+                            "_type": "PERFORMABLE_TASK",
+                            "name": {
+                                "_type": "DV_TEXT",
+                                "value": "Start antibiotics"
+                            }
+                        },
+                        {
+                            "_type": "DISPATCH_TASK",
+                            "name": {
+                                "_type": "DV_TEXT",
+                                "value": "Send referral"
+                            }
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+}

@@ -1,21 +1,26 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The definitions lists: All definitions, Work plans, Decision modules
-//! and Task definitions (`docs/architecture.md` section 12,
-//! "Definitions").
+//! The definitions lists, All definitions, Work plans, Decision modules
+//! and Task definitions, and a definition's page (`docs/architecture.md`
+//! section 12, "Definitions").
 //!
 //! Each list reads `GET /definition` with its kind and the lifecycle state
-//! asked for, and shows no execution and no patient data.
+//! asked for, and a definition's page reads its artefact, approval records
+//! and load report; none shows an execution or patient data.
 
 use axum::extract::RawQuery;
+use ferrotask_operator_api::artefact::{Artefact, Described};
 use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_operator_api::sort::{DefinitionKey, Direction, Key as _, Sort};
+use http::StatusCode;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
-use crate::ferrotask::Ferrotask;
-use crate::views::definitions::{Listed, Listing, Tab};
+use crate::ferrotask::definitions::{DeclaredId, DefinitionFilter};
+use crate::ferrotask::{AccessToken, Ferrotask};
+use crate::views::definition::{self, Automation, Body, Heading, PageTab, RecordKind};
+use crate::views::definitions::{Definition, Kind, Listed, Listing, Tab};
 use crate::views::executions::Order;
 use crate::views::operator::Signed;
 use crate::views::page_size::PageSize;
@@ -85,7 +90,7 @@ pub async fn index(
     let read = ferrotask
         .definitions(
             &token,
-            tab.filter(asked.lifecycle),
+            &tab.filter(asked.lifecycle),
             sort,
             (offset, rows + 1),
         )
@@ -107,4 +112,128 @@ pub async fn index(
         "Definitions/Index",
         props! { listing => listing },
     ))
+}
+
+/// The order of the History tab and the Overview's lists, latest first.
+const LATEST_FIRST: Sort<DefinitionKey> = Sort {
+    key: DefinitionKey::Uploaded,
+    direction: Direction::Descending,
+};
+
+/// The other versions the History tab lists at most.
+const VERSIONS: u32 = 50;
+
+/// The work plans the Overview lists as using a task definition or
+/// decision module at most.
+const USED_BY: u32 = 50;
+
+/// `GET /definition/{id}/{tab?}`: a definition's page on one tab, the
+/// Overview when it names none.
+///
+/// # Errors
+/// Answers `404` for an identifier no identifier spells, one nothing is
+/// loaded under, or a tab the page does not have.
+pub async fn show(
+    ferrotask: Inject<Ferrotask>,
+    Signed(token): Signed,
+    Params((segment, tab)): Params<(String, Option<PageTab>)>,
+) -> laravel::Result<Page> {
+    let id = DeclaredId::named(&segment).or_abort(404)?;
+    let tab = tab.unwrap_or_default();
+    let read = ferrotask.definition(&token, &id).await;
+    if let Err(error) = &read
+        && error.status() == Some(StatusCode::NOT_FOUND)
+    {
+        laravel::abort!(404);
+    }
+    let page = match read {
+        Ok(described) => {
+            let heading = Heading::of(&described);
+            let body = body(&ferrotask, &token, &id, tab, &heading, &described).await;
+            definition::Page {
+                tab,
+                definition: Part::Read { value: heading },
+                body: Some(body),
+            }
+        }
+        Err(error) => definition::Page {
+            tab,
+            definition: Part::of("definition", Err::<Heading, _>(error), |heading| heading),
+            body: None,
+        },
+    };
+    Ok(inertia::render("Definitions/Show", props! { page => page }))
+}
+
+/// The body of the tab `tab` of the definition `heading` heads.
+async fn body(
+    ferrotask: &Ferrotask,
+    token: &AccessToken,
+    id: &DeclaredId,
+    tab: PageTab,
+    heading: &Heading,
+    described: &Described,
+) -> Body {
+    let listed = |read: Vec<Artefact>| read.into_iter().map(Definition::from).collect();
+    match tab {
+        PageTab::Overview => {
+            let used_by = if heading.definition.kind == Some(Kind::WorkPlan) {
+                None
+            } else {
+                let filter = DefinitionFilter {
+                    dependency: Some(id.as_str().to_owned()),
+                    ..DefinitionFilter::default()
+                };
+                let read = ferrotask
+                    .definitions(token, &filter, LATEST_FIRST, (0, USED_BY))
+                    .await;
+                Some(Part::of("used by", read, listed))
+            };
+            Body::Overview { used_by }
+        }
+        PageTab::Approvals => Body::Approvals {
+            records: Part::of(
+                "approvals",
+                ferrotask.approvals(token, id).await,
+                definition::records,
+            ),
+        },
+        PageTab::Automation => {
+            let (report, approvals) = tokio::join!(
+                ferrotask.load_report(token, id),
+                ferrotask.approvals(token, id),
+            );
+            Body::Automation {
+                report: Part::of("load report", report, |report| {
+                    Automation::of(report, described)
+                }),
+                grants: Part::of("approvals", approvals, |read| {
+                    definition::records(read)
+                        .into_iter()
+                        .filter(|record| record.kind == RecordKind::Grant && record.in_force)
+                        .collect()
+                }),
+            }
+        }
+        PageTab::History => {
+            let versions = async {
+                match heading.versions() {
+                    Some(filter) => {
+                        let read = ferrotask
+                            .definitions(token, &filter, LATEST_FIRST, (0, VERSIONS))
+                            .await;
+                        Part::of("versions", read, listed)
+                    }
+                    None => Part::Read {
+                        value: vec![heading.definition.clone()],
+                    },
+                }
+            };
+            let (versions, approvals) = tokio::join!(versions, ferrotask.approvals(token, id));
+            Body::History {
+                versions,
+                records: Part::of("approvals", approvals, definition::records),
+            }
+        }
+    }
 }

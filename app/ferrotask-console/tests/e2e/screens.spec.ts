@@ -190,3 +190,65 @@ test.describe('the definitions', () => {
         await capture(page, 'definitions-empty');
     });
 });
+
+test.describe("a definition's page", () => {
+    const plan = '/definition/org.example.ward::openEHR-PROC-WORK_PLAN.sepsis_screening.v4.2.0-rc.1';
+    const module = '/definition/org.example.ward::qsofa.v2.0.0';
+
+    test('a row of the list opens its page', async ({ page }) => {
+        await page.goto('/definitions/modules');
+        await page.getByRole('link', { name: 'qsofa' }).filter({ visible: true }).first().click();
+        await expect(page.getByRole('heading', { level: 1, name: 'qsofa' })).toBeVisible();
+        await expect(page).toHaveURL(/\/definition\/org\.example\.ward::qsofa\.v2\.0\.0$/);
+    });
+
+    test("a release candidate's overview names its next step", async ({ page }) => {
+        await page.goto(plan);
+        await expect(page.getByRole('heading', { level: 1, name: 'Sepsis screening' })).toBeVisible();
+        await expect(page.getByText('Have it signed')).toBeVisible();
+        await capture(page, 'definition-work-plan');
+    });
+
+    test("a work plan's engine moves, by item", async ({ page }) => {
+        await page.goto(`${plan}/automation`);
+        await expect(page.getByText('Start antibiotics').filter({ visible: true }).first()).toBeVisible();
+        await capture(page, 'definition-work-plan-automation');
+    });
+
+    test("a work plan's other versions and records", async ({ page }) => {
+        await page.goto(`${plan}/history`);
+        await expect(page.getByRole('link', { name: '4.1.0' }).filter({ visible: true }).first()).toBeVisible();
+        await capture(page, 'definition-work-plan-history');
+    });
+
+    test('a version with no approval yet', async ({ page }) => {
+        await page.goto(`${plan}/approvals`);
+        await expect(page.getByText('No approval yet')).toBeVisible();
+        await capture(page, 'definition-approvals-empty');
+    });
+
+    test("a decision module's overview", async ({ page }) => {
+        await page.goto(module);
+        await expect(page.getByText('Deploy it')).toBeVisible();
+        await capture(page, 'definition-module');
+    });
+
+    test("a decision module's approvals and grants", async ({ page }) => {
+        await page.goto(`${module}/approvals`);
+        await expect(page.getByText('In force').filter({ visible: true }).first()).toBeVisible();
+        await capture(page, 'definition-module-approvals');
+    });
+
+    test("a decision module's outputs and grants in force", async ({ page }) => {
+        await page.goto(`${module}/automation`);
+        await expect(page.getByText('qsofa_total').filter({ visible: true }).first()).toBeVisible();
+        await capture(page, 'definition-module-automation');
+    });
+
+    test('a task definition and the work plans that use it', async ({ page }) => {
+        await page.goto('/definition/org.example.ward::openEHR-PROC-TASK_DEFINITION.venous_blood.v1.0.0');
+        await expect(page.getByRole('heading', { level: 1, name: 'Draw venous blood' })).toBeVisible();
+        await expect(page.getByText('Used by')).toBeVisible();
+        await capture(page, 'definition-task-definition');
+    });
+});

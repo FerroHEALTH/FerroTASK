@@ -18,7 +18,7 @@ import { FileStackIcon } from 'lucide-react';
 
 import { FailureNote } from '@/components/FailureNote';
 import { useConsoleMessages } from '@/lang';
-import { concept, LIFECYCLE_STATES, lifecycleTone } from '@/lib/definition';
+import { concept, definitionHref, LIFECYCLE_STATES, lifecycleTone } from '@/lib/definition';
 import type { FrameProps } from '@/types/global';
 import type { Definition, DefinitionListing, DefinitionTab, LifecycleState } from '@/types/view';
 
@@ -77,7 +77,12 @@ export default function Definitions({ listing }: Readonly<{ listing: DefinitionL
             header: t.name,
             cell: ({ row }) => (
                 <span className="flex flex-col">
-                    <span className="font-medium">{concept(row.original.id)}</span>
+                    <Link
+                        href={definitionHref(row.original.id)}
+                        className="font-medium text-link underline-offset-4 hover:underline"
+                    >
+                        {concept(row.original.id)}
+                    </Link>
                     <span className="font-mono text-xs break-all text-muted-foreground">{row.original.id}</span>
                 </span>
             ),
