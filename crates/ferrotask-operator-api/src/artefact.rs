@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::lifecycle::LifecycleState;
 use crate::settings::schema::ArtefactKind;
 
 /// The approval state of an artefact: its latest approval row.
@@ -45,6 +46,11 @@ pub struct Artefact {
     pub authors: Vec<String>,
     /// Its approval state.
     pub approval_state: ApprovalState,
+    /// The lifecycle state it is in now, after any `set_lifecycle_state`
+    /// move (PROC 2.0.0 draft, "Versioning"), absent when its description
+    /// declares none and it was never moved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lifecycle_state: Option<LifecycleState>,
     /// When it was uploaded, RFC 3339.
     pub uploaded_at: String,
 }

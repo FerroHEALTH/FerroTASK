@@ -9,6 +9,7 @@ use axum::extract::RawQuery;
 use axum::response::Response;
 use ferrotask_operator_api::definition_class::DefinitionClass;
 use ferrotask_operator_api::lifecycle::LifecycleState;
+use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_operator_api::sort::DefinitionKey;
 use ferrotask_store::library::{self, Filter};
 use ferrotask_tp::id;
@@ -60,7 +61,7 @@ pub async fn list(
 /// Reads the `list_definitions` filters from `query`: `namespace` and
 /// `concept`, each a part of the identifier grammar, `class`, one of the
 /// two definition classes, `lifecycle_state`, one of the five states, and
-/// `dependency`, a complete `DEFINITION_ID`.
+/// `dependency`, a complete `DEFINITION_ID`, and `kind`, `tp` or `cds`.
 fn filter(query: Option<&str>) -> Result<Filter, ApiError> {
     // NOTE: PROC 2.0.0 draft, "Definition operations", `list_definitions`: a value that does not match its production of "Definition identifiers", or names no lifecycle state, is refused.
     let refused = |name: &str| {
@@ -85,6 +86,10 @@ fn filter(query: Option<&str>) -> Result<Filter, ApiError> {
             "dependency" if id::definition_id(&value).is_ok() => {
                 filter.dependency = Some(value.into_owned());
             }
+            // NOTE: no specification governs this: our own design; `kind` tells the decision modules from the definitions in the one tree (section 11.1).
+            "kind" => {
+                filter.kind = Some(ArtefactKind::named(&value).ok_or_else(|| refused(name))?);
+            }
             "namespace" | "concept" | "dependency" => return Err(refused(name)),
             _ => {}
         }
@@ -96,6 +101,7 @@ fn filter(query: Option<&str>) -> Result<Filter, ApiError> {
 mod tests {
     use ferrotask_operator_api::definition_class::DefinitionClass;
     use ferrotask_operator_api::lifecycle::LifecycleState;
+    use ferrotask_operator_api::settings::schema::ArtefactKind;
     use ferrotask_store::library::Filter;
     use http::StatusCode;
 
@@ -216,6 +222,23 @@ mod tests {
     }
 
     #[test]
+    fn a_kind_filter_names_one_of_the_two_kinds() {
+        for kind in [ArtefactKind::Tp, ArtefactKind::Cds] {
+            assert_eq!(
+                Some(kind),
+                filter(Some(&format!("kind={}", kind.name()))).unwrap().kind
+            );
+        }
+    }
+
+    #[test]
+    fn a_kind_that_is_neither_kind_is_refused() {
+        for value in ["", "TP", "module", "plan"] {
+            refused(&format!("kind={value}"));
+        }
+    }
+
+    #[test]
     fn the_filters_combine() {
         assert_eq!(
             Filter {
@@ -224,9 +247,10 @@ mod tests {
                 class: Some(DefinitionClass::TaskDefinition),
                 lifecycle_state: Some(LifecycleState::Published),
                 dependency: None,
+                kind: Some(ArtefactKind::Tp),
             },
             filter(Some(
-                "namespace=org.example&concept=observe&class=TASK_DEFINITION&lifecycle_state=published&fetch=5"
+                "namespace=org.example&concept=observe&class=TASK_DEFINITION&lifecycle_state=published&kind=tp&fetch=5"
             ))
             .unwrap()
         );

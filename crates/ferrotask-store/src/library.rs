@@ -55,6 +55,10 @@ pub struct StoredArtefact {
     pub uploaded_at_micros: i64,
     /// Its approval state.
     pub state: ApprovalState,
+    /// The lifecycle state it is in now: its latest `set_lifecycle_state`
+    /// move, or the state its description declares, `None` when it
+    /// declares none and was never moved.
+    pub lifecycle_state: Option<LifecycleState>,
 }
 
 impl std::fmt::Debug for StoredArtefact {
@@ -64,6 +68,7 @@ impl std::fmt::Debug for StoredArtefact {
             .field("kind", &self.kind)
             .field("declared_id", &self.declared_id)
             .field("state", &self.state)
+            .field("lifecycle_state", &self.lifecycle_state)
             .finish_non_exhaustive()
     }
 }
@@ -79,10 +84,24 @@ type ArtefactRow = (
     Vec<String>,
     String,
     i64,
+    Option<String>,
 );
 
-const COLUMNS: &str = "content_hash, kind, declared_id, version_label, canonical, \
-     authentication, authors, uploader, (extract(epoch FROM uploaded_at) * 1000000)::bigint";
+/// The lifecycle state an artefact row is in now: its latest move, or the
+/// state its description declares.
+macro_rules! lifecycle_state {
+    () => {
+        "coalesce((SELECT state FROM artefact_lifecycle \
+         WHERE artefact_lifecycle.artefact_hash = artefact.content_hash \
+         ORDER BY lifecycle_id DESC LIMIT 1), declared_state)"
+    };
+}
+
+const COLUMNS: &str = concat!(
+    "content_hash, kind, declared_id, version_label, canonical, authentication, \
+     authors, uploader, (extract(epoch FROM uploaded_at) * 1000000)::bigint, ",
+    lifecycle_state!()
+);
 
 /// The content hash a row holds.
 fn content_hash(hash: &[u8]) -> Result<[u8; 32], ArtefactError> {
@@ -92,11 +111,7 @@ fn content_hash(hash: &[u8]) -> Result<[u8; 32], ArtefactError> {
 
 /// The artefact kind a row names.
 fn kind_named(kind: &str) -> Result<ArtefactKind, ArtefactError> {
-    match kind {
-        "tp" => Ok(ArtefactKind::Tp),
-        "cds" => Ok(ArtefactKind::Cds),
-        _ => Err(ArtefactError::State(kind.to_owned())),
-    }
+    ArtefactKind::named(kind).ok_or_else(|| ArtefactError::State(kind.to_owned()))
 }
 
 /// The artefact a row holds, with its approval state.
@@ -114,6 +129,7 @@ async fn stored(
         authors,
         uploader,
         micros,
+        lifecycle,
     ) = row;
     let content_hash = content_hash(&hash)?;
     Ok(StoredArtefact {
@@ -127,6 +143,9 @@ async fn stored(
         uploader,
         uploaded_at_micros: micros,
         state: state(conn, &content_hash).await?,
+        lifecycle_state: lifecycle
+            .map(|text| LifecycleState::named(&text).ok_or(ArtefactError::State(text)))
+            .transpose()?,
     })
 }
 
@@ -171,6 +190,9 @@ pub struct Filter {
     /// A complete `DEFINITION_ID` the Task Planning definition's
     /// `dependencies ()` name, as its upload recorded them.
     pub dependency: Option<String>,
+    /// The kind of artefact, which tells the decision modules from the Task
+    /// Planning definitions in the one listing both share.
+    pub kind: Option<ArtefactKind>,
 }
 
 /// Returns the stored artefacts `filter` selects and `readable` admits that
@@ -206,18 +228,17 @@ pub async fn list(
          AND ($2::text IS NULL OR namespace = $2) \
          AND ($3::text IS NULL OR concept = $3) \
          AND ($4::text IS NULL OR definition_class = $4) \
-         AND ($5::text IS NULL OR coalesce( \
-           (SELECT state FROM artefact_lifecycle \
-            WHERE artefact_lifecycle.artefact_hash = artefact.content_hash \
-            ORDER BY lifecycle_id DESC LIMIT 1), \
-           declared_state) = $5) \
-         ORDER BY {lead}uploaded_at {direction}, content_hash {direction}"
+         AND ($5::text IS NULL OR {lifecycle} = $5) \
+         AND ($6::text IS NULL OR kind = $6) \
+         ORDER BY {lead}uploaded_at {direction}, content_hash {direction}",
+        lifecycle = lifecycle_state!()
     )))
     .bind(filter.dependency.as_deref())
     .bind(filter.namespace.as_deref())
     .bind(filter.concept.as_deref())
     .bind(filter.class.map(DefinitionClass::as_str))
     .bind(filter.lifecycle_state.map(LifecycleState::as_str))
+    .bind(filter.kind.map(ArtefactKind::name))
     .fetch_all(&mut *conn)
     .await?;
     // NOTE: PROC 2.0.0 draft, "Definition operations": `list_definitions` answers what the caller may read, and paging that set is ours (no specification governs this: our own design).

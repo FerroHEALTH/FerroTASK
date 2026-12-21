@@ -413,6 +413,8 @@ pub struct Events {
     pub rows: Vec<Event>,
     /// The zero-based page.
     pub page: u32,
+    /// The rows of a page.
+    pub size: u32,
     /// Whether more events follow.
     pub more: bool,
 }
@@ -451,10 +453,15 @@ impl Events {
         names: &BTreeMap<String, String>,
         (page, size): (u32, u32),
     ) -> Self {
-        let size = usize::try_from(size).unwrap_or(usize::MAX);
-        let more = read.len() > size;
+        let shown = usize::try_from(size).unwrap_or(usize::MAX);
+        let more = read.len() > shown;
         let mut rows = events(read, names);
-        rows.truncate(size);
-        Self { rows, page, more }
+        rows.truncate(shown);
+        Self {
+            rows,
+            page,
+            size,
+            more,
+        }
     }
 }

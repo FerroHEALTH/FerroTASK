@@ -98,7 +98,12 @@ async fn the_ended_tab_asks_for_every_terminal_status_after_the_trail() {
 async fn the_list_refuses_a_status_filter_outside_the_all_tab() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the operator signs in");
-    for query in ["tab=active&status=failed", "tab=later", "sort=owner"] {
+    for query in [
+        "tab=active&status=failed",
+        "tab=later",
+        "sort=owner",
+        "size=10",
+    ] {
         console
             .app
             .get(format!("/executions?{query}"))
@@ -199,6 +204,63 @@ async fn a_history_page_reads_from_its_offset() {
         .equals("page.history.value.page", 2)
         .equals("page.history.value.more", false)
         .has_count("page.history.value.rows", 11);
+}
+
+#[tokio::test]
+async fn a_history_page_takes_the_size_the_reader_picked() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    answer(&console, &format!("{LIST}/{UID}"), "execution.json").await;
+    Mock::given(method("GET"))
+        .and(path(format!("{LIST}/{UID}/history")))
+        .and(query_param("offset", "100"))
+        .and(query_param("fetch", "101"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            fixture("history.json").expect("a fixture"),
+            "application/json",
+        ))
+        .expect(1)
+        .mount(&console.ferrotask)
+        .await;
+    let page = console
+        .app
+        .get(format!("/executions/{UID}/history?page=1&size=100"))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    page.assert_ok();
+    page.assert_inertia()
+        .equals("page.history.value.page", 1)
+        .equals("page.history.value.size", 100);
+    console
+        .app
+        .get(format!("/executions/{UID}/history?size=30"))
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_status(400);
+}
+
+#[tokio::test]
+async fn the_list_asks_for_the_size_the_reader_picked() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    Mock::given(method("GET"))
+        .and(path(LIST))
+        .and(query_param("fetch", "50"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            r#"{"executions":[],"continuation":null}"#,
+            "application/json",
+        ))
+        .expect(1)
+        .mount(&console.ferrotask)
+        .await;
+    console.serve_fixtures().await.expect("the fixtures mount");
+    let page = console
+        .app
+        .get("/executions?size=50")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    page.assert_ok();
+    page.assert_inertia().equals("listing.size", 50);
 }
 
 #[tokio::test]

@@ -24,19 +24,14 @@ use crate::views::execution::{self, Events, Execution, RecordsTab};
 use crate::views::executions::{Listed, Listing, Order, Tab};
 use crate::views::operator::Signed;
 use crate::views::overview::Counts;
+use crate::views::page_size::PageSize;
 use crate::views::part::Part;
-
-/// The executions one page of the list shows.
-const PAGE: u32 = 25;
 
 /// The pages the list follows at most, so its address stays short.
 const MAX_TRAIL: usize = 100;
 
 /// The events an execution's page shows.
 const FIRST_EVENTS: u32 = 10;
-
-/// The events one page of the history shows.
-const HISTORY_PAGE: u32 = 25;
 
 /// What the list's address asks for.
 #[derive(Debug, Default)]
@@ -46,6 +41,7 @@ struct Asked {
     key: Option<String>,
     order: Option<String>,
     trail: Vec<String>,
+    size: Option<PageSize>,
 }
 
 /// Reads the list's query string; `None` for a name or value it does not
@@ -61,6 +57,7 @@ fn asked(query: Option<&str>) -> Option<Asked> {
             "sort" if asked.key.is_none() => asked.key = Some(value.into_owned()),
             "order" if asked.order.is_none() => asked.order = Some(value.into_owned()),
             "trail" if !value.is_empty() => asked.trail.push(value.into_owned()),
+            "size" if asked.size.is_none() => asked.size = Some(PageSize::named(&value)?),
             _ => return None,
         }
     }
@@ -75,7 +72,7 @@ fn asked(query: Option<&str>) -> Option<Asked> {
 /// # Errors
 /// Answers `400` for a query the list does not admit: an unknown name or
 /// tab, a status filter outside the All tab, an unknown status, sort or
-/// order, or more than `MAX_TRAIL` pages.
+/// order, a size the table does not offer, or more than `MAX_TRAIL` pages.
 pub async fn index(
     ferrotask: Inject<Ferrotask>,
     Signed(token): Signed,
@@ -106,9 +103,10 @@ pub async fn index(
         },
     };
     let after = asked.trail.last().map(String::as_str);
+    let size = asked.size.unwrap_or_default();
     let (counts, page) = tokio::join!(
         ferrotask.execution_counts(&token),
-        ferrotask.executions(&token, filter, sort, (PAGE, after)),
+        ferrotask.executions(&token, filter, sort, (u32::from(size.rows()), after)),
     );
     let listing = Listing {
         tab,
@@ -120,6 +118,7 @@ pub async fn index(
             descending: sort.direction == Direction::Descending,
         },
         statuses: asked.statuses,
+        size,
     };
     Ok(inertia::render(
         "Executions/Index",
@@ -167,6 +166,8 @@ pub async fn show(
 pub struct HistoryQuery {
     /// The zero-based page.
     page: Option<u32>,
+    /// The rows of a page.
+    size: Option<u16>,
 }
 
 /// `GET /executions/{uid}/history`: one page of the execution's events in
@@ -174,7 +175,8 @@ pub struct HistoryQuery {
 ///
 /// # Errors
 /// Answers `404` for a uid the server does not know and `400` for a page
-/// that is no number or lies past the history's reach.
+/// that is no number or lies past the history's reach, and for a size the
+/// table does not offer.
 pub async fn history(
     ferrotask: Inject<Ferrotask>,
     Signed(token): Signed,
@@ -182,15 +184,20 @@ pub async fn history(
     Query(query): Query<HistoryQuery>,
 ) -> laravel::Result<Page> {
     let page = query.page.unwrap_or_default();
-    let offset = page.checked_mul(HISTORY_PAGE).or_abort(400)?;
+    let size = match query.size {
+        Some(size) => PageSize::named(&size.to_string()).or_abort(400)?,
+        None => PageSize::default(),
+    };
+    let rows = u32::from(size.rows());
+    let offset = page.checked_mul(rows).or_abort(400)?;
     let (read, history) = tokio::join!(
         ferrotask.execution(&token, uid),
-        ferrotask.history(&token, uid, (offset, HISTORY_PAGE + 1)),
+        ferrotask.history(&token, uid, (offset, rows + 1)),
     );
     let names = read.as_ref().map_or_default(execution::names);
     let execution = found(read.map(|read| Execution::at(read, Timestamp::now())))?;
     let history = Part::of("history", history, |read| {
-        Events::of(read.events, &names, (page, HISTORY_PAGE))
+        Events::of(read.events, &names, (page, rows))
     });
     let page = execution::Page { execution, history };
     Ok(inertia::render(

@@ -175,6 +175,10 @@ async fn through_the_routes() {
         .map(|artefact| artefact["kind"].as_str().unwrap())
         .collect();
     assert_eq!(vec!["cds", "tp"], kinds, "one list of both kinds: {listed}");
+    assert_eq!(
+        "development", listed[1]["lifecycle_state"],
+        "the listing names the state the plan declares: {listed}"
+    );
     for (query, expected) in [
         ("sort=uploaded&order=desc", ["tp", "cds"]),
         ("sort=kind&order=desc", ["tp", "cds"]),
@@ -345,6 +349,18 @@ async fn through_the_routes() {
         .await;
     assert_eq!(StatusCode::OK, status, "{moved}");
     assert_ne!(tag, moved_tag, "the tag names the lifecycle state");
+    let (status, listed) = case.get("/definition?lifecycle_state=rejected").await;
+    assert_eq!(StatusCode::OK, status, "{listed}");
+    assert_eq!(
+        vec![json!("rejected")],
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|artefact| artefact["lifecycle_state"].clone())
+            .collect::<Vec<_>>(),
+        "the listing names the state the move set: {listed}"
+    );
     let (status, _, _) = case
         .act(
             Some("approver"),

@@ -914,6 +914,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "tp for the work plan and task definitions, cds for the decision modules: only the artefacts of that kind. Any other value is refused with 400.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "tp",
+                "cds"
+              ]
+            }
           }
         ],
         "responses": {
@@ -6082,6 +6095,16 @@
               "draft",
               "approved",
               "retired"
+            ]
+          },
+          "lifecycle_state": {
+            "description": "The lifecycle state it is in now, after any set_lifecycle_state move; absent when its description declares none and it was never moved.",
+            "enum": [
+              "development",
+              "release_candidate",
+              "published",
+              "deprecated",
+              "rejected"
             ]
           },
           "uploaded_at": {

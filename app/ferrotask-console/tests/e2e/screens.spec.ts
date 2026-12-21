@@ -156,3 +156,37 @@ test.describe('the queues', () => {
         await capture(page, 'queues-held');
     });
 });
+
+test.describe('the definitions', () => {
+    test('every definition with its kind and lifecycle', async ({ page }) => {
+        await page.goto('/definitions');
+        await expect(page.getByRole('heading', { level: 1, name: 'Definitions' })).toBeVisible();
+        await expect(page.getByText('Release candidate').filter({ visible: true }).first()).toBeVisible();
+        await capture(page, 'definitions');
+    });
+
+    test('the work plans', async ({ page }) => {
+        await page.goto('/definitions/work-plans');
+        await expect(page.getByRole('heading', { level: 1, name: 'Work plans' })).toBeVisible();
+        await expect(page.getByText('qsofa')).toHaveCount(0);
+        await capture(page, 'definitions-work-plans');
+    });
+
+    test('the decision modules', async ({ page }) => {
+        await page.goto('/definitions/modules');
+        await expect(page.getByText('qsofa').filter({ visible: true }).first()).toBeVisible();
+        await capture(page, 'definitions-modules');
+    });
+
+    test('the task definitions in one lifecycle state', async ({ page }) => {
+        await page.goto('/definitions/task-definitions?lifecycle=published');
+        await expect(page.getByText('wound_inspection').filter({ visible: true }).first()).toBeVisible();
+        await capture(page, 'definitions-task-definitions');
+    });
+
+    test('no definition in a state', async ({ page }) => {
+        await page.goto('/definitions/modules?lifecycle=rejected');
+        await expect(page.getByText('No definition in this state')).toBeVisible();
+        await capture(page, 'definitions-empty');
+    });
+});

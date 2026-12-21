@@ -105,7 +105,7 @@ read from `Cargo.lock` and `package.json` at build time.
 | Item | Pin | Repeated in |
 |---|---|---|
 | Laravel for Rust | `=0.4.0` | `Cargo.toml` |
-| FerroUI console package | `0.27.0` | `app/ferrotask-console/package.json` |
+| FerroUI console package | `0.28.0` | `app/ferrotask-console/package.json` |
 | Node.js | `26.15.0` | `app/ferrotask-console/.node-version` |
 | Playwright | `1.66.1` | `app/ferrotask-console/package.json` |
 

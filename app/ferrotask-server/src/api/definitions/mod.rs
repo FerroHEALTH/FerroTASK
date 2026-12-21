@@ -164,6 +164,7 @@ fn described(stored: &StoredArtefact) -> Result<Artefact, ApiError> {
             ferrotask_store::artefact::ApprovalState::Approved => ApprovalState::Approved,
             ferrotask_store::artefact::ApprovalState::Retired => ApprovalState::Retired,
         },
+        lifecycle_state: stored.lifecycle_state,
         uploaded_at: uploaded_at.to_string(),
     })
 }

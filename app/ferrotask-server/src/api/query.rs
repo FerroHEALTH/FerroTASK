@@ -147,6 +147,7 @@ pub const REST: &[Admits] = &[
             "class",
             "lifecycle_state",
             "dependency",
+            "kind",
         ],
         repeated: &[],
     },

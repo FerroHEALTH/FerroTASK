@@ -21,6 +21,7 @@ use ferrotask_operator_api::governance::{
     ActionPage, ArtefactRate, CommitQueue, DeliveryQueue, DeploymentPage, DeploymentSummary,
     DispatchQueue, JournalQueue, OperatorAction, QueueReport, RatePage, SchedulerState,
 };
+use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -127,6 +128,7 @@ fn artefact() -> Artefact {
         version_label: "1.0.0".to_owned(),
         authors: vec!["author-1".to_owned()],
         approval_state: ApprovalState::Approved,
+        lifecycle_state: Some(LifecycleState::Published),
         uploaded_at: "2026-03-01T07:00:00Z".to_owned(),
     }
 }
@@ -258,6 +260,19 @@ fn every_document_reads_back_as_it_was_written() {
     reads_back(&artefact());
     reads_back(&records());
     reads_back(&report());
+}
+
+#[test]
+fn an_artefact_names_its_lifecycle_state_only_when_it_has_one() {
+    let written = serde_json::to_value(artefact()).unwrap();
+    assert_eq!("published", written["lifecycle_state"]);
+    let undeclared = Artefact {
+        lifecycle_state: None,
+        ..artefact()
+    };
+    let written = serde_json::to_value(&undeclared).unwrap();
+    assert!(written.get("lifecycle_state").is_none(), "{written}");
+    reads_back(&undeclared);
 }
 
 /// Holds `document` with a `left_out` member added at `pointer` refused.

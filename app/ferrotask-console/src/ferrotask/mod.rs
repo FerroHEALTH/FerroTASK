@@ -22,6 +22,7 @@ use url::Url;
 
 use crate::config::FerrotaskSettings;
 
+pub mod definitions;
 pub mod operations;
 
 /// How many bytes of an answer the console reads at most.

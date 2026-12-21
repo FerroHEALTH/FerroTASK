@@ -512,11 +512,7 @@ pub async fn listed(
             |(deployment, kind, declared_id, version, artefact_hash, settings, set_by, set_at)| {
                 Ok(Listed {
                     deployment: DeploymentId::new(deployment),
-                    kind: match kind.as_str() {
-                        "tp" => ArtefactKind::Tp,
-                        "cds" => ArtefactKind::Cds,
-                        _ => return Err(DeploymentError::Kind),
-                    },
+                    kind: ArtefactKind::named(&kind).ok_or(DeploymentError::Kind)?,
                     declared_id,
                     current: Current {
                         version,

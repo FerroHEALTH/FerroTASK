@@ -11,7 +11,7 @@ import {
     toast,
 } from '@ferrohealth/ui';
 import { Link, router, usePage } from '@inertiajs/react';
-import { ClockIcon, LayoutGridIcon, LifeBuoyIcon, PlayIcon, SlidersHorizontalIcon } from 'lucide-react';
+import { ClockIcon, FileStackIcon, LayoutGridIcon, LifeBuoyIcon, PlayIcon, SlidersHorizontalIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { languages, useConsoleMessages } from '@/lang';
@@ -56,6 +56,39 @@ function useNav(url: string): NavGroup[] {
                     href: '/queues',
                     icon: <ClockIcon aria-hidden="true" />,
                     isActive: within(url, '/queues'),
+                },
+            ],
+        },
+        {
+            label: t.author,
+            items: [
+                {
+                    title: t.definitions,
+                    icon: <FileStackIcon aria-hidden="true" />,
+                    isActive: within(url, '/definitions'),
+                    defaultOpen: true,
+                    items: [
+                        {
+                            title: t.allDefinitions,
+                            href: '/definitions',
+                            isActive: (url.split('?')[0] ?? url) === '/definitions',
+                        },
+                        {
+                            title: t.workPlans,
+                            href: '/definitions/work-plans',
+                            isActive: within(url, '/definitions/work-plans'),
+                        },
+                        {
+                            title: t.modules,
+                            href: '/definitions/modules',
+                            isActive: within(url, '/definitions/modules'),
+                        },
+                        {
+                            title: t.taskDefinitions,
+                            href: '/definitions/task-definitions',
+                            isActive: within(url, '/definitions/task-definitions'),
+                        },
+                    ],
                 },
             ],
         },
