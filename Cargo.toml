@@ -204,19 +204,11 @@ openehr-term = "0.19.0"
 ehds-logging = { version = "0.50.0", default-features = false }
 ihe-atna = { version = "0.50.0", default-features = false }
 # The operator console (app/ferrotask-console, docs/architecture.md section
-# 12): FerroUI's components, stylesheet, themes and script modules, pinned
-# exactly, the Fluent catalog loader it words its pages with, the sign-in and
-# session of a family console, and the compression of FerroUI's assets.
-# Verified against crates.io on 2026-12-18.
-ferrohealth-ui = "=0.7.0"
-fluent-templates = { version = "0.15.1", default-features = false, features = ["macros", "walkdir"] }
-# The Fluent AST the console's catalog test reads each message's placeholders
-# from, the parser fluent-templates itself builds on. Verified against
-# crates.io on 2026-12-18.
-fluent-syntax = "0.12.0"
-ferrohealth-session = { version = "0.44.0", default-features = false }
-tower = "0.5.3"
-tower-http = { version = "0.7.1", default-features = false }
+# 12): Laravel for Rust, pinned exactly with the copied agent skills
+# (AGENTS.md), and the sign-in and session of a family console. Verified
+# against crates.io on 2026-12-21.
+laravel-rust = { version = "=0.4.0", features = ["opentelemetry"] }
+ferrohealth-session = { version = "=0.45.0", default-features = false }
 
 # The reliability bar (no specification governs it: our own design), the
 # FerroHEALTH family's lint set as FerroSMART carries it.

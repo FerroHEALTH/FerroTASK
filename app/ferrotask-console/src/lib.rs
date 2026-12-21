@@ -1,25 +1,24 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The FerroTASK operator console of `docs/architecture.md` section 12.
+//! The FerroTASK console: the operator console, a Laravel for Rust app whose
+//! pages are Inertia React pages over FerroTASK's operator API and REST API
+//! (`docs/architecture.md` section 12).
 //!
-//! Every page is one document drawn whole on the server from FerroUI's
-//! components, with no script, component or icon of the console's own
-//! (FerroUI `docs/consoles.md`). The console reads the operator API and the
-//! REST API's settings and halt routes with the signed-in operator's own
-//! access token, and it shows no patient name, identifier, EHR id or
-//! clinical value. No specification governs the console: our own design.
+//! The console keeps no clinical record and no database. It holds the
+//! operator's session and tokens in its own process (`ferrohealth-session`),
+//! calls the server with the operator's own token ([`ferrotask`]), and hands
+//! each page only what a typed view model lets through ([`views`]), which
+//! never holds a patient's identity or a clinical value.
 
-#![doc(test(attr(deny(warnings))))]
-
-pub mod app;
-pub mod authoring;
-pub mod cli;
-pub mod client;
-pub mod command;
+pub mod about;
 pub mod config;
-pub mod locale;
-pub mod pages;
-pub mod paths;
+pub mod console;
+pub mod ferrotask;
+pub mod healthcheck;
+pub mod http;
 pub mod preferences;
-pub mod server;
+pub mod routes;
+pub mod sign_in;
+pub mod testing;
+pub mod views;

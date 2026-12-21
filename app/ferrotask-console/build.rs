@@ -1,87 +1,195 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
-
-//! Writes the console's `Msg` variants from the English catalog, and
-//! rebuilds the console when a catalog file is added to or removed from
-//! `locales/`: the catalog's loader embeds every file it finds there, and
-//! the compiler tracks only the files it embedded.
+//! Emits what Help's About states of this build (`src/about.rs`): its commit,
+//! its date, the changelog's summary of its release and the versions of the
+//! components it is built on, read from the repository's committed lockfiles.
 //!
-//! Each message of `locales/en/ferrotask-console.ftl` becomes one variant,
-//! named by its id in upper camel case and documented by the `#` comment
-//! right above it. The marks `number-group` and `number-decimal` are the
-//! language's number format, never a message the pages draw, so they get
-//! no variant. No specification governs the catalog layout: our own design.
+//! A component this script cannot find stops the build: the generated source
+//! carries a `compile_error!` naming what went wrong, so About never states a
+//! version with no source.
 
-use std::error::Error;
-use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 
-/// The reference catalog, relative to the manifest.
-const CATALOG: &str = "locales/en/ferrotask-console.ftl";
-
-/// The ids of the marks that are no message.
-const MARKS: &[&str] = &["number-group", "number-decimal"];
-
+/// Reads the build's facts and writes the constant `src/about.rs` includes.
 #[expect(
     clippy::disallowed_methods,
     reason = "a build script reads what Cargo sets in its environment"
 )]
-fn main() -> Result<(), Box<dyn Error>> {
-    println!("cargo::rerun-if-changed=locales");
-    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
-    let catalog = std::fs::read_to_string(manifest.join(CATALOG))?;
-    let out = PathBuf::from(std::env::var("OUT_DIR")?).join("messages.rs");
-    std::fs::write(out, variants(&catalog)?)?;
-    Ok(())
-}
-
-/// The `messages!` invocation for every message of `catalog`, in catalog
-/// order.
-fn variants(catalog: &str) -> Result<String, Box<dyn Error>> {
-    let mut out = String::from("messages! {\n");
-    let mut comment: Vec<&str> = Vec::new();
-    for line in catalog.lines() {
-        if let Some(text) = line.strip_prefix("# ") {
-            comment.push(text);
-            continue;
-        }
-        if line == "#" {
-            comment.push("");
-            continue;
-        }
-        if let Some(id) = message_id(line).filter(|id| !MARKS.contains(id)) {
-            if comment.is_empty() {
-                return Err(format!("{CATALOG}: the message {id} has no comment").into());
-            }
-            for text in &comment {
-                writeln!(out, "    #[doc = {:?}]", format!(" {text}"))?;
-            }
-            writeln!(out, "    {} = {id:?},", name(id))?;
-        }
-        comment.clear();
+fn main() {
+    let Some(out_dir) = std::env::var_os("OUT_DIR") else {
+        println!("cargo::warning=OUT_DIR is unset, so About cannot be written");
+        return;
+    };
+    let about = match workspace_root().and_then(|root| about(&root)) {
+        Ok(about) => about,
+        Err(reason) => format!(
+            "compile_error!({reason:?});\n\
+             /// The build this script could not read.\n\
+             const ABOUT: About = About {{ commit: \"\", built: \"\", notes: \"\", components: &[] }};\n"
+        ),
+    };
+    let path = Path::new(&out_dir).join("about.rs");
+    if let Err(error) = fs::write(&path, about) {
+        println!("cargo::warning=cannot write {}: {error}", path.display());
     }
-    out.push_str("}\n");
-    Ok(out)
 }
 
-/// The id of the message `line` opens, when it opens one.
-fn message_id(line: &str) -> Option<&str> {
-    line.split_once(" =").map(|(id, _)| id).filter(|id| {
-        id.starts_with(|c: char| c.is_ascii_lowercase())
-            && id
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+/// The components Help's About names, each with the file that pins it.
+const COMPONENTS: [(&str, &str); 4] = [
+    ("laravel-rust", "Cargo.lock"),
+    ("ferrohealth-session", "Cargo.lock"),
+    ("@ferrohealth/ui", "app/ferrotask-console/package.json"),
+    ("react", "app/ferrotask-console/package.json"),
+];
+/// What Help's About states of this build: the commit, the build date and
+/// the versions of the components the console is built on.
+///
+/// The commit is `FERROTASK_GIT_SHA`, else the `GITHUB_SHA` of the release
+/// runner, and the build date is `SOURCE_DATE_EPOCH` (the reproducible-builds
+/// convention, <https://reproducible-builds.org/specs/source-date-epoch/>).
+/// A build that names neither states none; a component this script cannot
+/// find stops the build.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a build script reads what Cargo sets in its environment"
+)]
+fn about(root: &Path) -> Result<String, String> {
+    for name in ["FERROTASK_GIT_SHA", "GITHUB_SHA", "SOURCE_DATE_EPOCH"] {
+        println!("cargo::rerun-if-env-changed={name}");
+    }
+    let commit = std::env::var("FERROTASK_GIT_SHA")
+        .or_else(|_unset| std::env::var("GITHUB_SHA"))
+        .unwrap_or_default();
+    let built = match std::env::var("SOURCE_DATE_EPOCH") {
+        Ok(epoch) => date_of(epoch.trim())?,
+        Err(_unset) => String::new(),
+    };
+    let release = std::env::var("CARGO_PKG_VERSION")
+        .map_err(|error| format!("cargo sets CARGO_PKG_VERSION: {error}"))?;
+    let notes = summary(&read(root, "CHANGELOG.md")?, &release);
+    let mut components = String::new();
+    for (name, file) in COMPONENTS {
+        let version = if file.ends_with("Cargo.lock") {
+            locked(&read(root, file)?, name)
+        } else {
+            pinned(&read(root, file)?, name)
+        }
+        .ok_or_else(|| format!("{file} pins no version of {name}"))?;
+        line(
+            &mut components,
+            &format!("        Component {{ name: {name:?}, version: {version:?} }},"),
+        );
+    }
+    Ok(format!(
+        "/// What this build read of its commit, its date and its components.\n\
+         const ABOUT: About = About {{\n\
+         \x20   commit: {:?},\n\
+         \x20   built: {built:?},\n\
+         \x20   notes: {notes:?},\n\
+         \x20   components: &[\n{components}    ],\n\
+         }};\n",
+        commit.trim()
+    ))
+}
+
+/// The summary paragraph under the changelog's heading for `release`, on
+/// one line, or nothing when the changelog has no such heading yet.
+fn summary(changelog: &str, release: &str) -> String {
+    let heading = format!("## [{release}]");
+    let mut lines = changelog
+        .lines()
+        .skip_while(|line| !line.starts_with(&heading))
+        .skip(1)
+        .skip_while(|line| line.trim().is_empty());
+    let mut paragraph = Vec::new();
+    for line in lines.by_ref() {
+        if line.trim().is_empty() || line.starts_with('#') {
+            break;
+        }
+        paragraph.push(line.trim());
+    }
+    paragraph.join(" ")
+}
+
+/// The version `Cargo.lock` records for the package `name`.
+fn locked(lock: &str, name: &str) -> Option<String> {
+    let entry = format!("name = \"{name}\"\nversion = \"");
+    let rest = lock.split(&entry).nth(1)?;
+    rest.split('"').next().map(str::to_owned)
+}
+
+/// The version `package.json` pins for the dependency `name`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the build script reads the committed package manifest by path"
+)]
+fn pinned(manifest: &str, name: &str) -> Option<String> {
+    let manifest: serde_json::Value = serde_json::from_str(manifest).ok()?;
+    ["dependencies", "devDependencies"]
+        .iter()
+        .find_map(|table| manifest.get(table)?.get(name)?.as_str())
+        .map(str::to_owned)
+}
+
+/// The UTC date, as `YYYY-MM-DD`, of a count of seconds since the epoch.
+///
+/// The civil date of a day count follows Howard Hinnant's `civil_from_days`
+/// (<https://howardhinnant.github.io/date_algorithms.html#civil_from_days>).
+#[expect(
+    clippy::integer_division,
+    reason = "the civil calendar counts whole days, months and years"
+)]
+fn date_of(epoch: &str) -> Result<String, String> {
+    let seconds: i64 = epoch
+        .parse()
+        .map_err(|error| format!("SOURCE_DATE_EPOCH is no count of seconds: {error}"))?;
+    let days = seconds.div_euclid(86_400) + 719_468;
+    let era = days.div_euclid(146_097);
+    let day_of_era = days.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    let month = if shifted_month < 10 {
+        shifted_month + 3
+    } else {
+        shifted_month - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    Ok(format!("{year:04}-{month:02}-{day:02}"))
+}
+
+/// The workspace root, two levels above this crate.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a build script reads what Cargo sets in its environment"
+)]
+fn workspace_root() -> Result<PathBuf, String> {
+    let manifest = std::env::var("CARGO_MANIFEST_DIR")
+        .map_err(|error| format!("cargo sets CARGO_MANIFEST_DIR: {error}"))?;
+    Path::new(&manifest)
+        .parent()
+        .and_then(Path::parent)
+        .map(Path::to_path_buf)
+        .ok_or_else(|| format!("{manifest} does not sit two levels below the workspace root"))
+}
+
+/// Reads a committed file, and watches it for the next build.
+fn read(root: &Path, relative: &str) -> Result<String, String> {
+    let path = root.join(relative);
+    println!("cargo:rerun-if-changed={}", path.display());
+    fs::read_to_string(&path).map_err(|error| {
+        format!(
+            "About states facts from {relative}, which did not read: {error}. \
+             The build stops rather than stating a version with no source."
+        )
     })
 }
 
-/// The variant name of the message `id`: its words in upper camel case.
-fn name(id: &str) -> String {
-    id.split('-')
-        .map(|word| {
-            let mut chars = word.chars();
-            chars.next().map_or_else(String::new, |first| {
-                first.to_ascii_uppercase().to_string() + chars.as_str()
-            })
-        })
-        .collect()
+/// Appends one line to the constant being written.
+fn line(out: &mut String, text: &str) {
+    out.push_str(text);
+    out.push('\n');
 }
