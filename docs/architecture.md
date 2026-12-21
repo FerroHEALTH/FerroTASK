@@ -3421,161 +3421,161 @@ record is built: FerroTASK's own design, in FerroBRIDGE's shape.
 
 ## 12. The console
 
-`app/ferrotask-console` is its own binary and image (#90) with two areas:
-**definitions**, where an author writes and reads work plans, task definitions
-and decision modules, and **operations**, where an operator runs the service.
-Its top bar has four entries: Definitions opens the definitions area;
-Executions, Operations and Settings open the parts of the operations area. It
-is a client of FerroTASK's APIs only, built as FerroUI's consumer guide and
-console rules (at the tag of the `ferrohealth-ui` pin) say: pages drawn whole
-on the server from FerroUI components, complete without script, with nothing
-of its own, under the CSP `default-src 'self'; script-src 'self'; style-src
-'self'`. A boundary test holds `ferrotask-operator-api` as the one workspace
-crate it links; the draft models come from the published `openehr-proc` and
-`openehr-cds`, and a definition travels as the draft's JSON.
+`app/ferrotask-console` is its own binary and image (#90), a Laravel for Rust
+app whose pages are Inertia React pages on FerroUI's `@ferrohealth/ui`, both
+pinned exactly (owner decision of 2026-12-18; #1366), drawn to the approved
+canvas of the FerroTASK screens (`TASK-*`). It calls FerroTASK's operator API
+and REST API from its server, linking `ferrotask-operator-api` alone (its
+boundary test); the browser gets a page's props and nothing else.
 
-**Shared parts** (#1295, planned). The top bar marks its entry `aria-current`
-and waits on a FerroUI part, since FerroUI 0.7.0's has no area entries; the
-sidebar is the one vertical navigation (FerroUI design, family rule 2). Every
-page has an empty state naming the next step, and error states for `403`,
-`404`, a sign-in server or CDR that does not answer (status, refusal class
-and request id, 9.1) and a change another person made first (`409`, `412`).
-The bar is WCAG 2.2 AA as FerroUI holds it: reflow at 320 px (SC 1.4.10),
-targets of SC 2.5.8 at FerroUI's sizes (a larger minimum is FerroUI's), and
-every state and graph mark a shape, a colour and a word, checked for contrast
-in dark and forced colours (SC 1.4.1, 1.4.11; FerroUI family rules 12, 14).
+**The chrome** is the canvas's: one sidebar with Overview, Executions, Queues,
+Deployments (Deployments, Halts, Rates, Audit trail) and Definitions (All
+definitions, Work plans, Decision modules, Task definitions), Settings and Help
+at its foot, the person's menu in its footer and the product switcher in its
+header. It lists only the pages that are built. The top bar holds the
+breadcrumb, a status pill and the command menu (`⌘K`), which finds an
+execution by its id only. Every page has an empty state naming the next step,
+and error states for `403`, `404`, a sign-in server or CDR that does not answer
+(status, refusal class and request id, 9.1) and a change another person made
+first (`409`, `412`); a part the server refuses is drawn as its failure beside
+the parts that read. The bar is WCAG 2.2 AA, checked with axe on a desktop and
+a phone, light and dark, and every state and graph mark is a shape, a colour
+and a word (SC 1.4.1). The Overview takes the family's one overview shape.
+Every answer is `no-store` with a nonce per response in its
+Content-Security-Policy, prefetch is off, the Inertia history is encrypted and
+cleared on the signed-out and session-expired pages, server-side rendering
+binds loopback alone, and cookies are sealed with AES-256-GCM.
 
 **Sign-in and the token.** The console is a SMART App Launch 2.2.0 app: a
 person signs in through `ferrohealth-session` by the code flow with PKCE, by
 standalone launch or by EHR launch from an EHR or portal that supports SMART
 (FerroHEALTH/FerroSMART#1255), asking for `launch` with no `launch/` context
-scope and no `patient/` scope. An EHR launch's `aud` is its `iss` (App
-Launch, `aud`), so the console takes one only when `iss` is `[auth]
-public_url`, the Platform base whose SMART configuration lists FerroTASK
-(11.1), and refuses any other before the authorisation request; it keeps no
-context member the token answer carries. A confidential client, it
-authenticates by `private_key_jwt`, which SMART says it "SHOULD use", or by a
-client secret, SMART's MAY (App Launch, Client Authentication). It has no
-identity of its own at FerroTASK and calls it with the person's access token,
-audience `[auth] public_url`. A page needs the scope and role its routes need
+scope and no `patient/` scope. An EHR launch's `aud` is its `iss` (App Launch,
+`aud`), so the console takes one only when `iss` is `[auth] public_url`, the
+Platform base whose SMART configuration lists FerroTASK (11.1), and refuses any
+other before the authorisation request; it keeps no context member the token
+answer carries. A confidential client, it authenticates by `private_key_jwt`,
+which SMART says it "SHOULD use", or by a client secret, SMART's MAY (App
+Launch, Client Authentication). It has no identity of its own at FerroTASK and
+calls it with the person's access token, audience `[auth] public_url`, which
+never reaches the browser. A page needs the scope and role its routes need
 (11.5), and only instance pages show instance data. At first start only the
 bootstrap administrator maps to a role (25.11), and names the operator role.
-The sign-in page describes the console in the words of 13.1.
+The sign-in page describes the console in the words of 13.1, and every stop of
+the sign-in is a drawn page.
 
-**Definitions.** The area shows no patient data and no execution, and writes
-no access record: a module's test case compositions are what the author types
-or uploads, synthetic (CDS master11, `Inv_no_patient_data`), and no form
-reads the CDR. The list filters by kind and lifecycle state (#1295).
+**Definitions.** The area shows no patient data and no execution, and writes no
+access record: a module's test case compositions are what the author types or
+uploads, synthetic (CDS master11, `Inv_no_patient_data`), and no form reads the
+CDR. Each list filters by kind and lifecycle state.
 
-- **The definition page** (#1289): tabs Overview, Approvals, Automation and
-  History over the state, hash, authors, approvers, grants, load report and
-  versions. A Next step card names the one move the state allows; More offers
-  only `set_lifecycle_state`'s moves (to `rejected`, to `deprecated`), each
-  confirmed, and a retired artefact none. Planned: the approve dialog links to
-  the comparison with the last published version and warns an author
-  `description` names; the server's check decides (10.2). The grant flow offers
-  only what a grant covers (a module's `score` outputs, a work plan's
-  patient-derived task priorities), names the never-unattended classes (10.4),
-  and asks the controller's four recorded facts and the risk reference (10.2).
+- **The definition page**: tabs Overview, Approvals, Automation and History
+  over the state, hash, authors, approvers, grants, load report and versions. A
+  Next step card names the one move the state allows; More offers only
+  `set_lifecycle_state`'s moves (to `rejected`, to `deprecated`), each
+  confirmed, and a retired artefact none. The approve dialog links to the
+  comparison with the last published version and warns an author `description`
+  names; the server's check decides (10.2). The grant flow offers only what a
+  grant covers (a module's `score` outputs, a work plan's patient-derived task
+  priorities), names the never-unattended classes (10.4), and asks the
+  controller's four recorded facts and the risk reference (10.2).
 - **Versions.** The console authors `development` and `release_candidate`
   versions only, and a loaded one never changes (PROC 2.0.0 draft,
-  "Versioning"): a save or a modifier move is a new load under the state's
-  next modifier (`alpha.N`, `beta.N`, `rc.N`), and "Edit as a new version" of
-  a read-only published version starts a `development` one.
-- **Publication** (#1289, planned) **is signed outside the FerroTASK
-  service** (#1062): the signature D9 and `Inv_published_authenticated` trust
-  is the publisher's, so the server holds no publication key. The page shows
-  the release candidate's canonical digest; a trusted signer's `ferrotask
-  artefact sign` refuses any other input and a module with a missing or
-  failing test case (CDS master03, `Inv_published_complete`), and writes the
-  published identifier, digest, signature and an approval whose approver is
-  no author `description` names (10.2). The page uploads the result and draws
-  its `L-DIGEST` and `L-SIGNATURE*` results under `[[keys.artefact_trust]]`.
-- **The task definition library** (#1291): `class=TASK_DEFINITION`, found by
-  identifier or author, and a definition's role, instructions, inputs, records
-  and the plans that use it, read by `GET /definition?dependency=` (11.1).
-- **The plan graph** (#88, #1297) is FerroUI's K1 drawing the PROC draft's
-  appendix "Visual notation" from the draft's definition model: in design
-  mode each item class, group, badge, repeat and tag, "a person confirms"
-  where the load report's `moves` say so, and in run mode the run marks. A
-  value the draft does not define refuses the graph with a notice. Below 40
-  rem it is K1's list form.
-- **Authoring.** Forms over the draft model (#1036, FerroUI's K2) fill
-  `description.original_author` from the signed-in person, add each later
-  editor to `other_contributors`, and draw an RM member against its RM 1.2.0
-  class. A work plan is also authored on its graph (#1298, planned, K4 of
-  FerroHEALTH/FerroUI#751): a palette of the plan item classes, the graph,
-  and the selected step's essential fields, the rest under Advanced, and the
-  forms without K4's module. Check is the dry run (11.1), each rule or `L-`
-  code drawn on the step and field its JSON pointer names.
-- **Decision modules** (#1299, planned): a page of how a module decides (data,
-  definitions, tables, rule sets, outputs and cards), its kind, lifecycle,
-  tests and approval; authoring in sections with EL definitions, decision
-  tables in FerroUI's K3 (FerroHEALTH/FerroUI#752), rule sets of unique
-  priorities (CDS master08), each output and action with its action class
-  (master09), and a card preview from a test case as master09 renders a
-  card for CDS Hooks.
-- **Test cases** (#1300, planned): the server runs each case of the module
-  being edited (`run_tests`, 11.1; master11); the page shows pass or
-  fail and, for the selected case, its given values, instant, zone and
-  terminology fixtures, the expected and actual outputs and status, and the
-  result's trace of definitions, table rows and rule outcomes (master10,
-  `not_reached` and unknown included), marking the first that differs.
-- **Compare** (#1294): two loaded versions of one artefact, the last published
-  by default, each change by its place and JSON pointer with its old and new
-  value; a work plan's two graphs, steps marked, wait on FerroUI's K1 (planned).
+  "Versioning"): a save or a modifier move is a new load under the state's next
+  modifier (`alpha.N`, `beta.N`, `rc.N`), and "Edit as a new version" of a
+  read-only published version starts a `development` one.
+- **Publication is signed outside the FerroTASK service** (#1062), so the
+  server holds no publication key (D9, `Inv_published_authenticated`). The page
+  shows the release candidate's canonical digest for a trusted signer's
+  `ferrotask artefact sign`, which refuses any other input and a module with a
+  missing or failing test case (CDS master03) and writes the approval of 10.2;
+  "Load the signed version" uploads the result and draws its `L-DIGEST` and
+  `L-SIGNATURE*` results under `[[keys.artefact_trust]]`.
+- **Task definitions**: found by identifier or author, each with its role,
+  instructions, inputs, records and the plans that use it (`GET
+  /definition?dependency=`, 11.1).
+- **The plan graph** draws the PROC draft's appendix "Visual notation" from the
+  draft's definition model on `@ferrohealth/ui/flow` (React Flow, laid out by
+  elkjs): in design mode each item class, group, badge, repeat and tag, "a
+  person confirms" where the load report's `moves` say so, and in run mode the
+  run marks. A value the draft does not define refuses the graph; on a phone it
+  is a list.
+- **Authoring.** A work plan is authored on its graph: a palette of the plan
+  item classes, the graph, and the selected step's essential fields, the rest
+  under Advanced. Forms over the draft model fill `description.original_author`
+  from the signed-in person, add each later editor to `other_contributors`, and
+  draw an RM member against its RM 1.2.0 class. Check is the dry run (11.1),
+  each rule or `L-` code drawn on the step and field its JSON pointer names.
+- **Decision modules**: a page of how a module decides (data, definitions,
+  tables, rule sets, outputs and cards), its kind, lifecycle, tests and
+  approval; authoring in sections with EL definitions, decision tables, rule
+  sets of unique priorities (CDS master08), each output and action with its
+  action class (master09), and a card preview from a test case as master09
+  renders a card for CDS Hooks. The server runs each test case of the module
+  being edited (`run_tests`, 11.1; master11); the page shows pass or fail and,
+  for the selected case, its given values, instant, zone and terminology
+  fixtures, the expected and actual outputs and status, and the result's trace
+  of definitions, table rows and rule outcomes (master10, `not_reached` and
+  unknown included), marking the first that differs.
+- **Compare**: two loaded versions of one artefact, the last published by
+  default, each change by its place and JSON pointer with its old and new
+  value, and of a work plan both graphs.
 
 **Operations: no patient's identity and no clinical data.** No patient name,
-identifier, EHR id or clinical value appears on any page, and the console
-cannot resolve an instance to a patient. An instance page still shows
-personal data with no direct identifier (GDPR Recital 26), attributable
+identifier, EHR id or clinical value appears on any page or in any prop, and
+the console cannot resolve an instance to a patient. An instance page still
+shows personal data with no direct identifier (GDPR Recital 26), attributable
 through the CDR's `workflow_id` or FerroTASK's encrypted link (8.5), and data
-concerning health (Art 4(15)), whose access by operators needs the
-controller's Art 9(2) ground. Every view of an instance writes the access
-record of 11.5, failing closed, as EHDS Annex II §3.2 asks of "every access
-event" by "other individuals": the operator, the patient summary category,
-the time, FerroTASK as origin and the instance's EHR, which the server holds
-and the console never receives. The console is never used for patient care
-(13.1): no page claims a task, decides a proposal or acknowledges a hold. The
-operator API under `/ferrotask/operator/v1` (`admin-operator.r` and the
-operator role, 11.5) serves the instance reads, queues, deployments, rates
-and operator actions; settings, halts, held points, change requests and
-artefacts keep their one REST API address.
+concerning health (Art 4(15)), whose access by operators needs the controller's
+Art 9(2) ground. Every view of an instance writes the access record of 11.5,
+failing closed, as EHDS Annex II §3.2 asks of "every access event" by "other
+individuals": the operator, the patient summary category, the time, FerroTASK
+as origin and the instance's EHR, which the server holds and the console never
+receives. The console is never used for patient care (13.1): no page claims a
+task, decides a proposal or acknowledges a hold. The operator API under
+`/ferrotask/operator/v1` (`admin-operator.r` and the operator role, 11.5)
+serves the instance reads, queues, deployments, rates and operator actions;
+settings, halts, held points, change requests and artefacts keep their one REST
+API address.
 
-- **Executions** (#1290): the list opens on the tab of what needs attention
-  (`attention=true`: a `held` or `commit pending` point, or in a running execution an overdue timer, a `failed` item no retry answers or a `pending` proposal),
-  beside the tabs Active, Ended (every terminal status) and All (with a status filter), counted by `/execution_count` (ended since the start of the UTC day), which names no execution and so writes no access record. The page opens with a banner for what is overdue (an open item past its `due_time`) or failed (the execution, or an item no retry answers), then the run graph (#1297: the nine
-  task states, "not reached", overdue, proposals, holds and group members),
-  the history (its first ten events, each with its sequence, verb, time, states and `source` kind,
-  never the actor or a payload, and a link to the whole) and the records, collapsed: each with its
-  definition, the uids that link the records, its `status` or `state`,
-  `execution_number`, `iteration`, `chosen_branch`, `added_items`, `priority`
-  and times, of a `PROPOSAL` its `kind`, `transition`, `state` and times, of
-  a `HOLD` its `cause`, `outcome`, `state` and times, each of the two by the uid of its target. `subject`, `ehr_id`,
-  `encounter`, `based_on`, `focus`, `owner`, `performer`, `business_status`,
-  `entries`, `reported_entries`, `decision_result`, every `CONTEXT_VALUE` and
-  a proposal's `source`, `branch_id`, `priority`, `arguments`, `basis`,
-  `results` and `decided_by` stay out (GDPR Art 5(1)(c), 25(2)).
-- **Queues** (#1292): the count of commit points in each state, each
-  `held` (25.10) and `commit pending` (25.8) point with the CDR status, the
-  typed refusal class and the request id only, never an error body (9.1),
-  timers overdue and scheduler health. Once its halt is lifted, an
-  administrator or clinical approver (11.5) releases or discards selected
-  held points, one recorded decision with its reason per point.
-- **Deployments**, its switch off at once or proposed on (25.11), **Halts** set
-  in a dialog (25.10), and in one sub-navigation with them **Rates** per artefact
-  (10.5), each chart with its table, and **Audit** of the journal (#1293).
-- **Settings** (#1293): each group of 25.11 with its version and
-  whether it holds its default, and the forms that propose, approve, refuse
-  and withdraw; an operational or safe-direction change takes effect on one
-  person's act, any other when the second person 25.11 names approves.
+- **Executions**: the list opens on the tab of what needs attention
+  (`attention=true`: a `held` or `commit pending` point, or in a running
+  execution an overdue timer, a `failed` item no retry answers or a `pending`
+  proposal), beside the tabs Active, Ended (every terminal status) and All
+  (with a status filter), counted by `/execution_count` (ended since the start
+  of the UTC day), which names no execution and so writes no access record. An
+  execution's page opens with a banner for what is overdue (an open item past
+  its `due_time`) or failed (the execution, or an item no retry answers), then
+  the run graph (the nine task states, "not reached", overdue, proposals, holds
+  and group members), the history (its first ten events, each with its
+  sequence, verb, time, states and `source` kind, never the actor or a payload,
+  and a tab with the whole) and the records tabs: of each item its definition,
+  the uids that link the records, its `status` or `state`, `execution_number`,
+  `iteration`, `chosen_branch`, `added_items`, `priority` and times, of a
+  `PROPOSAL` its `kind`, `transition`, `state` and times, of a `HOLD` its
+  `cause`, `outcome`, `state` and times, each of the two by the uid of its
+  target. Every other member, the subject, EHR, encounter, owner, performer,
+  entries and every `CONTEXT_VALUE` among them, stays out (GDPR Art 5(1)(c),
+  25(2)).
+- **Queues**: the count of commit points in each state, each `held` (25.10) and
+  `commit pending` (25.8) point with the CDR status, the typed refusal class
+  and the request id only, never an error body (9.1), timers overdue and
+  scheduler health. Once its halt is lifted, an administrator or clinical
+  approver (11.5) releases or discards held points, each with its recorded
+  reason.
+- **Deployments** (a switch off at once or proposed on, 25.11), **Halts**
+  (25.10), **Rates** per artefact (10.5) and the **Audit trail** of the journal
+  with its chain check.
+- **Settings**: each group of 25.11 with its version, whether it holds its
+  default and the values from the configuration file, and the forms that
+  propose, approve, refuse and withdraw; 25.11 decides which change takes a
+  second person, and nobody approves their own.
 
 A support case that needs the patient goes through the customer's EHR or CDR
-under its own access control and logging, for example by the instance id in
-a committed entry's `workflow_id`. Ground: owner decision 8 (2026-12-09) and
-the owner's decisions of 2026-12-15 (#1036) and 2026-12-17 (the v0.0.8
-redesign); the EHDS reading is in 13.3. No specification governs the pages:
-FerroTASK's own design, on FerroUI's.
+under its own access control and logging, for example by the instance id in a
+committed entry's `workflow_id`. Ground: owner decision 8 (2026-12-09) and the
+owner's decisions of 2026-12-15 (#1036), 2026-12-17 and 2026-12-18; the EHDS
+reading is in 13.3. No specification governs the pages: our own design.
 
 ## 13. The regulatory frame
 

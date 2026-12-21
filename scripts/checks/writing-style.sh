@@ -45,7 +45,7 @@ check_files() {
   for file in "$@"; do
     [[ -f "$file" ]] || continue
     case "$file" in
-      docs/specs/* | */docs/specs/* | .claude/rules/writing-style.md | */.claude/rules/writing-style.md | scripts/checks/writing-style.sh | */scripts/checks/writing-style.sh) continue ;;
+      docs/specs/* | */docs/specs/* | .agents/skills/* | */.agents/skills/* | .claude/rules/writing-style.md | */.claude/rules/writing-style.md | scripts/checks/writing-style.sh | */scripts/checks/writing-style.sh) continue ;;
       *) ;;
     esac
     checked=$((checked + 1))
@@ -117,7 +117,7 @@ if [[ "$#" -gt 0 ]]; then
 else
   while IFS= read -r tracked; do
     files+=("$tracked")
-  done < <(git ls-files 'website/*.md' 'website/*.html' 'website/*.css' 'website/*.toml' 'assets/brand/README.md' '*.md' ':!docs/**' ':!.claude/**')
+  done < <(git ls-files 'website/*.md' 'website/*.html' 'website/*.css' 'website/*.toml' 'assets/brand/README.md' '*.md' ':!docs/**' ':!.claude/**' ':!.agents/**')
 fi
 
 check_files ${files[@]+"${files[@]}"}
