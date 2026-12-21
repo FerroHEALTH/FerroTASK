@@ -9,6 +9,7 @@ use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
 
 use crate::config::Site;
+use crate::ferrotask::Failure;
 use crate::preferences::{Locale, Preferences};
 use crate::views::operator::Operator;
 
@@ -56,6 +57,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             operator => held.and_then(Operator::of),
             session => left.map(|left| SessionReport { seconds_left: left.idle.min(left.absolute) }),
             notice => request.session().ok().and_then(|session| session.get::<String>(NOTICE)),
+            actionFailure => request.session().ok().and_then(|session| session.get::<Failure>(ACTION_FAILURE)),
             requestId => request.id().map(str::to_owned),
         }))
     }

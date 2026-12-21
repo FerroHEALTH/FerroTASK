@@ -25,14 +25,33 @@ const answers = new Map<string, string>([
     [`GET ${OPERATOR}/daily_count`, 'daily-count.json'],
 ]);
 
+/** The fixture of a read whose address names a record or a state, `undefined` for any other. */
+function matched(method: string, url: URL): string | undefined {
+    if (method !== 'GET') return undefined;
+    const execution = /^\/ferrotask\/operator\/v1\/work_plan_execution\/[0-9a-f-]{36}(\/history)?$/.exec(url.pathname);
+    if (execution) return execution[1] ? 'history.json' : 'execution.json';
+    if (url.pathname === `${OPERATOR}/commit_point`) {
+        return url.searchParams.get('state') === 'held' ? 'commit-points-held.json' : 'commit-points.json';
+    }
+    return undefined;
+}
+
 const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', BASE);
+    if (
+        request.method === 'POST' &&
+        /^\/ferrotask\/rest\/openehr\/v1\/pending_commit\/[0-9a-f-]{36}\/retry$/.test(url.pathname)
+    ) {
+        response.writeHead(204);
+        response.end();
+        return;
+    }
     if (request.method === 'GET' && url.pathname === '/up') {
         response.writeHead(204);
         response.end();
         return;
     }
-    const fixture = answers.get(`${request.method} ${url.pathname}`);
+    const fixture = answers.get(`${request.method} ${url.pathname}`) ?? matched(request.method ?? '', url);
     if (!fixture) {
         response.writeHead(404, { 'content-type': 'application/problem+json' });
         response.end(JSON.stringify({ type: 'about:blank', status: 404, title: 'the stub server has no such read' }));

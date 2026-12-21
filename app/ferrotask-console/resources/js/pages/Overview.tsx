@@ -10,12 +10,12 @@ import {
     type AttentionItem,
     type OverviewStats,
 } from '@ferrohealth/ui';
-import { Head, router } from '@inertiajs/react';
-import { RefreshCwIcon } from 'lucide-react';
+import { Head, Link, router } from '@inertiajs/react';
 
 import { FailureNote } from '@/components/FailureNote';
 import { useConsoleMessages } from '@/lang';
-import { concept } from '@/lib/definition';
+import { concept, short } from '@/lib/definition';
+import { STOPPING } from '@/lib/execution';
 import { fill } from '@/lib/format';
 import type { FrameProps } from '@/types/global';
 import type { Counts, Day, Execution, Failure, Part, Queues } from '@/types/view';
@@ -33,9 +33,6 @@ type Props = {
 
 /** The periods the chart offers, in days (`handlers::overview::PERIODS`). */
 const PERIODS = [7, 30, 90] as const;
-
-/** The conditions that stop work, drawn in the destructive tone; the rest wait. */
-const STOPPING = new Set(['commit_held', 'task_failed']);
 
 /** A day as an instant at its noon in UTC, so no reader's zone moves it to another date. */
 const noon = (date: string) => `${date}T12:00:00Z`;
@@ -75,7 +72,7 @@ export default function Overview({ overview }: Readonly<Props>) {
                             meta: o.heldCommitsMeta,
                             tone: 'bad' as const,
                             state: o.held,
-                            href: '/',
+                            href: '/queues/held',
                         },
                     ]
                   : []),
@@ -89,7 +86,7 @@ export default function Overview({ overview }: Readonly<Props>) {
                                 : undefined,
                             tone: 'warn' as const,
                             state: o.behind,
-                            href: '/',
+                            href: '/queues',
                         },
                     ]
                   : []),
@@ -101,7 +98,7 @@ export default function Overview({ overview }: Readonly<Props>) {
                             meta: o.failingDeliveriesMeta,
                             tone: 'warn' as const,
                             state: o.failing,
-                            href: '/',
+                            href: '/queues',
                         },
                     ]
                   : []),
@@ -113,7 +110,7 @@ export default function Overview({ overview }: Readonly<Props>) {
                             meta: o.unpublishedJournalMeta,
                             tone: 'warn' as const,
                             state: o.waiting,
-                            href: '/',
+                            href: '/queues',
                         },
                     ]
                   : []),
@@ -121,7 +118,7 @@ export default function Overview({ overview }: Readonly<Props>) {
         : [];
     const attended = (execution: Execution): AttentionItem => {
         const condition = execution.attention?.condition ?? '';
-        const where = { definition: concept(execution.definition), execution: execution.uid.slice(0, 8) };
+        const where = { definition: concept(execution.definition), execution: short(execution.uid) };
         const due = execution.attention?.due;
         return {
             id: `execution-${execution.uid}`,
@@ -129,7 +126,7 @@ export default function Overview({ overview }: Readonly<Props>) {
             meta: due ? fill(o.executionDue, { ...where, when: shortTime(due) }) : fill(o.executionMeta, where),
             tone: STOPPING.has(condition) ? 'bad' : 'warn',
             state: o.condition[condition] ?? condition,
-            href: '/',
+            href: `/executions/${execution.uid}`,
         };
     };
     const attention: AttentionItem[] = [
@@ -244,13 +241,12 @@ export default function Overview({ overview }: Readonly<Props>) {
             <OverviewPage
                 description={o.description}
                 primary={
-                    <button type="button" className={buttonVariants()} onClick={() => router.reload()}>
-                        <RefreshCwIcon aria-hidden="true" />
-                        {o.refresh}
-                    </button>
+                    <Link href="/executions" className={buttonVariants()}>
+                        {o.openAttention}
+                    </Link>
                 }
                 stats={stats}
-                attention={{ items: attention, empty: o.nothing }}
+                attention={{ items: attention, empty: o.nothing, viewAllHref: '/executions' }}
                 charts={[
                     {
                         title: o.chart,
@@ -274,7 +270,9 @@ export default function Overview({ overview }: Readonly<Props>) {
                                   }),
                     },
                 ]}
-                details={{ status: { title: o.health, children: health } }}
+                details={{
+                    status: { title: o.health, link: { label: t.nav.queues, href: '/queues' }, children: health },
+                }}
             />
         </>
     );

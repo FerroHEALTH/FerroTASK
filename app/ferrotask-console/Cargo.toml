@@ -62,6 +62,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 tracing.workspace = true
 url.workspace = true
+uuid = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
 ferrohealth-session = { workspace = true, features = ["axum", "test-clock"] }

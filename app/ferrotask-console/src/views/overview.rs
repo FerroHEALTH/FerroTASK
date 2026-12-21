@@ -10,10 +10,11 @@
 //! needs attention for, never by its subject (`docs/architecture.md`
 //! section 12).
 
-use ferrotask_operator_api::execution::{ExecutionCounts, ExecutionPage};
+use ferrotask_operator_api::execution::ExecutionCounts;
 use ferrotask_operator_api::governance::{DailyCounts, QueueReport};
 use serde::Serialize;
 
+use crate::views::executions::Execution;
 use crate::views::part::Part;
 
 /// The counts the Overview leads with.
@@ -42,61 +43,6 @@ impl From<ExecutionCounts> for Counts {
             unclaimed_tasks: counts.unclaimed_tasks,
         }
     }
-}
-
-/// What an execution needs attention for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Attention {
-    /// The condition, as the operator API names it.
-    pub condition: &'static str,
-    /// Since when it holds, RFC 3339.
-    pub since: Option<String>,
-    /// The name of the task it is about.
-    pub task: Option<String>,
-    /// When that task is due, RFC 3339.
-    pub due: Option<String>,
-}
-
-/// One execution that needs attention.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Execution {
-    /// Its uid.
-    pub uid: String,
-    /// The `DEFINITION_ID` of the work plan it runs.
-    pub definition: String,
-    /// Its status.
-    pub status: String,
-    /// When it was created, RFC 3339.
-    pub created: String,
-    /// What it needs attention for.
-    pub attention: Option<Attention>,
-}
-
-/// The executions of a page, oldest first.
-#[must_use]
-pub fn executions(page: ExecutionPage) -> Vec<Execution> {
-    page.executions
-        .into_iter()
-        .map(|execution| Execution {
-            uid: execution.uid,
-            definition: execution.definition,
-            status: execution.status,
-            created: execution.created_time,
-            attention: execution.attention.map(|attention| {
-                let (task, due) = attention
-                    .task
-                    .map_or((None, None), |task| (Some(task.name), task.due_time));
-                Attention {
-                    condition: attention.condition.as_str(),
-                    since: attention.since,
-                    task,
-                    due,
-                }
-            }),
-        })
-        .collect()
 }
 
 /// The lanes' queues.

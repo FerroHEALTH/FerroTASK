@@ -4,6 +4,7 @@
 import type { DateFormat, Density, FamilyProduct } from '@ferrohealth/ui';
 
 import type { NavKey } from '@/lang';
+import type { Failure } from '@/types/view';
 
 /** A FerroHEALTH product the site runs, for the product switcher (`config::Sibling`). */
 export type Sibling = { id: Exclude<FamilyProduct, 'ferrotask'>; url: string };
@@ -26,6 +27,7 @@ export type SharedProps = {
     operator: { name: string | null } | null;
     session: { secondsLeft: number } | null;
     notice: string | null;
+    actionFailure: Failure | null;
     requestId: string | null;
 };
 

@@ -10,6 +10,7 @@ use laravel::prelude::*;
 
 use crate::ferrotask::Ferrotask;
 use crate::ferrotask::operations::ExecutionFilter;
+use crate::views::executions;
 use crate::views::operator::Signed;
 use crate::views::overview::{self, Counts, Overview, Queues};
 use crate::views::part::Part;
@@ -49,13 +50,13 @@ pub async fn show(
     };
     let (counts, executions, queues, days) = tokio::join!(
         ferrotask.execution_counts(&token),
-        ferrotask.executions(&token, attention, oldest, OLDEST),
+        ferrotask.executions(&token, attention, oldest, (OLDEST, None)),
         ferrotask.queues(&token),
         ferrotask.daily_counts(&token, period),
     );
     let overview = Overview {
         counts: Part::of("execution counts", counts, Counts::from),
-        attention: Part::of("executions", executions, overview::executions),
+        attention: Part::of("executions", executions, executions::executions),
         queues: Part::of("queues", queues, Queues::from),
         days: Part::of("daily counts", days, overview::days),
         period,

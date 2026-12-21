@@ -11,10 +11,11 @@ import {
     toast,
 } from '@ferrohealth/ui';
 import { Link, router, usePage } from '@inertiajs/react';
-import { LayoutGridIcon, LifeBuoyIcon, SlidersHorizontalIcon } from 'lucide-react';
-import { useEffect, type ReactNode } from 'react';
+import { ClockIcon, LayoutGridIcon, LifeBuoyIcon, PlayIcon, SlidersHorizontalIcon } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import { languages, useConsoleMessages } from '@/lang';
+import { fill } from '@/lib/format';
 import { product, siblings } from '@/lib/brand';
 import { changeLanguage, isSignedIn, signOut } from '@/lib/session';
 import { generalShortcuts, goToKeys } from '@/lib/shortcuts';
@@ -43,6 +44,18 @@ function useNav(url: string): NavGroup[] {
                     href: '/',
                     icon: <LayoutGridIcon aria-hidden="true" />,
                     isActive: within(url, '/'),
+                },
+                {
+                    title: t.executions,
+                    href: '/executions',
+                    icon: <PlayIcon aria-hidden="true" />,
+                    isActive: within(url, '/executions'),
+                },
+                {
+                    title: t.queues,
+                    href: '/queues',
+                    icon: <ClockIcon aria-hidden="true" />,
+                    isActive: within(url, '/queues'),
                 },
             ],
         },
@@ -77,16 +90,67 @@ function useCommands(nav: readonly NavGroup[]): CommandSection[] {
     ];
 }
 
+/** The pattern of an execution's uid, the one thing the command menu finds an execution by. */
+const UID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The command menu's sections for `query`: the pages whose title holds it, and the execution a
+ * whole uid names, which the menu opens by that uid alone.
+ */
+export function found(
+    sections: readonly CommandSection[],
+    query: string,
+    words: { heading: string; open: string },
+): CommandSection[] {
+    const asked = query.trim().toLowerCase();
+    const pages = sections
+        .map((section) => ({
+            ...section,
+            entries: section.entries.filter(
+                (entry) => !asked || ('title' in entry && entry.title.toLowerCase().includes(asked)),
+            ),
+        }))
+        .filter((section) => section.entries.length > 0);
+    if (!UID.test(asked)) return pages;
+    return [
+        {
+            heading: words.heading,
+            entries: [
+                {
+                    id: `execution-${asked}`,
+                    title: words.open.replace('{execution}', asked.slice(0, 8)),
+                    href: `/executions/${asked}`,
+                    icon: <PlayIcon aria-hidden="true" />,
+                },
+            ],
+        },
+        ...pages,
+    ];
+}
+
 /** The console frame around every page of a signed-in operator. */
 export function ConsoleLayout({ crumbs = [], children }: Readonly<{ crumbs?: FrameCrumb[]; children: ReactNode }>) {
     const page = usePage();
-    const { operator, session, locale, site, preferences, notice } = page.props;
+    const { operator, session, locale, site, preferences, notice, actionFailure } = page.props;
     const t = useConsoleMessages();
     const nav = useNav(page.url);
+    const [query, setQuery] = useState('');
+    const commands = found(useCommands(nav), query, { heading: t.nav.executions, open: t.executions.open });
     useEffect(() => {
         const words = notice ? t.notices[notice] : undefined;
         if (words) toast(words);
     }, [notice, t.notices]);
+    useEffect(() => {
+        if (!actionFailure) return;
+        const words = t.failure[actionFailure.kind];
+        if (words)
+            toast(words, {
+                description:
+                    actionFailure.status === null
+                        ? undefined
+                        : fill(t.failure.status ?? '', { status: actionFailure.status }),
+            });
+    }, [actionFailure, t.failure]);
     useSessionWatch({
         session: session ?? null,
         isSignedIn,
@@ -121,7 +185,9 @@ export function ConsoleLayout({ crumbs = [], children }: Readonly<{ crumbs?: Fra
                     href: crumb.href,
                     title: 'nav' in crumb ? t.nav[crumb.nav] : crumb.title,
                 }))}
-                commands={useCommands(nav)}
+                commands={commands}
+                commandQuery={query}
+                onCommandQueryChange={setQuery}
                 shortcuts={[{ heading: t.shortcuts.general, shortcuts: generalShortcuts(t.shortcuts) }]}
                 goTo={goToKeys(t.shortcuts)}
                 singleKeyShortcuts={preferences?.singleKeyShortcuts ?? true}

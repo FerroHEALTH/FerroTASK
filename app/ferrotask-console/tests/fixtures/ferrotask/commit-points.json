@@ -1,0 +1,26 @@
+{
+    "commit_points": [
+        {
+            "commit_id": "81e2c4d0-7a1b-4c2d-9e3f-0a1b2c3d4e7d",
+            "state": "commit_pending",
+            "artefact": "9f3c2b1a0d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d8e",
+            "template_id": "org.example.lab_sample.v1",
+            "attempts": 5,
+            "cdr_status": 503,
+            "refusal_class": "unavailable",
+            "request_id": "req-4b19-a2c0",
+            "next_attempt": "2026-12-18T10:44:00Z"
+        },
+        {
+            "commit_id": "0c47e9f2-3b5a-4d6c-8e7f-1a2b3c4d5e19",
+            "state": "commit_pending",
+            "artefact": "9f3c2b1a0d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d8e",
+            "template_id": "org.example.vital_signs.v2",
+            "attempts": 5,
+            "cdr_status": 409,
+            "refusal_class": "version_conflict",
+            "request_id": "req-77de-0f13",
+            "next_attempt": "2026-12-18T10:45:00Z"
+        }
+    ]
+}
