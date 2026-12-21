@@ -56,15 +56,29 @@ lists it though no build enables it; the server's normal build holds no
 `every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first` holds
 each provider's order.
 
-The listener, the terminology client and the OTLP export each agree on
-X25519MLKEM768 with a side that offers it and on X25519 with a
-classical-only one. The tests run against the family's test peer and probe,
-`ferrohealth_server::test_peer` in `ferrohealth-server` 0.17:
+The server side of a handshake picks the group. A rustls server from
+0.23.49 on picks by `NamedGroup::rank`, whatever order the client lists: a
+post-quantum group first, then P-384, P-521 and X448, then X25519 and
+P-256, in TLS 1.2 as in TLS 1.3. So the listener agrees on X25519MLKEM768
+with every client that offers it, and FerroTASK's clients agree on
+X25519MLKEM768 with every peer that supports it. With a peer that lacks
+the hybrid, the classical group is the peer's choice: P-384 from a rustls
+peer that supports it, which is no weaker than X25519.
+
+The listener agrees on X25519MLKEM768 with a client that offers it and on
+X25519 with a client that offers only X25519. The terminology client, the
+OTLP export, the object-lock sink and the CDR client each offer
+X25519MLKEM768, X25519, P-256 and P-384 in that order, recorded from their
+`ClientHello`, and agree on X25519MLKEM768 with a peer that offers it and
+on P-384 with a classical rustls peer that offers P-384 beside X25519. The
+tests run against the family's test peer and probe,
+`ferrohealth_server::test_peer` in `ferrohealth-server` 0.17.1:
 `the_listener_agrees_on_x25519mlkem768_and_still_on_x25519` probes the
 running binary's listener, and
-`the_terminology_client_prefers_x25519mlkem768_and_falls_back_to_x25519`
-and `the_otlp_export_prefers_x25519mlkem768_and_falls_back_to_x25519` point
-each client at a peer that offers both groups and at a classical-only one.
+`the_terminology_client_prefers_x25519mlkem768_and_falls_back_to_a_classical_group`
+and `the_otlp_export_prefers_x25519mlkem768_and_falls_back_to_a_classical_group`
+point each client at a peer that offers both groups and at a classical-only
+one.
 
 The execution store's
 signed records, the user and client assertions, the access tokens and the
@@ -101,11 +115,11 @@ classical-only client on X25519.
 <!-- post-quantum table -->
 | Use | Algorithm | Safe | Post-quantum standard | Location |
 |---|---|---|---|---|
-| TLS 1.3 key exchange of the API and health listener | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `ferrohealth-server tls, app/ferrotask-server/src/serve/mod.rs, app/ferrotask-server/tests/it/post_quantum.rs (the_listener_agrees_on_x25519mlkem768_and_still_on_x25519, every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first)` |
-| TLS 1.3 key exchange of the terminology client (ferrobridge-term over reqwest) | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it (ferrohealth-server tls::provider, the process default run::Run installs) | yes | RFC 10024 | `app/ferrotask-server/src/lib.rs (RUN), app/ferrotask-server/src/terminology.rs, app/ferrotask-server/tests/it/post_quantum.rs (the_terminology_client_prefers_x25519mlkem768_and_falls_back_to_x25519, every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first)` |
-| TLS 1.3 key exchange of the CDR client (openehr-its over reqwest) | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `crates/ferrotask-cdr/src/adapter/mod.rs (client_tls), crates/ferrotask-cdr/tests/it/post_quantum.rs (the_cdr_client_prefers_x25519mlkem768_and_falls_back_to_x25519)` |
-| TLS 1.3 key exchange of the OTLP export | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `ferrohealth-server tls_client, ferrohealth-telemetry otlp, app/ferrotask-server/src/lib.rs, app/ferrotask-server/tests/it/post_quantum.rs (the_otlp_export_prefers_x25519mlkem768_and_falls_back_to_x25519, every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first)` |
-| TLS 1.3 key exchange of the published-head sink as an object store (reqwest) | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it (ferrohealth-server tls::provider, the process default run::Run installs) | yes | RFC 10024 | `app/ferrotask-server/src/lib.rs (RUN), crates/ferrotask-store/src/sink/object_lock.rs, app/ferrotask-server/tests/it/post_quantum.rs (the_object_lock_sink_prefers_x25519mlkem768_and_falls_back_to_x25519, every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first)` |
+| TLS 1.3 key exchange of the API and health listener | X25519MLKEM768 with a client that offers it; with one that does not, the classical group rustls 0.23.49 ranks highest of those both sides support: P-384, then X25519 or P-256 | yes | RFC 10024 | `ferrohealth-server tls, app/ferrotask-server/src/serve/mod.rs, app/ferrotask-server/tests/it/post_quantum.rs (the_listener_agrees_on_x25519mlkem768_and_still_on_x25519, every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first)` |
+| TLS 1.3 key exchange of the terminology client (ferrobridge-term over reqwest) | X25519MLKEM768 offered first, then X25519, P-256 and P-384; a peer without the hybrid chooses among those, a rustls 0.23.49 server by its rank, P-384 first (ferrohealth-server tls::provider, the process default run::Run installs) | yes | RFC 10024 | `app/ferrotask-server/src/lib.rs (RUN), app/ferrotask-server/src/terminology.rs, app/ferrotask-server/tests/it/post_quantum.rs (the_terminology_client_prefers_x25519mlkem768_and_falls_back_to_a_classical_group, every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first)` |
+| TLS 1.3 key exchange of the CDR client (openehr-its over reqwest) | X25519MLKEM768 offered first, then X25519, P-256 and P-384; a peer without the hybrid chooses among those, a rustls 0.23.49 server by its rank, P-384 first | yes | RFC 10024 | `crates/ferrotask-cdr/src/adapter/mod.rs (client_tls), crates/ferrotask-cdr/tests/it/post_quantum.rs (the_cdr_client_prefers_x25519mlkem768_and_falls_back_to_x25519)` |
+| TLS 1.3 key exchange of the OTLP export | X25519MLKEM768 offered first, then X25519, P-256 and P-384; a peer without the hybrid chooses among those, a rustls 0.23.49 server by its rank, P-384 first | yes | RFC 10024 | `ferrohealth-server tls_client, ferrohealth-telemetry otlp, app/ferrotask-server/src/lib.rs, app/ferrotask-server/tests/it/post_quantum.rs (the_otlp_export_prefers_x25519mlkem768_and_falls_back_to_a_classical_group, every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first)` |
+| TLS 1.3 key exchange of the published-head sink as an object store (reqwest) | X25519MLKEM768 offered first, then X25519, P-256 and P-384; a peer without the hybrid chooses among those, a rustls 0.23.49 server by its rank, P-384 first (ferrohealth-server tls::provider, the process default run::Run installs) | yes | RFC 10024 | `app/ferrotask-server/src/lib.rs (RUN), crates/ferrotask-store/src/sink/object_lock.rs, app/ferrotask-server/tests/it/post_quantum.rs (the_object_lock_sink_prefers_x25519mlkem768_and_falls_back_to_a_classical_group, every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first)` |
 | TLS 1.3 key exchange of the PostgreSQL connection with a server whose ssl_groups lists X25519MLKEM768, as the testkit's and compose.yaml's do | X25519MLKEM768 (the aws-lc-rs default provider on the client, which offers it first; ssl_groups X25519MLKEM768:X25519:prime256v1 over OpenSSL 3.5 on the server) | yes | RFC 10024 | `crates/ferrotask-store/Cargo.toml (sqlx tls-rustls-aws-lc-rs), tools/ferrotask-testkit/src/containers/mod.rs (TLS_ENTRYPOINT), compose.yaml, app/ferrotask-server/tests/it/post_quantum.rs (the_store_connection_agrees_on_x25519mlkem768)` |
 | TLS 1.3 key exchange of the PostgreSQL connection with a server left at its default ssl_groups | X25519 | no | the operator's: PostgreSQL's ssl_groups defaults to X25519:prime256v1, so the server agrees on X25519 until the operator lists X25519MLKEM768 and links OpenSSL 3.5 or later | `compose.yaml, docs/post-quantum.md` |
 | TLS 1.3 server certificate authentication of the listener by an ML-DSA certificate | ML-DSA-44, ML-DSA-65 or ML-DSA-87 | yes | RFC 9881 | `ferrohealth-server tls (its ML-DSA listener and client tests)` |

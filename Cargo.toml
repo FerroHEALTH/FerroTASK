@@ -60,7 +60,7 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 # 2026-12-10.
 ferrohealth-config = "0.5.3"
 ferrohealth-health = { version = "0.1.1", default-features = false }
-ferrohealth-server = { version = "0.17.0", default-features = false }
+ferrohealth-server = { version = "0.17.1", default-features = false }
 ferrohealth-telemetry = { version = "0.6.5", default-features = false }
 # The server suite sends SIGTERM to the binary it started and writes the
 # store's certificate authority to a file. Verified against crates.io on

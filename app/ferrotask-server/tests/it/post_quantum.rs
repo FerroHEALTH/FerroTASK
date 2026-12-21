@@ -7,11 +7,13 @@
 //! group, agrees on it with that provider and on X25519 with a
 //! classical-only client.
 //!
-//! The listener, the terminology client, the OTLP export and the
-//! object-lock sink agree on
-//! X25519MLKEM768 with a side that offers it and on X25519 with a
-//! classical-only one (RFC 8446 section 4.2.7), against the family's test
-//! peer and probe, `ferrohealth_server::test_peer`. The peer's certificate
+//! The listener agrees on X25519MLKEM768 with a client that offers it and
+//! on X25519 with a client that offers only X25519. The terminology client,
+//! the OTLP export and the object-lock sink offer X25519MLKEM768, X25519,
+//! P-256 and P-384 in that order, and agree on X25519MLKEM768 with a peer
+//! that offers it and on P-384 with a classical rustls peer, which picks by
+//! its own rank from 0.23.49 on (RFC 8446 section 4.2.7). The test peer and
+//! probe are the family's, `ferrohealth_server::test_peer`. The peer's certificate
 //! is trusted by no root, so each client's call ends after the key exchange,
 //! which the peer has recorded by then.
 
@@ -125,9 +127,19 @@ async fn the_store_connection_agrees_on_x25519mlkem768() {
     assert_eq!(NamedGroup::X25519, classical);
 }
 
-/// A peer that offers the hybrid group after X25519, and a classical-only one
-/// that offers P-384 before X25519, so the client's preference decides
-/// each time, with the group the client agrees on.
+/// The groups every client offers, in the order of
+/// `ferrohealth_server::tls::provider`.
+const FAMILY_OFFER: [NamedGroup; 4] = [
+    NamedGroup::X25519MLKEM768,
+    NamedGroup::X25519,
+    NamedGroup::secp256r1,
+    NamedGroup::secp384r1,
+];
+
+/// A peer that offers the hybrid group after X25519, so the client's
+/// preference decides, and a classical-only one that offers P-384, X25519
+/// and P-256, which a rustls 0.23.49 peer answers with P-384, each with the
+/// group the client agrees on.
 fn peers() -> [(KxPeer, NamedGroup); 2] {
     [
         (
@@ -145,7 +157,7 @@ fn peers() -> [(KxPeer, NamedGroup); 2] {
                 aws_lc_rs::kx_group::SECP256R1,
             ])
             .unwrap(),
-            NamedGroup::X25519,
+            NamedGroup::secp384r1,
         ),
     ]
 }
@@ -206,7 +218,7 @@ fn on_the_run_path<F: Future<Output = ()>>(job: F) {
 }
 
 #[test]
-fn the_terminology_client_prefers_x25519mlkem768_and_falls_back_to_x25519() {
+fn the_terminology_client_prefers_x25519mlkem768_and_falls_back_to_a_classical_group() {
     on_the_run_path(the_terminology_client_cases());
 }
 
@@ -243,12 +255,13 @@ async fn the_terminology_client_cases() {
             answer.is_err(),
             "the peer's certificate is trusted by no root"
         );
+        assert_eq!(FAMILY_OFFER.to_vec(), peer.offered(0).unwrap());
         assert_eq!(Some(expected), peer.first().unwrap());
     }
 }
 
 #[test]
-fn the_object_lock_sink_prefers_x25519mlkem768_and_falls_back_to_x25519() {
+fn the_object_lock_sink_prefers_x25519mlkem768_and_falls_back_to_a_classical_group() {
     on_the_run_path(the_object_lock_sink_cases());
 }
 
@@ -277,6 +290,7 @@ async fn the_object_lock_sink_cases() {
             sink.segments().await.is_err(),
             "the peer's certificate is trusted by no root"
         );
+        assert_eq!(FAMILY_OFFER.to_vec(), peer.offered(0).unwrap());
         assert_eq!(Some(expected), peer.first().unwrap());
     }
 }
@@ -284,7 +298,7 @@ async fn the_object_lock_sink_cases() {
 // NOTE: ferrotask_server::telemetry installs what ferrohealth_server::telemetry::build
 // returns; the build alone is taken, since a process holds one installed subscriber.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_otlp_export_prefers_x25519mlkem768_and_falls_back_to_x25519() {
+async fn the_otlp_export_prefers_x25519mlkem768_and_falls_back_to_a_classical_group() {
     use ferrohealth_secret::secret_url::SecretUrl;
     use ferrohealth_telemetry::section::{OtlpSection, TelemetrySection};
     use ferrohealth_telemetry::telemetry::Service;
@@ -312,6 +326,7 @@ async fn the_otlp_export_prefers_x25519mlkem768_and_falls_back_to_x25519() {
             flushed.is_err(),
             "the peer's certificate is trusted by no root"
         );
+        assert_eq!(FAMILY_OFFER.to_vec(), peer.offered(0).unwrap());
         assert_eq!(Some(expected), peer.first().unwrap());
     }
 }
