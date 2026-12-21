@@ -95,7 +95,7 @@ export default function Executions({ listing }: Readonly<{ listing: Listing }>) 
             cell: ({ row }) => {
                 const at = version(row.original.definition);
                 return (
-                    <span className="flex flex-col">
+                    <span className="inline-flex flex-wrap gap-x-1 sm:flex sm:flex-col">
                         <span>{concept(row.original.definition)}</span>
                         {at ? (
                             <span className="text-xs text-muted-foreground">{fill(e.version, { version: at })}</span>
@@ -115,7 +115,7 @@ export default function Executions({ listing }: Readonly<{ listing: Listing }>) 
                 const word = o.condition[attention.condition] ?? attention.condition;
                 const what = attention.task ?? o.conditionTitle[attention.condition] ?? word;
                 return (
-                    <span className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex flex-wrap items-center gap-2">
                         <StatusBadge tone={STOPPING.has(attention.condition) ? 'bad' : 'warn'}>{word}</StatusBadge>
                         <span>
                             {what}
