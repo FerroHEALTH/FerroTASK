@@ -4201,22 +4201,22 @@ flowchart LR
     E --> F["v0.0.6<br/>operator console:<br/>operator API, image, fixes"]
     F --> G["v0.0.7<br/>console definitions area:<br/>launch, authoring, plan graph"]
     G --> I["v0.0.8<br/>console rebuild:<br/>Overview, executions, queues"]
-    I --> J["v0.0.9<br/>console redesign:<br/>notation, graph authoring, tests"]
+    I --> K["v0.0.9<br/>console definitions:<br/>lists, a definition's page"]
+    K --> J["v0.0.10<br/>console redesign:<br/>notation, graph authoring, tests"]
     J --> H["v0.1.0<br/>first stable release"]
 ```
 
-- **v0.0.1 to v0.0.8, released.** The discipline, CI and release lanes,
-  the store with its hash-chained history, journal, anchors, retention and
-  erasure, the server on the `ferrohealth-*` crates, the CDR and
-  terminology ports, the automation policy, the decision record, both
-  drafts' engines over AQL, commit points and change detection; the REST
-  API and its OpenAPI document, SMART, CDS Hooks with cards and feedback,
-  the worklist, explanations and the audit lanes; the console's operator
-  API and image, SMART launch, authoring, signed publication and the plan
-  graph; then the console on Laravel for Rust with its Overview,
-  executions and queues.
-- **v0.0.9, the console redesign.** Section 12's pages marked planned:
-  definitions, publication, operations, an execution's run graph, graph
+- **v0.0.1 to v0.0.9, released.** The discipline, CI and release lanes, the
+  store with its hash-chained history, journal, anchors, retention and
+  erasure, the server on the `ferrohealth-*` crates, the CDR and terminology
+  ports, the automation policy, the decision record, both drafts' engines
+  over AQL, commit points and change detection; the REST API and its OpenAPI
+  document, SMART, CDS Hooks with cards and feedback, the worklist,
+  explanations and the audit lanes; the console's operator API and image,
+  SMART launch, authoring, signed publication and the plan graph; then the
+  console on Laravel for Rust: Overview, executions, queues, definitions.
+- **v0.0.10, the console redesign.** Section 12's pages marked planned:
+  definition moves, publication, operations, an execution's run graph, graph
   authoring, decision modules, test cases, compare, settings, the audit
   trail and the plan notation in the PROC draft.
 - **v0.1.0, the first stable release.** The documentation, the intended

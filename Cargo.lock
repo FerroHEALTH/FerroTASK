@@ -2427,7 +2427,7 @@ dependencies = [
 
 [[package]]
 name = "ferrotask-console"
-version = "0.0.8"
+version = "0.0.9"
 dependencies = [
  "axum",
  "ferrohealth-config",
@@ -2499,7 +2499,7 @@ dependencies = [
 
 [[package]]
 name = "ferrotask-server"
-version = "0.0.8"
+version = "0.0.9"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
