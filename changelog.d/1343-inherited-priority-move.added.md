@@ -1,1 +1,0 @@
-- A work plan's load report records a priority move for a task that states no priority of its own and takes the one of the task definition it refines, at the task's JSON pointer: a person confirms it, unless an authorisation lifts that, when the definition's expression reads a patient-derived variable of the plan.
