@@ -19,6 +19,9 @@ use ferrotask_tp::library::Library;
 use openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult;
 use uuid::Uuid;
 
+// NOTE: FerroTASK #1379: CI runs this binary with `-p ferrotask-server -p ferrotask-cds`, the shipped
+// server's feature set; a workspace run unifies the console's serde_json `preserve_order`.
+
 /// The rounds of every test case the count is averaged over.
 const ROUNDS: u64 = 20;
 
