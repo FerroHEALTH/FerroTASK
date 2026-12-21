@@ -491,6 +491,8 @@ CREATE TABLE hook_card (
   issued_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX hook_card_decision ON hook_card (decision_uid);
+-- The cards issued per day, which the operator counts (ferrotask_store::daily).
+CREATE INDEX hook_card_issued ON hook_card (issued_at);
 
 CREATE TABLE hook_suggestion (
   card_uuid uuid NOT NULL REFERENCES hook_card (card_uuid) ON DELETE CASCADE,

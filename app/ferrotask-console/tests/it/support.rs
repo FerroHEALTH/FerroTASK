@@ -137,7 +137,7 @@ impl Console {
             ("/execution_count", "execution-count.json"),
             ("/work_plan_execution", "executions-attention.json"),
             ("/queue", "queue.json"),
-            ("/acceptance_rate", "acceptance-rate.json"),
+            ("/daily_count", "daily-count.json"),
         ] {
             Mock::given(method("GET"))
                 .and(path(format!("{OPERATOR}{at}")))

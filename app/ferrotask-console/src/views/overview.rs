@@ -4,13 +4,14 @@
 //! The Overview's props, each read on its own.
 //!
 //! The execution counts, the executions that need attention, the queues and
-//! the acceptance rates are read apart, so one that fails is drawn as its
-//! failure beside the others. An execution is shown by its uid, the work
-//! plan it runs, its status and when it was created, never by its subject
-//! (`docs/architecture.md` section 12).
+//! the counts of each of the last days are read apart, so one that fails is
+//! drawn as its failure beside the others. An execution is shown by its
+//! uid, the work plan it runs, its status, when it was created and what it
+//! needs attention for, never by its subject (`docs/architecture.md`
+//! section 12).
 
 use ferrotask_operator_api::execution::{ExecutionCounts, ExecutionPage};
-use ferrotask_operator_api::governance::{QueueReport, RatePage};
+use ferrotask_operator_api::governance::{DailyCounts, QueueReport};
 use serde::Serialize;
 
 use crate::views::part::Part;
@@ -25,6 +26,10 @@ pub struct Counts {
     pub attention: i64,
     /// The executions that ended since the start of the UTC day.
     pub ended: i64,
+    /// The open tasks of the active executions.
+    pub open_tasks: i64,
+    /// The open tasks offered and not claimed.
+    pub unclaimed_tasks: i64,
 }
 
 impl From<ExecutionCounts> for Counts {
@@ -33,8 +38,24 @@ impl From<ExecutionCounts> for Counts {
             active: counts.active,
             attention: counts.attention,
             ended: counts.ended,
+            open_tasks: counts.open_tasks,
+            unclaimed_tasks: counts.unclaimed_tasks,
         }
     }
+}
+
+/// What an execution needs attention for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attention {
+    /// The condition, as the operator API names it.
+    pub condition: &'static str,
+    /// Since when it holds, RFC 3339.
+    pub since: Option<String>,
+    /// The name of the task it is about.
+    pub task: Option<String>,
+    /// When that task is due, RFC 3339.
+    pub due: Option<String>,
 }
 
 /// One execution that needs attention.
@@ -49,6 +70,8 @@ pub struct Execution {
     pub status: String,
     /// When it was created, RFC 3339.
     pub created: String,
+    /// What it needs attention for.
+    pub attention: Option<Attention>,
 }
 
 /// The executions of a page, oldest first.
@@ -61,6 +84,17 @@ pub fn executions(page: ExecutionPage) -> Vec<Execution> {
             definition: execution.definition,
             status: execution.status,
             created: execution.created_time,
+            attention: execution.attention.map(|attention| {
+                let (task, due) = attention
+                    .task
+                    .map_or((None, None), |task| (Some(task.name), task.due_time));
+                Attention {
+                    condition: attention.condition.as_str(),
+                    since: attention.since,
+                    task,
+                    due,
+                }
+            }),
         })
         .collect()
 }
@@ -108,30 +142,34 @@ impl From<QueueReport> for Queues {
     }
 }
 
-/// The cards one decision module issued and the feedback they drew.
+/// What happened on one day.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ModuleCards {
-    /// The complete identifier of the module.
-    pub definition: String,
-    /// The cards it issued.
+pub struct Day {
+    /// The calendar day, `YYYY-MM-DD`.
+    pub date: String,
+    /// The executions created.
+    pub started: i64,
+    /// The commit points committed.
+    pub committed: i64,
+    /// The cards issued.
     pub cards: i64,
     /// The cards accepted.
     pub accepted: i64,
-    /// The cards overridden.
-    pub overridden: i64,
 }
 
-/// The cards of every decision module, one entry per module.
+/// The counts of each of the last days, oldest first, today last.
 #[must_use]
-pub fn cards(page: RatePage) -> Vec<ModuleCards> {
-    page.artefacts
+pub fn days(counts: DailyCounts) -> Vec<Day> {
+    counts
+        .days
         .into_iter()
-        .map(|rate| ModuleCards {
-            definition: rate.definition,
-            cards: rate.cards,
-            accepted: rate.accepted,
-            overridden: rate.overridden,
+        .map(|day| Day {
+            date: day.day,
+            started: day.started,
+            committed: day.committed,
+            cards: day.cards,
+            accepted: day.accepted,
         })
         .collect()
 }
@@ -146,6 +184,8 @@ pub struct Overview {
     pub attention: Part<Vec<Execution>>,
     /// The lanes' queues.
     pub queues: Part<Queues>,
-    /// The cards of each decision module.
-    pub cards: Part<Vec<ModuleCards>>,
+    /// The counts of each day of the period.
+    pub days: Part<Vec<Day>>,
+    /// The days of the period the chart shows.
+    pub period: u16,
 }

@@ -12,6 +12,16 @@ use crate::support::{admitted, login_as, migrated, run};
 
 use super::{PLAN, upload};
 
+/// One execution's attention as a case reads it: the execution, the
+/// condition, since when, the item and its due instant.
+type Read<'a> = (
+    String,
+    &'a str,
+    Option<&'a str>,
+    Option<&'a str>,
+    Option<&'a str>,
+);
+
 /// The executions the attention cases count, invented for them: each id
 /// with its status and subject kind, created a minute apart in this order.
 const ATTENDED: [(&str, &str, &str); 8] = [
@@ -238,4 +248,142 @@ async fn an_end_is_kept_and_a_recorded_end_without_a_terminal_status_is_refused(
     )
     .await
     .unwrap_err();
+}
+
+#[tokio::test]
+async fn the_open_tasks_are_those_of_active_executions_and_the_unclaimed_have_no_owner() {
+    if !admitted("the_open_tasks_are_those_of_active_executions_and_the_unclaimed_have_no_owner") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    attended(&owner).await;
+    let [_, _, _, e4, _, _, e7, _] = ATTENDED.map(|(execution, _, _)| execution);
+    run(
+        &owner,
+        format!(
+            "INSERT INTO task_plan_execution (plan_execution_id, execution_id, plan_id, execution_number, status, record) \
+             VALUES ('00000000-0000-4000-8000-0000000b7e07', '{e7}', 'p1', 1, 'active', '{{}}'::json), \
+             ('00000000-0000-4000-8000-0000000b7e04', '{e4}', 'p1', 1, 'active', '{{}}'::json); \
+             INSERT INTO item_execution (item_execution_id, execution_id, plan_execution_id, is_group, item_id, execution_number, state, record, \
+             owner_index, index_algorithm) \
+             VALUES ('00000000-0000-4000-8000-000000117e07', '{e7}', '00000000-0000-4000-8000-0000000b7e07', false, 't1', 1, 'available', '{{}}'::json, NULL, NULL), \
+             ('00000000-0000-4000-8000-000000127e07', '{e7}', '00000000-0000-4000-8000-0000000b7e07', false, 't2', 1, 'available', '{{}}'::json, \
+             decode(repeat('cd', 32), 'hex'), 'sha-256'), \
+             ('00000000-0000-4000-8000-000000137e07', '{e7}', '00000000-0000-4000-8000-0000000b7e07', false, 't3', 1, 'completed', '{{}}'::json, NULL, NULL), \
+             ('00000000-0000-4000-8000-000000147e07', '{e7}', '00000000-0000-4000-8000-0000000b7e07', true, 'g1', 1, 'underway', '{{}}'::json, NULL, NULL), \
+             ('00000000-0000-4000-8000-000000117e04', '{e4}', '00000000-0000-4000-8000-0000000b7e04', false, 't1', 1, 'available', '{{}}'::json, NULL, NULL)"
+        ),
+    )
+    .await
+    .unwrap();
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let mut conn = application.pool().acquire().await.unwrap();
+    let counts = listing::counted(&mut conn, None).await.unwrap();
+    assert_eq!(
+        (3, 1),
+        (counts.open_tasks, counts.unclaimed_tasks),
+        "the retry underway and the two available tasks of active executions are open, the one \
+         with no owner unclaimed; a completed task, a group and a task of a suspended execution \
+         are not: {counts:?}"
+    );
+}
+
+#[tokio::test]
+async fn each_execution_that_needs_attention_names_its_first_condition_and_task() {
+    if !admitted("each_execution_that_needs_attention_names_its_first_condition_and_task") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    attended(&owner).await;
+    let [e1, _, _, _, _, _, _, _] = ATTENDED.map(|(execution, _, _)| execution);
+    run(
+        &owner,
+        format!(
+            "UPDATE item_execution SET due_second = 1764579600, due_nanosecond = 0 \
+             WHERE item_execution_id = '00000000-0000-4000-8000-0000000c7e08'; \
+             INSERT INTO commit_point (commit_id, execution_id, artefact_hash, commit_key, template_id, key_id, \
+             ehr_id_sealed, composition_sealed, commit_state, seal_algorithm, created_at) \
+             VALUES ('00000000-0000-4000-8000-000000157e01', '{e1}', decode('{}', 'hex'), 'commit-1', 'org.example.note.v1', \
+             '00000000-0000-4000-8000-00000000beef', decode(repeat('ab', 29), 'hex'), decode(repeat('ab', 29), 'hex'), \
+             'commit pending', 'aes-256-gcm', timestamptz '2026-12-01T10:00:00Z')",
+            hex::encode(PLAN)
+        ),
+    )
+    .await
+    .unwrap();
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let mut conn = application.pool().acquire().await.unwrap();
+    let ids: Vec<uuid::Uuid> = ATTENDED
+        .iter()
+        .map(|(execution, _, _)| uuid::Uuid::parse_str(execution).unwrap())
+        .collect();
+    let noted = ferrotask_store::execution::attention::noted(&mut conn, &ids)
+        .await
+        .unwrap();
+    let read: Vec<Read<'_>> = noted
+        .iter()
+        .map(|(execution, noted)| {
+            (
+                execution.to_string(),
+                noted.condition.as_str(),
+                noted.since.as_deref(),
+                noted.item_id.as_deref(),
+                noted.due_time.as_deref(),
+            )
+        })
+        .collect();
+    let [e1, _, e3, e4, e5, _, _, e8] = ATTENDED.map(|(execution, _, _)| execution);
+    assert_eq!(read.len(), 5, "{read:?}");
+    assert_eq!(
+        (
+            e1.to_owned(),
+            "commit_pending",
+            Some("2026-12-01T10:00:00.000000Z"),
+            None,
+            None
+        ),
+        read[0],
+        "a commit pending comes before the failed task of the same execution"
+    );
+    assert_eq!(
+        (e3.to_owned(), "proposal_pending", None, None, None),
+        read[1]
+    );
+    assert_eq!(e4, read[2].0);
+    assert_eq!("timer_overdue", read[2].1, "{read:?}");
+    assert!(
+        read[2].2.is_some(),
+        "an overdue timer names its due instant"
+    );
+    assert_eq!(
+        None, read[2].3,
+        "a timer of the work plan's scope names no task"
+    );
+    assert_eq!(
+        (e5.to_owned(), "commit_held", read[3].2, None, None),
+        read[3],
+        "a held point of an ended execution still needs attention"
+    );
+    assert!(
+        read[3].2.is_some(),
+        "a held point names since when it waits"
+    );
+    assert_eq!(
+        (
+            e8.to_owned(),
+            "task_failed",
+            None,
+            Some("t1"),
+            Some("2025-12-01T09:00:00Z")
+        ),
+        read[4],
+        "a failed task names its item and its due instant"
+    );
+    let alone = ferrotask_store::execution::attention::noted(
+        &mut conn,
+        &[uuid::Uuid::parse_str(ATTENDED[0].0).unwrap()],
+    )
+    .await
+    .unwrap();
+    assert_eq!(1, alone.len(), "only the executions asked for are read");
 }

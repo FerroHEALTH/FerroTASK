@@ -69,5 +69,6 @@ async fn deploy(
 }
 
 mod attention;
+mod daily;
 mod listings;
 mod sorting;

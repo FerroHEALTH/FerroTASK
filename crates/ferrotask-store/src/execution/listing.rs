@@ -189,15 +189,18 @@ pub async fn listed(
         .collect()
 }
 
-/// Counts the executions in `active`, needing attention and ended.
+/// Counts the executions in `active`, needing attention and ended, and the
+/// open and unclaimed tasks of the active ones.
 ///
 /// An execution needs attention under [`NEEDS_ATTENTION`], and the ended
 /// ones are those ended at or after `ended_since` microseconds since the
 /// Unix epoch, or since the start of the current UTC day when `None`, all
-/// at one instant by the database clock.
+/// at one instant by the database clock. A task is open in `available`,
+/// `underway` or `suspended`, and unclaimed in `available` with no owner
+/// (PROC 2.0.0 draft, "Task lifecycle": claiming is allocation, not a state).
 ///
-/// An execution whose subject key an erasure destroyed is not counted, as
-/// a listing leaves it out. The reading names no execution.
+/// An execution or task whose subject key an erasure destroyed is not
+/// counted, as a listing leaves it out. The reading names no execution.
 ///
 /// # Errors
 ///
@@ -211,31 +214,47 @@ pub async fn counted(
          since AS (SELECT coalesce(timestamptz 'epoch' + $1::bigint * interval '1 microsecond', \
            date_trunc('day', (SELECT at FROM now) AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS at), \
          kept AS (SELECT w.* FROM work_plan_execution w WHERE w.key_id IS NULL \
-           OR EXISTS (SELECT 1 FROM subject_key k WHERE k.key_id = w.key_id)) \
+           OR EXISTS (SELECT 1 FROM subject_key k WHERE k.key_id = w.key_id)), \
+         open AS (SELECT i.state, i.owner_index FROM item_execution i \
+           JOIN kept w ON w.execution_id = i.execution_id AND w.status = 'active' \
+           WHERE NOT i.is_group AND i.state IN ('available', 'underway', 'suspended') \
+             AND (i.key_id IS NULL \
+               OR EXISTS (SELECT 1 FROM subject_key k WHERE k.key_id = i.key_id))) \
          SELECT {at}, \
            (SELECT count(*) FROM kept w WHERE w.status = 'active'), \
            (SELECT count(*) FROM kept w WHERE {NEEDS_ATTENTION}), \
            (SELECT count(*) FROM kept w WHERE w.ended_at >= (SELECT at FROM since)), \
-           {since}",
+           {since}, \
+           (SELECT count(*) FROM open), \
+           (SELECT count(*) FROM open WHERE state = 'available' AND owner_index IS NULL)",
         at = instant("(SELECT at FROM now)"),
         since = instant("(SELECT at FROM since)"),
     );
-    let (measured_at, active, attention, ended, ended_since): (String, i64, i64, i64, String) =
-        sqlx::query_as(sqlx::AssertSqlSafe(statement))
-            .bind(ended_since)
-            .fetch_one(&mut *conn)
-            .await?;
+    let (measured_at, active, attention, ended, ended_since, open_tasks, unclaimed_tasks): (
+        String,
+        i64,
+        i64,
+        i64,
+        String,
+        i64,
+        i64,
+    ) = sqlx::query_as(sqlx::AssertSqlSafe(statement))
+        .bind(ended_since)
+        .fetch_one(&mut *conn)
+        .await?;
     Ok(ExecutionCounts {
         measured_at,
         active,
         attention,
         ended,
         ended_since,
+        open_tasks,
+        unclaimed_tasks,
     })
 }
 
 /// The SQL that renders the instant `column` as RFC 3339 text in UTC with
 /// microseconds.
-fn instant(column: &str) -> String {
+pub(super) fn instant(column: &str) -> String {
     format!("to_char({column} AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')")
 }

@@ -3,5 +3,7 @@
     "active": 1284,
     "attention": 3,
     "ended": 212,
-    "ended_since": "2026-12-18T00:00:00Z"
+    "ended_since": "2026-12-18T00:00:00Z",
+    "open_tasks": 412,
+    "unclaimed_tasks": 96
 }

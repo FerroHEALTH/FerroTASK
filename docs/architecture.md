@@ -3440,8 +3440,10 @@ and error states for `403`, `404`, a sign-in server or CDR that does not answer
 first (`409`, `412`); a part the server refuses is drawn as its failure beside
 the parts that read. The bar is WCAG 2.2 AA, checked with axe on a desktop and
 a phone, light and dark, and every state and graph mark is a shape, a colour
-and a word (SC 1.4.1). The Overview takes the family's one overview shape.
-Every answer is `no-store` with a nonce per response in its
+and a word (SC 1.4.1). The Overview takes the family's one overview shape, read
+from `/execution_count` (open and unclaimed tasks), `/daily_count` (days in
+`locale.time_zone`) and each listed execution's `attention` (condition, since
+when, task name). Every answer is `no-store` with a nonce per response in its
 Content-Security-Policy, prefetch is off, the Inertia history is encrypted and
 cleared on the signed-out and session-expired pages, server-side rendering
 binds loopback alone, and cookies are sealed with AES-256-GCM.
@@ -3561,8 +3563,7 @@ API address.
   `commit pending` (25.8) point with the CDR status, the typed refusal class
   and the request id only, never an error body (9.1), timers overdue and
   scheduler health. Once its halt is lifted, an administrator or clinical
-  approver (11.5) releases or discards held points, each with its recorded
-  reason.
+  approver (11.5) releases or discards held points, each with its reason.
 - **Deployments** (a switch off at once or proposed on, 25.11), **Halts**
   (25.10), **Rates** per artefact (10.5) and the **Audit trail** of the journal
   with its chain check.

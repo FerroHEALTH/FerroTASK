@@ -490,6 +490,8 @@ CREATE INDEX commit_point_waiting ON commit_point (next_attempt_at, commit_id)
 -- operator's needs-attention filter reads.
 CREATE INDEX commit_point_attention ON commit_point (execution_id)
   WHERE commit_state IN ('held', 'commit pending');
+-- The points committed per day, which the operator counts (ferrotask_store::daily).
+CREATE INDEX commit_point_committed ON commit_point (updated_at) WHERE commit_state = 'committed';
 
 -- The AQL poll watermarks of an execution and the expressions each change
 -- re-evaluates, moved by the scheduler, each armed in a live scope and

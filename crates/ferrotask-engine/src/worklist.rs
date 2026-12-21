@@ -169,6 +169,22 @@ fn same_code(a: &DvCodedText, b: &DvCodedText) -> bool {
         && a.defining_code.code_string == b.defining_code.code_string
 }
 
+/// Returns the `name` of the plan item `item`, from `LOCATABLE._name_`
+/// (PROC 2.0.0 draft, "`WORKLIST_ENTRY` class", `name`).
+#[must_use]
+pub fn item_name(item: &PlanItem) -> &DvText {
+    match item {
+        PlanItem::PerformableTask(task) => &task.name,
+        PlanItem::SubPlanTask(task) => &task.name,
+        PlanItem::DecisionTask(task) => &task.name,
+        PlanItem::HandOffTask(task) => &task.name,
+        PlanItem::ExternalRequestTask(task) => &task.name,
+        PlanItem::SystemRequestTask(task) => &task.name,
+        PlanItem::TaskGroup(group) => &group.name,
+        PlanItem::ChoiceGroup(group) => &group.name,
+    }
+}
+
 /// The caller of `query_worklist`: the party their acts are recorded as,
 /// and the `PERFORMER_SPEC` roles their role claims map to.
 #[derive(Debug, Clone, Copy)]
@@ -212,20 +228,6 @@ impl<'a> Offered<'a> {
         coordination(self.item, self.refined)
     }
 
-    fn name(&self) -> DvText {
-        let name = match self.item {
-            PlanItem::PerformableTask(task) => &task.name,
-            PlanItem::SubPlanTask(task) => &task.name,
-            PlanItem::DecisionTask(task) => &task.name,
-            PlanItem::HandOffTask(task) => &task.name,
-            PlanItem::ExternalRequestTask(task) => &task.name,
-            PlanItem::SystemRequestTask(task) => &task.name,
-            PlanItem::TaskGroup(group) => &group.name,
-            PlanItem::ChoiceGroup(group) => &group.name,
-        };
-        name.clone()
-    }
-
     /// Returns the task's `WORKLIST_ENTRY`.
     #[must_use]
     pub fn entry(&self) -> WorklistEntry {
@@ -235,7 +237,7 @@ impl<'a> Offered<'a> {
             work_plan_execution: self.execution.uid.clone(),
             definition: self.execution.definition.clone(),
             item_id: task.item_id.clone(),
-            name: self.name(),
+            name: item_name(self.item).clone(),
             subject: self.execution.subject.clone(),
             focus: task.focus.clone(),
             state: task.state.clone(),

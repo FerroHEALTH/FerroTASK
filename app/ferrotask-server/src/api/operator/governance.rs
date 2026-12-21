@@ -21,13 +21,13 @@ use axum::extract::RawQuery;
 use axum::response::Response;
 use ferrotask_engine::governance::Deployment;
 use ferrotask_operator_api::governance::{
-    CommitPointPage, DeploymentPage, DeploymentSummary, WaitingCommit, WaitingState,
+    CommitPointPage, DeploymentPage, DeploymentSummary, MAX_DAYS, WaitingCommit, WaitingState,
 };
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_operator_api::sort::{self, ActionKey, DeploymentKey, RateKey};
 use ferrotask_store::commit::waiting;
 use ferrotask_store::deployment::{self, Listed};
-use ferrotask_store::{audit, execution, hook, queue};
+use ferrotask_store::{audit, daily, execution, hook, queue};
 
 use crate::api::Shared;
 use crate::api::binding::{self, Page, sorted};
@@ -191,6 +191,64 @@ pub async fn read_queues(api: Shared, _acting: Acting) -> Result<Response, ApiEr
         .await
         .map_err(|error| ApiError::store(&error))?;
     Ok(binding::read(&report, None))
+}
+
+/// The query parameters `count_days` admits.
+pub const COUNT_DAYS: Admits = Admits {
+    operation: "count_days",
+    once: &["days"],
+    repeated: &[],
+};
+
+/// `count_days`: what happened on each of the last `days` days.
+///
+/// It counts the executions created, the commit points committed and the
+/// cards issued and accepted on each day, today included, each a calendar
+/// day in `locale.time_zone`, or in UTC while it is not set, by the
+/// database clock.
+///
+/// The counts name no execution, so the read writes no access record
+/// (`docs/architecture.md` sections 11.5 and 12).
+///
+/// # Errors
+///
+/// [`crate::api::error::proc::REQUEST`] for a parameter it does not admit
+/// or a `days` that is no whole number from 1 to
+/// [`ferrotask_operator_api::governance::MAX_DAYS`], and
+/// [`crate::api::error::proc::UNAVAILABLE`] when the settings or the store
+/// cannot be read.
+pub async fn count_days(
+    api: Shared,
+    _acting: Acting,
+    RawQuery(query): RawQuery,
+) -> Result<Response, ApiError> {
+    let days = days(query.as_deref())?;
+    let snapshot = api.settings()?;
+    // NOTE: no specification governs the day an operator counts by: our own design, the deployment's zone.
+    let time_zone = snapshot
+        .groups()
+        .locale
+        .time_zone
+        .clone()
+        .unwrap_or_else(|| String::from("UTC"));
+    let counts = daily::counted(api.store.pool(), &time_zone, days)
+        .await
+        .map_err(|error| ApiError::store(&error))?;
+    Ok(binding::read(&counts, None))
+}
+
+/// Reads `days` from `query`, seven when it is absent.
+fn days(query: Option<&str>) -> Result<u16, ApiError> {
+    let refused = || ApiError::new(proc::REQUEST, "days is a whole number of days from 1 to 90");
+    url::form_urlencoded::parse(query.unwrap_or_default().as_bytes())
+        .find(|(name, _)| name == "days")
+        .map_or(Ok(7), |(_, value)| {
+            value
+                .parse::<u16>()
+                .ok()
+                .filter(|days| (1..=MAX_DAYS).contains(days))
+                .ok_or_else(refused)
+        })
 }
 
 /// Reads the states `query` lists, every waiting state when it names none.

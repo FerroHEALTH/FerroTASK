@@ -241,6 +241,7 @@ async fn governance() {
     let mut answers = BTreeMap::new();
     for path in [
         "/execution_count",
+        "/daily_count",
         "/deployment",
         "/queue",
         "/acceptance_rate",
@@ -267,12 +268,35 @@ async fn governance() {
             "attention",
             "ended",
             "ended_since",
-            "measured_at"
+            "measured_at",
+            "open_tasks",
+            "unclaimed_tasks"
         ]),
         counts.keys().map(String::as_str).collect(),
         "the counts carry no member that names an execution"
     );
     assert!(counts["active"].as_i64().is_some_and(|active| active >= 1));
+    assert!(
+        counts["open_tasks"]
+            .as_i64()
+            .is_some_and(|open| open >= counts["unclaimed_tasks"].as_i64().unwrap())
+    );
+    let daily = &answers["/daily_count"];
+    let days = daily["days"].as_array().unwrap();
+    assert_eq!(7, days.len(), "seven days without days: {daily}");
+    assert!(
+        days.iter()
+            .filter_map(|day| day["started"].as_i64())
+            .sum::<i64>()
+            >= 1,
+        "the execution the case created counts: {daily}"
+    );
+    assert!(
+        days.windows(2)
+            .all(|pair| pair[0]["day"].as_str() < pair[1]["day"].as_str()),
+        "the days run oldest first: {daily}"
+    );
+    days_counted(&case, &base, &token).await;
     assert!(answers["/deployment"]["deployments"].is_array());
     assert!(answers["/queue"]["scheduler"]["armed"].is_i64());
     assert!(answers["/acceptance_rate"]["artefacts"].is_array());
@@ -296,6 +320,25 @@ async fn governance() {
         "every action names when its change was made: {}",
         answers["/operator_action"]
     );
+}
+/// Reads `/daily_count` for one and for ninety days, and asserts every
+/// other `days` is refused.
+async fn days_counted(case: &Case, base: &str, token: &str) {
+    for (asked, length) in [("/daily_count?days=1", 1), ("/daily_count?days=90", 90)] {
+        let (status, body, text) = read(case, base, asked, token).await;
+        assert_eq!(StatusCode::OK, status, "{asked}: {text}");
+        assert_eq!(
+            Some(length),
+            body["days"].as_array().map(Vec::len),
+            "{asked}"
+        );
+    }
+    for refused in ["days=0", "days=91", "days=seven", "days=-1", "days="] {
+        let asked = format!("/daily_count?{refused}");
+        let (status, body, text) = read(case, base, &asked, token).await;
+        assert_eq!(StatusCode::BAD_REQUEST, status, "{asked}: {text}");
+        assert_eq!("P-REQUEST", code(&body), "{asked}");
+    }
 }
 
 #[tokio::test]
@@ -383,6 +426,7 @@ async fn unadmitted() {
         (history.as_str(), Some("offset")),
         ("/deployment", Some("fetch")),
         ("/queue", None),
+        ("/daily_count", Some("days")),
         ("/commit_point", Some("offset")),
         ("/acceptance_rate", Some("sort")),
         ("/operator_action", Some("order")),
@@ -557,8 +601,8 @@ async fn waiting_points() {
 }
 
 /// Lists the executions that need attention as `operator_api`'s operator
-/// with `token`, and asserts each names only the summary members and no
-/// patient; `attention=false` is refused.
+/// with `token`, and asserts each names the summary members, what it needs
+/// attention for, and no patient; `attention=false` is refused.
 async fn attention_listed(case: &Case, base: &str, token: &str) {
     let (status, attention, text) =
         read(case, base, "/work_plan_execution?attention=true", token).await;
@@ -570,8 +614,21 @@ async fn attention_listed(case: &Case, base: &str, token: &str) {
         );
     }
     for entry in attention["executions"].as_array().unwrap() {
+        let condition = entry["attention"]["condition"].as_str().unwrap_or_default();
+        assert!(
+            ferrotask_operator_api::execution::AttentionCondition::ALL
+                .iter()
+                .any(|known| known.as_str() == condition),
+            "an execution listed for attention says what for: {entry}"
+        );
         assert_eq!(
-            std::collections::BTreeSet::from(["created_time", "definition", "status", "uid"]),
+            std::collections::BTreeSet::from([
+                "attention",
+                "created_time",
+                "definition",
+                "status",
+                "uid"
+            ]),
             entry
                 .as_object()
                 .unwrap()

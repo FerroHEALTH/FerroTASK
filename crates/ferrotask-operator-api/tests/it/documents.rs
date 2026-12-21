@@ -11,8 +11,8 @@
 )]
 
 use ferrotask_operator_api::execution::{
-    Code, ExecutionPage, ExecutionSummary, Hold, ItemExecution, ItemKind, Proposal,
-    TaskPlanExecution, WorkPlanExecution,
+    Attention, AttentionCondition, AttentionTask, Code, ExecutionPage, ExecutionSummary, Hold,
+    ItemExecution, ItemKind, Proposal, TaskPlanExecution, WorkPlanExecution,
 };
 use ferrotask_operator_api::history::{EventClass, HistoryEvent, HistoryPage};
 use serde_json::Value;
@@ -165,6 +165,15 @@ fn no_document_names_an_attribute_section_12_leaves_out() {
             definition: "org.example.ward::openEHR-PROC-WORK_PLAN.round.v1.0.0".to_owned(),
             status: "active".to_owned(),
             created_time: "2026-03-01T07:59:00Z".to_owned(),
+            attention: Some(Attention {
+                condition: AttentionCondition::TimerOverdue,
+                since: Some("2026-03-01T08:30:00Z".to_owned()),
+                task: Some(AttentionTask {
+                    item_id: "t1".to_owned(),
+                    name: "Check fluid balance".to_owned(),
+                    due_time: Some("2026-03-01T08:30:00Z".to_owned()),
+                }),
+            }),
         }],
         continuation: Some("1772351940000000_execution-1".to_owned()),
     };

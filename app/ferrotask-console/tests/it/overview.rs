@@ -32,7 +32,9 @@ async fn the_overview_reads_the_operator_api_with_the_operators_token() {
         .component("Overview")
         .equals("overview.counts.state", "read")
         .equals("overview.counts.value.active", 1284)
-        .equals("overview.counts.value.attention", 3);
+        .equals("overview.counts.value.attention", 3)
+        .equals("overview.counts.value.openTasks", 412)
+        .equals("overview.counts.value.unclaimedTasks", 96);
 }
 
 #[tokio::test]
@@ -63,7 +65,11 @@ async fn the_overview_asks_for_the_oldest_executions_that_need_attention() {
         )
         .equals("overview.queues.value.commitPending", 2)
         .equals("overview.queues.value.timersOverdue", 1)
-        .has_count("overview.cards.value", 3);
+        .equals("overview.attention.value.0.attention.condition", "timer_overdue")
+        .equals("overview.attention.value.0.attention.task", "Draw lactate")
+        .equals("overview.attention.value.0.attention.due", "2026-12-18T10:30:00Z")
+        .equals("overview.attention.value.1.attention.condition", "commit_pending")
+        .equals("overview.attention.value.2.attention.task", "Send referral to physiotherapy");
 }
 
 #[tokio::test]
@@ -99,7 +105,7 @@ async fn an_unreachable_server_fails_every_part_and_still_draws_the_page() {
         .equals("overview.counts.state", "failed")
         .equals("overview.counts.failure.kind", "unreachable")
         .equals("overview.queues.state", "failed")
-        .equals("overview.cards.state", "failed");
+        .equals("overview.days.state", "failed");
 }
 
 #[tokio::test]
@@ -114,4 +120,55 @@ async fn the_first_answer_carries_the_page_as_plain_json() {
         text.contains(r#""component":"Overview""#) && text.contains(r#""counts":{"state":"read""#),
         "the release rehearsal reads the page from the document"
     );
+}
+
+#[tokio::test]
+async fn the_chart_reads_thirty_days_unless_the_operator_picks_another_period() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    for days in ["30", "7", "90"] {
+        Mock::given(method("GET"))
+            .and(path("/ferrotask/operator/v1/daily_count"))
+            .and(query_param("days", days))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(
+                fixture("daily-count.json").expect("a fixture"),
+                "application/json",
+            ))
+            .expect(1)
+            .mount(&console.ferrotask)
+            .await;
+    }
+    console.serve_fixtures().await.expect("the fixtures mount");
+    let page = console.app.get("/").cookie(SESSION_COOKIE, &session).await;
+    page.assert_ok();
+    page.assert_inertia()
+        .equals("overview.period", 30)
+        .has_count("overview.days.value", 30)
+        .equals("overview.days.value.29.date", "2026-12-18")
+        .equals("overview.days.value.29.committed", 8412);
+    for days in ["7", "90"] {
+        let page = console
+            .app
+            .get(&format!("/?days={days}"))
+            .cookie(SESSION_COOKIE, &session)
+            .await;
+        page.assert_ok();
+        page.assert_inertia()
+            .equals("overview.period", days.parse::<u16>().expect("a number"));
+    }
+}
+
+#[tokio::test]
+async fn a_period_the_chart_does_not_offer_is_refused() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    console.serve_fixtures().await.expect("the fixtures mount");
+    for days in ["1", "14", "365", "thirty", ""] {
+        let page = console
+            .app
+            .get(&format!("/?days={days}"))
+            .cookie(SESSION_COOKIE, &session)
+            .await;
+        page.assert_status(400);
+    }
 }
