@@ -19,10 +19,10 @@ use laravel::prelude::*;
 
 use crate::ferrotask::definitions::{DeclaredId, DefinitionFilter};
 use crate::ferrotask::{AccessToken, Ferrotask};
-use crate::views::definition::{self, Automation, Body, Heading, PageTab, RecordKind};
+use crate::views::definition::{self, Automation, Body, Heading, NextStep, PageTab, RecordKind};
 use crate::views::definitions::{Definition, Kind, Listed, Listing, Tab};
 use crate::views::executions::Order;
-use crate::views::operator::Signed;
+use crate::views::operator::{Signed, Subject};
 use crate::views::page_size::PageSize;
 use crate::views::part::Part;
 
@@ -136,6 +136,7 @@ const USED_BY: u32 = 50;
 pub async fn show(
     ferrotask: Inject<Ferrotask>,
     Signed(token): Signed,
+    Subject(subject): Subject,
     Params((segment, tab)): Params<(String, Option<PageTab>)>,
 ) -> laravel::Result<Page> {
     let id = DeclaredId::named(&segment).or_abort(404)?;
@@ -147,18 +148,38 @@ pub async fn show(
         laravel::abort!(404);
     }
     let page = match read {
-        Ok(described) => {
+        Ok((described, tag)) => {
             let heading = Heading::of(&described);
-            let body = body(&ferrotask, &token, &id, tab, &heading, &described).await;
+            let authored = subject
+                .as_ref()
+                .is_some_and(|subject| described.artefact.authors.contains(subject));
+            let confirms = async {
+                if heading.next == NextStep::Approve {
+                    let read = ferrotask.load_report(&token, &id).await;
+                    Some(Part::of("load report", read, definition::confirms))
+                } else {
+                    None
+                }
+            };
+            let (body, confirms) = tokio::join!(
+                body(&ferrotask, &token, &id, tab, &heading, &described),
+                confirms,
+            );
             definition::Page {
                 tab,
                 definition: Part::Read { value: heading },
+                tag,
+                authored,
+                confirms,
                 body: Some(body),
             }
         }
         Err(error) => definition::Page {
             tab,
             definition: Part::of("definition", Err::<Heading, _>(error), |heading| heading),
+            tag: None,
+            authored: false,
+            confirms: None,
             body: None,
         },
     };

@@ -17,7 +17,7 @@ use ferrotask_operator_api::sort::{ExecutionKey, Sort};
 use http::Method;
 use uuid::Uuid;
 
-use super::{AccessToken, CallError, Ferrotask, MAX_FETCH};
+use super::{AccessToken, Call, CallError, Ferrotask, MAX_FETCH};
 
 /// Which executions a listing asks for.
 #[derive(Debug, Clone, Copy, Default)]
@@ -143,9 +143,11 @@ impl Ferrotask {
     ) -> Result<(), CallError> {
         self.send(
             token,
-            Method::POST,
-            &format!("{REST}/pending_commit/{commit_id}/retry"),
-            None,
+            Call::change(
+                Method::POST,
+                &format!("{REST}/pending_commit/{commit_id}/retry"),
+                None,
+            ),
         )
         .await
         .map(drop)
@@ -166,9 +168,11 @@ impl Ferrotask {
         let body = serde_json::to_vec(decision).map_err(|_unencoded| CallError::Unreadable)?;
         self.send(
             token,
-            Method::POST,
-            &format!("{REST}/held_commit/{commit_id}/decision"),
-            Some(body),
+            Call::change(
+                Method::POST,
+                &format!("{REST}/held_commit/{commit_id}/decision"),
+                Some(body),
+            ),
         )
         .await
         .map(drop)

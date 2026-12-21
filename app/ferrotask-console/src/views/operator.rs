@@ -69,3 +69,23 @@ impl<S: Send + Sync> FromRequestParts<S> for Signed {
         )
     }
 }
+
+/// The signed-in operator's subject, `None` without a live session or
+/// when the provider named none; a page compares it, never shows it.
+#[derive(Debug)]
+pub struct Subject(pub Option<String>);
+
+impl<S: Send + Sync> FromRequestParts<S> for Subject {
+    type Rejection = laravel::Error;
+
+    fn from_request_parts(
+        parts: &mut Parts,
+        _state: &S,
+    ) -> impl Future<Output = laravel::Result<Self>> + Send {
+        let subject = match parts.extensions.get::<Held>() {
+            Some(Held::SignedIn(session)) => session.subject().map(str::to_owned),
+            _ => None,
+        };
+        ready(Ok(Self(subject)))
+    }
+}

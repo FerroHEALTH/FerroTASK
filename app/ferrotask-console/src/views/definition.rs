@@ -17,6 +17,7 @@ use ferrotask_operator_api::definition_class::DefinitionClass;
 use ferrotask_operator_api::lifecycle::LifecycleState;
 use serde::{Deserialize, Serialize};
 
+use crate::ferrotask::Tag;
 use crate::ferrotask::definitions::DefinitionFilter;
 use crate::views::definitions::{Definition, Kind};
 use crate::views::part::Part;
@@ -316,6 +317,9 @@ pub struct MoveRow {
     /// The name of the plan item that holds it, `None` when no element on
     /// its path has one.
     pub item: Option<String>,
+    /// The `id` of the plan item a `priority` move belongs to, which a grant
+    /// names; `None` for any other move.
+    pub item_id: Option<String>,
     /// The JSON pointer of the element that holds it.
     pub path: String,
     /// What the move is.
@@ -364,6 +368,10 @@ impl Automation {
                     item: definition
                         .as_ref()
                         .and_then(|definition| item_at(definition, &step.path)),
+                    item_id: definition
+                        .as_ref()
+                        .filter(|_| step.kind == MoveKind::Priority)
+                        .and_then(|definition| priority_item(definition, &step.path)),
                     path: step.path,
                     kind: step.kind,
                     confirmation: step.confirmation,
@@ -377,6 +385,31 @@ impl Automation {
             refusals: report.refusals,
         }
     }
+}
+
+/// The outputs and operations of `report` an approval confirms: each with
+/// a declared action class.
+#[must_use]
+pub fn confirms(report: LoadReport) -> Vec<Handled> {
+    report
+        .outputs
+        .into_iter()
+        .chain(report.dispatches)
+        .filter(|handled| handled.class.is_some())
+        .collect()
+}
+
+/// The `id` of the plan item whose `priority` `pointer` names.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the wire seam: a JSON pointer of the load report is resolved in the definition's JSON"
+)]
+fn priority_item(definition: &serde_json::Value, pointer: &str) -> Option<String> {
+    definition
+        .pointer(pointer.strip_suffix("/priority")?)?
+        .get("id")?
+        .as_str()
+        .map(str::to_owned)
 }
 
 /// The `name` of the nearest element of `definition` on `pointer`'s path
@@ -439,6 +472,15 @@ pub struct Page {
     pub tab: PageTab,
     /// The heading.
     pub definition: Part<Heading>,
+    /// The tag a lifecycle move names, `None` when the heading did not
+    /// read or its answer carried none.
+    pub tag: Option<Tag>,
+    /// Whether the signed-in operator is among the authors, whom the
+    /// approve dialog warns that the server refuses them (section 10.2).
+    pub authored: bool,
+    /// The outputs and operations an approval confirms with their declared
+    /// class, read when the next step is the approval.
+    pub confirms: Option<Part<Vec<Handled>>>,
     /// The tab's body, `None` when the heading did not read.
     pub body: Option<Body>,
 }

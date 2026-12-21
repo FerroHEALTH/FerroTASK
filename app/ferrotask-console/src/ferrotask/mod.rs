@@ -118,6 +118,16 @@ impl CallError {
         }
     }
 
+    /// The `openehr_proc` or `openehr_cds` codes a refusal names, none for
+    /// any other error.
+    #[must_use]
+    pub fn codes(&self) -> &[String] {
+        match self {
+            Self::Refused { codes, .. } => codes,
+            Self::Transport(_) | Self::Unreachable(_) | Self::Unreadable => &[],
+        }
+    }
+
     /// The failure a page draws for this error.
     #[must_use]
     pub fn failure(&self) -> Failure {
@@ -162,6 +172,74 @@ struct Coded {
     code: String,
 }
 
+/// A record's strong entity tag as the server's `ETag` spells it, quotes
+/// included, which a change names in `If-Match` (RFC 9110 §8.8.3).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Tag(String);
+
+impl Tag {
+    /// The tag `text` spells, `None` for a weak tag or one that is not a
+    /// quoted run of visible characters other than a quote.
+    #[must_use]
+    pub fn named(text: &str) -> Option<Self> {
+        // NOTE: RFC 9110 §8.8.3: `entity-tag = [ weak ] opaque-tag`, and `If-Match` compares strongly, so a weak tag is no tag a change can name.
+        let inner = text.strip_prefix('"')?.strip_suffix('"')?;
+        inner
+            .bytes()
+            .all(|byte| byte.is_ascii_graphic() && byte != b'"')
+            .then(|| Self(text.to_owned()))
+    }
+
+    /// The tag as the `ETag` spelt it.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// One call: its method, its route below the base, the JSON document it
+/// sends and the tag it names in `If-Match`.
+#[derive(Debug)]
+struct Call<'a> {
+    method: Method,
+    route: &'a str,
+    body: Option<Vec<u8>>,
+    if_match: Option<&'a Tag>,
+}
+
+impl<'a> Call<'a> {
+    /// A read of `route`.
+    const fn get(route: &'a str) -> Self {
+        Self {
+            method: Method::GET,
+            route,
+            body: None,
+            if_match: None,
+        }
+    }
+
+    /// A change of `route` by `method` with `body`, naming no tag.
+    const fn change(method: Method, route: &'a str, body: Option<Vec<u8>>) -> Self {
+        Self {
+            method,
+            route,
+            body,
+            if_match: None,
+        }
+    }
+}
+
+/// What a call answered with a success status.
+#[derive(Debug)]
+struct Answer {
+    /// The body.
+    text: String,
+    /// The `ETag`, when the answer carries a strong one.
+    tag: Option<Tag>,
+    /// The `Location`, when the answer carries one.
+    location: Option<String>,
+}
+
 /// The client of one FerroTASK server.
 #[derive(Debug, Clone)]
 pub struct Ferrotask {
@@ -195,19 +273,19 @@ impl Ferrotask {
         token: &AccessToken,
         route: &str,
     ) -> Result<T, CallError> {
-        let text = self.send(token, Method::GET, route, None).await?;
-        serde_json::from_str(&text).map_err(|_unread| CallError::Unreadable)
+        let answer = self.send(token, Call::get(route)).await?;
+        serde_json::from_str(&answer.text).map_err(|_unread| CallError::Unreadable)
     }
 
-    /// `method {base}{route}` with the operator's token and `body`, a JSON
-    /// document, when there is one: the success body.
-    async fn send(
-        &self,
-        token: &AccessToken,
-        method: Method,
-        route: &str,
-        body: Option<Vec<u8>>,
-    ) -> Result<String, CallError> {
+    /// `call` with the operator's token: the success body with its entity
+    /// tag and `Location`.
+    async fn send(&self, token: &AccessToken, call: Call<'_>) -> Result<Answer, CallError> {
+        let Call {
+            method,
+            route,
+            body,
+            if_match,
+        } = call;
         let url = self
             .base
             .join(route.trim_start_matches('/'))
@@ -217,6 +295,10 @@ impl Ferrotask {
             .request(method, url)
             .bearer_auth(token.0.expose())
             .header(http::header::ACCEPT, "application/json");
+        let request = match if_match {
+            Some(tag) => request.header(http::header::IF_MATCH, tag.0.as_str()),
+            None => request,
+        };
         let request = match body {
             Some(body) => request
                 .header(http::header::CONTENT_TYPE, "application/json")
@@ -229,6 +311,15 @@ impl Ferrotask {
             CallError::Unreachable(error)
         })?;
         let status = response.status();
+        let header = |name: http::header::HeaderName| {
+            response
+                .headers()
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned)
+        };
+        let tag = header(http::header::ETAG).and_then(|value| Tag::named(&value));
+        let location = header(http::header::LOCATION);
         let too_long = response.content_length().is_some_and(|length| {
             usize::try_from(length).map_or(true, |length| length > BODY_LIMIT)
         });
@@ -259,7 +350,11 @@ impl Ferrotask {
                 codes: problem.codes.into_iter().map(|coded| coded.code).collect(),
             });
         }
-        text.ok_or(CallError::Unreadable)
+        Ok(Answer {
+            text: text.ok_or(CallError::Unreadable)?,
+            tag,
+            location,
+        })
     }
 }
 
