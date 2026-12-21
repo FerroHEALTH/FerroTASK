@@ -92,3 +92,67 @@ test.describe('signed out', () => {
         await expect(page).toHaveURL(/\/sign-in$/);
     });
 });
+
+test.describe('the executions', () => {
+    const uid = '4f2a91c0-6b1e-4d3a-9f7e-2c8d5b1a0e11';
+
+    test('the list opens on what needs attention', async ({ page }) => {
+        await page.goto('/executions');
+        await expect(page.getByRole('heading', { level: 1, name: 'Executions' })).toBeVisible();
+        await expect(page.getByRole('link', { name: '4f2a91c0' })).toBeVisible();
+        await capture(page, 'executions');
+    });
+
+    test('the All tab filters by status', async ({ page }) => {
+        await page.goto('/executions?tab=all');
+        await expect(page.getByRole('button', { name: 'Status' }).first()).toBeVisible();
+        await capture(page, 'executions-all');
+    });
+
+    test('an execution names what is overdue and its first events', async ({ page }) => {
+        await page.goto(`/executions/${uid}`);
+        await expect(page.getByRole('heading', { level: 1, name: '4f2a91c0' })).toBeVisible();
+        await expect(page.getByText('draw_lactate, execution 1, is open past its due time').first()).toBeVisible();
+        await capture(page, 'execution');
+    });
+
+    test('the whole history', async ({ page }) => {
+        await page.goto(`/executions/${uid}/history`);
+        await expect(page.getByRole('heading', { level: 1, name: 'History of 4f2a91c0' })).toBeVisible();
+        await capture(page, 'execution-history');
+    });
+
+    test('the item executions and the record of one', async ({ page }) => {
+        await page.goto(`/executions/${uid}/records`);
+        await capture(page, 'execution-records');
+        await page.getByRole('button', { name: 'Open the record of draw_lactate' }).click();
+        await expect(page.getByRole('dialog')).toBeVisible();
+        await capture(page, 'execution-record', { fullPage: false });
+    });
+
+    test('the proposals and the empty holds', async ({ page }) => {
+        await page.goto(`/executions/${uid}/records/proposals`);
+        await expect(page.getByText('choice').first()).toBeVisible();
+        await capture(page, 'execution-proposals');
+        await page.goto(`/executions/${uid}/records/holds`);
+        await expect(page.getByText('No hold in this execution')).toBeVisible();
+        await capture(page, 'execution-holds');
+    });
+});
+
+test.describe('the queues', () => {
+    test('the points in commit pending are retried at once', async ({ page }) => {
+        await page.goto('/queues');
+        await expect(page.getByRole('heading', { level: 1, name: 'Queues' })).toBeVisible();
+        await capture(page, 'queues');
+        await page.getByRole('checkbox', { name: 'Select the commit point 81e2c4d0' }).check();
+        await page.getByRole('button', { name: 'Retry 1 point' }).click();
+        await expect(page.getByText('The points are due now').first()).toBeVisible();
+    });
+
+    test('no point is held', async ({ page }) => {
+        await page.goto('/queues/held');
+        await expect(page.getByText('No commit point is held')).toBeVisible();
+        await capture(page, 'queues-held');
+    });
+});

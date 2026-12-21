@@ -1,0 +1,87 @@
+{
+    "uid": "4f2a91c0-6b1e-4d3a-9f7e-2c8d5b1a0e11",
+    "definition": "org.example::sepsis_screening.v4.1.0",
+    "status": "active",
+    "created_time": "2026-12-18T08:12:29Z",
+    "activation_time": "2026-12-18T08:12:30Z",
+    "timeline_origin": "2026-12-18T08:10:00Z",
+    "plans": [
+        {
+            "uid": "31f80a4b-2c3d-4e5f-8a9b-0c1d2e3f4a01",
+            "work_plan_execution": "4f2a91c0-6b1e-4d3a-9f7e-2c8d5b1a0e11",
+            "plan_id": "main_plan",
+            "execution_number": 1,
+            "status": "active",
+            "start_time": "2026-12-18T08:12:30Z"
+        }
+    ],
+    "items": [
+        {
+            "kind": "TASK_EXECUTION",
+            "uid": "1e0c5b2a-0000-4000-8000-000000000001",
+            "plan_execution": "31f80a4b-2c3d-4e5f-8a9b-0c1d2e3f4a01",
+            "item_id": "triage",
+            "execution_number": 1,
+            "state": "completed",
+            "available_time": "2026-12-18T08:12:31Z",
+            "start_time": "2026-12-18T08:13:02Z",
+            "end_time": "2026-12-18T08:20:44Z"
+        },
+        {
+            "kind": "TASK_EXECUTION",
+            "uid": "1e0c5b2a-0000-4000-8000-000000000002",
+            "plan_execution": "31f80a4b-2c3d-4e5f-8a9b-0c1d2e3f4a01",
+            "item_id": "qsofa_score",
+            "execution_number": 1,
+            "state": "completed",
+            "available_time": "2026-12-18T08:20:44Z",
+            "start_time": "2026-12-18T08:57:58Z",
+            "end_time": "2026-12-18T08:58:01Z",
+            "chosen_branch": "yes"
+        },
+        {
+            "kind": "TASK_EXECUTION",
+            "uid": "1e0c5b2a-0000-4000-8000-000000000003",
+            "plan_execution": "31f80a4b-2c3d-4e5f-8a9b-0c1d2e3f4a01",
+            "item_id": "draw_lactate",
+            "execution_number": 1,
+            "iteration": 1,
+            "state": "underway",
+            "available_time": "2026-12-18T08:58:31Z",
+            "earliest_start": "2026-12-18T08:58:31Z",
+            "due_time": "2026-12-18T09:30:00Z",
+            "start_time": "2026-12-18T09:05:12Z",
+            "priority": { "terminology": "local", "code": "urgent" }
+        },
+        {
+            "kind": "TASK_EXECUTION",
+            "uid": "1e0c5b2a-0000-4000-8000-000000000004",
+            "plan_execution": "31f80a4b-2c3d-4e5f-8a9b-0c1d2e3f4a01",
+            "item_id": "start_antibiotics",
+            "execution_number": 1,
+            "state": "available",
+            "available_time": "2026-12-18T08:58:31Z",
+            "priority": { "terminology": "local", "code": "stat" }
+        },
+        {
+            "kind": "TASK_EXECUTION",
+            "uid": "1e0c5b2a-0000-4000-8000-000000000005",
+            "plan_execution": "31f80a4b-2c3d-4e5f-8a9b-0c1d2e3f4a01",
+            "item_id": "review_lactate",
+            "execution_number": 1,
+            "state": "planned"
+        }
+    ],
+    "proposals": [
+        {
+            "uid": "2f1d6c3b-0000-4000-8000-000000000001",
+            "work_plan_execution": "4f2a91c0-6b1e-4d3a-9f7e-2c8d5b1a0e11",
+            "target": "1e0c5b2a-0000-4000-8000-000000000002",
+            "kind": "choice",
+            "state": "confirmed",
+            "created_time": "2026-12-18T08:58:02Z",
+            "decided_time": "2026-12-18T08:58:30Z"
+        }
+    ],
+    "holds": []
+}

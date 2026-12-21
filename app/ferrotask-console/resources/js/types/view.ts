@@ -48,3 +48,139 @@ export type Queues = {
 
 /** What happened on one day (`views::overview::Day`). */
 export type Day = { date: string; started: number; committed: number; cards: number; accepted: number };
+
+/** A tab of the executions list (`views::executions::Tab`). */
+export type Tab = 'attention' | 'active' | 'ended' | 'all';
+
+/** The executions list (`views::executions::Listing`). */
+export type Listing = {
+    tab: Tab;
+    counts: Part<Counts>;
+    page: Part<{ executions: Execution[]; next: string | null }>;
+    trail: string[];
+    order: { key: 'created' | 'status'; descending: boolean };
+    statuses: string[];
+};
+
+/** What the banner of an execution's page names (`views::execution::Alarm`). */
+export type Alarm =
+    | { kind: 'executionFailed' }
+    | { kind: 'overdue'; item: string; number: number; state: string; due: string; started: string | null }
+    | { kind: 'failed'; item: string; number: number; ended: string | null };
+
+/** One plan execution (`views::execution::PlanRecord`). */
+export type PlanRecord = {
+    uid: string;
+    planId: string;
+    number: number;
+    status: string;
+    start: string | null;
+    end: string | null;
+    items: number;
+};
+
+/** One group or task execution (`views::execution::ItemRecord`). */
+export type ItemRecord = {
+    uid: string;
+    kind: 'task' | 'group';
+    itemId: string;
+    plan: string;
+    number: number;
+    iteration: number | null;
+    state: string;
+    available: string | null;
+    earliest: string | null;
+    due: string | null;
+    start: string | null;
+    end: string | null;
+    priority: string | null;
+    branch: string | null;
+    added: string[];
+    overdue: boolean;
+};
+
+/** One proposal (`views::execution::Proposed`). */
+export type Proposed = {
+    uid: string;
+    kind: string;
+    target: string;
+    transition: string | null;
+    state: string;
+    created: string;
+    decided: string | null;
+};
+
+/** One hold (`views::execution::Held`). */
+export type Held = {
+    uid: string;
+    target: string;
+    cause: string;
+    outcome: string;
+    state: string;
+    until: string | null;
+    created: string;
+    ended: string | null;
+};
+
+/** One work plan execution with its records (`views::execution::Execution`). */
+export type ExecutionRecord = {
+    uid: string;
+    definition: string;
+    status: string;
+    created: string;
+    activated: string | null;
+    origin: string | null;
+    ended: string | null;
+    replaces: string | null;
+    replacedBy: string | null;
+    alarms: Alarm[];
+    plans: PlanRecord[];
+    items: ItemRecord[];
+    proposals: Proposed[];
+    holds: Held[];
+};
+
+/** One event of an execution's history (`views::execution::Event`). */
+export type HistoryEvent = {
+    sequence: number;
+    class: string;
+    verb: string | null;
+    time: string | null;
+    target: string | null;
+    state: string | null;
+    source: string | null;
+    erased: boolean;
+};
+
+/** A page of an execution's events (`views::execution::Events`). */
+export type Events = { rows: HistoryEvent[]; page: number; more: boolean };
+
+/** An execution's page (`views::execution::Page`). */
+export type ExecutionPage = { execution: Part<ExecutionRecord>; history: Part<Events> };
+
+/** A records tab of an execution (`views::execution::RecordsTab`). */
+export type RecordsTab = 'items' | 'plans' | 'proposals' | 'holds';
+
+/** One commit point that waits (`views::queues::Point`). */
+export type Point = {
+    id: string;
+    template: string;
+    attempts: number;
+    cdrStatus: number | null;
+    refusal: string | null;
+    request: string | null;
+    next: string | null;
+};
+
+/** The lanes and the scheduler (`views::queues::Report`). */
+export type Report = {
+    measured: string;
+    queues: Queues;
+    nextAttempt: string | null;
+    firing: number;
+    dispatchHeld: number;
+    cancellationsOwed: number;
+};
+
+/** The Queues page (`views::queues::Page`). */
+export type QueuesPage = { tab: 'commit_pending' | 'held'; report: Part<Report>; points: Part<Point[]> };

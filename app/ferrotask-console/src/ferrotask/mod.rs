@@ -194,16 +194,18 @@ impl Ferrotask {
         token: &AccessToken,
         route: &str,
     ) -> Result<T, CallError> {
-        let text = self.send(token, Method::GET, route).await?;
+        let text = self.send(token, Method::GET, route, None).await?;
         serde_json::from_str(&text).map_err(|_unread| CallError::Unreadable)
     }
 
-    /// `method {base}{route}` with the operator's token: the success body.
+    /// `method {base}{route}` with the operator's token and `body`, a JSON
+    /// document, when there is one: the success body.
     async fn send(
         &self,
         token: &AccessToken,
         method: Method,
         route: &str,
+        body: Option<Vec<u8>>,
     ) -> Result<String, CallError> {
         let url = self
             .base
@@ -214,6 +216,12 @@ impl Ferrotask {
             .request(method, url)
             .bearer_auth(token.0.expose())
             .header(http::header::ACCEPT, "application/json");
+        let request = match body {
+            Some(body) => request
+                .header(http::header::CONTENT_TYPE, "application/json")
+                .body(body),
+            None => request,
+        };
         let shown = route.split('?').next().unwrap_or(route);
         let response = request.send().await.map_err(|error| {
             tracing::warn!(route = shown, "the FerroTASK server did not answer");

@@ -5,6 +5,8 @@
 
 pub mod auth;
 pub mod errors;
+pub mod executions;
 pub mod help;
 pub mod overview;
 pub mod preferences;
+pub mod queues;

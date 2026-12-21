@@ -1,0 +1,98 @@
+{
+    "events": [
+        {
+            "sequence": 1,
+            "class": "RECORD_EVENT",
+            "time": "2026-12-18T08:12:29Z",
+            "target": "4f2a91c0-6b1e-4d3a-9f7e-2c8d5b1a0e11",
+            "state": "planned",
+            "source": "service"
+        },
+        {
+            "sequence": 2,
+            "class": "TASK_TRANSITION_EVENT",
+            "verb": "activate",
+            "time": "2026-12-18T08:12:30Z",
+            "target": "31f80a4b-2c3d-4e5f-8a9b-0c1d2e3f4a01",
+            "state": "active",
+            "source": "system"
+        },
+        {
+            "sequence": 3,
+            "class": "RECORD_EVENT",
+            "time": "2026-12-18T08:12:30Z",
+            "target": "1e0c5b2a-0000-4000-8000-000000000003",
+            "state": "planned",
+            "source": "system"
+        },
+        {
+            "sequence": 4,
+            "class": "RECORD_EVENT",
+            "time": "2026-12-18T08:12:30Z",
+            "target": "1e0c5b2a-0000-4000-8000-000000000004",
+            "state": "planned",
+            "source": "system"
+        },
+        {
+            "sequence": 5,
+            "class": "RECORD_EVENT",
+            "time": "2026-12-18T08:12:30Z",
+            "target": "1e0c5b2a-0000-4000-8000-000000000005",
+            "state": "planned",
+            "source": "system"
+        },
+        {
+            "sequence": 6,
+            "class": "TASK_TRANSITION_EVENT",
+            "verb": "enable",
+            "time": "2026-12-18T08:12:31Z",
+            "target": "1e0c5b2a-0000-4000-8000-000000000001",
+            "state": "available",
+            "source": "system"
+        },
+        {
+            "sequence": 7,
+            "class": "ALLOCATION_EVENT",
+            "verb": "claimed",
+            "time": "2026-12-18T08:12:50Z",
+            "target": "1e0c5b2a-0000-4000-8000-000000000001",
+            "source": "performer"
+        },
+        {
+            "sequence": 8,
+            "class": "TASK_TRANSITION_EVENT",
+            "verb": "commence",
+            "time": "2026-12-18T08:13:02Z",
+            "target": "1e0c5b2a-0000-4000-8000-000000000001",
+            "state": "underway",
+            "source": "performer"
+        },
+        {
+            "sequence": 9,
+            "class": "TASK_TRANSITION_EVENT",
+            "verb": "enable",
+            "time": "2026-12-18T08:20:44Z",
+            "target": "1e0c5b2a-0000-4000-8000-000000000002",
+            "state": "available",
+            "source": "system"
+        },
+        {
+            "sequence": 10,
+            "class": "TASK_TRANSITION_EVENT",
+            "verb": "finish",
+            "time": "2026-12-18T08:20:44Z",
+            "target": "1e0c5b2a-0000-4000-8000-000000000001",
+            "state": "completed",
+            "source": "performer"
+        },
+        {
+            "sequence": 11,
+            "class": "TASK_TRANSITION_EVENT",
+            "verb": "commence",
+            "time": "2026-12-18T08:57:58Z",
+            "target": "1e0c5b2a-0000-4000-8000-000000000002",
+            "state": "underway",
+            "source": "system"
+        }
+    ]
+}

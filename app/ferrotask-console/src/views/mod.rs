@@ -9,6 +9,9 @@
 //! (`docs/architecture.md` section 12). No specification governs the
 //! shape: our own design.
 
+pub mod execution;
+pub mod executions;
 pub mod operator;
 pub mod overview;
 pub mod part;
+pub mod queues;

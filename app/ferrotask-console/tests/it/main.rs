@@ -7,11 +7,15 @@
 #[cfg(test)]
 mod boundary;
 #[cfg(test)]
+mod executions;
+#[cfg(test)]
 mod overview;
 #[cfg(test)]
 mod preferences;
 #[cfg(test)]
 mod privacy;
+#[cfg(test)]
+mod queues;
 #[cfg(test)]
 mod sign_in;
 #[cfg(test)]
