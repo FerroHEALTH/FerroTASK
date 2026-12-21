@@ -198,6 +198,17 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/checks/comment-style.sh --all
 
+      # ---- console-pins ------------------------------------------------
+      # The console's laravel-rust pin and the copied Laravel for Rust
+      # skills name one version (FerroUI's agent kit, #1367; no
+      # specification governs the guard: our own design).
+      - name: console-pins / The guard's self-test
+        if: ${{ !cancelled() }}
+        run: bash .claude/hooks/console_pins_guard.sh --self-test
+      - name: console-pins
+        if: ${{ !cancelled() }}
+        run: bash .claude/hooks/console_pins_guard.sh --all
+
       # ---- versions ----------------------------------------------------
       # The pin matrix, the vendored trees with their digests and licence
       # statements, and the licence headers.

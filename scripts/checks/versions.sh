@@ -362,7 +362,7 @@ done
 # 5. Licence.
 while IFS= read -r file; do
   case "$file" in
-    LICENSE | */LICENSE | NOTICE | Cargo.lock | */Cargo.lock | *.json | *.png | *.ico | docs/specs/* | */testdata/* | */fixtures/* | fuzz/seeds/* | changelog.d/[0-9]*.md) continue ;;
+    LICENSE | */LICENSE | NOTICE | Cargo.lock | */Cargo.lock | *.json | *.png | *.ico | docs/specs/* | .agents/skills/[a-z]*/* | .agents/skills/LICENSE.md | */testdata/* | */fixtures/* | fuzz/seeds/* | changelog.d/[0-9]*.md) continue ;;
     *) ;;
   esac
   [[ -f "$file" ]] || continue

@@ -209,15 +209,15 @@ BY-ND 3.0 (text) and CC BY-SA 3.0 (schemas, examples) instead. Vendored specific
 
 ## Working discipline (`.claude/`)
 
-- Rules: `writing-style`, `comments`, `reliability`, `rust-style`,
-  `testing`, `spec-adherence`, `vendored-inputs`, `changelog`,
-  `issue-workflow`, `issue-relationships`, `project-board`, `ci-cd`,
-  `worker-discipline`, `crates-publishing`, `console-ui`, `ai-code-review`.
-- Agents: `spec-researcher`, `implementer`. Skills: `/spec-lookup`,
-  `/next-task`, `/phase-done`, `/phase-status`.
-- Hooks: `no_attribution_guard.sh`, `block_dangerous.sh`, `worker_discipline.sh`,
-  `protect_generated.sh`, `conflict_markers_guard.sh`, `docs_style.sh`,
-  `session_start_issues.sh` and `rust_fmt_clippy.sh`.
+- Rules: `writing-style`, `comments`, `reliability`, `rust-style`, `testing`,
+  `spec-adherence`, `vendored-inputs`, `changelog`, `issue-workflow`,
+  `issue-relationships`, `project-board`, `ci-cd`, `worker-discipline`,
+  `crates-publishing`, `console-ui`, `console-laravel`, `ai-code-review`.
+- Agents: `spec-researcher`, `implementer`, `ui-implementer`, `ui-reviewer`;
+  skills `/spec-lookup`, `/next-task`, `/phase-done`, `/phase-status` and the
+  console kit's (`AGENTS.md`). Hooks: the guards named in `settings.json`,
+  from `no_attribution_guard.sh` and `worker_discipline.sh` to the kit's
+  `framework_skills_guard.sh`, `format_edit.sh` and `console_pins_guard.sh`.
 - Memory: `.claude/memory/MEMORY.md` is the index.
 
 ## Sibling projects
