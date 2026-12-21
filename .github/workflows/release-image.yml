@@ -151,7 +151,7 @@ jobs:
             ferrotask-console)
               file=docker/console/Dockerfile
               title="FerroTASK console"
-              description="The FerroTASK operator console, drawn on the server with FerroUI, with no patient data"
+              description="The FerroTASK operator console on Laravel for Rust, Inertia and React, with no patient data"
               ;;
             *)
               echo "::error::'${BINARY}' is not a shipped binary" >&2

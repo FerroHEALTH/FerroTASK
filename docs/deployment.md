@@ -430,13 +430,17 @@ authors, as the section above describes. At first start only the bootstrap
 administrator maps to a role, and names the operator role in the `roles`
 runtime setting.
 
-**Configuration.** The console reads the file `--config` or
-`FERROTASK_CONSOLE_CONFIG` names, then every `FERROTASK_CONSOLE__<SECTION>__<KEY>`
-variable, then each `--set key=value`. `ferrotask-console config check`
-validates it and `ferrotask-console serve` runs it:
+**Configuration.** The console is a Laravel for Rust app. `APP_KEY`, the
+key it seals its cookies with (`base64:` and 32 random bytes), and
+`APP_URL`, its own address, are required; `SERVER_HOST` and `SERVER_PORT`
+name where it listens. It reads the file `FERROTASK_CONSOLE_CONFIG` names,
+then every `FERROTASK_CONSOLE__<SECTION>__<KEY>` variable.
+`ferrotask-console config check` validates them and `ferrotask-console`
+runs it:
 
-- `[server]`: `listen` (default `127.0.0.1:3000`), `locale`, the fallback
-  language (default `en`), and `[server.tls]` for a TLS listener;
+- `[site]`: `organisation`, the name the sidebar shows, `profile_url`, the
+  person's profile page at the authorization server, `time_zone` (default
+  `UTC`) and `products`, the other FerroHEALTH consoles the site runs;
 - `[ferrotask]`: `base_url`, the server's root (default
   `http://127.0.0.1:8080/`), and `timeout` of one call (default 30 s);
 - `[oidc]`: `issuer`, `client_id`, the client authentication,
@@ -456,9 +460,11 @@ validates it and `ferrotask-console serve` runs it:
 **Image.** Each release publishes `ghcr.io/ferrohealth/ferrotask-console`
 for `linux/amd64` and `linux/arm64` on distroless static, with the
 provenance and SBOM attestations of the server's image
-([`release.md`](release.md)). It runs as uid 65532, listens on
-`0.0.0.0:3000` and probes itself with `ferrotask-console healthcheck`; set
-its configuration as `FERROTASK_CONSOLE__<SECTION>__<KEY>` variables. The
+([`release.md`](release.md)). It holds the binary with its page bundle and
+views under `/app`, runs as uid 65532, listens on `0.0.0.0:3000` and
+probes itself with `ferrotask-console healthcheck` (`GET /up`); set
+`APP_KEY` and `APP_URL`, and its configuration as
+`FERROTASK_CONSOLE__<SECTION>__<KEY>` variables. The
 quickstart `compose.yaml` runs it beside the server under the `family`
 profile (`docker compose --profile family up --wait`), at
 `http://localhost:3000`, beside FerroSMART 0.13.0 at

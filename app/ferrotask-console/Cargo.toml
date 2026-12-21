@@ -1,14 +1,14 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
 
-# The operator console of docs/architecture.md section 12: every page drawn
-# on the server from FerroUI's components, a client of the operator API and
-# of the REST API's settings and halt routes with the operator's own token.
-# It links ferrotask-operator-api alone among the workspace crates, which its
-# `boundary` test holds.
+# The operator console of docs/architecture.md section 12: a Laravel for
+# Rust app whose pages are Inertia React pages on FerroUI's
+# @ferrohealth/ui, a client of the operator API and the REST API with the
+# operator's own token. It links ferrotask-operator-api alone among the
+# workspace crates, which its `boundary` test holds.
 [package]
 name = "ferrotask-console"
-description = "The FerroTASK operator console: every page drawn on the server with FerroUI, over the operator API, with no patient data."
+description = "The FerroTASK operator console: a Laravel for Rust app with Inertia and React over the operator API, with no patient data."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,70 +18,57 @@ homepage.workspace = true
 authors.workspace = true
 publish = false
 
+# Laravel for Rust names an application's own library `app`.
 [lib]
+name = "app"
 path = "src/lib.rs"
 
 [[bin]]
 name = "ferrotask-console"
 path = "src/main.rs"
 
+# Help's About states the build's commit, its date and the components it is
+# built on, which the build script reads from the lockfiles.
+[build-dependencies]
+serde_json.workspace = true
+
 [dependencies]
-# The documents the console reads and writes, as the server writes them.
+# The console app: routing, the web group's cookies and forgery check,
+# Inertia with history encryption, the CSP nonce and the request log.
+laravel-rust.workspace = true
+# The documents the console reads, as the server writes them.
 ferrotask-operator-api = { path = "../../crates/ferrotask-operator-api" }
-# The pages are FerroUI's components drawn on the server, and FerroUI's
-# router serves its stylesheet, its themes and its script modules (FerroUI
-# `docs/consoles.md`, "How a console builds").
-ferrohealth-ui.workspace = true
-# The plan graph and the authoring forms read a definition onto the PROC
-# 2.0.0 or CDS 3.0.0 draft's model, and names as the RM's DV_TEXT
-# (docs/architecture.md section 12).
-openehr-proc.workspace = true
-openehr-cds.workspace = true
-openehr-rm.workspace = true
-fluent-templates.workspace = true
-# The sign-in by the code flow with PKCE and the session it keeps.
+# The sign-in and the session: the code flow with PKCE, the server-side
+# store that keeps every token in this process, and its handlers and layer.
 ferrohealth-session = { workspace = true, features = ["axum"] }
 ferrohealth-smart = { workspace = true, features = ["oidc", "server-tls"] }
-# The configuration, the subcommands, the probe, the drain, the browser
-# security headers and the same-origin check the family shares.
+# The `[site]`, `[ferrotask]`, `[oidc]` and `[session]` file the console
+# reads, with its `FERROTASK_CONSOLE__` overrides and the `_file` rule.
 ferrohealth-config.workspace = true
-ferrohealth-health = { workspace = true, features = ["registry"] }
-ferrohealth-server = { workspace = true, features = ["console"] }
-ferrohealth-telemetry.workspace = true
-# The router matches each page to its route, which marks its navigation entry.
-axum = { workspace = true, features = ["matched-path"] }
-clap.workspace = true
+ferrohealth-secret.workspace = true
+# The family TLS provider, X25519MLKEM768 first, installed as the process
+# default every client of the console is built over.
+ferrohealth-server.workspace = true
+rustls.workspace = true
+axum.workspace = true
 http.workspace = true
-# The calls to the FerroTASK server.
+# The time zone a site and an operator name, checked against the bundled
+# IANA database, so a container without `/usr/share/zoneinfo` knows them.
+jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 reqwest = { workspace = true, features = ["rustls", "json"] }
-secrecy.workspace = true
 serde.workspace = true
-serde_json = { workspace = true, features = ["raw_value"] }
-# The place in a definition where the draft's model refuses to read it.
-serde_path_to_error.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
-# The instant an execution page is drawn at, which decides what is overdue.
-jiff.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
-# FerroUI's assets are served brotli- or gzip-compressed.
-tower-http = { workspace = true, features = ["compression-br", "compression-gzip"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 tracing.workspace = true
 url.workspace = true
 
 [dev-dependencies]
-# The catalog test reads each message's placeholders from its AST.
-fluent-syntax.workspace = true
-# The parts of a client assertion a test reads.
-base64.workspace = true
+ferrohealth-session = { workspace = true, features = ["axum", "test-clock"] }
+# The test provider's ML-DSA-65 signing key.
 rcgen = { workspace = true, features = ["aws_lc_rs_unstable"] }
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "test-util", "process", "io-util"] }
-tower.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros"] }
 wiremock.workspace = true
-# The screenshot capture: its chromedriver in a process group of its own
-# that is killed with the session, and the file chromedriver's standard
-# error goes to.
-rustix.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true

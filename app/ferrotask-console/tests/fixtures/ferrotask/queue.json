@@ -1,0 +1,8 @@
+{
+    "measured_at": "2026-12-18T10:42:00Z",
+    "commit_points": { "intent": 4, "commit_pending": 2, "held": 0, "next_attempt": "2026-12-18T10:43:00Z" },
+    "dispatch": { "due": 1, "held": 0, "open": 96, "cancellations_owed": 0 },
+    "deliveries": { "failing": 0 },
+    "journal": { "unpublished": 0 },
+    "scheduler": { "armed": 412, "overdue": 1, "oldest_overdue": "2026-12-18T10:30:00Z", "firing": 0 }
+}

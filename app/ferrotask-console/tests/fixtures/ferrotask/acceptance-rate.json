@@ -1,0 +1,25 @@
+{
+    "artefacts": [
+        {
+            "definition": "org.example::sepsis_alert.v3.2.0",
+            "content_hash": "sha256:1f2e3d4c5b6a79881726354453627180",
+            "cards": 1210,
+            "accepted": 1003,
+            "overridden": 120
+        },
+        {
+            "definition": "org.example::cha2ds2_vasc.v1.4.0",
+            "content_hash": "sha256:2a3b4c5d6e7f80918273645546372819",
+            "cards": 884,
+            "accepted": 702,
+            "overridden": 97
+        },
+        {
+            "definition": "org.example::vte_risk.v2.0.1",
+            "content_hash": "sha256:3c4d5e6f708192a3b4c5d6e7f8091a2b",
+            "cards": 812,
+            "accepted": 650,
+            "overridden": 61
+        }
+    ]
+}

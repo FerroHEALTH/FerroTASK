@@ -1,14 +1,13 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The work plan the console's authoring form writes
-//! (`app/ferrotask-console/tests/fixtures/authored_work_plan.json`, which
-//! the console's own test holds equal to what its form sends) through the
-//! dry run, the load and an execution: it is valid (PROC 2.0.0 draft,
+//! A work plan as an author writes it
+//! (`app/ferrotask-server/tests/fixtures/authored/authored_work_plan.json`)
+//! through the dry run, the load and an execution: it is valid (PROC 2.0.0 draft,
 //! `validate_definition`), it loads with its author, and once approved and
 //! deployed it runs, its first task available (`docs/architecture.md`
-//! section 12). The definitions that use every construct of the forms are
-//! valid and load too.
+//! section 12). The definitions that use every construct of the definition
+//! models are valid and load too.
 
 use super::*;
 
@@ -20,9 +19,8 @@ use openehr_rm::Generation;
 use reqwest::StatusCode;
 use serde_json::json;
 
-/// The work plan the console's form writes.
-const AUTHORED: &str =
-    include_str!("../../../../ferrotask-console/tests/fixtures/authored_work_plan.json");
+/// The work plan an author writes.
+const AUTHORED: &str = include_str!("../../fixtures/authored/authored_work_plan.json");
 
 /// Its complete identifier.
 const AUTHORED_ID: &str = "org.example.hospital::openEHR-PROC-WORK_PLAN.authored_round.v1.0.0-rc.1";
@@ -92,17 +90,12 @@ async fn authored_through_the_api() {
 }
 
 /// The decision module, the work plan and the task definition that use
-/// every construct of the console's forms, as the console's own test holds
-/// its forms to send them; the module imports the notes module and the plan
+/// every construct of the definition models an author writes; the module imports the notes module and the plan
 /// calls it.
 const EVERY: [&str; 3] = [
-    include_str!(
-        "../../../../ferrotask-console/tests/fixtures/every_construct_decision_module.json"
-    ),
-    include_str!("../../../../ferrotask-console/tests/fixtures/every_construct_work_plan.json"),
-    include_str!(
-        "../../../../ferrotask-console/tests/fixtures/every_construct_task_definition.json"
-    ),
+    include_str!("../../fixtures/authored/every_construct_decision_module.json"),
+    include_str!("../../fixtures/authored/every_construct_work_plan.json"),
+    include_str!("../../fixtures/authored/every_construct_task_definition.json"),
 ];
 
 #[tokio::test]
@@ -144,14 +137,11 @@ async fn valid_and_loaded(case: &Case, text: &str) {
     assert_eq!(id["value"], loaded["declared_id"]);
 }
 
-/// The work plan and the decision module that hold every RM member the
-/// console's forms draw, as the console's own test holds its forms to send
-/// them; the module imports the notes module.
+/// The work plan and the decision module that hold every RM member an
+/// author draws on; the module imports the notes module.
 const EVERY_RM: [&str; 2] = [
-    include_str!("../../../../ferrotask-console/tests/fixtures/every_rm_member_work_plan.json"),
-    include_str!(
-        "../../../../ferrotask-console/tests/fixtures/every_rm_member_decision_module.json"
-    ),
+    include_str!("../../fixtures/authored/every_rm_member_work_plan.json"),
+    include_str!("../../fixtures/authored/every_rm_member_decision_module.json"),
 ];
 
 /// The path of the weight the encounter template's observation holds.

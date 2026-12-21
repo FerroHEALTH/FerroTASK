@@ -90,29 +90,24 @@ Dependabot proposes its bumps.
 | Quickstart login image | `quay.io/keycloak/keycloak:26.8.2@sha256:3879c623248408de29a5303178b5816c77e8dfef3890c361f8c0bbeaa979ba3b`, the Keycloak release and digest FerroSMART 0.13.0's `compose.keycloak.yaml` pins | `compose.yaml` |
 | Quickstart audit record repository image | `ghcr.io/samply/blaze:1.10.0@sha256:4d6e55b357c71886b6e9baed6a8ed5ec1918f6ceee4e4f950659f223e69b92c9`, Blaze's published image from its own registry | `compose.yaml` |
 
-## The console's screenshots
+## The operator console
 
-The console's screenshots (`app/ferrotask-console/tests/it/screenshots/`)
-are taken in headless Chrome over the W3C WebDriver protocol, through
-chromedriver, with the console's own HTTP client: the `thirtyfour` crate
-turns on `serde_json`'s `preserve_order` across the workspace. The capture
-runs in `.github/workflows/screenshots.yml` behind
-`FERROTASK_SCREENSHOTS=1`, and the browser journeys in the `journeys` job of
-`ci.yml` behind `FERROTASK_JOURNEYS=1`, never on a developer's machine.
-`scripts/release/journey-tools.sh target/journey-tools` installs Chrome and
-chromedriver as one Chrome for Testing release, so the browser and its
-driver always match. It takes each download URL from the Chrome for Testing
-JSON API and checks each zip against the SHA-256 below before it unpacks
-it. Chrome for Testing publishes no SHA-256; the four digests are the ones
-FerroHEALTH/FerroSMART pins for the same release.
+The operator console, `app/ferrotask-console` (#1368), is a Laravel for
+Rust app with Inertia and React, drawn with FerroUI's `@ferrohealth/ui`,
+pinned exactly and moved in lockstep with every FerroHEALTH console
+(`.claude/rules/console-ui.md`). `npm ci` installs what
+`package-lock.json` locks; the rows below are the pins a person moves by
+hand. Playwright's browser is the Chromium build its locked release names,
+installed in the `console` job of `ci.yml`, which takes the console's
+screenshots. The Help page names each version the console is built on,
+read from `Cargo.lock` and `package.json` at build time.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| Chrome for Testing | `157.0.8103.38` | `scripts/release/journey-tools.sh` |
-| Chrome for Testing chrome-linux64.zip | `8cdeb344e9b2cefe59f4aea8d1d93d5d93054c03cde217665c16fc1f62e72a66` | `scripts/release/journey-tools.sh` |
-| Chrome for Testing chrome-mac-arm64.zip | `3406b38b52b7d341d74450eb7b369be038c9fec9894c8b8a9e9e9f97333caf2f` | `scripts/release/journey-tools.sh` |
-| Chrome for Testing chromedriver-linux64.zip | `329525fa0bf02be19794de1e9475772ef64695e0456f142888bd70df3147dc1e` | `scripts/release/journey-tools.sh` |
-| Chrome for Testing chromedriver-mac-arm64.zip | `e59394fda6a05067362c225678e185e46e473cebea1593025deb2b2641b75688` | `scripts/release/journey-tools.sh` |
+| Laravel for Rust | `=0.4.0` | `Cargo.toml` |
+| FerroUI console package | `0.25.0` | `app/ferrotask-console/package.json` |
+| Node.js | `26.15.0` | `app/ferrotask-console/.node-version` |
+| Playwright | `1.66.1` | `app/ferrotask-console/package.json` |
 
 ## Container images (the end-to-end tests)
 
@@ -204,7 +199,7 @@ value of a Pin cell against each file the row's "Repeated in" cell names.
 The published crates of `docs/architecture.md` section 24. A crate is pinned
 here before the issue that adds it as a dependency, and that issue moves the
 row to the newest release of its day. `scripts/checks/versions.sh` fails a
-dependency line that names a crate of this table with another version. `ferrohealth-ui` and `ferrohealth-openpgp-pq` are pinned exactly, and `pgp` (rPGP), whose types the public API of `ferrohealth-openpgp-pq` names, is pinned exactly at `=0.22.1` beside it.
+dependency line that names a crate of this table with another version. `ferrohealth-session` and `ferrohealth-openpgp-pq` are pinned exactly, and `pgp` (rPGP), whose types the public API of `ferrohealth-openpgp-pq` names, is pinned exactly at `=0.22.1` beside it.
 
 | Crate | Pin | Home |
 |---|---|---|
@@ -228,8 +223,7 @@ dependency line that names a crate of this table with another version. `ferrohea
 | `ferrohealth-perf` | `0.33.2` | FerroSYS |
 | `ferrohealth-openpgp-pq` | `=0.2.0` | FerroSYS |
 | `ferrohealth-smart` | `0.45.0` | FerroSMART |
-| `ferrohealth-session` | `0.44.0` | FerroSMART |
-| `ferrohealth-ui` | `=0.7.0` | FerroUI |
+| `ferrohealth-session` | `=0.45.0` | FerroSMART |
 | `ehds-logging` | `0.50.0` | FerroAUDIT |
 | `ihe-atna` | `0.50.0` | FerroAUDIT |
 | `fhir-types` | `0.10.0` | FerroBRIDGE |

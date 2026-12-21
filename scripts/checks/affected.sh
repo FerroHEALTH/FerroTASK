@@ -78,6 +78,8 @@ classify() {
     # The prose under docs/; a vendored corpus under docs/specs/ is read by
     # tests and stays global.
     docs/*.md) echo inert ;;
+    # The console's screenshots and the script that copies them in.
+    docs/screenshots/* | scripts/site/*) echo inert ;;
     CHANGELOG.md | CLAUDE.md | CODE_OF_CONDUCT.md | CONTRIBUTING.md | GOVERNANCE.md) echo inert ;;
     MAINTAINERS.md | README.md | SECURITY.md | SUPPORT.md | LICENSE | NOTICE) echo inert ;;
     .gitattributes | .gitignore | sonar-project.properties | changelog.d/*) echo inert ;;
@@ -105,7 +107,6 @@ classify() {
     scripts/checks/forwarders.count | scripts/checks/forwarders-baseline.txt) echo inert ;;
     scripts/checks/crate-version-guard.sh | scripts/checks/semver.sh) echo inert ;;
     scripts/checks/family-scripts.sh | scripts/checks/pin-freshness.sh) echo inert ;;
-    scripts/checks/console-literals.sh | scripts/checks/console-literals-allow.txt) echo inert ;;
     scripts/checks/usage-report-off.sh | scripts/vendor/ferropulse-schemas.sh) echo inert ;;
     # The badge gate and the badges and pass lists it holds; a corpus test
     # that reads a pass list names it here when it lands. The TP cases are

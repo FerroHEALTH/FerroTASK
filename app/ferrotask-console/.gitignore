@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+/node_modules
+/public/build
+/public/hot
+/bootstrap/ssr
+/storage
+/test-results
+/playwright-report
+/screens

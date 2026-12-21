@@ -78,11 +78,10 @@ readonly REPEATED_ROWS=(
   "cargo-cyclonedx"
   "Container base image"
   "Quickstart PostgreSQL image"
-  "Chrome for Testing"
-  "Chrome for Testing chrome-linux64.zip"
-  "Chrome for Testing chrome-mac-arm64.zip"
-  "Chrome for Testing chromedriver-linux64.zip"
-  "Chrome for Testing chromedriver-mac-arm64.zip"
+  "Laravel for Rust"
+  "FerroUI console package"
+  "Node.js"
+  "Playwright"
 )
 
 # Every backticked value of the Pin cell of the row whose first cell is $1,
@@ -362,7 +361,7 @@ done
 # 5. Licence.
 while IFS= read -r file; do
   case "$file" in
-    LICENSE | */LICENSE | NOTICE | Cargo.lock | */Cargo.lock | *.json | *.png | *.ico | docs/specs/* | .agents/skills/[a-z]*/* | .agents/skills/LICENSE.md | */testdata/* | */fixtures/* | fuzz/seeds/* | changelog.d/[0-9]*.md) continue ;;
+    LICENSE | */LICENSE | NOTICE | Cargo.lock | */Cargo.lock | */.node-version | *.json | *.png | *.ico | docs/specs/* | .agents/skills/[a-z]*/* | .agents/skills/LICENSE.md | */testdata/* | */fixtures/* | fuzz/seeds/* | changelog.d/[0-9]*.md) continue ;;
     *) ;;
   esac
   [[ -f "$file" ]] || continue

@@ -31,20 +31,21 @@ fn root() -> std::path::PathBuf {
 fn the_manifest_names_ferrotask_its_running_version_and_its_rest_1_1_0() {
     let manifest = serde_json::to_value(manifest()).unwrap();
     assert_eq!(
-        vec![
+        BTreeSet::from([
             "conformance_profile",
             "endpoints",
             "restapi_specs_version",
             "solution",
             "solution_version",
             "vendor"
-        ],
+        ]),
         manifest
             .as_object()
             .unwrap()
             .keys()
             .map(String::as_str)
-            .collect::<Vec<_>>()
+            .collect::<BTreeSet<_>>(),
+        "the manifest carries these members and no other"
     );
     assert_eq!("FerroTASK", manifest["solution"]);
     assert_eq!(env!("CARGO_PKG_VERSION"), manifest["solution_version"]);

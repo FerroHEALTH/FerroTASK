@@ -1,173 +1,210 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The operator's personal preferences, FerroUI's six, each its own cookie.
+//! The operator's display choices, kept in this browser.
 //!
-//! Every preference is a plain form post to [`PREFERENCE`](crate::paths::PREFERENCE), which keeps it
-//! in its cookie and sends the browser back to the page it came from, so
-//! the page works with no script. No specification governs the
-//! preferences: our own design.
+//! The console holds no store of its own, so the choices live in one
+//! cookie that Laravel encrypts and signs on the `web` routes. They outlive
+//! a sign-out, as a browser's settings do, and hold nothing about a patient
+//! or a token. The theme stays with `@ferrohealth/ui`'s `ThemeProvider`,
+//! which keeps it in the browser's local storage so the root view draws the
+//! first paint in it. The server writes no prose, so the language decides
+//! only which catalog the browser words a page with and the `lang` of the
+//! document. No specification governs this: our own design.
 
-use std::time::Duration;
+use laravel::cookie::Cookie;
+use laravel::prelude::*;
+use serde::{Deserialize, Serialize};
 
-use axum::Extension;
-use axum::extract::Form;
-use axum::response::{IntoResponse, Redirect, Response};
-use ferrohealth_session::sessions::SessionError;
-use ferrohealth_ui::theme::Preferences;
-use ferrohealth_ui::theme::{Density, Hints, Language, Motion, Preference as _, Theme, WeekStart};
-use http::header::SET_COOKIE;
-use http::{HeaderMap, HeaderValue, StatusCode};
+/// The cookie the choices live in.
+pub const COOKIE: &str = "ferrotask_console_preferences";
 
-use crate::paths::return_path;
-use crate::server::ConsoleState;
-
-/// How long a preference cookie is kept: one year, the family's rule for a
-/// personal preference.
-const KEPT: Duration = Duration::from_hours(365 * 24);
-
-/// The value of the preference `name` as its cookie keeps it, when `value`
-/// is one the console offers for it, and `None` for anything else.
-#[must_use]
-pub fn kept_value(name: &str, value: &str) -> Option<String> {
-    let kept = |choice: Option<&str>| choice.map(str::to_owned);
-    if name == Theme::COOKIE {
-        kept(Theme::from_cookie(value).map(Theme::key))
-    } else if name == Density::COOKIE {
-        kept(Density::from_cookie(value).map(Density::key))
-    } else if name == Motion::COOKIE {
-        kept(Motion::from_cookie(value).map(Motion::key))
-    } else if name == WeekStart::COOKIE {
-        kept(WeekStart::from_cookie(value).map(WeekStart::key))
-    } else if name == Hints::COOKIE {
-        kept(Hints::from_cookie(value).map(Hints::key))
-    } else if name == Language::COOKIE {
-        let offered = |tag: &str| {
-            crate::locale::choices()
-                .iter()
-                .any(|locale| locale.tag() == tag)
-        };
-        Language::from_cookie(value)
-            .filter(|language| language.tag().is_none_or(offered))
-            .map(|language| language.cookie_value().to_owned())
-    } else {
-        None
-    }
+/// A language the console ships a catalog for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "lowercase")]
+pub enum Locale {
+    /// English.
+    #[default]
+    En,
+    /// Dutch.
+    Nl,
 }
 
-/// The preference cookies of `headers` alone, each named `prefix` then a
-/// preference's name, joined as one `Cookie` header value; the session's
-/// cookie shares the prefix and is never among them.
-#[must_use]
-pub fn kept_cookies(headers: &HeaderMap, prefix: &str) -> String {
-    // NOTE: RFC 9113 §8.2.3: a request may split its cookies over several headers,
-    // which read as one list joined by `; `.
-    headers
-        .get_all(http::header::COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(';'))
-        .map(str::trim)
-        .filter(|pair| {
-            pair.split_once('=').is_some_and(|(name, _value)| {
-                name.strip_prefix(prefix)
-                    .is_some_and(|name| !prefix.is_empty() && Preferences::COOKIES.contains(&name))
-            })
-        })
-        .collect::<Vec<_>>()
-        .join("; ")
-}
+impl Locale {
+    /// Every language the console ships, in the order the menu lists them.
+    pub const ALL: [Self; 2] = [Self::En, Self::Nl];
 
-/// Serves a preference post: keeps the one preference it chose in its
-/// cookie and sends the browser back to the page it came from.
-///
-/// The post carries `back` and one preference under its cookie's name; a
-/// switch posts `off` before its `on`, and the last value wins.
-pub async fn choose(
-    Extension(state): Extension<ConsoleState>,
-    Form(fields): Form<Vec<(String, String)>>,
-) -> Response {
-    let back = fields
-        .iter()
-        .rev()
-        .find(|(name, _)| name == "back")
-        .map_or("/", |(_, back)| back.as_str());
-    let chosen = fields
-        .iter()
-        .filter(|(name, _)| name != "back")
-        .collect::<Vec<_>>();
-    let one = chosen
-        .last()
-        .filter(|(name, _)| chosen.iter().all(|(other, _)| other == name));
-    let Some((name, value)) = one.and_then(|(name, value)| Some((name, kept_value(name, value)?)))
-    else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    let page = return_path(back);
-    let to = if page.starts_with(crate::paths::PREFERENCES) {
-        format!("{page}?saved={name}")
-    } else {
-        page.to_owned()
-    };
-    let cookie = state.sessions().preference(name, &value, KEPT);
-    redirect_with(&to, vec![cookie])
-}
-
-/// What Reset to defaults posts.
-#[derive(Debug, serde::Deserialize)]
-pub struct Reset {
-    /// The page to return to.
-    back: String,
-}
-
-/// Serves Reset to defaults: clears every preference cookie and sends the
-/// browser back to the page it came from.
-pub async fn reset(
-    Extension(state): Extension<ConsoleState>,
-    Form(reset): Form<Reset>,
-) -> Response {
-    let cleared = Preferences::COOKIES
-        .into_iter()
-        .map(|name| state.sessions().preference_removal(name))
-        .collect::<Vec<_>>();
-    redirect_with(return_path(&reset.back), cleared)
-}
-
-/// The redirect to `location` that sets each of `cookies`, or `500` when
-/// one could not be written.
-fn redirect_with(location: &str, cookies: Vec<Result<HeaderValue, SessionError>>) -> Response {
-    let mut response = Redirect::to(location).into_response();
-    for cookie in cookies {
-        match cookie {
-            Ok(value) => {
-                response.headers_mut().append(SET_COOKIE, value);
-            }
-            Err(error) => {
-                tracing::error!(%error, "a preference cookie could not be written");
-                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-            }
+    /// The BCP 47 tag of the language.
+    #[must_use]
+    pub const fn tag(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Nl => "nl",
         }
     }
-    response
+
+    /// The language `tag` names, when the console ships it; a region
+    /// subtag is ignored.
+    #[must_use]
+    pub fn parse(tag: &str) -> Option<Self> {
+        let primary = tag.split(['-', '_']).next().unwrap_or_default().trim();
+        Self::ALL
+            .into_iter()
+            .find(|locale| locale.tag().eq_ignore_ascii_case(primary))
+    }
+
+    /// The language of `request`: the operator's choice, else the first
+    /// language of their `Accept-Language` the console ships (RFC 9110
+    /// §12.5.4), else English.
+    #[must_use]
+    pub fn of(request: &Request) -> Self {
+        Preferences::of(request)
+            .language
+            .or_else(|| {
+                request.header("accept-language").and_then(|value| {
+                    value
+                        .split(',')
+                        .filter_map(|range| range.split(';').next())
+                        .find_map(Self::parse)
+                })
+            })
+            .unwrap_or_default()
+    }
+}
+
+/// How dense lists are drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "lowercase")]
+pub enum Density {
+    /// Room around each row.
+    #[default]
+    Comfortable,
+    /// More rows on a screen.
+    Compact,
+}
+
+/// How a date is written.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "lowercase")]
+pub enum DateFormat {
+    /// The month as a word, `18 Dec 2026`.
+    #[default]
+    Medium,
+    /// ISO 8601, `2026-12-18`.
+    Iso,
+    /// Digits in the language's order, `18-12-2026`.
+    Short,
+}
+
+/// A time zone of the bundled IANA database.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Newtype)]
+#[serde(try_from = "String", into = "String")]
+pub struct TimeZoneName(String);
+
+/// A time zone name the IANA database does not hold.
+#[derive(Debug, thiserror::Error)]
+#[error("no time zone of the IANA database has this name")]
+pub struct UnknownTimeZone;
+
+impl TryFrom<String> for TimeZoneName {
+    type Error = UnknownTimeZone;
+
+    fn try_from(name: String) -> Result<Self, Self::Error> {
+        match jiff::tz::db().get(&name) {
+            Ok(_) => Ok(Self(name)),
+            Err(_) => Err(UnknownTimeZone),
+        }
+    }
+}
+
+impl From<TimeZoneName> for String {
+    fn from(name: TimeZoneName) -> Self {
+        name.0
+    }
+}
+
+/// The operator's choices, each with its default.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct Preferences {
+    /// The language the operator chose, else their browser's.
+    pub language: Option<Locale>,
+    /// How dense lists are drawn.
+    pub density: Density,
+    /// How dates are written.
+    pub date_format: DateFormat,
+    /// The time zone dates are shown in, else the site's.
+    pub time_zone: Option<TimeZoneName>,
+    /// Whether a single key, `?` or `G` then a letter, acts as a shortcut.
+    pub single_key_shortcuts: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            language: None,
+            density: Density::Comfortable,
+            date_format: DateFormat::Medium,
+            time_zone: None,
+            single_key_shortcuts: true,
+        }
+    }
+}
+
+impl Preferences {
+    /// The choices `request` carries, or the defaults.
+    #[must_use]
+    pub fn of(request: &Request) -> Self {
+        // NOTE: an unreadable cookie keeps no choice: the browser may hold one this build
+        // cannot read, or one that was altered, and the defaults are the answer.
+        request
+            .cookie(COOKIE)
+            .and_then(|value| serde_json::from_str(&value).ok())
+            .unwrap_or_default()
+    }
+
+    /// The cookie that keeps these choices, for 400 days.
+    ///
+    /// # Errors
+    /// Fails when the choices do not encode, which a plain record of enums
+    /// and strings never does.
+    pub fn cookie(&self) -> Result<Cookie, serde_json::Error> {
+        Ok(Cookie::new(COOKIE, serde_json::to_string(self)?).forever())
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::kept_value;
+    use super::{DateFormat, Density, Locale, Preferences, TimeZoneName};
 
     #[test]
-    fn a_preference_post_keeps_only_a_value_the_console_offers() {
-        assert_eq!(Some(String::from("dark")), kept_value("theme", "dark"));
-        assert_eq!(None, kept_value("theme", "sepia"));
+    fn the_choices_read_back_as_they_were_written() {
+        let chosen = Preferences {
+            language: Some(Locale::Nl),
+            density: Density::Compact,
+            date_format: DateFormat::Iso,
+            time_zone: Some(
+                TimeZoneName::try_from(String::from("Europe/Amsterdam")).expect("a zone"),
+            ),
+            single_key_shortcuts: false,
+        };
+        let written = serde_json::to_string(&chosen).expect("encodes");
         assert_eq!(
-            Some(String::from("browser")),
-            kept_value("language", "browser")
+            chosen,
+            serde_json::from_str::<Preferences>(&written).expect("decodes"),
+            "a cookie reads back as the choices it kept"
         );
-        assert_eq!(
-            None,
-            kept_value("language", "nl"),
-            "a language the console lacks"
-        );
-        assert_eq!(None, kept_value("sidebar", "rail"), "no preference");
+    }
+
+    #[test]
+    fn a_cookie_with_an_unknown_field_or_zone_is_refused() {
+        assert!(serde_json::from_str::<Preferences>(r#"{"colour":"red"}"#).is_err());
+        assert!(serde_json::from_str::<Preferences>(r#"{"timeZone":"Europe/Atlantis"}"#).is_err());
+    }
+
+    #[test]
+    fn a_language_tag_is_read_by_its_primary_subtag() {
+        assert_eq!(Some(Locale::Nl), Locale::parse("nl-BE"));
+        assert_eq!(None, Locale::parse("fr"));
     }
 }
