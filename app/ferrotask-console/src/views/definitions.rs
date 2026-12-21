@@ -63,6 +63,9 @@ impl Tab {
             kind,
             class,
             lifecycle_state,
+            namespace: None,
+            concept: None,
+            dependency: None,
         }
     }
 }

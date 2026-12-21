@@ -51,3 +51,11 @@ export function lifecycleTone(state: LifecycleState): Tone {
             return 'neutral';
     }
 }
+
+/** The address of a definition's page on `tab`, the Overview when it names none. */
+export function definitionHref(
+    id: string,
+    tab: 'overview' | 'approvals' | 'automation' | 'history' = 'overview',
+): string {
+    return tab === 'overview' ? `/definition/${id}` : `/definition/${id}/${tab}`;
+}

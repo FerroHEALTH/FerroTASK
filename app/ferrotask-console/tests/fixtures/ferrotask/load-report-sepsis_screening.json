@@ -1,0 +1,45 @@
+{
+    "outputs": [],
+    "dispatches": [
+        {
+            "path": "/plans/0/body/members/4",
+            "operation": "referral/send",
+            "handling": "attended"
+        }
+    ],
+    "a2b": ["/plans/0/body/members/2/priority", "/plans/0/body/members/3/priority"],
+    "refusals": [],
+    "moves": [
+        {
+            "path": "/plans/0/body/members/0/start",
+            "kind": "start",
+            "person_confirms": false,
+            "authorisation_lifts": false
+        },
+        {
+            "path": "/plans/0/body/members/1",
+            "kind": "choice",
+            "confirmation": "required",
+            "person_confirms": true,
+            "authorisation_lifts": false
+        },
+        {
+            "path": "/plans/0/body/members/2/priority",
+            "kind": "priority",
+            "person_confirms": true,
+            "authorisation_lifts": true
+        },
+        {
+            "path": "/plans/0/body/members/3/priority",
+            "kind": "priority",
+            "person_confirms": true,
+            "authorisation_lifts": true
+        },
+        {
+            "path": "/plans/0/body/members/4",
+            "kind": "dispatch",
+            "person_confirms": true,
+            "authorisation_lifts": false
+        }
+    ]
+}

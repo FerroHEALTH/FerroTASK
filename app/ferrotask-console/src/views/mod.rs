@@ -9,6 +9,7 @@
 //! (`docs/architecture.md` section 12). No specification governs the
 //! shape: our own design.
 
+pub mod definition;
 pub mod definitions;
 pub mod execution;
 pub mod executions;

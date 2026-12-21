@@ -7,6 +7,7 @@
 #[cfg(test)]
 mod boundary;
 #[cfg(test)]
+mod definition;
 mod definitions;
 #[cfg(test)]
 mod executions;

@@ -18,24 +18,47 @@ const OPERATOR = '/ferrotask/operator/v1';
 const fixtures = new URL('../fixtures/ferrotask/', import.meta.url);
 
 /** One artefact of `definitions.json`, as `GET /definition` lists it. */
-type Listed = { kind: string; declared_id: string; lifecycle_state?: string };
+type Listed = { kind: string; declared_id: string; version_label: string; lifecycle_state?: string };
+
+/** The namespace and concept of an artefact's identifier, as the server stores them. */
+function identity(artefact: Listed): [string, string] {
+    const [namespace = '', rest = ''] = artefact.declared_id.split('::');
+    const concept = rest.replace(/^openEHR-PROC-[A-Z_]+\./, '').replace(`.v${artefact.version_label}`, '');
+    return [namespace, concept];
+}
+
+/** The fixtures of each artefact a definition's page reads, by its identifier. */
+const DESCRIBED = new Map<string, string>([
+    ['org.example.ward::openEHR-PROC-WORK_PLAN.sepsis_screening.v4.2.0-rc.1', 'sepsis_screening'],
+    ['org.example.ward::qsofa.v2.0.0', 'qsofa'],
+    ['org.example.ward::openEHR-PROC-TASK_DEFINITION.venous_blood.v1.0.0', 'venous_blood'],
+]);
 
 /**
- * `GET /definition` over `definitions.json`, narrowed by `kind`, `class` and `lifecycle_state`
- * and paged by `offset` and `fetch`, as the server narrows its store.
+ * `GET /definition` over `definitions.json`, narrowed by `kind`, `class` and `lifecycle_state`,
+ * `namespace` and `concept`, and paged by `offset` and `fetch`, as the server narrows its store.
+ * A `dependency` stands in for the store's dependency index with the published work plans.
  */
 function definitions(url: URL): string {
     const all = JSON.parse(readFileSync(new URL('definitions.json', fixtures), 'utf8')) as Listed[];
     const kind = url.searchParams.get('kind');
     const definitionClass = url.searchParams.get('class');
     const state = url.searchParams.get('lifecycle_state');
+    const namespace = url.searchParams.get('namespace');
+    const concept = url.searchParams.get('concept');
+    const dependency = url.searchParams.get('dependency');
     const offset = Number(url.searchParams.get('offset') ?? '0');
     const fetch = Number(url.searchParams.get('fetch') ?? '25');
     const kept = all.filter(
         (artefact) =>
             (!kind || artefact.kind === kind) &&
             (!definitionClass || artefact.declared_id.includes(`::openEHR-PROC-${definitionClass}.`)) &&
-            (!state || artefact.lifecycle_state === state),
+            (!state || artefact.lifecycle_state === state) &&
+            (!namespace || identity(artefact)[0] === namespace) &&
+            (!concept || identity(artefact)[1] === concept) &&
+            (!dependency ||
+                (artefact.declared_id.includes('::openEHR-PROC-WORK_PLAN.') &&
+                    artefact.lifecycle_state === 'published')),
     );
     return JSON.stringify(kept.slice(offset, offset + fetch));
 }
@@ -53,6 +76,14 @@ function matched(method: string, url: URL): string | undefined {
     if (method !== 'GET') return undefined;
     const execution = /^\/ferrotask\/operator\/v1\/work_plan_execution\/[0-9a-f-]{36}(\/history)?$/.exec(url.pathname);
     if (execution) return execution[1] ? 'history.json' : 'execution.json';
+    const definition = /^\/ferrotask\/rest\/openehr\/v1\/definition\/([^/]+)(\/approval)?$/.exec(url.pathname);
+    const described = DESCRIBED.get(decodeURIComponent(definition?.[1] ?? ''));
+    if (definition && described) {
+        if (definition[2]) return `approvals-${described}.json`;
+        return url.searchParams.get('view') === 'load_report'
+            ? `load-report-${described}.json`
+            : `definition-${described}.json`;
+    }
     if (url.pathname === `${OPERATOR}/commit_point`) {
         return url.searchParams.get('state') === 'held' ? 'commit-points-held.json' : 'commit-points.json';
     }

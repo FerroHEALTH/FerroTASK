@@ -1,0 +1,53 @@
+[
+    {
+        "_type": "GRANT_WITHDRAWAL",
+        "uid": "grant-2",
+        "artefact": "3000000000000000000000000000000000000000000000000000000000000000",
+        "state": "withdrawn",
+        "withdraws": "grant-0",
+        "outputs": ["qsofa_total"],
+        "tasks": [],
+        "approver": "approver-2",
+        "at": "2026-12-04T16:02:00Z",
+        "reason": "Example reason.",
+        "risk_reference": "RISK-EXAMPLE-1",
+        "art22": "b",
+        "art9": "h",
+        "measures_reference": "MEASURES-EXAMPLE-1",
+        "assessment_reference": "DPIA-EXAMPLE-1",
+        "templates": []
+    },
+    {
+        "_type": "AUTOMATION_GRANT",
+        "uid": "grant-1",
+        "artefact": "3000000000000000000000000000000000000000000000000000000000000000",
+        "state": "enabled",
+        "outputs": ["qsofa_total"],
+        "tasks": [],
+        "approver": "approver-1",
+        "at": "2026-12-03T14:31:00Z",
+        "reason": "Example reason.",
+        "risk_reference": "RISK-EXAMPLE-2",
+        "art22": "b",
+        "art9": "h",
+        "measures_reference": "MEASURES-EXAMPLE-2",
+        "assessment_reference": "DPIA-EXAMPLE-2",
+        "templates": []
+    },
+    {
+        "_type": "APPROVAL",
+        "uid": "7",
+        "artefact": "3000000000000000000000000000000000000000000000000000000000000000",
+        "state": "approved",
+        "approver": "approver-1",
+        "role": "clinical safety officer",
+        "at": "2026-12-03T14:20:00Z",
+        "reason": "Example reason.",
+        "risk_reference": "RISK-EXAMPLE-2",
+        "action_classes": {
+            "qsofa_total": "score",
+            "alert": "advise"
+        },
+        "templates": []
+    }
+]

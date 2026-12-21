@@ -1,0 +1,40 @@
+{
+    "content_hash": "6000000000000000000000000000000000000000000000000000000000000000",
+    "kind": "tp",
+    "declared_id": "org.example.ward::openEHR-PROC-TASK_DEFINITION.venous_blood.v1.0.0",
+    "version_label": "1.0.0",
+    "authors": ["author-3"],
+    "approval_state": "approved",
+    "lifecycle_state": "published",
+    "uploaded_at": "2026-11-14T10:05:00Z",
+    "definition": {
+        "_type": "PERFORMABLE_TASK_DEFINITION",
+        "name": {
+            "_type": "DV_TEXT",
+            "value": "Draw venous blood"
+        },
+        "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+        },
+        "description": {
+            "_type": "RESOURCE_DESCRIPTION",
+            "original_author": {
+                "name": "author-1"
+            },
+            "lifecycle_state": "published",
+            "details": [
+                {
+                    "_type": "RESOURCE_DESCRIPTION_ITEM",
+                    "language": {
+                        "_type": "Terminology_code",
+                        "terminology_id": "ISO_639-1",
+                        "code_string": "en"
+                    },
+                    "purpose": "Example only, not for clinical use: take a venous sample in the tubes the order names."
+                }
+            ]
+        }
+    }
+}

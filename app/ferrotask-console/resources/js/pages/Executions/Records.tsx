@@ -5,7 +5,6 @@ import {
     Button,
     buttonVariants,
     CopyButton,
-    DataTable,
     DefinitionList,
     EmptyState,
     PageHeader,
@@ -22,10 +21,11 @@ import {
 } from '@ferrohealth/ui';
 import { Head, Link } from '@inertiajs/react';
 import { InboxIcon } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 
 import { executionCrumbs, useExecutionLine } from '@/components/ExecutionParts';
 import { FailureNote } from '@/components/FailureNote';
+import { RecordTable } from '@/components/RecordTable';
 import { useConsoleMessages } from '@/lang';
 import { short } from '@/lib/definition';
 import { executionTone } from '@/lib/execution';
@@ -37,35 +37,6 @@ import type { ExecutionRecord, Failure, Held, ItemRecord, Part, PlanRecord, Prop
 const TABS: readonly RecordsTab[] = ['items', 'plans', 'proposals', 'holds'];
 
 type Props = { execution: Part<ExecutionRecord>; tab: RecordsTab };
-
-/** A table of one kind of record, every row on one page. */
-function RecordTable<T extends object>({
-    caption,
-    columns,
-    rows,
-    rowId,
-    empty,
-}: Readonly<{
-    caption: string;
-    columns: DataTableColumn<T>[];
-    rows: T[];
-    rowId: (row: T) => string;
-    empty: ReactNode;
-}>) {
-    return (
-        <DataTable
-            caption={caption}
-            columns={columns}
-            rows={rows}
-            rowId={rowId}
-            page={{ index: 0, size: 25, total: Math.min(rows.length, 25) }}
-            sorting={[]}
-            onPageChange={() => undefined}
-            onSortingChange={() => undefined}
-            empty={empty}
-        />
-    );
-}
 
 /** The record of one item execution in a sheet: the members section 12 lists, never a person or a value. */
 function ItemSheet({

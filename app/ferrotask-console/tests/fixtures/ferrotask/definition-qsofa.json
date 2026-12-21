@@ -1,0 +1,38 @@
+{
+    "content_hash": "3000000000000000000000000000000000000000000000000000000000000000",
+    "kind": "cds",
+    "declared_id": "org.example.ward::qsofa.v2.0.0",
+    "version_label": "2.0.0",
+    "authors": ["author-3"],
+    "approval_state": "approved",
+    "lifecycle_state": "published",
+    "uploaded_at": "2026-12-02T11:15:00Z",
+    "definition": {
+        "_type": "DECISION_MODULE",
+        "id": "org.example.ward::qsofa.v2.0.0",
+        "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+        },
+        "description": {
+            "_type": "RESOURCE_DESCRIPTION",
+            "original_author": {
+                "name": "author-3"
+            },
+            "lifecycle_state": "published",
+            "details": [
+                {
+                    "_type": "RESOURCE_DESCRIPTION_ITEM",
+                    "language": {
+                        "_type": "Terminology_code",
+                        "terminology_id": "ISO_639-1",
+                        "code_string": "en"
+                    },
+                    "purpose": "Example only, not for clinical use: count three bedside criteria of a suspected sepsis and call sepsis likely from two.",
+                    "misuse": "Not a diagnosis, and not for use without a clinician's assessment."
+                }
+            ]
+        }
+    }
+}

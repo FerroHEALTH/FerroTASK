@@ -215,3 +215,71 @@ export type DefinitionListing = {
     size: PageSize;
     listed: Part<{ definitions: Definition[]; more: boolean }>;
 };
+
+/** A tab of a definition's page (`views::definition::PageTab`). */
+export type DefinitionPageTab = 'overview' | 'approvals' | 'automation' | 'history';
+
+/** The one move a version's state allows next (`views::definition::NextStep`). */
+export type NextStep = 'releaseCandidate' | 'sign' | 'approve' | 'deploy' | 'deprecated' | 'rejected' | 'retired';
+
+/** A definition's heading (`views::definition::Heading`). */
+export type DefinitionHeading = {
+    definition: Definition;
+    name: string;
+    purpose: string | null;
+    misuse: string | null;
+    next: NextStep;
+};
+
+/** One approval record (`views::definition::Record`). */
+export type ApprovalRow = {
+    uid: string;
+    kind: 'approval' | 'retirement' | 'grant' | 'withdrawal';
+    inForce: boolean;
+    approver: string;
+    role: string | null;
+    covers: string[];
+    at: string;
+};
+
+/** How the automation policy handles an output or dispatch (`ferrotask_operator_api::artefact::Handled`). */
+export type Handled = {
+    path: string;
+    output?: string;
+    class?: string;
+    operation?: string;
+    handling: 'attended' | 'manual' | 'logistics' | 'proposal' | 'grantable';
+};
+
+/** One engine move (`views::definition::MoveRow`). */
+export type MoveRow = {
+    item: string | null;
+    path: string;
+    kind: 'start' | 'exit' | 'choice' | 'repeat' | 'dispatch' | 'priority';
+    confirmation: string | null;
+    personConfirms: boolean;
+    authorisationLifts: boolean;
+};
+
+/** The Automation tab's load report (`views::definition::Automation`). */
+export type Automation = {
+    moves: MoveRow[];
+    outputs: Handled[];
+    dispatches: Handled[];
+    grantable: string[];
+    refusals: string[];
+};
+
+/** The body of a definition's page by its tab (`views::definition::Body`). */
+export type DefinitionBody =
+    | { tab: 'overview'; usedBy: Part<Definition[]> | null }
+    | { tab: 'approvals'; records: Part<ApprovalRow[]> }
+    | { tab: 'automation'; report: Part<Automation>; grants: Part<ApprovalRow[]> }
+    | { tab: 'history'; versions: Part<Definition[]>; records: Part<ApprovalRow[]> };
+
+/** A definition's page (`views::definition::Page`). */
+export type DefinitionPage = {
+    tab: DefinitionPageTab;
+    definition: Part<DefinitionHeading>;
+    body: DefinitionBody | null;
+};

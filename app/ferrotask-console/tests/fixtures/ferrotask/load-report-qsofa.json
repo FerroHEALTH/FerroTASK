@@ -1,0 +1,20 @@
+{
+    "outputs": [
+        {
+            "path": "/outputs/0",
+            "output": "qsofa_total",
+            "class": "score",
+            "handling": "grantable"
+        },
+        {
+            "path": "/outputs/1",
+            "output": "alert",
+            "class": "advise",
+            "handling": "attended"
+        }
+    ],
+    "dispatches": [],
+    "a2b": ["qsofa_total"],
+    "refusals": [],
+    "moves": []
+}

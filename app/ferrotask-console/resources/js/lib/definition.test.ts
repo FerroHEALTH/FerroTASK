@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vite-plus/test';
 
-import { concept, lifecycleTone, short, version } from './definition';
+import { concept, definitionHref, lifecycleTone, short, version } from './definition';
 
 describe('concept', () => {
     it('drops the namespace and the version', () => {
@@ -46,5 +46,13 @@ describe('lifecycleTone', () => {
         expect(lifecycleTone('deprecated')).toBe('warn');
         expect(lifecycleTone('rejected')).toBe('bad');
         expect(lifecycleTone('development')).toBe('neutral');
+    });
+});
+
+describe('definitionHref', () => {
+    it('addresses the Overview with no tab and every other tab by its name', () => {
+        const id = 'org.example::qsofa.v2.0.0';
+        expect(definitionHref(id)).toBe('/definition/org.example::qsofa.v2.0.0');
+        expect(definitionHref(id, 'automation')).toBe('/definition/org.example::qsofa.v2.0.0/automation');
     });
 });

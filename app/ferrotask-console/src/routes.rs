@@ -33,6 +33,7 @@ pub fn web(route: &mut Router) {
         route.put("/preferences", preferences::update);
         route.get("/help", help::show);
         route.get("/definitions/{tab?}", definitions::index);
+        route.get("/definition/{id}/{tab?}", definitions::show);
         route.get("/executions", executions::index);
         route.get("/executions/{uid}", executions::show);
         route.get("/executions/{uid}/history", executions::history);
