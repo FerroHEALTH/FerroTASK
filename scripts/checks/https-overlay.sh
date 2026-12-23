@@ -48,6 +48,9 @@ status="$(curl -sS -o /dev/null -w '%{http_code}' https://localhost/ferrotask/re
 [[ "$status" == 401 ]] || fail "the REST API answered $status to a caller without a token"
 curl -fsS https://localhost/smart/.well-known/smart-configuration |
   jq -e '.jwks_uri | startswith("https://localhost/smart/")' > /dev/null || fail "FerroSMART names another address"
+curl -fsS --retry 10 --retry-delay 2 https://localhost/.well-known/smart-configuration |
+  jq -e '.token_endpoint == "https://localhost/smart/token"' > /dev/null ||
+  fail "the server's SMART configuration does not name FerroSMART"
 echo "OK: the console, the API and FerroSMART answer over HTTPS"
 
 for closed in 3000 8080 8081 8082 8083 8180; do

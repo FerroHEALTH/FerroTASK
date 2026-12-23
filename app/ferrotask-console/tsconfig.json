@@ -6,6 +6,7 @@
         "jsx": "react-jsx",
         "strict": true,
         "noEmit": true,
+        "allowImportingTsExtensions": true,
         "isolatedModules": true,
         "esModuleInterop": true,
         "skipLibCheck": true,
@@ -20,6 +21,7 @@
         "resources/js/**/*.ts",
         "resources/js/**/*.tsx",
         "tests/e2e/**/*.ts",
+        "tests/served/**/*.ts",
         "vite.config.ts",
         "playwright.config.ts"
     ]

@@ -32,7 +32,7 @@
 	# reverse_proxy replaces the X-Forwarded-* headers a client sends with
 	# its own, and FerroSMART and the console believe them from 127.0.0.1
 	# alone.
-	@ferrotask path /ferrotask/* /cds-services /cds-services/*
+	@ferrotask path /ferrotask/* /cds-services /cds-services/* /.well-known/smart-configuration
 	handle @ferrotask {
 		reverse_proxy 127.0.0.1:8080
 	}

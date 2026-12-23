@@ -3368,7 +3368,7 @@ EHR of that CDR, and then only on a record of that `ehrId`, never on one
 without an EHR; a bare `system/` wildcard on `execution-` and `task-` counts
 only for a client the `systems` runtime setting names. A scope with a type
 FerroTASK does not register grants nothing, and a route the table does not
-name is refused. One route takes no token: `OPTIONS` on the base, the ITS-REST System API conformance manifest, which ITS-REST gives `security: []` and which holds no data of any person; FerroTASK's own design. The platform's SMART configuration advertises
+name is refused. Two documents take no token and hold no data of any person: `OPTIONS` on the base, the ITS-REST System API conformance manifest, which ITS-REST gives `security: []`, and `/.well-known/smart-configuration` below the public base URL (SMART App Launch 2.2.0, Conformance, Using Well-Known). The latter names the endpoints of the trusted authorization server from its metadata, never one of FerroTASK's, and advertises
 `openehr-proc-permission-v1` and `openehr-cds-permission-v1`. FerroTASK's
 own design. These groups also need a role beside the scope: the settings and
 change requests an administrator, a clinical approver or the privacy

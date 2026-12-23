@@ -407,10 +407,25 @@ SMART registers the console's own address followed by `/launch` as its
 launch URL and opens it with `iss` and `launch`. The console takes the
 launch only when `iss` is `[auth] public_url` and that address's
 `.well-known/smart-configuration` names the authorization server the
-console is registered at; it answers any other launch with `403`, and one
+console is registered at (FerroTASK serves that document, "The discovery
+document" below); it answers any other launch with `403`, and one
 without `iss` or `launch` with `400`, before any authorization request.
 The console asks for the `launch` scope in an EHR launch and keeps none of
 the launch context the token answer carries.
+
+**The discovery document.** FerroTASK serves `/.well-known/smart-configuration`
+below `[auth] public_url` without a token (SMART App Launch 2.2.0,
+Conformance, "Using Well-Known"; `app/ferrotask-server/openapi-discovery.json`).
+Its endpoints are those of the authorization server `[auth]` trusts, read from
+that server's metadata when the document is first asked for; it answers `503`
+while they cannot be read. Its capabilities are FerroTASK's two scope families,
+what the authorization server supports, and `[auth] capabilities`; set
+`capabilities = ["launch-ehr"]` where an EHR launches apps against FerroTASK.
+`[auth] scopes_supported` lists the scopes it names. With several
+`[auth.issuer.<name>]` tables, `[auth] described_issuer` names the one the
+document describes, and FerroTASK refuses to start without it. An issuer whose
+key set is a `jwks_file` has no metadata to describe, so with no other issuer
+the path answers `404` and the start logs a warning.
 
 **Scopes.** `[oidc] scopes` lists `openid` and the scopes below, and the
 client's registration admits the same, and `launch` where an EHR launches

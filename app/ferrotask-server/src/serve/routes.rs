@@ -20,7 +20,7 @@ use std::sync::Arc;
 /// Returns the product's routes, `api` and the callback endpoint over
 /// `callbacks`, behind the guard of the resource server `auth` describes,
 /// its roles read from `cache` and its grants honoured as `acting` says,
-/// under `base`.
+/// under `base`, with the open SMART discovery document beside them.
 pub(super) fn product(
     api: Router,
     auth: &AuthSettings,
@@ -42,12 +42,15 @@ pub(super) fn product(
                 crate::limits::evaluations,
             ));
     // NOTE: docs/architecture.md section 11.5: every REST API route is held by the guard.
-    Ok(crate::smart::guard::guard(
-        routes,
-        &smart,
-        roles,
-        base.as_str(),
-    ))
+    let guarded = crate::smart::guard::guard(routes, &smart, roles, base.as_str());
+    // NOTE: SMART App Launch 2.2.0, Conformance, §Using Well-Known: an app reads the document before it holds a token.
+    let Some(discovery) = smart.discovery() else {
+        tracing::warn!(
+            "/.well-known/smart-configuration is not served: no issuer of [auth] has metadata to describe"
+        );
+        return Ok(guarded);
+    };
+    Ok(guarded.merge(discovery.clone().routes()))
 }
 
 /// The REST API's routes under `/ferrotask/rest/openehr/v1`, when the service identity, the

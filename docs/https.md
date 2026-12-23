@@ -42,7 +42,8 @@ What the overlay sets:
 
 - **Ports.** Caddy publishes 80 and 443, and no other service publishes a
   port. The others listen inside Caddy's network namespace.
-- **Paths.** `/ferrotask` and `/cds-services` go to the server, `/smart` to
+- **Paths.** `/ferrotask`, `/cds-services` and
+  `/.well-known/smart-configuration` go to the server, `/smart` to
   FerroSMART and everything else to the console. The server's health routes
   stay inside.
 - **Forwarded headers.** Caddy replaces the `X-Forwarded-*` headers a client

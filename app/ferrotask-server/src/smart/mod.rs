@@ -10,10 +10,12 @@
 //! `exp` and `nbf` (RFC 9068 §4). This module holds what is FerroTASK's own:
 //! the scope table of the REST API ([`table`]), the layer that applies it
 //! with the roles of the `roles` runtime setting and its problem refusals
-//! ([`guard`]), and the CDS Hooks client JWT check per trusted client of
-//! the `cds_clients` runtime setting ([`cds`]).
+//! ([`guard`]), the discovery document that names the authorization server
+//! ([`configuration`]), and the CDS Hooks client JWT check per trusted client
+//! of the `cds_clients` runtime setting ([`cds`]).
 
 pub mod cds;
+pub mod configuration;
 pub mod guard;
 pub mod honours;
 pub mod table;
@@ -53,6 +55,8 @@ pub struct Smart {
     administrator_claim: Option<String>,
     /// The public base URL.
     public_url: Option<String>,
+    /// The discovery document, when an issuer has metadata to describe.
+    discovery: Option<configuration::Discovery>,
 }
 
 impl Smart {
@@ -70,6 +74,7 @@ impl Smart {
     pub fn new(auth: &AuthSettings) -> Result<Self, SmartError> {
         let mut issuers = IssuerSet::new();
         let mut realm = None;
+        let mut discovery = None;
         if let Some(resolved) = &auth.resolved {
             for settings in &resolved.issuers {
                 let issuer = settings.issuer.clone();
@@ -79,7 +84,15 @@ impl Smart {
                         source: Box::new(source),
                     }
                 })?;
-                issuers = issuers.with_lazy(Arc::new(server));
+                let server = Arc::new(server);
+                let described = auth
+                    .described
+                    .as_ref()
+                    .is_some_and(|described| described.issuer() == server.settings().issuer);
+                if described {
+                    discovery = Some(configuration::Discovery::new(Arc::clone(&server), resolved));
+                }
+                issuers = issuers.with_lazy(server);
             }
             realm.clone_from(&resolved.realm);
         }
@@ -90,6 +103,7 @@ impl Smart {
             gate,
             administrator_claim: auth.administrator_claim.clone(),
             public_url: auth.public_url.clone(),
+            discovery,
         })
     }
 
@@ -111,6 +125,13 @@ impl Smart {
     #[must_use]
     pub fn administrator_claim(&self) -> Option<&str> {
         self.administrator_claim.as_deref()
+    }
+
+    /// Returns the discovery document, or `None` when no issuer has metadata
+    /// to describe.
+    #[must_use]
+    pub const fn discovery(&self) -> Option<&configuration::Discovery> {
+        self.discovery.as_ref()
     }
 
     /// Returns the public base URL, without a terminating `/`.

@@ -25,6 +25,7 @@ use ferrotask_server::smart::table;
 use http::StatusCode;
 
 mod cds_client;
+mod configuration;
 mod retry;
 
 /// The issuer the API trusts.
