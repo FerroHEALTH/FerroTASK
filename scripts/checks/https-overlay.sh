@@ -10,10 +10,11 @@
 # the same images and secrets/ files. It registers the clients at their https
 # addresses, starts compose.yaml with compose.caddy.yaml on localhost, and
 # checks what docs/https.md promises: the console and the API answer over
-# HTTPS, the plain ports are closed, http goes on to https, an operator signs
-# in and out, the console's cookies are Secure, a refused form goes back to
-# its own page over https, and no log names an address. It needs docker with
-# compose, curl and jq, and ports 80 and 443 free.
+# HTTPS, an EHR launch reaches FerroSMART, the plain ports are closed, http
+# goes on to https, an operator signs in and out, the console's cookies are
+# Secure, a refused form goes back to its own page over https, and no log
+# names an address. It needs docker with compose, curl and jq, and ports 80
+# and 443 free.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -51,6 +52,12 @@ curl -fsS https://localhost/smart/.well-known/smart-configuration |
 curl -fsS --retry 10 --retry-delay 2 https://localhost/.well-known/smart-configuration |
   jq -e '.token_endpoint == "https://localhost/smart/token"' > /dev/null ||
   fail "the server's SMART configuration does not name FerroSMART"
+# NOTE: SMART App Launch 2.2.0, App Launch: an EHR opens the app with `iss` and `launch`, and the app's authorization request echoes `launch`.
+location="$(curl -sS -o /dev/null -w '%{redirect_url}' --get --data-urlencode iss=https://localhost/ \
+  --data-urlencode launch=rehearsed-launch https://localhost/launch)"
+[[ "$location" == "https://localhost/smart/authorize?"* && "$location" == *"launch=rehearsed-launch"* ]] ||
+  fail "an EHR launch went to '${location%%\?*}'"
+echo "OK: an EHR launch reaches FerroSMART's authorization request"
 echo "OK: the console, the API and FerroSMART answer over HTTPS"
 
 for closed in 3000 8080 8081 8082 8083 8180; do
