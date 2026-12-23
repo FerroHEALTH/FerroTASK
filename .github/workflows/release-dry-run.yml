@@ -310,53 +310,13 @@ jobs:
           fi
           status="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/ferrotask/rest/openehr/v1/setting)"
           [[ "$status" == 401 ]] || { echo "::error::the REST API answered $status to a caller without a token"; exit 1; }
-          # A sign-in at the console as a browser without script takes it, after
-          # FerroSMART's scripts/idp/authorize.sh: the console's /login,
-          # FerroSMART, Keycloak's login form as `operator`, FerroSMART's consent
-          # page when it shows one, and the console's callback, whose session
-          # the session watch then answers for.
+          # A sign-in at the console as a browser without script takes it.
           jar="$RUNNER_TEMP/sign-in.cookies"
-          signed_out() {
+          if ! bash scripts/release/quickstart-sign-in.sh in http://localhost:3000 https://localhost:8081 \
+            http://localhost:8180/realms/ferrotask "$ca" "$jar"; then
             docker compose --profile family logs keycloak ferrosmart console
-            echo "::error::the console sign-in failed: $1"
             exit 1
-          }
-          redirect() {
-            curl -sS --cacert "$ca" -c "$jar" -b "$jar" -o /dev/null -w '%{redirect_url}' "$@"
-          }
-          attribute() {
-            grep -oE "$2" <<< "$1" | head -1 | grep -oE "$3=\"[^\"]*\"" | head -1 \
-              | sed -E "s/^$3=\"//; s/\"$//; s/&amp;/\\&/g"
-          }
-          status="$(curl -sS -o /dev/null -w '%{http_code}' -b "$jar" http://localhost:3000/session)"
-          [[ "$status" == 401 ]] || signed_out "the session watch answered $status before the sign-in"
-          location="$(redirect http://localhost:3000/login)"
-          [[ "$location" == https://localhost:8081/authorize* ]] || signed_out "the console sent the browser to $location"
-          location="$(redirect "$location")"
-          [[ "$location" == http://localhost:8180/realms/ferrotask/* ]] || signed_out "FerroSMART sent the browser to $location"
-          page="$(curl -sS -c "$jar" -b "$jar" "$location")"
-          action="$(attribute "$page" '<form[^>]*id="kc-form-login"[^>]*>' action)"
-          [[ -n "$action" ]] || signed_out "Keycloak showed no login form"
-          location="$(redirect --data-urlencode username=operator \
-            --data-urlencode password@secrets/keycloak-operator-password "$action")"
-          [[ "$location" == https://localhost:8081/callback* ]] || signed_out "Keycloak sent the browser to $location"
-          location="$(redirect "$location")"
-          if [[ "$location" == https://localhost:8081/consent* ]]; then
-            page="$(curl -sS --cacert "$ca" -c "$jar" -b "$jar" "$location")"
-            form_token="$(attribute "$page" '<input[^>]*name="form_token"[^>]*>' value)"
-            [[ -n "$form_token" ]] || signed_out "FerroSMART's consent page has no form token"
-            approve=(--data-urlencode "form_token=$form_token" --data-urlencode decision=approve)
-            while IFS= read -r offered; do
-              approve+=(--data-urlencode "scope=$offered")
-            done < <(grep -oE '<input[^>]*name="scope"[^>]*>' <<< "$page" | grep -oE 'value="[^"]*"' | sed -E 's/^value="//; s/"$//')
-            location="$(redirect "${approve[@]}" https://localhost:8081/consent)"
           fi
-          [[ "$location" == http://localhost:3000/auth/callback* ]] || signed_out "FerroSMART sent the browser to $location"
-          location="$(redirect "$location")"
-          [[ -n "$location" ]] || signed_out "the console's callback did not redirect"
-          status="$(curl -sS -o /dev/null -w '%{http_code}' -b "$jar" http://localhost:3000/session)"
-          [[ "$status" == 200 ]] || signed_out "the session watch answered $status after the sign-in"
-          echo "the console signed in operator through FerroSMART and Keycloak"
           # The console's Overview loads against the operator API under the
           # operator's token: each part is read, or refused with 403 while
           # the bootstrap administrator names no operator role. A part that
@@ -371,6 +331,12 @@ jobs:
             exit 1
           fi
           echo "the console's Overview read the operator API under the operator's token"
+          # Log out goes through FerroSMART and ends on the console's own page.
+          if ! bash scripts/release/quickstart-sign-in.sh out http://localhost:3000 https://localhost:8081 \
+            http://localhost:8180/realms/ferrotask "$ca" "$jar"; then
+            docker compose --profile family logs ferrosmart console
+            exit 1
+          fi
           # The audit record repository answers, and holds what the server
           # delivered.
           docker compose exec -T audit-repository curl -fsS 'http://localhost:8083/fhir/AuditEvent?_summary=count' \
@@ -403,6 +369,10 @@ jobs:
             exit 1
           fi
           docker compose --profile family down --volumes
+      - name: The same stack over HTTPS behind Caddy, its overlay
+        env:
+          FERROTASK__USAGE_REPORT__ENABLED: "false"
+        run: bash scripts/checks/https-overlay.sh
       - name: Install Trivy from its GitHub release, checked by sha256
         run: bash scripts/release/install-trivy.sh "$TRIVY_VERSION" "$RUNNER_TEMP/trivy-bin"
       # The release's record, over the loaded images and the musl tarballs:

@@ -439,6 +439,8 @@ then every `FERROTASK_CONSOLE__<SECTION>__<KEY>` variable.
 `ferrotask-console config check` validates them and `ferrotask-console`
 runs it:
 
+- `[server]`: `trusted_proxies`, the proxies whose `X-Forwarded-*` headers
+  the console believes, none by default ([`https.md`](https.md));
 - `[site]`: `organisation`, the name the sidebar shows, `profile_url`, the
   person's profile page at the authorization server, `time_zone` (default
   `UTC`) and `products`, the other FerroHEALTH consoles the site runs;
@@ -477,7 +479,7 @@ signs in at Keycloak, FerroSMART's upstream login at
 `http://localhost:8180`, as the invented user `operator`, whose realm roles
 FerroSMART lets be granted the console's scopes and the server takes as
 its bootstrap administrator; no user holds patient access (the header of
-`compose.yaml`).
+`compose.yaml`). [`https.md`](https.md) puts a proxy that ends TLS in front.
 
 ## What each piece of the server runs on
 

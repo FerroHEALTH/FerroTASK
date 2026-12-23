@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The console's own file: `[site]`, what the frame names, `[ferrotask]`, the
+//! The console's own file: `[server]`, the proxies in front of the console,
+//! `[site]`, what the frame names, `[ferrotask]`, the
 //! FerroTASK server it is a client of, and `ferrohealth-session`'s `[oidc]`
 //! and `[session]`.
 //!
@@ -13,6 +14,9 @@
 //! our own design.
 //!
 //! ```toml
+//! [server]
+//! trusted_proxies = ["10.0.0.5"]
+//!
 //! [site]
 //! organisation = "Acme Hospital"
 //! profile_url = "https://smart.example.org/profile"
@@ -45,6 +49,7 @@ use std::time::Duration;
 
 use ferrohealth_config::loader::Loader;
 
+use ferrohealth_server::client_address::TrustedProxy;
 use ferrohealth_session::config::client::OidcSettings;
 use ferrohealth_session::config::oidc::OidcSection;
 use ferrohealth_session::config::session::{SessionSection, SessionSettings};
@@ -62,6 +67,8 @@ pub const PREFIX: &str = "FERROTASK_CONSOLE";
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    /// `[server]`: the proxies in front of the console.
+    pub server: Server,
     /// `[site]`: the organisation, the operator's profile, the site's time
     /// zone and the products the site runs beside FerroTASK.
     pub site: Site,
@@ -73,6 +80,16 @@ pub struct Config {
     pub oidc: Option<OidcSection>,
     /// `[session]`: the store and the lifetimes of an operator's session.
     pub session: SessionSection,
+}
+
+/// `[server]`, what the console knows of the proxy that ends its TLS.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Server {
+    /// The proxies whose `X-Forwarded-*` headers are believed, each an
+    /// address or a CIDR block. Empty, the headers of every request are
+    /// ignored.
+    pub trusted_proxies: Vec<TrustedProxy>,
 }
 
 /// `[site]`, which every page's frame shows. It holds no secret and no
@@ -153,6 +170,8 @@ impl Default for Ferrotask {
 /// The checked settings the console runs on.
 #[derive(Debug, Clone)]
 pub struct Settings {
+    /// The proxies in front of the console.
+    pub server: Server,
     /// What the frame names.
     pub site: Site,
     /// The FerroTASK server.
@@ -228,6 +247,7 @@ impl Config {
         }
         let oidc = self.oidc.as_ref().map(oidc).transpose()?;
         Ok(Settings {
+            server: self.server.clone(),
             site: self.site.clone(),
             ferrotask: FerrotaskSettings { base, timeout },
             session: self.session.check()?,

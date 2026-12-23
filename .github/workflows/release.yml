@@ -236,14 +236,16 @@ jobs:
       # SHA-256 in sha256sum form: one self-contained file that pulls the image
       # this tag publishes and mounts nothing from the repository, so a
       # downloader never clones it.
-      - name: Attach the quickstart compose file
+      - name: Attach the quickstart compose file and its HTTPS overlay
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
         run: |
           set -euo pipefail
-          sha256sum compose.yaml > compose.yaml.sha256sum
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber compose.yaml compose.yaml.sha256sum
+          for asset in compose.yaml compose.caddy.yaml Caddyfile; do
+            sha256sum "$asset" > "$asset.sha256sum"
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$asset" "$asset.sha256sum"
+          done
 
   # ---- build-binaries: the SLSA Build L3 lane, once per target --------------
   # A call and nothing else. See the graph comment at the top of this file:
@@ -486,7 +488,8 @@ jobs:
               done
             done < <(printf '%s' "$TARGETS" | jq -r '.include[].target')
           done
-          for asset in compose.yaml compose.yaml.sha256sum; do
+          for asset in compose.yaml compose.yaml.sha256sum compose.caddy.yaml compose.caddy.yaml.sha256sum \
+            Caddyfile Caddyfile.sha256sum; do
             printf '%s\n' "$assets" | grep -Fxq "$asset" || missing="$missing $asset"
           done
           for record in "ferrotask-${TAG}-vulnerability-record.json" "ferrotask-${TAG}-trivy-reports.tar.gz"; do

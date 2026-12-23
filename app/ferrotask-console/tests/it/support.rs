@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 
-use app::config::Config;
+use app::config::{Config, Server};
 use app::ferrotask::Ferrotask;
 use app::sign_in::sign_in;
 use ferrohealth_secret::secret_url::SecretUrl;
@@ -75,16 +75,36 @@ impl Console {
     pub(crate) async fn start() -> Result<Self, Box<dyn Error>> {
         let ferrotask = MockServer::start().await;
         let base = format!("{}/", ferrotask.uri());
-        Self::over(ferrotask, base).await
+        Self::over(ferrotask, base, Server::default()).await
+    }
+
+    /// A console whose provider and server are fresh, behind a proxy in
+    /// `10.0.0.0/8`.
+    pub(crate) async fn proxied() -> Result<Self, Box<dyn Error>> {
+        let ferrotask = MockServer::start().await;
+        let base = format!("{}/", ferrotask.uri());
+        let server = Server {
+            trusted_proxies: vec!["10.0.0.0/8".parse()?],
+        };
+        Self::over(ferrotask, base, server).await
     }
 
     /// A console whose server address answers nothing.
     pub(crate) async fn unreachable() -> Result<Self, Box<dyn Error>> {
         let released = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?;
-        Self::over(MockServer::start().await, format!("http://{released}/")).await
+        Self::over(
+            MockServer::start().await,
+            format!("http://{released}/"),
+            Server::default(),
+        )
+        .await
     }
 
-    async fn over(ferrotask: MockServer, base: String) -> Result<Self, Box<dyn Error>> {
+    async fn over(
+        ferrotask: MockServer,
+        base: String,
+        server: Server,
+    ) -> Result<Self, Box<dyn Error>> {
         let provider = MockServer::start().await;
         let pem = rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_65)?.serialize_pem();
         let key = AssertionKey::from_pem(pem.as_bytes(), None, Some(String::from("synthetic-1")))?;
@@ -107,6 +127,7 @@ impl Console {
         };
         oidc.launch.audience = Some(base.clone());
         let config = Config {
+            server,
             ferrotask: app::config::Ferrotask {
                 base_url: base,
                 ..app::config::Ferrotask::default()
@@ -120,9 +141,13 @@ impl Console {
         };
         let settings = config.resolve()?;
         let sign_in = sign_in(&settings, Clock::system()).await?;
-        let app =
-            app::testing::configure(settings.site, sign_in, Ferrotask::new(&settings.ferrotask)?)
-                .create();
+        let app = app::testing::configure(
+            settings.server,
+            settings.site,
+            sign_in,
+            Ferrotask::new(&settings.ferrotask)?,
+        )
+        .create();
         Ok(Self {
             app,
             provider,
