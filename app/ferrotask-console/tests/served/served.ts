@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 const DOCUMENTS: [string, URL][] = [
     ['/ferrotask/rest/openehr/v1', new URL('../../../ferrotask-server/openapi.json', import.meta.url)],
     ['/ferrotask/operator/v1', new URL('../../../ferrotask-server/openapi-operator.json', import.meta.url)],
+    ['', new URL('../../../ferrotask-server/openapi-discovery.json', import.meta.url)],
 ];
 
 /** The operations a path of an OpenAPI document may hold (OpenAPI 3.1, Path Item Object). */

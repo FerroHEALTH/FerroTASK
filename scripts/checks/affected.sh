@@ -121,7 +121,7 @@ classify() {
     docker/* | .dockerignore | compose.yaml | trivy.yaml | .trivyignore.yaml) echo inert ;;
     scripts/security/* | security/*) echo inert ;;
     # The console's suite holds every call of the console to these documents.
-    app/ferrotask-server/openapi.json | app/ferrotask-server/openapi-operator.json)
+    app/ferrotask-server/openapi.json | app/ferrotask-server/openapi-operator.json | app/ferrotask-server/openapi-discovery.json)
       echo "packages ferrotask-server ferrotask-console"
       ;;
     crates/* | app/* | tools/*) echo member ;;

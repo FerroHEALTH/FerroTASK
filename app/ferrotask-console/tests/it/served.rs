@@ -26,6 +26,10 @@ const DOCUMENTS: &[(&str, &str)] = &[
         "/ferrotask/operator/v1",
         include_str!("../../../ferrotask-server/openapi-operator.json"),
     ),
+    (
+        "",
+        include_str!("../../../ferrotask-server/openapi-discovery.json"),
+    ),
 ];
 
 /// The part of an `OpenAPI` document that names its operations.
