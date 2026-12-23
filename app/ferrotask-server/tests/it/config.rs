@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use ferrohealth_smart::jws::algorithm::Algorithm;
+use ferrohealth_smart::resource::described::Described;
 use ferrotask_server::config::Config;
 use ferrotask_server::config::error::Error;
 
@@ -232,7 +233,7 @@ fn the_discovery_document_describes_the_one_issuer_or_the_one_named() {
     let one = auth(&format!("{DISCOVERY}{ISSUER}")).unwrap();
     assert_eq!(
         Some("https://as.ferrotask.test"),
-        one.described.as_ref().map(|described| described.issuer())
+        one.described.as_ref().map(Described::issuer)
     );
     let named = auth(&format!(
         "{DISCOVERY}described_issuer = \"second\"\n{ISSUER}{SECOND}"
@@ -240,7 +241,7 @@ fn the_discovery_document_describes_the_one_issuer_or_the_one_named() {
     .unwrap();
     assert_eq!(
         Some("https://as2.ferrotask.test"),
-        named.described.as_ref().map(|described| described.issuer())
+        named.described.as_ref().map(Described::issuer)
     );
 }
 
