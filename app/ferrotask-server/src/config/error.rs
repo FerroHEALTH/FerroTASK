@@ -32,6 +32,14 @@ pub enum Error {
         /// The key.
         key: String,
     },
+    /// The discovery document can describe no one issuer: several are
+    /// trusted and none is named, or the one named has no metadata.
+    #[error("auth.described_issuer is refused")]
+    DescribedIssuer {
+        /// Why, naming the issuers.
+        #[source]
+        source: Box<ferrohealth_smart::resource::described::DescribeError>,
+    },
     /// A value is outside the rule its key has.
     #[error("{key} is refused: {rule}")]
     Value {

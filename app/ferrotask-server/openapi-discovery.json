@@ -1,0 +1,401 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "FerroTASK discovery",
+    "version": "v1",
+    "description": "The one document FerroTASK serves below its public base URL ([auth] public_url) and outside its two APIs (docs/architecture.md section 11.5). It takes no token and holds no data of any person.",
+    "license": {
+      "name": "BUSL-1.1",
+      "identifier": "BUSL-1.1"
+    }
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "paths": {
+    "/.well-known/smart-configuration": {
+      "get": {
+        "operationId": "smart_configuration",
+        "summary": "Read the SMART configuration",
+        "description": "The SMART App Launch 2.2.0 discovery document (Conformance, section Using Well-Known). Every endpoint it names is one of the authorization server FerroTASK trusts, from that server's metadata; FerroTASK has none of its own. An unmounted path answers 404: no issuer of [auth] has metadata to describe.",
+        "tags": [
+          "discovery"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The SMART configuration.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartConfiguration"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "responses": {
+      "Unavailable": {
+        "description": "The authorization server's metadata could not be read. Codes: P-UNAVAILABLE.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "description": "RFC 9457 problem details. The type is one of FerroTASK's problem types under https://ferrotask.eu/problems/, chosen by the status: each branch of oneOf documents one type by its URI, its fixed title and its status (RFC 9457 section 4). The extension member codes names each code of the openehr_proc or openehr_cds terminology the refusal carries.",
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "codes": {
+            "type": "array",
+            "description": "The refusal's codes, each of the openehr_proc or openehr_cds terminology.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "terminology": {
+                  "enum": [
+                    "openehr_proc",
+                    "openehr_cds"
+                  ]
+                },
+                "code": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "terminology",
+                "code"
+              ]
+            }
+          },
+          "violations": {
+            "type": "array",
+            "description": "Each rule and JSON pointer the request breaks, or the change set member at fault.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "upstream_status": {
+            "type": "integer",
+            "description": "The status the CDR or its authorization server answered a failed call with."
+          },
+          "refusal_class": {
+            "type": "string",
+            "description": "The class of the CDR's refusal."
+          },
+          "cdr_request_id": {
+            "type": "string",
+            "description": "The X-Request-Id the failed CDR call was sent with."
+          },
+          "restore_point": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The point-in-time restore a lost record was lost in."
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "codes"
+        ],
+        "oneOf": [
+          {
+            "title": "invalid-request",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/invalid-request"
+              },
+              "title": {
+                "const": "The request is not what this route reads"
+              },
+              "status": {
+                "const": 400
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "unauthenticated",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/unauthenticated"
+              },
+              "title": {
+                "const": "The request needs a valid access token"
+              },
+              "status": {
+                "const": 401
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "forbidden",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/forbidden"
+              },
+              "title": {
+                "const": "The caller may not perform this operation"
+              },
+              "status": {
+                "const": 403
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "not-found",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/not-found"
+              },
+              "title": {
+                "const": "The record does not exist or may not be read"
+              },
+              "status": {
+                "const": 404
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "conflict",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/conflict"
+              },
+              "title": {
+                "const": "The operation is refused in the record's current state"
+              },
+              "status": {
+                "const": 409
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "lost-in-restore",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/lost-in-restore"
+              },
+              "title": {
+                "const": "The record was lost in a point-in-time restore"
+              },
+              "status": {
+                "const": 410
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "version-conflict",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/version-conflict"
+              },
+              "title": {
+                "const": "The entity tag If-Match names is not the current one"
+              },
+              "status": {
+                "const": 412
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "unprocessable",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/unprocessable"
+              },
+              "title": {
+                "const": "The operation refuses what the request carries"
+              },
+              "status": {
+                "const": 422
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "failed",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/failed"
+              },
+              "title": {
+                "const": "The operation failed in the service"
+              },
+              "status": {
+                "const": 500
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "cdr-failed",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/cdr-failed"
+              },
+              "title": {
+                "const": "The CDR refused or failed a call the operation needs"
+              },
+              "status": {
+                "const": 502
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          },
+          {
+            "title": "unavailable",
+            "properties": {
+              "type": {
+                "const": "https://ferrotask.eu/problems/unavailable"
+              },
+              "title": {
+                "const": "The service cannot answer now"
+              },
+              "status": {
+                "const": 503
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ]
+          }
+        ]
+      },
+      "SmartConfiguration": {
+        "type": "object",
+        "description": "SMART App Launch 2.2.0, Conformance, Metadata. The members it requires are named here; the document carries the optional ones the authorization server's metadata holds.",
+        "required": [
+          "token_endpoint",
+          "grant_types_supported",
+          "capabilities",
+          "code_challenge_methods_supported"
+        ],
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "format": "uri",
+            "description": "The OpenID Connect issuer, with the sso-openid-connect capability alone."
+          },
+          "authorization_endpoint": {
+            "type": "string",
+            "format": "uri"
+          },
+          "token_endpoint": {
+            "type": "string",
+            "format": "uri"
+          },
+          "grant_types_supported": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "code_challenge_methods_supported": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "contains": {
+              "const": "S256"
+            }
+          },
+          "scopes_supported": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "openehr-proc-permission-v1 and openehr-cds-permission-v1, those the authorization server supports, and those of [auth] capabilities."
+          }
+        },
+        "additionalProperties": true
+      }
+    }
+  }
+}

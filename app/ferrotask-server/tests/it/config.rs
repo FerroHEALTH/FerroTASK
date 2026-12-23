@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use ferrohealth_smart::jws::algorithm::Algorithm;
+use ferrohealth_smart::resource::described::Described;
 use ferrotask_server::config::Config;
 use ferrotask_server::config::error::Error;
 
@@ -219,4 +220,42 @@ fn an_unknown_auth_key_is_refused_beside_ferrotask_s_own() {
     );
     let message = format!("{:?}", refused.unwrap_err());
     assert!(message.contains("role_claim"), "{message}");
+}
+
+/// A second issuer beside [`ISSUER`].
+const SECOND: &str = "[auth.issuer.second]\nissuer = \"https://as2.ferrotask.test\"\n";
+
+/// The `[auth]` keys the discovery document's cases share.
+const DISCOVERY: &str = "[auth]\npublic_url = \"https://task.ferrotask.test\"\n";
+
+#[test]
+fn the_discovery_document_describes_the_one_issuer_or_the_one_named() {
+    let one = auth(&format!("{DISCOVERY}{ISSUER}")).unwrap();
+    assert_eq!(
+        Some("https://as.ferrotask.test"),
+        one.described.as_ref().map(Described::issuer)
+    );
+    let named = auth(&format!(
+        "{DISCOVERY}described_issuer = \"second\"\n{ISSUER}{SECOND}"
+    ))
+    .unwrap();
+    assert_eq!(
+        Some("https://as2.ferrotask.test"),
+        named.described.as_ref().map(Described::issuer)
+    );
+}
+
+#[test]
+fn several_issuers_with_none_named_for_the_discovery_document_are_refused() {
+    let refused = auth(&format!("{DISCOVERY}{ISSUER}{SECOND}"));
+    assert!(
+        matches!(refused, Err(Error::DescribedIssuer { .. })),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn an_issuer_known_by_a_key_file_alone_has_no_discovery_document() {
+    let resolved = auth(&format!("{DISCOVERY}{ISSUER}jwks_file = \"/jwks.json\"\n")).unwrap();
+    assert!(resolved.described.is_none());
 }

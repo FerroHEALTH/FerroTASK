@@ -120,6 +120,10 @@ classify() {
     # every change).
     docker/* | .dockerignore | compose.yaml | trivy.yaml | .trivyignore.yaml) echo inert ;;
     scripts/security/* | security/*) echo inert ;;
+    # The console's suite holds every call of the console to these documents.
+    app/ferrotask-server/openapi.json | app/ferrotask-server/openapi-operator.json | app/ferrotask-server/openapi-discovery.json)
+      echo "packages ferrotask-server ferrotask-console"
+      ;;
     crates/* | app/* | tools/*) echo member ;;
     *) echo global ;;
   esac
@@ -409,6 +413,10 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
     "crates/ferrotask-engine/Cargo.toml" "+ferrotask-engine +ferrotask-testkit"
   check "the store reaches the server built on it" "crates/ferrotask-store/src/store.rs" \
     "+ferrotask-store +ferrotask-server -ferrotask-engine"
+  check "the served OpenAPI document reaches the console held to it" "app/ferrotask-server/openapi.json" \
+    "+ferrotask-server +ferrotask-console"
+  check "another file of the server does not reach the console" "app/ferrotask-server/src/lib.rs" \
+    "+ferrotask-server -ferrotask-console"
   check "the changelog is inert" "CHANGELOG.md" ""
   check "a changelog fragment is inert" "changelog.d/38-rust-tier.added.md" ""
   check "another workflow is inert" ".github/workflows/codeql.yml" ""

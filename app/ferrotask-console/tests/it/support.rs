@@ -85,6 +85,7 @@ impl Console {
     }
 
     async fn over(ferrotask: MockServer, base: String) -> Result<Self, Box<dyn Error>> {
+        crate::served::guard(&ferrotask).await?;
         let provider = MockServer::start().await;
         let pem = rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_65)?.serialize_pem();
         let key = AssertionKey::from_pem(pem.as_bytes(), None, Some(String::from("synthetic-1")))?;

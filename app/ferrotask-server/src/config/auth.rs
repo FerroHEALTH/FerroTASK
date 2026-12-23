@@ -21,6 +21,7 @@ use std::marker::PhantomData;
 use ferrohealth_smart::config::{self, AuthMode, IssuerEntry, Resolved, ServerTls};
 use ferrohealth_smart::jws::algorithm::Algorithm;
 use ferrohealth_smart::kind::IssuerKind;
+use ferrohealth_smart::resource::described::Described;
 use serde::de::value::{MapAccessDeserializer, StringDeserializer};
 use serde::de::{DeserializeSeed, Error as _, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -75,6 +76,9 @@ pub struct AuthSettings {
     /// What `ferrohealth-smart` resolved, or `None` when no issuer is
     /// configured and the API admits no caller.
     pub resolved: Option<Box<Resolved>>,
+    /// The issuer the SMART discovery document describes, or `None` when no
+    /// issuer has metadata to describe.
+    pub described: Option<Described<()>>,
 }
 
 impl AuthSection {
@@ -92,7 +96,9 @@ impl AuthSection {
     /// `mode = "introspection"` or one with a party table, and
     /// [`Error::Auth`] for every rule `ferrohealth-smart` checks, an
     /// issuer's `algorithms` naming an algorithm that is no ML-DSA
-    /// parameter set under `post_quantum_only` among them.
+    /// parameter set under `post_quantum_only` among them, and
+    /// [`Error::DescribedIssuer`] when the discovery document could describe
+    /// several issuers, or the one named has no metadata.
     pub fn resolve(&self) -> Result<AuthSettings, Error> {
         let public_url = self.public_url.as_deref().map(public_url).transpose()?;
         let smart = &with_ml_dsa(&self.smart);
@@ -116,10 +122,19 @@ impl AuthSection {
                     })?,
             ))
         };
+        let described = resolved
+            .as_deref()
+            .map(crate::smart::configuration::described)
+            .transpose()
+            .map_err(|source| Error::DescribedIssuer {
+                source: Box::new(source),
+            })?
+            .flatten();
         Ok(AuthSettings {
             administrator_claim: self.administrator_claim.clone(),
             public_url,
             resolved,
+            described,
         })
     }
 }
