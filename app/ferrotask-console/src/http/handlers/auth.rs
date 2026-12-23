@@ -38,7 +38,7 @@ pub async fn ended(request: Request) -> laravel::Result<Response> {
 }
 
 fn page(component: &str) -> Response {
-    // NOTE: laravel-rust 0.4 inertia.md, "History encryption": clearing the history
+    // NOTE: laravel-rust 0.5 inertia.md, "History encryption": clearing the history
     // rotates its key, so no page of the ended session decrypts again.
     inertia::render(component, props! {})
         .clear_history()

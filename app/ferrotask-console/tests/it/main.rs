@@ -12,6 +12,8 @@ mod definitions;
 #[cfg(test)]
 mod executions;
 #[cfg(test)]
+mod log;
+#[cfg(test)]
 mod overview;
 #[cfg(test)]
 mod preferences;

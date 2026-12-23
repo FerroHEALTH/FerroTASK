@@ -17,6 +17,7 @@ pub mod console;
 pub mod ferrotask;
 pub mod healthcheck;
 pub mod http;
+pub mod log;
 pub mod preferences;
 pub mod routes;
 pub mod sign_in;

@@ -207,7 +207,7 @@ ihe-atna = { version = "0.50.0", default-features = false }
 # 12): Laravel for Rust, pinned exactly with the copied agent skills
 # (AGENTS.md), and the sign-in and session of a family console. Verified
 # against crates.io on 2026-12-21.
-laravel-rust = { version = "=0.4.0", features = ["opentelemetry"] }
+laravel-rust = "=0.5.0"
 ferrohealth-session = { version = "=0.45.0", default-features = false }
 
 # The reliability bar (no specification governs it: our own design), the
