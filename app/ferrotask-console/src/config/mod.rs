@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The console's own file: `[server]`, the proxies in front of the console,
-//! `[site]`, what the frame names, `[ferrotask]`, the
-//! FerroTASK server it is a client of, and `ferrohealth-session`'s `[oidc]`
-//! and `[session]`.
+//! The console's own file.
+//!
+//! It holds `[server]`, the proxies in front of the console, `[site]`, what
+//! the frame names, `[ferrotask]`, the FerroTASK server it is a client of, and
+//! `ferrohealth-session`'s `[oidc]` and `[session]`.
 //!
 //! The file is the one `FERROTASK_CONSOLE_CONFIG` names, with
 //! `FERROTASK_CONSOLE__<SECTION>__<KEY>` overrides and the `_file` rule for
