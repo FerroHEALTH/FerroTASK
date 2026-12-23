@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! `/.well-known/smart-configuration` (SMART App Launch 2.2.0, Conformance,
-//! §Using Well-Known and §Metadata): the authorization server's endpoints
+//! `/.well-known/smart-configuration`, which an app reads before a launch.
+//!
+//! SMART App Launch 2.2.0, Conformance, §Using Well-Known and §Metadata: the authorization server's endpoints
 //! from its own metadata, `FerroTASK`'s scope capabilities, and no token
 //! asked for.
 

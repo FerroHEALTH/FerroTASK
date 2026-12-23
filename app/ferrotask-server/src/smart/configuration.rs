@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The SMART discovery document, `/.well-known/smart-configuration` below
-//! the public base URL (SMART App Launch 2.2.0, Conformance, §Using
-//! Well-Known), which an app such as the console reads before a launch.
+//! The SMART discovery document, `/.well-known/smart-configuration`.
+//!
+//! It stands below the public base URL (SMART App Launch 2.2.0, Conformance,
+//! §Using Well-Known), and an app such as the console reads it before a
+//! launch.
 //!
 //! FerroTASK is a resource server, so every endpoint the document names is
 //! one of the authorization server `[auth]` trusts, taken from that server's
