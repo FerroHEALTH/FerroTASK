@@ -63,6 +63,8 @@ if curl -sS https://localhost/health/readiness | jq -e . > /dev/null 2>&1; then
 fi
 echo "OK: no plain port is open, http goes on to https, and the health routes stay inside"
 
+[[ "$("${compose[@]}" exec -T caddy id -u)" == 65532 ]] || fail "Caddy does not run as an ordinary user"
+
 jar="$work/cookies"
 sign() {
   bash scripts/release/quickstart-sign-in.sh "$1" https://localhost https://localhost/smart \
