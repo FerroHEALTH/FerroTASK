@@ -8,7 +8,7 @@
 use std::io;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ferrohealth_telemetry::telemetry::{Console as Terminal, Service, Telemetry};
+use ferrohealth_telemetry::telemetry::{self, Service, Telemetry};
 use http::StatusCode;
 use laravel::config::logging::Logging;
 use laravel::testing::MakesHttpRequests as _;
@@ -59,7 +59,7 @@ fn log(format: &str, level: &str) -> (Lines, tracing::subscriber::DefaultGuard) 
     let written = lines.clone();
     let layers = Telemetry::new(&section, Service::new("console", "0.0.0"))
         .expect("the log builds")
-        .layers(&section, &Terminal::new(false, None), move || {
+        .layers(&section, &telemetry::Console::new(false, None), move || {
             written.clone()
         })
         .expect("the layers build");
