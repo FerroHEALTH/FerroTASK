@@ -102,3 +102,45 @@ async fn a_language_the_console_does_not_ship_is_refused() {
         .await
         .assert_cookie_missing(PREFERENCES_COOKIE);
 }
+
+/// Where a refused form lands: sent from `peer` over plain `http` with the
+/// headers of a proxy that ends TLS, to a console that trusts `10.0.0.0/8`.
+async fn refused_form_from(peer: [u8; 4]) -> String {
+    let console = Console::proxied().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    let refused = console
+        .app
+        .put("http://console.example.org/preferences")
+        .with_ip(peer)
+        .header("x-forwarded-proto", "https")
+        .header("x-forwarded-for", "203.0.113.7")
+        .header("x-inertia", "true")
+        .header("referer", "https://console.example.org/preferences")
+        .form(BTreeMap::from([
+            ("language", "en"),
+            ("density", "invented"),
+            ("dateFormat", "medium"),
+            ("singleKeyShortcuts", "true"),
+        ]))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    refused.header("location").expect("a redirect").to_owned()
+}
+
+#[tokio::test]
+async fn a_refused_form_behind_a_trusted_proxy_goes_back_to_its_page_over_https() {
+    assert_eq!(
+        "https://console.example.org/preferences",
+        refused_form_from([10, 0, 0, 5]).await
+    );
+}
+
+// NOTE: RFC 7239 §8.1: a forwarded header anybody can send says nothing about the browser.
+#[tokio::test]
+async fn the_forwarded_headers_of_any_other_sender_are_ignored() {
+    assert_eq!(
+        "http://console.example.org/",
+        refused_form_from([192, 0, 2, 9]).await,
+        "the console takes the request as it came, over http"
+    );
+}

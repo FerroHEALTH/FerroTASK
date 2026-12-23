@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+#
+# The proxy of compose.caddy.yaml. It ends TLS for the console, for the
+# server's API and CDS Hooks service, and, below /smart, for FerroSMART. A
+# public host name gets its certificate from an ACME CA; localhost gets one
+# from Caddy's own CA.
+{
+	admin off
+	persist_config off
+	# The container has no trust store of its own to add the local CA to.
+	skip_install_trust
+	# Java names no server for a host without a dot, so Keycloak's request to
+	# localhost needs this one.
+	default_sni {$FERROTASK_HOST:localhost}
+	# There is no access log, and Caddy's own log leaves out the lines of a
+	# failed request: they name its address, which can name a record.
+	log default {
+		exclude http.log http.handlers
+	}
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$FERROTASK_HOST:localhost} {
+	header -Server
+	# A browser applies this to every port of a host, so localhost gets none.
+	@public not host localhost
+	header @public Strict-Transport-Security "max-age=31536000"
+
+	# reverse_proxy replaces the X-Forwarded-* headers a client sends with
+	# its own, and FerroSMART and the console believe them from 127.0.0.1
+	# alone.
+	@ferrotask path /ferrotask/* /cds-services /cds-services/* /.well-known/smart-configuration
+	handle @ferrotask {
+		reverse_proxy 127.0.0.1:8080
+	}
+	@ferrosmart path /smart /smart/* /.well-known/oauth-authorization-server/smart
+	handle @ferrosmart {
+		reverse_proxy 127.0.0.1:8081
+	}
+	# The example Keycloak, with its invented user, answers on localhost alone.
+	# FerroSMART reads its metadata where RFC 8414 section 3.1 puts it.
+	@keycloak {
+		host localhost
+		path /realms/ferrotask/* /resources/* /.well-known/oauth-authorization-server/realms/ferrotask
+	}
+	handle @keycloak {
+		reverse_proxy 127.0.0.1:8180
+	}
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+}

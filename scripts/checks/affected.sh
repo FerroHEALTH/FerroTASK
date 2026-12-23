@@ -118,7 +118,7 @@ classify() {
     # quickstart and the scanner's configuration (release-dry-run.yml
     # rehearses them), and the VEX documents (the `vex` job reads them on
     # every change).
-    docker/* | .dockerignore | compose.yaml | trivy.yaml | .trivyignore.yaml) echo inert ;;
+    docker/* | .dockerignore | compose.yaml | compose.caddy.yaml | Caddyfile | scripts/checks/https-overlay.sh | trivy.yaml | .trivyignore.yaml) echo inert ;;
     scripts/security/* | security/*) echo inert ;;
     # The console's suite holds every call of the console to these documents.
     app/ferrotask-server/openapi.json | app/ferrotask-server/openapi-operator.json | app/ferrotask-server/openapi-discovery.json)
@@ -193,7 +193,7 @@ has() {
 release_input() {
   case "$1" in
     .github/workflows/release*.yml | .github/workflows/scan-and-tag.yml) return 0 ;;
-    .dockerignore | docker/* | compose.yaml | trivy.yaml | .trivyignore.yaml) return 0 ;;
+    .dockerignore | docker/* | compose.yaml | compose.caddy.yaml | Caddyfile | scripts/checks/https-overlay.sh | trivy.yaml | .trivyignore.yaml) return 0 ;;
     scripts/release/* | scripts/checks/vex-coverage.sh | security/vex/*) return 0 ;;
     *) return 1 ;;
   esac
@@ -470,7 +470,7 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
     failures=$((failures + 1))
   }
   local input
-  for input in compose.yaml docker/Dockerfile docker/console/Dockerfile .github/workflows/release-dry-run.yml \
+  for input in compose.yaml compose.caddy.yaml Caddyfile docker/Dockerfile docker/console/Dockerfile .github/workflows/release-dry-run.yml \
     .github/workflows/scan-and-tag.yml scripts/release/build.sh security/vex/rust-advisories.toml; do
     release_input "$input" || {
       echo "self-test: $input is not a release-lane input" >&2

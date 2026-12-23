@@ -781,6 +781,7 @@ services:
       KC_HEALTH_ENABLED: "true"
       KC_TRUSTSTORE_PATHS: /etc/dev-ca/ca.pem
       FERROTASK_KEYCLOAK_REDIRECT_URI: https://localhost:8081/callback
+      FERROTASK_KEYCLOAK_LOGOUT_URI: https://localhost:8081/logout/return
       FERROTASK_KEYCLOAK_JWKS_URL: https://localhost:8081/upstream-jwks
     secrets:
       - keycloak-operator-password
@@ -1071,7 +1072,7 @@ configs:
         "token_endpoint_auth_method": "client_secret_basic",
         "grant_types": ["authorization_code"],
         "redirect_uris": ["http://localhost:3000/auth/callback"],
-        "post_logout_redirect_uris": ["http://localhost:3000/sign-in/signed-out"],
+        "post_logout_redirect_uris": ["http://localhost:3000/signed-out"],
         "scope": "openid user/admin-operator.r user/plan-*.s user/plan-*.r user/module-*.s user/module-*.r user/admin-setting.s user/admin-setting.r user/admin-change_request.cruds user/admin-halt.cruds",
         "resources": ["http://localhost:8080/"],
         "id_token_signed_response_alg": "ML-DSA-65",
@@ -1128,6 +1129,7 @@ configs:
             "redirectUris": ["$${FERROTASK_KEYCLOAK_REDIRECT_URI}"],
             "attributes": {
               "pkce.code.challenge.method": "S256",
+              "post.logout.redirect.uris": "$${FERROTASK_KEYCLOAK_LOGOUT_URI}",
               "use.jwks.url": "true",
               "jwks.url": "$${FERROTASK_KEYCLOAK_JWKS_URL}",
               "token.endpoint.auth.signing.alg": "RS256"

@@ -17,7 +17,7 @@ use laravel::inertia;
 use laravel::prelude::*;
 
 use crate::config::error::Error;
-use crate::config::{Config, Site};
+use crate::config::{Config, Server, Site};
 use crate::ferrotask::Ferrotask;
 use crate::http::middleware::content_security_policy::ContentSecurityPolicy;
 use crate::http::middleware::handle_inertia_requests::{HandleInertiaRequests, NOTICE};
@@ -40,7 +40,12 @@ pub fn boot() -> Result<ApplicationBuilder, Error> {
         .map_err(Error::Runtime)?;
     let sign_in = runtime.block_on(sign_in::sign_in(&settings, Clock::system()))?;
     let ferrotask = Ferrotask::new(&settings.ferrotask).map_err(Error::Client)?;
-    Ok(configure(settings.site, sign_in, ferrotask))
+    Ok(configure(
+        settings.server,
+        settings.site,
+        sign_in,
+        ferrotask,
+    ))
 }
 
 /// Runs the app of `builder` over the console's own log.
@@ -70,8 +75,9 @@ pub fn install_tls_provider() {
     }
 }
 
-/// The console app over `site`, `sign_in` and `ferrotask`.
+/// The console app behind the proxies of `server`, over `site`, `sign_in` and `ferrotask`.
 pub fn configure(
+    server: Server,
     site: Site,
     sign_in: SignIn<ConsolePages>,
     ferrotask: Ferrotask,
@@ -100,6 +106,9 @@ pub fn configure(
             let policy = ContentSecurityPolicy::new(sign_in.party());
             let shared = HandleInertiaRequests { site: site.clone() };
             move |middleware, config| {
+                // NOTE: RFC 7239 §8.1: a forwarded header is believed only from a proxy the
+                // operator names; it says whether the browser is on https.
+                middleware.trust_proxies(server.trusted_proxies.iter().map(ToString::to_string));
                 middleware.prepend(keep_request_id);
                 middleware.append(policy.for_debug(config.app.debug));
                 middleware.append(privacy_headers);
