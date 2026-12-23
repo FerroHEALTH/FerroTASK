@@ -37,9 +37,10 @@ redirect() {
 watch() {
   fetch -o /dev/null -w '%{http_code}' "$console/session"
 }
+# attribute PAGE TAG NAME: the attribute NAME of the first TAG in PAGE, or nothing.
 attribute() {
   grep -oE "$2" <<< "$1" | head -1 | grep -oE "$3=\"[^\"]*\"" | head -1 |
-    sed -E "s/^$3=\"//; s/\"$//; s/&amp;/\\&/g"
+    sed -E "s/^$3=\"//; s/\"$//; s/&amp;/\\&/g" || true
 }
 
 if [[ "$way" == out ]]; then
@@ -57,6 +58,8 @@ if [[ "$way" == out ]]; then
     action="$(attribute "$page" '<form[^>]*logout-confirm[^>]*>' action)"
     code="$(attribute "$page" '<input[^>]*name="session_code"[^>]*>' value)"
     [[ -n "$action" && -n "$code" ]] || failed "Keycloak showed no confirmation"
+    # Keycloak writes this form's address without its origin.
+    [[ "$action" == /* ]] && action="${realm%/realms/*}$action"
     location="$(redirect --data-urlencode "session_code=$code" --data-urlencode confirmLogout=Logout "$action")"
     [[ "$location" == "$issuer/logout/return"* ]] || failed "Keycloak sent the browser to ${location%%\?*}"
     location="$(redirect "$location")"

@@ -146,6 +146,9 @@ services:
       - caddy-roots:/etc/caddy-roots:ro
 
   ferroehr-grant:
+    depends_on:
+      caddy-roots:
+        condition: service_completed_successfully
     environment: *ferroehr-environment
     volumes: *roots
 
@@ -180,6 +183,9 @@ services:
     volumes: *roots
 
   ferrosmart-client:
+    depends_on:
+      caddy-roots:
+        condition: service_completed_successfully
     environment: *ferrosmart-environment
     volumes: *roots
 
