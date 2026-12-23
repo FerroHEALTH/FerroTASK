@@ -9,6 +9,8 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
+import { serves } from '../served/served.ts';
+
 /** Where the server listens; the console's `[ferrotask]` names the same address. */
 const BASE = 'http://127.0.0.1:18080';
 
@@ -92,6 +94,12 @@ function matched(method: string, url: URL): string | undefined {
 
 const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', BASE);
+    if (url.pathname !== '/up' && !serves(request.method ?? 'GET', url.pathname)) {
+        console.error(`FerroTASK serves no ${request.method} ${url.pathname}`);
+        response.writeHead(500, { 'content-type': 'application/problem+json' });
+        response.end(JSON.stringify({ type: 'about:blank', status: 500, title: 'FerroTASK serves no such route' }));
+        return;
+    }
     if (
         request.method === 'POST' &&
         /^\/ferrotask\/rest\/openehr\/v1\/pending_commit\/[0-9a-f-]{36}\/retry$/.test(url.pathname)

@@ -13,7 +13,7 @@ export default defineConfig({
         options: { denyWarnings: true, typeAware: true, typeCheck: true },
     },
     // The Playwright journeys under tests/e2e run apart, with `npm run test:e2e`, in CI only.
-    test: { include: ['resources/js/**/*.test.{ts,tsx}'] },
+    test: { include: ['resources/js/**/*.test.{ts,tsx}', 'tests/served/**/*.test.ts'] },
     fmt: {
         printWidth: 120,
         tabWidth: 4,
