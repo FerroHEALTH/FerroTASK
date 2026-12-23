@@ -12,9 +12,9 @@
 # verifies them and JAR the cookie file. `in` goes through the console's
 # /login, FerroSMART, Keycloak's form as `operator` with the password of
 # secrets/keycloak-operator-password, FerroSMART's consent page when it shows
-# one, and the console's callback. `out` posts the console's Log out and
-# follows it to the page the operator ends on. After FerroSMART's
-# scripts/idp/authorize.sh.
+# one, and the console's callback. `out` posts the console's Log out,
+# confirms it at FerroSMART and at Keycloak, and ends on the console's own
+# signed-out page. After FerroSMART's scripts/idp/authorize.sh.
 set -euo pipefail
 
 [[ "$#" -eq 6 && ("$1" == in || "$1" == out) ]] || {
@@ -45,11 +45,22 @@ attribute() {
 if [[ "$way" == out ]]; then
   # NOTE: laravel-rust 0.5 csrf.md: a same-origin post carries Sec-Fetch-Site.
   location="$(redirect -X POST -H 'Sec-Fetch-Site: same-origin' "$console/logout")"
-  for _ in 1 2 3 4 5; do
-    [[ "$location" == "$console/signed-out"* ]] && break
-    [[ -n "$location" ]] || failed "no page after Log out"
+  [[ "$location" == "$issuer/logout"* ]] || failed "the console sent the browser to ${location%%\?*}"
+  # NOTE: OpenID Connect RP-Initiated Logout 1.0 §2: a provider asks the person to confirm.
+  page="$(fetch "$location")"
+  form_token="$(attribute "$page" '<input[^>]*name="form_token"[^>]*>' value)"
+  [[ -n "$form_token" ]] || failed "FerroSMART showed no confirmation"
+  location="$(redirect --data-urlencode "form_token=$form_token" --data-urlencode decision=logout \
+    "$issuer/logout/confirm")"
+  if [[ "$location" == "$realm/"* ]]; then
+    page="$(fetch "$location")"
+    action="$(attribute "$page" '<form[^>]*logout-confirm[^>]*>' action)"
+    code="$(attribute "$page" '<input[^>]*name="session_code"[^>]*>' value)"
+    [[ -n "$action" && -n "$code" ]] || failed "Keycloak showed no confirmation"
+    location="$(redirect --data-urlencode "session_code=$code" --data-urlencode confirmLogout=Logout "$action")"
+    [[ "$location" == "$issuer/logout/return"* ]] || failed "Keycloak sent the browser to ${location%%\?*}"
     location="$(redirect "$location")"
-  done
+  fi
   [[ "$location" == "$console/signed-out"* ]] || failed "Log out ended at ${location%%\?*}"
   status="$(watch)"
   [[ "$status" == 401 ]] || failed "the session watch answered $status after Log out"

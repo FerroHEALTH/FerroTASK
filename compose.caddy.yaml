@@ -159,6 +159,7 @@ services:
       KC_PROXY_HEADERS: xforwarded
       KC_TRUSTSTORE_PATHS: /etc/caddy-roots/roots.pem
       FERROTASK_KEYCLOAK_REDIRECT_URI: https://${FERROTASK_HOST:-localhost}/smart/callback
+      FERROTASK_KEYCLOAK_LOGOUT_URI: https://${FERROTASK_HOST:-localhost}/smart/logout/return
       FERROTASK_KEYCLOAK_JWKS_URL: https://${FERROTASK_HOST:-localhost}/smart/upstream-jwks
     volumes: *roots
 

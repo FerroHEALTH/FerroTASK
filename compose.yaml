@@ -781,6 +781,7 @@ services:
       KC_HEALTH_ENABLED: "true"
       KC_TRUSTSTORE_PATHS: /etc/dev-ca/ca.pem
       FERROTASK_KEYCLOAK_REDIRECT_URI: https://localhost:8081/callback
+      FERROTASK_KEYCLOAK_LOGOUT_URI: https://localhost:8081/logout/return
       FERROTASK_KEYCLOAK_JWKS_URL: https://localhost:8081/upstream-jwks
     secrets:
       - keycloak-operator-password
@@ -1128,6 +1129,7 @@ configs:
             "redirectUris": ["$${FERROTASK_KEYCLOAK_REDIRECT_URI}"],
             "attributes": {
               "pkce.code.challenge.method": "S256",
+              "post.logout.redirect.uris": "$${FERROTASK_KEYCLOAK_LOGOUT_URI}",
               "use.jwks.url": "true",
               "jwks.url": "$${FERROTASK_KEYCLOAK_JWKS_URL}",
               "token.endpoint.auth.signing.alg": "RS256"
