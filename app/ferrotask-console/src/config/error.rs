@@ -39,6 +39,13 @@ pub enum Error {
     /// A time zone the bundled IANA database does not hold.
     #[error("`site.time_zone` names no time zone of the IANA database")]
     TimeZone,
+    /// The framework refused the app or its `APP_*`, `SERVER_*` or `LOG_*`
+    /// variables.
+    #[error("the console could not be built: {0}")]
+    App(#[source] Box<laravel::foundation::StartupError>),
+    /// The log could not start.
+    #[error("the console has no log")]
+    Log(#[source] crate::log::LogError),
     /// The client of the FerroTASK server could not be built.
     #[error("the client of the FerroTASK server could not be built")]
     Client(#[source] crate::ferrotask::CallError),

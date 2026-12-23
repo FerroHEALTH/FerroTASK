@@ -24,8 +24,8 @@ fn main() -> ExitCode {
                 Err(error) => report(&error),
             }
         }
-        _ => match app::console::boot() {
-            Ok(builder) => builder.run(),
+        _ => match app::console::boot().and_then(app::console::run) {
+            Ok(code) => code,
             Err(error) => report(&error),
         },
     }
@@ -53,5 +53,8 @@ fn version() -> ExitCode {
 )]
 fn report(error: &app::config::error::Error) -> ExitCode {
     eprintln!("ferrotask-console: {error}");
+    for cause in std::iter::successors(std::error::Error::source(error), |cause| cause.source()) {
+        eprintln!("  {cause}");
+    }
     ExitCode::FAILURE
 }

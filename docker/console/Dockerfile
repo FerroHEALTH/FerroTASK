@@ -32,7 +32,7 @@ WORKDIR /app
 # Laravel for Rust's own default is loopback, which no container can
 # publish, so the image listens on every interface on the documented port;
 # the console's file is set as FERROTASK_CONSOLE__<SECTION>__<KEY>.
-ENV APP_ENV=production APP_DEBUG=false SERVER_HOST=0.0.0.0 SERVER_PORT=3000
+ENV APP_ENV=production APP_DEBUG=false LOG_FORMAT=json SERVER_HOST=0.0.0.0 SERVER_PORT=3000
 EXPOSE 3000/tcp
 
 # Numeric on purpose: the kubelet cannot resolve a user name against an image

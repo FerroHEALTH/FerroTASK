@@ -34,7 +34,7 @@ serde_json.workspace = true
 
 [dependencies]
 # The console app: routing, the web group's cookies and forgery check,
-# Inertia with history encryption, the CSP nonce and the request log.
+# Inertia with history encryption and the CSP nonce.
 laravel-rust.workspace = true
 # The documents the console reads, as the server writes them.
 ferrotask-operator-api = { path = "../../crates/ferrotask-operator-api" }
@@ -49,6 +49,8 @@ ferrohealth-secret.workspace = true
 # The family TLS provider, X25519MLKEM768 first, installed as the process
 # default every client of the console is built over.
 ferrohealth-server.workspace = true
+# The console's log, in place of the framework's (`src/log.rs`).
+ferrohealth-telemetry.workspace = true
 rustls.workspace = true
 axum.workspace = true
 http.workspace = true
@@ -69,6 +71,8 @@ ferrohealth-session = { workspace = true, features = ["axum", "test-clock"] }
 # The test provider's ML-DSA-65 signing key.
 rcgen = { workspace = true, features = ["aws_lc_rs_unstable"] }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros"] }
+# The subscriber the log's case writes through.
+tracing-subscriber.workspace = true
 wiremock.workspace = true
 
 [lints]

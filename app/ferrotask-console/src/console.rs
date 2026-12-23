@@ -3,6 +3,8 @@
 
 //! The console app: its configuration, middleware, routes and services.
 
+use std::process::ExitCode;
+
 use ferrohealth_session::clock::Clock;
 use ferrohealth_session::routes::{SessionLayer, SignIn};
 use laravel::Application;
@@ -20,6 +22,7 @@ use crate::ferrotask::Ferrotask;
 use crate::http::middleware::content_security_policy::ContentSecurityPolicy;
 use crate::http::middleware::handle_inertia_requests::{HandleInertiaRequests, NOTICE};
 use crate::http::middleware::privacy_headers::privacy_headers;
+use crate::log::{self, request_line};
 use crate::routes;
 use crate::sign_in::{self, ConsolePages};
 
@@ -38,6 +41,19 @@ pub fn boot() -> Result<ApplicationBuilder, Error> {
     let sign_in = runtime.block_on(sign_in::sign_in(&settings, Clock::system()))?;
     let ferrotask = Ferrotask::new(&settings.ferrotask).map_err(Error::Client)?;
     Ok(configure(settings.site, sign_in, ferrotask))
+}
+
+/// Runs the app of `builder` over the console's own log.
+///
+/// # Errors
+/// Returns [`Error::App`] when the framework refuses the app, and
+/// [`Error::Log`] when the log cannot start.
+pub fn run(builder: ApplicationBuilder) -> Result<ExitCode, Error> {
+    let application = builder
+        .try_create()
+        .map_err(|error| Error::App(Box::new(error)))?;
+    let _log = log::start(&application.config().logging).map_err(Error::Log)?;
+    Ok(application.run())
 }
 
 /// Installs the family TLS provider as the rustls process default, unless
@@ -62,7 +78,7 @@ pub fn configure(
 ) -> ApplicationBuilder {
     Application::configure()
         .with_config(|config, _| {
-            // NOTE: NIST SP 800-38D; laravel-rust 0.4 encryption.md, "Configuration": cookies
+            // NOTE: NIST SP 800-38D; laravel-rust 0.5 encryption.md, "Configuration": cookies
             // default to AES-256-CBC, so the console seals them with AES-256-GCM.
             config.app.cipher = Cipher::Aes256Gcm;
         })
@@ -70,7 +86,7 @@ pub fn configure(
             head.defaults(Head::new().title_template(format!("%s - {}", config.app.name)));
         })
         .with_errors(|errors, _| {
-            // NOTE: laravel-rust 0.4 inertia.md, "Expired pages": a 303 sends an expired form
+            // NOTE: laravel-rust 0.5 inertia.md, "Expired pages": a 303 sends an expired form
             // back with a GET, and the notice is a message key, never text.
             errors.render(|_: &TokenMismatch, request, _| {
                 request
@@ -79,11 +95,6 @@ pub fn configure(
                     .then(|| Redirect::back().status(303).with(NOTICE, "pageExpired"))
             });
         })
-        .with_logging(|logging, _| {
-            // NOTE: W3C Trace Context §3: a browser's `traceparent` is never continued, as
-            // ferrohealth-telemetry holds for every family server.
-            logging.continue_incoming_traces(false);
-        })
         .with_middleware({
             let policy = ContentSecurityPolicy::new(sign_in.party());
             let shared = HandleInertiaRequests { site: site.clone() };
@@ -91,6 +102,7 @@ pub fn configure(
                 middleware.append(policy.for_debug(config.app.debug));
                 middleware.append(privacy_headers);
                 middleware.web(move |web| {
+                    web.append(request_line);
                     web.append(layer(SessionLayer::new(sign_in)))
                         .append(inertia::middleware(shared));
                 });
