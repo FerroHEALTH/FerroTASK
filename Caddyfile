@@ -7,6 +7,8 @@
 # from Caddy's own CA.
 {
 	admin off
+	# The container has no trust store of its own to add the local CA to.
+	skip_install_trust
 	# There is no access log, and Caddy's own log leaves out the lines of a
 	# failed request: they name its address, which can name a record.
 	log default {
@@ -35,9 +37,10 @@
 		reverse_proxy 127.0.0.1:8081
 	}
 	# The example Keycloak, with its invented user, answers on localhost alone.
+	# FerroSMART reads its metadata where RFC 8414 section 3.1 puts it.
 	@keycloak {
 		host localhost
-		path /realms/ferrotask/* /resources/*
+		path /realms/ferrotask/* /resources/* /.well-known/oauth-authorization-server/realms/ferrotask
 	}
 	handle @keycloak {
 		reverse_proxy 127.0.0.1:8180

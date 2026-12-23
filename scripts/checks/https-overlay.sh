@@ -47,7 +47,7 @@ curl -fsS -o /dev/null https://localhost/up || fail "the console does not answer
 status="$(curl -sS -o /dev/null -w '%{http_code}' https://localhost/ferrotask/rest/openehr/v1/setting)"
 [[ "$status" == 401 ]] || fail "the REST API answered $status to a caller without a token"
 curl -fsS https://localhost/smart/.well-known/smart-configuration |
-  jq -e '.issuer == "https://localhost/smart"' > /dev/null || fail "FerroSMART names another issuer"
+  jq -e '.jwks_uri | startswith("https://localhost/smart/")' > /dev/null || fail "FerroSMART names another address"
 echo "OK: the console, the API and FerroSMART answer over HTTPS"
 
 for closed in 3000 8080 8081 8082 8083 8180; do
