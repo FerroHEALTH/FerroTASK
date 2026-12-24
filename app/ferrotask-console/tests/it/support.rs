@@ -23,6 +23,8 @@ use url::Url;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use crate::stub::Stub;
+
 /// The operator's synthetic access token.
 pub(crate) const ACCESS: &str = "synthetic-operator-access-token";
 
@@ -63,11 +65,11 @@ pub(crate) struct Console {
     /// The app.
     pub(crate) app: Application,
     /// The provider.
-    pub(crate) provider: MockServer,
+    pub(crate) provider: Stub,
     /// The provider's signing key.
     key: AssertionKey,
     /// The FerroTASK server.
-    pub(crate) ferrotask: MockServer,
+    pub(crate) ferrotask: Stub,
 }
 
 impl Console {
@@ -105,8 +107,9 @@ impl Console {
         base: String,
         server: Server,
     ) -> Result<Self, Box<dyn Error>> {
+        let ferrotask = Stub::from(ferrotask);
         crate::served::guard(&ferrotask).await?;
-        let provider = MockServer::start().await;
+        let provider = Stub::from(MockServer::start().await);
         let pem = rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_65)?.serialize_pem();
         let key = AssertionKey::from_pem(pem.as_bytes(), None, Some(String::from("synthetic-1")))?;
         Mock::given(method("GET"))

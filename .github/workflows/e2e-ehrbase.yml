@@ -53,4 +53,4 @@ jobs:
           tool: cargo-nextest@0.9.152
           fallback: none
       - name: The CDR suites against EHRbase
-        run: cargo nextest run --locked -p ferrotask-testkit -p ferrotask-server
+        run: cargo nextest run --profile e2e --locked -p ferrotask-testkit -p ferrotask-server

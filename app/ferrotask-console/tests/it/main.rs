@@ -26,4 +26,6 @@ mod served;
 #[cfg(test)]
 mod sign_in;
 #[cfg(test)]
+mod stub;
+#[cfg(test)]
 mod support;

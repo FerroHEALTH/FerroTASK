@@ -708,7 +708,7 @@ jobs:
           for package in $PACKAGES; do
             selection+=(-p "$package")
           done
-          cargo nextest run --locked --no-fail-fast "${selection[@]}"
+          cargo nextest run --profile e2e --locked --no-fail-fast "${selection[@]}"
 
   # The operator console, app/ferrotask-console (#1368; no specification
   # governs it: our own design): the Node lane (Vite Plus lint and format,

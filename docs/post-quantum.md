@@ -72,7 +72,7 @@ X25519MLKEM768, X25519, P-256 and P-384 in that order, recorded from their
 `ClientHello`, and agree on X25519MLKEM768 with a peer that offers it and
 on P-384 with a classical rustls peer that offers P-384 beside X25519. The
 tests run against the family's test peer and probe,
-`ferrohealth_server::test_peer` in `ferrohealth-server` 0.17.1:
+`ferrohealth_server::test_peer` in `ferrohealth-server` 0.17.2:
 `the_listener_agrees_on_x25519mlkem768_and_still_on_x25519` probes the
 running binary's listener, and
 `the_terminology_client_prefers_x25519mlkem768_and_falls_back_to_a_classical_group`

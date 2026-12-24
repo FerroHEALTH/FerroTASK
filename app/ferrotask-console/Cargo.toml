@@ -47,8 +47,9 @@ ferrohealth-smart = { workspace = true, features = ["oidc", "server-tls"] }
 ferrohealth-config.workspace = true
 ferrohealth-secret.workspace = true
 # The family TLS provider, X25519MLKEM768 first, installed as the process
-# default every client of the console is built over.
-ferrohealth-server.workspace = true
+# default every client of the console is built over, and the middleware that
+# names the page a form came from.
+ferrohealth-server = { workspace = true, features = ["console"] }
 # The console's log, in place of the framework's (`src/log.rs`).
 ferrohealth-telemetry.workspace = true
 rustls.workspace = true

@@ -106,7 +106,7 @@ read from `Cargo.lock` and `package.json` at build time.
 | Item | Pin | Repeated in |
 |---|---|---|
 | Laravel for Rust | `=0.5.0` | `Cargo.toml` |
-| FerroUI console package | `0.28.0` | `app/ferrotask-console/package.json` |
+| FerroUI console package | `0.35.6` | `app/ferrotask-console/package.json` |
 | Node.js | `26.15.0` | `app/ferrotask-console/.node-version` |
 | Playwright | `1.66.1` | `app/ferrotask-console/package.json` |
 
@@ -219,7 +219,7 @@ dependency line that names a crate of this table with another version. `ferrohea
 | `ferrohealth-secret` | `0.2.3` | FerroSYS |
 | `ferrohealth-telemetry` | `0.6.5` | FerroSYS |
 | `ferrohealth-health` | `0.1.1` | FerroSYS |
-| `ferrohealth-server` | `0.17.1` | FerroSYS |
+| `ferrohealth-server` | `0.17.2` | FerroSYS |
 | `ferrohealth-usage-report` | `0.10.0` | FerroSYS |
 | `ferrohealth-perf` | `0.33.2` | FerroSYS |
 | `ferrohealth-openpgp-pq` | `=0.2.0` | FerroSYS |

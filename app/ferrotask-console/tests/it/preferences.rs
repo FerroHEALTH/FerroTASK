@@ -144,3 +144,33 @@ async fn the_forwarded_headers_of_any_other_sender_are_ignored() {
         "the console takes the request as it came, over http"
     );
 }
+
+// The browser sends no `Referer`, so without the header the console goes by the pages the session saw.
+#[tokio::test]
+async fn a_refused_form_goes_back_to_the_page_it_names_with_another_tab_open() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    for page in ["/preferences", "/help"] {
+        console
+            .app
+            .get(page)
+            .cookie(SESSION_COOKIE, &session)
+            .await
+            .assert_ok();
+    }
+    let refused = console
+        .app
+        .put("/preferences")
+        .header("x-inertia", "true")
+        .header("console-page", "/preferences")
+        .form(BTreeMap::from([
+            ("language", "en"),
+            ("density", "invented"),
+            ("dateFormat", "medium"),
+            ("singleKeyShortcuts", "true"),
+        ]))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    let location = refused.header("location").expect("a redirect");
+    assert!(location.ends_with("/preferences"), "it went to {location}");
+}
