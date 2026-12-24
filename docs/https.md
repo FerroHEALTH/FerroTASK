@@ -10,10 +10,11 @@ our own design.
 ## With Docker: the Caddy overlay
 
 Download `compose.caddy.yaml` and `Caddyfile` from the release beside
-`compose.yaml`. Follow the header of `compose.yaml` with both files on every
-command, and take the two addresses the header of `compose.caddy.yaml` gives:
+`compose.yaml` and `secrets.sh`, make the secrets for the HTTPS addresses, and
+start both files:
 
 ```sh
+bash secrets.sh --https
 docker compose -f compose.yaml -f compose.caddy.yaml --profile family up --wait
 ```
 
@@ -36,7 +37,10 @@ FERROTASK_BIND_HOST=0.0.0.0
 ```
 
 The example Keycloak and its invented user are served on localhost alone.
-Under a public name you connect FerroSMART to your own identity provider.
+Under a public name you connect FerroSMART to your own identity provider,
+name the host to the script too
+(`FERROTASK_HOST=task.example.org bash secrets.sh --https`), and the
+quickstart's demonstration stays out.
 
 What the overlay sets:
 

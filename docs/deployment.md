@@ -108,6 +108,34 @@ those endpoints' certificates chain to; without it `POST /subscription`
 answers `503` and no event is delivered. A delivery that is not answered
 `2xx` is tried again, waiting twice as long each time up to ten minutes.
 
+## The first settings
+
+A new server knows the administrator's role, which `[auth]
+administrator_claim` names, and nothing else: no operator, no clinical
+approver and no CDR. Changing either is a security change, which one
+administrator proposes and another approves (`docs/architecture.md` section
+25.11). So give the administrator's role to two people at your identity
+provider before you start. No setting lets one person do both.
+
+Each change takes two requests under `/ferrotask/rest/openehr/v1`, each with
+the person's own token and the `ETag` of the read before it in `If-Match`:
+
+1. The first administrator reads `GET /setting/roles` and sends
+   `POST /change_request`:
+
+   ```json
+   {"group": "roles", "value": {"operator": "operator", "clinical_approver": "clinical_approver"}}
+   ```
+
+   The values are the roles your authorization server writes into a token.
+2. The second reads the change request the `Location` names and sends
+   `{"state": "approved"}` to its `/decision`.
+
+Then the same for the group `cdr`, with its `base_url`, `scope_ceiling` and,
+on the reference CDR, `change_feed_reader`. A role counts from the next
+request after its approval. The quickstart's `demo` service runs exactly
+these requests, in `compose.yaml` under `demo-sh`.
+
 ## External systems
 
 FerroTASK dispatches a system task, and its cancellation, to the endpoint
@@ -443,8 +471,8 @@ role of the routes it calls, from the two tables above:
 
 Narrow the `*` of `plan-` and `module-` to the definitions a person
 authors, as the section above describes. At first start only the bootstrap
-administrator maps to a role, and names the operator role in the `roles`
-runtime setting.
+administrator maps to a role, so the console refuses an operator until two
+administrators named the operator role ("The first settings" above).
 
 **Configuration.** The console is a Laravel for Rust app. `APP_KEY`, the
 key it seals its cookies with (`base64:` and 32 random bytes), and
@@ -492,9 +520,10 @@ confidential client above, with the scopes above, and the server as the
 client `ferrotask` of its service identity and token exchange. A person
 signs in at Keycloak, FerroSMART's upstream login at
 `http://localhost:8180`, as the invented user `operator`, whose realm roles
-FerroSMART lets be granted the console's scopes and the server takes as
-its bootstrap administrator; no user holds patient access (the header of
-`compose.yaml`). [`https.md`](https.md) puts a proxy that ends TLS in front.
+FerroSMART lets be granted the console's scopes. The quickstart's second
+invented administrator, `approver`, approves what `operator` proposes, and its
+`demo` service takes both through the first settings and an invented work
+plan; no user holds patient access (the header of `compose.yaml`). [`https.md`](https.md) puts a proxy that ends TLS in front.
 
 ## What each piece of the server runs on
 

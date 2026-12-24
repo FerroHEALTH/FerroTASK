@@ -4182,8 +4182,8 @@ FerroTASK runs the family's release and CRA lane (`docs/release.md`):
 - `cargo deny` and the Keep a Changelog Security rules;
 - GitHub private vulnerability reporting, `security@cadasto.com`, and a
   GHSA per fixed vulnerability;
-- `compose.yaml` as a release asset that runs the published images over
-  verified TLS with the family stack, and `compose.caddy.yaml`, its HTTPS proxy.
+- `compose.yaml` as a release asset that runs the published images over TLS
+  with the family stack, `secrets.sh` for its secrets and `compose.caddy.yaml`.
 
 ## 18. Build order
 

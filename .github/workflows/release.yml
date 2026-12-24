@@ -235,14 +235,15 @@ jobs:
       # The quickstart compose file rides along as a release asset with its
       # SHA-256 in sha256sum form: one self-contained file that pulls the image
       # this tag publishes and mounts nothing from the repository, so a
-      # downloader never clones it.
-      - name: Attach the quickstart compose file and its HTTPS overlay
+      # downloader never clones it. secrets.sh beside it makes its secrets.
+      - name: Attach the quickstart compose file, its secrets script and its HTTPS overlay
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
         run: |
           set -euo pipefail
-          for asset in compose.yaml compose.caddy.yaml Caddyfile; do
+          cp docker/quickstart/secrets.sh secrets.sh
+          for asset in compose.yaml secrets.sh compose.caddy.yaml Caddyfile; do
             sha256sum "$asset" > "$asset.sha256sum"
             gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$asset" "$asset.sha256sum"
           done
@@ -493,7 +494,7 @@ jobs:
               done
             done < <(printf '%s' "$TARGETS" | jq -r '.include[].target')
           done
-          for asset in compose.yaml compose.yaml.sha256sum compose.caddy.yaml compose.caddy.yaml.sha256sum \
+          for asset in compose.yaml compose.yaml.sha256sum secrets.sh secrets.sh.sha256sum compose.caddy.yaml compose.caddy.yaml.sha256sum \
             Caddyfile Caddyfile.sha256sum; do
             printf '%s\n' "$assets" | grep -Fxq "$asset" || missing="$missing $asset"
           done

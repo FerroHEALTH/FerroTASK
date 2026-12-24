@@ -7,8 +7,8 @@
 #   scripts/checks/https-overlay.sh
 #
 # It runs in the release rehearsal after the plain quickstart is down, over
-# the same images and secrets/ files. It registers the clients at their https
-# addresses, starts compose.yaml with compose.caddy.yaml on localhost, and
+# the same images and secrets/ files. It writes the clients' documents for
+# the https addresses, starts compose.yaml with compose.caddy.yaml on localhost, and
 # checks what docs/https.md promises: the console and the API answer over
 # HTTPS, an EHR launch reaches FerroSMART, the plain ports are closed, http
 # goes on to https, an operator signs in and out, the console's cookies are
@@ -29,18 +29,8 @@ fail() {
 }
 
 "${compose[@]}" config --quiet
-jq '.resources[0] = "https://localhost/"' secrets/ferrotask-service-client > "$work/client.json"
-cat "$work/client.json" > secrets/ferrotask-service-client
-"${compose[@]}" run --rm -T ferrosmart-client > /dev/null || fail "the clients were not registered"
-"${compose[@]}" run --rm -T ferrosmart-client client secret ferrotask-console \
-  > "$work/secret" || fail "the console got no secret"
-cat "$work/secret" > secrets/ferrotask-console-client-secret
+bash docker/quickstart/secrets.sh --https > /dev/null || fail "the clients' documents were not written"
 "${compose[@]}" up --wait --wait-timeout 300 || fail "the stack did not come up"
-for grant in "--operation read_change_feed --element reader=ferrotask" "--operation query_system_wide"; do
-  # shellcheck disable=SC2086 # the grant's options are words of their own
-  "${compose[@]}" run --rm -T ferroehr-grant party-binding grant --issuer https://localhost/smart \
-    --client-id ferrotask $grant || fail "the CDR refused a grant of the server's service identity"
-done
 "${compose[@]}" cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/root.crt" > /dev/null
 export CURL_CA_BUNDLE="$work/root.crt"
 
@@ -87,6 +77,9 @@ grep -qF '"component":"Preferences"' "$work/page" || fail "the signed-in page is
 insecure="$(awk -F '\t' '$6 ~ /ferrotask|laravel|XSRF/ && $4 != "TRUE" { print $6 }' "$jar")"
 [[ -z "$insecure" ]] || fail "a cookie of the console is not Secure: $insecure"
 echo "OK: the operator signs in over HTTPS, and the console's cookies are Secure"
+curl -sS -b "$jar" -o "$work/page" 'https://localhost/executions?tab=active'
+grep -qF morning_round "$work/page" || fail "the console shows no running round of the demonstration"
+echo "OK: the console shows the demonstration's running rounds"
 
 back="$(curl -sS -b "$jar" -o /dev/null -w '%{redirect_url}' -X PUT \
   -H 'Sec-Fetch-Site: same-origin' -H 'X-Inertia: true' -H 'Content-Type: application/json' \
