@@ -144,6 +144,7 @@ jobs:
           set -euo pipefail
           bash scripts/release/milestone.sh --self-test
           bash scripts/release/install-trivy.sh --self-test
+          bash scripts/release/trivy-db.sh --self-test
           bash scripts/release/build.sh --self-test
           bash scripts/release/bench-compare.sh --self-test
           bash scripts/checks/vex-coverage.sh --self-test

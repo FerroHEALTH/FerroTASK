@@ -375,10 +375,15 @@ jobs:
         run: bash scripts/checks/https-overlay.sh
       - name: Install Trivy from its GitHub release, checked by sha256
         run: bash scripts/release/install-trivy.sh "$TRIVY_VERSION" "$RUNNER_TEMP/trivy-bin"
+      - name: Download the vulnerability database and refuse an old one
+        run: bash scripts/release/trivy-db.sh "$RUNNER_TEMP/trivy-db.json"
       # The release's record, over the loaded images and the musl tarballs:
       # every finding at every severity, fixed or not, each with its OpenVEX
       # judgement, or the rehearsal fails as the release would.
       - name: Every finding carries an exploitability judgement
+        env:
+          # Every scan reads the one database trivy-db.sh downloaded and dated.
+          TRIVY_SKIP_DB_UPDATE: "true"
         run: |
           set -euo pipefail
           bash scripts/checks/vex-coverage.sh --self-test
@@ -403,7 +408,8 @@ jobs:
               targets+=("pkg:cargo/${package}=reports/${binary}-${target}.json")
             done
           done
-          bash scripts/checks/vex-coverage.sh --record "ferrotask-${TAG}-vulnerability-record.json" "${targets[@]}"
+          bash scripts/checks/vex-coverage.sh --database "$RUNNER_TEMP/trivy-db.json" \
+            --record "ferrotask-${TAG}-vulnerability-record.json" "${targets[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
