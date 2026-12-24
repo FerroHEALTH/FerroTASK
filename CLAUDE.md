@@ -114,7 +114,7 @@ toolchain of `docs/VERSIONS.md`, `clippy.toml` with the banned APIs and
   `main`, the release workflows (SLSA Build Level 3), `codeql.yml`,
   `sonar.yml`, `scorecard.yml`, the benchmark lanes and the informational
   `e2e-ehrbase.yml` (`.claude/rules/ci-cd.md`).
-- `docker/Dockerfile` and `compose.yaml` (the quickstart every release
+- `docker/` and `compose.yaml` with `docker/quickstart/secrets.sh` (the quickstart every release
   attaches), `security/vex/` (the OpenVEX judgements a release needs),
   `assets/brand/`, `CHANGELOG.md` with `changelog.d/`, and the community
   set (`CONTRIBUTING.md`, `SECURITY.md`, `SUPPORT.md`, `CODE_OF_CONDUCT.md`,

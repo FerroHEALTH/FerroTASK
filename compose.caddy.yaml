@@ -2,23 +2,19 @@
 # SPDX-License-Identifier: BUSL-1.1
 #
 # The quickstart and its family stack over HTTPS on one host name, an overlay
-# of compose.yaml. Download it and the Caddyfile beside compose.yaml. Follow
-# compose.yaml's header with both files on every command,
+# of compose.yaml. Download it and the Caddyfile beside compose.yaml and
+# secrets.sh, make the secrets for these addresses, and start both files:
 #
+#   bash secrets.sh --https
 #   docker compose -f compose.yaml -f compose.caddy.yaml --profile family up --wait
-#
-# and with these addresses in place of the header's:
-#
-#   the server, in secrets/ferrotask-service-client    https://localhost/
-#   FerroSMART, the --issuer of both grants            https://localhost/smart
 #
 # Caddy ends TLS and is the only service with a published port, 80 and 443.
 # The console is at https://localhost/, the REST API at
 # https://localhost/ferrotask/rest/openehr/v1 and the CDS Hooks service at
 # https://localhost/cds-services. The health routes stay inside.
 #
-# THE HOST NAME. Put these in a .env file beside the files, and use the name
-# in the two addresses above:
+# THE HOST NAME. Put these in a .env file beside the files, and name the host
+# to secrets.sh too (FERROTASK_HOST=task.example.org bash secrets.sh --https):
 #
 #   FERROTASK_HOST=task.example.org
 #   FERROTASK_BIND_HOST=0.0.0.0
@@ -26,7 +22,8 @@
 # The name has to resolve to this machine, and ports 80 and 443 have to be
 # reachable from the internet, so that Caddy can obtain the certificate. The
 # example Keycloak and its invented user are served on localhost alone, so
-# under a name of your own FerroSMART needs your identity provider: set
+# under a name of your own FerroSMART needs your identity provider, and the
+# demonstration stays out, since it signs in as the invented users: set
 # FERROSMART__FERROSMART__UPSTREAM__0__OIDC__ISSUER and __CLIENT_ID on the
 # `ferrosmart` service in a file of your own.
 #
@@ -149,11 +146,22 @@ services:
     volumes: &roots
       - caddy-trust:/etc/caddy-roots:ro
 
-  ferroehr-grant:
-    depends_on:
-      caddy-roots:
-        condition: service_completed_successfully
+  ferroehr-grant-feed: &ferroehr-grant
+    command: ["party-binding", "grant", "--client-id", "ferrotask", "--issuer", "https://${FERROTASK_HOST:-localhost}/smart", "--operation", "read_change_feed", "--element", "reader=ferrotask"]
     environment: *ferroehr-environment
+    volumes: *roots
+
+  ferroehr-grant-query:
+    <<: *ferroehr-grant
+    command: ["party-binding", "grant", "--client-id", "ferrotask", "--issuer", "https://${FERROTASK_HOST:-localhost}/smart", "--operation", "query_system_wide"]
+
+  demo:
+    network_mode: service:caddy
+    environment:
+      DEMO: ${FERROTASK_HOST:+off}
+      SERVER: https://${FERROTASK_HOST:-localhost}
+      ISSUER: https://${FERROTASK_HOST:-localhost}/smart
+      CURL_CA_BUNDLE: /etc/caddy-roots/roots.pem
     volumes: *roots
 
   # Keycloak names itself at https://localhost whatever FERROTASK_HOST says,
@@ -194,19 +202,16 @@ services:
     volumes: *roots
 
 configs:
-  ferrotask-console-client:
+  ferrotask-demo-client:
     content: |
       {
-        "client_id": "ferrotask-console",
-        "client_name": "FerroTASK console",
-        "token_endpoint_auth_method": "client_secret_basic",
+        "client_id": "ferrotask-demo",
+        "client_name": "FerroTASK demonstration",
+        "token_endpoint_auth_method": "none",
         "grant_types": ["authorization_code"],
-        "redirect_uris": ["https://${FERROTASK_HOST:-localhost}/auth/callback"],
-        "post_logout_redirect_uris": ["https://${FERROTASK_HOST:-localhost}/signed-out"],
-        "scope": "openid user/admin-operator.r user/plan-*.s user/plan-*.r user/module-*.s user/module-*.r user/admin-setting.s user/admin-setting.r user/admin-change_request.cruds user/admin-halt.cruds",
-        "resources": ["https://${FERROTASK_HOST:-localhost}/"],
-        "id_token_signed_response_alg": "ML-DSA-65",
-        "first_party": true
+        "redirect_uris": ["http://localhost:9999/callback"],
+        "scope": "user/admin-operator.r user/admin-setting.r user/admin-change_request.cruds user/plan-*.crus user/execution-*.crus",
+        "resources": ["https://${FERROTASK_HOST:-localhost}/"]
       }
 
 volumes:

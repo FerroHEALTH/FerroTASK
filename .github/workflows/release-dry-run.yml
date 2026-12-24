@@ -211,83 +211,19 @@ jobs:
           version="$(sed -nE 's|^[[:space:]]*image:[[:space:]]*ghcr\.io/ferrohealth/ferrotask:\$\{FERROTASK_VERSION:-([^}]+)\}.*|\1|p' compose.yaml | head -n1)"
           docker tag ferrotask-dry-run:amd64 "ghcr.io/ferrohealth/ferrotask:${version}"
           docker tag ferrotask-console-dry-run:amd64 "ghcr.io/ferrohealth/ferrotask-console:${version}"
-          mkdir -m 0700 secrets
-          umask 022
-          openssl rand -hex 16 > secrets/postgres-password
-          openssl rand -hex 16 > secrets/ferrotask-owner-password
-          openssl rand -hex 16 > secrets/ferrotask-password
-          root='sslmode=verify-full&sslrootcert=/etc/dev-ca/ca.pem'
-          printf 'postgresql://ferrotask_owner:%s@postgres:5432/ferrotask?%s' \
-            "$(cat secrets/ferrotask-owner-password)" "$root" > secrets/ferrotask-owner-url
-          printf 'postgresql://ferrotask:%s@postgres:5432/ferrotask?%s' \
-            "$(cat secrets/ferrotask-password)" "$root" > secrets/ferrotask-url
-          for role in application privacy signer; do
-            docker run --rm "ghcr.io/ferrohealth/ferrotask:${version}" keys journal-key \
-              --role "$role" > "secrets/ferrotask-$role-journal-key"
+          postgres="$(yq '.services["dev-tls"].image' compose.yaml)"
+          bash docker/quickstart/secrets.sh
+          for client in service console; do
+            jq -e '.jwks.keys[0].pub | length == 2603' "secrets/ferrotask-$client-client" > /dev/null
           done
-          cat secrets/ferrotask-application-journal-key secrets/ferrotask-privacy-journal-key \
-            secrets/ferrotask-signer-journal-key \
-            | docker run --rm -i "ghcr.io/ferrohealth/ferrotask:${version}" keys journal-certificates \
-            > secrets/ferrotask-journal-certificates
-          # The server's credentials, as the header gives them; the runner's
-          # OpenSSL predates ML-DSA, so the dev-tls image's makes the key.
-          openssl rand -hex 32 | tr -d '\n' > secrets/ferrotask-kek
-          openssl rand -hex 32 | tr -d '\n' > secrets/ferrotask-lookup-key
-          openssl_ml_dsa="$(yq '.services["dev-tls"].image' compose.yaml)"
-          docker run --rm --entrypoint openssl "$openssl_ml_dsa" genpkey -algorithm ML-DSA-65 \
-            > secrets/ferrotask-service-key
-          ferrosmart="$(yq '.services.ferrosmart.image' compose.yaml)"
-          openssl rand -hex 16 > secrets/ferrosmart-password
-          printf 'postgresql://ferrosmart:%s@postgres:5432/ferrosmart?%s' \
-            "$(cat secrets/ferrosmart-password)" "$root" > secrets/ferrosmart-database-url
-          openssl rand -hex 16 > secrets/ferroehr-postgres-password
-          openssl rand -hex 16 > secrets/ferroehr-password
-          printf 'postgresql://ferroehr:%s@ferroehr-postgres:5432/ferroehr?%s' \
-            "$(cat secrets/ferroehr-password)" "$root" > secrets/ferroehr-database-url
-          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out secrets/ferrosmart-rs256-key
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/secrets:/secrets" "$ferrosmart" \
-            key generate --algorithm ML-DSA-65 --out /secrets/ferrosmart-ml-dsa-key
-          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out secrets/ferrosmart-upstream-key
-          openssl rand -hex 16 | tr -d '\n' > secrets/keycloak-operator-password
-          chmod 0644 secrets/ferrosmart-rs256-key secrets/ferrosmart-upstream-key secrets/ferrosmart-ml-dsa-key
-          # The server's client document at FerroSMART, with the public half
-          # of its key, as the header writes it.
-          public="$(docker run --rm -i --entrypoint openssl "$openssl_ml_dsa" pkey -pubout -outform DER \
-            < secrets/ferrotask-service-key | tail -c 1952 | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
-          printf '%s\n' '{"client_id": "ferrotask", "client_name": "FerroTASK",' \
-            '"token_endpoint_auth_method": "private_key_jwt",' \
-            '"jwks": {"keys": [{"kty": "AKP", "kid": "ferrotask", "alg": "ML-DSA-65", "use": "sig",' \
-            "\"pub\": \"$public\"}]}," \
-            '"scope": "__ferroehr.outbox user/composition-*.r user/aql-*.s",' \
-            '"grant_types": ["client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange"],' \
-            '"resources": ["http://localhost:8080/", "https://localhost:8082/ferroehr/rest/openehr/v1"]}' \
-            > secrets/ferrotask-service-client
-          jq -e '.jwks.keys[0].pub | length > 2000' secrets/ferrotask-service-client > /dev/null
-          # The key the console seals its cookies with, as the header gives it.
-          printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" > secrets/console.env
+          # A second run keeps every password and key.
+          before="$(sha256sum secrets/*)"
+          bash docker/quickstart/secrets.sh > /dev/null
+          [[ "$(sha256sum secrets/*)" == "$before" ]] || { echo "::error::a second run of secrets.sh changed a secret"; exit 1; }
           docker compose --profile family config --quiet
-          # The console's and the server's registration at FerroSMART, as the
-          # header gives it.
-          if ! docker compose --profile family run --rm -T ferrosmart-client > /dev/null \
-            || ! docker compose --profile family run --rm -T ferrosmart-client client secret ferrotask-console \
-              > secrets/ferrotask-console-client-secret; then
-            docker compose --profile family ps --all
-            docker compose --profile family logs
-            exit 1
-          fi
           if ! docker compose --profile family up --wait --wait-timeout 240; then
             docker compose --profile family ps --all
             docker compose --profile family logs
-            exit 1
-          fi
-          # The service identity's grants at the CDR, as the header gives them.
-          if ! docker compose --profile family run --rm -T ferroehr-grant party-binding grant \
-            --issuer https://localhost:8081 --client-id ferrotask \
-            --operation read_change_feed --element reader=ferrotask \
-            || ! docker compose --profile family run --rm -T ferroehr-grant party-binding grant \
-              --issuer https://localhost:8081 --client-id ferrotask --operation query_system_wide; then
-            docker compose --profile family logs ferroehr ferroehr-postgres
-            echo "::error::the CDR refused a grant of the server's service identity"
             exit 1
           fi
           curl --fail --silent --show-error http://127.0.0.1:8080/health/readiness
@@ -297,7 +233,7 @@ jobs:
           # The development CA, which signs FerroSMART's certificate, as the
           # header writes it out for a browser.
           ca="$RUNNER_TEMP/dev-ca.pem"
-          docker run --rm -v ferrotask_dev-ca:/ca:ro --entrypoint cat "$openssl_ml_dsa" /ca/ca.pem > "$ca"
+          docker run --rm -v ferrotask_dev-ca:/ca:ro --entrypoint cat "$postgres" /ca/ca.pem > "$ca"
           # FerroSMART answers over TLS as the issuer the server names.
           curl --fail --silent --show-error --cacert "$ca" https://localhost:8081/.well-known/smart-configuration \
             | jq -e '.jwks_uri | startswith("https://localhost:8081/")'
@@ -317,20 +253,34 @@ jobs:
             docker compose --profile family logs keycloak ferrosmart console
             exit 1
           fi
-          # The console's Overview loads against the operator API under the
-          # operator's token: each part is read, or refused with 403 while
-          # the bootstrap administrator names no operator role. A part that
-          # reached no server, or whose token the server refused with 401,
-          # fails the rehearsal.
-          page="$RUNNER_TEMP/overview.html"
-          status="$(curl -sS -o "$page" -w '%{http_code}' -b "$jar" http://localhost:3000/)"
-          if [[ "$status" != 200 ]] || ! grep -qF '"component":"Overview"' "$page" \
-            || grep -qE '"kind":"(unreachable|unreadable)"|"status":401' "$page"; then
-            docker compose --profile family logs ferrotask console
-            echo "::error::the console's Overview answered $status or read no part from the server"
-            exit 1
-          fi
-          echo "the console's Overview read the operator API under the operator's token"
+          # What a person sees first: the Overview with each part read, and the
+          # demonstration's work plan among the definitions and the running
+          # executions. A part the server refused, with 401 or 403, or that
+          # reached no server fails the rehearsal.
+          page="$RUNNER_TEMP/page.html"
+          for shown in "Overview /" "Definitions /definitions" "Executions /executions?tab=active"; do
+            status="$(curl -sS -o "$page" -w '%{http_code}' -b "$jar" "http://localhost:3000${shown#* }")"
+            if [[ "$status" != 200 ]] || ! grep -qF "\"component\":\"${shown%% *}" "$page" \
+              || grep -qF '"state":"failed"' "$page"; then
+              docker compose --profile family logs demo ferrotask console
+              echo "::error::the console's ${shown%% *} answered $status or read no part from the server"
+              exit 1
+            fi
+            if [[ "$shown" != Overview* ]] && ! grep -qF morning_round "$page"; then
+              docker compose --profile family logs demo
+              echo "::error::the console's ${shown%% *} shows no work plan of the demonstration"
+              exit 1
+            fi
+          done
+          echo "the operator sees the demonstration's work plan and its running rounds"
+          # Another `up` runs the demonstration again and starts no round twice.
+          rounds() {
+            docker compose exec -T postgres psql -U postgres -d ferrotask -tAc 'SELECT count(*) FROM work_plan_execution'
+          }
+          started="$(rounds)"
+          docker compose --profile family up --wait --wait-timeout 240
+          [[ "$started" == 4 && "$(rounds)" == 4 ]] \
+            || { echo "::error::the demonstration started $started rounds, then $(rounds)"; exit 1; }
           # Log out goes through FerroSMART and ends on the console's own page.
           if ! bash scripts/release/quickstart-sign-in.sh out http://localhost:3000 https://localhost:8081 \
             http://localhost:8180/realms/ferrotask "$ca" "$jar"; then
@@ -349,7 +299,7 @@ jobs:
           # certificate for `localhost` that chains to the development CA,
           # read from inside the namespace it shares with the server.
           docker run --rm --network "container:$(docker compose ps -q ferrotask)" \
-            -v ferrotask_dev-ca:/ca:ro --entrypoint openssl "$openssl_ml_dsa" \
+            -v ferrotask_dev-ca:/ca:ro --entrypoint openssl "$postgres" \
             s_client -connect localhost:8082 -servername localhost -tls1_3 \
             -CAfile /ca/ca.pem -verify_hostname localhost -verify_return_error < /dev/null > /dev/null \
             || { echo "::error::FerroEHR's listener does not verify against the development CA"; exit 1; }

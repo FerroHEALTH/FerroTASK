@@ -143,7 +143,7 @@ artifact attestations and reusable workflows to achieve SLSA v1 Build Level
 | Leg | Workflow | What it produces |
 |---|---|---|
 | `plan` | in `release.yml` | the checks of § Preflight and the release notes |
-| `github-release` | in `release.yml` | the draft, and the quickstart `compose.yaml` with its HTTPS overlay, `compose.caddy.yaml` and `Caddyfile`, each with its `.sha256sum` |
+| `github-release` | in `release.yml` | the draft, and the quickstart `compose.yaml` with `secrets.sh`, which makes its secrets, and its HTTPS overlay, `compose.caddy.yaml` and `Caddyfile`, each with its `.sha256sum` |
 | `build-binaries` | `release-build.yml`, once per binary (`ferrotask`, the server, and `ferrotask-console`) and target (`x86_64` and `aarch64`, `gnu` and `musl`), each on a runner of its own architecture | `<binary>-vX.Y.Z-<target>.tar.gz` built with `cargo auditable` and no cache, its `.sha256sum`, a CycloneDX source SBOM (`.cdx.json`) and an SPDX build SBOM (`.spdx.json`), the provenance and both SBOMs attested, attached as `.sigstore.json` bundles and an `.intoto.jsonl`; the musl binaries are statically linked |
 | `build-image` | `release-image.yml` | verifies both musl tarballs against `release-build.yml` before it unpacks them, builds `docker/Dockerfile` (distroless static, pinned by digest) for `linux/amd64` and `linux/arm64` with no cache, pushes `ghcr.io/ferrohealth/ferrotask` by digest with no tag, attests the index and both manifests (SLSA provenance, an SPDX SBOM per manifest) as OCI referrers, and verifies its own output as a consumer would |
 | `build-console-image` | `release-image.yml` | the same for the console: `docker/console/Dockerfile` on the same base, pushed as `ghcr.io/ferrohealth/ferrotask-console` |

@@ -116,24 +116,24 @@ A gap FerroTASK found in a text is an [`errata`](https://github.com/FerroHEALTH/
 
 ## Quick start
 
-The quickstart runs the published image beside PostgreSQL 19 over verified
-TLS 1.3. You need Docker Compose 2.23.1 or newer and `curl`, and no
-checkout. Every release attaches it as one self-contained `compose.yaml`:
+The quickstart runs the published images over verified TLS 1.3: the server,
+its console, FerroSMART, Keycloak, FerroEHR and PostgreSQL 19. You need Docker
+Compose 2.23.1 or newer, `curl` and `openssl`, and no checkout:
 
 ```sh
-curl -fsSLO https://github.com/FerroHEALTH/FerroTASK/releases/latest/download/compose.yaml
+curl -fsSL --remote-name-all https://github.com/FerroHEALTH/FerroTASK/releases/latest/download/{compose.yaml,secrets.sh}
+bash secrets.sh
+docker compose --profile family up --wait
 ```
 
-Make the secret files the header of `compose.yaml` lists (database
-passwords and URLs, journal keys, the key-encryption, lookup and service
-keys), then start the server and Blaze, its audit record repository:
+Sign in at <http://localhost:3000> as `operator`, with the password in
+`secrets/keycloak-operator-password`. The browser first has to trust the
+quickstart's own certificate authority, as the header of `compose.yaml` says.
+The console shows an invented work plan and its running rounds on invented
+wards; the header says how two administrators made them, and how to start
+without them. The overlay `compose.caddy.yaml` serves it over HTTPS ([`docs/https.md`](docs/https.md)).
+Without the profile the server runs alone and admits nobody.
 
-```sh
-docker compose up --wait
-curl http://localhost:8080/health/readiness
-```
-
-The `family` profile adds the stack the REST API works against: the console on 3000, FerroSMART over TLS on 8081, Keycloak on 8180 and FerroEHR, the reference CDR, over TLS. Its overlay `compose.caddy.yaml` serves it over HTTPS ([`docs/https.md`](docs/https.md)).
 `ferrotask config check` validates a configuration without starting the
 server. The bootstrap file holds what a process needs before it reaches its
 store; every other setting is a runtime setting changed through the API
