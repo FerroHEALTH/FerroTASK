@@ -12,7 +12,7 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
-## [0.0.10] - 2026-12-24
+## [0.0.11] - 2026-12-24
 
 ### Added
 
@@ -65,6 +65,11 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
   `[auth]` trusts and FerroTASK's scope capabilities.
 - A long dialog or side sheet of the console keeps its title and its buttons in
   sight on a small screen (#1413).
+
+## [0.0.10] - 2026-12-24
+
+Tagged and never published: its release stopped at the time limit of a
+measurement. Its changes are those of 0.0.11.
 
 ## [0.0.9] - 2026-12-21
 
