@@ -12,6 +12,19 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.11] - 2026-12-24
+
+0.0.10 was tagged and never published: its release stopped at the time limit
+of a measurement (#1421). 0.0.11 is that release, and everything under 0.0.10
+below is in it.
+
+### Changed
+
+- **Breaking:** before you upgrade from 0.0.9, read the two breaking entries
+  of 0.0.10: with more than one SMART issuer you name `[auth]
+  described_issuer`, and the console logs through the same log as the server,
+  so it no longer reads `LOG_CHANNEL` (#1421).
+
 ## [0.0.10] - 2026-12-24
 
 ### Added
