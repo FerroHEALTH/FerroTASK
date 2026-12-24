@@ -1,0 +1,5 @@
+/* SPDX-FileCopyrightText: Cadasto B.V. */
+/* SPDX-License-Identifier: BUSL-1.1 */
+/* Only what this site draws beyond @ferrohealth/site: the two ways a plan goes on, which take
+   a little more of the drawing. */
+.drawing .stack { flex-grow: 1.15; }

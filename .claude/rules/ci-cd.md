@@ -99,6 +99,13 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
   `sonar-project.properties`. Advisory, gating no merge. It skips with a
   notice while `SONAR_TOKEN` is not provisioned, and CI-based analysis
   needs Automatic Analysis turned off.
+- `.github/workflows/docs.yml`: the site, <https://ferrotask.eu/>. It puts
+  `website/site/` together with `@ferrohealth/site`
+  (`scripts/site/assemble.sh`) on a pull request that changes the site or a
+  badge it shows, and publishes it to GitHub Pages from `main` alone, on such
+  a push and four times a day, since no push announces a release. The figures
+  are the badges of `conformance/badges/`, never typed; every address of
+  `website/site/addresses.txt` has to answer. It is outside `conclusion`.
 - `.github/workflows/scorecard.yml`: OpenSSF Scorecard, published to the
   OpenSSF API and to code scanning.
 - `.github/dependabot.yml`: the `github-actions` ecosystem, weekly, with a

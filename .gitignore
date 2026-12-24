@@ -15,3 +15,7 @@ fuzz/target/
 fuzz/corpus/
 fuzz/artifacts/
 fuzz/coverage/
+
+# The site's package and the site it draws (scripts/site/assemble.sh).
+website/node_modules/
+/_site/

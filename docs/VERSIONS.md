@@ -101,12 +101,15 @@ pinned exactly and moved in lockstep with every FerroHEALTH console
 hand. Playwright's browser is the Chromium build its locked release names,
 installed in the `console` job of `ci.yml`, which takes the console's
 screenshots. The Help page names each version the console is built on,
-read from `Cargo.lock` and `package.json` at build time.
+read from `Cargo.lock` and `package.json` at build time. The site under
+`website/site/` is drawn with FerroUI's `@ferrohealth/site`, one file of a
+FerroUI release that `website/package-lock.json` holds to its checksum.
 
 | Item | Pin | Repeated in |
 |---|---|---|
 | Laravel for Rust | `=0.5.0` | `Cargo.toml` |
 | FerroUI console package | `0.35.6` | `app/ferrotask-console/package.json` |
+| FerroUI site package | `0.36.1` | `website/package.json` |
 | Node.js | `26.15.0` | `app/ferrotask-console/.node-version` |
 | Playwright | `1.66.1` | `app/ferrotask-console/package.json` |
 

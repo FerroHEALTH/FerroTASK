@@ -112,8 +112,8 @@ toolchain of `docs/VERSIONS.md`, `clippy.toml` with the banned APIs and
   republication watcher).
 - `.github/`: `ci.yml`, whose `conclusion` job is the one required check on
   `main`, the release workflows (SLSA Build Level 3), `codeql.yml`,
-  `sonar.yml`, `scorecard.yml`, the benchmark lanes and the informational
-  `e2e-ehrbase.yml` (`.claude/rules/ci-cd.md`).
+  `sonar.yml`, `scorecard.yml`, `docs.yml` (the site, `website/site/`), the
+  benchmark lanes and `e2e-ehrbase.yml` (`.claude/rules/ci-cd.md`).
 - `docker/Dockerfile` and `compose.yaml` (the quickstart every release
   attaches), `security/vex/` (the OpenVEX judgements a release needs),
   `assets/brand/`, `CHANGELOG.md` with `changelog.d/`, and the community
