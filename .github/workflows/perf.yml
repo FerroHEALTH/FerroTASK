@@ -65,7 +65,7 @@ jobs:
       # the runner while a time is taken.
       - name: The timed gates
         run: >-
-          cargo nextest run --locked --release -p ferrotask-store -p ferrotask-server
+          cargo nextest run --profile e2e --locked --release -p ferrotask-store -p ferrotask-server
           --test-threads 1 --no-fail-fast --success-output immediate
           -E 'test(/within_[0-9]+_ms_at_p99|six_times_the_points_a_second/)'
 
