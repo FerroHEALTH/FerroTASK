@@ -766,6 +766,9 @@ jobs:
         run: cargo build --locked -p ferrotask-console
       - name: The screens, with axe
         run: npm run test:e2e
+      # The family website's own small set (tests/site, #1423).
+      - name: The website's screens, with axe
+        run: npm run test:site
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
