@@ -77,9 +77,7 @@ const data = {
 export default async ({ figures, record }) => {
   // What a badge of this repository says; conformance.sh holds each badge to the record it is drawn from.
   const badge = async (name) => (await record(`../../conformance/badges/${name}.json`)).message;
-  const ratio = async (name) => (await badge(name)).split('/');
-  const cases = async (name) => (await ratio(name)).join(' / ');
-  const [safe, uses] = await ratio('post-quantum');
+  const cases = async (name) => (await badge(name)).split('/').join(' / ');
   const rest = await badge('spec-its-rest');
   const hooks = await badge('spec-cds-hooks');
   const release = figures.release('FerroTASK');
@@ -119,7 +117,7 @@ export default async ({ figures, record }) => {
           ['Runs what clinicians wrote', 'A plan is a file. It runs after a clinical approver has approved it.'],
           ['Gives advice', 'Rules read the record, and their advice can appear in the record system itself.'],
           ['Watches the clock', 'It keeps deadlines, repeats and pauses.'],
-          ['Leaves people in charge', 'A score or a task priority goes into the record without a person only where you allow it. Results of system steps are written in the server’s own name.'],
+          ['Leaves people in charge', 'A score goes into the record, and patient data changes a task’s priority, without a person only where you allow it. Results of system steps are written in the server’s own name.'],
           ['Keeps a history', 'Every step is kept, for three years unless you set it otherwise, in a form that shows a later change.'],
         ]),
       }),
@@ -189,11 +187,6 @@ export default async ({ figures, record }) => {
             'Planned',
             'Console pages to write, approve, compare and deploy plans and rules, a drawing of a running plan, settings, and the audit log.',
             [['Roadmap', `${REPO}/milestones`]],
-          ],
-          [
-            'Encryption',
-            `Counted as safe against quantum computers: ${safe} of the ${uses} uses that a standard covers. The list says how each use is counted.`,
-            [['Every use', file('docs/post-quantum.md')]],
           ],
         ]),
       }),
